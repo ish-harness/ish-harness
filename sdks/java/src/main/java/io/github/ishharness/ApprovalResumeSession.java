@@ -77,15 +77,15 @@ public final class ApprovalResumeSession implements AutoCloseable {
     return client.async(() -> saveProgress(request));
   }
 
-  public Boolean finish(ApprovalResumeSessionFinishRequest request) {
+  public ApprovalResumeSessionFinishResponse finish(ApprovalResumeSessionFinishRequest request) {
     ApprovalResumeSessionFinishRequest prepared = Optional.ofNullable(request).orElseGet(() -> ApprovalResumeSessionFinishRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     ApprovalResumeSessionFinishResponse response = client.call("approval.resume.session.finish", Json.enc(prepared, ApprovalResumeSessionFinishRequest::encode), ApprovalResumeSessionFinishResponse::decode);
-    return response.finished();
+    return response;
   }
 
   /** The async counterpart of `finish`. */
-  public CompletableFuture<Boolean> finishAsync(ApprovalResumeSessionFinishRequest request) {
+  public CompletableFuture<ApprovalResumeSessionFinishResponse> finishAsync(ApprovalResumeSessionFinishRequest request) {
     return client.async(() -> finish(request));
   }
 
@@ -115,13 +115,13 @@ public final class ApprovalResumeSession implements AutoCloseable {
     return client.async(() -> settle(request));
   }
 
-  public List<JsonNode> history(ApprovalResumeHistoryRequest request) {
+  public ApprovalResumeHistoryResponse history(ApprovalResumeHistoryRequest request) {
     ApprovalResumeHistoryResponse response = client.call("approval.resume.history", Json.enc(request, ApprovalResumeHistoryRequest::encode), ApprovalResumeHistoryResponse::decode);
-    return response.history();
+    return response;
   }
 
   /** The async counterpart of `history`. */
-  public CompletableFuture<List<JsonNode>> historyAsync(ApprovalResumeHistoryRequest request) {
+  public CompletableFuture<ApprovalResumeHistoryResponse> historyAsync(ApprovalResumeHistoryRequest request) {
     return client.async(() -> history(request));
   }
 }

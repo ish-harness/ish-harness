@@ -87,24 +87,24 @@ public final class HttpServerPolicy implements AutoCloseable {
     return client.async(() -> streamPlan(request));
   }
 
-  public String streamRecord(ServerStreamRecordRequest request) {
+  public ServerStreamRecordResponse streamRecord(ServerStreamRecordRequest request) {
     ServerStreamRecordResponse response = client.call("server.stream_record", Json.enc(request, ServerStreamRecordRequest::encode), ServerStreamRecordResponse::decode);
-    return response.record();
+    return response;
   }
 
   /** The async counterpart of `stream_record`. */
-  public CompletableFuture<String> streamRecordAsync(ServerStreamRecordRequest request) {
+  public CompletableFuture<ServerStreamRecordResponse> streamRecordAsync(ServerStreamRecordRequest request) {
     return client.async(() -> streamRecord(request));
   }
 
   /** Use either comment alone or event_type with data. Rust rejects mixed payloads. */
-  public String sseFrame(ServerSseFrameRequest request) {
+  public ServerSseFrameResponse sseFrame(ServerSseFrameRequest request) {
     ServerSseFrameResponse response = client.call("server.sse_frame", Json.enc(request, ServerSseFrameRequest::encode), ServerSseFrameResponse::decode);
-    return response.frame();
+    return response;
   }
 
   /** The async counterpart of `sse_frame`. */
-  public CompletableFuture<String> sseFrameAsync(ServerSseFrameRequest request) {
+  public CompletableFuture<ServerSseFrameResponse> sseFrameAsync(ServerSseFrameRequest request) {
     return client.async(() -> sseFrame(request));
   }
 

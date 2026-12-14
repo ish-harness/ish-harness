@@ -1317,6 +1317,8 @@ ish.errors: field TraceDetails.kind: str | None = None
 ish.errors: field TraceDetails.message: str | None = None
 ish.errors: field TraceError.codes: ClassVar[tuple[str, ...]] = ('trace_error',)
 ish.errors: field UnimplementedError.codes: ClassVar[tuple[str, ...]] = ('not_implemented',)
+ish.facades: @classmethod async def A2ARouter.create_async(cls, client: Client, request: A2aCreateRequest) -> A2ARouter
+ish.facades: @classmethod async def ACPServer.create_async(cls, client: Client, request: AcpCreateRequest) -> ACPServer
 ish.facades: @classmethod async def AGUIStream.create_async(cls, client: Client, request: AguiStreamCreateRequest) -> AGUIStream
 ish.facades: @classmethod async def AgentsMdMemory.create_async(cls, client: Client, request: AgentsMdCreateRequest) -> AgentsMdMemory
 ish.facades: @classmethod async def ApprovalResumeSession.create_async(cls, client: Client, request: ApprovalResumeSessionBeginRequest) -> ApprovalResumeSession
@@ -1350,6 +1352,10 @@ ish.facades: @classmethod async def Scratchpad.create_async(cls, client: Client,
 ish.facades: @classmethod async def SecretMasker.create_async(cls, client: Client, request: SecurityMaskerCreateRequest) -> SecretMasker
 ish.facades: @classmethod async def SkillCatalog.create_async(cls, client: Client, request: SkillsCreateRequest) -> SkillCatalog
 ish.facades: @classmethod async def WorkflowGraphBuilder.create_async(cls, client: Client, request: WorkflowGraphCreateRequest) -> WorkflowGraphBuilder
+ish.facades: @classmethod def A2ARouter.attach(cls, client: Client, handle: str) -> A2ARouter
+ish.facades: @classmethod def A2ARouter.create(cls, client: Client, request: A2aCreateRequest) -> A2ARouter
+ish.facades: @classmethod def ACPServer.attach(cls, client: Client, handle: str) -> ACPServer
+ish.facades: @classmethod def ACPServer.create(cls, client: Client, request: AcpCreateRequest) -> ACPServer
 ish.facades: @classmethod def AGUIEvent.borrow(cls, client: Client, options: AGUIEventOptions) -> AGUIEvent
 ish.facades: @classmethod def AGUIStream.attach(cls, client: Client, handle: str) -> AGUIStream
 ish.facades: @classmethod def AGUIStream.create(cls, client: Client, request: AguiStreamCreateRequest) -> AGUIStream
@@ -1460,6 +1466,8 @@ ish.facades: @property def PersistenceStore.db_path(self) -> str | None
 ish.facades: @property def Sandbox.kernel_isolation_backend(self) -> str | None
 ish.facades: @property def Sandbox.root_dir(self) -> str | None
 ish.facades: @property def Scratchpad.node_id(self) -> str | None
+ish.facades: __all__ A2ARouter
+ish.facades: __all__ ACPServer
 ish.facades: __all__ AGUIEvent
 ish.facades: __all__ AGUIEventOptions
 ish.facades: __all__ AGUIStream
@@ -1515,6 +1523,22 @@ ish.facades: __all__ ToolDefinitions
 ish.facades: __all__ TransactionalSideEffect
 ish.facades: __all__ WebTools
 ish.facades: __all__ WorkflowGraphBuilder
+ish.facades: async def A2ARouter.append_message_async(self, request: A2aMessageAppendRequest) -> bool
+ish.facades: async def A2ARouter.clear_async(self, request: A2aClearRequest) -> bool
+ish.facades: async def A2ARouter.close_async(self) -> None
+ish.facades: async def A2ARouter.create_message_async(self, request: A2aMessageCreateRequest) -> A2aMessageCreateResponseMessage
+ish.facades: async def A2ARouter.history_async(self, request: A2aHistoryRequest) -> list[Any]
+ish.facades: async def A2ARouter.limits_async(self, request: A2aLimitsRequest) -> A2aLimitsResponse
+ish.facades: async def A2ARouter.register_endpoint_async(self, request: A2aEndpointRegisterRequest) -> bool | None
+ish.facades: async def A2ARouter.route_message_async(self, request: A2aMessageRouteRequest) -> A2aMessageRouteResponse
+ish.facades: async def A2ARouter.send_async(self, request: A2aMessageSendRequest, handlers: dict[str, ToolHandler], cancellation: Cancellation | None=None) -> A2aMessageSendResponse
+ish.facades: async def A2ARouter.stats_async(self, request: A2aStatsRequest) -> A2aStatsResponse
+ish.facades: async def A2ARouter.unregister_endpoint_async(self, request: A2aEndpointUnregisterRequest) -> bool | None
+ish.facades: async def ACPServer.close_async(self) -> None
+ish.facades: async def ACPServer.complete_turn_async(self, request: AcpCompleteTurnRequest) -> AcpCompleteTurnResponse
+ish.facades: async def ACPServer.handle_rpc_async(self, request: AcpHandleRpcRequest) -> AcpHandleRpcResponse
+ish.facades: async def ACPServer.serve_rpc_async(self, request: AcpServeRpcRequest, handlers: dict[str, ToolHandler], cancellation: Cancellation | None=None) -> Any
+ish.facades: async def ACPServer.session_status_async(self, request: AcpSessionStatusRequest) -> str | None
 ish.facades: async def AGUIEvent.close_async(self) -> None
 ish.facades: async def AGUIEvent.to_sse_async(self, request: AguiEventSseRequest) -> str | None
 ish.facades: async def AGUIEvent.validate_async(self, request: AguiEventValidateRequest) -> AguiEventValidateResponse
@@ -1938,6 +1962,8 @@ ish.facades: async def WorkflowGraphBuilder.close_async(self) -> None
 ish.facades: async def WorkflowGraphBuilder.configure_async(self, request: WorkflowGraphConfigureRequest) -> None
 ish.facades: async def WorkflowGraphBuilder.set_reducer_async(self, request: WorkflowGraphSetReducerRequest) -> None
 ish.facades: async def WorkflowGraphBuilder.validate_async(self, request: WorkflowGraphValidateRequest) -> WorkflowGraphValidateResponse
+ish.facades: class A2ARouter()
+ish.facades: class ACPServer()
 ish.facades: class AGUIEvent()
 ish.facades: class AGUIStream()
 ish.facades: class AgentsMdMemory()
@@ -1988,6 +2014,24 @@ ish.facades: class ToolDefinitions()
 ish.facades: class TransactionalSideEffect()
 ish.facades: class WebTools()
 ish.facades: class WorkflowGraphBuilder()
+ish.facades: def A2ARouter.append_message(self, request: A2aMessageAppendRequest) -> bool
+ish.facades: def A2ARouter.clear(self, request: A2aClearRequest) -> bool
+ish.facades: def A2ARouter.close(self) -> None
+ish.facades: def A2ARouter.create_message(self, request: A2aMessageCreateRequest) -> A2aMessageCreateResponseMessage
+ish.facades: def A2ARouter.handle_id(self) -> str
+ish.facades: def A2ARouter.history(self, request: A2aHistoryRequest) -> list[Any]
+ish.facades: def A2ARouter.limits(self, request: A2aLimitsRequest) -> A2aLimitsResponse
+ish.facades: def A2ARouter.register_endpoint(self, request: A2aEndpointRegisterRequest) -> bool | None
+ish.facades: def A2ARouter.route_message(self, request: A2aMessageRouteRequest) -> A2aMessageRouteResponse
+ish.facades: def A2ARouter.send(self, request: A2aMessageSendRequest, handlers: dict[str, ToolHandler], cancellation: Cancellation | None=None) -> A2aMessageSendResponse
+ish.facades: def A2ARouter.stats(self, request: A2aStatsRequest) -> A2aStatsResponse
+ish.facades: def A2ARouter.unregister_endpoint(self, request: A2aEndpointUnregisterRequest) -> bool | None
+ish.facades: def ACPServer.close(self) -> None
+ish.facades: def ACPServer.complete_turn(self, request: AcpCompleteTurnRequest) -> AcpCompleteTurnResponse
+ish.facades: def ACPServer.handle_id(self) -> str
+ish.facades: def ACPServer.handle_rpc(self, request: AcpHandleRpcRequest) -> AcpHandleRpcResponse
+ish.facades: def ACPServer.serve_rpc(self, request: AcpServeRpcRequest, handlers: dict[str, ToolHandler], cancellation: Cancellation | None=None) -> Any
+ish.facades: def ACPServer.session_status(self, request: AcpSessionStatusRequest) -> str | None
 ish.facades: def AGUIEvent.close(self) -> None
 ish.facades: def AGUIEvent.handle_id(self) -> str
 ish.facades: def AGUIEvent.to_sse(self, request: AguiEventSseRequest) -> str | None
@@ -2525,6 +2569,7 @@ ish.handlers: field AgentHandlers.policy_decision: PolicyDecisionHandler | None 
 ish.handlers: field AgentHandlers.stream: StreamHandler | None = None
 ish.handlers: field AgentHandlers.tool_stages: ToolHandler | None = None
 ish.handlers: field AgentHandlers.tools: list[HostTool] = field(default_factory=list)
+ish.handlers: field AgentHandlers.workflows: list[HostWorkflow] = field(default_factory=list)
 ish.handlers: field HostSubagent.descriptor: HostSubagentDescriptor
 ish.handlers: field HostSubagent.handler: ToolHandler
 ish.handlers: field HostTool.descriptor: ToolDescriptor

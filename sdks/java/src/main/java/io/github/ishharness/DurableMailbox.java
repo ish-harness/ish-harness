@@ -53,51 +53,51 @@ public final class DurableMailbox implements AutoCloseable {
     });
   }
 
-  public Long send(EventsDurableMailboxSendRequest request) {
+  public EventsDurableMailboxSendResponse send(EventsDurableMailboxSendRequest request) {
     EventsDurableMailboxSendRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsDurableMailboxSendRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     EventsDurableMailboxSendResponse response = client.call("events.durable_mailbox.send", Json.enc(prepared, EventsDurableMailboxSendRequest::encode), EventsDurableMailboxSendResponse::decode);
-    return response.sequence();
+    return response;
   }
 
   /** The async counterpart of `send`. */
-  public CompletableFuture<Long> sendAsync(EventsDurableMailboxSendRequest request) {
+  public CompletableFuture<EventsDurableMailboxSendResponse> sendAsync(EventsDurableMailboxSendRequest request) {
     return client.async(() -> send(request));
   }
 
-  public Optional<Map<String, JsonNode>> pop(EventsDurableMailboxPopRequest request) {
+  public EventsDurableMailboxPopResponse pop(EventsDurableMailboxPopRequest request) {
     EventsDurableMailboxPopRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsDurableMailboxPopRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     EventsDurableMailboxPopResponse response = client.call("events.durable_mailbox.pop", Json.enc(prepared, EventsDurableMailboxPopRequest::encode), EventsDurableMailboxPopResponse::decode);
-    return response.message();
+    return response;
   }
 
   /** The async counterpart of `pop`. */
-  public CompletableFuture<Optional<Map<String, JsonNode>>> popAsync(EventsDurableMailboxPopRequest request) {
+  public CompletableFuture<EventsDurableMailboxPopResponse> popAsync(EventsDurableMailboxPopRequest request) {
     return client.async(() -> pop(request));
   }
 
-  public Optional<EventsDurableMailboxClaimResponseClaim> claim(EventsDurableMailboxClaimRequest request) {
+  public EventsDurableMailboxClaimResponse claim(EventsDurableMailboxClaimRequest request) {
     EventsDurableMailboxClaimRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsDurableMailboxClaimRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     EventsDurableMailboxClaimResponse response = client.call("events.durable_mailbox.claim", Json.enc(prepared, EventsDurableMailboxClaimRequest::encode), EventsDurableMailboxClaimResponse::decode);
-    return response.claim();
+    return response;
   }
 
   /** The async counterpart of `claim`. */
-  public CompletableFuture<Optional<EventsDurableMailboxClaimResponseClaim>> claimAsync(EventsDurableMailboxClaimRequest request) {
+  public CompletableFuture<EventsDurableMailboxClaimResponse> claimAsync(EventsDurableMailboxClaimRequest request) {
     return client.async(() -> claim(request));
   }
 
-  public Boolean ack(EventsDurableMailboxAckRequest request) {
+  public EventsDurableMailboxAckResponse ack(EventsDurableMailboxAckRequest request) {
     EventsDurableMailboxAckRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsDurableMailboxAckRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     EventsDurableMailboxAckResponse response = client.call("events.durable_mailbox.ack", Json.enc(prepared, EventsDurableMailboxAckRequest::encode), EventsDurableMailboxAckResponse::decode);
-    return response.acknowledged();
+    return response;
   }
 
   /** The async counterpart of `ack`. */
-  public CompletableFuture<Boolean> ackAsync(EventsDurableMailboxAckRequest request) {
+  public CompletableFuture<EventsDurableMailboxAckResponse> ackAsync(EventsDurableMailboxAckRequest request) {
     return client.async(() -> ack(request));
   }
 
@@ -111,53 +111,5 @@ public final class DurableMailbox implements AutoCloseable {
   /** The async counterpart of `stats`. */
   public CompletableFuture<EventsDurableMailboxStatsResponse> statsAsync(EventsDurableMailboxStatsRequest request) {
     return client.async(() -> stats(request));
-  }
-
-  public Long len(EventsDurableMailboxStatsRequest request) {
-    EventsDurableMailboxStatsRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsDurableMailboxStatsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
-    EventsDurableMailboxStatsResponse response = client.call("events.durable_mailbox.stats", Json.enc(prepared, EventsDurableMailboxStatsRequest::encode), EventsDurableMailboxStatsResponse::decode);
-    return response.len();
-  }
-
-  /** The async counterpart of `len`. */
-  public CompletableFuture<Long> lenAsync(EventsDurableMailboxStatsRequest request) {
-    return client.async(() -> len(request));
-  }
-
-  public Boolean isEmpty(EventsDurableMailboxStatsRequest request) {
-    EventsDurableMailboxStatsRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsDurableMailboxStatsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
-    EventsDurableMailboxStatsResponse response = client.call("events.durable_mailbox.stats", Json.enc(prepared, EventsDurableMailboxStatsRequest::encode), EventsDurableMailboxStatsResponse::decode);
-    return response.isEmpty();
-  }
-
-  /** The async counterpart of `is_empty`. */
-  public CompletableFuture<Boolean> isEmptyAsync(EventsDurableMailboxStatsRequest request) {
-    return client.async(() -> isEmpty(request));
-  }
-
-  public Long currentBytes(EventsDurableMailboxStatsRequest request) {
-    EventsDurableMailboxStatsRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsDurableMailboxStatsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
-    EventsDurableMailboxStatsResponse response = client.call("events.durable_mailbox.stats", Json.enc(prepared, EventsDurableMailboxStatsRequest::encode), EventsDurableMailboxStatsResponse::decode);
-    return response.currentBytes();
-  }
-
-  /** The async counterpart of `current_bytes`. */
-  public CompletableFuture<Long> currentBytesAsync(EventsDurableMailboxStatsRequest request) {
-    return client.async(() -> currentBytes(request));
-  }
-
-  public EventsDurableMailboxStatsResponseQuota quota(EventsDurableMailboxStatsRequest request) {
-    EventsDurableMailboxStatsRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsDurableMailboxStatsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
-    EventsDurableMailboxStatsResponse response = client.call("events.durable_mailbox.stats", Json.enc(prepared, EventsDurableMailboxStatsRequest::encode), EventsDurableMailboxStatsResponse::decode);
-    return response.quota();
-  }
-
-  /** The async counterpart of `quota`. */
-  public CompletableFuture<EventsDurableMailboxStatsResponseQuota> quotaAsync(EventsDurableMailboxStatsRequest request) {
-    return client.async(() -> quota(request));
   }
 }

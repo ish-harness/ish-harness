@@ -65,39 +65,27 @@ public final class PermissionsManager implements AutoCloseable {
     return client.async(() -> explain(request));
   }
 
-  public Boolean check(PermissionsCheckRequest request) {
-    PermissionsCheckRequest prepared = Optional.ofNullable(request).orElseGet(() -> PermissionsCheckRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
-    PermissionsCheckResponse response = client.call("permissions.check", Json.enc(prepared, PermissionsCheckRequest::encode), PermissionsCheckResponse::decode);
-    return response.allowed();
-  }
-
-  /** The async counterpart of `check`. */
-  public CompletableFuture<Boolean> checkAsync(PermissionsCheckRequest request) {
-    return client.async(() -> check(request));
-  }
-
-  public Optional<Boolean> checkFileTool(PermissionsCheckFileToolRequest request) {
+  public PermissionsCheckFileToolResponse checkFileTool(PermissionsCheckFileToolRequest request) {
     PermissionsCheckFileToolRequest prepared = Optional.ofNullable(request).orElseGet(() -> PermissionsCheckFileToolRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     PermissionsCheckFileToolResponse response = client.call("permissions.check_file_tool", Json.enc(prepared, PermissionsCheckFileToolRequest::encode), PermissionsCheckFileToolResponse::decode);
-    return response.allowed();
+    return response;
   }
 
   /** The async counterpart of `check_file_tool`. */
-  public CompletableFuture<Optional<Boolean>> checkFileToolAsync(PermissionsCheckFileToolRequest request) {
+  public CompletableFuture<PermissionsCheckFileToolResponse> checkFileToolAsync(PermissionsCheckFileToolRequest request) {
     return client.async(() -> checkFileTool(request));
   }
 
-  public Optional<Map<String, JsonNode>> explainFileTool(PermissionsExplainFileToolRequest request) {
+  public PermissionsExplainFileToolResponse explainFileTool(PermissionsExplainFileToolRequest request) {
     PermissionsExplainFileToolRequest prepared = Optional.ofNullable(request).orElseGet(() -> PermissionsExplainFileToolRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     PermissionsExplainFileToolResponse response = client.call("permissions.explain_file_tool", Json.enc(prepared, PermissionsExplainFileToolRequest::encode), PermissionsExplainFileToolResponse::decode);
-    return response.decision();
+    return response;
   }
 
   /** The async counterpart of `explain_file_tool`. */
-  public CompletableFuture<Optional<Map<String, JsonNode>>> explainFileToolAsync(PermissionsExplainFileToolRequest request) {
+  public CompletableFuture<PermissionsExplainFileToolResponse> explainFileToolAsync(PermissionsExplainFileToolRequest request) {
     return client.async(() -> explainFileTool(request));
   }
 

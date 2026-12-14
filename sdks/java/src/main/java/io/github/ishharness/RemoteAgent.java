@@ -39,15 +39,15 @@ public final class RemoteAgent implements AutoCloseable {
     });
   }
 
-  public Map<String, JsonNode> run(RemoteAgentRunRequest request) {
+  public RemoteAgentRunResponse run(RemoteAgentRunRequest request) {
     RemoteAgentRunRequest prepared = Optional.ofNullable(request).orElseGet(() -> RemoteAgentRunRequest.builder().build()).toBuilder()
         .url(request.url().or(() -> options.url()).orElse(null)).apiKey(request.apiKey().or(() -> options.apiKey()).orElse(null)).timeout(request.timeout().or(() -> options.timeout()).orElse(null)).build();
     RemoteAgentRunResponse response = client.call("remote_agent.run", Json.enc(prepared, RemoteAgentRunRequest::encode), RemoteAgentRunResponse::decode);
-    return response.result();
+    return response;
   }
 
   /** The async counterpart of `run`. */
-  public CompletableFuture<Map<String, JsonNode>> runAsync(RemoteAgentRunRequest request) {
+  public CompletableFuture<RemoteAgentRunResponse> runAsync(RemoteAgentRunRequest request) {
     return client.async(() -> run(request));
   }
 }

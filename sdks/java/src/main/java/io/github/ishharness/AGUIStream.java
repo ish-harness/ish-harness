@@ -53,15 +53,15 @@ public final class AGUIStream implements AutoCloseable {
     });
   }
 
-  public Double emit(AguiStreamEmitRequest request) {
+  public AguiStreamEmitResponse emit(AguiStreamEmitRequest request) {
     AguiStreamEmitRequest prepared = Optional.ofNullable(request).orElseGet(() -> AguiStreamEmitRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     AguiStreamEmitResponse response = client.call("agui.stream.emit", Json.enc(prepared, AguiStreamEmitRequest::encode), AguiStreamEmitResponse::decode);
-    return response.timestamp();
+    return response;
   }
 
   /** The async counterpart of `emit`. */
-  public CompletableFuture<Double> emitAsync(AguiStreamEmitRequest request) {
+  public CompletableFuture<AguiStreamEmitResponse> emitAsync(AguiStreamEmitRequest request) {
     return client.async(() -> emit(request));
   }
 
@@ -77,15 +77,15 @@ public final class AGUIStream implements AutoCloseable {
     return client.async(() -> receive(request));
   }
 
-  public Boolean closeStream(AguiStreamCloseRequest request) {
+  public AguiStreamCloseResponse closeStream(AguiStreamCloseRequest request) {
     AguiStreamCloseRequest prepared = Optional.ofNullable(request).orElseGet(() -> AguiStreamCloseRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     AguiStreamCloseResponse response = client.call("agui.stream.close", Json.enc(prepared, AguiStreamCloseRequest::encode), AguiStreamCloseResponse::decode);
-    return response.closed();
+    return response;
   }
 
   /** The async counterpart of `close_stream`. */
-  public CompletableFuture<Boolean> closeStreamAsync(AguiStreamCloseRequest request) {
+  public CompletableFuture<AguiStreamCloseResponse> closeStreamAsync(AguiStreamCloseRequest request) {
     return client.async(() -> closeStream(request));
   }
 }

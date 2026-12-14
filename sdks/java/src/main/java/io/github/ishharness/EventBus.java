@@ -60,51 +60,51 @@ public final class EventBus implements AutoCloseable {
     return Optional.ofNullable(created).map(created -> created.grammar());
   }
 
-  public EventsPublishResponseEvent publish(EventsPublishRequest request) {
+  public EventsPublishResponse publish(EventsPublishRequest request) {
     EventsPublishRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsPublishRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     EventsPublishResponse response = client.call("events.publish", Json.enc(prepared, EventsPublishRequest::encode), EventsPublishResponse::decode);
-    return response.event();
+    return response;
   }
 
   /** The async counterpart of `publish`. */
-  public CompletableFuture<EventsPublishResponseEvent> publishAsync(EventsPublishRequest request) {
+  public CompletableFuture<EventsPublishResponse> publishAsync(EventsPublishRequest request) {
     return client.async(() -> publish(request));
   }
 
-  public List<EventsPublishBatchResponseEventsItem> publishBatch(EventsPublishBatchRequest request) {
+  public EventsPublishBatchResponse publishBatch(EventsPublishBatchRequest request) {
     EventsPublishBatchRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsPublishBatchRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     EventsPublishBatchResponse response = client.call("events.publish_batch", Json.enc(prepared, EventsPublishBatchRequest::encode), EventsPublishBatchResponse::decode);
-    return response.events();
+    return response;
   }
 
   /** The async counterpart of `publish_batch`. */
-  public CompletableFuture<List<EventsPublishBatchResponseEventsItem>> publishBatchAsync(EventsPublishBatchRequest request) {
+  public CompletableFuture<EventsPublishBatchResponse> publishBatchAsync(EventsPublishBatchRequest request) {
     return client.async(() -> publishBatch(request));
   }
 
-  public Optional<String> subscribe(EventsSubscribeRequest request) {
+  public EventsSubscribeResponse subscribe(EventsSubscribeRequest request) {
     EventsSubscribeRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsSubscribeRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     EventsSubscribeResponse response = client.call("events.subscribe", Json.enc(prepared, EventsSubscribeRequest::encode), EventsSubscribeResponse::decode);
-    return response.subscription();
+    return response;
   }
 
   /** The async counterpart of `subscribe`. */
-  public CompletableFuture<Optional<String>> subscribeAsync(EventsSubscribeRequest request) {
+  public CompletableFuture<EventsSubscribeResponse> subscribeAsync(EventsSubscribeRequest request) {
     return client.async(() -> subscribe(request));
   }
 
-  public Boolean unsubscribe(EventsUnsubscribeRequest request) {
+  public EventsUnsubscribeResponse unsubscribe(EventsUnsubscribeRequest request) {
     EventsUnsubscribeRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsUnsubscribeRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     EventsUnsubscribeResponse response = client.call("events.unsubscribe", Json.enc(prepared, EventsUnsubscribeRequest::encode), EventsUnsubscribeResponse::decode);
-    return response.unsubscribed();
+    return response;
   }
 
   /** The async counterpart of `unsubscribe`. */
-  public CompletableFuture<Boolean> unsubscribeAsync(EventsUnsubscribeRequest request) {
+  public CompletableFuture<EventsUnsubscribeResponse> unsubscribeAsync(EventsUnsubscribeRequest request) {
     return client.async(() -> unsubscribe(request));
   }
 
@@ -120,15 +120,15 @@ public final class EventBus implements AutoCloseable {
     return client.async(() -> poll(request));
   }
 
-  public List<EventsHistoryResponseEventsItem> history(EventsHistoryRequest request) {
+  public EventsHistoryResponse history(EventsHistoryRequest request) {
     EventsHistoryRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsHistoryRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     EventsHistoryResponse response = client.call("events.history", Json.enc(prepared, EventsHistoryRequest::encode), EventsHistoryResponse::decode);
-    return response.events();
+    return response;
   }
 
   /** The async counterpart of `history`. */
-  public CompletableFuture<List<EventsHistoryResponseEventsItem>> historyAsync(EventsHistoryRequest request) {
+  public CompletableFuture<EventsHistoryResponse> historyAsync(EventsHistoryRequest request) {
     return client.async(() -> history(request));
   }
 
@@ -146,40 +146,40 @@ public final class EventBus implements AutoCloseable {
     });
   }
 
-  public List<EventsInboxResponseEventsItem> inbox(EventsInboxRequest request) {
+  public EventsInboxResponse inbox(EventsInboxRequest request) {
     EventsInboxRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsInboxRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     EventsInboxResponse response = client.call("events.inbox", Json.enc(prepared, EventsInboxRequest::encode), EventsInboxResponse::decode);
-    return response.events();
+    return response;
   }
 
   /** The async counterpart of `inbox`. */
-  public CompletableFuture<List<EventsInboxResponseEventsItem>> inboxAsync(EventsInboxRequest request) {
+  public CompletableFuture<EventsInboxResponse> inboxAsync(EventsInboxRequest request) {
     return client.async(() -> inbox(request));
   }
 
-  public Boolean matchesTopic(EventsMatchesTopicRequest request) {
+  public EventsMatchesTopicResponse matchesTopic(EventsMatchesTopicRequest request) {
     EventsMatchesTopicRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsMatchesTopicRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     EventsMatchesTopicResponse response = client.call("events.matches_topic", Json.enc(prepared, EventsMatchesTopicRequest::encode), EventsMatchesTopicResponse::decode);
-    return response.matches();
+    return response;
   }
 
   /** The async counterpart of `matches_topic`. */
-  public CompletableFuture<Boolean> matchesTopicAsync(EventsMatchesTopicRequest request) {
+  public CompletableFuture<EventsMatchesTopicResponse> matchesTopicAsync(EventsMatchesTopicRequest request) {
     return client.async(() -> matchesTopic(request));
   }
 
   /** ISH events.failures request/response */
-  public List<Map<String, JsonNode>> deliveryFailures(EventsFailuresRequest request) {
+  public EventsFailuresResponse deliveryFailures(EventsFailuresRequest request) {
     EventsFailuresRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsFailuresRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     EventsFailuresResponse response = client.call("events.failures", Json.enc(prepared, EventsFailuresRequest::encode), EventsFailuresResponse::decode);
-    return response.failures();
+    return response;
   }
 
   /** The async counterpart of `delivery_failures`. */
-  public CompletableFuture<List<Map<String, JsonNode>>> deliveryFailuresAsync(EventsFailuresRequest request) {
+  public CompletableFuture<EventsFailuresResponse> deliveryFailuresAsync(EventsFailuresRequest request) {
     return client.async(() -> deliveryFailures(request));
   }
 
@@ -213,39 +213,39 @@ public final class EventBus implements AutoCloseable {
     });
   }
 
-  public String registerCallback(EventsCallbackRegisterRequest request) {
+  public EventsCallbackRegisterResponse registerCallback(EventsCallbackRegisterRequest request) {
     EventsCallbackRegisterRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsCallbackRegisterRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     EventsCallbackRegisterResponse response = client.call("events.callback.register", Json.enc(prepared, EventsCallbackRegisterRequest::encode), EventsCallbackRegisterResponse::decode);
-    return response.registrationId();
+    return response;
   }
 
   /** The async counterpart of `register_callback`. */
-  public CompletableFuture<String> registerCallbackAsync(EventsCallbackRegisterRequest request) {
+  public CompletableFuture<EventsCallbackRegisterResponse> registerCallbackAsync(EventsCallbackRegisterRequest request) {
     return client.async(() -> registerCallback(request));
   }
 
-  public Boolean unregisterCallback(EventsCallbackUnregisterRequest request) {
+  public EventsCallbackUnregisterResponse unregisterCallback(EventsCallbackUnregisterRequest request) {
     EventsCallbackUnregisterRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsCallbackUnregisterRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     EventsCallbackUnregisterResponse response = client.call("events.callback.unregister", Json.enc(prepared, EventsCallbackUnregisterRequest::encode), EventsCallbackUnregisterResponse::decode);
-    return response.unregistered();
+    return response;
   }
 
   /** The async counterpart of `unregister_callback`. */
-  public CompletableFuture<Boolean> unregisterCallbackAsync(EventsCallbackUnregisterRequest request) {
+  public CompletableFuture<EventsCallbackUnregisterResponse> unregisterCallbackAsync(EventsCallbackUnregisterRequest request) {
     return client.async(() -> unregisterCallback(request));
   }
 
-  public List<EventsCallbackPlanResponseCallbacksItem> callbackPlan(EventsCallbackPlanRequest request) {
+  public EventsCallbackPlanResponse callbackPlan(EventsCallbackPlanRequest request) {
     EventsCallbackPlanRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsCallbackPlanRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     EventsCallbackPlanResponse response = client.call("events.callback.plan", Json.enc(prepared, EventsCallbackPlanRequest::encode), EventsCallbackPlanResponse::decode);
-    return response.callbacks();
+    return response;
   }
 
   /** The async counterpart of `callback_plan`. */
-  public CompletableFuture<List<EventsCallbackPlanResponseCallbacksItem>> callbackPlanAsync(EventsCallbackPlanRequest request) {
+  public CompletableFuture<EventsCallbackPlanResponse> callbackPlanAsync(EventsCallbackPlanRequest request) {
     return client.async(() -> callbackPlan(request));
   }
 
@@ -263,15 +263,15 @@ public final class EventBus implements AutoCloseable {
     });
   }
 
-  public List<Map<String, JsonNode>> agentTools(EventsAgentToolsRequest request) {
+  public EventsAgentToolsResponse agentTools(EventsAgentToolsRequest request) {
     EventsAgentToolsRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsAgentToolsRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     EventsAgentToolsResponse response = client.call("events.agent_tools", Json.enc(prepared, EventsAgentToolsRequest::encode), EventsAgentToolsResponse::decode);
-    return response.tools();
+    return response;
   }
 
   /** The async counterpart of `agent_tools`. */
-  public CompletableFuture<List<Map<String, JsonNode>>> agentToolsAsync(EventsAgentToolsRequest request) {
+  public CompletableFuture<EventsAgentToolsResponse> agentToolsAsync(EventsAgentToolsRequest request) {
     return client.async(() -> agentTools(request));
   }
 

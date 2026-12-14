@@ -53,51 +53,51 @@ public final class BM25Index implements AutoCloseable {
     });
   }
 
-  public Long addDocument(Bm25AddRequest request) {
+  public Bm25AddResponse addDocument(Bm25AddRequest request) {
     Bm25AddRequest prepared = Optional.ofNullable(request).orElseGet(() -> Bm25AddRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     Bm25AddResponse response = client.call("bm25.add", Json.enc(prepared, Bm25AddRequest::encode), Bm25AddResponse::decode);
-    return response.docId();
+    return response;
   }
 
   /** The async counterpart of `add_document`. */
-  public CompletableFuture<Long> addDocumentAsync(Bm25AddRequest request) {
+  public CompletableFuture<Bm25AddResponse> addDocumentAsync(Bm25AddRequest request) {
     return client.async(() -> addDocument(request));
   }
 
-  public Long numDocs(Bm25NumDocsRequest request) {
+  public Bm25NumDocsResponse numDocs(Bm25NumDocsRequest request) {
     Bm25NumDocsRequest prepared = Optional.ofNullable(request).orElseGet(() -> Bm25NumDocsRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     Bm25NumDocsResponse response = client.call("bm25.num_docs", Json.enc(prepared, Bm25NumDocsRequest::encode), Bm25NumDocsResponse::decode);
-    return response.numDocs();
+    return response;
   }
 
   /** The async counterpart of `num_docs`. */
-  public CompletableFuture<Long> numDocsAsync(Bm25NumDocsRequest request) {
+  public CompletableFuture<Bm25NumDocsResponse> numDocsAsync(Bm25NumDocsRequest request) {
     return client.async(() -> numDocs(request));
   }
 
-  public List<Bm25SearchResponseResultsItem> search(Bm25SearchRequest request) {
+  public Bm25SearchResponse search(Bm25SearchRequest request) {
     Bm25SearchRequest prepared = Optional.ofNullable(request).orElseGet(() -> Bm25SearchRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     Bm25SearchResponse response = client.call("bm25.search", Json.enc(prepared, Bm25SearchRequest::encode), Bm25SearchResponse::decode);
-    return response.results();
+    return response;
   }
 
   /** The async counterpart of `search`. */
-  public CompletableFuture<List<Bm25SearchResponseResultsItem>> searchAsync(Bm25SearchRequest request) {
+  public CompletableFuture<Bm25SearchResponse> searchAsync(Bm25SearchRequest request) {
     return client.async(() -> search(request));
   }
 
-  public List<String> tokenize(Bm25TokenizeRequest request) {
+  public Bm25TokenizeResponse tokenize(Bm25TokenizeRequest request) {
     Bm25TokenizeRequest prepared = Optional.ofNullable(request).orElseGet(() -> Bm25TokenizeRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     Bm25TokenizeResponse response = client.call("bm25.tokenize", Json.enc(prepared, Bm25TokenizeRequest::encode), Bm25TokenizeResponse::decode);
-    return response.tokens();
+    return response;
   }
 
   /** The async counterpart of `tokenize`. */
-  public CompletableFuture<List<String>> tokenizeAsync(Bm25TokenizeRequest request) {
+  public CompletableFuture<Bm25TokenizeResponse> tokenizeAsync(Bm25TokenizeRequest request) {
     return client.async(() -> tokenize(request));
   }
 }

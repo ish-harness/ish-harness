@@ -79,63 +79,63 @@ public final class SkillCatalog implements AutoCloseable {
     return client.async(() -> addSearchPath(request));
   }
 
-  public Boolean remove(SkillsRemoveRequest request) {
+  public SkillsRemoveResponse remove(SkillsRemoveRequest request) {
     SkillsRemoveRequest prepared = Optional.ofNullable(request).orElseGet(() -> SkillsRemoveRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     SkillsRemoveResponse response = client.call("skills.remove", Json.enc(prepared, SkillsRemoveRequest::encode), SkillsRemoveResponse::decode);
-    return response.removed();
+    return response;
   }
 
   /** The async counterpart of `remove`. */
-  public CompletableFuture<Boolean> removeAsync(SkillsRemoveRequest request) {
+  public CompletableFuture<SkillsRemoveResponse> removeAsync(SkillsRemoveRequest request) {
     return client.async(() -> remove(request));
   }
 
-  public Optional<String> get(SkillsGetRequest request) {
+  public SkillsGetResponse get(SkillsGetRequest request) {
     SkillsGetRequest prepared = Optional.ofNullable(request).orElseGet(() -> SkillsGetRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     SkillsGetResponse response = client.call("skills.get", Json.enc(prepared, SkillsGetRequest::encode), SkillsGetResponse::decode);
-    return response.content();
+    return response;
   }
 
   /** The async counterpart of `get`. */
-  public CompletableFuture<Optional<String>> getAsync(SkillsGetRequest request) {
+  public CompletableFuture<SkillsGetResponse> getAsync(SkillsGetRequest request) {
     return client.async(() -> get(request));
   }
 
-  public List<List<String>> list(SkillsListRequest request) {
+  public SkillsListResponse list(SkillsListRequest request) {
     SkillsListRequest prepared = Optional.ofNullable(request).orElseGet(() -> SkillsListRequest.builder().build()).toBuilder()
         .handle(handle.id()).records(false).build();
     SkillsListResponse response = client.call("skills.list", Json.enc(prepared, SkillsListRequest::encode), SkillsListResponse::decode);
-    return response.skills();
+    return response;
   }
 
   /** The async counterpart of `list`. */
-  public CompletableFuture<List<List<String>>> listAsync(SkillsListRequest request) {
+  public CompletableFuture<SkillsListResponse> listAsync(SkillsListRequest request) {
     return client.async(() -> list(request));
   }
 
-  public List<String> search(SkillsSearchRequest request) {
+  public SkillsSearchResponse search(SkillsSearchRequest request) {
     SkillsSearchRequest prepared = Optional.ofNullable(request).orElseGet(() -> SkillsSearchRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     SkillsSearchResponse response = client.call("skills.search", Json.enc(prepared, SkillsSearchRequest::encode), SkillsSearchResponse::decode);
-    return response.skills();
+    return response;
   }
 
   /** The async counterpart of `search`. */
-  public CompletableFuture<List<String>> searchAsync(SkillsSearchRequest request) {
+  public CompletableFuture<SkillsSearchResponse> searchAsync(SkillsSearchRequest request) {
     return client.async(() -> search(request));
   }
 
-  public String getCatalogPrompt(SkillsPromptRequest request) {
+  public SkillsPromptResponse getCatalogPrompt(SkillsPromptRequest request) {
     SkillsPromptRequest prepared = Optional.ofNullable(request).orElseGet(() -> SkillsPromptRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     SkillsPromptResponse response = client.call("skills.prompt", Json.enc(prepared, SkillsPromptRequest::encode), SkillsPromptResponse::decode);
-    return response.prompt();
+    return response;
   }
 
   /** The async counterpart of `get_catalog_prompt`. */
-  public CompletableFuture<String> getCatalogPromptAsync(SkillsPromptRequest request) {
+  public CompletableFuture<SkillsPromptResponse> getCatalogPromptAsync(SkillsPromptRequest request) {
     return client.async(() -> getCatalogPrompt(request));
   }
 
@@ -173,27 +173,27 @@ public final class SkillCatalog implements AutoCloseable {
     return client.async(() -> activate(request));
   }
 
-  public List<String> activeSkills(SkillsActiveRequest request) {
+  public SkillsActiveResponse activeSkills(SkillsActiveRequest request) {
     SkillsActiveRequest prepared = Optional.ofNullable(request).orElseGet(() -> SkillsActiveRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     SkillsActiveResponse response = client.call("skills.active", Json.enc(prepared, SkillsActiveRequest::encode), SkillsActiveResponse::decode);
-    return response.activeSkills();
+    return response;
   }
 
   /** The async counterpart of `active_skills`. */
-  public CompletableFuture<List<String>> activeSkillsAsync(SkillsActiveRequest request) {
+  public CompletableFuture<SkillsActiveResponse> activeSkillsAsync(SkillsActiveRequest request) {
     return client.async(() -> activeSkills(request));
   }
 
-  public List<String> deactivate(SkillsDeactivateRequest request) {
+  public SkillsDeactivateResponse deactivate(SkillsDeactivateRequest request) {
     SkillsDeactivateRequest prepared = Optional.ofNullable(request).orElseGet(() -> SkillsDeactivateRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     SkillsDeactivateResponse response = client.call("skills.deactivate", Json.enc(prepared, SkillsDeactivateRequest::encode), SkillsDeactivateResponse::decode);
-    return response.activeSkills();
+    return response;
   }
 
   /** The async counterpart of `deactivate`. */
-  public CompletableFuture<List<String>> deactivateAsync(SkillsDeactivateRequest request) {
+  public CompletableFuture<SkillsDeactivateResponse> deactivateAsync(SkillsDeactivateRequest request) {
     return client.async(() -> deactivate(request));
   }
 
@@ -207,23 +207,23 @@ public final class SkillCatalog implements AutoCloseable {
     return client.async(() -> activationTransition(request));
   }
 
-  public List<String> listFiles(SkillsListFilesRequest request) {
+  public SkillsListFilesResponse listFiles(SkillsListFilesRequest request) {
     SkillsListFilesResponse response = client.call("skills.list_files", Json.enc(request, SkillsListFilesRequest::encode), SkillsListFilesResponse::decode);
-    return response.files();
+    return response;
   }
 
   /** The async counterpart of `list_files`. */
-  public CompletableFuture<List<String>> listFilesAsync(SkillsListFilesRequest request) {
+  public CompletableFuture<SkillsListFilesResponse> listFilesAsync(SkillsListFilesRequest request) {
     return client.async(() -> listFiles(request));
   }
 
-  public String readReference(SkillsReadReferenceRequest request) {
+  public SkillsReadReferenceResponse readReference(SkillsReadReferenceRequest request) {
     SkillsReadReferenceResponse response = client.call("skills.read_reference", Json.enc(request, SkillsReadReferenceRequest::encode), SkillsReadReferenceResponse::decode);
-    return response.content();
+    return response;
   }
 
   /** The async counterpart of `read_reference`. */
-  public CompletableFuture<String> readReferenceAsync(SkillsReadReferenceRequest request) {
+  public CompletableFuture<SkillsReadReferenceResponse> readReferenceAsync(SkillsReadReferenceRequest request) {
     return client.async(() -> readReference(request));
   }
 
@@ -237,38 +237,38 @@ public final class SkillCatalog implements AutoCloseable {
     return client.async(() -> parseMarkdown(request));
   }
 
-  public String attachPrompt(SkillsAttachPromptRequest request) {
+  public SkillsAttachPromptResponse attachPrompt(SkillsAttachPromptRequest request) {
     SkillsAttachPromptResponse response = client.call("skills.attach_prompt", Json.enc(request, SkillsAttachPromptRequest::encode), SkillsAttachPromptResponse::decode);
-    return response.prompt();
+    return response;
   }
 
   /** The async counterpart of `attach_prompt`. */
-  public CompletableFuture<String> attachPromptAsync(SkillsAttachPromptRequest request) {
+  public CompletableFuture<SkillsAttachPromptResponse> attachPromptAsync(SkillsAttachPromptRequest request) {
     return client.async(() -> attachPrompt(request));
   }
 
-  public List<Map<String, JsonNode>> agentTools(SkillsAgentToolsRequest request) {
+  public SkillsAgentToolsResponse agentTools(SkillsAgentToolsRequest request) {
     SkillsAgentToolsRequest prepared = Optional.ofNullable(request).orElseGet(() -> SkillsAgentToolsRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     SkillsAgentToolsResponse response = client.call("skills.agent_tools", Json.enc(prepared, SkillsAgentToolsRequest::encode), SkillsAgentToolsResponse::decode);
-    return response.tools();
+    return response;
   }
 
   /** The async counterpart of `agent_tools`. */
-  public CompletableFuture<List<Map<String, JsonNode>>> agentToolsAsync(SkillsAgentToolsRequest request) {
+  public CompletableFuture<SkillsAgentToolsResponse> agentToolsAsync(SkillsAgentToolsRequest request) {
     return client.async(() -> agentTools(request));
   }
 
   /** Bind a tool to a skill of this catalog: an agent run exposes it only while the skill is active. */
-  public SkillsBindToolResponseTool bindTool(SkillsBindToolRequest request) {
+  public SkillsBindToolResponse bindTool(SkillsBindToolRequest request) {
     SkillsBindToolRequest prepared = Optional.ofNullable(request).orElseGet(() -> SkillsBindToolRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     SkillsBindToolResponse response = client.call("skills.bind_tool", Json.enc(prepared, SkillsBindToolRequest::encode), SkillsBindToolResponse::decode);
-    return response.tool();
+    return response;
   }
 
   /** The async counterpart of `bind_tool`. */
-  public CompletableFuture<SkillsBindToolResponseTool> bindToolAsync(SkillsBindToolRequest request) {
+  public CompletableFuture<SkillsBindToolResponse> bindToolAsync(SkillsBindToolRequest request) {
     return client.async(() -> bindTool(request));
   }
 }

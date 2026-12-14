@@ -37,33 +37,33 @@ public final class SecurityClient implements AutoCloseable {
     });
   }
 
-  public String sanitize(SecuritySanitizeRequest request) {
+  public SecuritySanitizeResponse sanitize(SecuritySanitizeRequest request) {
     SecuritySanitizeResponse response = client.call("security.sanitize", Json.enc(request, SecuritySanitizeRequest::encode), SecuritySanitizeResponse::decode);
-    return response.sanitized();
+    return response;
   }
 
   /** The async counterpart of `sanitize`. */
-  public CompletableFuture<String> sanitizeAsync(SecuritySanitizeRequest request) {
+  public CompletableFuture<SecuritySanitizeResponse> sanitizeAsync(SecuritySanitizeRequest request) {
     return client.async(() -> sanitize(request));
   }
 
-  public Boolean checkDomain(SecurityCheckDomainRequest request) {
+  public SecurityCheckDomainResponse checkDomain(SecurityCheckDomainRequest request) {
     SecurityCheckDomainResponse response = client.call("security.check_domain", Json.enc(request, SecurityCheckDomainRequest::encode), SecurityCheckDomainResponse::decode);
-    return response.allowed();
+    return response;
   }
 
   /** The async counterpart of `check_domain`. */
-  public CompletableFuture<Boolean> checkDomainAsync(SecurityCheckDomainRequest request) {
+  public CompletableFuture<SecurityCheckDomainResponse> checkDomainAsync(SecurityCheckDomainRequest request) {
     return client.async(() -> checkDomain(request));
   }
 
-  public Optional<String> findForgedSecret(SecurityFindForgedSecretRequest request) {
+  public SecurityFindForgedSecretResponse findForgedSecret(SecurityFindForgedSecretRequest request) {
     SecurityFindForgedSecretResponse response = client.call("security.find_forged_secret", Json.enc(request, SecurityFindForgedSecretRequest::encode), SecurityFindForgedSecretResponse::decode);
-    return response.path();
+    return response;
   }
 
   /** The async counterpart of `find_forged_secret`. */
-  public CompletableFuture<Optional<String>> findForgedSecretAsync(SecurityFindForgedSecretRequest request) {
+  public CompletableFuture<SecurityFindForgedSecretResponse> findForgedSecretAsync(SecurityFindForgedSecretRequest request) {
     return client.async(() -> findForgedSecret(request));
   }
 }

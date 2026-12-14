@@ -60,15 +60,15 @@ public final class AgentsMdMemory implements AutoCloseable {
     return Optional.ofNullable(created).map(created -> created.path());
   }
 
-  public String load(AgentsMdLoadRequest request) {
+  public AgentsMdLoadResponse load(AgentsMdLoadRequest request) {
     AgentsMdLoadRequest prepared = Optional.ofNullable(request).orElseGet(() -> AgentsMdLoadRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     AgentsMdLoadResponse response = client.call("agents_md.load", Json.enc(prepared, AgentsMdLoadRequest::encode), AgentsMdLoadResponse::decode);
-    return response.content();
+    return response;
   }
 
   /** The async counterpart of `load`. */
-  public CompletableFuture<String> loadAsync(AgentsMdLoadRequest request) {
+  public CompletableFuture<AgentsMdLoadResponse> loadAsync(AgentsMdLoadRequest request) {
     return client.async(() -> load(request));
   }
 

@@ -51,15 +51,15 @@ public final class AGUIEvent implements AutoCloseable {
     return client.async(() -> validate(request));
   }
 
-  public Optional<String> toSse(AguiEventSseRequest request) {
+  public AguiEventSseResponse toSse(AguiEventSseRequest request) {
     AguiEventSseRequest prepared = Optional.ofNullable(request).orElseGet(() -> AguiEventSseRequest.builder().build()).toBuilder()
         .eventType(request.eventType().or(() -> options.eventType().map(AguiEventSseRequestEventType::new)).orElse(null)).data(request.data().or(() -> options.data()).orElse(null)).timestamp(request.timestamp().or(() -> options.timestamp()).orElse(null)).build();
     AguiEventSseResponse response = client.call("agui.event.sse", Json.enc(prepared, AguiEventSseRequest::encode), AguiEventSseResponse::decode);
-    return response.sse();
+    return response;
   }
 
   /** The async counterpart of `to_sse`. */
-  public CompletableFuture<Optional<String>> toSseAsync(AguiEventSseRequest request) {
+  public CompletableFuture<AguiEventSseResponse> toSseAsync(AguiEventSseRequest request) {
     return client.async(() -> toSse(request));
   }
 }

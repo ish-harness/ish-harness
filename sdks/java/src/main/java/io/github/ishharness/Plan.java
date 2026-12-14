@@ -53,51 +53,51 @@ public final class Plan implements AutoCloseable {
     });
   }
 
-  public String updateSteps(PlanUpdateRequest request) {
+  public PlanUpdateResponse updateSteps(PlanUpdateRequest request) {
     PlanUpdateRequest prepared = Optional.ofNullable(request).orElseGet(() -> PlanUpdateRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     PlanUpdateResponse response = client.call("plan.update", Json.enc(prepared, PlanUpdateRequest::encode), PlanUpdateResponse::decode);
-    return response.markdown();
+    return response;
   }
 
   /** The async counterpart of `update_steps`. */
-  public CompletableFuture<String> updateStepsAsync(PlanUpdateRequest request) {
+  public CompletableFuture<PlanUpdateResponse> updateStepsAsync(PlanUpdateRequest request) {
     return client.async(() -> updateSteps(request));
   }
 
-  public List<PlanStepsResponseStepsItem> steps(PlanStepsRequest request) {
+  public PlanStepsResponse steps(PlanStepsRequest request) {
     PlanStepsRequest prepared = Optional.ofNullable(request).orElseGet(() -> PlanStepsRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     PlanStepsResponse response = client.call("plan.steps", Json.enc(prepared, PlanStepsRequest::encode), PlanStepsResponse::decode);
-    return response.steps();
+    return response;
   }
 
   /** The async counterpart of `steps`. */
-  public CompletableFuture<List<PlanStepsResponseStepsItem>> stepsAsync(PlanStepsRequest request) {
+  public CompletableFuture<PlanStepsResponse> stepsAsync(PlanStepsRequest request) {
     return client.async(() -> steps(request));
   }
 
-  public String toMarkdown(PlanMarkdownRequest request) {
+  public PlanMarkdownResponse toMarkdown(PlanMarkdownRequest request) {
     PlanMarkdownRequest prepared = Optional.ofNullable(request).orElseGet(() -> PlanMarkdownRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     PlanMarkdownResponse response = client.call("plan.markdown", Json.enc(prepared, PlanMarkdownRequest::encode), PlanMarkdownResponse::decode);
-    return response.markdown();
+    return response;
   }
 
   /** The async counterpart of `to_markdown`. */
-  public CompletableFuture<String> toMarkdownAsync(PlanMarkdownRequest request) {
+  public CompletableFuture<PlanMarkdownResponse> toMarkdownAsync(PlanMarkdownRequest request) {
     return client.async(() -> toMarkdown(request));
   }
 
-  public List<PlanAgentToolsResponseToolsItem> agentTools(PlanAgentToolsRequest request) {
+  public PlanAgentToolsResponse agentTools(PlanAgentToolsRequest request) {
     PlanAgentToolsRequest prepared = Optional.ofNullable(request).orElseGet(() -> PlanAgentToolsRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     PlanAgentToolsResponse response = client.call("plan.agent_tools", Json.enc(prepared, PlanAgentToolsRequest::encode), PlanAgentToolsResponse::decode);
-    return response.tools();
+    return response;
   }
 
   /** The async counterpart of `agent_tools`. */
-  public CompletableFuture<List<PlanAgentToolsResponseToolsItem>> agentToolsAsync(PlanAgentToolsRequest request) {
+  public CompletableFuture<PlanAgentToolsResponse> agentToolsAsync(PlanAgentToolsRequest request) {
     return client.async(() -> agentTools(request));
   }
 }

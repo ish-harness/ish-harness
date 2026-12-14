@@ -104,28 +104,28 @@ public final class OTelInterceptor implements AutoCloseable {
     });
   }
 
-  public Optional<List<JsonNode>> exportedSpans(OtelExporterSpansRequest request) {
+  public OtelExporterSpansResponse exportedSpans(OtelExporterSpansRequest request) {
     OtelExporterSpansRequest prepared = Optional.ofNullable(request).orElseGet(() -> OtelExporterSpansRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     OtelExporterSpansResponse response = client.call("otel.exporter.spans", Json.enc(prepared, OtelExporterSpansRequest::encode), OtelExporterSpansResponse::decode);
-    return response.spans();
+    return response;
   }
 
   /** The async counterpart of `exported_spans`. */
-  public CompletableFuture<Optional<List<JsonNode>>> exportedSpansAsync(OtelExporterSpansRequest request) {
+  public CompletableFuture<OtelExporterSpansResponse> exportedSpansAsync(OtelExporterSpansRequest request) {
     return client.async(() -> exportedSpans(request));
   }
 
   /** The agent.run lifecycle observer that makes Rust feed an agent run's lifecycle events into this OTel exporter: pass the returned observer in agent.run lifecycle_observers. events/entity_types restrict it (omitted: every event and entity type). */
-  public LifecycleObserver observer(OtelExporterObserverRequest request) {
+  public OtelExporterObserverResponse observer(OtelExporterObserverRequest request) {
     OtelExporterObserverRequest prepared = Optional.ofNullable(request).orElseGet(() -> OtelExporterObserverRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     OtelExporterObserverResponse response = client.call("otel.exporter.observer", Json.enc(prepared, OtelExporterObserverRequest::encode), OtelExporterObserverResponse::decode);
-    return response.observer();
+    return response;
   }
 
   /** The async counterpart of `observer`. */
-  public CompletableFuture<LifecycleObserver> observerAsync(OtelExporterObserverRequest request) {
+  public CompletableFuture<OtelExporterObserverResponse> observerAsync(OtelExporterObserverRequest request) {
     return client.async(() -> observer(request));
   }
 
@@ -140,18 +140,5 @@ public final class OTelInterceptor implements AutoCloseable {
   /** The async counterpart of `describe`. */
   public CompletableFuture<OtelExporterDescribeResponse> describeAsync(OtelExporterDescribeRequest request) {
     return client.async(() -> describe(request));
-  }
-
-  /** The exporter's resolved settings, Rust's defaults applied (service_name ish-agent, trace_export_data digest, the preset's endpoint and headers). */
-  public Map<String, String> headers(OtelExporterDescribeRequest request) {
-    OtelExporterDescribeRequest prepared = Optional.ofNullable(request).orElseGet(() -> OtelExporterDescribeRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
-    OtelExporterDescribeResponse response = client.call("otel.exporter.describe", Json.enc(prepared, OtelExporterDescribeRequest::encode), OtelExporterDescribeResponse::decode);
-    return response.headers();
-  }
-
-  /** The async counterpart of `headers`. */
-  public CompletableFuture<Map<String, String>> headersAsync(OtelExporterDescribeRequest request) {
-    return client.async(() -> headers(request));
   }
 }

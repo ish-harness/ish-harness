@@ -74,15 +74,15 @@ public final class Scratchpad implements AutoCloseable {
     });
   }
 
-  public JsonNode get(ScratchpadGetRequest request) {
+  public ScratchpadGetResponse get(ScratchpadGetRequest request) {
     ScratchpadGetRequest prepared = Optional.ofNullable(request).orElseGet(() -> ScratchpadGetRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     ScratchpadGetResponse response = client.call("scratchpad.get", Json.enc(prepared, ScratchpadGetRequest::encode), ScratchpadGetResponse::decode);
-    return response.value();
+    return response;
   }
 
   /** The async counterpart of `get`. */
-  public CompletableFuture<JsonNode> getAsync(ScratchpadGetRequest request) {
+  public CompletableFuture<ScratchpadGetResponse> getAsync(ScratchpadGetRequest request) {
     return client.async(() -> get(request));
   }
 

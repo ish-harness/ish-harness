@@ -53,15 +53,15 @@ public final class ObjectTable implements AutoCloseable {
     });
   }
 
-  public String store(DataObjectStoreRequest request) {
+  public DataObjectStoreResponse store(DataObjectStoreRequest request) {
     DataObjectStoreRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataObjectStoreRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     DataObjectStoreResponse response = client.call("data.object.store", Json.enc(prepared, DataObjectStoreRequest::encode), DataObjectStoreResponse::decode);
-    return response.reference();
+    return response;
   }
 
   /** The async counterpart of `store`. */
-  public CompletableFuture<String> storeAsync(DataObjectStoreRequest request) {
+  public CompletableFuture<DataObjectStoreResponse> storeAsync(DataObjectStoreRequest request) {
     return client.async(() -> store(request));
   }
 
@@ -77,39 +77,39 @@ public final class ObjectTable implements AutoCloseable {
     return client.async(() -> get(request));
   }
 
-  public Optional<String> getString(DataObjectGetStrRequest request) {
+  public DataObjectGetStrResponse getString(DataObjectGetStrRequest request) {
     DataObjectGetStrRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataObjectGetStrRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     DataObjectGetStrResponse response = client.call("data.object.get_str", Json.enc(prepared, DataObjectGetStrRequest::encode), DataObjectGetStrResponse::decode);
-    return response.text();
+    return response;
   }
 
   /** The async counterpart of `get_string`. */
-  public CompletableFuture<Optional<String>> getStringAsync(DataObjectGetStrRequest request) {
+  public CompletableFuture<DataObjectGetStrResponse> getStringAsync(DataObjectGetStrRequest request) {
     return client.async(() -> getString(request));
   }
 
-  public Boolean contains(DataObjectContainsRequest request) {
+  public DataObjectContainsResponse contains(DataObjectContainsRequest request) {
     DataObjectContainsRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataObjectContainsRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     DataObjectContainsResponse response = client.call("data.object.contains", Json.enc(prepared, DataObjectContainsRequest::encode), DataObjectContainsResponse::decode);
-    return response.contains();
+    return response;
   }
 
   /** The async counterpart of `contains`. */
-  public CompletableFuture<Boolean> containsAsync(DataObjectContainsRequest request) {
+  public CompletableFuture<DataObjectContainsResponse> containsAsync(DataObjectContainsRequest request) {
     return client.async(() -> contains(request));
   }
 
-  public Boolean delete(DataObjectDeleteRequest request) {
+  public DataObjectDeleteResponse delete(DataObjectDeleteRequest request) {
     DataObjectDeleteRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataObjectDeleteRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     DataObjectDeleteResponse response = client.call("data.object.delete", Json.enc(prepared, DataObjectDeleteRequest::encode), DataObjectDeleteResponse::decode);
-    return response.deleted();
+    return response;
   }
 
   /** The async counterpart of `delete`. */
-  public CompletableFuture<Boolean> deleteAsync(DataObjectDeleteRequest request) {
+  public CompletableFuture<DataObjectDeleteResponse> deleteAsync(DataObjectDeleteRequest request) {
     return client.async(() -> delete(request));
   }
 
@@ -127,15 +127,15 @@ public final class ObjectTable implements AutoCloseable {
     });
   }
 
-  public Long len(DataObjectLenRequest request) {
+  public DataObjectLenResponse len(DataObjectLenRequest request) {
     DataObjectLenRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataObjectLenRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     DataObjectLenResponse response = client.call("data.object.len", Json.enc(prepared, DataObjectLenRequest::encode), DataObjectLenResponse::decode);
-    return response.count();
+    return response;
   }
 
   /** The async counterpart of `len`. */
-  public CompletableFuture<Long> lenAsync(DataObjectLenRequest request) {
+  public CompletableFuture<DataObjectLenResponse> lenAsync(DataObjectLenRequest request) {
     return client.async(() -> len(request));
   }
 }

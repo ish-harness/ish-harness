@@ -44,15 +44,15 @@ public final class ProgressiveContext implements AutoCloseable {
     });
   }
 
-  public List<Map<String, JsonNode>> agentTools(ContextAgentToolsRequest request) {
+  public ContextAgentToolsResponse agentTools(ContextAgentToolsRequest request) {
     ContextAgentToolsRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextAgentToolsRequest.builder().build()).toBuilder()
         .handle(handle.id()).blackboardOnly(true).defaultKey(request.defaultKey().or(() -> options.defaultKey()).orElse(null)).build();
     ContextAgentToolsResponse response = client.call("context.agent_tools", Json.enc(prepared, ContextAgentToolsRequest::encode), ContextAgentToolsResponse::decode);
-    return response.tools();
+    return response;
   }
 
   /** The async counterpart of `agent_tools`. */
-  public CompletableFuture<List<Map<String, JsonNode>>> agentToolsAsync(ContextAgentToolsRequest request) {
+  public CompletableFuture<ContextAgentToolsResponse> agentToolsAsync(ContextAgentToolsRequest request) {
     return client.async(() -> agentTools(request));
   }
 }

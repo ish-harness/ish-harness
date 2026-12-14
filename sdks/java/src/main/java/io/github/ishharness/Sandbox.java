@@ -65,110 +65,110 @@ public final class Sandbox implements AutoCloseable {
     return Optional.ofNullable(created).map(created -> created.rootDir());
   }
 
-  public String readFile(SandboxReadFileRequest request) {
+  public SandboxReadFileResponse readFile(SandboxReadFileRequest request) {
     SandboxReadFileRequest prepared = Optional.ofNullable(request).orElseGet(() -> SandboxReadFileRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     SandboxReadFileResponse response = client.call("sandbox.read_file", Json.enc(prepared, SandboxReadFileRequest::encode), SandboxReadFileResponse::decode);
-    return response.output();
+    return response;
   }
 
   /** The async counterpart of `read_file`. */
-  public CompletableFuture<String> readFileAsync(SandboxReadFileRequest request) {
+  public CompletableFuture<SandboxReadFileResponse> readFileAsync(SandboxReadFileRequest request) {
     return client.async(() -> readFile(request));
   }
 
-  public String writeFile(SandboxWriteFileRequest request) {
+  public SandboxWriteFileResponse writeFile(SandboxWriteFileRequest request) {
     SandboxWriteFileRequest prepared = Optional.ofNullable(request).orElseGet(() -> SandboxWriteFileRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     SandboxWriteFileResponse response = client.call("sandbox.write_file", Json.enc(prepared, SandboxWriteFileRequest::encode), SandboxWriteFileResponse::decode);
-    return response.output();
+    return response;
   }
 
   /** The async counterpart of `write_file`. */
-  public CompletableFuture<String> writeFileAsync(SandboxWriteFileRequest request) {
+  public CompletableFuture<SandboxWriteFileResponse> writeFileAsync(SandboxWriteFileRequest request) {
     return client.async(() -> writeFile(request));
   }
 
-  public String editFile(SandboxEditFileRequest request) {
+  public SandboxEditFileResponse editFile(SandboxEditFileRequest request) {
     SandboxEditFileRequest prepared = Optional.ofNullable(request).orElseGet(() -> SandboxEditFileRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     SandboxEditFileResponse response = client.call("sandbox.edit_file", Json.enc(prepared, SandboxEditFileRequest::encode), SandboxEditFileResponse::decode);
-    return response.output();
+    return response;
   }
 
   /** The async counterpart of `edit_file`. */
-  public CompletableFuture<String> editFileAsync(SandboxEditFileRequest request) {
+  public CompletableFuture<SandboxEditFileResponse> editFileAsync(SandboxEditFileRequest request) {
     return client.async(() -> editFile(request));
   }
 
-  public String delete(SandboxDeleteRequest request) {
+  public SandboxDeleteResponse delete(SandboxDeleteRequest request) {
     SandboxDeleteRequest prepared = Optional.ofNullable(request).orElseGet(() -> SandboxDeleteRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     SandboxDeleteResponse response = client.call("sandbox.delete", Json.enc(prepared, SandboxDeleteRequest::encode), SandboxDeleteResponse::decode);
-    return response.output();
+    return response;
   }
 
   /** The async counterpart of `delete`. */
-  public CompletableFuture<String> deleteAsync(SandboxDeleteRequest request) {
+  public CompletableFuture<SandboxDeleteResponse> deleteAsync(SandboxDeleteRequest request) {
     return client.async(() -> delete(request));
   }
 
-  public String list(SandboxLsRequest request) {
+  public SandboxLsResponse list(SandboxLsRequest request) {
     SandboxLsRequest prepared = Optional.ofNullable(request).orElseGet(() -> SandboxLsRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     SandboxLsResponse response = client.call("sandbox.ls", Json.enc(prepared, SandboxLsRequest::encode), SandboxLsResponse::decode);
-    return response.output();
+    return response;
   }
 
   /** The async counterpart of `list`. */
-  public CompletableFuture<String> listAsync(SandboxLsRequest request) {
+  public CompletableFuture<SandboxLsResponse> listAsync(SandboxLsRequest request) {
     return client.async(() -> list(request));
   }
 
-  public String glob(SandboxGlobRequest request) {
+  public SandboxGlobResponse glob(SandboxGlobRequest request) {
     SandboxGlobRequest prepared = Optional.ofNullable(request).orElseGet(() -> SandboxGlobRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     SandboxGlobResponse response = client.call("sandbox.glob", Json.enc(prepared, SandboxGlobRequest::encode), SandboxGlobResponse::decode);
-    return response.output();
+    return response;
   }
 
   /** The async counterpart of `glob`. */
-  public CompletableFuture<String> globAsync(SandboxGlobRequest request) {
+  public CompletableFuture<SandboxGlobResponse> globAsync(SandboxGlobRequest request) {
     return client.async(() -> glob(request));
   }
 
-  public String grep(SandboxGrepRequest request) {
+  public SandboxGrepResponse grep(SandboxGrepRequest request) {
     SandboxGrepRequest prepared = Optional.ofNullable(request).orElseGet(() -> SandboxGrepRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     SandboxGrepResponse response = client.call("sandbox.grep", Json.enc(prepared, SandboxGrepRequest::encode), SandboxGrepResponse::decode);
-    return response.output();
+    return response;
   }
 
   /** The async counterpart of `grep`. */
-  public CompletableFuture<String> grepAsync(SandboxGrepRequest request) {
+  public CompletableFuture<SandboxGrepResponse> grepAsync(SandboxGrepRequest request) {
     return client.async(() -> grep(request));
   }
 
   /** Run a shell command in the sandbox root with the sandbox's execution options (sandbox.create: timeout, CPU and memory limits, kernel isolation) and return Rust's output text: stdout, '[stderr]: ...', '[exit_code: N]', or the timeout message. */
-  public String execute(SandboxExecuteRequest request) {
+  public SandboxExecuteResponse execute(SandboxExecuteRequest request) {
     SandboxExecuteRequest prepared = Optional.ofNullable(request).orElseGet(() -> SandboxExecuteRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     SandboxExecuteResponse response = client.call("sandbox.execute", Json.enc(prepared, SandboxExecuteRequest::encode), SandboxExecuteResponse::decode);
-    return response.output();
+    return response;
   }
 
   /** The async counterpart of `execute`. */
-  public CompletableFuture<String> executeAsync(SandboxExecuteRequest request) {
+  public CompletableFuture<SandboxExecuteResponse> executeAsync(SandboxExecuteRequest request) {
     return client.async(() -> execute(request));
   }
 
-  public String evaluateExpression(SandboxEvalExpressionRequest request) {
+  public SandboxEvalExpressionResponse evaluateExpression(SandboxEvalExpressionRequest request) {
     SandboxEvalExpressionResponse response = client.call("sandbox.eval_expression", Json.enc(request, SandboxEvalExpressionRequest::encode), SandboxEvalExpressionResponse::decode);
-    return response.output();
+    return response;
   }
 
   /** The async counterpart of `evaluate_expression`. */
-  public CompletableFuture<String> evaluateExpressionAsync(SandboxEvalExpressionRequest request) {
+  public CompletableFuture<SandboxEvalExpressionResponse> evaluateExpressionAsync(SandboxEvalExpressionRequest request) {
     return client.async(() -> evaluateExpression(request));
   }
 
@@ -224,27 +224,27 @@ public final class Sandbox implements AutoCloseable {
     return client.async(() -> runWasiModule(request));
   }
 
-  public List<Map<String, JsonNode>> agentTools(SandboxToolsRequest request) {
+  public SandboxToolsResponse agentTools(SandboxToolsRequest request) {
     SandboxToolsRequest prepared = Optional.ofNullable(request).orElseGet(() -> SandboxToolsRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     SandboxToolsResponse response = client.call("sandbox.tools", Json.enc(prepared, SandboxToolsRequest::encode), SandboxToolsResponse::decode);
-    return response.tools();
+    return response;
   }
 
   /** The async counterpart of `agent_tools`. */
-  public CompletableFuture<List<Map<String, JsonNode>>> agentToolsAsync(SandboxToolsRequest request) {
+  public CompletableFuture<SandboxToolsResponse> agentToolsAsync(SandboxToolsRequest request) {
     return client.async(() -> agentTools(request));
   }
 
-  public String resolve(SandboxResolveRequest request) {
+  public SandboxResolveResponse resolve(SandboxResolveRequest request) {
     SandboxResolveRequest prepared = Optional.ofNullable(request).orElseGet(() -> SandboxResolveRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     SandboxResolveResponse response = client.call("sandbox.resolve", Json.enc(prepared, SandboxResolveRequest::encode), SandboxResolveResponse::decode);
-    return response.path();
+    return response;
   }
 
   /** The async counterpart of `resolve`. */
-  public CompletableFuture<String> resolveAsync(SandboxResolveRequest request) {
+  public CompletableFuture<SandboxResolveResponse> resolveAsync(SandboxResolveRequest request) {
     return client.async(() -> resolve(request));
   }
 }

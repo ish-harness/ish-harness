@@ -53,51 +53,51 @@ public final class DocumentIndex implements AutoCloseable {
     });
   }
 
-  public String inspect(DocumentIndexInspectRequest request) {
+  public DocumentIndexInspectResponse inspect(DocumentIndexInspectRequest request) {
     DocumentIndexInspectRequest prepared = Optional.ofNullable(request).orElseGet(() -> DocumentIndexInspectRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     DocumentIndexInspectResponse response = client.call("document_index.inspect", Json.enc(prepared, DocumentIndexInspectRequest::encode), DocumentIndexInspectResponse::decode);
-    return response.output();
+    return response;
   }
 
   /** The async counterpart of `inspect`. */
-  public CompletableFuture<String> inspectAsync(DocumentIndexInspectRequest request) {
+  public CompletableFuture<DocumentIndexInspectResponse> inspectAsync(DocumentIndexInspectRequest request) {
     return client.async(() -> inspect(request));
   }
 
-  public String search(DocumentIndexSearchRequest request) {
+  public DocumentIndexSearchResponse search(DocumentIndexSearchRequest request) {
     DocumentIndexSearchRequest prepared = Optional.ofNullable(request).orElseGet(() -> DocumentIndexSearchRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     DocumentIndexSearchResponse response = client.call("document_index.search", Json.enc(prepared, DocumentIndexSearchRequest::encode), DocumentIndexSearchResponse::decode);
-    return response.output();
+    return response;
   }
 
   /** The async counterpart of `search`. */
-  public CompletableFuture<String> searchAsync(DocumentIndexSearchRequest request) {
+  public CompletableFuture<DocumentIndexSearchResponse> searchAsync(DocumentIndexSearchRequest request) {
     return client.async(() -> search(request));
   }
 
-  public String compare(DocumentIndexCompareRequest request) {
+  public DocumentIndexCompareResponse compare(DocumentIndexCompareRequest request) {
     DocumentIndexCompareRequest prepared = Optional.ofNullable(request).orElseGet(() -> DocumentIndexCompareRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     DocumentIndexCompareResponse response = client.call("document_index.compare", Json.enc(prepared, DocumentIndexCompareRequest::encode), DocumentIndexCompareResponse::decode);
-    return response.output();
+    return response;
   }
 
   /** The async counterpart of `compare`. */
-  public CompletableFuture<String> compareAsync(DocumentIndexCompareRequest request) {
+  public CompletableFuture<DocumentIndexCompareResponse> compareAsync(DocumentIndexCompareRequest request) {
     return client.async(() -> compare(request));
   }
 
-  public String read(DocumentIndexReadRequest request) {
+  public DocumentIndexReadResponse read(DocumentIndexReadRequest request) {
     DocumentIndexReadRequest prepared = Optional.ofNullable(request).orElseGet(() -> DocumentIndexReadRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     DocumentIndexReadResponse response = client.call("document_index.read", Json.enc(prepared, DocumentIndexReadRequest::encode), DocumentIndexReadResponse::decode);
-    return response.output();
+    return response;
   }
 
   /** The async counterpart of `read`. */
-  public CompletableFuture<String> readAsync(DocumentIndexReadRequest request) {
+  public CompletableFuture<DocumentIndexReadResponse> readAsync(DocumentIndexReadRequest request) {
     return client.async(() -> read(request));
   }
 

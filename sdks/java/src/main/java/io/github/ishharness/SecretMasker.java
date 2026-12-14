@@ -65,123 +65,87 @@ public final class SecretMasker implements AutoCloseable {
     return client.async(() -> info(request));
   }
 
-  public String sessionId(SecurityMaskerInfoRequest request) {
-    SecurityMaskerInfoRequest prepared = Optional.ofNullable(request).orElseGet(() -> SecurityMaskerInfoRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
-    SecurityMaskerInfoResponse response = client.call("security.masker.info", Json.enc(prepared, SecurityMaskerInfoRequest::encode), SecurityMaskerInfoResponse::decode);
-    return response.sessionId();
-  }
-
-  /** The async counterpart of `session_id`. */
-  public CompletableFuture<String> sessionIdAsync(SecurityMaskerInfoRequest request) {
-    return client.async(() -> sessionId(request));
-  }
-
-  public String tenantId(SecurityMaskerInfoRequest request) {
-    SecurityMaskerInfoRequest prepared = Optional.ofNullable(request).orElseGet(() -> SecurityMaskerInfoRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
-    SecurityMaskerInfoResponse response = client.call("security.masker.info", Json.enc(prepared, SecurityMaskerInfoRequest::encode), SecurityMaskerInfoResponse::decode);
-    return response.tenantId();
-  }
-
-  /** The async counterpart of `tenant_id`. */
-  public CompletableFuture<String> tenantIdAsync(SecurityMaskerInfoRequest request) {
-    return client.async(() -> tenantId(request));
-  }
-
-  public Double defaultTtlSecs(SecurityMaskerInfoRequest request) {
-    SecurityMaskerInfoRequest prepared = Optional.ofNullable(request).orElseGet(() -> SecurityMaskerInfoRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
-    SecurityMaskerInfoResponse response = client.call("security.masker.info", Json.enc(prepared, SecurityMaskerInfoRequest::encode), SecurityMaskerInfoResponse::decode);
-    return response.defaultTtlSecs();
-  }
-
-  /** The async counterpart of `default_ttl_secs`. */
-  public CompletableFuture<Double> defaultTtlSecsAsync(SecurityMaskerInfoRequest request) {
-    return client.async(() -> defaultTtlSecs(request));
-  }
-
-  public Boolean hasToken(SecurityMaskerHasRequest request) {
+  public SecurityMaskerHasResponse hasToken(SecurityMaskerHasRequest request) {
     SecurityMaskerHasRequest prepared = Optional.ofNullable(request).orElseGet(() -> SecurityMaskerHasRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     SecurityMaskerHasResponse response = client.call("security.masker.has", Json.enc(prepared, SecurityMaskerHasRequest::encode), SecurityMaskerHasResponse::decode);
-    return response.hasToken();
+    return response;
   }
 
   /** The async counterpart of `has_token`. */
-  public CompletableFuture<Boolean> hasTokenAsync(SecurityMaskerHasRequest request) {
+  public CompletableFuture<SecurityMaskerHasResponse> hasTokenAsync(SecurityMaskerHasRequest request) {
     return client.async(() -> hasToken(request));
   }
 
-  public Boolean isValidToken(SecurityMaskerValidRequest request) {
+  public SecurityMaskerValidResponse isValidToken(SecurityMaskerValidRequest request) {
     SecurityMaskerValidRequest prepared = Optional.ofNullable(request).orElseGet(() -> SecurityMaskerValidRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     SecurityMaskerValidResponse response = client.call("security.masker.valid", Json.enc(prepared, SecurityMaskerValidRequest::encode), SecurityMaskerValidResponse::decode);
-    return response.valid();
+    return response;
   }
 
   /** The async counterpart of `is_valid_token`. */
-  public CompletableFuture<Boolean> isValidTokenAsync(SecurityMaskerValidRequest request) {
+  public CompletableFuture<SecurityMaskerValidResponse> isValidTokenAsync(SecurityMaskerValidRequest request) {
     return client.async(() -> isValidToken(request));
   }
 
-  public Boolean revokeToken(SecurityMaskerRevokeRequest request) {
+  public SecurityMaskerRevokeResponse revokeToken(SecurityMaskerRevokeRequest request) {
     SecurityMaskerRevokeRequest prepared = Optional.ofNullable(request).orElseGet(() -> SecurityMaskerRevokeRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     SecurityMaskerRevokeResponse response = client.call("security.masker.revoke", Json.enc(prepared, SecurityMaskerRevokeRequest::encode), SecurityMaskerRevokeResponse::decode);
-    return response.revoked();
+    return response;
   }
 
   /** The async counterpart of `revoke_token`. */
-  public CompletableFuture<Boolean> revokeTokenAsync(SecurityMaskerRevokeRequest request) {
+  public CompletableFuture<SecurityMaskerRevokeResponse> revokeTokenAsync(SecurityMaskerRevokeRequest request) {
     return client.async(() -> revokeToken(request));
   }
 
-  public String register(SecurityMaskerRegisterRequest request) {
+  public SecurityMaskerRegisterResponse register(SecurityMaskerRegisterRequest request) {
     SecurityMaskerRegisterRequest prepared = Optional.ofNullable(request).orElseGet(() -> SecurityMaskerRegisterRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     SecurityMaskerRegisterResponse response = client.call("security.masker.register", Json.enc(prepared, SecurityMaskerRegisterRequest::encode), SecurityMaskerRegisterResponse::decode);
-    return response.reference();
+    return response;
   }
 
   /** The async counterpart of `register`. */
-  public CompletableFuture<String> registerAsync(SecurityMaskerRegisterRequest request) {
+  public CompletableFuture<SecurityMaskerRegisterResponse> registerAsync(SecurityMaskerRegisterRequest request) {
     return client.async(() -> register(request));
   }
 
-  public String registerCapability(SecurityMaskerRegisterCapabilityRequest request) {
+  public SecurityMaskerRegisterCapabilityResponse registerCapability(SecurityMaskerRegisterCapabilityRequest request) {
     SecurityMaskerRegisterCapabilityRequest prepared = Optional.ofNullable(request).orElseGet(() -> SecurityMaskerRegisterCapabilityRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     SecurityMaskerRegisterCapabilityResponse response = client.call("security.masker.register_capability", Json.enc(prepared, SecurityMaskerRegisterCapabilityRequest::encode), SecurityMaskerRegisterCapabilityResponse::decode);
-    return response.reference();
+    return response;
   }
 
   /** The async counterpart of `register_capability`. */
-  public CompletableFuture<String> registerCapabilityAsync(SecurityMaskerRegisterCapabilityRequest request) {
+  public CompletableFuture<SecurityMaskerRegisterCapabilityResponse> registerCapabilityAsync(SecurityMaskerRegisterCapabilityRequest request) {
     return client.async(() -> registerCapability(request));
   }
 
-  public String mask(SecurityMaskerMaskRequest request) {
+  public SecurityMaskerMaskResponse mask(SecurityMaskerMaskRequest request) {
     SecurityMaskerMaskRequest prepared = Optional.ofNullable(request).orElseGet(() -> SecurityMaskerMaskRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     SecurityMaskerMaskResponse response = client.call("security.masker.mask", Json.enc(prepared, SecurityMaskerMaskRequest::encode), SecurityMaskerMaskResponse::decode);
-    return response.text();
+    return response;
   }
 
   /** The async counterpart of `mask`. */
-  public CompletableFuture<String> maskAsync(SecurityMaskerMaskRequest request) {
+  public CompletableFuture<SecurityMaskerMaskResponse> maskAsync(SecurityMaskerMaskRequest request) {
     return client.async(() -> mask(request));
   }
 
-  public String unmaskText(SecurityMaskerUnmaskRequest request) {
+  public SecurityMaskerUnmaskResponse unmaskText(SecurityMaskerUnmaskRequest request) {
     SecurityMaskerUnmaskRequest prepared = Optional.ofNullable(request).orElseGet(() -> SecurityMaskerUnmaskRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     SecurityMaskerUnmaskResponse response = client.call("security.masker.unmask", Json.enc(prepared, SecurityMaskerUnmaskRequest::encode), SecurityMaskerUnmaskResponse::decode);
-    return response.text();
+    return response;
   }
 
   /** The async counterpart of `unmask_text`. */
-  public CompletableFuture<String> unmaskTextAsync(SecurityMaskerUnmaskRequest request) {
+  public CompletableFuture<SecurityMaskerUnmaskResponse> unmaskTextAsync(SecurityMaskerUnmaskRequest request) {
     return client.async(() -> unmaskText(request));
   }
 
@@ -210,15 +174,15 @@ public final class SecretMasker implements AutoCloseable {
     return client.async(() -> unmaskNestedHost(request));
   }
 
-  public String resolveSecretReference(SecurityMaskerResolveRequest request) {
+  public SecurityMaskerResolveResponse resolveSecretReference(SecurityMaskerResolveRequest request) {
     SecurityMaskerResolveRequest prepared = Optional.ofNullable(request).orElseGet(() -> SecurityMaskerResolveRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     SecurityMaskerResolveResponse response = client.call("security.masker.resolve", Json.enc(prepared, SecurityMaskerResolveRequest::encode), SecurityMaskerResolveResponse::decode);
-    return response.secret();
+    return response;
   }
 
   /** The async counterpart of `resolve_secret_reference`. */
-  public CompletableFuture<String> resolveSecretReferenceAsync(SecurityMaskerResolveRequest request) {
+  public CompletableFuture<SecurityMaskerResolveResponse> resolveSecretReferenceAsync(SecurityMaskerResolveRequest request) {
     return client.async(() -> resolveSecretReference(request));
   }
 }

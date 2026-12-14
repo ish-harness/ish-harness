@@ -53,27 +53,27 @@ public final class RunnerCheckpointStore implements AutoCloseable {
     });
   }
 
-  public Optional<Map<String, JsonNode>> get(RunnerCheckpointGetRequest request) {
+  public RunnerCheckpointGetResponse get(RunnerCheckpointGetRequest request) {
     RunnerCheckpointGetRequest prepared = Optional.ofNullable(request).orElseGet(() -> RunnerCheckpointGetRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     RunnerCheckpointGetResponse response = client.call("runner.checkpoint.get", Json.enc(prepared, RunnerCheckpointGetRequest::encode), RunnerCheckpointGetResponse::decode);
-    return response.checkpoint();
+    return response;
   }
 
   /** The async counterpart of `get`. */
-  public CompletableFuture<Optional<Map<String, JsonNode>>> getAsync(RunnerCheckpointGetRequest request) {
+  public CompletableFuture<RunnerCheckpointGetResponse> getAsync(RunnerCheckpointGetRequest request) {
     return client.async(() -> get(request));
   }
 
-  public Optional<Map<String, JsonNode>> reconcile(RunnerCheckpointReconcileRequest request) {
+  public RunnerCheckpointReconcileResponse reconcile(RunnerCheckpointReconcileRequest request) {
     RunnerCheckpointReconcileRequest prepared = Optional.ofNullable(request).orElseGet(() -> RunnerCheckpointReconcileRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     RunnerCheckpointReconcileResponse response = client.call("runner.checkpoint.reconcile", Json.enc(prepared, RunnerCheckpointReconcileRequest::encode), RunnerCheckpointReconcileResponse::decode);
-    return response.checkpoint();
+    return response;
   }
 
   /** The async counterpart of `reconcile`. */
-  public CompletableFuture<Optional<Map<String, JsonNode>>> reconcileAsync(RunnerCheckpointReconcileRequest request) {
+  public CompletableFuture<RunnerCheckpointReconcileResponse> reconcileAsync(RunnerCheckpointReconcileRequest request) {
     return client.async(() -> reconcile(request));
   }
 

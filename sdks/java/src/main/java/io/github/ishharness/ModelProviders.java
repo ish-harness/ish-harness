@@ -38,78 +38,78 @@ public final class ModelProviders implements AutoCloseable {
   }
 
   /** Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider. */
-  public ModelConfig anthropic(ModelConfigRequest request) {
+  public ModelConfigResponse anthropic(ModelConfigRequest request) {
     ModelConfigRequest prepared = Optional.ofNullable(request).orElseGet(() -> ModelConfigRequest.builder().build()).toBuilder()
         .provider(new ModelConfigRequestProvider("anthropic")).build();
     ModelConfigResponse response = client.call("model.config", Json.enc(prepared, ModelConfigRequest::encode), ModelConfigResponse::decode);
-    return response.config();
+    return response;
   }
 
   /** The async counterpart of `anthropic`. */
-  public CompletableFuture<ModelConfig> anthropicAsync(ModelConfigRequest request) {
+  public CompletableFuture<ModelConfigResponse> anthropicAsync(ModelConfigRequest request) {
     return client.async(() -> anthropic(request));
   }
 
   /** Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider. */
-  public ModelConfig gemini(ModelConfigRequest request) {
+  public ModelConfigResponse gemini(ModelConfigRequest request) {
     ModelConfigRequest prepared = Optional.ofNullable(request).orElseGet(() -> ModelConfigRequest.builder().build()).toBuilder()
         .provider(new ModelConfigRequestProvider("gemini")).build();
     ModelConfigResponse response = client.call("model.config", Json.enc(prepared, ModelConfigRequest::encode), ModelConfigResponse::decode);
-    return response.config();
+    return response;
   }
 
   /** The async counterpart of `gemini`. */
-  public CompletableFuture<ModelConfig> geminiAsync(ModelConfigRequest request) {
+  public CompletableFuture<ModelConfigResponse> geminiAsync(ModelConfigRequest request) {
     return client.async(() -> gemini(request));
   }
 
   /** Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider. */
-  public ModelConfig openaiChat(ModelConfigRequest request) {
+  public ModelConfigResponse openaiChat(ModelConfigRequest request) {
     ModelConfigRequest prepared = Optional.ofNullable(request).orElseGet(() -> ModelConfigRequest.builder().build()).toBuilder()
         .provider(new ModelConfigRequestProvider("openai_chat")).build();
     ModelConfigResponse response = client.call("model.config", Json.enc(prepared, ModelConfigRequest::encode), ModelConfigResponse::decode);
-    return response.config();
+    return response;
   }
 
   /** The async counterpart of `openai_chat`. */
-  public CompletableFuture<ModelConfig> openaiChatAsync(ModelConfigRequest request) {
+  public CompletableFuture<ModelConfigResponse> openaiChatAsync(ModelConfigRequest request) {
     return client.async(() -> openaiChat(request));
   }
 
   /** Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider. */
-  public ModelConfig openaiResponses(ModelConfigRequest request) {
+  public ModelConfigResponse openaiResponses(ModelConfigRequest request) {
     ModelConfigRequest prepared = Optional.ofNullable(request).orElseGet(() -> ModelConfigRequest.builder().build()).toBuilder()
         .provider(new ModelConfigRequestProvider("openai_responses")).build();
     ModelConfigResponse response = client.call("model.config", Json.enc(prepared, ModelConfigRequest::encode), ModelConfigResponse::decode);
-    return response.config();
+    return response;
   }
 
   /** The async counterpart of `openai_responses`. */
-  public CompletableFuture<ModelConfig> openaiResponsesAsync(ModelConfigRequest request) {
+  public CompletableFuture<ModelConfigResponse> openaiResponsesAsync(ModelConfigRequest request) {
     return client.async(() -> openaiResponses(request));
   }
 
   /** Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider. */
-  public ModelConfig openaiCompatible(ModelConfigRequest request) {
+  public ModelConfigResponse openaiCompatible(ModelConfigRequest request) {
     ModelConfigRequest prepared = Optional.ofNullable(request).orElseGet(() -> ModelConfigRequest.builder().build()).toBuilder()
         .provider(new ModelConfigRequestProvider("openai_compatible")).build();
     ModelConfigResponse response = client.call("model.config", Json.enc(prepared, ModelConfigRequest::encode), ModelConfigResponse::decode);
-    return response.config();
+    return response;
   }
 
   /** The async counterpart of `openai_compatible`. */
-  public CompletableFuture<ModelConfig> openaiCompatibleAsync(ModelConfigRequest request) {
+  public CompletableFuture<ModelConfigResponse> openaiCompatibleAsync(ModelConfigRequest request) {
     return client.async(() -> openaiCompatible(request));
   }
 
   /** Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider. */
-  public ModelConfig resolve(ModelConfigRequest request) {
+  public ModelConfigResponse resolve(ModelConfigRequest request) {
     ModelConfigResponse response = client.call("model.config", Json.enc(request, ModelConfigRequest::encode), ModelConfigResponse::decode);
-    return response.config();
+    return response;
   }
 
   /** The async counterpart of `resolve`. */
-  public CompletableFuture<ModelConfig> resolveAsync(ModelConfigRequest request) {
+  public CompletableFuture<ModelConfigResponse> resolveAsync(ModelConfigRequest request) {
     return client.async(() -> resolve(request));
   }
 }

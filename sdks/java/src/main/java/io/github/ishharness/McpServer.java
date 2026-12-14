@@ -79,37 +79,37 @@ public final class McpServer implements AutoCloseable {
     return client.async(() -> register(request));
   }
 
-  private Optional<Map<String, JsonNode>> handleImpl(McpServerHandleRequest request, Map<String, ToolHandler> handlers, CompletableFuture<Void> cancel, boolean allowAsync) {
+  private McpServerHandleResponse handleImpl(McpServerHandleRequest request, Map<String, ToolHandler> handlers, CompletableFuture<Void> cancel, boolean allowAsync) {
     McpServerHandleRequest prepared = Optional.ofNullable(request).orElseGet(() -> McpServerHandleRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     McpServerHandleResponse response = McpServerHandleResponse.decode(client.runHandlers("mcp.server.handle", Json.enc(prepared, McpServerHandleRequest::encode), handlers, cancel, allowAsync));
-    return response.response();
+    return response;
   }
 
   /** `handle`: the request, the handlers by registered name and the cancellation primitive. */
-  public Optional<Map<String, JsonNode>> handle(McpServerHandleRequest request, Map<String, ToolHandler> handlers, CompletableFuture<Void> cancel) {
+  public McpServerHandleResponse handle(McpServerHandleRequest request, Map<String, ToolHandler> handlers, CompletableFuture<Void> cancel) {
     return handleImpl(request, handlers, cancel, false);
   }
 
   /** The async counterpart of `handle`. */
-  public CompletableFuture<Optional<Map<String, JsonNode>>> handleAsync(McpServerHandleRequest request, Map<String, ToolHandler> handlers, CompletableFuture<Void> cancel) {
+  public CompletableFuture<McpServerHandleResponse> handleAsync(McpServerHandleRequest request, Map<String, ToolHandler> handlers, CompletableFuture<Void> cancel) {
     return client.async(() -> handleImpl(request, handlers, cancel, true));
   }
 
-  private Long serveStdioImpl(McpServerServeStdioRequest request, Map<String, ToolHandler> handlers, CompletableFuture<Void> cancel, boolean allowAsync) {
+  private McpServerServeStdioResponse serveStdioImpl(McpServerServeStdioRequest request, Map<String, ToolHandler> handlers, CompletableFuture<Void> cancel, boolean allowAsync) {
     McpServerServeStdioRequest prepared = Optional.ofNullable(request).orElseGet(() -> McpServerServeStdioRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     McpServerServeStdioResponse response = McpServerServeStdioResponse.decode(client.runHandlers("mcp.server.serve_stdio", Json.enc(prepared, McpServerServeStdioRequest::encode), handlers, cancel, allowAsync));
-    return response.messages();
+    return response;
   }
 
   /** `serve_stdio`: the request, the handlers by registered name and the cancellation primitive. */
-  public Long serveStdio(McpServerServeStdioRequest request, Map<String, ToolHandler> handlers, CompletableFuture<Void> cancel) {
+  public McpServerServeStdioResponse serveStdio(McpServerServeStdioRequest request, Map<String, ToolHandler> handlers, CompletableFuture<Void> cancel) {
     return serveStdioImpl(request, handlers, cancel, false);
   }
 
   /** The async counterpart of `serve_stdio`. */
-  public CompletableFuture<Long> serveStdioAsync(McpServerServeStdioRequest request, Map<String, ToolHandler> handlers, CompletableFuture<Void> cancel) {
+  public CompletableFuture<McpServerServeStdioResponse> serveStdioAsync(McpServerServeStdioRequest request, Map<String, ToolHandler> handlers, CompletableFuture<Void> cancel) {
     return client.async(() -> serveStdioImpl(request, handlers, cancel, true));
   }
 }

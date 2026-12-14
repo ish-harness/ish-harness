@@ -38,13 +38,13 @@ public final class ToolDefinitions implements AutoCloseable {
   }
 
   /** A tool definition as an OpenAI function tool. */
-  public ToolOpenaiToolResponseTool toOpenaiTool(ToolOpenaiToolRequest request) {
+  public ToolOpenaiToolResponse toOpenaiTool(ToolOpenaiToolRequest request) {
     ToolOpenaiToolResponse response = client.call("tool.openai_tool", Json.enc(request, ToolOpenaiToolRequest::encode), ToolOpenaiToolResponse::decode);
-    return response.tool();
+    return response;
   }
 
   /** The async counterpart of `to_openai_tool`. */
-  public CompletableFuture<ToolOpenaiToolResponseTool> toOpenaiToolAsync(ToolOpenaiToolRequest request) {
+  public CompletableFuture<ToolOpenaiToolResponse> toOpenaiToolAsync(ToolOpenaiToolRequest request) {
     return client.async(() -> toOpenaiTool(request));
   }
 }

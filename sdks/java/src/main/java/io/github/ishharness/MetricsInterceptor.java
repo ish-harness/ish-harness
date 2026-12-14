@@ -107,52 +107,16 @@ public final class MetricsInterceptor implements AutoCloseable {
     return client.async(() -> snapshot(request));
   }
 
-  public Map<String, JsonNode> callCounts(MetricsSnapshotRequest request) {
-    MetricsSnapshotRequest prepared = Optional.ofNullable(request).orElseGet(() -> MetricsSnapshotRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
-    MetricsSnapshotResponse response = client.call("metrics.snapshot", Json.enc(prepared, MetricsSnapshotRequest::encode), MetricsSnapshotResponse::decode);
-    return response.calls();
-  }
-
-  /** The async counterpart of `call_counts`. */
-  public CompletableFuture<Map<String, JsonNode>> callCountsAsync(MetricsSnapshotRequest request) {
-    return client.async(() -> callCounts(request));
-  }
-
-  public Long errorsCount(MetricsSnapshotRequest request) {
-    MetricsSnapshotRequest prepared = Optional.ofNullable(request).orElseGet(() -> MetricsSnapshotRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
-    MetricsSnapshotResponse response = client.call("metrics.snapshot", Json.enc(prepared, MetricsSnapshotRequest::encode), MetricsSnapshotResponse::decode);
-    return response.errors();
-  }
-
-  /** The async counterpart of `errors_count`. */
-  public CompletableFuture<Long> errorsCountAsync(MetricsSnapshotRequest request) {
-    return client.async(() -> errorsCount(request));
-  }
-
-  public Double totalDurationMs(MetricsSnapshotRequest request) {
-    MetricsSnapshotRequest prepared = Optional.ofNullable(request).orElseGet(() -> MetricsSnapshotRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
-    MetricsSnapshotResponse response = client.call("metrics.snapshot", Json.enc(prepared, MetricsSnapshotRequest::encode), MetricsSnapshotResponse::decode);
-    return response.totalDurationMs();
-  }
-
-  /** The async counterpart of `total_duration_ms`. */
-  public CompletableFuture<Double> totalDurationMsAsync(MetricsSnapshotRequest request) {
-    return client.async(() -> totalDurationMs(request));
-  }
-
   /** The agent.run lifecycle observer that makes Rust feed an agent run's lifecycle events into this metrics accumulator: pass the returned observer in agent.run lifecycle_observers. events/entity_types restrict it (omitted: every event and entity type). */
-  public LifecycleObserver observer(MetricsObserverRequest request) {
+  public MetricsObserverResponse observer(MetricsObserverRequest request) {
     MetricsObserverRequest prepared = Optional.ofNullable(request).orElseGet(() -> MetricsObserverRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     MetricsObserverResponse response = client.call("metrics.observer", Json.enc(prepared, MetricsObserverRequest::encode), MetricsObserverResponse::decode);
-    return response.observer();
+    return response;
   }
 
   /** The async counterpart of `observer`. */
-  public CompletableFuture<LifecycleObserver> observerAsync(MetricsObserverRequest request) {
+  public CompletableFuture<MetricsObserverResponse> observerAsync(MetricsObserverRequest request) {
     return client.async(() -> observer(request));
   }
 }

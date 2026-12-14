@@ -37,23 +37,23 @@ public final class WebTools implements AutoCloseable {
     });
   }
 
-  public String fetchPage(WebFetchPageRequest request) {
+  public WebFetchPageResponse fetchPage(WebFetchPageRequest request) {
     WebFetchPageResponse response = client.call("web.fetch_page", Json.enc(request, WebFetchPageRequest::encode), WebFetchPageResponse::decode);
-    return response.output();
+    return response;
   }
 
   /** The async counterpart of `fetch_page`. */
-  public CompletableFuture<String> fetchPageAsync(WebFetchPageRequest request) {
+  public CompletableFuture<WebFetchPageResponse> fetchPageAsync(WebFetchPageRequest request) {
     return client.async(() -> fetchPage(request));
   }
 
-  public List<Map<String, JsonNode>> agentTools(WebToolsRequest request) {
+  public WebToolsResponse agentTools(WebToolsRequest request) {
     WebToolsResponse response = client.call("web.tools", Json.enc(request, WebToolsRequest::encode), WebToolsResponse::decode);
-    return response.tools();
+    return response;
   }
 
   /** The async counterpart of `agent_tools`. */
-  public CompletableFuture<List<Map<String, JsonNode>>> agentToolsAsync(WebToolsRequest request) {
+  public CompletableFuture<WebToolsResponse> agentToolsAsync(WebToolsRequest request) {
     return client.async(() -> agentTools(request));
   }
 }

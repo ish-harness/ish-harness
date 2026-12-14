@@ -53,15 +53,15 @@ public final class RunnerRegisters implements AutoCloseable {
     });
   }
 
-  public Map<String, JsonNode> get(RunnerRegistersGetRequest request) {
+  public RunnerRegistersGetResponse get(RunnerRegistersGetRequest request) {
     RunnerRegistersGetRequest prepared = Optional.ofNullable(request).orElseGet(() -> RunnerRegistersGetRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     RunnerRegistersGetResponse response = client.call("runner.registers.get", Json.enc(prepared, RunnerRegistersGetRequest::encode), RunnerRegistersGetResponse::decode);
-    return response.value();
+    return response;
   }
 
   /** The async counterpart of `get`. */
-  public CompletableFuture<Map<String, JsonNode>> getAsync(RunnerRegistersGetRequest request) {
+  public CompletableFuture<RunnerRegistersGetResponse> getAsync(RunnerRegistersGetRequest request) {
     return client.async(() -> get(request));
   }
 
@@ -79,39 +79,39 @@ public final class RunnerRegisters implements AutoCloseable {
     });
   }
 
-  public Long publish(RunnerRegistersPublishRequest request) {
+  public RunnerRegistersPublishResponse publish(RunnerRegistersPublishRequest request) {
     RunnerRegistersPublishRequest prepared = Optional.ofNullable(request).orElseGet(() -> RunnerRegistersPublishRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     RunnerRegistersPublishResponse response = client.call("runner.registers.publish", Json.enc(prepared, RunnerRegistersPublishRequest::encode), RunnerRegistersPublishResponse::decode);
-    return response.count();
+    return response;
   }
 
   /** The async counterpart of `publish`. */
-  public CompletableFuture<Long> publishAsync(RunnerRegistersPublishRequest request) {
+  public CompletableFuture<RunnerRegistersPublishResponse> publishAsync(RunnerRegistersPublishRequest request) {
     return client.async(() -> publish(request));
   }
 
-  public Long defer(RunnerRegistersDeferRequest request) {
+  public RunnerRegistersDeferResponse defer(RunnerRegistersDeferRequest request) {
     RunnerRegistersDeferRequest prepared = Optional.ofNullable(request).orElseGet(() -> RunnerRegistersDeferRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     RunnerRegistersDeferResponse response = client.call("runner.registers.defer", Json.enc(prepared, RunnerRegistersDeferRequest::encode), RunnerRegistersDeferResponse::decode);
-    return response.pending();
+    return response;
   }
 
   /** The async counterpart of `defer`. */
-  public CompletableFuture<Long> deferAsync(RunnerRegistersDeferRequest request) {
+  public CompletableFuture<RunnerRegistersDeferResponse> deferAsync(RunnerRegistersDeferRequest request) {
     return client.async(() -> defer(request));
   }
 
-  public Boolean finish(RunnerRegistersFinishRequest request) {
+  public RunnerRegistersFinishResponse finish(RunnerRegistersFinishRequest request) {
     RunnerRegistersFinishRequest prepared = Optional.ofNullable(request).orElseGet(() -> RunnerRegistersFinishRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     RunnerRegistersFinishResponse response = client.call("runner.registers.finish", Json.enc(prepared, RunnerRegistersFinishRequest::encode), RunnerRegistersFinishResponse::decode);
-    return response.published();
+    return response;
   }
 
   /** The async counterpart of `finish`. */
-  public CompletableFuture<Boolean> finishAsync(RunnerRegistersFinishRequest request) {
+  public CompletableFuture<RunnerRegistersFinishResponse> finishAsync(RunnerRegistersFinishRequest request) {
     return client.async(() -> finish(request));
   }
 

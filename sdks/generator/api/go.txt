@@ -638,6 +638,7 @@ field ish.AgentHandlers.PolicyDecision *PolicyDecisionHandler
 field ish.AgentHandlers.Stream *StreamHandler
 field ish.AgentHandlers.ToolStages *ToolHandler
 field ish.AgentHandlers.Tools []HostTool
+field ish.AgentHandlers.Workflows []HostWorkflow
 field ish.AgentHostRunnerPrepareRequest.ArtifactBarrier *bool `json:"artifact_barrier,omitzero"`
 field ish.AgentHostRunnerPrepareRequest.Config map[string]any `json:"config,omitzero"`
 field ish.AgentHostRunnerPrepareRequest.ConfigText *string `json:"config_text,omitzero"`
@@ -4524,6 +4525,29 @@ field ish.WorkflowStepKeyRequest.Position *int64 `json:"position,omitzero"`
 field ish.WorkflowStepKeyRequest.StepName *string `json:"step_name,omitzero"`
 field ish.WorkflowStepKeyResponse.Extra map[string]any `json:"-"`
 field ish.WorkflowStepKeyResponse.StepKey string `json:"step_key"`
+func ish.(*A2ARouter) AppendMessage(request A2aMessageAppendRequest) (result bool, err error)
+func ish.(*A2ARouter) AppendMessageAsync(request A2aMessageAppendRequest) *Future[bool]
+func ish.(*A2ARouter) Clear(request A2aClearRequest) (result bool, err error)
+func ish.(*A2ARouter) ClearAsync(request A2aClearRequest) *Future[bool]
+func ish.(*A2ARouter) Close() error
+func ish.(*A2ARouter) CloseAsync() *Future[struct{}]
+func ish.(*A2ARouter) CreateMessage(request A2aMessageCreateRequest) (result A2aMessageCreateResponseMessage, err error)
+func ish.(*A2ARouter) CreateMessageAsync(request A2aMessageCreateRequest) *Future[A2aMessageCreateResponseMessage]
+func ish.(*A2ARouter) HandleID() (string, error)
+func ish.(*A2ARouter) History(request A2aHistoryRequest) (result []any, err error)
+func ish.(*A2ARouter) HistoryAsync(request A2aHistoryRequest) *Future[[]any]
+func ish.(*A2ARouter) Limits(request A2aLimitsRequest) (result A2aLimitsResponse, err error)
+func ish.(*A2ARouter) LimitsAsync(request A2aLimitsRequest) *Future[A2aLimitsResponse]
+func ish.(*A2ARouter) RegisterEndpoint(request A2aEndpointRegisterRequest) (result *bool, err error)
+func ish.(*A2ARouter) RegisterEndpointAsync(request A2aEndpointRegisterRequest) *Future[*bool]
+func ish.(*A2ARouter) RouteMessage(request A2aMessageRouteRequest) (result A2aMessageRouteResponse, err error)
+func ish.(*A2ARouter) RouteMessageAsync(request A2aMessageRouteRequest) *Future[A2aMessageRouteResponse]
+func ish.(*A2ARouter) Send(ctx context.Context, request A2aMessageSendRequest, handlers map[string]ToolHandler) (result A2aMessageSendResponse, err error)
+func ish.(*A2ARouter) SendAsync(ctx context.Context, request A2aMessageSendRequest, handlers map[string]ToolHandler) *Future[A2aMessageSendResponse]
+func ish.(*A2ARouter) Stats(request A2aStatsRequest) (result A2aStatsResponse, err error)
+func ish.(*A2ARouter) StatsAsync(request A2aStatsRequest) *Future[A2aStatsResponse]
+func ish.(*A2ARouter) UnregisterEndpoint(request A2aEndpointUnregisterRequest) (result *bool, err error)
+func ish.(*A2ARouter) UnregisterEndpointAsync(request A2aEndpointUnregisterRequest) *Future[*bool]
 func ish.(*A2aClearResponse) UnmarshalJSON(raw []byte) error
 func ish.(*A2aEndpointRegisterRequest) UnmarshalJSON(raw []byte) error
 func ish.(*A2aEndpointRegisterResponse) UnmarshalJSON(raw []byte) error
@@ -4531,6 +4555,17 @@ func ish.(*A2aEndpointUnregisterRequest) UnmarshalJSON(raw []byte) error
 func ish.(*A2aEndpointUnregisterResponse) UnmarshalJSON(raw []byte) error
 func ish.(*A2aMessageRouteRequest) UnmarshalJSON(raw []byte) error
 func ish.(*A2aMessageRouteResponse) UnmarshalJSON(raw []byte) error
+func ish.(*ACPServer) Close() error
+func ish.(*ACPServer) CloseAsync() *Future[struct{}]
+func ish.(*ACPServer) CompleteTurn(request AcpCompleteTurnRequest) (result AcpCompleteTurnResponse, err error)
+func ish.(*ACPServer) CompleteTurnAsync(request AcpCompleteTurnRequest) *Future[AcpCompleteTurnResponse]
+func ish.(*ACPServer) HandleID() (string, error)
+func ish.(*ACPServer) HandleRpc(request AcpHandleRpcRequest) (result AcpHandleRpcResponse, err error)
+func ish.(*ACPServer) HandleRpcAsync(request AcpHandleRpcRequest) *Future[AcpHandleRpcResponse]
+func ish.(*ACPServer) ServeRpc(ctx context.Context, request AcpServeRpcRequest, handlers map[string]ToolHandler) (result any, err error)
+func ish.(*ACPServer) ServeRpcAsync(ctx context.Context, request AcpServeRpcRequest, handlers map[string]ToolHandler) *Future[any]
+func ish.(*ACPServer) SessionStatus(request AcpSessionStatusRequest) (result *string, err error)
+func ish.(*ACPServer) SessionStatusAsync(request AcpSessionStatusRequest) *Future[*string]
 func ish.(*AGUIEvent) Close() error
 func ish.(*AGUIEvent) CloseAsync() *Future[struct{}]
 func ish.(*AGUIEvent) HandleID() (string, error)
@@ -7251,6 +7286,8 @@ func ish.AsynchronousStorageCloseHandler(f func(ctx context.Context) *Future[str
 func ish.AsynchronousStorageHandler(f func(ctx context.Context, request StorageRequest) *Future[any]) StorageHandler
 func ish.AsynchronousStreamHandler(f func(ctx context.Context, event map[string]any) *Future[struct{}]) StreamHandler
 func ish.AsynchronousToolHandler(f func(ctx context.Context, name string, arguments any) *Future[any]) ToolHandler
+func ish.AttachA2ARouter(client Client, handle string) *A2ARouter
+func ish.AttachACPServer(client Client, handle string) *ACPServer
 func ish.AttachAGUIStream(client Client, handle string) *AGUIStream
 func ish.AttachAgentsMdMemory(client Client, handle string) *AgentsMdMemory
 func ish.AttachApprovalResumeSession(client Client, handle string) *ApprovalResumeSession
@@ -7294,6 +7331,10 @@ func ish.BorrowMcpToolSet(client Client, handle string) *McpToolSet
 func ish.BorrowProgressiveContext(client Client, handle string, options ProgressiveContextOptions) *ProgressiveContext
 func ish.BorrowRunnerCheckpointStore(client Client, handle string) *RunnerCheckpointStore
 func ish.BorrowTransactionalSideEffect(client Client, handle string) *TransactionalSideEffect
+func ish.CreateA2ARouter(client Client, request A2aCreateRequest) (*A2ARouter, error)
+func ish.CreateA2ARouterAsync(client Client, request A2aCreateRequest) *Future[*A2ARouter]
+func ish.CreateACPServer(client Client, request AcpCreateRequest) (*ACPServer, error)
+func ish.CreateACPServerAsync(client Client, request AcpCreateRequest) *Future[*ACPServer]
 func ish.CreateAGUIStream(client Client, request AguiStreamCreateRequest) (*AGUIStream, error)
 func ish.CreateAGUIStreamAsync(client Client, request AguiStreamCreateRequest) *Future[*AGUIStream]
 func ish.CreateAgentsMdMemory(client Client, request AgentsMdCreateRequest) (*AgentsMdMemory, error)
@@ -7407,6 +7448,7 @@ func ish.NewTraceError(message string, details TraceDetails) *TraceError
 func ish.NewWebTools(client Client) *WebTools
 func ish.OpenClient(options ClientOptions) (Client, error)
 func ish.OpenClientAsync(options ClientOptions) *Future[Client]
+type ish.A2ARouter struct
 type ish.A2aClearRequest struct
 type ish.A2aClearResponse struct
 type ish.A2aCreateRequest struct
@@ -7432,6 +7474,7 @@ type ish.A2aMessageSendResponse struct
 type ish.A2aMessageSendResponseStatus string
 type ish.A2aStatsRequest struct
 type ish.A2aStatsResponse struct
+type ish.ACPServer struct
 type ish.AGUIEvent struct
 type ish.AGUIEventOptions struct
 type ish.AGUIStream struct

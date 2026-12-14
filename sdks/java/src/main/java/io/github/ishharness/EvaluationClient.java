@@ -37,53 +37,53 @@ public final class EvaluationClient implements AutoCloseable {
     });
   }
 
-  public List<EvalParseJsonlResponseCasesItem> parseJsonl(EvalParseJsonlRequest request) {
+  public EvalParseJsonlResponse parseJsonl(EvalParseJsonlRequest request) {
     EvalParseJsonlResponse response = client.call("eval.parse_jsonl", Json.enc(request, EvalParseJsonlRequest::encode), EvalParseJsonlResponse::decode);
-    return response.cases();
+    return response;
   }
 
   /** The async counterpart of `parse_jsonl`. */
-  public CompletableFuture<List<EvalParseJsonlResponseCasesItem>> parseJsonlAsync(EvalParseJsonlRequest request) {
+  public CompletableFuture<EvalParseJsonlResponse> parseJsonlAsync(EvalParseJsonlRequest request) {
     return client.async(() -> parseJsonl(request));
   }
 
-  public String formatScoreboard(EvalFormatScoreboardRequest request) {
+  public EvalFormatScoreboardResponse formatScoreboard(EvalFormatScoreboardRequest request) {
     EvalFormatScoreboardResponse response = client.call("eval.format_scoreboard", Json.enc(request, EvalFormatScoreboardRequest::encode), EvalFormatScoreboardResponse::decode);
-    return response.scoreboard();
+    return response;
   }
 
   /** The async counterpart of `format_scoreboard`. */
-  public CompletableFuture<String> formatScoreboardAsync(EvalFormatScoreboardRequest request) {
+  public CompletableFuture<EvalFormatScoreboardResponse> formatScoreboardAsync(EvalFormatScoreboardRequest request) {
     return client.async(() -> formatScoreboard(request));
   }
 
-  public String caseId(EvalCaseIdRequest request) {
+  public EvalCaseIdResponse caseId(EvalCaseIdRequest request) {
     EvalCaseIdResponse response = client.call("eval.case_id", Json.enc(request, EvalCaseIdRequest::encode), EvalCaseIdResponse::decode);
-    return response.id();
+    return response;
   }
 
   /** The async counterpart of `case_id`. */
-  public CompletableFuture<String> caseIdAsync(EvalCaseIdRequest request) {
+  public CompletableFuture<EvalCaseIdResponse> caseIdAsync(EvalCaseIdRequest request) {
     return client.async(() -> caseId(request));
   }
 
-  public Long normalizeConcurrency(EvalNormalizeConcurrencyRequest request) {
+  public EvalNormalizeConcurrencyResponse normalizeConcurrency(EvalNormalizeConcurrencyRequest request) {
     EvalNormalizeConcurrencyResponse response = client.call("eval.normalize_concurrency", Json.enc(request, EvalNormalizeConcurrencyRequest::encode), EvalNormalizeConcurrencyResponse::decode);
-    return response.concurrency();
+    return response;
   }
 
   /** The async counterpart of `normalize_concurrency`. */
-  public CompletableFuture<Long> normalizeConcurrencyAsync(EvalNormalizeConcurrencyRequest request) {
+  public CompletableFuture<EvalNormalizeConcurrencyResponse> normalizeConcurrencyAsync(EvalNormalizeConcurrencyRequest request) {
     return client.async(() -> normalizeConcurrency(request));
   }
 
-  public List<Map<String, JsonNode>> validateCases(EvalValidateCasesRequest request) {
+  public EvalValidateCasesResponse validateCases(EvalValidateCasesRequest request) {
     EvalValidateCasesResponse response = client.call("eval.validate_cases", Json.enc(request, EvalValidateCasesRequest::encode), EvalValidateCasesResponse::decode);
-    return response.cases();
+    return response;
   }
 
   /** The async counterpart of `validate_cases`. */
-  public CompletableFuture<List<Map<String, JsonNode>>> validateCasesAsync(EvalValidateCasesRequest request) {
+  public CompletableFuture<EvalValidateCasesResponse> validateCasesAsync(EvalValidateCasesRequest request) {
     return client.async(() -> validateCases(request));
   }
 
@@ -217,13 +217,13 @@ public final class EvaluationClient implements AutoCloseable {
     return client.async(() -> claimRun(request));
   }
 
-  public Boolean releaseRunClaim(EvalRunReleaseRequest request) {
+  public EvalRunReleaseResponse releaseRunClaim(EvalRunReleaseRequest request) {
     EvalRunReleaseResponse response = client.call("eval.run.release", Json.enc(request, EvalRunReleaseRequest::encode), EvalRunReleaseResponse::decode);
-    return response.released();
+    return response;
   }
 
   /** The async counterpart of `release_run_claim`. */
-  public CompletableFuture<Boolean> releaseRunClaimAsync(EvalRunReleaseRequest request) {
+  public CompletableFuture<EvalRunReleaseResponse> releaseRunClaimAsync(EvalRunReleaseRequest request) {
     return client.async(() -> releaseRunClaim(request));
   }
 
@@ -237,23 +237,23 @@ public final class EvaluationClient implements AutoCloseable {
     return client.async(() -> saveClaimedRun(request));
   }
 
-  public Optional<String> getRun(EvalRunGetRequest request) {
+  public EvalRunGetResponse getRun(EvalRunGetRequest request) {
     EvalRunGetResponse response = client.call("eval.run.get", Json.enc(request, EvalRunGetRequest::encode), EvalRunGetResponse::decode);
-    return response.artifactJson();
+    return response;
   }
 
   /** The async counterpart of `get_run`. */
-  public CompletableFuture<Optional<String>> getRunAsync(EvalRunGetRequest request) {
+  public CompletableFuture<EvalRunGetResponse> getRunAsync(EvalRunGetRequest request) {
     return client.async(() -> getRun(request));
   }
 
-  public List<EvalRunListResponseRunsItem> listRuns(EvalRunListRequest request) {
+  public EvalRunListResponse listRuns(EvalRunListRequest request) {
     EvalRunListResponse response = client.call("eval.run.list", Json.enc(request, EvalRunListRequest::encode), EvalRunListResponse::decode);
-    return response.runs();
+    return response;
   }
 
   /** The async counterpart of `list_runs`. */
-  public CompletableFuture<List<EvalRunListResponseRunsItem>> listRunsAsync(EvalRunListRequest request) {
+  public CompletableFuture<EvalRunListResponse> listRunsAsync(EvalRunListRequest request) {
     return client.async(() -> listRuns(request));
   }
 }

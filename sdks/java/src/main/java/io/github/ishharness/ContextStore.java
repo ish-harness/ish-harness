@@ -60,39 +60,39 @@ public final class ContextStore implements AutoCloseable {
     return Optional.ofNullable(created).flatMap(created -> created.storageDir());
   }
 
-  public Long set(ContextSetRequest request) {
+  public ContextSetResponse set(ContextSetRequest request) {
     ContextSetRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextSetRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     ContextSetResponse response = client.call("context.set", Json.enc(prepared, ContextSetRequest::encode), ContextSetResponse::decode);
-    return response.revision();
+    return response;
   }
 
   /** The async counterpart of `set`. */
-  public CompletableFuture<Long> setAsync(ContextSetRequest request) {
+  public CompletableFuture<ContextSetResponse> setAsync(ContextSetRequest request) {
     return client.async(() -> set(request));
   }
 
-  public Optional<ContextEntry> get(ContextGetRequest request) {
+  public ContextGetResponse get(ContextGetRequest request) {
     ContextGetRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextGetRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     ContextGetResponse response = client.call("context.get", Json.enc(prepared, ContextGetRequest::encode), ContextGetResponse::decode);
-    return response.entry();
+    return response;
   }
 
   /** The async counterpart of `get`. */
-  public CompletableFuture<Optional<ContextEntry>> getAsync(ContextGetRequest request) {
+  public CompletableFuture<ContextGetResponse> getAsync(ContextGetRequest request) {
     return client.async(() -> get(request));
   }
 
-  public Boolean has(ContextHasRequest request) {
+  public ContextHasResponse has(ContextHasRequest request) {
     ContextHasRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextHasRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     ContextHasResponse response = client.call("context.has", Json.enc(prepared, ContextHasRequest::encode), ContextHasResponse::decode);
-    return response.exists();
+    return response;
   }
 
   /** The async counterpart of `has`. */
-  public CompletableFuture<Boolean> hasAsync(ContextHasRequest request) {
+  public CompletableFuture<ContextHasResponse> hasAsync(ContextHasRequest request) {
     return client.async(() -> has(request));
   }
 
@@ -108,75 +108,75 @@ public final class ContextStore implements AutoCloseable {
     return client.async(() -> delete(request));
   }
 
-  public List<ContextListResponseEntriesItem> list(ContextListRequest request) {
+  public ContextListResponse list(ContextListRequest request) {
     ContextListRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextListRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     ContextListResponse response = client.call("context.list", Json.enc(prepared, ContextListRequest::encode), ContextListResponse::decode);
-    return response.entries();
+    return response;
   }
 
   /** The async counterpart of `list`. */
-  public CompletableFuture<List<ContextListResponseEntriesItem>> listAsync(ContextListRequest request) {
+  public CompletableFuture<ContextListResponse> listAsync(ContextListRequest request) {
     return client.async(() -> list(request));
   }
 
-  public String prompt(ContextPromptRequest request) {
+  public ContextPromptResponse prompt(ContextPromptRequest request) {
     ContextPromptRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextPromptRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     ContextPromptResponse response = client.call("context.prompt", Json.enc(prepared, ContextPromptRequest::encode), ContextPromptResponse::decode);
-    return response.prompt();
+    return response;
   }
 
   /** The async counterpart of `prompt`. */
-  public CompletableFuture<String> promptAsync(ContextPromptRequest request) {
+  public CompletableFuture<ContextPromptResponse> promptAsync(ContextPromptRequest request) {
     return client.async(() -> prompt(request));
   }
 
-  public String inspectDocument(ContextDocumentInspectRequest request) {
+  public ContextDocumentInspectResponse inspectDocument(ContextDocumentInspectRequest request) {
     ContextDocumentInspectRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextDocumentInspectRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     ContextDocumentInspectResponse response = client.call("context.document.inspect", Json.enc(prepared, ContextDocumentInspectRequest::encode), ContextDocumentInspectResponse::decode);
-    return response.output();
+    return response;
   }
 
   /** The async counterpart of `inspect_document`. */
-  public CompletableFuture<String> inspectDocumentAsync(ContextDocumentInspectRequest request) {
+  public CompletableFuture<ContextDocumentInspectResponse> inspectDocumentAsync(ContextDocumentInspectRequest request) {
     return client.async(() -> inspectDocument(request));
   }
 
-  public String searchDocument(ContextDocumentSearchRequest request) {
+  public ContextDocumentSearchResponse searchDocument(ContextDocumentSearchRequest request) {
     ContextDocumentSearchRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextDocumentSearchRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     ContextDocumentSearchResponse response = client.call("context.document.search", Json.enc(prepared, ContextDocumentSearchRequest::encode), ContextDocumentSearchResponse::decode);
-    return response.output();
+    return response;
   }
 
   /** The async counterpart of `search_document`. */
-  public CompletableFuture<String> searchDocumentAsync(ContextDocumentSearchRequest request) {
+  public CompletableFuture<ContextDocumentSearchResponse> searchDocumentAsync(ContextDocumentSearchRequest request) {
     return client.async(() -> searchDocument(request));
   }
 
-  public String compareDocument(ContextDocumentCompareRequest request) {
+  public ContextDocumentCompareResponse compareDocument(ContextDocumentCompareRequest request) {
     ContextDocumentCompareRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextDocumentCompareRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     ContextDocumentCompareResponse response = client.call("context.document.compare", Json.enc(prepared, ContextDocumentCompareRequest::encode), ContextDocumentCompareResponse::decode);
-    return response.output();
+    return response;
   }
 
   /** The async counterpart of `compare_document`. */
-  public CompletableFuture<String> compareDocumentAsync(ContextDocumentCompareRequest request) {
+  public CompletableFuture<ContextDocumentCompareResponse> compareDocumentAsync(ContextDocumentCompareRequest request) {
     return client.async(() -> compareDocument(request));
   }
 
-  public String readDocument(ContextDocumentReadRequest request) {
+  public ContextDocumentReadResponse readDocument(ContextDocumentReadRequest request) {
     ContextDocumentReadRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextDocumentReadRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     ContextDocumentReadResponse response = client.call("context.document.read", Json.enc(prepared, ContextDocumentReadRequest::encode), ContextDocumentReadResponse::decode);
-    return response.output();
+    return response;
   }
 
   /** The async counterpart of `read_document`. */
-  public CompletableFuture<String> readDocumentAsync(ContextDocumentReadRequest request) {
+  public CompletableFuture<ContextDocumentReadResponse> readDocumentAsync(ContextDocumentReadRequest request) {
     return client.async(() -> readDocument(request));
   }
 
@@ -192,171 +192,171 @@ public final class ContextStore implements AutoCloseable {
     return client.async(() -> documentStats(request));
   }
 
-  public Optional<ContextReadLinesResponseSlice> readLines(ContextReadLinesRequest request) {
+  public ContextReadLinesResponse readLines(ContextReadLinesRequest request) {
     ContextReadLinesRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextReadLinesRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     ContextReadLinesResponse response = client.call("context.read_lines", Json.enc(prepared, ContextReadLinesRequest::encode), ContextReadLinesResponse::decode);
-    return response.slice();
+    return response;
   }
 
   /** The async counterpart of `read_lines`. */
-  public CompletableFuture<Optional<ContextReadLinesResponseSlice>> readLinesAsync(ContextReadLinesRequest request) {
+  public CompletableFuture<ContextReadLinesResponse> readLinesAsync(ContextReadLinesRequest request) {
     return client.async(() -> readLines(request));
   }
 
-  public Optional<ContextReadBytesResponseSlice> readBytes(ContextReadBytesRequest request) {
+  public ContextReadBytesResponse readBytes(ContextReadBytesRequest request) {
     ContextReadBytesRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextReadBytesRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     ContextReadBytesResponse response = client.call("context.read_bytes", Json.enc(prepared, ContextReadBytesRequest::encode), ContextReadBytesResponse::decode);
-    return response.slice();
+    return response;
   }
 
   /** The async counterpart of `read_bytes`. */
-  public CompletableFuture<Optional<ContextReadBytesResponseSlice>> readBytesAsync(ContextReadBytesRequest request) {
+  public CompletableFuture<ContextReadBytesResponse> readBytesAsync(ContextReadBytesRequest request) {
     return client.async(() -> readBytes(request));
   }
 
-  public String readFormattedSlice(ContextReadFormattedRequest request) {
+  public ContextReadFormattedResponse readFormattedSlice(ContextReadFormattedRequest request) {
     ContextReadFormattedRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextReadFormattedRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     ContextReadFormattedResponse response = client.call("context.read_formatted", Json.enc(prepared, ContextReadFormattedRequest::encode), ContextReadFormattedResponse::decode);
-    return response.output();
+    return response;
   }
 
   /** The async counterpart of `read_formatted_slice`. */
-  public CompletableFuture<String> readFormattedSliceAsync(ContextReadFormattedRequest request) {
+  public CompletableFuture<ContextReadFormattedResponse> readFormattedSliceAsync(ContextReadFormattedRequest request) {
     return client.async(() -> readFormattedSlice(request));
   }
 
-  public String searchFormatted(ContextSearchFormattedRequest request) {
+  public ContextSearchFormattedResponse searchFormatted(ContextSearchFormattedRequest request) {
     ContextSearchFormattedRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextSearchFormattedRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     ContextSearchFormattedResponse response = client.call("context.search_formatted", Json.enc(prepared, ContextSearchFormattedRequest::encode), ContextSearchFormattedResponse::decode);
-    return response.output();
+    return response;
   }
 
   /** The async counterpart of `search_formatted`. */
-  public CompletableFuture<String> searchFormattedAsync(ContextSearchFormattedRequest request) {
+  public CompletableFuture<ContextSearchFormattedResponse> searchFormattedAsync(ContextSearchFormattedRequest request) {
     return client.async(() -> searchFormatted(request));
   }
 
-  public String listFormatted(ContextListFormattedRequest request) {
+  public ContextListFormattedResponse listFormatted(ContextListFormattedRequest request) {
     ContextListFormattedRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextListFormattedRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     ContextListFormattedResponse response = client.call("context.list_formatted", Json.enc(prepared, ContextListFormattedRequest::encode), ContextListFormattedResponse::decode);
-    return response.output();
+    return response;
   }
 
   /** The async counterpart of `list_formatted`. */
-  public CompletableFuture<String> listFormattedAsync(ContextListFormattedRequest request) {
+  public CompletableFuture<ContextListFormattedResponse> listFormattedAsync(ContextListFormattedRequest request) {
     return client.async(() -> listFormatted(request));
   }
 
-  public List<ContextGrepResponseMatchesItem> grep(ContextGrepRequest request) {
+  public ContextGrepResponse grep(ContextGrepRequest request) {
     ContextGrepRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextGrepRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     ContextGrepResponse response = client.call("context.grep", Json.enc(prepared, ContextGrepRequest::encode), ContextGrepResponse::decode);
-    return response.matches();
+    return response;
   }
 
   /** The async counterpart of `grep`. */
-  public CompletableFuture<List<ContextGrepResponseMatchesItem>> grepAsync(ContextGrepRequest request) {
+  public CompletableFuture<ContextGrepResponse> grepAsync(ContextGrepRequest request) {
     return client.async(() -> grep(request));
   }
 
-  public Long append(ContextAppendRequest request) {
+  public ContextAppendResponse append(ContextAppendRequest request) {
     ContextAppendRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextAppendRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     ContextAppendResponse response = client.call("context.append", Json.enc(prepared, ContextAppendRequest::encode), ContextAppendResponse::decode);
-    return response.revision();
+    return response;
   }
 
   /** The async counterpart of `append`. */
-  public CompletableFuture<Long> appendAsync(ContextAppendRequest request) {
+  public CompletableFuture<ContextAppendResponse> appendAsync(ContextAppendRequest request) {
     return client.async(() -> append(request));
   }
 
-  public Long replaceLines(ContextReplaceLinesRequest request) {
+  public ContextReplaceLinesResponse replaceLines(ContextReplaceLinesRequest request) {
     ContextReplaceLinesRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextReplaceLinesRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     ContextReplaceLinesResponse response = client.call("context.replace_lines", Json.enc(prepared, ContextReplaceLinesRequest::encode), ContextReplaceLinesResponse::decode);
-    return response.revision();
+    return response;
   }
 
   /** The async counterpart of `replace_lines`. */
-  public CompletableFuture<Long> replaceLinesAsync(ContextReplaceLinesRequest request) {
+  public CompletableFuture<ContextReplaceLinesResponse> replaceLinesAsync(ContextReplaceLinesRequest request) {
     return client.async(() -> replaceLines(request));
   }
 
-  public String listSections(ContextSectionsRequest request) {
+  public ContextSectionsResponse listSections(ContextSectionsRequest request) {
     ContextSectionsRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextSectionsRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     ContextSectionsResponse response = client.call("context.sections", Json.enc(prepared, ContextSectionsRequest::encode), ContextSectionsResponse::decode);
-    return response.output();
+    return response;
   }
 
   /** The async counterpart of `list_sections`. */
-  public CompletableFuture<String> listSectionsAsync(ContextSectionsRequest request) {
+  public CompletableFuture<ContextSectionsResponse> listSectionsAsync(ContextSectionsRequest request) {
     return client.async(() -> listSections(request));
   }
 
-  public String section(ContextSectionRequest request) {
+  public ContextSectionResponse section(ContextSectionRequest request) {
     ContextSectionRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextSectionRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     ContextSectionResponse response = client.call("context.section", Json.enc(prepared, ContextSectionRequest::encode), ContextSectionResponse::decode);
-    return response.output();
+    return response;
   }
 
   /** The async counterpart of `section`. */
-  public CompletableFuture<String> sectionAsync(ContextSectionRequest request) {
+  public CompletableFuture<ContextSectionResponse> sectionAsync(ContextSectionRequest request) {
     return client.async(() -> section(request));
   }
 
-  public String project(ContextProjectRequest request) {
+  public ContextProjectResponse project(ContextProjectRequest request) {
     ContextProjectRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextProjectRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     ContextProjectResponse response = client.call("context.project", Json.enc(prepared, ContextProjectRequest::encode), ContextProjectResponse::decode);
-    return response.output();
+    return response;
   }
 
   /** The async counterpart of `project`. */
-  public CompletableFuture<String> projectAsync(ContextProjectRequest request) {
+  public CompletableFuture<ContextProjectResponse> projectAsync(ContextProjectRequest request) {
     return client.async(() -> project(request));
   }
 
-  public Long patch(ContextPatchRequest request) {
+  public ContextPatchResponse patch(ContextPatchRequest request) {
     ContextPatchRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextPatchRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     ContextPatchResponse response = client.call("context.patch", Json.enc(prepared, ContextPatchRequest::encode), ContextPatchResponse::decode);
-    return response.revision();
+    return response;
   }
 
   /** The async counterpart of `patch`. */
-  public CompletableFuture<Long> patchAsync(ContextPatchRequest request) {
+  public CompletableFuture<ContextPatchResponse> patchAsync(ContextPatchRequest request) {
     return client.async(() -> patch(request));
   }
 
-  public String blackboardAction(ContextBlackboardActionRequest request) {
+  public ContextBlackboardActionResponse blackboardAction(ContextBlackboardActionRequest request) {
     ContextBlackboardActionRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextBlackboardActionRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     ContextBlackboardActionResponse response = client.call("context.blackboard.action", Json.enc(prepared, ContextBlackboardActionRequest::encode), ContextBlackboardActionResponse::decode);
-    return response.output();
+    return response;
   }
 
   /** The async counterpart of `blackboard_action`. */
-  public CompletableFuture<String> blackboardActionAsync(ContextBlackboardActionRequest request) {
+  public CompletableFuture<ContextBlackboardActionResponse> blackboardActionAsync(ContextBlackboardActionRequest request) {
     return client.async(() -> blackboardAction(request));
   }
 
-  public String toolAction(ContextToolActionRequest request) {
+  public ContextToolActionResponse toolAction(ContextToolActionRequest request) {
     ContextToolActionRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextToolActionRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     ContextToolActionResponse response = client.call("context.tool_action", Json.enc(prepared, ContextToolActionRequest::encode), ContextToolActionResponse::decode);
-    return response.output();
+    return response;
   }
 
   /** The async counterpart of `tool_action`. */
-  public CompletableFuture<String> toolActionAsync(ContextToolActionRequest request) {
+  public CompletableFuture<ContextToolActionResponse> toolActionAsync(ContextToolActionRequest request) {
     return client.async(() -> toolAction(request));
   }
 
@@ -374,39 +374,39 @@ public final class ContextStore implements AutoCloseable {
     });
   }
 
-  public List<Map<String, JsonNode>> agentTools(ContextAgentToolsRequest request) {
+  public ContextAgentToolsResponse agentTools(ContextAgentToolsRequest request) {
     ContextAgentToolsRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextAgentToolsRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     ContextAgentToolsResponse response = client.call("context.agent_tools", Json.enc(prepared, ContextAgentToolsRequest::encode), ContextAgentToolsResponse::decode);
-    return response.tools();
+    return response;
   }
 
   /** The async counterpart of `agent_tools`. */
-  public CompletableFuture<List<Map<String, JsonNode>>> agentToolsAsync(ContextAgentToolsRequest request) {
+  public CompletableFuture<ContextAgentToolsResponse> agentToolsAsync(ContextAgentToolsRequest request) {
     return client.async(() -> agentTools(request));
   }
 
-  public String checkStoragePath(ContextCheckStoragePathRequest request) {
+  public ContextCheckStoragePathResponse checkStoragePath(ContextCheckStoragePathRequest request) {
     ContextCheckStoragePathRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextCheckStoragePathRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     ContextCheckStoragePathResponse response = client.call("context.check_storage_path", Json.enc(prepared, ContextCheckStoragePathRequest::encode), ContextCheckStoragePathResponse::decode);
-    return response.path();
+    return response;
   }
 
   /** The async counterpart of `check_storage_path`. */
-  public CompletableFuture<String> checkStoragePathAsync(ContextCheckStoragePathRequest request) {
+  public CompletableFuture<ContextCheckStoragePathResponse> checkStoragePathAsync(ContextCheckStoragePathRequest request) {
     return client.async(() -> checkStoragePath(request));
   }
 
-  public String readFile(ContextFileReadRequest request) {
+  public ContextFileReadResponse readFile(ContextFileReadRequest request) {
     ContextFileReadRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextFileReadRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     ContextFileReadResponse response = client.call("context.file.read", Json.enc(prepared, ContextFileReadRequest::encode), ContextFileReadResponse::decode);
-    return response.content();
+    return response;
   }
 
   /** The async counterpart of `read_file`. */
-  public CompletableFuture<String> readFileAsync(ContextFileReadRequest request) {
+  public CompletableFuture<ContextFileReadResponse> readFileAsync(ContextFileReadRequest request) {
     return client.async(() -> readFile(request));
   }
 

@@ -84,15 +84,21 @@ impl PersistenceStore {
         blocking(move || this.await_durable_ack(request)).await
     }
 
-    pub fn flush(&self, request: PersistenceFlushRequest) -> Result<i64, Error> {
+    pub fn flush(
+        &self,
+        request: PersistenceFlushRequest,
+    ) -> Result<PersistenceFlushResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: PersistenceFlushResponse = self.client.call("persistence.flush", &request)?;
-        Ok(response.flushed)
+        Ok(response)
     }
 
     /// The asynchronous variant of `flush`.
-    pub async fn flush_async(&self, request: PersistenceFlushRequest) -> Result<i64, Error> {
+    pub async fn flush_async(
+        &self,
+        request: PersistenceFlushRequest,
+    ) -> Result<PersistenceFlushResponse, Error> {
         let this = self.clone();
         blocking(move || this.flush(request)).await
     }
@@ -157,19 +163,19 @@ impl PersistenceStore {
     pub fn list_traces(
         &self,
         request: PersistenceTraceListRequest,
-    ) -> Result<Vec<PersistenceTraceListResponseTracesItem>, Error> {
+    ) -> Result<PersistenceTraceListResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: PersistenceTraceListResponse =
             self.client.call("persistence.trace.list", &request)?;
-        Ok(response.traces)
+        Ok(response)
     }
 
     /// The asynchronous variant of `list_traces`.
     pub async fn list_traces_async(
         &self,
         request: PersistenceTraceListRequest,
-    ) -> Result<Vec<PersistenceTraceListResponseTracesItem>, Error> {
+    ) -> Result<PersistenceTraceListResponse, Error> {
         let this = self.clone();
         blocking(move || this.list_traces(request)).await
     }
@@ -192,19 +198,19 @@ impl PersistenceStore {
     pub fn list_spans(
         &self,
         request: PersistenceSpanListRequest,
-    ) -> Result<Vec<PersistenceSpanListResponseSpansItem>, Error> {
+    ) -> Result<PersistenceSpanListResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: PersistenceSpanListResponse =
             self.client.call("persistence.span.list", &request)?;
-        Ok(response.spans)
+        Ok(response)
     }
 
     /// The asynchronous variant of `list_spans`.
     pub async fn list_spans_async(
         &self,
         request: PersistenceSpanListRequest,
-    ) -> Result<Vec<PersistenceSpanListResponseSpansItem>, Error> {
+    ) -> Result<PersistenceSpanListResponse, Error> {
         let this = self.clone();
         blocking(move || this.list_spans(request)).await
     }
@@ -234,37 +240,40 @@ impl PersistenceStore {
     pub fn get_session_messages(
         &self,
         request: PersistenceSessionGetMessagesRequest,
-    ) -> Result<Vec<PersistenceSessionGetMessagesResponseMessagesItem>, Error> {
+    ) -> Result<PersistenceSessionGetMessagesResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: PersistenceSessionGetMessagesResponse = self
             .client
             .call("persistence.session.get_messages", &request)?;
-        Ok(response.messages)
+        Ok(response)
     }
 
     /// The asynchronous variant of `get_session_messages`.
     pub async fn get_session_messages_async(
         &self,
         request: PersistenceSessionGetMessagesRequest,
-    ) -> Result<Vec<PersistenceSessionGetMessagesResponseMessagesItem>, Error> {
+    ) -> Result<PersistenceSessionGetMessagesResponse, Error> {
         let this = self.clone();
         blocking(move || this.get_session_messages(request)).await
     }
 
-    pub fn save_step(&self, request: PersistenceStepSaveRequest) -> Result<String, Error> {
+    pub fn save_step(
+        &self,
+        request: PersistenceStepSaveRequest,
+    ) -> Result<PersistenceStepSaveResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: PersistenceStepSaveResponse =
             self.client.call("persistence.step.save", &request)?;
-        Ok(response.snapshot_id)
+        Ok(response)
     }
 
     /// The asynchronous variant of `save_step`.
     pub async fn save_step_async(
         &self,
         request: PersistenceStepSaveRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<PersistenceStepSaveResponse, Error> {
         let this = self.clone();
         blocking(move || this.save_step(request)).await
     }
@@ -272,19 +281,19 @@ impl PersistenceStore {
     pub fn get_step(
         &self,
         request: PersistenceStepGetRequest,
-    ) -> Result<Option<PersistenceStepGetResponseStep>, Error> {
+    ) -> Result<PersistenceStepGetResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: PersistenceStepGetResponse =
             self.client.call("persistence.step.get", &request)?;
-        Ok(response.step)
+        Ok(response)
     }
 
     /// The asynchronous variant of `get_step`.
     pub async fn get_step_async(
         &self,
         request: PersistenceStepGetRequest,
-    ) -> Result<Option<PersistenceStepGetResponseStep>, Error> {
+    ) -> Result<PersistenceStepGetResponse, Error> {
         let this = self.clone();
         blocking(move || this.get_step(request)).await
     }
@@ -309,59 +318,42 @@ impl PersistenceStore {
         blocking(move || this.get_workflow_steps(request)).await
     }
 
-    pub fn execution_claims(
-        &self,
-        request: PersistenceWorkflowStepsRequest,
-    ) -> Result<Vec<PersistenceWorkflowStepsResponseExecutionClaimsItem>, Error> {
-        let mut request = request;
-        request.handle = Some(self.handle.id()?.to_string());
-        let response: PersistenceWorkflowStepsResponse =
-            self.client.call("persistence.workflow.steps", &request)?;
-        Ok(response.execution_claims)
-    }
-
-    /// The asynchronous variant of `execution_claims`.
-    pub async fn execution_claims_async(
-        &self,
-        request: PersistenceWorkflowStepsRequest,
-    ) -> Result<Vec<PersistenceWorkflowStepsResponseExecutionClaimsItem>, Error> {
-        let this = self.clone();
-        blocking(move || this.execution_claims(request)).await
-    }
-
     pub fn list_workflows(
         &self,
         request: PersistenceWorkflowListRequest,
-    ) -> Result<Vec<PersistenceWorkflowListResponseWorkflowsItem>, Error> {
+    ) -> Result<PersistenceWorkflowListResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: PersistenceWorkflowListResponse =
             self.client.call("persistence.workflow.list", &request)?;
-        Ok(response.workflows)
+        Ok(response)
     }
 
     /// The asynchronous variant of `list_workflows`.
     pub async fn list_workflows_async(
         &self,
         request: PersistenceWorkflowListRequest,
-    ) -> Result<Vec<PersistenceWorkflowListResponseWorkflowsItem>, Error> {
+    ) -> Result<PersistenceWorkflowListResponse, Error> {
         let this = self.clone();
         blocking(move || this.list_workflows(request)).await
     }
 
-    pub fn save_intent(&self, request: PersistenceIntentSaveRequest) -> Result<i64, Error> {
+    pub fn save_intent(
+        &self,
+        request: PersistenceIntentSaveRequest,
+    ) -> Result<PersistenceIntentSaveResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: PersistenceIntentSaveResponse =
             self.client.call("persistence.intent.save", &request)?;
-        Ok(response.sequence)
+        Ok(response)
     }
 
     /// The asynchronous variant of `save_intent`.
     pub async fn save_intent_async(
         &self,
         request: PersistenceIntentSaveRequest,
-    ) -> Result<i64, Error> {
+    ) -> Result<PersistenceIntentSaveResponse, Error> {
         let this = self.clone();
         blocking(move || this.save_intent(request)).await
     }
@@ -390,19 +382,19 @@ impl PersistenceStore {
     pub fn get_intent(
         &self,
         request: PersistenceIntentGetRequest,
-    ) -> Result<Option<PersistenceIntentGetResponseIntent>, Error> {
+    ) -> Result<PersistenceIntentGetResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: PersistenceIntentGetResponse =
             self.client.call("persistence.intent.get", &request)?;
-        Ok(response.intent)
+        Ok(response)
     }
 
     /// The asynchronous variant of `get_intent`.
     pub async fn get_intent_async(
         &self,
         request: PersistenceIntentGetRequest,
-    ) -> Result<Option<PersistenceIntentGetResponseIntent>, Error> {
+    ) -> Result<PersistenceIntentGetResponse, Error> {
         let this = self.clone();
         blocking(move || this.get_intent(request)).await
     }
@@ -410,20 +402,20 @@ impl PersistenceStore {
     pub fn get_intent_by_idempotency_key(
         &self,
         request: PersistenceIntentGetByKeyRequest,
-    ) -> Result<Option<PersistenceIntentGetByKeyResponseIntent>, Error> {
+    ) -> Result<PersistenceIntentGetByKeyResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: PersistenceIntentGetByKeyResponse = self
             .client
             .call("persistence.intent.get_by_key", &request)?;
-        Ok(response.intent)
+        Ok(response)
     }
 
     /// The asynchronous variant of `get_intent_by_idempotency_key`.
     pub async fn get_intent_by_idempotency_key_async(
         &self,
         request: PersistenceIntentGetByKeyRequest,
-    ) -> Result<Option<PersistenceIntentGetByKeyResponseIntent>, Error> {
+    ) -> Result<PersistenceIntentGetByKeyResponse, Error> {
         let this = self.clone();
         blocking(move || this.get_intent_by_idempotency_key(request)).await
     }
@@ -431,19 +423,19 @@ impl PersistenceStore {
     pub fn update_intent_status(
         &self,
         request: PersistenceIntentUpdateRequest,
-    ) -> Result<i64, Error> {
+    ) -> Result<PersistenceIntentUpdateResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: PersistenceIntentUpdateResponse =
             self.client.call("persistence.intent.update", &request)?;
-        Ok(response.sequence)
+        Ok(response)
     }
 
     /// The asynchronous variant of `update_intent_status`.
     pub async fn update_intent_status_async(
         &self,
         request: PersistenceIntentUpdateRequest,
-    ) -> Result<i64, Error> {
+    ) -> Result<PersistenceIntentUpdateResponse, Error> {
         let this = self.clone();
         blocking(move || this.update_intent_status(request)).await
     }
@@ -510,20 +502,20 @@ impl PersistenceStore {
     pub fn claim_resume(
         &self,
         request: PersistenceSnapshotClaimResumeRequest,
-    ) -> Result<bool, Error> {
+    ) -> Result<PersistenceSnapshotClaimResumeResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: PersistenceSnapshotClaimResumeResponse = self
             .client
             .call("persistence.snapshot.claim_resume", &request)?;
-        Ok(response.claimed)
+        Ok(response)
     }
 
     /// The asynchronous variant of `claim_resume`.
     pub async fn claim_resume_async(
         &self,
         request: PersistenceSnapshotClaimResumeRequest,
-    ) -> Result<bool, Error> {
+    ) -> Result<PersistenceSnapshotClaimResumeResponse, Error> {
         let this = self.clone();
         blocking(move || this.claim_resume(request)).await
     }
@@ -531,20 +523,20 @@ impl PersistenceStore {
     pub fn finish_resume(
         &self,
         request: PersistenceSnapshotFinishResumeRequest,
-    ) -> Result<bool, Error> {
+    ) -> Result<PersistenceSnapshotFinishResumeResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: PersistenceSnapshotFinishResumeResponse = self
             .client
             .call("persistence.snapshot.finish_resume", &request)?;
-        Ok(response.finished)
+        Ok(response)
     }
 
     /// The asynchronous variant of `finish_resume`.
     pub async fn finish_resume_async(
         &self,
         request: PersistenceSnapshotFinishResumeRequest,
-    ) -> Result<bool, Error> {
+    ) -> Result<PersistenceSnapshotFinishResumeResponse, Error> {
         let this = self.clone();
         blocking(move || this.finish_resume(request)).await
     }
@@ -552,20 +544,20 @@ impl PersistenceStore {
     pub fn get_resume_claim(
         &self,
         request: PersistenceSnapshotGetResumeClaimRequest,
-    ) -> Result<Option<PersistenceSnapshotGetResumeClaimResponseClaim>, Error> {
+    ) -> Result<PersistenceSnapshotGetResumeClaimResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: PersistenceSnapshotGetResumeClaimResponse = self
             .client
             .call("persistence.snapshot.get_resume_claim", &request)?;
-        Ok(response.claim)
+        Ok(response)
     }
 
     /// The asynchronous variant of `get_resume_claim`.
     pub async fn get_resume_claim_async(
         &self,
         request: PersistenceSnapshotGetResumeClaimRequest,
-    ) -> Result<Option<PersistenceSnapshotGetResumeClaimResponseClaim>, Error> {
+    ) -> Result<PersistenceSnapshotGetResumeClaimResponse, Error> {
         let this = self.clone();
         blocking(move || this.get_resume_claim(request)).await
     }
@@ -573,20 +565,20 @@ impl PersistenceStore {
     pub fn reconcile_resume(
         &self,
         request: PersistenceSnapshotReconcileResumeRequest,
-    ) -> Result<bool, Error> {
+    ) -> Result<PersistenceSnapshotReconcileResumeResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: PersistenceSnapshotReconcileResumeResponse = self
             .client
             .call("persistence.snapshot.reconcile_resume", &request)?;
-        Ok(response.reconciled)
+        Ok(response)
     }
 
     /// The asynchronous variant of `reconcile_resume`.
     pub async fn reconcile_resume_async(
         &self,
         request: PersistenceSnapshotReconcileResumeRequest,
-    ) -> Result<bool, Error> {
+    ) -> Result<PersistenceSnapshotReconcileResumeResponse, Error> {
         let this = self.clone();
         blocking(move || this.reconcile_resume(request)).await
     }
@@ -781,18 +773,18 @@ impl PersistenceStore {
     pub fn wal_mode(
         &self,
         request: PersistenceInfoRequest,
-    ) -> Result<PersistenceInfoResponseWalMode, Error> {
+    ) -> Result<PersistenceInfoResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: PersistenceInfoResponse = self.client.call("persistence.info", &request)?;
-        Ok(response.wal_mode)
+        Ok(response)
     }
 
     /// The asynchronous variant of `wal_mode`.
     pub async fn wal_mode_async(
         &self,
         request: PersistenceInfoRequest,
-    ) -> Result<PersistenceInfoResponseWalMode, Error> {
+    ) -> Result<PersistenceInfoResponse, Error> {
         let this = self.clone();
         blocking(move || this.wal_mode(request)).await
     }
@@ -800,19 +792,19 @@ impl PersistenceStore {
     pub fn get_step_result(
         &self,
         request: PersistenceStepResultRequest,
-    ) -> Result<Option<PersistenceStepResultResponseStep>, Error> {
+    ) -> Result<PersistenceStepResultResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: PersistenceStepResultResponse =
             self.client.call("persistence.step.result", &request)?;
-        Ok(response.step)
+        Ok(response)
     }
 
     /// The asynchronous variant of `get_step_result`.
     pub async fn get_step_result_async(
         &self,
         request: PersistenceStepResultRequest,
-    ) -> Result<Option<PersistenceStepResultResponseStep>, Error> {
+    ) -> Result<PersistenceStepResultResponse, Error> {
         let this = self.clone();
         blocking(move || this.get_step_result(request)).await
     }
@@ -820,19 +812,19 @@ impl PersistenceStore {
     pub fn list_spans_by_trace(
         &self,
         request: PersistenceSpanListAllRequest,
-    ) -> Result<Vec<PersistenceSpanListAllResponseTracesItem>, Error> {
+    ) -> Result<PersistenceSpanListAllResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: PersistenceSpanListAllResponse =
             self.client.call("persistence.span.list_all", &request)?;
-        Ok(response.traces)
+        Ok(response)
     }
 
     /// The asynchronous variant of `list_spans_by_trace`.
     pub async fn list_spans_by_trace_async(
         &self,
         request: PersistenceSpanListAllRequest,
-    ) -> Result<Vec<PersistenceSpanListAllResponseTracesItem>, Error> {
+    ) -> Result<PersistenceSpanListAllResponse, Error> {
         let this = self.clone();
         blocking(move || this.list_spans_by_trace(request)).await
     }
@@ -840,19 +832,19 @@ impl PersistenceStore {
     pub fn commit_latency_samples(
         &self,
         request: PersistenceLatencySamplesRequest,
-    ) -> Result<Vec<Float>, Error> {
+    ) -> Result<PersistenceLatencySamplesResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: PersistenceLatencySamplesResponse =
             self.client.call("persistence.latency_samples", &request)?;
-        Ok(response.samples)
+        Ok(response)
     }
 
     /// The asynchronous variant of `commit_latency_samples`.
     pub async fn commit_latency_samples_async(
         &self,
         request: PersistenceLatencySamplesRequest,
-    ) -> Result<Vec<Float>, Error> {
+    ) -> Result<PersistenceLatencySamplesResponse, Error> {
         let this = self.clone();
         blocking(move || this.commit_latency_samples(request)).await
     }
@@ -909,44 +901,41 @@ impl ContextStore {
         created.storage_dir.clone()
     }
 
-    pub fn set(&self, request: ContextSetRequest) -> Result<i64, Error> {
+    pub fn set(&self, request: ContextSetRequest) -> Result<ContextSetResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: ContextSetResponse = self.client.call("context.set", &request)?;
-        Ok(response.revision)
+        Ok(response)
     }
 
     /// The asynchronous variant of `set`.
-    pub async fn set_async(&self, request: ContextSetRequest) -> Result<i64, Error> {
+    pub async fn set_async(&self, request: ContextSetRequest) -> Result<ContextSetResponse, Error> {
         let this = self.clone();
         blocking(move || this.set(request)).await
     }
 
-    pub fn get(&self, request: ContextGetRequest) -> Result<Option<ContextEntry>, Error> {
+    pub fn get(&self, request: ContextGetRequest) -> Result<ContextGetResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: ContextGetResponse = self.client.call("context.get", &request)?;
-        Ok(response.entry)
+        Ok(response)
     }
 
     /// The asynchronous variant of `get`.
-    pub async fn get_async(
-        &self,
-        request: ContextGetRequest,
-    ) -> Result<Option<ContextEntry>, Error> {
+    pub async fn get_async(&self, request: ContextGetRequest) -> Result<ContextGetResponse, Error> {
         let this = self.clone();
         blocking(move || this.get(request)).await
     }
 
-    pub fn has(&self, request: ContextHasRequest) -> Result<bool, Error> {
+    pub fn has(&self, request: ContextHasRequest) -> Result<ContextHasResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: ContextHasResponse = self.client.call("context.has", &request)?;
-        Ok(response.exists)
+        Ok(response)
     }
 
     /// The asynchronous variant of `has`.
-    pub async fn has_async(&self, request: ContextHasRequest) -> Result<bool, Error> {
+    pub async fn has_async(&self, request: ContextHasRequest) -> Result<ContextHasResponse, Error> {
         let this = self.clone();
         blocking(move || this.has(request)).await
     }
@@ -967,34 +956,34 @@ impl ContextStore {
         blocking(move || this.delete(request)).await
     }
 
-    pub fn list(
-        &self,
-        request: ContextListRequest,
-    ) -> Result<Vec<ContextListResponseEntriesItem>, Error> {
+    pub fn list(&self, request: ContextListRequest) -> Result<ContextListResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: ContextListResponse = self.client.call("context.list", &request)?;
-        Ok(response.entries)
+        Ok(response)
     }
 
     /// The asynchronous variant of `list`.
     pub async fn list_async(
         &self,
         request: ContextListRequest,
-    ) -> Result<Vec<ContextListResponseEntriesItem>, Error> {
+    ) -> Result<ContextListResponse, Error> {
         let this = self.clone();
         blocking(move || this.list(request)).await
     }
 
-    pub fn prompt(&self, request: ContextPromptRequest) -> Result<String, Error> {
+    pub fn prompt(&self, request: ContextPromptRequest) -> Result<ContextPromptResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: ContextPromptResponse = self.client.call("context.prompt", &request)?;
-        Ok(response.prompt)
+        Ok(response)
     }
 
     /// The asynchronous variant of `prompt`.
-    pub async fn prompt_async(&self, request: ContextPromptRequest) -> Result<String, Error> {
+    pub async fn prompt_async(
+        &self,
+        request: ContextPromptRequest,
+    ) -> Result<ContextPromptResponse, Error> {
         let this = self.clone();
         blocking(move || this.prompt(request)).await
     }
@@ -1002,36 +991,39 @@ impl ContextStore {
     pub fn inspect_document(
         &self,
         request: ContextDocumentInspectRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<ContextDocumentInspectResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: ContextDocumentInspectResponse =
             self.client.call("context.document.inspect", &request)?;
-        Ok(response.output)
+        Ok(response)
     }
 
     /// The asynchronous variant of `inspect_document`.
     pub async fn inspect_document_async(
         &self,
         request: ContextDocumentInspectRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<ContextDocumentInspectResponse, Error> {
         let this = self.clone();
         blocking(move || this.inspect_document(request)).await
     }
 
-    pub fn search_document(&self, request: ContextDocumentSearchRequest) -> Result<String, Error> {
+    pub fn search_document(
+        &self,
+        request: ContextDocumentSearchRequest,
+    ) -> Result<ContextDocumentSearchResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: ContextDocumentSearchResponse =
             self.client.call("context.document.search", &request)?;
-        Ok(response.output)
+        Ok(response)
     }
 
     /// The asynchronous variant of `search_document`.
     pub async fn search_document_async(
         &self,
         request: ContextDocumentSearchRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<ContextDocumentSearchResponse, Error> {
         let this = self.clone();
         blocking(move || this.search_document(request)).await
     }
@@ -1039,36 +1031,39 @@ impl ContextStore {
     pub fn compare_document(
         &self,
         request: ContextDocumentCompareRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<ContextDocumentCompareResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: ContextDocumentCompareResponse =
             self.client.call("context.document.compare", &request)?;
-        Ok(response.output)
+        Ok(response)
     }
 
     /// The asynchronous variant of `compare_document`.
     pub async fn compare_document_async(
         &self,
         request: ContextDocumentCompareRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<ContextDocumentCompareResponse, Error> {
         let this = self.clone();
         blocking(move || this.compare_document(request)).await
     }
 
-    pub fn read_document(&self, request: ContextDocumentReadRequest) -> Result<String, Error> {
+    pub fn read_document(
+        &self,
+        request: ContextDocumentReadRequest,
+    ) -> Result<ContextDocumentReadResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: ContextDocumentReadResponse =
             self.client.call("context.document.read", &request)?;
-        Ok(response.output)
+        Ok(response)
     }
 
     /// The asynchronous variant of `read_document`.
     pub async fn read_document_async(
         &self,
         request: ContextDocumentReadRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<ContextDocumentReadResponse, Error> {
         let this = self.clone();
         blocking(move || this.read_document(request)).await
     }
@@ -1096,19 +1091,19 @@ impl ContextStore {
     pub fn read_lines(
         &self,
         request: ContextReadLinesRequest,
-    ) -> Result<Option<ContextReadLinesResponseSlice>, Error> {
+    ) -> Result<ContextReadLinesResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: ContextReadLinesResponse =
             self.client.call("context.read_lines", &request)?;
-        Ok(response.slice)
+        Ok(response)
     }
 
     /// The asynchronous variant of `read_lines`.
     pub async fn read_lines_async(
         &self,
         request: ContextReadLinesRequest,
-    ) -> Result<Option<ContextReadLinesResponseSlice>, Error> {
+    ) -> Result<ContextReadLinesResponse, Error> {
         let this = self.clone();
         blocking(move || this.read_lines(request)).await
     }
@@ -1116,19 +1111,19 @@ impl ContextStore {
     pub fn read_bytes(
         &self,
         request: ContextReadBytesRequest,
-    ) -> Result<Option<ContextReadBytesResponseSlice>, Error> {
+    ) -> Result<ContextReadBytesResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: ContextReadBytesResponse =
             self.client.call("context.read_bytes", &request)?;
-        Ok(response.slice)
+        Ok(response)
     }
 
     /// The asynchronous variant of `read_bytes`.
     pub async fn read_bytes_async(
         &self,
         request: ContextReadBytesRequest,
-    ) -> Result<Option<ContextReadBytesResponseSlice>, Error> {
+    ) -> Result<ContextReadBytesResponse, Error> {
         let this = self.clone();
         blocking(move || this.read_bytes(request)).await
     }
@@ -1136,19 +1131,19 @@ impl ContextStore {
     pub fn read_formatted_slice(
         &self,
         request: ContextReadFormattedRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<ContextReadFormattedResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: ContextReadFormattedResponse =
             self.client.call("context.read_formatted", &request)?;
-        Ok(response.output)
+        Ok(response)
     }
 
     /// The asynchronous variant of `read_formatted_slice`.
     pub async fn read_formatted_slice_async(
         &self,
         request: ContextReadFormattedRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<ContextReadFormattedResponse, Error> {
         let this = self.clone();
         blocking(move || this.read_formatted_slice(request)).await
     }
@@ -1156,140 +1151,158 @@ impl ContextStore {
     pub fn search_formatted(
         &self,
         request: ContextSearchFormattedRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<ContextSearchFormattedResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: ContextSearchFormattedResponse =
             self.client.call("context.search_formatted", &request)?;
-        Ok(response.output)
+        Ok(response)
     }
 
     /// The asynchronous variant of `search_formatted`.
     pub async fn search_formatted_async(
         &self,
         request: ContextSearchFormattedRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<ContextSearchFormattedResponse, Error> {
         let this = self.clone();
         blocking(move || this.search_formatted(request)).await
     }
 
-    pub fn list_formatted(&self, request: ContextListFormattedRequest) -> Result<String, Error> {
+    pub fn list_formatted(
+        &self,
+        request: ContextListFormattedRequest,
+    ) -> Result<ContextListFormattedResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: ContextListFormattedResponse =
             self.client.call("context.list_formatted", &request)?;
-        Ok(response.output)
+        Ok(response)
     }
 
     /// The asynchronous variant of `list_formatted`.
     pub async fn list_formatted_async(
         &self,
         request: ContextListFormattedRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<ContextListFormattedResponse, Error> {
         let this = self.clone();
         blocking(move || this.list_formatted(request)).await
     }
 
-    pub fn grep(
-        &self,
-        request: ContextGrepRequest,
-    ) -> Result<Vec<ContextGrepResponseMatchesItem>, Error> {
+    pub fn grep(&self, request: ContextGrepRequest) -> Result<ContextGrepResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: ContextGrepResponse = self.client.call("context.grep", &request)?;
-        Ok(response.matches)
+        Ok(response)
     }
 
     /// The asynchronous variant of `grep`.
     pub async fn grep_async(
         &self,
         request: ContextGrepRequest,
-    ) -> Result<Vec<ContextGrepResponseMatchesItem>, Error> {
+    ) -> Result<ContextGrepResponse, Error> {
         let this = self.clone();
         blocking(move || this.grep(request)).await
     }
 
-    pub fn append(&self, request: ContextAppendRequest) -> Result<i64, Error> {
+    pub fn append(&self, request: ContextAppendRequest) -> Result<ContextAppendResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: ContextAppendResponse = self.client.call("context.append", &request)?;
-        Ok(response.revision)
+        Ok(response)
     }
 
     /// The asynchronous variant of `append`.
-    pub async fn append_async(&self, request: ContextAppendRequest) -> Result<i64, Error> {
+    pub async fn append_async(
+        &self,
+        request: ContextAppendRequest,
+    ) -> Result<ContextAppendResponse, Error> {
         let this = self.clone();
         blocking(move || this.append(request)).await
     }
 
-    pub fn replace_lines(&self, request: ContextReplaceLinesRequest) -> Result<i64, Error> {
+    pub fn replace_lines(
+        &self,
+        request: ContextReplaceLinesRequest,
+    ) -> Result<ContextReplaceLinesResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: ContextReplaceLinesResponse =
             self.client.call("context.replace_lines", &request)?;
-        Ok(response.revision)
+        Ok(response)
     }
 
     /// The asynchronous variant of `replace_lines`.
     pub async fn replace_lines_async(
         &self,
         request: ContextReplaceLinesRequest,
-    ) -> Result<i64, Error> {
+    ) -> Result<ContextReplaceLinesResponse, Error> {
         let this = self.clone();
         blocking(move || this.replace_lines(request)).await
     }
 
-    pub fn list_sections(&self, request: ContextSectionsRequest) -> Result<String, Error> {
+    pub fn list_sections(
+        &self,
+        request: ContextSectionsRequest,
+    ) -> Result<ContextSectionsResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: ContextSectionsResponse = self.client.call("context.sections", &request)?;
-        Ok(response.output)
+        Ok(response)
     }
 
     /// The asynchronous variant of `list_sections`.
     pub async fn list_sections_async(
         &self,
         request: ContextSectionsRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<ContextSectionsResponse, Error> {
         let this = self.clone();
         blocking(move || this.list_sections(request)).await
     }
 
-    pub fn section(&self, request: ContextSectionRequest) -> Result<String, Error> {
+    pub fn section(&self, request: ContextSectionRequest) -> Result<ContextSectionResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: ContextSectionResponse = self.client.call("context.section", &request)?;
-        Ok(response.output)
+        Ok(response)
     }
 
     /// The asynchronous variant of `section`.
-    pub async fn section_async(&self, request: ContextSectionRequest) -> Result<String, Error> {
+    pub async fn section_async(
+        &self,
+        request: ContextSectionRequest,
+    ) -> Result<ContextSectionResponse, Error> {
         let this = self.clone();
         blocking(move || this.section(request)).await
     }
 
-    pub fn project(&self, request: ContextProjectRequest) -> Result<String, Error> {
+    pub fn project(&self, request: ContextProjectRequest) -> Result<ContextProjectResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: ContextProjectResponse = self.client.call("context.project", &request)?;
-        Ok(response.output)
+        Ok(response)
     }
 
     /// The asynchronous variant of `project`.
-    pub async fn project_async(&self, request: ContextProjectRequest) -> Result<String, Error> {
+    pub async fn project_async(
+        &self,
+        request: ContextProjectRequest,
+    ) -> Result<ContextProjectResponse, Error> {
         let this = self.clone();
         blocking(move || this.project(request)).await
     }
 
-    pub fn patch(&self, request: ContextPatchRequest) -> Result<i64, Error> {
+    pub fn patch(&self, request: ContextPatchRequest) -> Result<ContextPatchResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: ContextPatchResponse = self.client.call("context.patch", &request)?;
-        Ok(response.revision)
+        Ok(response)
     }
 
     /// The asynchronous variant of `patch`.
-    pub async fn patch_async(&self, request: ContextPatchRequest) -> Result<i64, Error> {
+    pub async fn patch_async(
+        &self,
+        request: ContextPatchRequest,
+    ) -> Result<ContextPatchResponse, Error> {
         let this = self.clone();
         blocking(move || this.patch(request)).await
     }
@@ -1297,36 +1310,39 @@ impl ContextStore {
     pub fn blackboard_action(
         &self,
         request: ContextBlackboardActionRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<ContextBlackboardActionResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: ContextBlackboardActionResponse =
             self.client.call("context.blackboard.action", &request)?;
-        Ok(response.output)
+        Ok(response)
     }
 
     /// The asynchronous variant of `blackboard_action`.
     pub async fn blackboard_action_async(
         &self,
         request: ContextBlackboardActionRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<ContextBlackboardActionResponse, Error> {
         let this = self.clone();
         blocking(move || this.blackboard_action(request)).await
     }
 
-    pub fn tool_action(&self, request: ContextToolActionRequest) -> Result<String, Error> {
+    pub fn tool_action(
+        &self,
+        request: ContextToolActionRequest,
+    ) -> Result<ContextToolActionResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: ContextToolActionResponse =
             self.client.call("context.tool_action", &request)?;
-        Ok(response.output)
+        Ok(response)
     }
 
     /// The asynchronous variant of `tool_action`.
     pub async fn tool_action_async(
         &self,
         request: ContextToolActionRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<ContextToolActionResponse, Error> {
         let this = self.clone();
         blocking(move || this.tool_action(request)).await
     }
@@ -1348,19 +1364,19 @@ impl ContextStore {
     pub fn agent_tools(
         &self,
         request: ContextAgentToolsRequest,
-    ) -> Result<Vec<BTreeMap<String, Json>>, Error> {
+    ) -> Result<ContextAgentToolsResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: ContextAgentToolsResponse =
             self.client.call("context.agent_tools", &request)?;
-        Ok(response.tools)
+        Ok(response)
     }
 
     /// The asynchronous variant of `agent_tools`.
     pub async fn agent_tools_async(
         &self,
         request: ContextAgentToolsRequest,
-    ) -> Result<Vec<BTreeMap<String, Json>>, Error> {
+    ) -> Result<ContextAgentToolsResponse, Error> {
         let this = self.clone();
         blocking(move || this.agent_tools(request)).await
     }
@@ -1368,32 +1384,38 @@ impl ContextStore {
     pub fn check_storage_path(
         &self,
         request: ContextCheckStoragePathRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<ContextCheckStoragePathResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: ContextCheckStoragePathResponse =
             self.client.call("context.check_storage_path", &request)?;
-        Ok(response.path)
+        Ok(response)
     }
 
     /// The asynchronous variant of `check_storage_path`.
     pub async fn check_storage_path_async(
         &self,
         request: ContextCheckStoragePathRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<ContextCheckStoragePathResponse, Error> {
         let this = self.clone();
         blocking(move || this.check_storage_path(request)).await
     }
 
-    pub fn read_file(&self, request: ContextFileReadRequest) -> Result<String, Error> {
+    pub fn read_file(
+        &self,
+        request: ContextFileReadRequest,
+    ) -> Result<ContextFileReadResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: ContextFileReadResponse = self.client.call("context.file.read", &request)?;
-        Ok(response.content)
+        Ok(response)
     }
 
     /// The asynchronous variant of `read_file`.
-    pub async fn read_file_async(&self, request: ContextFileReadRequest) -> Result<String, Error> {
+    pub async fn read_file_async(
+        &self,
+        request: ContextFileReadRequest,
+    ) -> Result<ContextFileReadResponse, Error> {
         let this = self.clone();
         blocking(move || this.read_file(request)).await
     }
@@ -1475,15 +1497,15 @@ impl MemoryStore {
         blocking(move || this.store(request)).await
     }
 
-    pub fn get(&self, request: MemoryGetRequest) -> Result<Option<String>, Error> {
+    pub fn get(&self, request: MemoryGetRequest) -> Result<MemoryGetResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: MemoryGetResponse = self.client.call("memory.get", &request)?;
-        Ok(response.value)
+        Ok(response)
     }
 
     /// The asynchronous variant of `get`.
-    pub async fn get_async(&self, request: MemoryGetRequest) -> Result<Option<String>, Error> {
+    pub async fn get_async(&self, request: MemoryGetRequest) -> Result<MemoryGetResponse, Error> {
         let this = self.clone();
         blocking(move || this.get(request)).await
     }
@@ -1504,34 +1526,40 @@ impl MemoryStore {
         blocking(move || this.search(request)).await
     }
 
-    pub fn recall_formatted(&self, request: MemoryRecallRequest) -> Result<String, Error> {
+    pub fn recall_formatted(
+        &self,
+        request: MemoryRecallRequest,
+    ) -> Result<MemoryRecallResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: MemoryRecallResponse = self.client.call("memory.recall", &request)?;
-        Ok(response.text)
+        Ok(response)
     }
 
     /// The asynchronous variant of `recall_formatted`.
     pub async fn recall_formatted_async(
         &self,
         request: MemoryRecallRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<MemoryRecallResponse, Error> {
         let this = self.clone();
         blocking(move || this.recall_formatted(request)).await
     }
 
-    pub fn get_system_prompt_block(&self, request: MemoryPromptRequest) -> Result<String, Error> {
+    pub fn get_system_prompt_block(
+        &self,
+        request: MemoryPromptRequest,
+    ) -> Result<MemoryPromptResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: MemoryPromptResponse = self.client.call("memory.prompt", &request)?;
-        Ok(response.prompt_block)
+        Ok(response)
     }
 
     /// The asynchronous variant of `get_system_prompt_block`.
     pub async fn get_system_prompt_block_async(
         &self,
         request: MemoryPromptRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<MemoryPromptResponse, Error> {
         let this = self.clone();
         blocking(move || this.get_system_prompt_block(request)).await
     }
@@ -1553,19 +1581,19 @@ impl MemoryStore {
     pub fn agent_tools(
         &self,
         request: MemoryAgentToolsRequest,
-    ) -> Result<Vec<MemoryAgentToolsResponseToolsItem>, Error> {
+    ) -> Result<MemoryAgentToolsResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: MemoryAgentToolsResponse =
             self.client.call("memory.agent_tools", &request)?;
-        Ok(response.tools)
+        Ok(response)
     }
 
     /// The asynchronous variant of `agent_tools`.
     pub async fn agent_tools_async(
         &self,
         request: MemoryAgentToolsRequest,
-    ) -> Result<Vec<MemoryAgentToolsResponseToolsItem>, Error> {
+    ) -> Result<MemoryAgentToolsResponse, Error> {
         let this = self.clone();
         blocking(move || this.agent_tools(request)).await
     }
@@ -1606,42 +1634,48 @@ impl EvaluationClient {
     pub fn parse_jsonl(
         &self,
         request: EvalParseJsonlRequest,
-    ) -> Result<Vec<EvalParseJsonlResponseCasesItem>, Error> {
+    ) -> Result<EvalParseJsonlResponse, Error> {
         let response: EvalParseJsonlResponse = self.client.call("eval.parse_jsonl", &request)?;
-        Ok(response.cases)
+        Ok(response)
     }
 
     /// The asynchronous variant of `parse_jsonl`.
     pub async fn parse_jsonl_async(
         &self,
         request: EvalParseJsonlRequest,
-    ) -> Result<Vec<EvalParseJsonlResponseCasesItem>, Error> {
+    ) -> Result<EvalParseJsonlResponse, Error> {
         let this = self.clone();
         blocking(move || this.parse_jsonl(request)).await
     }
 
-    pub fn format_scoreboard(&self, request: EvalFormatScoreboardRequest) -> Result<String, Error> {
+    pub fn format_scoreboard(
+        &self,
+        request: EvalFormatScoreboardRequest,
+    ) -> Result<EvalFormatScoreboardResponse, Error> {
         let response: EvalFormatScoreboardResponse =
             self.client.call("eval.format_scoreboard", &request)?;
-        Ok(response.scoreboard)
+        Ok(response)
     }
 
     /// The asynchronous variant of `format_scoreboard`.
     pub async fn format_scoreboard_async(
         &self,
         request: EvalFormatScoreboardRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<EvalFormatScoreboardResponse, Error> {
         let this = self.clone();
         blocking(move || this.format_scoreboard(request)).await
     }
 
-    pub fn case_id(&self, request: EvalCaseIdRequest) -> Result<String, Error> {
+    pub fn case_id(&self, request: EvalCaseIdRequest) -> Result<EvalCaseIdResponse, Error> {
         let response: EvalCaseIdResponse = self.client.call("eval.case_id", &request)?;
-        Ok(response.id)
+        Ok(response)
     }
 
     /// The asynchronous variant of `case_id`.
-    pub async fn case_id_async(&self, request: EvalCaseIdRequest) -> Result<String, Error> {
+    pub async fn case_id_async(
+        &self,
+        request: EvalCaseIdRequest,
+    ) -> Result<EvalCaseIdResponse, Error> {
         let this = self.clone();
         blocking(move || this.case_id(request)).await
     }
@@ -1649,17 +1683,17 @@ impl EvaluationClient {
     pub fn normalize_concurrency(
         &self,
         request: EvalNormalizeConcurrencyRequest,
-    ) -> Result<i64, Error> {
+    ) -> Result<EvalNormalizeConcurrencyResponse, Error> {
         let response: EvalNormalizeConcurrencyResponse =
             self.client.call("eval.normalize_concurrency", &request)?;
-        Ok(response.concurrency)
+        Ok(response)
     }
 
     /// The asynchronous variant of `normalize_concurrency`.
     pub async fn normalize_concurrency_async(
         &self,
         request: EvalNormalizeConcurrencyRequest,
-    ) -> Result<i64, Error> {
+    ) -> Result<EvalNormalizeConcurrencyResponse, Error> {
         let this = self.clone();
         blocking(move || this.normalize_concurrency(request)).await
     }
@@ -1667,17 +1701,17 @@ impl EvaluationClient {
     pub fn validate_cases(
         &self,
         request: EvalValidateCasesRequest,
-    ) -> Result<Vec<BTreeMap<String, Json>>, Error> {
+    ) -> Result<EvalValidateCasesResponse, Error> {
         let response: EvalValidateCasesResponse =
             self.client.call("eval.validate_cases", &request)?;
-        Ok(response.cases)
+        Ok(response)
     }
 
     /// The asynchronous variant of `validate_cases`.
     pub async fn validate_cases_async(
         &self,
         request: EvalValidateCasesRequest,
-    ) -> Result<Vec<BTreeMap<String, Json>>, Error> {
+    ) -> Result<EvalValidateCasesResponse, Error> {
         let this = self.clone();
         blocking(move || this.validate_cases(request)).await
     }
@@ -1882,16 +1916,19 @@ impl EvaluationClient {
         blocking(move || this.claim_run(request)).await
     }
 
-    pub fn release_run_claim(&self, request: EvalRunReleaseRequest) -> Result<bool, Error> {
+    pub fn release_run_claim(
+        &self,
+        request: EvalRunReleaseRequest,
+    ) -> Result<EvalRunReleaseResponse, Error> {
         let response: EvalRunReleaseResponse = self.client.call("eval.run.release", &request)?;
-        Ok(response.released)
+        Ok(response)
     }
 
     /// The asynchronous variant of `release_run_claim`.
     pub async fn release_run_claim_async(
         &self,
         request: EvalRunReleaseRequest,
-    ) -> Result<bool, Error> {
+    ) -> Result<EvalRunReleaseResponse, Error> {
         let this = self.clone();
         blocking(move || this.release_run_claim(request)).await
     }
@@ -1914,30 +1951,30 @@ impl EvaluationClient {
         blocking(move || this.save_claimed_run(request)).await
     }
 
-    pub fn get_run(&self, request: EvalRunGetRequest) -> Result<Option<String>, Error> {
+    pub fn get_run(&self, request: EvalRunGetRequest) -> Result<EvalRunGetResponse, Error> {
         let response: EvalRunGetResponse = self.client.call("eval.run.get", &request)?;
-        Ok(response.artifact_json)
+        Ok(response)
     }
 
     /// The asynchronous variant of `get_run`.
-    pub async fn get_run_async(&self, request: EvalRunGetRequest) -> Result<Option<String>, Error> {
+    pub async fn get_run_async(
+        &self,
+        request: EvalRunGetRequest,
+    ) -> Result<EvalRunGetResponse, Error> {
         let this = self.clone();
         blocking(move || this.get_run(request)).await
     }
 
-    pub fn list_runs(
-        &self,
-        request: EvalRunListRequest,
-    ) -> Result<Vec<EvalRunListResponseRunsItem>, Error> {
+    pub fn list_runs(&self, request: EvalRunListRequest) -> Result<EvalRunListResponse, Error> {
         let response: EvalRunListResponse = self.client.call("eval.run.list", &request)?;
-        Ok(response.runs)
+        Ok(response)
     }
 
     /// The asynchronous variant of `list_runs`.
     pub async fn list_runs_async(
         &self,
         request: EvalRunListRequest,
-    ) -> Result<Vec<EvalRunListResponseRunsItem>, Error> {
+    ) -> Result<EvalRunListResponse, Error> {
         let this = self.clone();
         blocking(move || this.list_runs(request)).await
     }
@@ -2000,111 +2037,138 @@ impl Sandbox {
         Some(created.root_dir.clone())
     }
 
-    pub fn read_file(&self, request: SandboxReadFileRequest) -> Result<String, Error> {
+    pub fn read_file(
+        &self,
+        request: SandboxReadFileRequest,
+    ) -> Result<SandboxReadFileResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: SandboxReadFileResponse = self.client.call("sandbox.read_file", &request)?;
-        Ok(response.output)
+        Ok(response)
     }
 
     /// The asynchronous variant of `read_file`.
-    pub async fn read_file_async(&self, request: SandboxReadFileRequest) -> Result<String, Error> {
+    pub async fn read_file_async(
+        &self,
+        request: SandboxReadFileRequest,
+    ) -> Result<SandboxReadFileResponse, Error> {
         let this = self.clone();
         blocking(move || this.read_file(request)).await
     }
 
-    pub fn write_file(&self, request: SandboxWriteFileRequest) -> Result<String, Error> {
+    pub fn write_file(
+        &self,
+        request: SandboxWriteFileRequest,
+    ) -> Result<SandboxWriteFileResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: SandboxWriteFileResponse =
             self.client.call("sandbox.write_file", &request)?;
-        Ok(response.output)
+        Ok(response)
     }
 
     /// The asynchronous variant of `write_file`.
     pub async fn write_file_async(
         &self,
         request: SandboxWriteFileRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<SandboxWriteFileResponse, Error> {
         let this = self.clone();
         blocking(move || this.write_file(request)).await
     }
 
-    pub fn edit_file(&self, request: SandboxEditFileRequest) -> Result<String, Error> {
+    pub fn edit_file(
+        &self,
+        request: SandboxEditFileRequest,
+    ) -> Result<SandboxEditFileResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: SandboxEditFileResponse = self.client.call("sandbox.edit_file", &request)?;
-        Ok(response.output)
+        Ok(response)
     }
 
     /// The asynchronous variant of `edit_file`.
-    pub async fn edit_file_async(&self, request: SandboxEditFileRequest) -> Result<String, Error> {
+    pub async fn edit_file_async(
+        &self,
+        request: SandboxEditFileRequest,
+    ) -> Result<SandboxEditFileResponse, Error> {
         let this = self.clone();
         blocking(move || this.edit_file(request)).await
     }
 
-    pub fn delete(&self, request: SandboxDeleteRequest) -> Result<String, Error> {
+    pub fn delete(&self, request: SandboxDeleteRequest) -> Result<SandboxDeleteResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: SandboxDeleteResponse = self.client.call("sandbox.delete", &request)?;
-        Ok(response.output)
+        Ok(response)
     }
 
     /// The asynchronous variant of `delete`.
-    pub async fn delete_async(&self, request: SandboxDeleteRequest) -> Result<String, Error> {
+    pub async fn delete_async(
+        &self,
+        request: SandboxDeleteRequest,
+    ) -> Result<SandboxDeleteResponse, Error> {
         let this = self.clone();
         blocking(move || this.delete(request)).await
     }
 
-    pub fn list(&self, request: SandboxLsRequest) -> Result<String, Error> {
+    pub fn list(&self, request: SandboxLsRequest) -> Result<SandboxLsResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: SandboxLsResponse = self.client.call("sandbox.ls", &request)?;
-        Ok(response.output)
+        Ok(response)
     }
 
     /// The asynchronous variant of `list`.
-    pub async fn list_async(&self, request: SandboxLsRequest) -> Result<String, Error> {
+    pub async fn list_async(&self, request: SandboxLsRequest) -> Result<SandboxLsResponse, Error> {
         let this = self.clone();
         blocking(move || this.list(request)).await
     }
 
-    pub fn glob(&self, request: SandboxGlobRequest) -> Result<String, Error> {
+    pub fn glob(&self, request: SandboxGlobRequest) -> Result<SandboxGlobResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: SandboxGlobResponse = self.client.call("sandbox.glob", &request)?;
-        Ok(response.output)
+        Ok(response)
     }
 
     /// The asynchronous variant of `glob`.
-    pub async fn glob_async(&self, request: SandboxGlobRequest) -> Result<String, Error> {
+    pub async fn glob_async(
+        &self,
+        request: SandboxGlobRequest,
+    ) -> Result<SandboxGlobResponse, Error> {
         let this = self.clone();
         blocking(move || this.glob(request)).await
     }
 
-    pub fn grep(&self, request: SandboxGrepRequest) -> Result<String, Error> {
+    pub fn grep(&self, request: SandboxGrepRequest) -> Result<SandboxGrepResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: SandboxGrepResponse = self.client.call("sandbox.grep", &request)?;
-        Ok(response.output)
+        Ok(response)
     }
 
     /// The asynchronous variant of `grep`.
-    pub async fn grep_async(&self, request: SandboxGrepRequest) -> Result<String, Error> {
+    pub async fn grep_async(
+        &self,
+        request: SandboxGrepRequest,
+    ) -> Result<SandboxGrepResponse, Error> {
         let this = self.clone();
         blocking(move || this.grep(request)).await
     }
 
     #[doc = "Run a shell command in the sandbox root with the sandbox's execution options (sandbox.create: timeout, CPU and memory limits, kernel isolation) and return Rust's output text: stdout, '[stderr]: ...', '[exit_code: N]', or the timeout message."]
-    pub fn execute(&self, request: SandboxExecuteRequest) -> Result<String, Error> {
+    pub fn execute(&self, request: SandboxExecuteRequest) -> Result<SandboxExecuteResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: SandboxExecuteResponse = self.client.call("sandbox.execute", &request)?;
-        Ok(response.output)
+        Ok(response)
     }
 
     /// The asynchronous variant of `execute`.
-    pub async fn execute_async(&self, request: SandboxExecuteRequest) -> Result<String, Error> {
+    pub async fn execute_async(
+        &self,
+        request: SandboxExecuteRequest,
+    ) -> Result<SandboxExecuteResponse, Error> {
         let this = self.clone();
         blocking(move || this.execute(request)).await
     }
@@ -2112,17 +2176,17 @@ impl Sandbox {
     pub fn evaluate_expression(
         &self,
         request: SandboxEvalExpressionRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<SandboxEvalExpressionResponse, Error> {
         let response: SandboxEvalExpressionResponse =
             self.client.call("sandbox.eval_expression", &request)?;
-        Ok(response.output)
+        Ok(response)
     }
 
     /// The asynchronous variant of `evaluate_expression`.
     pub async fn evaluate_expression_async(
         &self,
         request: SandboxEvalExpressionRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<SandboxEvalExpressionResponse, Error> {
         let this = self.clone();
         blocking(move || this.evaluate_expression(request)).await
     }
@@ -2217,34 +2281,34 @@ impl Sandbox {
         blocking(move || this.run_wasi_module(request)).await
     }
 
-    pub fn agent_tools(
-        &self,
-        request: SandboxToolsRequest,
-    ) -> Result<Vec<BTreeMap<String, Json>>, Error> {
+    pub fn agent_tools(&self, request: SandboxToolsRequest) -> Result<SandboxToolsResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: SandboxToolsResponse = self.client.call("sandbox.tools", &request)?;
-        Ok(response.tools)
+        Ok(response)
     }
 
     /// The asynchronous variant of `agent_tools`.
     pub async fn agent_tools_async(
         &self,
         request: SandboxToolsRequest,
-    ) -> Result<Vec<BTreeMap<String, Json>>, Error> {
+    ) -> Result<SandboxToolsResponse, Error> {
         let this = self.clone();
         blocking(move || this.agent_tools(request)).await
     }
 
-    pub fn resolve(&self, request: SandboxResolveRequest) -> Result<String, Error> {
+    pub fn resolve(&self, request: SandboxResolveRequest) -> Result<SandboxResolveResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: SandboxResolveResponse = self.client.call("sandbox.resolve", &request)?;
-        Ok(response.path)
+        Ok(response)
     }
 
     /// The asynchronous variant of `resolve`.
-    pub async fn resolve_async(&self, request: SandboxResolveRequest) -> Result<String, Error> {
+    pub async fn resolve_async(
+        &self,
+        request: SandboxResolveRequest,
+    ) -> Result<SandboxResolveResponse, Error> {
         let this = self.clone();
         blocking(move || this.resolve(request)).await
     }
@@ -2368,29 +2432,38 @@ impl HttpServerPolicy {
         blocking(move || this.stream_plan(request)).await
     }
 
-    pub fn stream_record(&self, request: ServerStreamRecordRequest) -> Result<String, Error> {
+    pub fn stream_record(
+        &self,
+        request: ServerStreamRecordRequest,
+    ) -> Result<ServerStreamRecordResponse, Error> {
         let response: ServerStreamRecordResponse =
             self.client.call("server.stream_record", &request)?;
-        Ok(response.record)
+        Ok(response)
     }
 
     /// The asynchronous variant of `stream_record`.
     pub async fn stream_record_async(
         &self,
         request: ServerStreamRecordRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<ServerStreamRecordResponse, Error> {
         let this = self.clone();
         blocking(move || this.stream_record(request)).await
     }
 
     #[doc = "Use either comment alone or event_type with data. Rust rejects mixed payloads."]
-    pub fn sse_frame(&self, request: ServerSseFrameRequest) -> Result<String, Error> {
+    pub fn sse_frame(
+        &self,
+        request: ServerSseFrameRequest,
+    ) -> Result<ServerSseFrameResponse, Error> {
         let response: ServerSseFrameResponse = self.client.call("server.sse_frame", &request)?;
-        Ok(response.frame)
+        Ok(response)
     }
 
     /// The asynchronous variant of `sse_frame`.
-    pub async fn sse_frame_async(&self, request: ServerSseFrameRequest) -> Result<String, Error> {
+    pub async fn sse_frame_async(
+        &self,
+        request: ServerSseFrameRequest,
+    ) -> Result<ServerSseFrameResponse, Error> {
         let this = self.clone();
         blocking(move || this.sse_frame(request)).await
     }
@@ -2503,49 +2576,58 @@ impl DataPlanePolicy {
         self
     }
 
-    pub fn check(&self, request: DataPolicyCheckRequest) -> Result<bool, Error> {
+    pub fn check(&self, request: DataPolicyCheckRequest) -> Result<DataPolicyCheckResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: DataPolicyCheckResponse = self.client.call("data_policy.check", &request)?;
-        Ok(response.allowed)
+        Ok(response)
     }
 
     /// The asynchronous variant of `check`.
-    pub async fn check_async(&self, request: DataPolicyCheckRequest) -> Result<bool, Error> {
+    pub async fn check_async(
+        &self,
+        request: DataPolicyCheckRequest,
+    ) -> Result<DataPolicyCheckResponse, Error> {
         let this = self.clone();
         blocking(move || this.check(request)).await
     }
 
-    pub fn sanitize(&self, request: DataPolicySanitizeRequest) -> Result<String, Error> {
+    pub fn sanitize(
+        &self,
+        request: DataPolicySanitizeRequest,
+    ) -> Result<DataPolicySanitizeResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: DataPolicySanitizeResponse =
             self.client.call("data_policy.sanitize", &request)?;
-        Ok(response.sanitized)
+        Ok(response)
     }
 
     /// The asynchronous variant of `sanitize`.
     pub async fn sanitize_async(
         &self,
         request: DataPolicySanitizeRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<DataPolicySanitizeResponse, Error> {
         let this = self.clone();
         blocking(move || this.sanitize(request)).await
     }
 
-    pub fn sanitize_nested(&self, request: DataPolicySanitizeNestedRequest) -> Result<Json, Error> {
+    pub fn sanitize_nested(
+        &self,
+        request: DataPolicySanitizeNestedRequest,
+    ) -> Result<DataPolicySanitizeNestedResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: DataPolicySanitizeNestedResponse =
             self.client.call("data_policy.sanitize_nested", &request)?;
-        Ok(response.sanitized)
+        Ok(response)
     }
 
     /// The asynchronous variant of `sanitize_nested`.
     pub async fn sanitize_nested_async(
         &self,
         request: DataPolicySanitizeNestedRequest,
-    ) -> Result<Json, Error> {
+    ) -> Result<DataPolicySanitizeNestedResponse, Error> {
         let this = self.clone();
         blocking(move || this.sanitize_nested(request)).await
     }
@@ -2569,17 +2651,20 @@ impl DataPlanePolicy {
         blocking(move || this.normalize_callback_result(request)).await
     }
 
-    pub fn payload_length(&self, request: DataPolicyPayloadLengthRequest) -> Result<i64, Error> {
+    pub fn payload_length(
+        &self,
+        request: DataPolicyPayloadLengthRequest,
+    ) -> Result<DataPolicyPayloadLengthResponse, Error> {
         let response: DataPolicyPayloadLengthResponse =
             self.client.call("data_policy.payload_length", &request)?;
-        Ok(response.payload_length)
+        Ok(response)
     }
 
     /// The asynchronous variant of `payload_length`.
     pub async fn payload_length_async(
         &self,
         request: DataPolicyPayloadLengthRequest,
-    ) -> Result<i64, Error> {
+    ) -> Result<DataPolicyPayloadLengthResponse, Error> {
         let this = self.clone();
         blocking(move || this.payload_length(request)).await
     }
@@ -2661,7 +2746,7 @@ impl DataPlanePolicy {
         policy_engine: Option<ToolHandler>,
         cancel: Option<&CancellationToken>,
         allow_async: bool,
-    ) -> Result<String, Error> {
+    ) -> Result<DataPolicyEngineSanitizeResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let mut names: Vec<String> = Vec::new();
@@ -2679,7 +2764,7 @@ impl DataPlanePolicy {
             cancel,
             allow_async,
         )?)?;
-        Ok(response.sanitized)
+        Ok(response)
     }
 
     /// `sanitize_with_engine` with the handlers it names (each optional) and the cancellation primitive.
@@ -2688,7 +2773,7 @@ impl DataPlanePolicy {
         request: DataPolicyEngineSanitizeRequest,
         policy_engine: Option<ToolHandler>,
         cancel: Option<&CancellationToken>,
-    ) -> Result<String, Error> {
+    ) -> Result<DataPolicyEngineSanitizeResponse, Error> {
         self.sanitize_with_engine_impl(request, policy_engine, cancel, false)
     }
 
@@ -2698,7 +2783,7 @@ impl DataPlanePolicy {
         request: DataPolicyEngineSanitizeRequest,
         policy_engine: Option<ToolHandler>,
         cancel: Option<CancellationToken>,
-    ) -> Result<String, Error> {
+    ) -> Result<DataPolicyEngineSanitizeResponse, Error> {
         let this = self.clone();
         blocking(move || {
             this.sanitize_with_engine_impl(request, policy_engine, cancel.as_ref(), true)
@@ -2713,7 +2798,7 @@ impl DataPlanePolicy {
         policy_engine: Option<ToolHandler>,
         cancel: Option<&CancellationToken>,
         allow_async: bool,
-    ) -> Result<Json, Error> {
+    ) -> Result<DataPolicyEngineUnmaskResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let mut names: Vec<String> = Vec::new();
@@ -2731,7 +2816,7 @@ impl DataPlanePolicy {
             cancel,
             allow_async,
         )?)?;
-        Ok(response.value)
+        Ok(response)
     }
 
     /// `unmask_with_engine` with the handlers it names (each optional) and the cancellation primitive.
@@ -2740,7 +2825,7 @@ impl DataPlanePolicy {
         request: DataPolicyEngineUnmaskRequest,
         policy_engine: Option<ToolHandler>,
         cancel: Option<&CancellationToken>,
-    ) -> Result<Json, Error> {
+    ) -> Result<DataPolicyEngineUnmaskResponse, Error> {
         self.unmask_with_engine_impl(request, policy_engine, cancel, false)
     }
 
@@ -2750,7 +2835,7 @@ impl DataPlanePolicy {
         request: DataPolicyEngineUnmaskRequest,
         policy_engine: Option<ToolHandler>,
         cancel: Option<CancellationToken>,
-    ) -> Result<Json, Error> {
+    ) -> Result<DataPolicyEngineUnmaskResponse, Error> {
         let this = self.clone();
         blocking(move || {
             this.unmask_with_engine_impl(request, policy_engine, cancel.as_ref(), true)
@@ -2823,35 +2908,22 @@ impl PermissionsManager {
         blocking(move || this.explain(request)).await
     }
 
-    pub fn check(&self, request: PermissionsCheckRequest) -> Result<bool, Error> {
-        let mut request = request;
-        request.handle = Some(self.handle.id()?.to_string());
-        let response: PermissionsCheckResponse = self.client.call("permissions.check", &request)?;
-        Ok(response.allowed)
-    }
-
-    /// The asynchronous variant of `check`.
-    pub async fn check_async(&self, request: PermissionsCheckRequest) -> Result<bool, Error> {
-        let this = self.clone();
-        blocking(move || this.check(request)).await
-    }
-
     pub fn check_file_tool(
         &self,
         request: PermissionsCheckFileToolRequest,
-    ) -> Result<Option<bool>, Error> {
+    ) -> Result<PermissionsCheckFileToolResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: PermissionsCheckFileToolResponse =
             self.client.call("permissions.check_file_tool", &request)?;
-        Ok(response.allowed)
+        Ok(response)
     }
 
     /// The asynchronous variant of `check_file_tool`.
     pub async fn check_file_tool_async(
         &self,
         request: PermissionsCheckFileToolRequest,
-    ) -> Result<Option<bool>, Error> {
+    ) -> Result<PermissionsCheckFileToolResponse, Error> {
         let this = self.clone();
         blocking(move || this.check_file_tool(request)).await
     }
@@ -2859,20 +2931,20 @@ impl PermissionsManager {
     pub fn explain_file_tool(
         &self,
         request: PermissionsExplainFileToolRequest,
-    ) -> Result<Option<BTreeMap<String, Json>>, Error> {
+    ) -> Result<PermissionsExplainFileToolResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: PermissionsExplainFileToolResponse = self
             .client
             .call("permissions.explain_file_tool", &request)?;
-        Ok(response.decision)
+        Ok(response)
     }
 
     /// The asynchronous variant of `explain_file_tool`.
     pub async fn explain_file_tool_async(
         &self,
         request: PermissionsExplainFileToolRequest,
-    ) -> Result<Option<BTreeMap<String, Json>>, Error> {
+    ) -> Result<PermissionsExplainFileToolResponse, Error> {
         let this = self.clone();
         blocking(move || this.explain_file_tool(request)).await
     }
@@ -2964,64 +3036,82 @@ impl DocumentIndex {
         blocking(move || this.close()).await
     }
 
-    pub fn inspect(&self, request: DocumentIndexInspectRequest) -> Result<String, Error> {
+    pub fn inspect(
+        &self,
+        request: DocumentIndexInspectRequest,
+    ) -> Result<DocumentIndexInspectResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: DocumentIndexInspectResponse =
             self.client.call("document_index.inspect", &request)?;
-        Ok(response.output)
+        Ok(response)
     }
 
     /// The asynchronous variant of `inspect`.
     pub async fn inspect_async(
         &self,
         request: DocumentIndexInspectRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<DocumentIndexInspectResponse, Error> {
         let this = self.clone();
         blocking(move || this.inspect(request)).await
     }
 
-    pub fn search(&self, request: DocumentIndexSearchRequest) -> Result<String, Error> {
+    pub fn search(
+        &self,
+        request: DocumentIndexSearchRequest,
+    ) -> Result<DocumentIndexSearchResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: DocumentIndexSearchResponse =
             self.client.call("document_index.search", &request)?;
-        Ok(response.output)
+        Ok(response)
     }
 
     /// The asynchronous variant of `search`.
-    pub async fn search_async(&self, request: DocumentIndexSearchRequest) -> Result<String, Error> {
+    pub async fn search_async(
+        &self,
+        request: DocumentIndexSearchRequest,
+    ) -> Result<DocumentIndexSearchResponse, Error> {
         let this = self.clone();
         blocking(move || this.search(request)).await
     }
 
-    pub fn compare(&self, request: DocumentIndexCompareRequest) -> Result<String, Error> {
+    pub fn compare(
+        &self,
+        request: DocumentIndexCompareRequest,
+    ) -> Result<DocumentIndexCompareResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: DocumentIndexCompareResponse =
             self.client.call("document_index.compare", &request)?;
-        Ok(response.output)
+        Ok(response)
     }
 
     /// The asynchronous variant of `compare`.
     pub async fn compare_async(
         &self,
         request: DocumentIndexCompareRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<DocumentIndexCompareResponse, Error> {
         let this = self.clone();
         blocking(move || this.compare(request)).await
     }
 
-    pub fn read(&self, request: DocumentIndexReadRequest) -> Result<String, Error> {
+    pub fn read(
+        &self,
+        request: DocumentIndexReadRequest,
+    ) -> Result<DocumentIndexReadResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: DocumentIndexReadResponse =
             self.client.call("document_index.read", &request)?;
-        Ok(response.output)
+        Ok(response)
     }
 
     /// The asynchronous variant of `read`.
-    pub async fn read_async(&self, request: DocumentIndexReadRequest) -> Result<String, Error> {
+    pub async fn read_async(
+        &self,
+        request: DocumentIndexReadRequest,
+    ) -> Result<DocumentIndexReadResponse, Error> {
         let this = self.clone();
         blocking(move || this.read(request)).await
     }
@@ -3122,71 +3212,83 @@ impl SkillCatalog {
         blocking(move || this.add_search_path(request)).await
     }
 
-    pub fn remove(&self, request: SkillsRemoveRequest) -> Result<bool, Error> {
+    pub fn remove(&self, request: SkillsRemoveRequest) -> Result<SkillsRemoveResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: SkillsRemoveResponse = self.client.call("skills.remove", &request)?;
-        Ok(response.removed)
+        Ok(response)
     }
 
     /// The asynchronous variant of `remove`.
-    pub async fn remove_async(&self, request: SkillsRemoveRequest) -> Result<bool, Error> {
+    pub async fn remove_async(
+        &self,
+        request: SkillsRemoveRequest,
+    ) -> Result<SkillsRemoveResponse, Error> {
         let this = self.clone();
         blocking(move || this.remove(request)).await
     }
 
-    pub fn get(&self, request: SkillsGetRequest) -> Result<Option<String>, Error> {
+    pub fn get(&self, request: SkillsGetRequest) -> Result<SkillsGetResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: SkillsGetResponse = self.client.call("skills.get", &request)?;
-        Ok(response.content)
+        Ok(response)
     }
 
     /// The asynchronous variant of `get`.
-    pub async fn get_async(&self, request: SkillsGetRequest) -> Result<Option<String>, Error> {
+    pub async fn get_async(&self, request: SkillsGetRequest) -> Result<SkillsGetResponse, Error> {
         let this = self.clone();
         blocking(move || this.get(request)).await
     }
 
-    pub fn list(&self, request: SkillsListRequest) -> Result<Vec<Vec<String>>, Error> {
+    pub fn list(&self, request: SkillsListRequest) -> Result<SkillsListResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         request.records = Some(false);
         let response: SkillsListResponse = self.client.call("skills.list", &request)?;
-        Ok(response.skills)
+        Ok(response)
     }
 
     /// The asynchronous variant of `list`.
-    pub async fn list_async(&self, request: SkillsListRequest) -> Result<Vec<Vec<String>>, Error> {
+    pub async fn list_async(
+        &self,
+        request: SkillsListRequest,
+    ) -> Result<SkillsListResponse, Error> {
         let this = self.clone();
         blocking(move || this.list(request)).await
     }
 
-    pub fn search(&self, request: SkillsSearchRequest) -> Result<Vec<String>, Error> {
+    pub fn search(&self, request: SkillsSearchRequest) -> Result<SkillsSearchResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: SkillsSearchResponse = self.client.call("skills.search", &request)?;
-        Ok(response.skills)
+        Ok(response)
     }
 
     /// The asynchronous variant of `search`.
-    pub async fn search_async(&self, request: SkillsSearchRequest) -> Result<Vec<String>, Error> {
+    pub async fn search_async(
+        &self,
+        request: SkillsSearchRequest,
+    ) -> Result<SkillsSearchResponse, Error> {
         let this = self.clone();
         blocking(move || this.search(request)).await
     }
 
-    pub fn get_catalog_prompt(&self, request: SkillsPromptRequest) -> Result<String, Error> {
+    pub fn get_catalog_prompt(
+        &self,
+        request: SkillsPromptRequest,
+    ) -> Result<SkillsPromptResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: SkillsPromptResponse = self.client.call("skills.prompt", &request)?;
-        Ok(response.prompt)
+        Ok(response)
     }
 
     /// The asynchronous variant of `get_catalog_prompt`.
     pub async fn get_catalog_prompt_async(
         &self,
         request: SkillsPromptRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<SkillsPromptResponse, Error> {
         let this = self.clone();
         blocking(move || this.get_catalog_prompt(request)).await
     }
@@ -3245,34 +3347,40 @@ impl SkillCatalog {
         blocking(move || this.activate(request)).await
     }
 
-    pub fn active_skills(&self, request: SkillsActiveRequest) -> Result<Vec<String>, Error> {
+    pub fn active_skills(
+        &self,
+        request: SkillsActiveRequest,
+    ) -> Result<SkillsActiveResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: SkillsActiveResponse = self.client.call("skills.active", &request)?;
-        Ok(response.active_skills)
+        Ok(response)
     }
 
     /// The asynchronous variant of `active_skills`.
     pub async fn active_skills_async(
         &self,
         request: SkillsActiveRequest,
-    ) -> Result<Vec<String>, Error> {
+    ) -> Result<SkillsActiveResponse, Error> {
         let this = self.clone();
         blocking(move || this.active_skills(request)).await
     }
 
-    pub fn deactivate(&self, request: SkillsDeactivateRequest) -> Result<Vec<String>, Error> {
+    pub fn deactivate(
+        &self,
+        request: SkillsDeactivateRequest,
+    ) -> Result<SkillsDeactivateResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: SkillsDeactivateResponse = self.client.call("skills.deactivate", &request)?;
-        Ok(response.active_skills)
+        Ok(response)
     }
 
     /// The asynchronous variant of `deactivate`.
     pub async fn deactivate_async(
         &self,
         request: SkillsDeactivateRequest,
-    ) -> Result<Vec<String>, Error> {
+    ) -> Result<SkillsDeactivateResponse, Error> {
         let this = self.clone();
         blocking(move || this.deactivate(request)).await
     }
@@ -3295,31 +3403,37 @@ impl SkillCatalog {
         blocking(move || this.activation_transition(request)).await
     }
 
-    pub fn list_files(&self, request: SkillsListFilesRequest) -> Result<Vec<String>, Error> {
+    pub fn list_files(
+        &self,
+        request: SkillsListFilesRequest,
+    ) -> Result<SkillsListFilesResponse, Error> {
         let response: SkillsListFilesResponse = self.client.call("skills.list_files", &request)?;
-        Ok(response.files)
+        Ok(response)
     }
 
     /// The asynchronous variant of `list_files`.
     pub async fn list_files_async(
         &self,
         request: SkillsListFilesRequest,
-    ) -> Result<Vec<String>, Error> {
+    ) -> Result<SkillsListFilesResponse, Error> {
         let this = self.clone();
         blocking(move || this.list_files(request)).await
     }
 
-    pub fn read_reference(&self, request: SkillsReadReferenceRequest) -> Result<String, Error> {
+    pub fn read_reference(
+        &self,
+        request: SkillsReadReferenceRequest,
+    ) -> Result<SkillsReadReferenceResponse, Error> {
         let response: SkillsReadReferenceResponse =
             self.client.call("skills.read_reference", &request)?;
-        Ok(response.content)
+        Ok(response)
     }
 
     /// The asynchronous variant of `read_reference`.
     pub async fn read_reference_async(
         &self,
         request: SkillsReadReferenceRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<SkillsReadReferenceResponse, Error> {
         let this = self.clone();
         blocking(move || this.read_reference(request)).await
     }
@@ -3342,17 +3456,20 @@ impl SkillCatalog {
         blocking(move || this.parse_markdown(request)).await
     }
 
-    pub fn attach_prompt(&self, request: SkillsAttachPromptRequest) -> Result<String, Error> {
+    pub fn attach_prompt(
+        &self,
+        request: SkillsAttachPromptRequest,
+    ) -> Result<SkillsAttachPromptResponse, Error> {
         let response: SkillsAttachPromptResponse =
             self.client.call("skills.attach_prompt", &request)?;
-        Ok(response.prompt)
+        Ok(response)
     }
 
     /// The asynchronous variant of `attach_prompt`.
     pub async fn attach_prompt_async(
         &self,
         request: SkillsAttachPromptRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<SkillsAttachPromptResponse, Error> {
         let this = self.clone();
         blocking(move || this.attach_prompt(request)).await
     }
@@ -3360,19 +3477,19 @@ impl SkillCatalog {
     pub fn agent_tools(
         &self,
         request: SkillsAgentToolsRequest,
-    ) -> Result<Vec<BTreeMap<String, Json>>, Error> {
+    ) -> Result<SkillsAgentToolsResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: SkillsAgentToolsResponse =
             self.client.call("skills.agent_tools", &request)?;
-        Ok(response.tools)
+        Ok(response)
     }
 
     /// The asynchronous variant of `agent_tools`.
     pub async fn agent_tools_async(
         &self,
         request: SkillsAgentToolsRequest,
-    ) -> Result<Vec<BTreeMap<String, Json>>, Error> {
+    ) -> Result<SkillsAgentToolsResponse, Error> {
         let this = self.clone();
         blocking(move || this.agent_tools(request)).await
     }
@@ -3381,18 +3498,18 @@ impl SkillCatalog {
     pub fn bind_tool(
         &self,
         request: SkillsBindToolRequest,
-    ) -> Result<SkillsBindToolResponseTool, Error> {
+    ) -> Result<SkillsBindToolResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: SkillsBindToolResponse = self.client.call("skills.bind_tool", &request)?;
-        Ok(response.tool)
+        Ok(response)
     }
 
     /// The asynchronous variant of `bind_tool`.
     pub async fn bind_tool_async(
         &self,
         request: SkillsBindToolRequest,
-    ) -> Result<SkillsBindToolResponseTool, Error> {
+    ) -> Result<SkillsBindToolResponse, Error> {
         let this = self.clone();
         blocking(move || this.bind_tool(request)).await
     }
@@ -3562,20 +3679,23 @@ impl ApprovalResumeSession {
         blocking(move || this.save_progress(request)).await
     }
 
-    pub fn finish(&self, request: ApprovalResumeSessionFinishRequest) -> Result<bool, Error> {
+    pub fn finish(
+        &self,
+        request: ApprovalResumeSessionFinishRequest,
+    ) -> Result<ApprovalResumeSessionFinishResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: ApprovalResumeSessionFinishResponse = self
             .client
             .call("approval.resume.session.finish", &request)?;
-        Ok(response.finished)
+        Ok(response)
     }
 
     /// The asynchronous variant of `finish`.
     pub async fn finish_async(
         &self,
         request: ApprovalResumeSessionFinishRequest,
-    ) -> Result<bool, Error> {
+    ) -> Result<ApprovalResumeSessionFinishResponse, Error> {
         let this = self.clone();
         blocking(move || this.finish(request)).await
     }
@@ -3624,17 +3744,20 @@ impl ApprovalResumeSession {
         blocking(move || this.settle(request)).await
     }
 
-    pub fn history(&self, request: ApprovalResumeHistoryRequest) -> Result<Vec<Json>, Error> {
+    pub fn history(
+        &self,
+        request: ApprovalResumeHistoryRequest,
+    ) -> Result<ApprovalResumeHistoryResponse, Error> {
         let response: ApprovalResumeHistoryResponse =
             self.client.call("approval.resume.history", &request)?;
-        Ok(response.history)
+        Ok(response)
     }
 
     /// The asynchronous variant of `history`.
     pub async fn history_async(
         &self,
         request: ApprovalResumeHistoryRequest,
-    ) -> Result<Vec<Json>, Error> {
+    ) -> Result<ApprovalResumeHistoryResponse, Error> {
         let this = self.clone();
         blocking(move || this.history(request)).await
     }
@@ -3847,13 +3970,19 @@ impl DurableWorkflow {
         blocking(move || this.run_step(request)).await
     }
 
-    pub fn step_key(&self, request: WorkflowStepKeyRequest) -> Result<String, Error> {
+    pub fn step_key(
+        &self,
+        request: WorkflowStepKeyRequest,
+    ) -> Result<WorkflowStepKeyResponse, Error> {
         let response: WorkflowStepKeyResponse = self.client.call("workflow.step_key", &request)?;
-        Ok(response.step_key)
+        Ok(response)
     }
 
     /// The asynchronous variant of `step_key`.
-    pub async fn step_key_async(&self, request: WorkflowStepKeyRequest) -> Result<String, Error> {
+    pub async fn step_key_async(
+        &self,
+        request: WorkflowStepKeyRequest,
+    ) -> Result<WorkflowStepKeyResponse, Error> {
         let this = self.clone();
         blocking(move || this.step_key(request)).await
     }
@@ -3949,7 +4078,7 @@ impl DurableWorkflow {
     pub fn steps(
         &self,
         request: PersistenceWorkflowStepsRequest,
-    ) -> Result<Vec<PersistenceWorkflowStepsResponseStepsItem>, Error> {
+    ) -> Result<PersistenceWorkflowStepsResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         request.workflow_id = request
@@ -3958,40 +4087,16 @@ impl DurableWorkflow {
             .or_else(|| self.options.workflow_id.clone());
         let response: PersistenceWorkflowStepsResponse =
             self.client.call("persistence.workflow.steps", &request)?;
-        Ok(response.steps)
+        Ok(response)
     }
 
     /// The asynchronous variant of `steps`.
     pub async fn steps_async(
         &self,
         request: PersistenceWorkflowStepsRequest,
-    ) -> Result<Vec<PersistenceWorkflowStepsResponseStepsItem>, Error> {
+    ) -> Result<PersistenceWorkflowStepsResponse, Error> {
         let this = self.clone();
         blocking(move || this.steps(request)).await
-    }
-
-    pub fn execution_claims(
-        &self,
-        request: PersistenceWorkflowStepsRequest,
-    ) -> Result<Vec<PersistenceWorkflowStepsResponseExecutionClaimsItem>, Error> {
-        let mut request = request;
-        request.handle = Some(self.handle.id()?.to_string());
-        request.workflow_id = request
-            .workflow_id
-            .take()
-            .or_else(|| self.options.workflow_id.clone());
-        let response: PersistenceWorkflowStepsResponse =
-            self.client.call("persistence.workflow.steps", &request)?;
-        Ok(response.execution_claims)
-    }
-
-    /// The asynchronous variant of `execution_claims`.
-    pub async fn execution_claims_async(
-        &self,
-        request: PersistenceWorkflowStepsRequest,
-    ) -> Result<Vec<PersistenceWorkflowStepsResponseExecutionClaimsItem>, Error> {
-        let this = self.clone();
-        blocking(move || this.execution_claims(request)).await
     }
 
     #[doc = "Runs the host callback entry point `ish_ffi_workflow_callback_step_run`."]
@@ -4167,19 +4272,19 @@ impl RunnerCheckpointStore {
     pub fn get(
         &self,
         request: RunnerCheckpointGetRequest,
-    ) -> Result<Option<BTreeMap<String, Json>>, Error> {
+    ) -> Result<RunnerCheckpointGetResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: RunnerCheckpointGetResponse =
             self.client.call("runner.checkpoint.get", &request)?;
-        Ok(response.checkpoint)
+        Ok(response)
     }
 
     /// The asynchronous variant of `get`.
     pub async fn get_async(
         &self,
         request: RunnerCheckpointGetRequest,
-    ) -> Result<Option<BTreeMap<String, Json>>, Error> {
+    ) -> Result<RunnerCheckpointGetResponse, Error> {
         let this = self.clone();
         blocking(move || this.get(request)).await
     }
@@ -4187,19 +4292,19 @@ impl RunnerCheckpointStore {
     pub fn reconcile(
         &self,
         request: RunnerCheckpointReconcileRequest,
-    ) -> Result<Option<BTreeMap<String, Json>>, Error> {
+    ) -> Result<RunnerCheckpointReconcileResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: RunnerCheckpointReconcileResponse =
             self.client.call("runner.checkpoint.reconcile", &request)?;
-        Ok(response.checkpoint)
+        Ok(response)
     }
 
     /// The asynchronous variant of `reconcile`.
     pub async fn reconcile_async(
         &self,
         request: RunnerCheckpointReconcileRequest,
-    ) -> Result<Option<BTreeMap<String, Json>>, Error> {
+    ) -> Result<RunnerCheckpointReconcileResponse, Error> {
         let this = self.clone();
         blocking(move || this.reconcile(request)).await
     }
@@ -4266,7 +4371,7 @@ impl ProgressiveContext {
     pub fn agent_tools(
         &self,
         request: ContextAgentToolsRequest,
-    ) -> Result<Vec<BTreeMap<String, Json>>, Error> {
+    ) -> Result<ContextAgentToolsResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         request.blackboard_only = Some(true);
@@ -4276,14 +4381,14 @@ impl ProgressiveContext {
             .or_else(|| self.options.default_key.clone());
         let response: ContextAgentToolsResponse =
             self.client.call("context.agent_tools", &request)?;
-        Ok(response.tools)
+        Ok(response)
     }
 
     /// The asynchronous variant of `agent_tools`.
     pub async fn agent_tools_async(
         &self,
         request: ContextAgentToolsRequest,
-    ) -> Result<Vec<BTreeMap<String, Json>>, Error> {
+    ) -> Result<ContextAgentToolsResponse, Error> {
         let this = self.clone();
         blocking(move || this.agent_tools(request)).await
     }
@@ -4335,36 +4440,39 @@ impl BoundedMailbox {
         blocking(move || this.close()).await
     }
 
-    pub fn send(&self, request: EventsMailboxSendRequest) -> Result<i64, Error> {
+    pub fn send(
+        &self,
+        request: EventsMailboxSendRequest,
+    ) -> Result<EventsMailboxSendResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: EventsMailboxSendResponse =
             self.client.call("events.mailbox.send", &request)?;
-        Ok(response.sequence)
+        Ok(response)
     }
 
     /// The asynchronous variant of `send`.
-    pub async fn send_async(&self, request: EventsMailboxSendRequest) -> Result<i64, Error> {
+    pub async fn send_async(
+        &self,
+        request: EventsMailboxSendRequest,
+    ) -> Result<EventsMailboxSendResponse, Error> {
         let this = self.clone();
         blocking(move || this.send(request)).await
     }
 
-    pub fn pop(
-        &self,
-        request: EventsMailboxPopRequest,
-    ) -> Result<Option<EventsMailboxPopResponseMessage>, Error> {
+    pub fn pop(&self, request: EventsMailboxPopRequest) -> Result<EventsMailboxPopResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: EventsMailboxPopResponse =
             self.client.call("events.mailbox.pop", &request)?;
-        Ok(response.message)
+        Ok(response)
     }
 
     /// The asynchronous variant of `pop`.
     pub async fn pop_async(
         &self,
         request: EventsMailboxPopRequest,
-    ) -> Result<Option<EventsMailboxPopResponseMessage>, Error> {
+    ) -> Result<EventsMailboxPopResponse, Error> {
         let this = self.clone();
         blocking(move || this.pop(request)).await
     }
@@ -4392,19 +4500,19 @@ impl BoundedMailbox {
     pub fn drain_delivery_gaps(
         &self,
         request: EventsMailboxDeliveryGapsRequest,
-    ) -> Result<Vec<EventsMailboxDeliveryGapsResponseDeliveryGapsItem>, Error> {
+    ) -> Result<EventsMailboxDeliveryGapsResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: EventsMailboxDeliveryGapsResponse =
             self.client.call("events.mailbox.delivery_gaps", &request)?;
-        Ok(response.delivery_gaps)
+        Ok(response)
     }
 
     /// The asynchronous variant of `drain_delivery_gaps`.
     pub async fn drain_delivery_gaps_async(
         &self,
         request: EventsMailboxDeliveryGapsRequest,
-    ) -> Result<Vec<EventsMailboxDeliveryGapsResponseDeliveryGapsItem>, Error> {
+    ) -> Result<EventsMailboxDeliveryGapsResponse, Error> {
         let this = self.clone();
         blocking(move || this.drain_delivery_gaps(request)).await
     }
@@ -4412,105 +4520,20 @@ impl BoundedMailbox {
     pub fn static_telemetry_tags(
         &self,
         request: EventsMailboxTelemetryTagsRequest,
-    ) -> Result<EventsMailboxTelemetryTagsResponseTags, Error> {
+    ) -> Result<EventsMailboxTelemetryTagsResponse, Error> {
         let response: EventsMailboxTelemetryTagsResponse = self
             .client
             .call("events.mailbox.telemetry_tags", &request)?;
-        Ok(response.tags)
+        Ok(response)
     }
 
     /// The asynchronous variant of `static_telemetry_tags`.
     pub async fn static_telemetry_tags_async(
         &self,
         request: EventsMailboxTelemetryTagsRequest,
-    ) -> Result<EventsMailboxTelemetryTagsResponseTags, Error> {
+    ) -> Result<EventsMailboxTelemetryTagsResponse, Error> {
         let this = self.clone();
         blocking(move || this.static_telemetry_tags(request)).await
-    }
-
-    pub fn len(&self, request: EventsMailboxStatsRequest) -> Result<i64, Error> {
-        let mut request = request;
-        request.handle = Some(self.handle.id()?.to_string());
-        let response: EventsMailboxStatsResponse =
-            self.client.call("events.mailbox.stats", &request)?;
-        Ok(response.len)
-    }
-
-    /// The asynchronous variant of `len`.
-    pub async fn len_async(&self, request: EventsMailboxStatsRequest) -> Result<i64, Error> {
-        let this = self.clone();
-        blocking(move || this.len(request)).await
-    }
-
-    pub fn is_empty(&self, request: EventsMailboxStatsRequest) -> Result<bool, Error> {
-        let mut request = request;
-        request.handle = Some(self.handle.id()?.to_string());
-        let response: EventsMailboxStatsResponse =
-            self.client.call("events.mailbox.stats", &request)?;
-        Ok(response.is_empty)
-    }
-
-    /// The asynchronous variant of `is_empty`.
-    pub async fn is_empty_async(&self, request: EventsMailboxStatsRequest) -> Result<bool, Error> {
-        let this = self.clone();
-        blocking(move || this.is_empty(request)).await
-    }
-
-    pub fn current_bytes(&self, request: EventsMailboxStatsRequest) -> Result<i64, Error> {
-        let mut request = request;
-        request.handle = Some(self.handle.id()?.to_string());
-        let response: EventsMailboxStatsResponse =
-            self.client.call("events.mailbox.stats", &request)?;
-        Ok(response.current_bytes)
-    }
-
-    /// The asynchronous variant of `current_bytes`.
-    pub async fn current_bytes_async(
-        &self,
-        request: EventsMailboxStatsRequest,
-    ) -> Result<i64, Error> {
-        let this = self.clone();
-        blocking(move || this.current_bytes(request)).await
-    }
-
-    pub fn quota(
-        &self,
-        request: EventsMailboxStatsRequest,
-    ) -> Result<EventsMailboxStatsResponseQuota, Error> {
-        let mut request = request;
-        request.handle = Some(self.handle.id()?.to_string());
-        let response: EventsMailboxStatsResponse =
-            self.client.call("events.mailbox.stats", &request)?;
-        Ok(response.quota)
-    }
-
-    /// The asynchronous variant of `quota`.
-    pub async fn quota_async(
-        &self,
-        request: EventsMailboxStatsRequest,
-    ) -> Result<EventsMailboxStatsResponseQuota, Error> {
-        let this = self.clone();
-        blocking(move || this.quota(request)).await
-    }
-
-    pub fn overflow_policy(
-        &self,
-        request: EventsMailboxStatsRequest,
-    ) -> Result<EventsMailboxStatsResponseOverflowPolicy, Error> {
-        let mut request = request;
-        request.handle = Some(self.handle.id()?.to_string());
-        let response: EventsMailboxStatsResponse =
-            self.client.call("events.mailbox.stats", &request)?;
-        Ok(response.overflow_policy)
-    }
-
-    /// The asynchronous variant of `overflow_policy`.
-    pub async fn overflow_policy_async(
-        &self,
-        request: EventsMailboxStatsRequest,
-    ) -> Result<EventsMailboxStatsResponseOverflowPolicy, Error> {
-        let this = self.clone();
-        blocking(move || this.overflow_policy(request)).await
     }
 }
 
@@ -4546,17 +4569,20 @@ impl ContextOffloader {
         blocking(move || this.close()).await
     }
 
-    pub fn offload(&self, request: ContextOffloadOutputRequest) -> Result<Option<String>, Error> {
+    pub fn offload(
+        &self,
+        request: ContextOffloadOutputRequest,
+    ) -> Result<ContextOffloadOutputResponse, Error> {
         let response: ContextOffloadOutputResponse =
             self.client.call("context.offload_output", &request)?;
-        Ok(response.offloaded)
+        Ok(response)
     }
 
     /// The asynchronous variant of `offload`.
     pub async fn offload_async(
         &self,
         request: ContextOffloadOutputRequest,
-    ) -> Result<Option<String>, Error> {
+    ) -> Result<ContextOffloadOutputResponse, Error> {
         let this = self.clone();
         blocking(move || this.offload(request)).await
     }
@@ -4597,17 +4623,17 @@ impl PromptCache {
     pub fn mark_cacheable_text(
         &self,
         request: ModelCacheableTextRequest,
-    ) -> Result<ModelCacheableTextResponseBlock, Error> {
+    ) -> Result<ModelCacheableTextResponse, Error> {
         let response: ModelCacheableTextResponse =
             self.client.call("model.cacheable_text", &request)?;
-        Ok(response.block)
+        Ok(response)
     }
 
     /// The asynchronous variant of `mark_cacheable_text`.
     pub async fn mark_cacheable_text_async(
         &self,
         request: ModelCacheableTextRequest,
-    ) -> Result<ModelCacheableTextResponseBlock, Error> {
+    ) -> Result<ModelCacheableTextResponse, Error> {
         let this = self.clone();
         blocking(move || this.mark_cacheable_text(request)).await
     }
@@ -4655,7 +4681,7 @@ impl RemoteAgent {
         blocking(move || this.close()).await
     }
 
-    pub fn run(&self, request: RemoteAgentRunRequest) -> Result<BTreeMap<String, Json>, Error> {
+    pub fn run(&self, request: RemoteAgentRunRequest) -> Result<RemoteAgentRunResponse, Error> {
         let mut request = request;
         request.url = request.url.take().or_else(|| self.options.url.clone());
         request.api_key = request
@@ -4667,14 +4693,14 @@ impl RemoteAgent {
             .take()
             .or_else(|| self.options.timeout.clone());
         let response: RemoteAgentRunResponse = self.client.call("remote_agent.run", &request)?;
-        Ok(response.result)
+        Ok(response)
     }
 
     /// The asynchronous variant of `run`.
     pub async fn run_async(
         &self,
         request: RemoteAgentRunRequest,
-    ) -> Result<BTreeMap<String, Json>, Error> {
+    ) -> Result<RemoteAgentRunResponse, Error> {
         let this = self.clone();
         blocking(move || this.run(request)).await
     }
@@ -4716,16 +4742,16 @@ impl ToolDefinitions {
     pub fn to_openai_tool(
         &self,
         request: ToolOpenaiToolRequest,
-    ) -> Result<ToolOpenaiToolResponseTool, Error> {
+    ) -> Result<ToolOpenaiToolResponse, Error> {
         let response: ToolOpenaiToolResponse = self.client.call("tool.openai_tool", &request)?;
-        Ok(response.tool)
+        Ok(response)
     }
 
     /// The asynchronous variant of `to_openai_tool`.
     pub async fn to_openai_tool_async(
         &self,
         request: ToolOpenaiToolRequest,
-    ) -> Result<ToolOpenaiToolResponseTool, Error> {
+    ) -> Result<ToolOpenaiToolResponse, Error> {
         let this = self.clone();
         blocking(move || this.to_openai_tool(request)).await
     }
@@ -4776,21 +4802,18 @@ impl GuardrailChecker {
         blocking(move || this.close()).await
     }
 
-    pub fn check(
-        &self,
-        request: GuardrailCheckRequest,
-    ) -> Result<Option<GuardrailCheckResponseViolation>, Error> {
+    pub fn check(&self, request: GuardrailCheckRequest) -> Result<GuardrailCheckResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: GuardrailCheckResponse = self.client.call("guardrail.check", &request)?;
-        Ok(response.violation)
+        Ok(response)
     }
 
     /// The asynchronous variant of `check`.
     pub async fn check_async(
         &self,
         request: GuardrailCheckRequest,
-    ) -> Result<Option<GuardrailCheckResponseViolation>, Error> {
+    ) -> Result<GuardrailCheckResponse, Error> {
         let this = self.clone();
         blocking(move || this.check(request)).await
     }
@@ -4798,17 +4821,17 @@ impl GuardrailChecker {
     pub fn check_all(
         &self,
         request: GuardrailCheckAllRequest,
-    ) -> Result<Option<GuardrailCheckAllResponseViolation>, Error> {
+    ) -> Result<GuardrailCheckAllResponse, Error> {
         let response: GuardrailCheckAllResponse =
             self.client.call("guardrail.check_all", &request)?;
-        Ok(response.violation)
+        Ok(response)
     }
 
     /// The asynchronous variant of `check_all`.
     pub async fn check_all_async(
         &self,
         request: GuardrailCheckAllRequest,
-    ) -> Result<Option<GuardrailCheckAllResponseViolation>, Error> {
+    ) -> Result<GuardrailCheckAllResponse, Error> {
         let this = self.clone();
         blocking(move || this.check_all(request)).await
     }
@@ -4923,19 +4946,19 @@ impl CycleDetector {
     pub fn history(
         &self,
         request: CycleDetectorHistoryRequest,
-    ) -> Result<Vec<CycleDetectorHistoryResponseCyclesItem>, Error> {
+    ) -> Result<CycleDetectorHistoryResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: CycleDetectorHistoryResponse =
             self.client.call("cycle_detector.history", &request)?;
-        Ok(response.cycles)
+        Ok(response)
     }
 
     /// The asynchronous variant of `history`.
     pub async fn history_async(
         &self,
         request: CycleDetectorHistoryRequest,
-    ) -> Result<Vec<CycleDetectorHistoryResponseCyclesItem>, Error> {
+    ) -> Result<CycleDetectorHistoryResponse, Error> {
         let this = self.clone();
         blocking(move || this.history(request)).await
     }
@@ -4983,15 +5006,18 @@ impl ObjectTable {
         blocking(move || this.close()).await
     }
 
-    pub fn store(&self, request: DataObjectStoreRequest) -> Result<String, Error> {
+    pub fn store(&self, request: DataObjectStoreRequest) -> Result<DataObjectStoreResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: DataObjectStoreResponse = self.client.call("data.object.store", &request)?;
-        Ok(response.reference)
+        Ok(response)
     }
 
     /// The asynchronous variant of `store`.
-    pub async fn store_async(&self, request: DataObjectStoreRequest) -> Result<String, Error> {
+    pub async fn store_async(
+        &self,
+        request: DataObjectStoreRequest,
+    ) -> Result<DataObjectStoreResponse, Error> {
         let this = self.clone();
         blocking(move || this.store(request)).await
     }
@@ -5012,47 +5038,62 @@ impl ObjectTable {
         blocking(move || this.get(request)).await
     }
 
-    pub fn get_string(&self, request: DataObjectGetStrRequest) -> Result<Option<String>, Error> {
+    pub fn get_string(
+        &self,
+        request: DataObjectGetStrRequest,
+    ) -> Result<DataObjectGetStrResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: DataObjectGetStrResponse =
             self.client.call("data.object.get_str", &request)?;
-        Ok(response.text)
+        Ok(response)
     }
 
     /// The asynchronous variant of `get_string`.
     pub async fn get_string_async(
         &self,
         request: DataObjectGetStrRequest,
-    ) -> Result<Option<String>, Error> {
+    ) -> Result<DataObjectGetStrResponse, Error> {
         let this = self.clone();
         blocking(move || this.get_string(request)).await
     }
 
-    pub fn contains(&self, request: DataObjectContainsRequest) -> Result<bool, Error> {
+    pub fn contains(
+        &self,
+        request: DataObjectContainsRequest,
+    ) -> Result<DataObjectContainsResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: DataObjectContainsResponse =
             self.client.call("data.object.contains", &request)?;
-        Ok(response.contains)
+        Ok(response)
     }
 
     /// The asynchronous variant of `contains`.
-    pub async fn contains_async(&self, request: DataObjectContainsRequest) -> Result<bool, Error> {
+    pub async fn contains_async(
+        &self,
+        request: DataObjectContainsRequest,
+    ) -> Result<DataObjectContainsResponse, Error> {
         let this = self.clone();
         blocking(move || this.contains(request)).await
     }
 
-    pub fn delete(&self, request: DataObjectDeleteRequest) -> Result<bool, Error> {
+    pub fn delete(
+        &self,
+        request: DataObjectDeleteRequest,
+    ) -> Result<DataObjectDeleteResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: DataObjectDeleteResponse =
             self.client.call("data.object.delete", &request)?;
-        Ok(response.deleted)
+        Ok(response)
     }
 
     /// The asynchronous variant of `delete`.
-    pub async fn delete_async(&self, request: DataObjectDeleteRequest) -> Result<bool, Error> {
+    pub async fn delete_async(
+        &self,
+        request: DataObjectDeleteRequest,
+    ) -> Result<DataObjectDeleteResponse, Error> {
         let this = self.clone();
         blocking(move || this.delete(request)).await
     }
@@ -5071,15 +5112,18 @@ impl ObjectTable {
         blocking(move || this.clear(request)).await
     }
 
-    pub fn len(&self, request: DataObjectLenRequest) -> Result<i64, Error> {
+    pub fn len(&self, request: DataObjectLenRequest) -> Result<DataObjectLenResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: DataObjectLenResponse = self.client.call("data.object.len", &request)?;
-        Ok(response.count)
+        Ok(response)
     }
 
     /// The asynchronous variant of `len`.
-    pub async fn len_async(&self, request: DataObjectLenRequest) -> Result<i64, Error> {
+    pub async fn len_async(
+        &self,
+        request: DataObjectLenRequest,
+    ) -> Result<DataObjectLenResponse, Error> {
         let this = self.clone();
         blocking(move || this.len(request)).await
     }
@@ -5165,65 +5209,71 @@ impl BlobTable {
     pub fn metadata(
         &self,
         request: DataBlobMetadataRequest,
-    ) -> Result<Option<DataBlobMetadataResponseMetadata>, Error> {
+    ) -> Result<DataBlobMetadataResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: DataBlobMetadataResponse =
             self.client.call("data.blob.metadata", &request)?;
-        Ok(response.metadata)
+        Ok(response)
     }
 
     /// The asynchronous variant of `metadata`.
     pub async fn metadata_async(
         &self,
         request: DataBlobMetadataRequest,
-    ) -> Result<Option<DataBlobMetadataResponseMetadata>, Error> {
+    ) -> Result<DataBlobMetadataResponse, Error> {
         let this = self.clone();
         blocking(move || this.metadata(request)).await
     }
 
-    pub fn contains(&self, request: DataBlobContainsRequest) -> Result<Option<bool>, Error> {
+    pub fn contains(
+        &self,
+        request: DataBlobContainsRequest,
+    ) -> Result<DataBlobContainsResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: DataBlobContainsResponse =
             self.client.call("data.blob.contains", &request)?;
-        Ok(response.contains)
+        Ok(response)
     }
 
     /// The asynchronous variant of `contains`.
     pub async fn contains_async(
         &self,
         request: DataBlobContainsRequest,
-    ) -> Result<Option<bool>, Error> {
+    ) -> Result<DataBlobContainsResponse, Error> {
         let this = self.clone();
         blocking(move || this.contains(request)).await
     }
 
-    pub fn get_path(&self, request: DataBlobPathRequest) -> Result<Option<String>, Error> {
+    pub fn get_path(&self, request: DataBlobPathRequest) -> Result<DataBlobPathResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: DataBlobPathResponse = self.client.call("data.blob.path", &request)?;
-        Ok(response.path)
+        Ok(response)
     }
 
     /// The asynchronous variant of `get_path`.
     pub async fn get_path_async(
         &self,
         request: DataBlobPathRequest,
-    ) -> Result<Option<String>, Error> {
+    ) -> Result<DataBlobPathResponse, Error> {
         let this = self.clone();
         blocking(move || this.get_path(request)).await
     }
 
-    pub fn delete(&self, request: DataBlobDeleteRequest) -> Result<bool, Error> {
+    pub fn delete(&self, request: DataBlobDeleteRequest) -> Result<DataBlobDeleteResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: DataBlobDeleteResponse = self.client.call("data.blob.delete", &request)?;
-        Ok(response.deleted)
+        Ok(response)
     }
 
     /// The asynchronous variant of `delete`.
-    pub async fn delete_async(&self, request: DataBlobDeleteRequest) -> Result<bool, Error> {
+    pub async fn delete_async(
+        &self,
+        request: DataBlobDeleteRequest,
+    ) -> Result<DataBlobDeleteResponse, Error> {
         let this = self.clone();
         blocking(move || this.delete(request)).await
     }
@@ -5291,67 +5341,20 @@ impl BlobTable {
         blocking(move || this.cache_stats(request)).await
     }
 
-    pub fn cached_bytes(&self, request: DataBlobCacheStatsRequest) -> Result<Option<i64>, Error> {
-        let mut request = request;
-        request.handle = Some(self.handle.id()?.to_string());
-        let response: DataBlobCacheStatsResponse =
-            self.client.call("data.blob.cache_stats", &request)?;
-        Ok(response.cached_bytes)
-    }
-
-    /// The asynchronous variant of `cached_bytes`.
-    pub async fn cached_bytes_async(
-        &self,
-        request: DataBlobCacheStatsRequest,
-    ) -> Result<Option<i64>, Error> {
-        let this = self.clone();
-        blocking(move || this.cached_bytes(request)).await
-    }
-
-    pub fn cache_capacity_bytes(
-        &self,
-        request: DataBlobCacheStatsRequest,
-    ) -> Result<Option<i64>, Error> {
-        let mut request = request;
-        request.handle = Some(self.handle.id()?.to_string());
-        let response: DataBlobCacheStatsResponse =
-            self.client.call("data.blob.cache_stats", &request)?;
-        Ok(response.cache_capacity_bytes)
-    }
-
-    /// The asynchronous variant of `cache_capacity_bytes`.
-    pub async fn cache_capacity_bytes_async(
-        &self,
-        request: DataBlobCacheStatsRequest,
-    ) -> Result<Option<i64>, Error> {
-        let this = self.clone();
-        blocking(move || this.cache_capacity_bytes(request)).await
-    }
-
-    pub fn len(&self, request: DataBlobLenRequest) -> Result<i64, Error> {
+    pub fn len(&self, request: DataBlobLenRequest) -> Result<DataBlobLenResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: DataBlobLenResponse = self.client.call("data.blob.len", &request)?;
-        Ok(response.len)
+        Ok(response)
     }
 
     /// The asynchronous variant of `len`.
-    pub async fn len_async(&self, request: DataBlobLenRequest) -> Result<i64, Error> {
+    pub async fn len_async(
+        &self,
+        request: DataBlobLenRequest,
+    ) -> Result<DataBlobLenResponse, Error> {
         let this = self.clone();
         blocking(move || this.len(request)).await
-    }
-
-    pub fn is_empty(&self, request: DataBlobLenRequest) -> Result<bool, Error> {
-        let mut request = request;
-        request.handle = Some(self.handle.id()?.to_string());
-        let response: DataBlobLenResponse = self.client.call("data.blob.len", &request)?;
-        Ok(response.is_empty)
-    }
-
-    /// The asynchronous variant of `is_empty`.
-    pub async fn is_empty_async(&self, request: DataBlobLenRequest) -> Result<bool, Error> {
-        let this = self.clone();
-        blocking(move || this.is_empty(request)).await
     }
 }
 
@@ -5420,15 +5423,18 @@ impl Scratchpad {
         blocking(move || this.set(request)).await
     }
 
-    pub fn get(&self, request: ScratchpadGetRequest) -> Result<Json, Error> {
+    pub fn get(&self, request: ScratchpadGetRequest) -> Result<ScratchpadGetResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: ScratchpadGetResponse = self.client.call("scratchpad.get", &request)?;
-        Ok(response.value)
+        Ok(response)
     }
 
     /// The asynchronous variant of `get`.
-    pub async fn get_async(&self, request: ScratchpadGetRequest) -> Result<Json, Error> {
+    pub async fn get_async(
+        &self,
+        request: ScratchpadGetRequest,
+    ) -> Result<ScratchpadGetResponse, Error> {
         let this = self.clone();
         blocking(move || this.get(request)).await
     }
@@ -5553,118 +5559,82 @@ impl SecretMasker {
         blocking(move || this.info(request)).await
     }
 
-    pub fn session_id(&self, request: SecurityMaskerInfoRequest) -> Result<String, Error> {
-        let mut request = request;
-        request.handle = Some(self.handle.id()?.to_string());
-        let response: SecurityMaskerInfoResponse =
-            self.client.call("security.masker.info", &request)?;
-        Ok(response.session_id)
-    }
-
-    /// The asynchronous variant of `session_id`.
-    pub async fn session_id_async(
+    pub fn has_token(
         &self,
-        request: SecurityMaskerInfoRequest,
-    ) -> Result<String, Error> {
-        let this = self.clone();
-        blocking(move || this.session_id(request)).await
-    }
-
-    pub fn tenant_id(&self, request: SecurityMaskerInfoRequest) -> Result<String, Error> {
-        let mut request = request;
-        request.handle = Some(self.handle.id()?.to_string());
-        let response: SecurityMaskerInfoResponse =
-            self.client.call("security.masker.info", &request)?;
-        Ok(response.tenant_id)
-    }
-
-    /// The asynchronous variant of `tenant_id`.
-    pub async fn tenant_id_async(
-        &self,
-        request: SecurityMaskerInfoRequest,
-    ) -> Result<String, Error> {
-        let this = self.clone();
-        blocking(move || this.tenant_id(request)).await
-    }
-
-    pub fn default_ttl_secs(&self, request: SecurityMaskerInfoRequest) -> Result<Float, Error> {
-        let mut request = request;
-        request.handle = Some(self.handle.id()?.to_string());
-        let response: SecurityMaskerInfoResponse =
-            self.client.call("security.masker.info", &request)?;
-        Ok(response.default_ttl_secs)
-    }
-
-    /// The asynchronous variant of `default_ttl_secs`.
-    pub async fn default_ttl_secs_async(
-        &self,
-        request: SecurityMaskerInfoRequest,
-    ) -> Result<Float, Error> {
-        let this = self.clone();
-        blocking(move || this.default_ttl_secs(request)).await
-    }
-
-    pub fn has_token(&self, request: SecurityMaskerHasRequest) -> Result<bool, Error> {
+        request: SecurityMaskerHasRequest,
+    ) -> Result<SecurityMaskerHasResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: SecurityMaskerHasResponse =
             self.client.call("security.masker.has", &request)?;
-        Ok(response.has_token)
+        Ok(response)
     }
 
     /// The asynchronous variant of `has_token`.
-    pub async fn has_token_async(&self, request: SecurityMaskerHasRequest) -> Result<bool, Error> {
+    pub async fn has_token_async(
+        &self,
+        request: SecurityMaskerHasRequest,
+    ) -> Result<SecurityMaskerHasResponse, Error> {
         let this = self.clone();
         blocking(move || this.has_token(request)).await
     }
 
-    pub fn is_valid_token(&self, request: SecurityMaskerValidRequest) -> Result<bool, Error> {
+    pub fn is_valid_token(
+        &self,
+        request: SecurityMaskerValidRequest,
+    ) -> Result<SecurityMaskerValidResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: SecurityMaskerValidResponse =
             self.client.call("security.masker.valid", &request)?;
-        Ok(response.valid)
+        Ok(response)
     }
 
     /// The asynchronous variant of `is_valid_token`.
     pub async fn is_valid_token_async(
         &self,
         request: SecurityMaskerValidRequest,
-    ) -> Result<bool, Error> {
+    ) -> Result<SecurityMaskerValidResponse, Error> {
         let this = self.clone();
         blocking(move || this.is_valid_token(request)).await
     }
 
-    pub fn revoke_token(&self, request: SecurityMaskerRevokeRequest) -> Result<bool, Error> {
+    pub fn revoke_token(
+        &self,
+        request: SecurityMaskerRevokeRequest,
+    ) -> Result<SecurityMaskerRevokeResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: SecurityMaskerRevokeResponse =
             self.client.call("security.masker.revoke", &request)?;
-        Ok(response.revoked)
+        Ok(response)
     }
 
     /// The asynchronous variant of `revoke_token`.
     pub async fn revoke_token_async(
         &self,
         request: SecurityMaskerRevokeRequest,
-    ) -> Result<bool, Error> {
+    ) -> Result<SecurityMaskerRevokeResponse, Error> {
         let this = self.clone();
         blocking(move || this.revoke_token(request)).await
     }
 
-    pub fn register(&self, request: SecurityMaskerRegisterRequest) -> Result<String, Error> {
+    pub fn register(
+        &self,
+        request: SecurityMaskerRegisterRequest,
+    ) -> Result<SecurityMaskerRegisterResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: SecurityMaskerRegisterResponse =
             self.client.call("security.masker.register", &request)?;
-        Ok(response.reference)
+        Ok(response)
     }
 
     /// The asynchronous variant of `register`.
     pub async fn register_async(
         &self,
         request: SecurityMaskerRegisterRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<SecurityMaskerRegisterResponse, Error> {
         let this = self.clone();
         blocking(move || this.register(request)).await
     }
@@ -5672,51 +5642,60 @@ impl SecretMasker {
     pub fn register_capability(
         &self,
         request: SecurityMaskerRegisterCapabilityRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<SecurityMaskerRegisterCapabilityResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: SecurityMaskerRegisterCapabilityResponse = self
             .client
             .call("security.masker.register_capability", &request)?;
-        Ok(response.reference)
+        Ok(response)
     }
 
     /// The asynchronous variant of `register_capability`.
     pub async fn register_capability_async(
         &self,
         request: SecurityMaskerRegisterCapabilityRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<SecurityMaskerRegisterCapabilityResponse, Error> {
         let this = self.clone();
         blocking(move || this.register_capability(request)).await
     }
 
-    pub fn mask(&self, request: SecurityMaskerMaskRequest) -> Result<String, Error> {
+    pub fn mask(
+        &self,
+        request: SecurityMaskerMaskRequest,
+    ) -> Result<SecurityMaskerMaskResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: SecurityMaskerMaskResponse =
             self.client.call("security.masker.mask", &request)?;
-        Ok(response.text)
+        Ok(response)
     }
 
     /// The asynchronous variant of `mask`.
-    pub async fn mask_async(&self, request: SecurityMaskerMaskRequest) -> Result<String, Error> {
+    pub async fn mask_async(
+        &self,
+        request: SecurityMaskerMaskRequest,
+    ) -> Result<SecurityMaskerMaskResponse, Error> {
         let this = self.clone();
         blocking(move || this.mask(request)).await
     }
 
-    pub fn unmask_text(&self, request: SecurityMaskerUnmaskRequest) -> Result<String, Error> {
+    pub fn unmask_text(
+        &self,
+        request: SecurityMaskerUnmaskRequest,
+    ) -> Result<SecurityMaskerUnmaskResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: SecurityMaskerUnmaskResponse =
             self.client.call("security.masker.unmask", &request)?;
-        Ok(response.text)
+        Ok(response)
     }
 
     /// The asynchronous variant of `unmask_text`.
     pub async fn unmask_text_async(
         &self,
         request: SecurityMaskerUnmaskRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<SecurityMaskerUnmaskResponse, Error> {
         let this = self.clone();
         blocking(move || this.unmask_text(request)).await
     }
@@ -5764,19 +5743,19 @@ impl SecretMasker {
     pub fn resolve_secret_reference(
         &self,
         request: SecurityMaskerResolveRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<SecurityMaskerResolveResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: SecurityMaskerResolveResponse =
             self.client.call("security.masker.resolve", &request)?;
-        Ok(response.secret)
+        Ok(response)
     }
 
     /// The asynchronous variant of `resolve_secret_reference`.
     pub async fn resolve_secret_reference_async(
         &self,
         request: SecurityMaskerResolveRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<SecurityMaskerResolveResponse, Error> {
         let this = self.clone();
         blocking(move || this.resolve_secret_reference(request)).await
     }
@@ -5814,28 +5793,37 @@ impl SecurityClient {
         blocking(move || this.close()).await
     }
 
-    pub fn sanitize(&self, request: SecuritySanitizeRequest) -> Result<String, Error> {
+    pub fn sanitize(
+        &self,
+        request: SecuritySanitizeRequest,
+    ) -> Result<SecuritySanitizeResponse, Error> {
         let response: SecuritySanitizeResponse = self.client.call("security.sanitize", &request)?;
-        Ok(response.sanitized)
+        Ok(response)
     }
 
     /// The asynchronous variant of `sanitize`.
-    pub async fn sanitize_async(&self, request: SecuritySanitizeRequest) -> Result<String, Error> {
+    pub async fn sanitize_async(
+        &self,
+        request: SecuritySanitizeRequest,
+    ) -> Result<SecuritySanitizeResponse, Error> {
         let this = self.clone();
         blocking(move || this.sanitize(request)).await
     }
 
-    pub fn check_domain(&self, request: SecurityCheckDomainRequest) -> Result<bool, Error> {
+    pub fn check_domain(
+        &self,
+        request: SecurityCheckDomainRequest,
+    ) -> Result<SecurityCheckDomainResponse, Error> {
         let response: SecurityCheckDomainResponse =
             self.client.call("security.check_domain", &request)?;
-        Ok(response.allowed)
+        Ok(response)
     }
 
     /// The asynchronous variant of `check_domain`.
     pub async fn check_domain_async(
         &self,
         request: SecurityCheckDomainRequest,
-    ) -> Result<bool, Error> {
+    ) -> Result<SecurityCheckDomainResponse, Error> {
         let this = self.clone();
         blocking(move || this.check_domain(request)).await
     }
@@ -5843,17 +5831,17 @@ impl SecurityClient {
     pub fn find_forged_secret(
         &self,
         request: SecurityFindForgedSecretRequest,
-    ) -> Result<Option<String>, Error> {
+    ) -> Result<SecurityFindForgedSecretResponse, Error> {
         let response: SecurityFindForgedSecretResponse =
             self.client.call("security.find_forged_secret", &request)?;
-        Ok(response.path)
+        Ok(response)
     }
 
     /// The asynchronous variant of `find_forged_secret`.
     pub async fn find_forged_secret_async(
         &self,
         request: SecurityFindForgedSecretRequest,
-    ) -> Result<Option<String>, Error> {
+    ) -> Result<SecurityFindForgedSecretResponse, Error> {
         let this = self.clone();
         blocking(move || this.find_forged_secret(request)).await
     }
@@ -5910,21 +5898,18 @@ impl EventBus {
         Some(created.grammar.clone())
     }
 
-    pub fn publish(
-        &self,
-        request: EventsPublishRequest,
-    ) -> Result<EventsPublishResponseEvent, Error> {
+    pub fn publish(&self, request: EventsPublishRequest) -> Result<EventsPublishResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: EventsPublishResponse = self.client.call("events.publish", &request)?;
-        Ok(response.event)
+        Ok(response)
     }
 
     /// The asynchronous variant of `publish`.
     pub async fn publish_async(
         &self,
         request: EventsPublishRequest,
-    ) -> Result<EventsPublishResponseEvent, Error> {
+    ) -> Result<EventsPublishResponse, Error> {
         let this = self.clone();
         blocking(move || this.publish(request)).await
     }
@@ -5932,52 +5917,58 @@ impl EventBus {
     pub fn publish_batch(
         &self,
         request: EventsPublishBatchRequest,
-    ) -> Result<Vec<EventsPublishBatchResponseEventsItem>, Error> {
+    ) -> Result<EventsPublishBatchResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: EventsPublishBatchResponse =
             self.client.call("events.publish_batch", &request)?;
-        Ok(response.events)
+        Ok(response)
     }
 
     /// The asynchronous variant of `publish_batch`.
     pub async fn publish_batch_async(
         &self,
         request: EventsPublishBatchRequest,
-    ) -> Result<Vec<EventsPublishBatchResponseEventsItem>, Error> {
+    ) -> Result<EventsPublishBatchResponse, Error> {
         let this = self.clone();
         blocking(move || this.publish_batch(request)).await
     }
 
-    pub fn subscribe(&self, request: EventsSubscribeRequest) -> Result<Option<String>, Error> {
+    pub fn subscribe(
+        &self,
+        request: EventsSubscribeRequest,
+    ) -> Result<EventsSubscribeResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: EventsSubscribeResponse = self.client.call("events.subscribe", &request)?;
-        Ok(response.subscription)
+        Ok(response)
     }
 
     /// The asynchronous variant of `subscribe`.
     pub async fn subscribe_async(
         &self,
         request: EventsSubscribeRequest,
-    ) -> Result<Option<String>, Error> {
+    ) -> Result<EventsSubscribeResponse, Error> {
         let this = self.clone();
         blocking(move || this.subscribe(request)).await
     }
 
-    pub fn unsubscribe(&self, request: EventsUnsubscribeRequest) -> Result<bool, Error> {
+    pub fn unsubscribe(
+        &self,
+        request: EventsUnsubscribeRequest,
+    ) -> Result<EventsUnsubscribeResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: EventsUnsubscribeResponse =
             self.client.call("events.unsubscribe", &request)?;
-        Ok(response.unsubscribed)
+        Ok(response)
     }
 
     /// The asynchronous variant of `unsubscribe`.
     pub async fn unsubscribe_async(
         &self,
         request: EventsUnsubscribeRequest,
-    ) -> Result<bool, Error> {
+    ) -> Result<EventsUnsubscribeResponse, Error> {
         let this = self.clone();
         blocking(move || this.unsubscribe(request)).await
     }
@@ -5998,21 +5989,18 @@ impl EventBus {
         blocking(move || this.poll(request)).await
     }
 
-    pub fn history(
-        &self,
-        request: EventsHistoryRequest,
-    ) -> Result<Vec<EventsHistoryResponseEventsItem>, Error> {
+    pub fn history(&self, request: EventsHistoryRequest) -> Result<EventsHistoryResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: EventsHistoryResponse = self.client.call("events.history", &request)?;
-        Ok(response.events)
+        Ok(response)
     }
 
     /// The asynchronous variant of `history`.
     pub async fn history_async(
         &self,
         request: EventsHistoryRequest,
-    ) -> Result<Vec<EventsHistoryResponseEventsItem>, Error> {
+    ) -> Result<EventsHistoryResponse, Error> {
         let this = self.clone();
         blocking(move || this.history(request)).await
     }
@@ -6035,38 +6023,38 @@ impl EventBus {
         blocking(move || this.clear_history(request)).await
     }
 
-    pub fn inbox(
-        &self,
-        request: EventsInboxRequest,
-    ) -> Result<Vec<EventsInboxResponseEventsItem>, Error> {
+    pub fn inbox(&self, request: EventsInboxRequest) -> Result<EventsInboxResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: EventsInboxResponse = self.client.call("events.inbox", &request)?;
-        Ok(response.events)
+        Ok(response)
     }
 
     /// The asynchronous variant of `inbox`.
     pub async fn inbox_async(
         &self,
         request: EventsInboxRequest,
-    ) -> Result<Vec<EventsInboxResponseEventsItem>, Error> {
+    ) -> Result<EventsInboxResponse, Error> {
         let this = self.clone();
         blocking(move || this.inbox(request)).await
     }
 
-    pub fn matches_topic(&self, request: EventsMatchesTopicRequest) -> Result<bool, Error> {
+    pub fn matches_topic(
+        &self,
+        request: EventsMatchesTopicRequest,
+    ) -> Result<EventsMatchesTopicResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: EventsMatchesTopicResponse =
             self.client.call("events.matches_topic", &request)?;
-        Ok(response.matches)
+        Ok(response)
     }
 
     /// The asynchronous variant of `matches_topic`.
     pub async fn matches_topic_async(
         &self,
         request: EventsMatchesTopicRequest,
-    ) -> Result<bool, Error> {
+    ) -> Result<EventsMatchesTopicResponse, Error> {
         let this = self.clone();
         blocking(move || this.matches_topic(request)).await
     }
@@ -6075,18 +6063,18 @@ impl EventBus {
     pub fn delivery_failures(
         &self,
         request: EventsFailuresRequest,
-    ) -> Result<Vec<BTreeMap<String, Json>>, Error> {
+    ) -> Result<EventsFailuresResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: EventsFailuresResponse = self.client.call("events.failures", &request)?;
-        Ok(response.failures)
+        Ok(response)
     }
 
     /// The asynchronous variant of `delivery_failures`.
     pub async fn delivery_failures_async(
         &self,
         request: EventsFailuresRequest,
-    ) -> Result<Vec<BTreeMap<String, Json>>, Error> {
+    ) -> Result<EventsFailuresResponse, Error> {
         let this = self.clone();
         blocking(move || this.delivery_failures(request)).await
     }
@@ -6135,19 +6123,19 @@ impl EventBus {
     pub fn register_callback(
         &self,
         request: EventsCallbackRegisterRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<EventsCallbackRegisterResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: EventsCallbackRegisterResponse =
             self.client.call("events.callback.register", &request)?;
-        Ok(response.registration_id)
+        Ok(response)
     }
 
     /// The asynchronous variant of `register_callback`.
     pub async fn register_callback_async(
         &self,
         request: EventsCallbackRegisterRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<EventsCallbackRegisterResponse, Error> {
         let this = self.clone();
         blocking(move || this.register_callback(request)).await
     }
@@ -6155,19 +6143,19 @@ impl EventBus {
     pub fn unregister_callback(
         &self,
         request: EventsCallbackUnregisterRequest,
-    ) -> Result<bool, Error> {
+    ) -> Result<EventsCallbackUnregisterResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: EventsCallbackUnregisterResponse =
             self.client.call("events.callback.unregister", &request)?;
-        Ok(response.unregistered)
+        Ok(response)
     }
 
     /// The asynchronous variant of `unregister_callback`.
     pub async fn unregister_callback_async(
         &self,
         request: EventsCallbackUnregisterRequest,
-    ) -> Result<bool, Error> {
+    ) -> Result<EventsCallbackUnregisterResponse, Error> {
         let this = self.clone();
         blocking(move || this.unregister_callback(request)).await
     }
@@ -6175,19 +6163,19 @@ impl EventBus {
     pub fn callback_plan(
         &self,
         request: EventsCallbackPlanRequest,
-    ) -> Result<Vec<EventsCallbackPlanResponseCallbacksItem>, Error> {
+    ) -> Result<EventsCallbackPlanResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: EventsCallbackPlanResponse =
             self.client.call("events.callback.plan", &request)?;
-        Ok(response.callbacks)
+        Ok(response)
     }
 
     /// The asynchronous variant of `callback_plan`.
     pub async fn callback_plan_async(
         &self,
         request: EventsCallbackPlanRequest,
-    ) -> Result<Vec<EventsCallbackPlanResponseCallbacksItem>, Error> {
+    ) -> Result<EventsCallbackPlanResponse, Error> {
         let this = self.clone();
         blocking(move || this.callback_plan(request)).await
     }
@@ -6216,19 +6204,19 @@ impl EventBus {
     pub fn agent_tools(
         &self,
         request: EventsAgentToolsRequest,
-    ) -> Result<Vec<BTreeMap<String, Json>>, Error> {
+    ) -> Result<EventsAgentToolsResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: EventsAgentToolsResponse =
             self.client.call("events.agent_tools", &request)?;
-        Ok(response.tools)
+        Ok(response)
     }
 
     /// The asynchronous variant of `agent_tools`.
     pub async fn agent_tools_async(
         &self,
         request: EventsAgentToolsRequest,
-    ) -> Result<Vec<BTreeMap<String, Json>>, Error> {
+    ) -> Result<EventsAgentToolsResponse, Error> {
         let this = self.clone();
         blocking(move || this.agent_tools(request)).await
     }
@@ -6300,16 +6288,22 @@ impl DurableMailbox {
         blocking(move || this.close()).await
     }
 
-    pub fn send(&self, request: EventsDurableMailboxSendRequest) -> Result<i64, Error> {
+    pub fn send(
+        &self,
+        request: EventsDurableMailboxSendRequest,
+    ) -> Result<EventsDurableMailboxSendResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: EventsDurableMailboxSendResponse =
             self.client.call("events.durable_mailbox.send", &request)?;
-        Ok(response.sequence)
+        Ok(response)
     }
 
     /// The asynchronous variant of `send`.
-    pub async fn send_async(&self, request: EventsDurableMailboxSendRequest) -> Result<i64, Error> {
+    pub async fn send_async(
+        &self,
+        request: EventsDurableMailboxSendRequest,
+    ) -> Result<EventsDurableMailboxSendResponse, Error> {
         let this = self.clone();
         blocking(move || this.send(request)).await
     }
@@ -6317,19 +6311,19 @@ impl DurableMailbox {
     pub fn pop(
         &self,
         request: EventsDurableMailboxPopRequest,
-    ) -> Result<Option<BTreeMap<String, Json>>, Error> {
+    ) -> Result<EventsDurableMailboxPopResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: EventsDurableMailboxPopResponse =
             self.client.call("events.durable_mailbox.pop", &request)?;
-        Ok(response.message)
+        Ok(response)
     }
 
     /// The asynchronous variant of `pop`.
     pub async fn pop_async(
         &self,
         request: EventsDurableMailboxPopRequest,
-    ) -> Result<Option<BTreeMap<String, Json>>, Error> {
+    ) -> Result<EventsDurableMailboxPopResponse, Error> {
         let this = self.clone();
         blocking(move || this.pop(request)).await
     }
@@ -6337,33 +6331,39 @@ impl DurableMailbox {
     pub fn claim(
         &self,
         request: EventsDurableMailboxClaimRequest,
-    ) -> Result<Option<EventsDurableMailboxClaimResponseClaim>, Error> {
+    ) -> Result<EventsDurableMailboxClaimResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: EventsDurableMailboxClaimResponse =
             self.client.call("events.durable_mailbox.claim", &request)?;
-        Ok(response.claim)
+        Ok(response)
     }
 
     /// The asynchronous variant of `claim`.
     pub async fn claim_async(
         &self,
         request: EventsDurableMailboxClaimRequest,
-    ) -> Result<Option<EventsDurableMailboxClaimResponseClaim>, Error> {
+    ) -> Result<EventsDurableMailboxClaimResponse, Error> {
         let this = self.clone();
         blocking(move || this.claim(request)).await
     }
 
-    pub fn ack(&self, request: EventsDurableMailboxAckRequest) -> Result<bool, Error> {
+    pub fn ack(
+        &self,
+        request: EventsDurableMailboxAckRequest,
+    ) -> Result<EventsDurableMailboxAckResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: EventsDurableMailboxAckResponse =
             self.client.call("events.durable_mailbox.ack", &request)?;
-        Ok(response.acknowledged)
+        Ok(response)
     }
 
     /// The asynchronous variant of `ack`.
-    pub async fn ack_async(&self, request: EventsDurableMailboxAckRequest) -> Result<bool, Error> {
+    pub async fn ack_async(
+        &self,
+        request: EventsDurableMailboxAckRequest,
+    ) -> Result<EventsDurableMailboxAckResponse, Error> {
         let this = self.clone();
         blocking(move || this.ack(request)).await
     }
@@ -6386,74 +6386,6 @@ impl DurableMailbox {
     ) -> Result<EventsDurableMailboxStatsResponse, Error> {
         let this = self.clone();
         blocking(move || this.stats(request)).await
-    }
-
-    pub fn len(&self, request: EventsDurableMailboxStatsRequest) -> Result<i64, Error> {
-        let mut request = request;
-        request.handle = Some(self.handle.id()?.to_string());
-        let response: EventsDurableMailboxStatsResponse =
-            self.client.call("events.durable_mailbox.stats", &request)?;
-        Ok(response.len)
-    }
-
-    /// The asynchronous variant of `len`.
-    pub async fn len_async(&self, request: EventsDurableMailboxStatsRequest) -> Result<i64, Error> {
-        let this = self.clone();
-        blocking(move || this.len(request)).await
-    }
-
-    pub fn is_empty(&self, request: EventsDurableMailboxStatsRequest) -> Result<bool, Error> {
-        let mut request = request;
-        request.handle = Some(self.handle.id()?.to_string());
-        let response: EventsDurableMailboxStatsResponse =
-            self.client.call("events.durable_mailbox.stats", &request)?;
-        Ok(response.is_empty)
-    }
-
-    /// The asynchronous variant of `is_empty`.
-    pub async fn is_empty_async(
-        &self,
-        request: EventsDurableMailboxStatsRequest,
-    ) -> Result<bool, Error> {
-        let this = self.clone();
-        blocking(move || this.is_empty(request)).await
-    }
-
-    pub fn current_bytes(&self, request: EventsDurableMailboxStatsRequest) -> Result<i64, Error> {
-        let mut request = request;
-        request.handle = Some(self.handle.id()?.to_string());
-        let response: EventsDurableMailboxStatsResponse =
-            self.client.call("events.durable_mailbox.stats", &request)?;
-        Ok(response.current_bytes)
-    }
-
-    /// The asynchronous variant of `current_bytes`.
-    pub async fn current_bytes_async(
-        &self,
-        request: EventsDurableMailboxStatsRequest,
-    ) -> Result<i64, Error> {
-        let this = self.clone();
-        blocking(move || this.current_bytes(request)).await
-    }
-
-    pub fn quota(
-        &self,
-        request: EventsDurableMailboxStatsRequest,
-    ) -> Result<EventsDurableMailboxStatsResponseQuota, Error> {
-        let mut request = request;
-        request.handle = Some(self.handle.id()?.to_string());
-        let response: EventsDurableMailboxStatsResponse =
-            self.client.call("events.durable_mailbox.stats", &request)?;
-        Ok(response.quota)
-    }
-
-    /// The asynchronous variant of `quota`.
-    pub async fn quota_async(
-        &self,
-        request: EventsDurableMailboxStatsRequest,
-    ) -> Result<EventsDurableMailboxStatsResponseQuota, Error> {
-        let this = self.clone();
-        blocking(move || this.quota(request)).await
     }
 }
 
@@ -6499,15 +6431,18 @@ impl AGUIStream {
         blocking(move || this.close()).await
     }
 
-    pub fn emit(&self, request: AguiStreamEmitRequest) -> Result<Float, Error> {
+    pub fn emit(&self, request: AguiStreamEmitRequest) -> Result<AguiStreamEmitResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: AguiStreamEmitResponse = self.client.call("agui.stream.emit", &request)?;
-        Ok(response.timestamp)
+        Ok(response)
     }
 
     /// The asynchronous variant of `emit`.
-    pub async fn emit_async(&self, request: AguiStreamEmitRequest) -> Result<Float, Error> {
+    pub async fn emit_async(
+        &self,
+        request: AguiStreamEmitRequest,
+    ) -> Result<AguiStreamEmitResponse, Error> {
         let this = self.clone();
         blocking(move || this.emit(request)).await
     }
@@ -6532,15 +6467,21 @@ impl AGUIStream {
         blocking(move || this.receive(request)).await
     }
 
-    pub fn close_stream(&self, request: AguiStreamCloseRequest) -> Result<bool, Error> {
+    pub fn close_stream(
+        &self,
+        request: AguiStreamCloseRequest,
+    ) -> Result<AguiStreamCloseResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: AguiStreamCloseResponse = self.client.call("agui.stream.close", &request)?;
-        Ok(response.closed)
+        Ok(response)
     }
 
     /// The asynchronous variant of `close_stream`.
-    pub async fn close_stream_async(&self, request: AguiStreamCloseRequest) -> Result<bool, Error> {
+    pub async fn close_stream_async(
+        &self,
+        request: AguiStreamCloseRequest,
+    ) -> Result<AguiStreamCloseResponse, Error> {
         let this = self.clone();
         blocking(move || this.close_stream(request)).await
     }
@@ -6616,7 +6557,7 @@ impl AGUIEvent {
         blocking(move || this.validate(request)).await
     }
 
-    pub fn to_sse(&self, request: AguiEventSseRequest) -> Result<Option<String>, Error> {
+    pub fn to_sse(&self, request: AguiEventSseRequest) -> Result<AguiEventSseResponse, Error> {
         let mut request = request;
         request.event_type = request
             .event_type
@@ -6628,14 +6569,14 @@ impl AGUIEvent {
             .take()
             .or_else(|| self.options.timestamp.clone());
         let response: AguiEventSseResponse = self.client.call("agui.event.sse", &request)?;
-        Ok(response.sse)
+        Ok(response)
     }
 
     /// The asynchronous variant of `to_sse`.
     pub async fn to_sse_async(
         &self,
         request: AguiEventSseRequest,
-    ) -> Result<Option<String>, Error> {
+    ) -> Result<AguiEventSseResponse, Error> {
         let this = self.clone();
         blocking(move || this.to_sse(request)).await
     }
@@ -6692,15 +6633,18 @@ impl AgentsMdMemory {
         Some(created.path.clone())
     }
 
-    pub fn load(&self, request: AgentsMdLoadRequest) -> Result<String, Error> {
+    pub fn load(&self, request: AgentsMdLoadRequest) -> Result<AgentsMdLoadResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: AgentsMdLoadResponse = self.client.call("agents_md.load", &request)?;
-        Ok(response.content)
+        Ok(response)
     }
 
     /// The asynchronous variant of `load`.
-    pub async fn load_async(&self, request: AgentsMdLoadRequest) -> Result<String, Error> {
+    pub async fn load_async(
+        &self,
+        request: AgentsMdLoadRequest,
+    ) -> Result<AgentsMdLoadResponse, Error> {
         let this = self.clone();
         blocking(move || this.load(request)).await
     }
@@ -6780,60 +6724,66 @@ impl BM25Index {
         blocking(move || this.close()).await
     }
 
-    pub fn add_document(&self, request: Bm25AddRequest) -> Result<i64, Error> {
+    pub fn add_document(&self, request: Bm25AddRequest) -> Result<Bm25AddResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: Bm25AddResponse = self.client.call("bm25.add", &request)?;
-        Ok(response.doc_id)
+        Ok(response)
     }
 
     /// The asynchronous variant of `add_document`.
-    pub async fn add_document_async(&self, request: Bm25AddRequest) -> Result<i64, Error> {
+    pub async fn add_document_async(
+        &self,
+        request: Bm25AddRequest,
+    ) -> Result<Bm25AddResponse, Error> {
         let this = self.clone();
         blocking(move || this.add_document(request)).await
     }
 
-    pub fn num_docs(&self, request: Bm25NumDocsRequest) -> Result<i64, Error> {
+    pub fn num_docs(&self, request: Bm25NumDocsRequest) -> Result<Bm25NumDocsResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: Bm25NumDocsResponse = self.client.call("bm25.num_docs", &request)?;
-        Ok(response.num_docs)
+        Ok(response)
     }
 
     /// The asynchronous variant of `num_docs`.
-    pub async fn num_docs_async(&self, request: Bm25NumDocsRequest) -> Result<i64, Error> {
+    pub async fn num_docs_async(
+        &self,
+        request: Bm25NumDocsRequest,
+    ) -> Result<Bm25NumDocsResponse, Error> {
         let this = self.clone();
         blocking(move || this.num_docs(request)).await
     }
 
-    pub fn search(
-        &self,
-        request: Bm25SearchRequest,
-    ) -> Result<Vec<Bm25SearchResponseResultsItem>, Error> {
+    pub fn search(&self, request: Bm25SearchRequest) -> Result<Bm25SearchResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: Bm25SearchResponse = self.client.call("bm25.search", &request)?;
-        Ok(response.results)
+        Ok(response)
     }
 
     /// The asynchronous variant of `search`.
     pub async fn search_async(
         &self,
         request: Bm25SearchRequest,
-    ) -> Result<Vec<Bm25SearchResponseResultsItem>, Error> {
+    ) -> Result<Bm25SearchResponse, Error> {
         let this = self.clone();
         blocking(move || this.search(request)).await
     }
 
-    pub fn tokenize(&self, request: Bm25TokenizeRequest) -> Result<Vec<String>, Error> {
+    pub fn tokenize(&self, request: Bm25TokenizeRequest) -> Result<Bm25TokenizeResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: Bm25TokenizeResponse = self.client.call("bm25.tokenize", &request)?;
-        Ok(response.tokens)
+        Ok(response)
     }
 
     /// The asynchronous variant of `tokenize`.
-    pub async fn tokenize_async(&self, request: Bm25TokenizeRequest) -> Result<Vec<String>, Error> {
+    pub async fn tokenize_async(
+        &self,
+        request: Bm25TokenizeRequest,
+    ) -> Result<Bm25TokenizeResponse, Error> {
         let this = self.clone();
         blocking(move || this.tokenize(request)).await
     }
@@ -6881,47 +6831,47 @@ impl Plan {
         blocking(move || this.close()).await
     }
 
-    pub fn update_steps(&self, request: PlanUpdateRequest) -> Result<String, Error> {
+    pub fn update_steps(&self, request: PlanUpdateRequest) -> Result<PlanUpdateResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: PlanUpdateResponse = self.client.call("plan.update", &request)?;
-        Ok(response.markdown)
+        Ok(response)
     }
 
     /// The asynchronous variant of `update_steps`.
-    pub async fn update_steps_async(&self, request: PlanUpdateRequest) -> Result<String, Error> {
+    pub async fn update_steps_async(
+        &self,
+        request: PlanUpdateRequest,
+    ) -> Result<PlanUpdateResponse, Error> {
         let this = self.clone();
         blocking(move || this.update_steps(request)).await
     }
 
-    pub fn steps(
-        &self,
-        request: PlanStepsRequest,
-    ) -> Result<Vec<PlanStepsResponseStepsItem>, Error> {
+    pub fn steps(&self, request: PlanStepsRequest) -> Result<PlanStepsResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: PlanStepsResponse = self.client.call("plan.steps", &request)?;
-        Ok(response.steps)
+        Ok(response)
     }
 
     /// The asynchronous variant of `steps`.
-    pub async fn steps_async(
-        &self,
-        request: PlanStepsRequest,
-    ) -> Result<Vec<PlanStepsResponseStepsItem>, Error> {
+    pub async fn steps_async(&self, request: PlanStepsRequest) -> Result<PlanStepsResponse, Error> {
         let this = self.clone();
         blocking(move || this.steps(request)).await
     }
 
-    pub fn to_markdown(&self, request: PlanMarkdownRequest) -> Result<String, Error> {
+    pub fn to_markdown(&self, request: PlanMarkdownRequest) -> Result<PlanMarkdownResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: PlanMarkdownResponse = self.client.call("plan.markdown", &request)?;
-        Ok(response.markdown)
+        Ok(response)
     }
 
     /// The asynchronous variant of `to_markdown`.
-    pub async fn to_markdown_async(&self, request: PlanMarkdownRequest) -> Result<String, Error> {
+    pub async fn to_markdown_async(
+        &self,
+        request: PlanMarkdownRequest,
+    ) -> Result<PlanMarkdownResponse, Error> {
         let this = self.clone();
         blocking(move || this.to_markdown(request)).await
     }
@@ -6929,18 +6879,18 @@ impl Plan {
     pub fn agent_tools(
         &self,
         request: PlanAgentToolsRequest,
-    ) -> Result<Vec<PlanAgentToolsResponseToolsItem>, Error> {
+    ) -> Result<PlanAgentToolsResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: PlanAgentToolsResponse = self.client.call("plan.agent_tools", &request)?;
-        Ok(response.tools)
+        Ok(response)
     }
 
     /// The asynchronous variant of `agent_tools`.
     pub async fn agent_tools_async(
         &self,
         request: PlanAgentToolsRequest,
-    ) -> Result<Vec<PlanAgentToolsResponseToolsItem>, Error> {
+    ) -> Result<PlanAgentToolsResponse, Error> {
         let this = self.clone();
         blocking(move || this.agent_tools(request)).await
     }
@@ -7038,56 +6988,50 @@ impl AsyncJobStore {
     pub fn launch(
         &self,
         request: AsyncJobsLaunchRequest,
-    ) -> Result<AsyncJobsLaunchResponseJob, Error> {
+    ) -> Result<AsyncJobsLaunchResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: AsyncJobsLaunchResponse = self.client.call("async_jobs.launch", &request)?;
-        Ok(response.job)
+        Ok(response)
     }
 
     /// The asynchronous variant of `launch`.
     pub async fn launch_async(
         &self,
         request: AsyncJobsLaunchRequest,
-    ) -> Result<AsyncJobsLaunchResponseJob, Error> {
+    ) -> Result<AsyncJobsLaunchResponse, Error> {
         let this = self.clone();
         blocking(move || this.launch(request)).await
     }
 
-    pub fn get(
-        &self,
-        request: AsyncJobsGetRequest,
-    ) -> Result<Option<AsyncJobsGetResponseJob>, Error> {
+    pub fn get(&self, request: AsyncJobsGetRequest) -> Result<AsyncJobsGetResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: AsyncJobsGetResponse = self.client.call("async_jobs.get", &request)?;
-        Ok(response.job)
+        Ok(response)
     }
 
     /// The asynchronous variant of `get`.
     pub async fn get_async(
         &self,
         request: AsyncJobsGetRequest,
-    ) -> Result<Option<AsyncJobsGetResponseJob>, Error> {
+    ) -> Result<AsyncJobsGetResponse, Error> {
         let this = self.clone();
         blocking(move || this.get(request)).await
     }
 
-    pub fn list(
-        &self,
-        request: AsyncJobsListRequest,
-    ) -> Result<Vec<AsyncJobsListResponseJobsItem>, Error> {
+    pub fn list(&self, request: AsyncJobsListRequest) -> Result<AsyncJobsListResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: AsyncJobsListResponse = self.client.call("async_jobs.list", &request)?;
-        Ok(response.jobs)
+        Ok(response)
     }
 
     /// The asynchronous variant of `list`.
     pub async fn list_async(
         &self,
         request: AsyncJobsListRequest,
-    ) -> Result<Vec<AsyncJobsListResponseJobsItem>, Error> {
+    ) -> Result<AsyncJobsListResponse, Error> {
         let this = self.clone();
         blocking(move || this.list(request)).await
     }
@@ -7095,18 +7039,18 @@ impl AsyncJobStore {
     pub fn update(
         &self,
         request: AsyncJobsUpdateRequest,
-    ) -> Result<AsyncJobsUpdateResponseJob, Error> {
+    ) -> Result<AsyncJobsUpdateResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: AsyncJobsUpdateResponse = self.client.call("async_jobs.update", &request)?;
-        Ok(response.job)
+        Ok(response)
     }
 
     /// The asynchronous variant of `update`.
     pub async fn update_async(
         &self,
         request: AsyncJobsUpdateRequest,
-    ) -> Result<AsyncJobsUpdateResponseJob, Error> {
+    ) -> Result<AsyncJobsUpdateResponse, Error> {
         let this = self.clone();
         blocking(move || this.update(request)).await
     }
@@ -7114,35 +7058,35 @@ impl AsyncJobStore {
     pub fn complete(
         &self,
         request: AsyncJobsCompleteRequest,
-    ) -> Result<AsyncJobsCompleteResponseJob, Error> {
+    ) -> Result<AsyncJobsCompleteResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: AsyncJobsCompleteResponse =
             self.client.call("async_jobs.complete", &request)?;
-        Ok(response.job)
+        Ok(response)
     }
 
     /// The asynchronous variant of `complete`.
     pub async fn complete_async(
         &self,
         request: AsyncJobsCompleteRequest,
-    ) -> Result<AsyncJobsCompleteResponseJob, Error> {
+    ) -> Result<AsyncJobsCompleteResponse, Error> {
         let this = self.clone();
         blocking(move || this.complete(request)).await
     }
 
-    pub fn fail(&self, request: AsyncJobsFailRequest) -> Result<AsyncJobsFailResponseJob, Error> {
+    pub fn fail(&self, request: AsyncJobsFailRequest) -> Result<AsyncJobsFailResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: AsyncJobsFailResponse = self.client.call("async_jobs.fail", &request)?;
-        Ok(response.job)
+        Ok(response)
     }
 
     /// The asynchronous variant of `fail`.
     pub async fn fail_async(
         &self,
         request: AsyncJobsFailRequest,
-    ) -> Result<AsyncJobsFailResponseJob, Error> {
+    ) -> Result<AsyncJobsFailResponse, Error> {
         let this = self.clone();
         blocking(move || this.fail(request)).await
     }
@@ -7150,18 +7094,18 @@ impl AsyncJobStore {
     pub fn cancel(
         &self,
         request: AsyncJobsCancelRequest,
-    ) -> Result<AsyncJobsCancelResponseJob, Error> {
+    ) -> Result<AsyncJobsCancelResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: AsyncJobsCancelResponse = self.client.call("async_jobs.cancel", &request)?;
-        Ok(response.job)
+        Ok(response)
     }
 
     /// The asynchronous variant of `cancel`.
     pub async fn cancel_async(
         &self,
         request: AsyncJobsCancelRequest,
-    ) -> Result<AsyncJobsCancelResponseJob, Error> {
+    ) -> Result<AsyncJobsCancelResponse, Error> {
         let this = self.clone();
         blocking(move || this.cancel(request)).await
     }
@@ -7169,71 +7113,71 @@ impl AsyncJobStore {
     pub fn reconcile(
         &self,
         request: AsyncJobsReconcileRequest,
-    ) -> Result<AsyncJobsReconcileResponseJob, Error> {
+    ) -> Result<AsyncJobsReconcileResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: AsyncJobsReconcileResponse =
             self.client.call("async_jobs.reconcile", &request)?;
-        Ok(response.job)
+        Ok(response)
     }
 
     /// The asynchronous variant of `reconcile`.
     pub async fn reconcile_async(
         &self,
         request: AsyncJobsReconcileRequest,
-    ) -> Result<AsyncJobsReconcileResponseJob, Error> {
+    ) -> Result<AsyncJobsReconcileResponse, Error> {
         let this = self.clone();
         blocking(move || this.reconcile(request)).await
     }
 
-    pub fn claim(
-        &self,
-        request: AsyncJobsClaimRequest,
-    ) -> Result<Option<BTreeMap<String, Json>>, Error> {
+    pub fn claim(&self, request: AsyncJobsClaimRequest) -> Result<AsyncJobsClaimResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: AsyncJobsClaimResponse = self.client.call("async_jobs.claim", &request)?;
-        Ok(response.job)
+        Ok(response)
     }
 
     /// The asynchronous variant of `claim`.
     pub async fn claim_async(
         &self,
         request: AsyncJobsClaimRequest,
-    ) -> Result<Option<BTreeMap<String, Json>>, Error> {
+    ) -> Result<AsyncJobsClaimResponse, Error> {
         let this = self.clone();
         blocking(move || this.claim(request)).await
     }
 
-    pub fn renew(&self, request: AsyncJobsRenewRequest) -> Result<BTreeMap<String, Json>, Error> {
+    pub fn renew(&self, request: AsyncJobsRenewRequest) -> Result<AsyncJobsRenewResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: AsyncJobsRenewResponse = self.client.call("async_jobs.renew", &request)?;
-        Ok(response.job)
+        Ok(response)
     }
 
     /// The asynchronous variant of `renew`.
     pub async fn renew_async(
         &self,
         request: AsyncJobsRenewRequest,
-    ) -> Result<BTreeMap<String, Json>, Error> {
+    ) -> Result<AsyncJobsRenewResponse, Error> {
         let this = self.clone();
         blocking(move || this.renew(request)).await
     }
 
-    pub fn release_claim(&self, request: AsyncJobsReleaseRequest) -> Result<bool, Error> {
+    pub fn release_claim(
+        &self,
+        request: AsyncJobsReleaseRequest,
+    ) -> Result<AsyncJobsReleaseResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: AsyncJobsReleaseResponse =
             self.client.call("async_jobs.release", &request)?;
-        Ok(response.released)
+        Ok(response)
     }
 
     /// The asynchronous variant of `release_claim`.
     pub async fn release_claim_async(
         &self,
         request: AsyncJobsReleaseRequest,
-    ) -> Result<bool, Error> {
+    ) -> Result<AsyncJobsReleaseResponse, Error> {
         let this = self.clone();
         blocking(move || this.release_claim(request)).await
     }
@@ -7241,19 +7185,19 @@ impl AsyncJobStore {
     pub fn complete_claimed(
         &self,
         request: AsyncJobsCompleteClaimedRequest,
-    ) -> Result<BTreeMap<String, Json>, Error> {
+    ) -> Result<AsyncJobsCompleteClaimedResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: AsyncJobsCompleteClaimedResponse =
             self.client.call("async_jobs.complete_claimed", &request)?;
-        Ok(response.job)
+        Ok(response)
     }
 
     /// The asynchronous variant of `complete_claimed`.
     pub async fn complete_claimed_async(
         &self,
         request: AsyncJobsCompleteClaimedRequest,
-    ) -> Result<BTreeMap<String, Json>, Error> {
+    ) -> Result<AsyncJobsCompleteClaimedResponse, Error> {
         let this = self.clone();
         blocking(move || this.complete_claimed(request)).await
     }
@@ -7261,19 +7205,19 @@ impl AsyncJobStore {
     pub fn fail_claimed(
         &self,
         request: AsyncJobsFailClaimedRequest,
-    ) -> Result<BTreeMap<String, Json>, Error> {
+    ) -> Result<AsyncJobsFailClaimedResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: AsyncJobsFailClaimedResponse =
             self.client.call("async_jobs.fail_claimed", &request)?;
-        Ok(response.job)
+        Ok(response)
     }
 
     /// The asynchronous variant of `fail_claimed`.
     pub async fn fail_claimed_async(
         &self,
         request: AsyncJobsFailClaimedRequest,
-    ) -> Result<BTreeMap<String, Json>, Error> {
+    ) -> Result<AsyncJobsFailClaimedResponse, Error> {
         let this = self.clone();
         blocking(move || this.fail_claimed(request)).await
     }
@@ -7281,19 +7225,19 @@ impl AsyncJobStore {
     pub fn cancel_claimed(
         &self,
         request: AsyncJobsCancelClaimedRequest,
-    ) -> Result<BTreeMap<String, Json>, Error> {
+    ) -> Result<AsyncJobsCancelClaimedResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: AsyncJobsCancelClaimedResponse =
             self.client.call("async_jobs.cancel_claimed", &request)?;
-        Ok(response.job)
+        Ok(response)
     }
 
     /// The asynchronous variant of `cancel_claimed`.
     pub async fn cancel_claimed_async(
         &self,
         request: AsyncJobsCancelClaimedRequest,
-    ) -> Result<BTreeMap<String, Json>, Error> {
+    ) -> Result<AsyncJobsCancelClaimedResponse, Error> {
         let this = self.clone();
         blocking(move || this.cancel_claimed(request)).await
     }
@@ -7301,19 +7245,19 @@ impl AsyncJobStore {
     pub fn update_claimed(
         &self,
         request: AsyncJobsUpdateClaimedRequest,
-    ) -> Result<BTreeMap<String, Json>, Error> {
+    ) -> Result<AsyncJobsUpdateClaimedResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: AsyncJobsUpdateClaimedResponse =
             self.client.call("async_jobs.update_claimed", &request)?;
-        Ok(response.job)
+        Ok(response)
     }
 
     /// The asynchronous variant of `update_claimed`.
     pub async fn update_claimed_async(
         &self,
         request: AsyncJobsUpdateClaimedRequest,
-    ) -> Result<BTreeMap<String, Json>, Error> {
+    ) -> Result<AsyncJobsUpdateClaimedResponse, Error> {
         let this = self.clone();
         blocking(move || this.update_claimed(request)).await
     }
@@ -7391,13 +7335,19 @@ impl PromptAssembler {
         blocking(move || this.close()).await
     }
 
-    pub fn assemble(&self, request: PromptAssembleRequest) -> Result<String, Error> {
+    pub fn assemble(
+        &self,
+        request: PromptAssembleRequest,
+    ) -> Result<PromptAssembleResponse, Error> {
         let response: PromptAssembleResponse = self.client.call("prompt.assemble", &request)?;
-        Ok(response.prompt)
+        Ok(response)
     }
 
     /// The asynchronous variant of `assemble`.
-    pub async fn assemble_async(&self, request: PromptAssembleRequest) -> Result<String, Error> {
+    pub async fn assemble_async(
+        &self,
+        request: PromptAssembleRequest,
+    ) -> Result<PromptAssembleResponse, Error> {
         let this = self.clone();
         blocking(move || this.assemble(request)).await
     }
@@ -7596,30 +7546,30 @@ impl WebTools {
         blocking(move || this.close()).await
     }
 
-    pub fn fetch_page(&self, request: WebFetchPageRequest) -> Result<String, Error> {
+    pub fn fetch_page(&self, request: WebFetchPageRequest) -> Result<WebFetchPageResponse, Error> {
         let response: WebFetchPageResponse = self.client.call("web.fetch_page", &request)?;
-        Ok(response.output)
+        Ok(response)
     }
 
     /// The asynchronous variant of `fetch_page`.
-    pub async fn fetch_page_async(&self, request: WebFetchPageRequest) -> Result<String, Error> {
+    pub async fn fetch_page_async(
+        &self,
+        request: WebFetchPageRequest,
+    ) -> Result<WebFetchPageResponse, Error> {
         let this = self.clone();
         blocking(move || this.fetch_page(request)).await
     }
 
-    pub fn agent_tools(
-        &self,
-        request: WebToolsRequest,
-    ) -> Result<Vec<BTreeMap<String, Json>>, Error> {
+    pub fn agent_tools(&self, request: WebToolsRequest) -> Result<WebToolsResponse, Error> {
         let response: WebToolsResponse = self.client.call("web.tools", &request)?;
-        Ok(response.tools)
+        Ok(response)
     }
 
     /// The asynchronous variant of `agent_tools`.
     pub async fn agent_tools_async(
         &self,
         request: WebToolsRequest,
-    ) -> Result<Vec<BTreeMap<String, Json>>, Error> {
+    ) -> Result<WebToolsResponse, Error> {
         let this = self.clone();
         blocking(move || this.agent_tools(request)).await
     }
@@ -7657,36 +7607,36 @@ impl CodeEvaluator {
         blocking(move || this.close()).await
     }
 
-    pub fn eval_code(&self, request: SandboxEvalExpressionRequest) -> Result<String, Error> {
+    pub fn eval_code(
+        &self,
+        request: SandboxEvalExpressionRequest,
+    ) -> Result<SandboxEvalExpressionResponse, Error> {
         let response: SandboxEvalExpressionResponse =
             self.client.call("sandbox.eval_expression", &request)?;
-        Ok(response.output)
+        Ok(response)
     }
 
     /// The asynchronous variant of `eval_code`.
     pub async fn eval_code_async(
         &self,
         request: SandboxEvalExpressionRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<SandboxEvalExpressionResponse, Error> {
         let this = self.clone();
         blocking(move || this.eval_code(request)).await
     }
 
-    pub fn agent_tools(
-        &self,
-        request: SandboxToolsRequest,
-    ) -> Result<Vec<BTreeMap<String, Json>>, Error> {
+    pub fn agent_tools(&self, request: SandboxToolsRequest) -> Result<SandboxToolsResponse, Error> {
         let mut request = request;
         request.tool = Some("eval_code".to_string());
         let response: SandboxToolsResponse = self.client.call("sandbox.tools", &request)?;
-        Ok(response.tools)
+        Ok(response)
     }
 
     /// The asynchronous variant of `agent_tools`.
     pub async fn agent_tools_async(
         &self,
         request: SandboxToolsRequest,
-    ) -> Result<Vec<BTreeMap<String, Json>>, Error> {
+    ) -> Result<SandboxToolsResponse, Error> {
         let this = self.clone();
         blocking(move || this.agent_tools(request)).await
     }
@@ -7900,67 +7850,22 @@ impl MetricsInterceptor {
         blocking(move || this.snapshot(request)).await
     }
 
-    pub fn call_counts(
-        &self,
-        request: MetricsSnapshotRequest,
-    ) -> Result<BTreeMap<String, Json>, Error> {
-        let mut request = request;
-        request.handle = Some(self.handle.id()?.to_string());
-        let response: MetricsSnapshotResponse = self.client.call("metrics.snapshot", &request)?;
-        Ok(response.calls)
-    }
-
-    /// The asynchronous variant of `call_counts`.
-    pub async fn call_counts_async(
-        &self,
-        request: MetricsSnapshotRequest,
-    ) -> Result<BTreeMap<String, Json>, Error> {
-        let this = self.clone();
-        blocking(move || this.call_counts(request)).await
-    }
-
-    pub fn errors_count(&self, request: MetricsSnapshotRequest) -> Result<i64, Error> {
-        let mut request = request;
-        request.handle = Some(self.handle.id()?.to_string());
-        let response: MetricsSnapshotResponse = self.client.call("metrics.snapshot", &request)?;
-        Ok(response.errors)
-    }
-
-    /// The asynchronous variant of `errors_count`.
-    pub async fn errors_count_async(&self, request: MetricsSnapshotRequest) -> Result<i64, Error> {
-        let this = self.clone();
-        blocking(move || this.errors_count(request)).await
-    }
-
-    pub fn total_duration_ms(&self, request: MetricsSnapshotRequest) -> Result<Float, Error> {
-        let mut request = request;
-        request.handle = Some(self.handle.id()?.to_string());
-        let response: MetricsSnapshotResponse = self.client.call("metrics.snapshot", &request)?;
-        Ok(response.total_duration_ms)
-    }
-
-    /// The asynchronous variant of `total_duration_ms`.
-    pub async fn total_duration_ms_async(
-        &self,
-        request: MetricsSnapshotRequest,
-    ) -> Result<Float, Error> {
-        let this = self.clone();
-        blocking(move || this.total_duration_ms(request)).await
-    }
-
     #[doc = "The agent.run lifecycle observer that makes Rust feed an agent run's lifecycle events into this metrics accumulator: pass the returned observer in agent.run lifecycle_observers. events/entity_types restrict it (omitted: every event and entity type)."]
-    pub fn observer(&self, request: MetricsObserverRequest) -> Result<LifecycleObserver, Error> {
+    pub fn observer(
+        &self,
+        request: MetricsObserverRequest,
+    ) -> Result<MetricsObserverResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: MetricsObserverResponse = self.client.call("metrics.observer", &request)?;
-        Ok(response.observer)
+        Ok(response)
     }
 
     /// The asynchronous variant of `observer`.
     pub async fn observer_async(
         &self,
         request: MetricsObserverRequest,
-    ) -> Result<LifecycleObserver, Error> {
+    ) -> Result<MetricsObserverResponse, Error> {
         let this = self.clone();
         blocking(move || this.observer(request)).await
     }
@@ -8077,19 +7982,19 @@ impl OTelInterceptor {
     pub fn exported_spans(
         &self,
         request: OtelExporterSpansRequest,
-    ) -> Result<Option<Vec<Json>>, Error> {
+    ) -> Result<OtelExporterSpansResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: OtelExporterSpansResponse =
             self.client.call("otel.exporter.spans", &request)?;
-        Ok(response.spans)
+        Ok(response)
     }
 
     /// The asynchronous variant of `exported_spans`.
     pub async fn exported_spans_async(
         &self,
         request: OtelExporterSpansRequest,
-    ) -> Result<Option<Vec<Json>>, Error> {
+    ) -> Result<OtelExporterSpansResponse, Error> {
         let this = self.clone();
         blocking(move || this.exported_spans(request)).await
     }
@@ -8098,19 +8003,19 @@ impl OTelInterceptor {
     pub fn observer(
         &self,
         request: OtelExporterObserverRequest,
-    ) -> Result<LifecycleObserver, Error> {
+    ) -> Result<OtelExporterObserverResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: OtelExporterObserverResponse =
             self.client.call("otel.exporter.observer", &request)?;
-        Ok(response.observer)
+        Ok(response)
     }
 
     /// The asynchronous variant of `observer`.
     pub async fn observer_async(
         &self,
         request: OtelExporterObserverRequest,
-    ) -> Result<LifecycleObserver, Error> {
+    ) -> Result<OtelExporterObserverResponse, Error> {
         let this = self.clone();
         blocking(move || this.observer(request)).await
     }
@@ -8134,27 +8039,6 @@ impl OTelInterceptor {
     ) -> Result<OtelExporterDescribeResponse, Error> {
         let this = self.clone();
         blocking(move || this.describe(request)).await
-    }
-
-    #[doc = "The exporter's resolved settings, Rust's defaults applied (service_name ish-agent, trace_export_data digest, the preset's endpoint and headers)."]
-    pub fn headers(
-        &self,
-        request: OtelExporterDescribeRequest,
-    ) -> Result<BTreeMap<String, String>, Error> {
-        let mut request = request;
-        request.handle = Some(self.handle.id()?.to_string());
-        let response: OtelExporterDescribeResponse =
-            self.client.call("otel.exporter.describe", &request)?;
-        Ok(response.headers)
-    }
-
-    /// The asynchronous variant of `headers`.
-    pub async fn headers_async(
-        &self,
-        request: OtelExporterDescribeRequest,
-    ) -> Result<BTreeMap<String, String>, Error> {
-        let this = self.clone();
-        blocking(move || this.headers(request)).await
     }
 }
 
@@ -8213,37 +8097,40 @@ impl McpClient {
     pub fn list_tools(
         &self,
         request: McpTransportListToolsRequest,
-    ) -> Result<Vec<BTreeMap<String, Json>>, Error> {
+    ) -> Result<McpTransportListToolsResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: McpTransportListToolsResponse =
             self.client.call("mcp.transport.list_tools", &request)?;
-        Ok(response.tools)
+        Ok(response)
     }
 
     /// The asynchronous variant of `list_tools`.
     pub async fn list_tools_async(
         &self,
         request: McpTransportListToolsRequest,
-    ) -> Result<Vec<BTreeMap<String, Json>>, Error> {
+    ) -> Result<McpTransportListToolsResponse, Error> {
         let this = self.clone();
         blocking(move || this.list_tools(request)).await
     }
 
     #[doc = "Call one tool (tools/call); returns its text result (an error result's text included)."]
-    pub fn call_tool(&self, request: McpTransportCallToolRequest) -> Result<String, Error> {
+    pub fn call_tool(
+        &self,
+        request: McpTransportCallToolRequest,
+    ) -> Result<McpTransportCallToolResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: McpTransportCallToolResponse =
             self.client.call("mcp.transport.call_tool", &request)?;
-        Ok(response.text)
+        Ok(response)
     }
 
     /// The asynchronous variant of `call_tool`.
     pub async fn call_tool_async(
         &self,
         request: McpTransportCallToolRequest,
-    ) -> Result<String, Error> {
+    ) -> Result<McpTransportCallToolResponse, Error> {
         let this = self.clone();
         blocking(move || this.call_tool(request)).await
     }
@@ -8252,37 +8139,40 @@ impl McpClient {
     pub fn list_resources(
         &self,
         request: McpTransportListResourcesRequest,
-    ) -> Result<Vec<BTreeMap<String, Json>>, Error> {
+    ) -> Result<McpTransportListResourcesResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: McpTransportListResourcesResponse =
             self.client.call("mcp.transport.list_resources", &request)?;
-        Ok(response.resources)
+        Ok(response)
     }
 
     /// The asynchronous variant of `list_resources`.
     pub async fn list_resources_async(
         &self,
         request: McpTransportListResourcesRequest,
-    ) -> Result<Vec<BTreeMap<String, Json>>, Error> {
+    ) -> Result<McpTransportListResourcesResponse, Error> {
         let this = self.clone();
         blocking(move || this.list_resources(request)).await
     }
 
     #[doc = "Read one resource (resources/read)."]
-    pub fn read_resource(&self, request: McpTransportReadResourceRequest) -> Result<Json, Error> {
+    pub fn read_resource(
+        &self,
+        request: McpTransportReadResourceRequest,
+    ) -> Result<McpTransportReadResourceResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: McpTransportReadResourceResponse =
             self.client.call("mcp.transport.read_resource", &request)?;
-        Ok(response.resource)
+        Ok(response)
     }
 
     /// The asynchronous variant of `read_resource`.
     pub async fn read_resource_async(
         &self,
         request: McpTransportReadResourceRequest,
-    ) -> Result<Json, Error> {
+    ) -> Result<McpTransportReadResourceResponse, Error> {
         let this = self.clone();
         blocking(move || this.read_resource(request)).await
     }
@@ -8291,52 +8181,61 @@ impl McpClient {
     pub fn list_prompts(
         &self,
         request: McpTransportListPromptsRequest,
-    ) -> Result<Vec<BTreeMap<String, Json>>, Error> {
+    ) -> Result<McpTransportListPromptsResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: McpTransportListPromptsResponse =
             self.client.call("mcp.transport.list_prompts", &request)?;
-        Ok(response.prompts)
+        Ok(response)
     }
 
     /// The asynchronous variant of `list_prompts`.
     pub async fn list_prompts_async(
         &self,
         request: McpTransportListPromptsRequest,
-    ) -> Result<Vec<BTreeMap<String, Json>>, Error> {
+    ) -> Result<McpTransportListPromptsResponse, Error> {
         let this = self.clone();
         blocking(move || this.list_prompts(request)).await
     }
 
     #[doc = "Get one prompt (prompts/get)."]
-    pub fn get_prompt(&self, request: McpTransportGetPromptRequest) -> Result<Json, Error> {
+    pub fn get_prompt(
+        &self,
+        request: McpTransportGetPromptRequest,
+    ) -> Result<McpTransportGetPromptResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: McpTransportGetPromptResponse =
             self.client.call("mcp.transport.get_prompt", &request)?;
-        Ok(response.prompt)
+        Ok(response)
     }
 
     /// The asynchronous variant of `get_prompt`.
     pub async fn get_prompt_async(
         &self,
         request: McpTransportGetPromptRequest,
-    ) -> Result<Json, Error> {
+    ) -> Result<McpTransportGetPromptResponse, Error> {
         let this = self.clone();
         blocking(move || this.get_prompt(request)).await
     }
 
     #[doc = "Send any MCP request method; returns its result."]
-    pub fn request(&self, request: McpTransportRequestRequest) -> Result<Json, Error> {
+    pub fn request(
+        &self,
+        request: McpTransportRequestRequest,
+    ) -> Result<McpTransportRequestResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: McpTransportRequestResponse =
             self.client.call("mcp.transport.request", &request)?;
-        Ok(response.result)
+        Ok(response)
     }
 
     /// The asynchronous variant of `request`.
-    pub async fn request_async(&self, request: McpTransportRequestRequest) -> Result<Json, Error> {
+    pub async fn request_async(
+        &self,
+        request: McpTransportRequestRequest,
+    ) -> Result<McpTransportRequestResponse, Error> {
         let this = self.clone();
         blocking(move || this.request(request)).await
     }
@@ -8360,19 +8259,19 @@ impl McpClient {
     pub fn agent_tools(
         &self,
         request: McpTransportAgentToolsRequest,
-    ) -> Result<Vec<McpTransportAgentToolsResponseToolsItem>, Error> {
+    ) -> Result<McpTransportAgentToolsResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: McpTransportAgentToolsResponse =
             self.client.call("mcp.transport.agent_tools", &request)?;
-        Ok(response.tools)
+        Ok(response)
     }
 
     /// The asynchronous variant of `agent_tools`.
     pub async fn agent_tools_async(
         &self,
         request: McpTransportAgentToolsRequest,
-    ) -> Result<Vec<McpTransportAgentToolsResponseToolsItem>, Error> {
+    ) -> Result<McpTransportAgentToolsResponse, Error> {
         let this = self.clone();
         blocking(move || this.agent_tools(request)).await
     }
@@ -8424,19 +8323,19 @@ impl McpToolSet {
     pub fn tools(
         &self,
         request: McpTransportAgentToolsRequest,
-    ) -> Result<Vec<McpTransportAgentToolsResponseToolsItem>, Error> {
+    ) -> Result<McpTransportAgentToolsResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: McpTransportAgentToolsResponse =
             self.client.call("mcp.transport.agent_tools", &request)?;
-        Ok(response.tools)
+        Ok(response)
     }
 
     /// The asynchronous variant of `tools`.
     pub async fn tools_async(
         &self,
         request: McpTransportAgentToolsRequest,
-    ) -> Result<Vec<McpTransportAgentToolsResponseToolsItem>, Error> {
+    ) -> Result<McpTransportAgentToolsResponse, Error> {
         let this = self.clone();
         blocking(move || this.tools(request)).await
     }
@@ -8475,92 +8374,107 @@ impl ModelProviders {
     }
 
     #[doc = "Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider."]
-    pub fn anthropic(&self, request: ModelConfigRequest) -> Result<ModelConfig, Error> {
+    pub fn anthropic(&self, request: ModelConfigRequest) -> Result<ModelConfigResponse, Error> {
         let mut request = request;
         request.provider = Some(ModelConfigRequestProvider::from("anthropic"));
         let response: ModelConfigResponse = self.client.call("model.config", &request)?;
-        Ok(response.config)
+        Ok(response)
     }
 
     /// The asynchronous variant of `anthropic`.
-    pub async fn anthropic_async(&self, request: ModelConfigRequest) -> Result<ModelConfig, Error> {
+    pub async fn anthropic_async(
+        &self,
+        request: ModelConfigRequest,
+    ) -> Result<ModelConfigResponse, Error> {
         let this = self.clone();
         blocking(move || this.anthropic(request)).await
     }
 
     #[doc = "Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider."]
-    pub fn gemini(&self, request: ModelConfigRequest) -> Result<ModelConfig, Error> {
+    pub fn gemini(&self, request: ModelConfigRequest) -> Result<ModelConfigResponse, Error> {
         let mut request = request;
         request.provider = Some(ModelConfigRequestProvider::from("gemini"));
         let response: ModelConfigResponse = self.client.call("model.config", &request)?;
-        Ok(response.config)
+        Ok(response)
     }
 
     /// The asynchronous variant of `gemini`.
-    pub async fn gemini_async(&self, request: ModelConfigRequest) -> Result<ModelConfig, Error> {
+    pub async fn gemini_async(
+        &self,
+        request: ModelConfigRequest,
+    ) -> Result<ModelConfigResponse, Error> {
         let this = self.clone();
         blocking(move || this.gemini(request)).await
     }
 
     #[doc = "Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider."]
-    pub fn openai_chat(&self, request: ModelConfigRequest) -> Result<ModelConfig, Error> {
+    pub fn openai_chat(&self, request: ModelConfigRequest) -> Result<ModelConfigResponse, Error> {
         let mut request = request;
         request.provider = Some(ModelConfigRequestProvider::from("openai_chat"));
         let response: ModelConfigResponse = self.client.call("model.config", &request)?;
-        Ok(response.config)
+        Ok(response)
     }
 
     /// The asynchronous variant of `openai_chat`.
     pub async fn openai_chat_async(
         &self,
         request: ModelConfigRequest,
-    ) -> Result<ModelConfig, Error> {
+    ) -> Result<ModelConfigResponse, Error> {
         let this = self.clone();
         blocking(move || this.openai_chat(request)).await
     }
 
     #[doc = "Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider."]
-    pub fn openai_responses(&self, request: ModelConfigRequest) -> Result<ModelConfig, Error> {
+    pub fn openai_responses(
+        &self,
+        request: ModelConfigRequest,
+    ) -> Result<ModelConfigResponse, Error> {
         let mut request = request;
         request.provider = Some(ModelConfigRequestProvider::from("openai_responses"));
         let response: ModelConfigResponse = self.client.call("model.config", &request)?;
-        Ok(response.config)
+        Ok(response)
     }
 
     /// The asynchronous variant of `openai_responses`.
     pub async fn openai_responses_async(
         &self,
         request: ModelConfigRequest,
-    ) -> Result<ModelConfig, Error> {
+    ) -> Result<ModelConfigResponse, Error> {
         let this = self.clone();
         blocking(move || this.openai_responses(request)).await
     }
 
     #[doc = "Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider."]
-    pub fn openai_compatible(&self, request: ModelConfigRequest) -> Result<ModelConfig, Error> {
+    pub fn openai_compatible(
+        &self,
+        request: ModelConfigRequest,
+    ) -> Result<ModelConfigResponse, Error> {
         let mut request = request;
         request.provider = Some(ModelConfigRequestProvider::from("openai_compatible"));
         let response: ModelConfigResponse = self.client.call("model.config", &request)?;
-        Ok(response.config)
+        Ok(response)
     }
 
     /// The asynchronous variant of `openai_compatible`.
     pub async fn openai_compatible_async(
         &self,
         request: ModelConfigRequest,
-    ) -> Result<ModelConfig, Error> {
+    ) -> Result<ModelConfigResponse, Error> {
         let this = self.clone();
         blocking(move || this.openai_compatible(request)).await
     }
 
     #[doc = "Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider."]
-    pub fn resolve(&self, request: ModelConfigRequest) -> Result<ModelConfig, Error> {
+    pub fn resolve(&self, request: ModelConfigRequest) -> Result<ModelConfigResponse, Error> {
         let response: ModelConfigResponse = self.client.call("model.config", &request)?;
-        Ok(response.config)
+        Ok(response)
     }
 
     /// The asynchronous variant of `resolve`.
-    pub async fn resolve_async(&self, request: ModelConfigRequest) -> Result<ModelConfig, Error> {
+    pub async fn resolve_async(
+        &self,
+        request: ModelConfigRequest,
+    ) -> Result<ModelConfigResponse, Error> {
         let this = self.clone();
         blocking(move || this.resolve(request)).await
     }
@@ -8612,19 +8526,22 @@ impl RunnerRegisters {
         blocking(move || this.close()).await
     }
 
-    pub fn get(&self, request: RunnerRegistersGetRequest) -> Result<BTreeMap<String, Json>, Error> {
+    pub fn get(
+        &self,
+        request: RunnerRegistersGetRequest,
+    ) -> Result<RunnerRegistersGetResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: RunnerRegistersGetResponse =
             self.client.call("runner.registers.get", &request)?;
-        Ok(response.value)
+        Ok(response)
     }
 
     /// The asynchronous variant of `get`.
     pub async fn get_async(
         &self,
         request: RunnerRegistersGetRequest,
-    ) -> Result<BTreeMap<String, Json>, Error> {
+    ) -> Result<RunnerRegistersGetResponse, Error> {
         let this = self.clone();
         blocking(move || this.get(request)).await
     }
@@ -8644,47 +8561,62 @@ impl RunnerRegisters {
         blocking(move || this.set(request)).await
     }
 
-    pub fn publish(&self, request: RunnerRegistersPublishRequest) -> Result<i64, Error> {
+    pub fn publish(
+        &self,
+        request: RunnerRegistersPublishRequest,
+    ) -> Result<RunnerRegistersPublishResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: RunnerRegistersPublishResponse =
             self.client.call("runner.registers.publish", &request)?;
-        Ok(response.count)
+        Ok(response)
     }
 
     /// The asynchronous variant of `publish`.
     pub async fn publish_async(
         &self,
         request: RunnerRegistersPublishRequest,
-    ) -> Result<i64, Error> {
+    ) -> Result<RunnerRegistersPublishResponse, Error> {
         let this = self.clone();
         blocking(move || this.publish(request)).await
     }
 
-    pub fn defer(&self, request: RunnerRegistersDeferRequest) -> Result<i64, Error> {
+    pub fn defer(
+        &self,
+        request: RunnerRegistersDeferRequest,
+    ) -> Result<RunnerRegistersDeferResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: RunnerRegistersDeferResponse =
             self.client.call("runner.registers.defer", &request)?;
-        Ok(response.pending)
+        Ok(response)
     }
 
     /// The asynchronous variant of `defer`.
-    pub async fn defer_async(&self, request: RunnerRegistersDeferRequest) -> Result<i64, Error> {
+    pub async fn defer_async(
+        &self,
+        request: RunnerRegistersDeferRequest,
+    ) -> Result<RunnerRegistersDeferResponse, Error> {
         let this = self.clone();
         blocking(move || this.defer(request)).await
     }
 
-    pub fn finish(&self, request: RunnerRegistersFinishRequest) -> Result<bool, Error> {
+    pub fn finish(
+        &self,
+        request: RunnerRegistersFinishRequest,
+    ) -> Result<RunnerRegistersFinishResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: RunnerRegistersFinishResponse =
             self.client.call("runner.registers.finish", &request)?;
-        Ok(response.published)
+        Ok(response)
     }
 
     /// The asynchronous variant of `finish`.
-    pub async fn finish_async(&self, request: RunnerRegistersFinishRequest) -> Result<bool, Error> {
+    pub async fn finish_async(
+        &self,
+        request: RunnerRegistersFinishRequest,
+    ) -> Result<RunnerRegistersFinishResponse, Error> {
         let this = self.clone();
         blocking(move || this.finish(request)).await
     }
@@ -8794,7 +8726,7 @@ impl McpServer {
         handlers: BTreeMap<String, ToolHandler>,
         cancel: Option<&CancellationToken>,
         allow_async: bool,
-    ) -> Result<Option<BTreeMap<String, Json>>, Error> {
+    ) -> Result<McpServerHandleResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let names: Vec<String> = handlers.keys().cloned().collect();
@@ -8807,7 +8739,7 @@ impl McpServer {
             cancel,
             allow_async,
         )?)?;
-        Ok(response.response)
+        Ok(response)
     }
 
     /// `handle`: the request, the handlers by registered name and the cancellation primitive.
@@ -8816,7 +8748,7 @@ impl McpServer {
         request: McpServerHandleRequest,
         handlers: BTreeMap<String, ToolHandler>,
         cancel: Option<&CancellationToken>,
-    ) -> Result<Option<BTreeMap<String, Json>>, Error> {
+    ) -> Result<McpServerHandleResponse, Error> {
         self.handle_impl(request, handlers, cancel, false)
     }
 
@@ -8826,7 +8758,7 @@ impl McpServer {
         request: McpServerHandleRequest,
         handlers: BTreeMap<String, ToolHandler>,
         cancel: Option<CancellationToken>,
-    ) -> Result<Option<BTreeMap<String, Json>>, Error> {
+    ) -> Result<McpServerHandleResponse, Error> {
         let this = self.clone();
         blocking(move || this.handle_impl(request, handlers, cancel.as_ref(), true)).await
     }
@@ -8838,7 +8770,7 @@ impl McpServer {
         handlers: BTreeMap<String, ToolHandler>,
         cancel: Option<&CancellationToken>,
         allow_async: bool,
-    ) -> Result<i64, Error> {
+    ) -> Result<McpServerServeStdioResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let names: Vec<String> = handlers.keys().cloned().collect();
@@ -8851,7 +8783,7 @@ impl McpServer {
             cancel,
             allow_async,
         )?)?;
-        Ok(response.messages)
+        Ok(response)
     }
 
     /// `serve_stdio`: the request, the handlers by registered name and the cancellation primitive.
@@ -8860,7 +8792,7 @@ impl McpServer {
         request: McpServerServeStdioRequest,
         handlers: BTreeMap<String, ToolHandler>,
         cancel: Option<&CancellationToken>,
-    ) -> Result<i64, Error> {
+    ) -> Result<McpServerServeStdioResponse, Error> {
         self.serve_stdio_impl(request, handlers, cancel, false)
     }
 
@@ -8870,7 +8802,7 @@ impl McpServer {
         request: McpServerServeStdioRequest,
         handlers: BTreeMap<String, ToolHandler>,
         cancel: Option<CancellationToken>,
-    ) -> Result<i64, Error> {
+    ) -> Result<McpServerServeStdioResponse, Error> {
         let this = self.clone();
         blocking(move || this.serve_stdio_impl(request, handlers, cancel.as_ref(), true)).await
     }
@@ -8960,16 +8892,22 @@ impl WorkflowGraphBuilder {
         blocking(move || this.add_node(request)).await
     }
 
-    pub fn add_edge(&self, request: WorkflowGraphAddEdgeRequest) -> Result<i64, Error> {
+    pub fn add_edge(
+        &self,
+        request: WorkflowGraphAddEdgeRequest,
+    ) -> Result<WorkflowGraphAddEdgeResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: WorkflowGraphAddEdgeResponse =
             self.client.call("workflow.graph.add_edge", &request)?;
-        Ok(response.targets)
+        Ok(response)
     }
 
     /// The asynchronous variant of `add_edge`.
-    pub async fn add_edge_async(&self, request: WorkflowGraphAddEdgeRequest) -> Result<i64, Error> {
+    pub async fn add_edge_async(
+        &self,
+        request: WorkflowGraphAddEdgeRequest,
+    ) -> Result<WorkflowGraphAddEdgeResponse, Error> {
         let this = self.clone();
         blocking(move || this.add_edge(request)).await
     }
@@ -8995,20 +8933,20 @@ impl WorkflowGraphBuilder {
     pub fn add_conditional(
         &self,
         request: WorkflowGraphAddConditionalRequest,
-    ) -> Result<i64, Error> {
+    ) -> Result<WorkflowGraphAddConditionalResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: WorkflowGraphAddConditionalResponse = self
             .client
             .call("workflow.graph.add_conditional", &request)?;
-        Ok(response.branches)
+        Ok(response)
     }
 
     /// The asynchronous variant of `add_conditional`.
     pub async fn add_conditional_async(
         &self,
         request: WorkflowGraphAddConditionalRequest,
-    ) -> Result<i64, Error> {
+    ) -> Result<WorkflowGraphAddConditionalResponse, Error> {
         let this = self.clone();
         blocking(move || this.add_conditional(request)).await
     }
@@ -9118,19 +9056,19 @@ impl A2ARouter {
     pub fn register_endpoint(
         &self,
         request: A2aEndpointRegisterRequest,
-    ) -> Result<Option<bool>, Error> {
+    ) -> Result<A2aEndpointRegisterResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: A2aEndpointRegisterResponse =
             self.client.call("a2a.endpoint.register", &request)?;
-        Ok(response.registered)
+        Ok(response)
     }
 
     /// The asynchronous variant of `register_endpoint`.
     pub async fn register_endpoint_async(
         &self,
         request: A2aEndpointRegisterRequest,
-    ) -> Result<Option<bool>, Error> {
+    ) -> Result<A2aEndpointRegisterResponse, Error> {
         let this = self.clone();
         blocking(move || this.register_endpoint(request)).await
     }
@@ -9138,19 +9076,19 @@ impl A2ARouter {
     pub fn unregister_endpoint(
         &self,
         request: A2aEndpointUnregisterRequest,
-    ) -> Result<Option<bool>, Error> {
+    ) -> Result<A2aEndpointUnregisterResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: A2aEndpointUnregisterResponse =
             self.client.call("a2a.endpoint.unregister", &request)?;
-        Ok(response.removed)
+        Ok(response)
     }
 
     /// The asynchronous variant of `unregister_endpoint`.
     pub async fn unregister_endpoint_async(
         &self,
         request: A2aEndpointUnregisterRequest,
-    ) -> Result<Option<bool>, Error> {
+    ) -> Result<A2aEndpointUnregisterResponse, Error> {
         let this = self.clone();
         blocking(move || this.unregister_endpoint(request)).await
     }
@@ -9158,36 +9096,39 @@ impl A2ARouter {
     pub fn create_message(
         &self,
         request: A2aMessageCreateRequest,
-    ) -> Result<A2aMessageCreateResponseMessage, Error> {
+    ) -> Result<A2aMessageCreateResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: A2aMessageCreateResponse =
             self.client.call("a2a.message.create", &request)?;
-        Ok(response.message)
+        Ok(response)
     }
 
     /// The asynchronous variant of `create_message`.
     pub async fn create_message_async(
         &self,
         request: A2aMessageCreateRequest,
-    ) -> Result<A2aMessageCreateResponseMessage, Error> {
+    ) -> Result<A2aMessageCreateResponse, Error> {
         let this = self.clone();
         blocking(move || this.create_message(request)).await
     }
 
-    pub fn append_message(&self, request: A2aMessageAppendRequest) -> Result<bool, Error> {
+    pub fn append_message(
+        &self,
+        request: A2aMessageAppendRequest,
+    ) -> Result<A2aMessageAppendResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: A2aMessageAppendResponse =
             self.client.call("a2a.message.append", &request)?;
-        Ok(response.appended)
+        Ok(response)
     }
 
     /// The asynchronous variant of `append_message`.
     pub async fn append_message_async(
         &self,
         request: A2aMessageAppendRequest,
-    ) -> Result<bool, Error> {
+    ) -> Result<A2aMessageAppendResponse, Error> {
         let this = self.clone();
         blocking(move || this.append_message(request)).await
     }
@@ -9211,15 +9152,18 @@ impl A2ARouter {
         blocking(move || this.route_message(request)).await
     }
 
-    pub fn history(&self, request: A2aHistoryRequest) -> Result<Vec<Json>, Error> {
+    pub fn history(&self, request: A2aHistoryRequest) -> Result<A2aHistoryResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: A2aHistoryResponse = self.client.call("a2a.history", &request)?;
-        Ok(response.messages)
+        Ok(response)
     }
 
     /// The asynchronous variant of `history`.
-    pub async fn history_async(&self, request: A2aHistoryRequest) -> Result<Vec<Json>, Error> {
+    pub async fn history_async(
+        &self,
+        request: A2aHistoryRequest,
+    ) -> Result<A2aHistoryResponse, Error> {
         let this = self.clone();
         blocking(move || this.history(request)).await
     }
@@ -9251,15 +9195,15 @@ impl A2ARouter {
         blocking(move || this.limits(request)).await
     }
 
-    pub fn clear(&self, request: A2aClearRequest) -> Result<bool, Error> {
+    pub fn clear(&self, request: A2aClearRequest) -> Result<A2aClearResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: A2aClearResponse = self.client.call("a2a.clear", &request)?;
-        Ok(response.cleared)
+        Ok(response)
     }
 
     /// The asynchronous variant of `clear`.
-    pub async fn clear_async(&self, request: A2aClearRequest) -> Result<bool, Error> {
+    pub async fn clear_async(&self, request: A2aClearRequest) -> Result<A2aClearResponse, Error> {
         let this = self.clone();
         blocking(move || this.clear(request)).await
     }
@@ -9389,19 +9333,19 @@ impl ACPServer {
     pub fn session_status(
         &self,
         request: AcpSessionStatusRequest,
-    ) -> Result<Option<String>, Error> {
+    ) -> Result<AcpSessionStatusResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let response: AcpSessionStatusResponse =
             self.client.call("acp.session_status", &request)?;
-        Ok(response.status)
+        Ok(response)
     }
 
     /// The asynchronous variant of `session_status`.
     pub async fn session_status_async(
         &self,
         request: AcpSessionStatusRequest,
-    ) -> Result<Option<String>, Error> {
+    ) -> Result<AcpSessionStatusResponse, Error> {
         let this = self.clone();
         blocking(move || this.session_status(request)).await
     }
@@ -9413,7 +9357,7 @@ impl ACPServer {
         handlers: BTreeMap<String, ToolHandler>,
         cancel: Option<&CancellationToken>,
         allow_async: bool,
-    ) -> Result<Json, Error> {
+    ) -> Result<AcpServeRpcResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         let names: Vec<String> = handlers.keys().cloned().collect();
@@ -9426,7 +9370,7 @@ impl ACPServer {
             cancel,
             allow_async,
         )?)?;
-        Ok(response.response)
+        Ok(response)
     }
 
     /// `serve_rpc`: the request, the handlers by registered name and the cancellation primitive.
@@ -9435,7 +9379,7 @@ impl ACPServer {
         request: AcpServeRpcRequest,
         handlers: BTreeMap<String, ToolHandler>,
         cancel: Option<&CancellationToken>,
-    ) -> Result<Json, Error> {
+    ) -> Result<AcpServeRpcResponse, Error> {
         self.serve_rpc_impl(request, handlers, cancel, false)
     }
 
@@ -9445,7 +9389,7 @@ impl ACPServer {
         request: AcpServeRpcRequest,
         handlers: BTreeMap<String, ToolHandler>,
         cancel: Option<CancellationToken>,
-    ) -> Result<Json, Error> {
+    ) -> Result<AcpServeRpcResponse, Error> {
         let this = self.clone();
         blocking(move || this.serve_rpc_impl(request, handlers, cancel.as_ref(), true)).await
     }

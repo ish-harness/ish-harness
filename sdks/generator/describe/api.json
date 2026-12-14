@@ -63129,13 +63129,11 @@
      "request": "PersistenceFlushRequest",
      "response": "PersistenceFlushResponse",
      "result": {
-      "kind": "field",
-      "field": "flushed",
-      "name": "flushed",
+      "kind": "whole",
       "type": {
-       "k": "integer"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "PersistenceFlushResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -63187,17 +63185,11 @@
      "request": "PersistenceTraceListRequest",
      "response": "PersistenceTraceListResponse",
      "result": {
-      "kind": "field",
-      "field": "traces",
-      "name": "traces",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "type",
-        "name": "PersistenceTraceListResponseTracesItem"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "PersistenceTraceListResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -63221,17 +63213,11 @@
      "request": "PersistenceSpanListRequest",
      "response": "PersistenceSpanListResponse",
      "result": {
-      "kind": "field",
-      "field": "spans",
-      "name": "spans",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "type",
-        "name": "PersistenceSpanListResponseSpansItem"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "PersistenceSpanListResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -63255,17 +63241,11 @@
      "request": "PersistenceSessionGetMessagesRequest",
      "response": "PersistenceSessionGetMessagesResponse",
      "result": {
-      "kind": "field",
-      "field": "messages",
-      "name": "messages",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "type",
-        "name": "PersistenceSessionGetMessagesResponseMessagesItem"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "PersistenceSessionGetMessagesResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -63277,13 +63257,11 @@
      "request": "PersistenceStepSaveRequest",
      "response": "PersistenceStepSaveResponse",
      "result": {
-      "kind": "field",
-      "field": "snapshot_id",
-      "name": "snapshot_id",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "PersistenceStepSaveResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -63295,14 +63273,11 @@
      "request": "PersistenceStepGetRequest",
      "response": "PersistenceStepGetResponse",
      "result": {
-      "kind": "field",
-      "field": "step",
-      "name": "step",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "PersistenceStepGetResponseStep"
-      },
-      "nullable": true
+       "name": "PersistenceStepGetResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -63325,44 +63300,16 @@
      "doc": ""
     },
     {
-     "name": "execution_claims",
-     "op": "persistence.workflow.steps",
-     "request": "PersistenceWorkflowStepsRequest",
-     "response": "PersistenceWorkflowStepsResponse",
-     "result": {
-      "kind": "field",
-      "field": "execution_claims",
-      "name": "execution_claims",
-      "type": {
-       "k": "list",
-       "of": {
-        "k": "type",
-        "name": "PersistenceWorkflowStepsResponseExecutionClaimsItem"
-       }
-      },
-      "nullable": false
-     },
-     "fixed": {},
-     "handlers": [],
-     "doc": ""
-    },
-    {
      "name": "list_workflows",
      "op": "persistence.workflow.list",
      "request": "PersistenceWorkflowListRequest",
      "response": "PersistenceWorkflowListResponse",
      "result": {
-      "kind": "field",
-      "field": "workflows",
-      "name": "workflows",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "type",
-        "name": "PersistenceWorkflowListResponseWorkflowsItem"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "PersistenceWorkflowListResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -63374,13 +63321,11 @@
      "request": "PersistenceIntentSaveRequest",
      "response": "PersistenceIntentSaveResponse",
      "result": {
-      "kind": "field",
-      "field": "sequence",
-      "name": "sequence",
+      "kind": "whole",
       "type": {
-       "k": "integer"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "PersistenceIntentSaveResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -63408,14 +63353,11 @@
      "request": "PersistenceIntentGetRequest",
      "response": "PersistenceIntentGetResponse",
      "result": {
-      "kind": "field",
-      "field": "intent",
-      "name": "intent",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "PersistenceIntentGetResponseIntent"
-      },
-      "nullable": true
+       "name": "PersistenceIntentGetResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -63427,14 +63369,11 @@
      "request": "PersistenceIntentGetByKeyRequest",
      "response": "PersistenceIntentGetByKeyResponse",
      "result": {
-      "kind": "field",
-      "field": "intent",
-      "name": "intent",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "PersistenceIntentGetByKeyResponseIntent"
-      },
-      "nullable": true
+       "name": "PersistenceIntentGetByKeyResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -63446,13 +63385,11 @@
      "request": "PersistenceIntentUpdateRequest",
      "response": "PersistenceIntentUpdateResponse",
      "result": {
-      "kind": "field",
-      "field": "sequence",
-      "name": "sequence",
+      "kind": "whole",
       "type": {
-       "k": "integer"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "PersistenceIntentUpdateResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -63508,13 +63445,11 @@
      "request": "PersistenceSnapshotClaimResumeRequest",
      "response": "PersistenceSnapshotClaimResumeResponse",
      "result": {
-      "kind": "field",
-      "field": "claimed",
-      "name": "claimed",
+      "kind": "whole",
       "type": {
-       "k": "boolean"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "PersistenceSnapshotClaimResumeResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -63526,13 +63461,11 @@
      "request": "PersistenceSnapshotFinishResumeRequest",
      "response": "PersistenceSnapshotFinishResumeResponse",
      "result": {
-      "kind": "field",
-      "field": "finished",
-      "name": "finished",
+      "kind": "whole",
       "type": {
-       "k": "boolean"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "PersistenceSnapshotFinishResumeResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -63544,14 +63477,11 @@
      "request": "PersistenceSnapshotGetResumeClaimRequest",
      "response": "PersistenceSnapshotGetResumeClaimResponse",
      "result": {
-      "kind": "field",
-      "field": "claim",
-      "name": "claim",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "PersistenceSnapshotGetResumeClaimResponseClaim"
-      },
-      "nullable": true
+       "name": "PersistenceSnapshotGetResumeClaimResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -63563,13 +63493,11 @@
      "request": "PersistenceSnapshotReconcileResumeRequest",
      "response": "PersistenceSnapshotReconcileResumeResponse",
      "result": {
-      "kind": "field",
-      "field": "reconciled",
-      "name": "reconciled",
+      "kind": "whole",
       "type": {
-       "k": "boolean"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "PersistenceSnapshotReconcileResumeResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -63717,14 +63645,11 @@
      "request": "PersistenceInfoRequest",
      "response": "PersistenceInfoResponse",
      "result": {
-      "kind": "field",
-      "field": "wal_mode",
-      "name": "wal_mode",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "PersistenceInfoResponseWalMode"
-      },
-      "nullable": false
+       "name": "PersistenceInfoResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -63736,14 +63661,11 @@
      "request": "PersistenceStepResultRequest",
      "response": "PersistenceStepResultResponse",
      "result": {
-      "kind": "field",
-      "field": "step",
-      "name": "step",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "PersistenceStepResultResponseStep"
-      },
-      "nullable": true
+       "name": "PersistenceStepResultResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -63755,17 +63677,11 @@
      "request": "PersistenceSpanListAllRequest",
      "response": "PersistenceSpanListAllResponse",
      "result": {
-      "kind": "field",
-      "field": "traces",
-      "name": "traces",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "type",
-        "name": "PersistenceSpanListAllResponseTracesItem"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "PersistenceSpanListAllResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -63777,16 +63693,11 @@
      "request": "PersistenceLatencySamplesRequest",
      "response": "PersistenceLatencySamplesResponse",
      "result": {
-      "kind": "field",
-      "field": "samples",
-      "name": "samples",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "number"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "PersistenceLatencySamplesResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -63832,13 +63743,11 @@
      "request": "ContextSetRequest",
      "response": "ContextSetResponse",
      "result": {
-      "kind": "field",
-      "field": "revision",
-      "name": "revision",
+      "kind": "whole",
       "type": {
-       "k": "integer"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "ContextSetResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -63850,14 +63759,11 @@
      "request": "ContextGetRequest",
      "response": "ContextGetResponse",
      "result": {
-      "kind": "field",
-      "field": "entry",
-      "name": "entry",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "ContextEntry"
-      },
-      "nullable": true
+       "name": "ContextGetResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -63869,13 +63775,11 @@
      "request": "ContextHasRequest",
      "response": "ContextHasResponse",
      "result": {
-      "kind": "field",
-      "field": "exists",
-      "name": "exists",
+      "kind": "whole",
       "type": {
-       "k": "boolean"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "ContextHasResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -63903,17 +63807,11 @@
      "request": "ContextListRequest",
      "response": "ContextListResponse",
      "result": {
-      "kind": "field",
-      "field": "entries",
-      "name": "entries",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "type",
-        "name": "ContextListResponseEntriesItem"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "ContextListResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -63925,13 +63823,11 @@
      "request": "ContextPromptRequest",
      "response": "ContextPromptResponse",
      "result": {
-      "kind": "field",
-      "field": "prompt",
-      "name": "prompt",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "ContextPromptResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -63943,13 +63839,11 @@
      "request": "ContextDocumentInspectRequest",
      "response": "ContextDocumentInspectResponse",
      "result": {
-      "kind": "field",
-      "field": "output",
-      "name": "output",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "ContextDocumentInspectResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -63961,13 +63855,11 @@
      "request": "ContextDocumentSearchRequest",
      "response": "ContextDocumentSearchResponse",
      "result": {
-      "kind": "field",
-      "field": "output",
-      "name": "output",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "ContextDocumentSearchResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -63979,13 +63871,11 @@
      "request": "ContextDocumentCompareRequest",
      "response": "ContextDocumentCompareResponse",
      "result": {
-      "kind": "field",
-      "field": "output",
-      "name": "output",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "ContextDocumentCompareResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -63997,13 +63887,11 @@
      "request": "ContextDocumentReadRequest",
      "response": "ContextDocumentReadResponse",
      "result": {
-      "kind": "field",
-      "field": "output",
-      "name": "output",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "ContextDocumentReadResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -64031,14 +63919,11 @@
      "request": "ContextReadLinesRequest",
      "response": "ContextReadLinesResponse",
      "result": {
-      "kind": "field",
-      "field": "slice",
-      "name": "slice",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "ContextReadLinesResponseSlice"
-      },
-      "nullable": true
+       "name": "ContextReadLinesResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -64050,14 +63935,11 @@
      "request": "ContextReadBytesRequest",
      "response": "ContextReadBytesResponse",
      "result": {
-      "kind": "field",
-      "field": "slice",
-      "name": "slice",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "ContextReadBytesResponseSlice"
-      },
-      "nullable": true
+       "name": "ContextReadBytesResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -64069,13 +63951,11 @@
      "request": "ContextReadFormattedRequest",
      "response": "ContextReadFormattedResponse",
      "result": {
-      "kind": "field",
-      "field": "output",
-      "name": "output",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "ContextReadFormattedResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -64087,13 +63967,11 @@
      "request": "ContextSearchFormattedRequest",
      "response": "ContextSearchFormattedResponse",
      "result": {
-      "kind": "field",
-      "field": "output",
-      "name": "output",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "ContextSearchFormattedResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -64105,13 +63983,11 @@
      "request": "ContextListFormattedRequest",
      "response": "ContextListFormattedResponse",
      "result": {
-      "kind": "field",
-      "field": "output",
-      "name": "output",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "ContextListFormattedResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -64123,17 +63999,11 @@
      "request": "ContextGrepRequest",
      "response": "ContextGrepResponse",
      "result": {
-      "kind": "field",
-      "field": "matches",
-      "name": "matches",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "type",
-        "name": "ContextGrepResponseMatchesItem"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "ContextGrepResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -64145,13 +64015,11 @@
      "request": "ContextAppendRequest",
      "response": "ContextAppendResponse",
      "result": {
-      "kind": "field",
-      "field": "revision",
-      "name": "revision",
+      "kind": "whole",
       "type": {
-       "k": "integer"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "ContextAppendResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -64163,13 +64031,11 @@
      "request": "ContextReplaceLinesRequest",
      "response": "ContextReplaceLinesResponse",
      "result": {
-      "kind": "field",
-      "field": "revision",
-      "name": "revision",
+      "kind": "whole",
       "type": {
-       "k": "integer"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "ContextReplaceLinesResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -64181,13 +64047,11 @@
      "request": "ContextSectionsRequest",
      "response": "ContextSectionsResponse",
      "result": {
-      "kind": "field",
-      "field": "output",
-      "name": "output",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "ContextSectionsResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -64199,13 +64063,11 @@
      "request": "ContextSectionRequest",
      "response": "ContextSectionResponse",
      "result": {
-      "kind": "field",
-      "field": "output",
-      "name": "output",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "ContextSectionResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -64217,13 +64079,11 @@
      "request": "ContextProjectRequest",
      "response": "ContextProjectResponse",
      "result": {
-      "kind": "field",
-      "field": "output",
-      "name": "output",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "ContextProjectResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -64235,13 +64095,11 @@
      "request": "ContextPatchRequest",
      "response": "ContextPatchResponse",
      "result": {
-      "kind": "field",
-      "field": "revision",
-      "name": "revision",
+      "kind": "whole",
       "type": {
-       "k": "integer"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "ContextPatchResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -64253,13 +64111,11 @@
      "request": "ContextBlackboardActionRequest",
      "response": "ContextBlackboardActionResponse",
      "result": {
-      "kind": "field",
-      "field": "output",
-      "name": "output",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "ContextBlackboardActionResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -64271,13 +64127,11 @@
      "request": "ContextToolActionRequest",
      "response": "ContextToolActionResponse",
      "result": {
-      "kind": "field",
-      "field": "output",
-      "name": "output",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "ContextToolActionResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -64301,19 +64155,11 @@
      "request": "ContextAgentToolsRequest",
      "response": "ContextAgentToolsResponse",
      "result": {
-      "kind": "field",
-      "field": "tools",
-      "name": "tools",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "map",
-        "of": {
-         "k": "json"
-        }
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "ContextAgentToolsResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -64325,13 +64171,11 @@
      "request": "ContextCheckStoragePathRequest",
      "response": "ContextCheckStoragePathResponse",
      "result": {
-      "kind": "field",
-      "field": "path",
-      "name": "path",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "ContextCheckStoragePathResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -64343,13 +64187,11 @@
      "request": "ContextFileReadRequest",
      "response": "ContextFileReadResponse",
      "result": {
-      "kind": "field",
-      "field": "content",
-      "name": "content",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "ContextFileReadResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -64417,13 +64259,11 @@
      "request": "MemoryGetRequest",
      "response": "MemoryGetResponse",
      "result": {
-      "kind": "field",
-      "field": "value",
-      "name": "value",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": true
+       "k": "type",
+       "name": "MemoryGetResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -64451,13 +64291,11 @@
      "request": "MemoryRecallRequest",
      "response": "MemoryRecallResponse",
      "result": {
-      "kind": "field",
-      "field": "text",
-      "name": "text",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "MemoryRecallResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -64469,13 +64307,11 @@
      "request": "MemoryPromptRequest",
      "response": "MemoryPromptResponse",
      "result": {
-      "kind": "field",
-      "field": "prompt_block",
-      "name": "prompt_block",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "MemoryPromptResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -64499,17 +64335,11 @@
      "request": "MemoryAgentToolsRequest",
      "response": "MemoryAgentToolsResponse",
      "result": {
-      "kind": "field",
-      "field": "tools",
-      "name": "tools",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "type",
-        "name": "MemoryAgentToolsResponseToolsItem"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "MemoryAgentToolsResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -64539,17 +64369,11 @@
      "request": "EvalParseJsonlRequest",
      "response": "EvalParseJsonlResponse",
      "result": {
-      "kind": "field",
-      "field": "cases",
-      "name": "cases",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "type",
-        "name": "EvalParseJsonlResponseCasesItem"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "EvalParseJsonlResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -64561,13 +64385,11 @@
      "request": "EvalFormatScoreboardRequest",
      "response": "EvalFormatScoreboardResponse",
      "result": {
-      "kind": "field",
-      "field": "scoreboard",
-      "name": "scoreboard",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "EvalFormatScoreboardResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -64579,13 +64401,11 @@
      "request": "EvalCaseIdRequest",
      "response": "EvalCaseIdResponse",
      "result": {
-      "kind": "field",
-      "field": "id",
-      "name": "id",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "EvalCaseIdResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -64597,13 +64417,11 @@
      "request": "EvalNormalizeConcurrencyRequest",
      "response": "EvalNormalizeConcurrencyResponse",
      "result": {
-      "kind": "field",
-      "field": "concurrency",
-      "name": "concurrency",
+      "kind": "whole",
       "type": {
-       "k": "integer"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "EvalNormalizeConcurrencyResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -64615,19 +64433,11 @@
      "request": "EvalValidateCasesRequest",
      "response": "EvalValidateCasesResponse",
      "result": {
-      "kind": "field",
-      "field": "cases",
-      "name": "cases",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "map",
-        "of": {
-         "k": "json"
-        }
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "EvalValidateCasesResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -64847,13 +64657,11 @@
      "request": "EvalRunReleaseRequest",
      "response": "EvalRunReleaseResponse",
      "result": {
-      "kind": "field",
-      "field": "released",
-      "name": "released",
+      "kind": "whole",
       "type": {
-       "k": "boolean"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "EvalRunReleaseResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -64881,13 +64689,11 @@
      "request": "EvalRunGetRequest",
      "response": "EvalRunGetResponse",
      "result": {
-      "kind": "field",
-      "field": "artifact_json",
-      "name": "artifact_json",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": true
+       "k": "type",
+       "name": "EvalRunGetResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -64899,17 +64705,11 @@
      "request": "EvalRunListRequest",
      "response": "EvalRunListResponse",
      "result": {
-      "kind": "field",
-      "field": "runs",
-      "name": "runs",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "type",
-        "name": "EvalRunListResponseRunsItem"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "EvalRunListResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -64958,13 +64758,11 @@
      "request": "SandboxReadFileRequest",
      "response": "SandboxReadFileResponse",
      "result": {
-      "kind": "field",
-      "field": "output",
-      "name": "output",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "SandboxReadFileResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -64976,13 +64774,11 @@
      "request": "SandboxWriteFileRequest",
      "response": "SandboxWriteFileResponse",
      "result": {
-      "kind": "field",
-      "field": "output",
-      "name": "output",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "SandboxWriteFileResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -64994,13 +64790,11 @@
      "request": "SandboxEditFileRequest",
      "response": "SandboxEditFileResponse",
      "result": {
-      "kind": "field",
-      "field": "output",
-      "name": "output",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "SandboxEditFileResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -65012,13 +64806,11 @@
      "request": "SandboxDeleteRequest",
      "response": "SandboxDeleteResponse",
      "result": {
-      "kind": "field",
-      "field": "output",
-      "name": "output",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "SandboxDeleteResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -65030,13 +64822,11 @@
      "request": "SandboxLsRequest",
      "response": "SandboxLsResponse",
      "result": {
-      "kind": "field",
-      "field": "output",
-      "name": "output",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "SandboxLsResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -65048,13 +64838,11 @@
      "request": "SandboxGlobRequest",
      "response": "SandboxGlobResponse",
      "result": {
-      "kind": "field",
-      "field": "output",
-      "name": "output",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "SandboxGlobResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -65066,13 +64854,11 @@
      "request": "SandboxGrepRequest",
      "response": "SandboxGrepResponse",
      "result": {
-      "kind": "field",
-      "field": "output",
-      "name": "output",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "SandboxGrepResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -65084,13 +64870,11 @@
      "request": "SandboxExecuteRequest",
      "response": "SandboxExecuteResponse",
      "result": {
-      "kind": "field",
-      "field": "output",
-      "name": "output",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "SandboxExecuteResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -65102,13 +64886,11 @@
      "request": "SandboxEvalExpressionRequest",
      "response": "SandboxEvalExpressionResponse",
      "result": {
-      "kind": "field",
-      "field": "output",
-      "name": "output",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "SandboxEvalExpressionResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -65200,19 +64982,11 @@
      "request": "SandboxToolsRequest",
      "response": "SandboxToolsResponse",
      "result": {
-      "kind": "field",
-      "field": "tools",
-      "name": "tools",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "map",
-        "of": {
-         "k": "json"
-        }
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "SandboxToolsResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -65224,13 +64998,11 @@
      "request": "SandboxResolveRequest",
      "response": "SandboxResolveResponse",
      "result": {
-      "kind": "field",
-      "field": "path",
-      "name": "path",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "SandboxResolveResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -65340,13 +65112,11 @@
      "request": "ServerStreamRecordRequest",
      "response": "ServerStreamRecordResponse",
      "result": {
-      "kind": "field",
-      "field": "record",
-      "name": "record",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "ServerStreamRecordResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -65358,13 +65128,11 @@
      "request": "ServerSseFrameRequest",
      "response": "ServerSseFrameResponse",
      "result": {
-      "kind": "field",
-      "field": "frame",
-      "name": "frame",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "ServerSseFrameResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -65446,13 +65214,11 @@
      "request": "DataPolicyCheckRequest",
      "response": "DataPolicyCheckResponse",
      "result": {
-      "kind": "field",
-      "field": "allowed",
-      "name": "allowed",
+      "kind": "whole",
       "type": {
-       "k": "boolean"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "DataPolicyCheckResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -65464,13 +65230,11 @@
      "request": "DataPolicySanitizeRequest",
      "response": "DataPolicySanitizeResponse",
      "result": {
-      "kind": "field",
-      "field": "sanitized",
-      "name": "sanitized",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "DataPolicySanitizeResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -65482,13 +65246,11 @@
      "request": "DataPolicySanitizeNestedRequest",
      "response": "DataPolicySanitizeNestedResponse",
      "result": {
-      "kind": "field",
-      "field": "sanitized",
-      "name": "sanitized",
+      "kind": "whole",
       "type": {
-       "k": "json"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "DataPolicySanitizeNestedResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -65516,13 +65278,11 @@
      "request": "DataPolicyPayloadLengthRequest",
      "response": "DataPolicyPayloadLengthResponse",
      "result": {
-      "kind": "field",
-      "field": "payload_length",
-      "name": "payload_length",
+      "kind": "whole",
       "type": {
-       "k": "integer"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "DataPolicyPayloadLengthResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -65568,13 +65328,11 @@
      "request": "DataPolicyEngineSanitizeRequest",
      "response": "DataPolicyEngineSanitizeResponse",
      "result": {
-      "kind": "field",
-      "field": "sanitized",
-      "name": "sanitized",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "DataPolicyEngineSanitizeResponse"
+      }
      },
      "fixed": {},
      "handlers": [
@@ -65588,13 +65346,11 @@
      "request": "DataPolicyEngineUnmaskRequest",
      "response": "DataPolicyEngineUnmaskResponse",
      "result": {
-      "kind": "field",
-      "field": "value",
-      "name": "value",
+      "kind": "whole",
       "type": {
-       "k": "json"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "DataPolicyEngineUnmaskResponse"
+      }
      },
      "fixed": {},
      "handlers": [
@@ -65641,36 +65397,16 @@
      "doc": ""
     },
     {
-     "name": "check",
-     "op": "permissions.check",
-     "request": "PermissionsCheckRequest",
-     "response": "PermissionsCheckResponse",
-     "result": {
-      "kind": "field",
-      "field": "allowed",
-      "name": "allowed",
-      "type": {
-       "k": "boolean"
-      },
-      "nullable": false
-     },
-     "fixed": {},
-     "handlers": [],
-     "doc": ""
-    },
-    {
      "name": "check_file_tool",
      "op": "permissions.check_file_tool",
      "request": "PermissionsCheckFileToolRequest",
      "response": "PermissionsCheckFileToolResponse",
      "result": {
-      "kind": "field",
-      "field": "allowed",
-      "name": "allowed",
+      "kind": "whole",
       "type": {
-       "k": "boolean"
-      },
-      "nullable": true
+       "k": "type",
+       "name": "PermissionsCheckFileToolResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -65682,16 +65418,11 @@
      "request": "PermissionsExplainFileToolRequest",
      "response": "PermissionsExplainFileToolResponse",
      "result": {
-      "kind": "field",
-      "field": "decision",
-      "name": "decision",
+      "kind": "whole",
       "type": {
-       "k": "map",
-       "of": {
-        "k": "json"
-       }
-      },
-      "nullable": true
+       "k": "type",
+       "name": "PermissionsExplainFileToolResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -65757,13 +65488,11 @@
      "request": "DocumentIndexInspectRequest",
      "response": "DocumentIndexInspectResponse",
      "result": {
-      "kind": "field",
-      "field": "output",
-      "name": "output",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "DocumentIndexInspectResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -65775,13 +65504,11 @@
      "request": "DocumentIndexSearchRequest",
      "response": "DocumentIndexSearchResponse",
      "result": {
-      "kind": "field",
-      "field": "output",
-      "name": "output",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "DocumentIndexSearchResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -65793,13 +65520,11 @@
      "request": "DocumentIndexCompareRequest",
      "response": "DocumentIndexCompareResponse",
      "result": {
-      "kind": "field",
-      "field": "output",
-      "name": "output",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "DocumentIndexCompareResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -65811,13 +65536,11 @@
      "request": "DocumentIndexReadRequest",
      "response": "DocumentIndexReadResponse",
      "result": {
-      "kind": "field",
-      "field": "output",
-      "name": "output",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "DocumentIndexReadResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -65895,13 +65618,11 @@
      "request": "SkillsRemoveRequest",
      "response": "SkillsRemoveResponse",
      "result": {
-      "kind": "field",
-      "field": "removed",
-      "name": "removed",
+      "kind": "whole",
       "type": {
-       "k": "boolean"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "SkillsRemoveResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -65913,13 +65634,11 @@
      "request": "SkillsGetRequest",
      "response": "SkillsGetResponse",
      "result": {
-      "kind": "field",
-      "field": "content",
-      "name": "content",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": true
+       "k": "type",
+       "name": "SkillsGetResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -65931,19 +65650,11 @@
      "request": "SkillsListRequest",
      "response": "SkillsListResponse",
      "result": {
-      "kind": "field",
-      "field": "skills",
-      "name": "skills",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "list",
-        "of": {
-         "k": "string"
-        }
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "SkillsListResponse"
+      }
      },
      "fixed": {
       "records": false
@@ -65957,16 +65668,11 @@
      "request": "SkillsSearchRequest",
      "response": "SkillsSearchResponse",
      "result": {
-      "kind": "field",
-      "field": "skills",
-      "name": "skills",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "string"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "SkillsSearchResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -65978,13 +65684,11 @@
      "request": "SkillsPromptRequest",
      "response": "SkillsPromptResponse",
      "result": {
-      "kind": "field",
-      "field": "prompt",
-      "name": "prompt",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "SkillsPromptResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -66044,16 +65748,11 @@
      "request": "SkillsActiveRequest",
      "response": "SkillsActiveResponse",
      "result": {
-      "kind": "field",
-      "field": "active_skills",
-      "name": "active_skills",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "string"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "SkillsActiveResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -66065,16 +65764,11 @@
      "request": "SkillsDeactivateRequest",
      "response": "SkillsDeactivateResponse",
      "result": {
-      "kind": "field",
-      "field": "active_skills",
-      "name": "active_skills",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "string"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "SkillsDeactivateResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -66102,16 +65796,11 @@
      "request": "SkillsListFilesRequest",
      "response": "SkillsListFilesResponse",
      "result": {
-      "kind": "field",
-      "field": "files",
-      "name": "files",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "string"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "SkillsListFilesResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -66123,13 +65812,11 @@
      "request": "SkillsReadReferenceRequest",
      "response": "SkillsReadReferenceResponse",
      "result": {
-      "kind": "field",
-      "field": "content",
-      "name": "content",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "SkillsReadReferenceResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -66157,13 +65844,11 @@
      "request": "SkillsAttachPromptRequest",
      "response": "SkillsAttachPromptResponse",
      "result": {
-      "kind": "field",
-      "field": "prompt",
-      "name": "prompt",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "SkillsAttachPromptResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -66175,19 +65860,11 @@
      "request": "SkillsAgentToolsRequest",
      "response": "SkillsAgentToolsResponse",
      "result": {
-      "kind": "field",
-      "field": "tools",
-      "name": "tools",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "map",
-        "of": {
-         "k": "json"
-        }
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "SkillsAgentToolsResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -66199,14 +65876,11 @@
      "request": "SkillsBindToolRequest",
      "response": "SkillsBindToolResponse",
      "result": {
-      "kind": "field",
-      "field": "tool",
-      "name": "tool",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "SkillsBindToolResponseTool"
-      },
-      "nullable": false
+       "name": "SkillsBindToolResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -66335,13 +66009,11 @@
      "request": "ApprovalResumeSessionFinishRequest",
      "response": "ApprovalResumeSessionFinishResponse",
      "result": {
-      "kind": "field",
-      "field": "finished",
-      "name": "finished",
+      "kind": "whole",
       "type": {
-       "k": "boolean"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "ApprovalResumeSessionFinishResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -66385,16 +66057,11 @@
      "request": "ApprovalResumeHistoryRequest",
      "response": "ApprovalResumeHistoryResponse",
      "result": {
-      "kind": "field",
-      "field": "history",
-      "name": "history",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "json"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "ApprovalResumeHistoryResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -66559,13 +66226,11 @@
      "request": "WorkflowStepKeyRequest",
      "response": "WorkflowStepKeyResponse",
      "result": {
-      "kind": "field",
-      "field": "step_key",
-      "name": "step_key",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "WorkflowStepKeyResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -66649,39 +66314,11 @@
      "request": "PersistenceWorkflowStepsRequest",
      "response": "PersistenceWorkflowStepsResponse",
      "result": {
-      "kind": "field",
-      "field": "steps",
-      "name": "steps",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "type",
-        "name": "PersistenceWorkflowStepsResponseStepsItem"
-       }
-      },
-      "nullable": false
-     },
-     "fixed": {},
-     "handlers": [],
-     "doc": ""
-    },
-    {
-     "name": "execution_claims",
-     "op": "persistence.workflow.steps",
-     "request": "PersistenceWorkflowStepsRequest",
-     "response": "PersistenceWorkflowStepsResponse",
-     "result": {
-      "kind": "field",
-      "field": "execution_claims",
-      "name": "execution_claims",
-      "type": {
-       "k": "list",
-       "of": {
-        "k": "type",
-        "name": "PersistenceWorkflowStepsResponseExecutionClaimsItem"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "PersistenceWorkflowStepsResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -66756,16 +66393,11 @@
      "request": "RunnerCheckpointGetRequest",
      "response": "RunnerCheckpointGetResponse",
      "result": {
-      "kind": "field",
-      "field": "checkpoint",
-      "name": "checkpoint",
+      "kind": "whole",
       "type": {
-       "k": "map",
-       "of": {
-        "k": "json"
-       }
-      },
-      "nullable": true
+       "k": "type",
+       "name": "RunnerCheckpointGetResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -66777,16 +66409,11 @@
      "request": "RunnerCheckpointReconcileRequest",
      "response": "RunnerCheckpointReconcileResponse",
      "result": {
-      "kind": "field",
-      "field": "checkpoint",
-      "name": "checkpoint",
+      "kind": "whole",
       "type": {
-       "k": "map",
-       "of": {
-        "k": "json"
-       }
-      },
-      "nullable": true
+       "k": "type",
+       "name": "RunnerCheckpointReconcileResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -66842,19 +66469,11 @@
      "request": "ContextAgentToolsRequest",
      "response": "ContextAgentToolsResponse",
      "result": {
-      "kind": "field",
-      "field": "tools",
-      "name": "tools",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "map",
-        "of": {
-         "k": "json"
-        }
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "ContextAgentToolsResponse"
+      }
      },
      "fixed": {
       "blackboard_only": true
@@ -66890,13 +66509,11 @@
      "request": "EventsMailboxSendRequest",
      "response": "EventsMailboxSendResponse",
      "result": {
-      "kind": "field",
-      "field": "sequence",
-      "name": "sequence",
+      "kind": "whole",
       "type": {
-       "k": "integer"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "EventsMailboxSendResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -66908,14 +66525,11 @@
      "request": "EventsMailboxPopRequest",
      "response": "EventsMailboxPopResponse",
      "result": {
-      "kind": "field",
-      "field": "message",
-      "name": "message",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "EventsMailboxPopResponseMessage"
-      },
-      "nullable": true
+       "name": "EventsMailboxPopResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -66943,17 +66557,11 @@
      "request": "EventsMailboxDeliveryGapsRequest",
      "response": "EventsMailboxDeliveryGapsResponse",
      "result": {
-      "kind": "field",
-      "field": "delivery_gaps",
-      "name": "delivery_gaps",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "type",
-        "name": "EventsMailboxDeliveryGapsResponseDeliveryGapsItem"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "EventsMailboxDeliveryGapsResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -66965,106 +66573,11 @@
      "request": "EventsMailboxTelemetryTagsRequest",
      "response": "EventsMailboxTelemetryTagsResponse",
      "result": {
-      "kind": "field",
-      "field": "tags",
-      "name": "tags",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "EventsMailboxTelemetryTagsResponseTags"
-      },
-      "nullable": false
-     },
-     "fixed": {},
-     "handlers": [],
-     "doc": ""
-    },
-    {
-     "name": "len",
-     "op": "events.mailbox.stats",
-     "request": "EventsMailboxStatsRequest",
-     "response": "EventsMailboxStatsResponse",
-     "result": {
-      "kind": "field",
-      "field": "len",
-      "name": "len",
-      "type": {
-       "k": "integer"
-      },
-      "nullable": false
-     },
-     "fixed": {},
-     "handlers": [],
-     "doc": ""
-    },
-    {
-     "name": "is_empty",
-     "op": "events.mailbox.stats",
-     "request": "EventsMailboxStatsRequest",
-     "response": "EventsMailboxStatsResponse",
-     "result": {
-      "kind": "field",
-      "field": "is_empty",
-      "name": "is_empty",
-      "type": {
-       "k": "boolean"
-      },
-      "nullable": false
-     },
-     "fixed": {},
-     "handlers": [],
-     "doc": ""
-    },
-    {
-     "name": "current_bytes",
-     "op": "events.mailbox.stats",
-     "request": "EventsMailboxStatsRequest",
-     "response": "EventsMailboxStatsResponse",
-     "result": {
-      "kind": "field",
-      "field": "current_bytes",
-      "name": "current_bytes",
-      "type": {
-       "k": "integer"
-      },
-      "nullable": false
-     },
-     "fixed": {},
-     "handlers": [],
-     "doc": ""
-    },
-    {
-     "name": "quota",
-     "op": "events.mailbox.stats",
-     "request": "EventsMailboxStatsRequest",
-     "response": "EventsMailboxStatsResponse",
-     "result": {
-      "kind": "field",
-      "field": "quota",
-      "name": "quota",
-      "type": {
-       "k": "type",
-       "name": "EventsMailboxStatsResponseQuota"
-      },
-      "nullable": false
-     },
-     "fixed": {},
-     "handlers": [],
-     "doc": ""
-    },
-    {
-     "name": "overflow_policy",
-     "op": "events.mailbox.stats",
-     "request": "EventsMailboxStatsRequest",
-     "response": "EventsMailboxStatsResponse",
-     "result": {
-      "kind": "field",
-      "field": "overflow_policy",
-      "name": "overflow_policy",
-      "type": {
-       "k": "type",
-       "name": "EventsMailboxStatsResponseOverflowPolicy"
-      },
-      "nullable": false
+       "name": "EventsMailboxTelemetryTagsResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -67094,13 +66607,11 @@
      "request": "ContextOffloadOutputRequest",
      "response": "ContextOffloadOutputResponse",
      "result": {
-      "kind": "field",
-      "field": "offloaded",
-      "name": "offloaded",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": true
+       "k": "type",
+       "name": "ContextOffloadOutputResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -67130,14 +66641,11 @@
      "request": "ModelCacheableTextRequest",
      "response": "ModelCacheableTextResponse",
      "result": {
-      "kind": "field",
-      "field": "block",
-      "name": "block",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "ModelCacheableTextResponseBlock"
-      },
-      "nullable": false
+       "name": "ModelCacheableTextResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -67189,16 +66697,11 @@
      "request": "RemoteAgentRunRequest",
      "response": "RemoteAgentRunResponse",
      "result": {
-      "kind": "field",
-      "field": "result",
-      "name": "result",
+      "kind": "whole",
       "type": {
-       "k": "map",
-       "of": {
-        "k": "json"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "RemoteAgentRunResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -67228,14 +66731,11 @@
      "request": "ToolOpenaiToolRequest",
      "response": "ToolOpenaiToolResponse",
      "result": {
-      "kind": "field",
-      "field": "tool",
-      "name": "tool",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "ToolOpenaiToolResponseTool"
-      },
-      "nullable": false
+       "name": "ToolOpenaiToolResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -67269,14 +66769,11 @@
      "request": "GuardrailCheckRequest",
      "response": "GuardrailCheckResponse",
      "result": {
-      "kind": "field",
-      "field": "violation",
-      "name": "violation",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "GuardrailCheckResponseViolation"
-      },
-      "nullable": true
+       "name": "GuardrailCheckResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -67288,14 +66785,11 @@
      "request": "GuardrailCheckAllRequest",
      "response": "GuardrailCheckAllResponse",
      "result": {
-      "kind": "field",
-      "field": "violation",
-      "name": "violation",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "GuardrailCheckAllResponseViolation"
-      },
-      "nullable": true
+       "name": "GuardrailCheckAllResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -67377,17 +66871,11 @@
      "request": "CycleDetectorHistoryRequest",
      "response": "CycleDetectorHistoryResponse",
      "result": {
-      "kind": "field",
-      "field": "cycles",
-      "name": "cycles",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "type",
-        "name": "CycleDetectorHistoryResponseCyclesItem"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "CycleDetectorHistoryResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -67421,13 +66909,11 @@
      "request": "DataObjectStoreRequest",
      "response": "DataObjectStoreResponse",
      "result": {
-      "kind": "field",
-      "field": "reference",
-      "name": "reference",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "DataObjectStoreResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -67455,13 +66941,11 @@
      "request": "DataObjectGetStrRequest",
      "response": "DataObjectGetStrResponse",
      "result": {
-      "kind": "field",
-      "field": "text",
-      "name": "text",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": true
+       "k": "type",
+       "name": "DataObjectGetStrResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -67473,13 +66957,11 @@
      "request": "DataObjectContainsRequest",
      "response": "DataObjectContainsResponse",
      "result": {
-      "kind": "field",
-      "field": "contains",
-      "name": "contains",
+      "kind": "whole",
       "type": {
-       "k": "boolean"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "DataObjectContainsResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -67491,13 +66973,11 @@
      "request": "DataObjectDeleteRequest",
      "response": "DataObjectDeleteResponse",
      "result": {
-      "kind": "field",
-      "field": "deleted",
-      "name": "deleted",
+      "kind": "whole",
       "type": {
-       "k": "boolean"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "DataObjectDeleteResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -67521,13 +67001,11 @@
      "request": "DataObjectLenRequest",
      "response": "DataObjectLenResponse",
      "result": {
-      "kind": "field",
-      "field": "count",
-      "name": "count",
+      "kind": "whole",
       "type": {
-       "k": "integer"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "DataObjectLenResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -67593,14 +67071,11 @@
      "request": "DataBlobMetadataRequest",
      "response": "DataBlobMetadataResponse",
      "result": {
-      "kind": "field",
-      "field": "metadata",
-      "name": "metadata",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "DataBlobMetadataResponseMetadata"
-      },
-      "nullable": true
+       "name": "DataBlobMetadataResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -67612,13 +67087,11 @@
      "request": "DataBlobContainsRequest",
      "response": "DataBlobContainsResponse",
      "result": {
-      "kind": "field",
-      "field": "contains",
-      "name": "contains",
+      "kind": "whole",
       "type": {
-       "k": "boolean"
-      },
-      "nullable": true
+       "k": "type",
+       "name": "DataBlobContainsResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -67630,13 +67103,11 @@
      "request": "DataBlobPathRequest",
      "response": "DataBlobPathResponse",
      "result": {
-      "kind": "field",
-      "field": "path",
-      "name": "path",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": true
+       "k": "type",
+       "name": "DataBlobPathResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -67648,13 +67119,11 @@
      "request": "DataBlobDeleteRequest",
      "response": "DataBlobDeleteResponse",
      "result": {
-      "kind": "field",
-      "field": "deleted",
-      "name": "deleted",
+      "kind": "whole",
       "type": {
-       "k": "boolean"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "DataBlobDeleteResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -67713,72 +67182,16 @@
      "doc": ""
     },
     {
-     "name": "cached_bytes",
-     "op": "data.blob.cache_stats",
-     "request": "DataBlobCacheStatsRequest",
-     "response": "DataBlobCacheStatsResponse",
-     "result": {
-      "kind": "field",
-      "field": "cached_bytes",
-      "name": "cached_bytes",
-      "type": {
-       "k": "integer"
-      },
-      "nullable": true
-     },
-     "fixed": {},
-     "handlers": [],
-     "doc": ""
-    },
-    {
-     "name": "cache_capacity_bytes",
-     "op": "data.blob.cache_stats",
-     "request": "DataBlobCacheStatsRequest",
-     "response": "DataBlobCacheStatsResponse",
-     "result": {
-      "kind": "field",
-      "field": "cache_capacity_bytes",
-      "name": "cache_capacity_bytes",
-      "type": {
-       "k": "integer"
-      },
-      "nullable": true
-     },
-     "fixed": {},
-     "handlers": [],
-     "doc": ""
-    },
-    {
      "name": "len",
      "op": "data.blob.len",
      "request": "DataBlobLenRequest",
      "response": "DataBlobLenResponse",
      "result": {
-      "kind": "field",
-      "field": "len",
-      "name": "len",
+      "kind": "whole",
       "type": {
-       "k": "integer"
-      },
-      "nullable": false
-     },
-     "fixed": {},
-     "handlers": [],
-     "doc": ""
-    },
-    {
-     "name": "is_empty",
-     "op": "data.blob.len",
-     "request": "DataBlobLenRequest",
-     "response": "DataBlobLenResponse",
-     "result": {
-      "kind": "field",
-      "field": "is_empty",
-      "name": "is_empty",
-      "type": {
-       "k": "boolean"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "DataBlobLenResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -67832,13 +67245,11 @@
      "request": "ScratchpadGetRequest",
      "response": "ScratchpadGetResponse",
      "result": {
-      "kind": "field",
-      "field": "value",
-      "name": "value",
+      "kind": "whole",
       "type": {
-       "k": "json"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "ScratchpadGetResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -67931,72 +67342,16 @@
      "doc": ""
     },
     {
-     "name": "session_id",
-     "op": "security.masker.info",
-     "request": "SecurityMaskerInfoRequest",
-     "response": "SecurityMaskerInfoResponse",
-     "result": {
-      "kind": "field",
-      "field": "session_id",
-      "name": "session_id",
-      "type": {
-       "k": "string"
-      },
-      "nullable": false
-     },
-     "fixed": {},
-     "handlers": [],
-     "doc": ""
-    },
-    {
-     "name": "tenant_id",
-     "op": "security.masker.info",
-     "request": "SecurityMaskerInfoRequest",
-     "response": "SecurityMaskerInfoResponse",
-     "result": {
-      "kind": "field",
-      "field": "tenant_id",
-      "name": "tenant_id",
-      "type": {
-       "k": "string"
-      },
-      "nullable": false
-     },
-     "fixed": {},
-     "handlers": [],
-     "doc": ""
-    },
-    {
-     "name": "default_ttl_secs",
-     "op": "security.masker.info",
-     "request": "SecurityMaskerInfoRequest",
-     "response": "SecurityMaskerInfoResponse",
-     "result": {
-      "kind": "field",
-      "field": "default_ttl_secs",
-      "name": "default_ttl_secs",
-      "type": {
-       "k": "number"
-      },
-      "nullable": false
-     },
-     "fixed": {},
-     "handlers": [],
-     "doc": ""
-    },
-    {
      "name": "has_token",
      "op": "security.masker.has",
      "request": "SecurityMaskerHasRequest",
      "response": "SecurityMaskerHasResponse",
      "result": {
-      "kind": "field",
-      "field": "has_token",
-      "name": "has_token",
+      "kind": "whole",
       "type": {
-       "k": "boolean"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "SecurityMaskerHasResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -68008,13 +67363,11 @@
      "request": "SecurityMaskerValidRequest",
      "response": "SecurityMaskerValidResponse",
      "result": {
-      "kind": "field",
-      "field": "valid",
-      "name": "valid",
+      "kind": "whole",
       "type": {
-       "k": "boolean"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "SecurityMaskerValidResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -68026,13 +67379,11 @@
      "request": "SecurityMaskerRevokeRequest",
      "response": "SecurityMaskerRevokeResponse",
      "result": {
-      "kind": "field",
-      "field": "revoked",
-      "name": "revoked",
+      "kind": "whole",
       "type": {
-       "k": "boolean"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "SecurityMaskerRevokeResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -68044,13 +67395,11 @@
      "request": "SecurityMaskerRegisterRequest",
      "response": "SecurityMaskerRegisterResponse",
      "result": {
-      "kind": "field",
-      "field": "reference",
-      "name": "reference",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "SecurityMaskerRegisterResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -68062,13 +67411,11 @@
      "request": "SecurityMaskerRegisterCapabilityRequest",
      "response": "SecurityMaskerRegisterCapabilityResponse",
      "result": {
-      "kind": "field",
-      "field": "reference",
-      "name": "reference",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "SecurityMaskerRegisterCapabilityResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -68080,13 +67427,11 @@
      "request": "SecurityMaskerMaskRequest",
      "response": "SecurityMaskerMaskResponse",
      "result": {
-      "kind": "field",
-      "field": "text",
-      "name": "text",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "SecurityMaskerMaskResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -68098,13 +67443,11 @@
      "request": "SecurityMaskerUnmaskRequest",
      "response": "SecurityMaskerUnmaskResponse",
      "result": {
-      "kind": "field",
-      "field": "text",
-      "name": "text",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "SecurityMaskerUnmaskResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -68147,13 +67490,11 @@
      "request": "SecurityMaskerResolveRequest",
      "response": "SecurityMaskerResolveResponse",
      "result": {
-      "kind": "field",
-      "field": "secret",
-      "name": "secret",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "SecurityMaskerResolveResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -68183,13 +67524,11 @@
      "request": "SecuritySanitizeRequest",
      "response": "SecuritySanitizeResponse",
      "result": {
-      "kind": "field",
-      "field": "sanitized",
-      "name": "sanitized",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "SecuritySanitizeResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -68201,13 +67540,11 @@
      "request": "SecurityCheckDomainRequest",
      "response": "SecurityCheckDomainResponse",
      "result": {
-      "kind": "field",
-      "field": "allowed",
-      "name": "allowed",
+      "kind": "whole",
       "type": {
-       "k": "boolean"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "SecurityCheckDomainResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -68219,13 +67556,11 @@
      "request": "SecurityFindForgedSecretRequest",
      "response": "SecurityFindForgedSecretResponse",
      "result": {
-      "kind": "field",
-      "field": "path",
-      "name": "path",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": true
+       "k": "type",
+       "name": "SecurityFindForgedSecretResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -68268,14 +67603,11 @@
      "request": "EventsPublishRequest",
      "response": "EventsPublishResponse",
      "result": {
-      "kind": "field",
-      "field": "event",
-      "name": "event",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "EventsPublishResponseEvent"
-      },
-      "nullable": false
+       "name": "EventsPublishResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -68287,17 +67619,11 @@
      "request": "EventsPublishBatchRequest",
      "response": "EventsPublishBatchResponse",
      "result": {
-      "kind": "field",
-      "field": "events",
-      "name": "events",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "type",
-        "name": "EventsPublishBatchResponseEventsItem"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "EventsPublishBatchResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -68309,13 +67635,11 @@
      "request": "EventsSubscribeRequest",
      "response": "EventsSubscribeResponse",
      "result": {
-      "kind": "field",
-      "field": "subscription",
-      "name": "subscription",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": true
+       "k": "type",
+       "name": "EventsSubscribeResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -68327,13 +67651,11 @@
      "request": "EventsUnsubscribeRequest",
      "response": "EventsUnsubscribeResponse",
      "result": {
-      "kind": "field",
-      "field": "unsubscribed",
-      "name": "unsubscribed",
+      "kind": "whole",
       "type": {
-       "k": "boolean"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "EventsUnsubscribeResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -68361,17 +67683,11 @@
      "request": "EventsHistoryRequest",
      "response": "EventsHistoryResponse",
      "result": {
-      "kind": "field",
-      "field": "events",
-      "name": "events",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "type",
-        "name": "EventsHistoryResponseEventsItem"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "EventsHistoryResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -68395,17 +67711,11 @@
      "request": "EventsInboxRequest",
      "response": "EventsInboxResponse",
      "result": {
-      "kind": "field",
-      "field": "events",
-      "name": "events",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "type",
-        "name": "EventsInboxResponseEventsItem"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "EventsInboxResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -68417,13 +67727,11 @@
      "request": "EventsMatchesTopicRequest",
      "response": "EventsMatchesTopicResponse",
      "result": {
-      "kind": "field",
-      "field": "matches",
-      "name": "matches",
+      "kind": "whole",
       "type": {
-       "k": "boolean"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "EventsMatchesTopicResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -68435,19 +67743,11 @@
      "request": "EventsFailuresRequest",
      "response": "EventsFailuresResponse",
      "result": {
-      "kind": "field",
-      "field": "failures",
-      "name": "failures",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "map",
-        "of": {
-         "k": "json"
-        }
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "EventsFailuresResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -68483,13 +67783,11 @@
      "request": "EventsCallbackRegisterRequest",
      "response": "EventsCallbackRegisterResponse",
      "result": {
-      "kind": "field",
-      "field": "registration_id",
-      "name": "registration_id",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "EventsCallbackRegisterResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -68501,13 +67799,11 @@
      "request": "EventsCallbackUnregisterRequest",
      "response": "EventsCallbackUnregisterResponse",
      "result": {
-      "kind": "field",
-      "field": "unregistered",
-      "name": "unregistered",
+      "kind": "whole",
       "type": {
-       "k": "boolean"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "EventsCallbackUnregisterResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -68519,17 +67815,11 @@
      "request": "EventsCallbackPlanRequest",
      "response": "EventsCallbackPlanResponse",
      "result": {
-      "kind": "field",
-      "field": "callbacks",
-      "name": "callbacks",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "type",
-        "name": "EventsCallbackPlanResponseCallbacksItem"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "EventsCallbackPlanResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -68553,19 +67843,11 @@
      "request": "EventsAgentToolsRequest",
      "response": "EventsAgentToolsResponse",
      "result": {
-      "kind": "field",
-      "field": "tools",
-      "name": "tools",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "map",
-        "of": {
-         "k": "json"
-        }
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "EventsAgentToolsResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -68628,13 +67910,11 @@
      "request": "EventsDurableMailboxSendRequest",
      "response": "EventsDurableMailboxSendResponse",
      "result": {
-      "kind": "field",
-      "field": "sequence",
-      "name": "sequence",
+      "kind": "whole",
       "type": {
-       "k": "integer"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "EventsDurableMailboxSendResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -68646,16 +67926,11 @@
      "request": "EventsDurableMailboxPopRequest",
      "response": "EventsDurableMailboxPopResponse",
      "result": {
-      "kind": "field",
-      "field": "message",
-      "name": "message",
+      "kind": "whole",
       "type": {
-       "k": "map",
-       "of": {
-        "k": "json"
-       }
-      },
-      "nullable": true
+       "k": "type",
+       "name": "EventsDurableMailboxPopResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -68667,14 +67942,11 @@
      "request": "EventsDurableMailboxClaimRequest",
      "response": "EventsDurableMailboxClaimResponse",
      "result": {
-      "kind": "field",
-      "field": "claim",
-      "name": "claim",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "EventsDurableMailboxClaimResponseClaim"
-      },
-      "nullable": true
+       "name": "EventsDurableMailboxClaimResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -68686,13 +67958,11 @@
      "request": "EventsDurableMailboxAckRequest",
      "response": "EventsDurableMailboxAckResponse",
      "result": {
-      "kind": "field",
-      "field": "acknowledged",
-      "name": "acknowledged",
+      "kind": "whole",
       "type": {
-       "k": "boolean"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "EventsDurableMailboxAckResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -68709,79 +67979,6 @@
        "k": "type",
        "name": "EventsDurableMailboxStatsResponse"
       }
-     },
-     "fixed": {},
-     "handlers": [],
-     "doc": ""
-    },
-    {
-     "name": "len",
-     "op": "events.durable_mailbox.stats",
-     "request": "EventsDurableMailboxStatsRequest",
-     "response": "EventsDurableMailboxStatsResponse",
-     "result": {
-      "kind": "field",
-      "field": "len",
-      "name": "len",
-      "type": {
-       "k": "integer"
-      },
-      "nullable": false
-     },
-     "fixed": {},
-     "handlers": [],
-     "doc": ""
-    },
-    {
-     "name": "is_empty",
-     "op": "events.durable_mailbox.stats",
-     "request": "EventsDurableMailboxStatsRequest",
-     "response": "EventsDurableMailboxStatsResponse",
-     "result": {
-      "kind": "field",
-      "field": "is_empty",
-      "name": "is_empty",
-      "type": {
-       "k": "boolean"
-      },
-      "nullable": false
-     },
-     "fixed": {},
-     "handlers": [],
-     "doc": ""
-    },
-    {
-     "name": "current_bytes",
-     "op": "events.durable_mailbox.stats",
-     "request": "EventsDurableMailboxStatsRequest",
-     "response": "EventsDurableMailboxStatsResponse",
-     "result": {
-      "kind": "field",
-      "field": "current_bytes",
-      "name": "current_bytes",
-      "type": {
-       "k": "integer"
-      },
-      "nullable": false
-     },
-     "fixed": {},
-     "handlers": [],
-     "doc": ""
-    },
-    {
-     "name": "quota",
-     "op": "events.durable_mailbox.stats",
-     "request": "EventsDurableMailboxStatsRequest",
-     "response": "EventsDurableMailboxStatsResponse",
-     "result": {
-      "kind": "field",
-      "field": "quota",
-      "name": "quota",
-      "type": {
-       "k": "type",
-       "name": "EventsDurableMailboxStatsResponseQuota"
-      },
-      "nullable": false
      },
      "fixed": {},
      "handlers": [],
@@ -68815,13 +68012,11 @@
      "request": "AguiStreamEmitRequest",
      "response": "AguiStreamEmitResponse",
      "result": {
-      "kind": "field",
-      "field": "timestamp",
-      "name": "timestamp",
+      "kind": "whole",
       "type": {
-       "k": "number"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "AguiStreamEmitResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -68849,13 +68044,11 @@
      "request": "AguiStreamCloseRequest",
      "response": "AguiStreamCloseResponse",
      "result": {
-      "kind": "field",
-      "field": "closed",
-      "name": "closed",
+      "kind": "whole",
       "type": {
-       "k": "boolean"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "AguiStreamCloseResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -68924,13 +68117,11 @@
      "request": "AguiEventSseRequest",
      "response": "AguiEventSseResponse",
      "result": {
-      "kind": "field",
-      "field": "sse",
-      "name": "sse",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": true
+       "k": "type",
+       "name": "AguiEventSseResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -68972,13 +68163,11 @@
      "request": "AgentsMdLoadRequest",
      "response": "AgentsMdLoadResponse",
      "result": {
-      "kind": "field",
-      "field": "content",
-      "name": "content",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "AgentsMdLoadResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -69036,13 +68225,11 @@
      "request": "Bm25AddRequest",
      "response": "Bm25AddResponse",
      "result": {
-      "kind": "field",
-      "field": "doc_id",
-      "name": "doc_id",
+      "kind": "whole",
       "type": {
-       "k": "integer"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "Bm25AddResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -69054,13 +68241,11 @@
      "request": "Bm25NumDocsRequest",
      "response": "Bm25NumDocsResponse",
      "result": {
-      "kind": "field",
-      "field": "num_docs",
-      "name": "num_docs",
+      "kind": "whole",
       "type": {
-       "k": "integer"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "Bm25NumDocsResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -69072,17 +68257,11 @@
      "request": "Bm25SearchRequest",
      "response": "Bm25SearchResponse",
      "result": {
-      "kind": "field",
-      "field": "results",
-      "name": "results",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "type",
-        "name": "Bm25SearchResponseResultsItem"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "Bm25SearchResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -69094,16 +68273,11 @@
      "request": "Bm25TokenizeRequest",
      "response": "Bm25TokenizeResponse",
      "result": {
-      "kind": "field",
-      "field": "tokens",
-      "name": "tokens",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "string"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "Bm25TokenizeResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -69137,13 +68311,11 @@
      "request": "PlanUpdateRequest",
      "response": "PlanUpdateResponse",
      "result": {
-      "kind": "field",
-      "field": "markdown",
-      "name": "markdown",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "PlanUpdateResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -69155,17 +68327,11 @@
      "request": "PlanStepsRequest",
      "response": "PlanStepsResponse",
      "result": {
-      "kind": "field",
-      "field": "steps",
-      "name": "steps",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "type",
-        "name": "PlanStepsResponseStepsItem"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "PlanStepsResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -69177,13 +68343,11 @@
      "request": "PlanMarkdownRequest",
      "response": "PlanMarkdownResponse",
      "result": {
-      "kind": "field",
-      "field": "markdown",
-      "name": "markdown",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "PlanMarkdownResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -69195,17 +68359,11 @@
      "request": "PlanAgentToolsRequest",
      "response": "PlanAgentToolsResponse",
      "result": {
-      "kind": "field",
-      "field": "tools",
-      "name": "tools",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "type",
-        "name": "PlanAgentToolsResponseToolsItem"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "PlanAgentToolsResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -69272,14 +68430,11 @@
      "request": "AsyncJobsLaunchRequest",
      "response": "AsyncJobsLaunchResponse",
      "result": {
-      "kind": "field",
-      "field": "job",
-      "name": "job",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "AsyncJobsLaunchResponseJob"
-      },
-      "nullable": false
+       "name": "AsyncJobsLaunchResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -69291,14 +68446,11 @@
      "request": "AsyncJobsGetRequest",
      "response": "AsyncJobsGetResponse",
      "result": {
-      "kind": "field",
-      "field": "job",
-      "name": "job",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "AsyncJobsGetResponseJob"
-      },
-      "nullable": true
+       "name": "AsyncJobsGetResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -69310,17 +68462,11 @@
      "request": "AsyncJobsListRequest",
      "response": "AsyncJobsListResponse",
      "result": {
-      "kind": "field",
-      "field": "jobs",
-      "name": "jobs",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "type",
-        "name": "AsyncJobsListResponseJobsItem"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "AsyncJobsListResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -69332,14 +68478,11 @@
      "request": "AsyncJobsUpdateRequest",
      "response": "AsyncJobsUpdateResponse",
      "result": {
-      "kind": "field",
-      "field": "job",
-      "name": "job",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "AsyncJobsUpdateResponseJob"
-      },
-      "nullable": false
+       "name": "AsyncJobsUpdateResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -69351,14 +68494,11 @@
      "request": "AsyncJobsCompleteRequest",
      "response": "AsyncJobsCompleteResponse",
      "result": {
-      "kind": "field",
-      "field": "job",
-      "name": "job",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "AsyncJobsCompleteResponseJob"
-      },
-      "nullable": false
+       "name": "AsyncJobsCompleteResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -69370,14 +68510,11 @@
      "request": "AsyncJobsFailRequest",
      "response": "AsyncJobsFailResponse",
      "result": {
-      "kind": "field",
-      "field": "job",
-      "name": "job",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "AsyncJobsFailResponseJob"
-      },
-      "nullable": false
+       "name": "AsyncJobsFailResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -69389,14 +68526,11 @@
      "request": "AsyncJobsCancelRequest",
      "response": "AsyncJobsCancelResponse",
      "result": {
-      "kind": "field",
-      "field": "job",
-      "name": "job",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "AsyncJobsCancelResponseJob"
-      },
-      "nullable": false
+       "name": "AsyncJobsCancelResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -69408,14 +68542,11 @@
      "request": "AsyncJobsReconcileRequest",
      "response": "AsyncJobsReconcileResponse",
      "result": {
-      "kind": "field",
-      "field": "job",
-      "name": "job",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "AsyncJobsReconcileResponseJob"
-      },
-      "nullable": false
+       "name": "AsyncJobsReconcileResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -69427,16 +68558,11 @@
      "request": "AsyncJobsClaimRequest",
      "response": "AsyncJobsClaimResponse",
      "result": {
-      "kind": "field",
-      "field": "job",
-      "name": "job",
+      "kind": "whole",
       "type": {
-       "k": "map",
-       "of": {
-        "k": "json"
-       }
-      },
-      "nullable": true
+       "k": "type",
+       "name": "AsyncJobsClaimResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -69448,16 +68574,11 @@
      "request": "AsyncJobsRenewRequest",
      "response": "AsyncJobsRenewResponse",
      "result": {
-      "kind": "field",
-      "field": "job",
-      "name": "job",
+      "kind": "whole",
       "type": {
-       "k": "map",
-       "of": {
-        "k": "json"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "AsyncJobsRenewResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -69469,13 +68590,11 @@
      "request": "AsyncJobsReleaseRequest",
      "response": "AsyncJobsReleaseResponse",
      "result": {
-      "kind": "field",
-      "field": "released",
-      "name": "released",
+      "kind": "whole",
       "type": {
-       "k": "boolean"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "AsyncJobsReleaseResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -69487,16 +68606,11 @@
      "request": "AsyncJobsCompleteClaimedRequest",
      "response": "AsyncJobsCompleteClaimedResponse",
      "result": {
-      "kind": "field",
-      "field": "job",
-      "name": "job",
+      "kind": "whole",
       "type": {
-       "k": "map",
-       "of": {
-        "k": "json"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "AsyncJobsCompleteClaimedResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -69508,16 +68622,11 @@
      "request": "AsyncJobsFailClaimedRequest",
      "response": "AsyncJobsFailClaimedResponse",
      "result": {
-      "kind": "field",
-      "field": "job",
-      "name": "job",
+      "kind": "whole",
       "type": {
-       "k": "map",
-       "of": {
-        "k": "json"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "AsyncJobsFailClaimedResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -69529,16 +68638,11 @@
      "request": "AsyncJobsCancelClaimedRequest",
      "response": "AsyncJobsCancelClaimedResponse",
      "result": {
-      "kind": "field",
-      "field": "job",
-      "name": "job",
+      "kind": "whole",
       "type": {
-       "k": "map",
-       "of": {
-        "k": "json"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "AsyncJobsCancelClaimedResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -69550,16 +68654,11 @@
      "request": "AsyncJobsUpdateClaimedRequest",
      "response": "AsyncJobsUpdateClaimedResponse",
      "result": {
-      "kind": "field",
-      "field": "job",
-      "name": "job",
+      "kind": "whole",
       "type": {
-       "k": "map",
-       "of": {
-        "k": "json"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "AsyncJobsUpdateClaimedResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -69621,13 +68720,11 @@
      "request": "PromptAssembleRequest",
      "response": "PromptAssembleResponse",
      "result": {
-      "kind": "field",
-      "field": "prompt",
-      "name": "prompt",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "PromptAssembleResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -69789,13 +68886,11 @@
      "request": "WebFetchPageRequest",
      "response": "WebFetchPageResponse",
      "result": {
-      "kind": "field",
-      "field": "output",
-      "name": "output",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "WebFetchPageResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -69807,19 +68902,11 @@
      "request": "WebToolsRequest",
      "response": "WebToolsResponse",
      "result": {
-      "kind": "field",
-      "field": "tools",
-      "name": "tools",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "map",
-        "of": {
-         "k": "json"
-        }
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "WebToolsResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -69849,13 +68936,11 @@
      "request": "SandboxEvalExpressionRequest",
      "response": "SandboxEvalExpressionResponse",
      "result": {
-      "kind": "field",
-      "field": "output",
-      "name": "output",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "SandboxEvalExpressionResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -69867,19 +68952,11 @@
      "request": "SandboxToolsRequest",
      "response": "SandboxToolsResponse",
      "result": {
-      "kind": "field",
-      "field": "tools",
-      "name": "tools",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "map",
-        "of": {
-         "k": "json"
-        }
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "SandboxToolsResponse"
+      }
      },
      "fixed": {
       "tool": "eval_code"
@@ -70003,76 +69080,16 @@
      "doc": ""
     },
     {
-     "name": "call_counts",
-     "op": "metrics.snapshot",
-     "request": "MetricsSnapshotRequest",
-     "response": "MetricsSnapshotResponse",
-     "result": {
-      "kind": "field",
-      "field": "calls",
-      "name": "calls",
-      "type": {
-       "k": "map",
-       "of": {
-        "k": "json"
-       }
-      },
-      "nullable": false
-     },
-     "fixed": {},
-     "handlers": [],
-     "doc": ""
-    },
-    {
-     "name": "errors_count",
-     "op": "metrics.snapshot",
-     "request": "MetricsSnapshotRequest",
-     "response": "MetricsSnapshotResponse",
-     "result": {
-      "kind": "field",
-      "field": "errors",
-      "name": "errors",
-      "type": {
-       "k": "integer"
-      },
-      "nullable": false
-     },
-     "fixed": {},
-     "handlers": [],
-     "doc": ""
-    },
-    {
-     "name": "total_duration_ms",
-     "op": "metrics.snapshot",
-     "request": "MetricsSnapshotRequest",
-     "response": "MetricsSnapshotResponse",
-     "result": {
-      "kind": "field",
-      "field": "total_duration_ms",
-      "name": "total_duration_ms",
-      "type": {
-       "k": "number"
-      },
-      "nullable": false
-     },
-     "fixed": {},
-     "handlers": [],
-     "doc": ""
-    },
-    {
      "name": "observer",
      "op": "metrics.observer",
      "request": "MetricsObserverRequest",
      "response": "MetricsObserverResponse",
      "result": {
-      "kind": "field",
-      "field": "observer",
-      "name": "observer",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "LifecycleObserver"
-      },
-      "nullable": false
+       "name": "MetricsObserverResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -70168,16 +69185,11 @@
      "request": "OtelExporterSpansRequest",
      "response": "OtelExporterSpansResponse",
      "result": {
-      "kind": "field",
-      "field": "spans",
-      "name": "spans",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "json"
-       }
-      },
-      "nullable": true
+       "k": "type",
+       "name": "OtelExporterSpansResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -70189,14 +69201,11 @@
      "request": "OtelExporterObserverRequest",
      "response": "OtelExporterObserverResponse",
      "result": {
-      "kind": "field",
-      "field": "observer",
-      "name": "observer",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "LifecycleObserver"
-      },
-      "nullable": false
+       "name": "OtelExporterObserverResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -70213,27 +69222,6 @@
        "k": "type",
        "name": "OtelExporterDescribeResponse"
       }
-     },
-     "fixed": {},
-     "handlers": [],
-     "doc": "The exporter's resolved settings, Rust's defaults applied (service_name ish-agent, trace_export_data digest, the preset's endpoint and headers)."
-    },
-    {
-     "name": "headers",
-     "op": "otel.exporter.describe",
-     "request": "OtelExporterDescribeRequest",
-     "response": "OtelExporterDescribeResponse",
-     "result": {
-      "kind": "field",
-      "field": "headers",
-      "name": "headers",
-      "type": {
-       "k": "map",
-       "of": {
-        "k": "string"
-       }
-      },
-      "nullable": false
      },
      "fixed": {},
      "handlers": [],
@@ -70276,19 +69264,11 @@
      "request": "McpTransportListToolsRequest",
      "response": "McpTransportListToolsResponse",
      "result": {
-      "kind": "field",
-      "field": "tools",
-      "name": "tools",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "map",
-        "of": {
-         "k": "json"
-        }
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "McpTransportListToolsResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -70300,13 +69280,11 @@
      "request": "McpTransportCallToolRequest",
      "response": "McpTransportCallToolResponse",
      "result": {
-      "kind": "field",
-      "field": "text",
-      "name": "text",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "McpTransportCallToolResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -70318,19 +69296,11 @@
      "request": "McpTransportListResourcesRequest",
      "response": "McpTransportListResourcesResponse",
      "result": {
-      "kind": "field",
-      "field": "resources",
-      "name": "resources",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "map",
-        "of": {
-         "k": "json"
-        }
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "McpTransportListResourcesResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -70342,13 +69312,11 @@
      "request": "McpTransportReadResourceRequest",
      "response": "McpTransportReadResourceResponse",
      "result": {
-      "kind": "field",
-      "field": "resource",
-      "name": "resource",
+      "kind": "whole",
       "type": {
-       "k": "json"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "McpTransportReadResourceResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -70360,19 +69328,11 @@
      "request": "McpTransportListPromptsRequest",
      "response": "McpTransportListPromptsResponse",
      "result": {
-      "kind": "field",
-      "field": "prompts",
-      "name": "prompts",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "map",
-        "of": {
-         "k": "json"
-        }
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "McpTransportListPromptsResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -70384,13 +69344,11 @@
      "request": "McpTransportGetPromptRequest",
      "response": "McpTransportGetPromptResponse",
      "result": {
-      "kind": "field",
-      "field": "prompt",
-      "name": "prompt",
+      "kind": "whole",
       "type": {
-       "k": "json"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "McpTransportGetPromptResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -70402,13 +69360,11 @@
      "request": "McpTransportRequestRequest",
      "response": "McpTransportRequestResponse",
      "result": {
-      "kind": "field",
-      "field": "result",
-      "name": "result",
+      "kind": "whole",
       "type": {
-       "k": "json"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "McpTransportRequestResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -70432,17 +69388,11 @@
      "request": "McpTransportAgentToolsRequest",
      "response": "McpTransportAgentToolsResponse",
      "result": {
-      "kind": "field",
-      "field": "tools",
-      "name": "tools",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "type",
-        "name": "McpTransportAgentToolsResponseToolsItem"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "McpTransportAgentToolsResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -70483,17 +69433,11 @@
      "request": "McpTransportAgentToolsRequest",
      "response": "McpTransportAgentToolsResponse",
      "result": {
-      "kind": "field",
-      "field": "tools",
-      "name": "tools",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "type",
-        "name": "McpTransportAgentToolsResponseToolsItem"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "McpTransportAgentToolsResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -70523,14 +69467,11 @@
      "request": "ModelConfigRequest",
      "response": "ModelConfigResponse",
      "result": {
-      "kind": "field",
-      "field": "config",
-      "name": "config",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "ModelConfig"
-      },
-      "nullable": false
+       "name": "ModelConfigResponse"
+      }
      },
      "fixed": {
       "provider": "anthropic"
@@ -70544,14 +69485,11 @@
      "request": "ModelConfigRequest",
      "response": "ModelConfigResponse",
      "result": {
-      "kind": "field",
-      "field": "config",
-      "name": "config",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "ModelConfig"
-      },
-      "nullable": false
+       "name": "ModelConfigResponse"
+      }
      },
      "fixed": {
       "provider": "gemini"
@@ -70565,14 +69503,11 @@
      "request": "ModelConfigRequest",
      "response": "ModelConfigResponse",
      "result": {
-      "kind": "field",
-      "field": "config",
-      "name": "config",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "ModelConfig"
-      },
-      "nullable": false
+       "name": "ModelConfigResponse"
+      }
      },
      "fixed": {
       "provider": "openai_chat"
@@ -70586,14 +69521,11 @@
      "request": "ModelConfigRequest",
      "response": "ModelConfigResponse",
      "result": {
-      "kind": "field",
-      "field": "config",
-      "name": "config",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "ModelConfig"
-      },
-      "nullable": false
+       "name": "ModelConfigResponse"
+      }
      },
      "fixed": {
       "provider": "openai_responses"
@@ -70607,14 +69539,11 @@
      "request": "ModelConfigRequest",
      "response": "ModelConfigResponse",
      "result": {
-      "kind": "field",
-      "field": "config",
-      "name": "config",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "ModelConfig"
-      },
-      "nullable": false
+       "name": "ModelConfigResponse"
+      }
      },
      "fixed": {
       "provider": "openai_compatible"
@@ -70628,14 +69557,11 @@
      "request": "ModelConfigRequest",
      "response": "ModelConfigResponse",
      "result": {
-      "kind": "field",
-      "field": "config",
-      "name": "config",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "ModelConfig"
-      },
-      "nullable": false
+       "name": "ModelConfigResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -70669,16 +69595,11 @@
      "request": "RunnerRegistersGetRequest",
      "response": "RunnerRegistersGetResponse",
      "result": {
-      "kind": "field",
-      "field": "value",
-      "name": "value",
+      "kind": "whole",
       "type": {
-       "k": "map",
-       "of": {
-        "k": "json"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "RunnerRegistersGetResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -70702,13 +69623,11 @@
      "request": "RunnerRegistersPublishRequest",
      "response": "RunnerRegistersPublishResponse",
      "result": {
-      "kind": "field",
-      "field": "count",
-      "name": "count",
+      "kind": "whole",
       "type": {
-       "k": "integer"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "RunnerRegistersPublishResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -70720,13 +69639,11 @@
      "request": "RunnerRegistersDeferRequest",
      "response": "RunnerRegistersDeferResponse",
      "result": {
-      "kind": "field",
-      "field": "pending",
-      "name": "pending",
+      "kind": "whole",
       "type": {
-       "k": "integer"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "RunnerRegistersDeferResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -70738,13 +69655,11 @@
      "request": "RunnerRegistersFinishRequest",
      "response": "RunnerRegistersFinishResponse",
      "result": {
-      "kind": "field",
-      "field": "published",
-      "name": "published",
+      "kind": "whole",
       "type": {
-       "k": "boolean"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "RunnerRegistersFinishResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -70826,16 +69741,11 @@
      "request": "McpServerHandleRequest",
      "response": "McpServerHandleResponse",
      "result": {
-      "kind": "field",
-      "field": "response",
-      "name": "response",
+      "kind": "whole",
       "type": {
-       "k": "map",
-       "of": {
-        "k": "json"
-       }
-      },
-      "nullable": true
+       "k": "type",
+       "name": "McpServerHandleResponse"
+      }
      }
     },
     {
@@ -70845,13 +69755,11 @@
      "request": "McpServerServeStdioRequest",
      "response": "McpServerServeStdioResponse",
      "result": {
-      "kind": "field",
-      "field": "messages",
-      "name": "messages",
+      "kind": "whole",
       "type": {
-       "k": "integer"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "McpServerServeStdioResponse"
+      }
      }
     }
    ],
@@ -70913,13 +69821,11 @@
      "request": "WorkflowGraphAddEdgeRequest",
      "response": "WorkflowGraphAddEdgeResponse",
      "result": {
-      "kind": "field",
-      "field": "targets",
-      "name": "targets",
+      "kind": "whole",
       "type": {
-       "k": "integer"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "WorkflowGraphAddEdgeResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -70943,13 +69849,11 @@
      "request": "WorkflowGraphAddConditionalRequest",
      "response": "WorkflowGraphAddConditionalResponse",
      "result": {
-      "kind": "field",
-      "field": "branches",
-      "name": "branches",
+      "kind": "whole",
       "type": {
-       "k": "integer"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "WorkflowGraphAddConditionalResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -71027,13 +69931,11 @@
      "request": "A2aEndpointRegisterRequest",
      "response": "A2aEndpointRegisterResponse",
      "result": {
-      "kind": "field",
-      "field": "registered",
-      "name": "registered",
+      "kind": "whole",
       "type": {
-       "k": "boolean"
-      },
-      "nullable": true
+       "k": "type",
+       "name": "A2aEndpointRegisterResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -71045,13 +69947,11 @@
      "request": "A2aEndpointUnregisterRequest",
      "response": "A2aEndpointUnregisterResponse",
      "result": {
-      "kind": "field",
-      "field": "removed",
-      "name": "removed",
+      "kind": "whole",
       "type": {
-       "k": "boolean"
-      },
-      "nullable": true
+       "k": "type",
+       "name": "A2aEndpointUnregisterResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -71063,14 +69963,11 @@
      "request": "A2aMessageCreateRequest",
      "response": "A2aMessageCreateResponse",
      "result": {
-      "kind": "field",
-      "field": "message",
-      "name": "message",
+      "kind": "whole",
       "type": {
        "k": "type",
-       "name": "A2aMessageCreateResponseMessage"
-      },
-      "nullable": false
+       "name": "A2aMessageCreateResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -71082,13 +69979,11 @@
      "request": "A2aMessageAppendRequest",
      "response": "A2aMessageAppendResponse",
      "result": {
-      "kind": "field",
-      "field": "appended",
-      "name": "appended",
+      "kind": "whole",
       "type": {
-       "k": "boolean"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "A2aMessageAppendResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -71116,16 +70011,11 @@
      "request": "A2aHistoryRequest",
      "response": "A2aHistoryResponse",
      "result": {
-      "kind": "field",
-      "field": "messages",
-      "name": "messages",
+      "kind": "whole",
       "type": {
-       "k": "list",
-       "of": {
-        "k": "json"
-       }
-      },
-      "nullable": false
+       "k": "type",
+       "name": "A2aHistoryResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -71169,13 +70059,11 @@
      "request": "A2aClearRequest",
      "response": "A2aClearResponse",
      "result": {
-      "kind": "field",
-      "field": "cleared",
-      "name": "cleared",
+      "kind": "whole",
       "type": {
-       "k": "boolean"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "A2aClearResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -71256,13 +70144,11 @@
      "request": "AcpSessionStatusRequest",
      "response": "AcpSessionStatusResponse",
      "result": {
-      "kind": "field",
-      "field": "status",
-      "name": "status",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": true
+       "k": "type",
+       "name": "AcpSessionStatusResponse"
+      }
      },
      "fixed": {},
      "handlers": [],
@@ -71278,13 +70164,11 @@
      "request": "AcpServeRpcRequest",
      "response": "AcpServeRpcResponse",
      "result": {
-      "kind": "field",
-      "field": "response",
-      "name": "response",
+      "kind": "whole",
       "type": {
-       "k": "json"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "AcpServeRpcResponse"
+      }
      }
     }
    ],

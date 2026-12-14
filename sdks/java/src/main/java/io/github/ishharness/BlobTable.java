@@ -77,51 +77,51 @@ public final class BlobTable implements AutoCloseable {
     return client.async(() -> get(request));
   }
 
-  public Optional<DataBlobMetadataResponseMetadata> metadata(DataBlobMetadataRequest request) {
+  public DataBlobMetadataResponse metadata(DataBlobMetadataRequest request) {
     DataBlobMetadataRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataBlobMetadataRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     DataBlobMetadataResponse response = client.call("data.blob.metadata", Json.enc(prepared, DataBlobMetadataRequest::encode), DataBlobMetadataResponse::decode);
-    return response.metadata();
+    return response;
   }
 
   /** The async counterpart of `metadata`. */
-  public CompletableFuture<Optional<DataBlobMetadataResponseMetadata>> metadataAsync(DataBlobMetadataRequest request) {
+  public CompletableFuture<DataBlobMetadataResponse> metadataAsync(DataBlobMetadataRequest request) {
     return client.async(() -> metadata(request));
   }
 
-  public Optional<Boolean> contains(DataBlobContainsRequest request) {
+  public DataBlobContainsResponse contains(DataBlobContainsRequest request) {
     DataBlobContainsRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataBlobContainsRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     DataBlobContainsResponse response = client.call("data.blob.contains", Json.enc(prepared, DataBlobContainsRequest::encode), DataBlobContainsResponse::decode);
-    return response.contains();
+    return response;
   }
 
   /** The async counterpart of `contains`. */
-  public CompletableFuture<Optional<Boolean>> containsAsync(DataBlobContainsRequest request) {
+  public CompletableFuture<DataBlobContainsResponse> containsAsync(DataBlobContainsRequest request) {
     return client.async(() -> contains(request));
   }
 
-  public Optional<String> getPath(DataBlobPathRequest request) {
+  public DataBlobPathResponse getPath(DataBlobPathRequest request) {
     DataBlobPathRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataBlobPathRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     DataBlobPathResponse response = client.call("data.blob.path", Json.enc(prepared, DataBlobPathRequest::encode), DataBlobPathResponse::decode);
-    return response.path();
+    return response;
   }
 
   /** The async counterpart of `get_path`. */
-  public CompletableFuture<Optional<String>> getPathAsync(DataBlobPathRequest request) {
+  public CompletableFuture<DataBlobPathResponse> getPathAsync(DataBlobPathRequest request) {
     return client.async(() -> getPath(request));
   }
 
-  public Boolean delete(DataBlobDeleteRequest request) {
+  public DataBlobDeleteResponse delete(DataBlobDeleteRequest request) {
     DataBlobDeleteRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataBlobDeleteRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     DataBlobDeleteResponse response = client.call("data.blob.delete", Json.enc(prepared, DataBlobDeleteRequest::encode), DataBlobDeleteResponse::decode);
-    return response.deleted();
+    return response;
   }
 
   /** The async counterpart of `delete`. */
-  public CompletableFuture<Boolean> deleteAsync(DataBlobDeleteRequest request) {
+  public CompletableFuture<DataBlobDeleteResponse> deleteAsync(DataBlobDeleteRequest request) {
     return client.async(() -> delete(request));
   }
 
@@ -179,51 +179,15 @@ public final class BlobTable implements AutoCloseable {
     return client.async(() -> cacheStats(request));
   }
 
-  public Optional<Long> cachedBytes(DataBlobCacheStatsRequest request) {
-    DataBlobCacheStatsRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataBlobCacheStatsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
-    DataBlobCacheStatsResponse response = client.call("data.blob.cache_stats", Json.enc(prepared, DataBlobCacheStatsRequest::encode), DataBlobCacheStatsResponse::decode);
-    return response.cachedBytes();
-  }
-
-  /** The async counterpart of `cached_bytes`. */
-  public CompletableFuture<Optional<Long>> cachedBytesAsync(DataBlobCacheStatsRequest request) {
-    return client.async(() -> cachedBytes(request));
-  }
-
-  public Optional<Long> cacheCapacityBytes(DataBlobCacheStatsRequest request) {
-    DataBlobCacheStatsRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataBlobCacheStatsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
-    DataBlobCacheStatsResponse response = client.call("data.blob.cache_stats", Json.enc(prepared, DataBlobCacheStatsRequest::encode), DataBlobCacheStatsResponse::decode);
-    return response.cacheCapacityBytes();
-  }
-
-  /** The async counterpart of `cache_capacity_bytes`. */
-  public CompletableFuture<Optional<Long>> cacheCapacityBytesAsync(DataBlobCacheStatsRequest request) {
-    return client.async(() -> cacheCapacityBytes(request));
-  }
-
-  public Long len(DataBlobLenRequest request) {
+  public DataBlobLenResponse len(DataBlobLenRequest request) {
     DataBlobLenRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataBlobLenRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     DataBlobLenResponse response = client.call("data.blob.len", Json.enc(prepared, DataBlobLenRequest::encode), DataBlobLenResponse::decode);
-    return response.len();
+    return response;
   }
 
   /** The async counterpart of `len`. */
-  public CompletableFuture<Long> lenAsync(DataBlobLenRequest request) {
+  public CompletableFuture<DataBlobLenResponse> lenAsync(DataBlobLenRequest request) {
     return client.async(() -> len(request));
-  }
-
-  public Boolean isEmpty(DataBlobLenRequest request) {
-    DataBlobLenRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataBlobLenRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
-    DataBlobLenResponse response = client.call("data.blob.len", Json.enc(prepared, DataBlobLenRequest::encode), DataBlobLenResponse::decode);
-    return response.isEmpty();
-  }
-
-  /** The async counterpart of `is_empty`. */
-  public CompletableFuture<Boolean> isEmptyAsync(DataBlobLenRequest request) {
-    return client.async(() -> isEmpty(request));
   }
 }

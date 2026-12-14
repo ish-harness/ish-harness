@@ -72,15 +72,15 @@ public final class PersistenceStore implements AutoCloseable {
     return client.async(() -> awaitDurableAck(request));
   }
 
-  public Long flush(PersistenceFlushRequest request) {
+  public PersistenceFlushResponse flush(PersistenceFlushRequest request) {
     PersistenceFlushRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceFlushRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     PersistenceFlushResponse response = client.call("persistence.flush", Json.enc(prepared, PersistenceFlushRequest::encode), PersistenceFlushResponse::decode);
-    return response.flushed();
+    return response;
   }
 
   /** The async counterpart of `flush`. */
-  public CompletableFuture<Long> flushAsync(PersistenceFlushRequest request) {
+  public CompletableFuture<PersistenceFlushResponse> flushAsync(PersistenceFlushRequest request) {
     return client.async(() -> flush(request));
   }
 
@@ -124,15 +124,15 @@ public final class PersistenceStore implements AutoCloseable {
     });
   }
 
-  public List<PersistenceTraceListResponseTracesItem> listTraces(PersistenceTraceListRequest request) {
+  public PersistenceTraceListResponse listTraces(PersistenceTraceListRequest request) {
     PersistenceTraceListRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceTraceListRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     PersistenceTraceListResponse response = client.call("persistence.trace.list", Json.enc(prepared, PersistenceTraceListRequest::encode), PersistenceTraceListResponse::decode);
-    return response.traces();
+    return response;
   }
 
   /** The async counterpart of `list_traces`. */
-  public CompletableFuture<List<PersistenceTraceListResponseTracesItem>> listTracesAsync(PersistenceTraceListRequest request) {
+  public CompletableFuture<PersistenceTraceListResponse> listTracesAsync(PersistenceTraceListRequest request) {
     return client.async(() -> listTraces(request));
   }
 
@@ -150,15 +150,15 @@ public final class PersistenceStore implements AutoCloseable {
     });
   }
 
-  public List<PersistenceSpanListResponseSpansItem> listSpans(PersistenceSpanListRequest request) {
+  public PersistenceSpanListResponse listSpans(PersistenceSpanListRequest request) {
     PersistenceSpanListRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceSpanListRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     PersistenceSpanListResponse response = client.call("persistence.span.list", Json.enc(prepared, PersistenceSpanListRequest::encode), PersistenceSpanListResponse::decode);
-    return response.spans();
+    return response;
   }
 
   /** The async counterpart of `list_spans`. */
-  public CompletableFuture<List<PersistenceSpanListResponseSpansItem>> listSpansAsync(PersistenceSpanListRequest request) {
+  public CompletableFuture<PersistenceSpanListResponse> listSpansAsync(PersistenceSpanListRequest request) {
     return client.async(() -> listSpans(request));
   }
 
@@ -176,39 +176,39 @@ public final class PersistenceStore implements AutoCloseable {
     });
   }
 
-  public List<PersistenceSessionGetMessagesResponseMessagesItem> getSessionMessages(PersistenceSessionGetMessagesRequest request) {
+  public PersistenceSessionGetMessagesResponse getSessionMessages(PersistenceSessionGetMessagesRequest request) {
     PersistenceSessionGetMessagesRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceSessionGetMessagesRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     PersistenceSessionGetMessagesResponse response = client.call("persistence.session.get_messages", Json.enc(prepared, PersistenceSessionGetMessagesRequest::encode), PersistenceSessionGetMessagesResponse::decode);
-    return response.messages();
+    return response;
   }
 
   /** The async counterpart of `get_session_messages`. */
-  public CompletableFuture<List<PersistenceSessionGetMessagesResponseMessagesItem>> getSessionMessagesAsync(PersistenceSessionGetMessagesRequest request) {
+  public CompletableFuture<PersistenceSessionGetMessagesResponse> getSessionMessagesAsync(PersistenceSessionGetMessagesRequest request) {
     return client.async(() -> getSessionMessages(request));
   }
 
-  public String saveStep(PersistenceStepSaveRequest request) {
+  public PersistenceStepSaveResponse saveStep(PersistenceStepSaveRequest request) {
     PersistenceStepSaveRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceStepSaveRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     PersistenceStepSaveResponse response = client.call("persistence.step.save", Json.enc(prepared, PersistenceStepSaveRequest::encode), PersistenceStepSaveResponse::decode);
-    return response.snapshotId();
+    return response;
   }
 
   /** The async counterpart of `save_step`. */
-  public CompletableFuture<String> saveStepAsync(PersistenceStepSaveRequest request) {
+  public CompletableFuture<PersistenceStepSaveResponse> saveStepAsync(PersistenceStepSaveRequest request) {
     return client.async(() -> saveStep(request));
   }
 
-  public Optional<PersistenceStepGetResponseStep> getStep(PersistenceStepGetRequest request) {
+  public PersistenceStepGetResponse getStep(PersistenceStepGetRequest request) {
     PersistenceStepGetRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceStepGetRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     PersistenceStepGetResponse response = client.call("persistence.step.get", Json.enc(prepared, PersistenceStepGetRequest::encode), PersistenceStepGetResponse::decode);
-    return response.step();
+    return response;
   }
 
   /** The async counterpart of `get_step`. */
-  public CompletableFuture<Optional<PersistenceStepGetResponseStep>> getStepAsync(PersistenceStepGetRequest request) {
+  public CompletableFuture<PersistenceStepGetResponse> getStepAsync(PersistenceStepGetRequest request) {
     return client.async(() -> getStep(request));
   }
 
@@ -224,39 +224,27 @@ public final class PersistenceStore implements AutoCloseable {
     return client.async(() -> getWorkflowSteps(request));
   }
 
-  public List<PersistenceWorkflowStepsResponseExecutionClaimsItem> executionClaims(PersistenceWorkflowStepsRequest request) {
-    PersistenceWorkflowStepsRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceWorkflowStepsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
-    PersistenceWorkflowStepsResponse response = client.call("persistence.workflow.steps", Json.enc(prepared, PersistenceWorkflowStepsRequest::encode), PersistenceWorkflowStepsResponse::decode);
-    return response.executionClaims();
-  }
-
-  /** The async counterpart of `execution_claims`. */
-  public CompletableFuture<List<PersistenceWorkflowStepsResponseExecutionClaimsItem>> executionClaimsAsync(PersistenceWorkflowStepsRequest request) {
-    return client.async(() -> executionClaims(request));
-  }
-
-  public List<PersistenceWorkflowListResponseWorkflowsItem> listWorkflows(PersistenceWorkflowListRequest request) {
+  public PersistenceWorkflowListResponse listWorkflows(PersistenceWorkflowListRequest request) {
     PersistenceWorkflowListRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceWorkflowListRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     PersistenceWorkflowListResponse response = client.call("persistence.workflow.list", Json.enc(prepared, PersistenceWorkflowListRequest::encode), PersistenceWorkflowListResponse::decode);
-    return response.workflows();
+    return response;
   }
 
   /** The async counterpart of `list_workflows`. */
-  public CompletableFuture<List<PersistenceWorkflowListResponseWorkflowsItem>> listWorkflowsAsync(PersistenceWorkflowListRequest request) {
+  public CompletableFuture<PersistenceWorkflowListResponse> listWorkflowsAsync(PersistenceWorkflowListRequest request) {
     return client.async(() -> listWorkflows(request));
   }
 
-  public Long saveIntent(PersistenceIntentSaveRequest request) {
+  public PersistenceIntentSaveResponse saveIntent(PersistenceIntentSaveRequest request) {
     PersistenceIntentSaveRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceIntentSaveRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     PersistenceIntentSaveResponse response = client.call("persistence.intent.save", Json.enc(prepared, PersistenceIntentSaveRequest::encode), PersistenceIntentSaveResponse::decode);
-    return response.sequence();
+    return response;
   }
 
   /** The async counterpart of `save_intent`. */
-  public CompletableFuture<Long> saveIntentAsync(PersistenceIntentSaveRequest request) {
+  public CompletableFuture<PersistenceIntentSaveResponse> saveIntentAsync(PersistenceIntentSaveRequest request) {
     return client.async(() -> saveIntent(request));
   }
 
@@ -272,39 +260,39 @@ public final class PersistenceStore implements AutoCloseable {
     return client.async(() -> claimIrreversibleIntent(request));
   }
 
-  public Optional<PersistenceIntentGetResponseIntent> getIntent(PersistenceIntentGetRequest request) {
+  public PersistenceIntentGetResponse getIntent(PersistenceIntentGetRequest request) {
     PersistenceIntentGetRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceIntentGetRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     PersistenceIntentGetResponse response = client.call("persistence.intent.get", Json.enc(prepared, PersistenceIntentGetRequest::encode), PersistenceIntentGetResponse::decode);
-    return response.intent();
+    return response;
   }
 
   /** The async counterpart of `get_intent`. */
-  public CompletableFuture<Optional<PersistenceIntentGetResponseIntent>> getIntentAsync(PersistenceIntentGetRequest request) {
+  public CompletableFuture<PersistenceIntentGetResponse> getIntentAsync(PersistenceIntentGetRequest request) {
     return client.async(() -> getIntent(request));
   }
 
-  public Optional<PersistenceIntentGetByKeyResponseIntent> getIntentByIdempotencyKey(PersistenceIntentGetByKeyRequest request) {
+  public PersistenceIntentGetByKeyResponse getIntentByIdempotencyKey(PersistenceIntentGetByKeyRequest request) {
     PersistenceIntentGetByKeyRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceIntentGetByKeyRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     PersistenceIntentGetByKeyResponse response = client.call("persistence.intent.get_by_key", Json.enc(prepared, PersistenceIntentGetByKeyRequest::encode), PersistenceIntentGetByKeyResponse::decode);
-    return response.intent();
+    return response;
   }
 
   /** The async counterpart of `get_intent_by_idempotency_key`. */
-  public CompletableFuture<Optional<PersistenceIntentGetByKeyResponseIntent>> getIntentByIdempotencyKeyAsync(PersistenceIntentGetByKeyRequest request) {
+  public CompletableFuture<PersistenceIntentGetByKeyResponse> getIntentByIdempotencyKeyAsync(PersistenceIntentGetByKeyRequest request) {
     return client.async(() -> getIntentByIdempotencyKey(request));
   }
 
-  public Long updateIntentStatus(PersistenceIntentUpdateRequest request) {
+  public PersistenceIntentUpdateResponse updateIntentStatus(PersistenceIntentUpdateRequest request) {
     PersistenceIntentUpdateRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceIntentUpdateRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     PersistenceIntentUpdateResponse response = client.call("persistence.intent.update", Json.enc(prepared, PersistenceIntentUpdateRequest::encode), PersistenceIntentUpdateResponse::decode);
-    return response.sequence();
+    return response;
   }
 
   /** The async counterpart of `update_intent_status`. */
-  public CompletableFuture<Long> updateIntentStatusAsync(PersistenceIntentUpdateRequest request) {
+  public CompletableFuture<PersistenceIntentUpdateResponse> updateIntentStatusAsync(PersistenceIntentUpdateRequest request) {
     return client.async(() -> updateIntentStatus(request));
   }
 
@@ -346,51 +334,51 @@ public final class PersistenceStore implements AutoCloseable {
     return client.async(() -> saveSnapshotClaimed(request));
   }
 
-  public Boolean claimResume(PersistenceSnapshotClaimResumeRequest request) {
+  public PersistenceSnapshotClaimResumeResponse claimResume(PersistenceSnapshotClaimResumeRequest request) {
     PersistenceSnapshotClaimResumeRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceSnapshotClaimResumeRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     PersistenceSnapshotClaimResumeResponse response = client.call("persistence.snapshot.claim_resume", Json.enc(prepared, PersistenceSnapshotClaimResumeRequest::encode), PersistenceSnapshotClaimResumeResponse::decode);
-    return response.claimed();
+    return response;
   }
 
   /** The async counterpart of `claim_resume`. */
-  public CompletableFuture<Boolean> claimResumeAsync(PersistenceSnapshotClaimResumeRequest request) {
+  public CompletableFuture<PersistenceSnapshotClaimResumeResponse> claimResumeAsync(PersistenceSnapshotClaimResumeRequest request) {
     return client.async(() -> claimResume(request));
   }
 
-  public Boolean finishResume(PersistenceSnapshotFinishResumeRequest request) {
+  public PersistenceSnapshotFinishResumeResponse finishResume(PersistenceSnapshotFinishResumeRequest request) {
     PersistenceSnapshotFinishResumeRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceSnapshotFinishResumeRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     PersistenceSnapshotFinishResumeResponse response = client.call("persistence.snapshot.finish_resume", Json.enc(prepared, PersistenceSnapshotFinishResumeRequest::encode), PersistenceSnapshotFinishResumeResponse::decode);
-    return response.finished();
+    return response;
   }
 
   /** The async counterpart of `finish_resume`. */
-  public CompletableFuture<Boolean> finishResumeAsync(PersistenceSnapshotFinishResumeRequest request) {
+  public CompletableFuture<PersistenceSnapshotFinishResumeResponse> finishResumeAsync(PersistenceSnapshotFinishResumeRequest request) {
     return client.async(() -> finishResume(request));
   }
 
-  public Optional<PersistenceSnapshotGetResumeClaimResponseClaim> getResumeClaim(PersistenceSnapshotGetResumeClaimRequest request) {
+  public PersistenceSnapshotGetResumeClaimResponse getResumeClaim(PersistenceSnapshotGetResumeClaimRequest request) {
     PersistenceSnapshotGetResumeClaimRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceSnapshotGetResumeClaimRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     PersistenceSnapshotGetResumeClaimResponse response = client.call("persistence.snapshot.get_resume_claim", Json.enc(prepared, PersistenceSnapshotGetResumeClaimRequest::encode), PersistenceSnapshotGetResumeClaimResponse::decode);
-    return response.claim();
+    return response;
   }
 
   /** The async counterpart of `get_resume_claim`. */
-  public CompletableFuture<Optional<PersistenceSnapshotGetResumeClaimResponseClaim>> getResumeClaimAsync(PersistenceSnapshotGetResumeClaimRequest request) {
+  public CompletableFuture<PersistenceSnapshotGetResumeClaimResponse> getResumeClaimAsync(PersistenceSnapshotGetResumeClaimRequest request) {
     return client.async(() -> getResumeClaim(request));
   }
 
-  public Boolean reconcileResume(PersistenceSnapshotReconcileResumeRequest request) {
+  public PersistenceSnapshotReconcileResumeResponse reconcileResume(PersistenceSnapshotReconcileResumeRequest request) {
     PersistenceSnapshotReconcileResumeRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceSnapshotReconcileResumeRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     PersistenceSnapshotReconcileResumeResponse response = client.call("persistence.snapshot.reconcile_resume", Json.enc(prepared, PersistenceSnapshotReconcileResumeRequest::encode), PersistenceSnapshotReconcileResumeResponse::decode);
-    return response.reconciled();
+    return response;
   }
 
   /** The async counterpart of `reconcile_resume`. */
-  public CompletableFuture<Boolean> reconcileResumeAsync(PersistenceSnapshotReconcileResumeRequest request) {
+  public CompletableFuture<PersistenceSnapshotReconcileResumeResponse> reconcileResumeAsync(PersistenceSnapshotReconcileResumeRequest request) {
     return client.async(() -> reconcileResume(request));
   }
 
@@ -512,51 +500,51 @@ public final class PersistenceStore implements AutoCloseable {
     return client.async(() -> getCommitLatencyPercentiles(request));
   }
 
-  public PersistenceInfoResponseWalMode walMode(PersistenceInfoRequest request) {
+  public PersistenceInfoResponse walMode(PersistenceInfoRequest request) {
     PersistenceInfoRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceInfoRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     PersistenceInfoResponse response = client.call("persistence.info", Json.enc(prepared, PersistenceInfoRequest::encode), PersistenceInfoResponse::decode);
-    return response.walMode();
+    return response;
   }
 
   /** The async counterpart of `wal_mode`. */
-  public CompletableFuture<PersistenceInfoResponseWalMode> walModeAsync(PersistenceInfoRequest request) {
+  public CompletableFuture<PersistenceInfoResponse> walModeAsync(PersistenceInfoRequest request) {
     return client.async(() -> walMode(request));
   }
 
-  public Optional<PersistenceStepResultResponseStep> getStepResult(PersistenceStepResultRequest request) {
+  public PersistenceStepResultResponse getStepResult(PersistenceStepResultRequest request) {
     PersistenceStepResultRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceStepResultRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     PersistenceStepResultResponse response = client.call("persistence.step.result", Json.enc(prepared, PersistenceStepResultRequest::encode), PersistenceStepResultResponse::decode);
-    return response.step();
+    return response;
   }
 
   /** The async counterpart of `get_step_result`. */
-  public CompletableFuture<Optional<PersistenceStepResultResponseStep>> getStepResultAsync(PersistenceStepResultRequest request) {
+  public CompletableFuture<PersistenceStepResultResponse> getStepResultAsync(PersistenceStepResultRequest request) {
     return client.async(() -> getStepResult(request));
   }
 
-  public List<PersistenceSpanListAllResponseTracesItem> listSpansByTrace(PersistenceSpanListAllRequest request) {
+  public PersistenceSpanListAllResponse listSpansByTrace(PersistenceSpanListAllRequest request) {
     PersistenceSpanListAllRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceSpanListAllRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     PersistenceSpanListAllResponse response = client.call("persistence.span.list_all", Json.enc(prepared, PersistenceSpanListAllRequest::encode), PersistenceSpanListAllResponse::decode);
-    return response.traces();
+    return response;
   }
 
   /** The async counterpart of `list_spans_by_trace`. */
-  public CompletableFuture<List<PersistenceSpanListAllResponseTracesItem>> listSpansByTraceAsync(PersistenceSpanListAllRequest request) {
+  public CompletableFuture<PersistenceSpanListAllResponse> listSpansByTraceAsync(PersistenceSpanListAllRequest request) {
     return client.async(() -> listSpansByTrace(request));
   }
 
-  public List<Double> commitLatencySamples(PersistenceLatencySamplesRequest request) {
+  public PersistenceLatencySamplesResponse commitLatencySamples(PersistenceLatencySamplesRequest request) {
     PersistenceLatencySamplesRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceLatencySamplesRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     PersistenceLatencySamplesResponse response = client.call("persistence.latency_samples", Json.enc(prepared, PersistenceLatencySamplesRequest::encode), PersistenceLatencySamplesResponse::decode);
-    return response.samples();
+    return response;
   }
 
   /** The async counterpart of `commit_latency_samples`. */
-  public CompletableFuture<List<Double>> commitLatencySamplesAsync(PersistenceLatencySamplesRequest request) {
+  public CompletableFuture<PersistenceLatencySamplesResponse> commitLatencySamplesAsync(PersistenceLatencySamplesRequest request) {
     return client.async(() -> commitLatencySamples(request));
   }
 }

@@ -89,15 +89,15 @@ public final class CycleDetector implements AutoCloseable {
     return client.async(() -> beforeTool(request));
   }
 
-  public List<CycleDetectorHistoryResponseCyclesItem> history(CycleDetectorHistoryRequest request) {
+  public CycleDetectorHistoryResponse history(CycleDetectorHistoryRequest request) {
     CycleDetectorHistoryRequest prepared = Optional.ofNullable(request).orElseGet(() -> CycleDetectorHistoryRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     CycleDetectorHistoryResponse response = client.call("cycle_detector.history", Json.enc(prepared, CycleDetectorHistoryRequest::encode), CycleDetectorHistoryResponse::decode);
-    return response.cycles();
+    return response;
   }
 
   /** The async counterpart of `history`. */
-  public CompletableFuture<List<CycleDetectorHistoryResponseCyclesItem>> historyAsync(CycleDetectorHistoryRequest request) {
+  public CompletableFuture<CycleDetectorHistoryResponse> historyAsync(CycleDetectorHistoryRequest request) {
     return client.async(() -> history(request));
   }
 }

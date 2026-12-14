@@ -53,25 +53,25 @@ public final class GuardrailChecker implements AutoCloseable {
     });
   }
 
-  public Optional<GuardrailCheckResponseViolation> check(GuardrailCheckRequest request) {
+  public GuardrailCheckResponse check(GuardrailCheckRequest request) {
     GuardrailCheckRequest prepared = Optional.ofNullable(request).orElseGet(() -> GuardrailCheckRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     GuardrailCheckResponse response = client.call("guardrail.check", Json.enc(prepared, GuardrailCheckRequest::encode), GuardrailCheckResponse::decode);
-    return response.violation();
+    return response;
   }
 
   /** The async counterpart of `check`. */
-  public CompletableFuture<Optional<GuardrailCheckResponseViolation>> checkAsync(GuardrailCheckRequest request) {
+  public CompletableFuture<GuardrailCheckResponse> checkAsync(GuardrailCheckRequest request) {
     return client.async(() -> check(request));
   }
 
-  public Optional<GuardrailCheckAllResponseViolation> checkAll(GuardrailCheckAllRequest request) {
+  public GuardrailCheckAllResponse checkAll(GuardrailCheckAllRequest request) {
     GuardrailCheckAllResponse response = client.call("guardrail.check_all", Json.enc(request, GuardrailCheckAllRequest::encode), GuardrailCheckAllResponse::decode);
-    return response.violation();
+    return response;
   }
 
   /** The async counterpart of `check_all`. */
-  public CompletableFuture<Optional<GuardrailCheckAllResponseViolation>> checkAllAsync(GuardrailCheckAllRequest request) {
+  public CompletableFuture<GuardrailCheckAllResponse> checkAllAsync(GuardrailCheckAllRequest request) {
     return client.async(() -> checkAll(request));
   }
 }

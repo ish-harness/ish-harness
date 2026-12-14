@@ -77,32 +77,32 @@ public final class ACPServer implements AutoCloseable {
     return client.async(() -> completeTurn(request));
   }
 
-  public Optional<String> sessionStatus(AcpSessionStatusRequest request) {
+  public AcpSessionStatusResponse sessionStatus(AcpSessionStatusRequest request) {
     AcpSessionStatusRequest prepared = Optional.ofNullable(request).orElseGet(() -> AcpSessionStatusRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     AcpSessionStatusResponse response = client.call("acp.session_status", Json.enc(prepared, AcpSessionStatusRequest::encode), AcpSessionStatusResponse::decode);
-    return response.status();
+    return response;
   }
 
   /** The async counterpart of `session_status`. */
-  public CompletableFuture<Optional<String>> sessionStatusAsync(AcpSessionStatusRequest request) {
+  public CompletableFuture<AcpSessionStatusResponse> sessionStatusAsync(AcpSessionStatusRequest request) {
     return client.async(() -> sessionStatus(request));
   }
 
-  private JsonNode serveRpcImpl(AcpServeRpcRequest request, Map<String, ToolHandler> handlers, CompletableFuture<Void> cancel, boolean allowAsync) {
+  private AcpServeRpcResponse serveRpcImpl(AcpServeRpcRequest request, Map<String, ToolHandler> handlers, CompletableFuture<Void> cancel, boolean allowAsync) {
     AcpServeRpcRequest prepared = Optional.ofNullable(request).orElseGet(() -> AcpServeRpcRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     AcpServeRpcResponse response = AcpServeRpcResponse.decode(client.runHandlers("acp.serve_rpc", Json.enc(prepared, AcpServeRpcRequest::encode), handlers, cancel, allowAsync));
-    return response.response();
+    return response;
   }
 
   /** `serve_rpc`: the request, the handlers by registered name and the cancellation primitive. */
-  public JsonNode serveRpc(AcpServeRpcRequest request, Map<String, ToolHandler> handlers, CompletableFuture<Void> cancel) {
+  public AcpServeRpcResponse serveRpc(AcpServeRpcRequest request, Map<String, ToolHandler> handlers, CompletableFuture<Void> cancel) {
     return serveRpcImpl(request, handlers, cancel, false);
   }
 
   /** The async counterpart of `serve_rpc`. */
-  public CompletableFuture<JsonNode> serveRpcAsync(AcpServeRpcRequest request, Map<String, ToolHandler> handlers, CompletableFuture<Void> cancel) {
+  public CompletableFuture<AcpServeRpcResponse> serveRpcAsync(AcpServeRpcRequest request, Map<String, ToolHandler> handlers, CompletableFuture<Void> cancel) {
     return client.async(() -> serveRpcImpl(request, handlers, cancel, true));
   }
 }

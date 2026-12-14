@@ -53,183 +53,183 @@ public final class AsyncJobStore implements AutoCloseable {
     });
   }
 
-  public AsyncJobsLaunchResponseJob launch(AsyncJobsLaunchRequest request) {
+  public AsyncJobsLaunchResponse launch(AsyncJobsLaunchRequest request) {
     AsyncJobsLaunchRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncJobsLaunchRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     AsyncJobsLaunchResponse response = client.call("async_jobs.launch", Json.enc(prepared, AsyncJobsLaunchRequest::encode), AsyncJobsLaunchResponse::decode);
-    return response.job();
+    return response;
   }
 
   /** The async counterpart of `launch`. */
-  public CompletableFuture<AsyncJobsLaunchResponseJob> launchAsync(AsyncJobsLaunchRequest request) {
+  public CompletableFuture<AsyncJobsLaunchResponse> launchAsync(AsyncJobsLaunchRequest request) {
     return client.async(() -> launch(request));
   }
 
-  public Optional<AsyncJobsGetResponseJob> get(AsyncJobsGetRequest request) {
+  public AsyncJobsGetResponse get(AsyncJobsGetRequest request) {
     AsyncJobsGetRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncJobsGetRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     AsyncJobsGetResponse response = client.call("async_jobs.get", Json.enc(prepared, AsyncJobsGetRequest::encode), AsyncJobsGetResponse::decode);
-    return response.job();
+    return response;
   }
 
   /** The async counterpart of `get`. */
-  public CompletableFuture<Optional<AsyncJobsGetResponseJob>> getAsync(AsyncJobsGetRequest request) {
+  public CompletableFuture<AsyncJobsGetResponse> getAsync(AsyncJobsGetRequest request) {
     return client.async(() -> get(request));
   }
 
-  public List<AsyncJobsListResponseJobsItem> list(AsyncJobsListRequest request) {
+  public AsyncJobsListResponse list(AsyncJobsListRequest request) {
     AsyncJobsListRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncJobsListRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     AsyncJobsListResponse response = client.call("async_jobs.list", Json.enc(prepared, AsyncJobsListRequest::encode), AsyncJobsListResponse::decode);
-    return response.jobs();
+    return response;
   }
 
   /** The async counterpart of `list`. */
-  public CompletableFuture<List<AsyncJobsListResponseJobsItem>> listAsync(AsyncJobsListRequest request) {
+  public CompletableFuture<AsyncJobsListResponse> listAsync(AsyncJobsListRequest request) {
     return client.async(() -> list(request));
   }
 
-  public AsyncJobsUpdateResponseJob update(AsyncJobsUpdateRequest request) {
+  public AsyncJobsUpdateResponse update(AsyncJobsUpdateRequest request) {
     AsyncJobsUpdateRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncJobsUpdateRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     AsyncJobsUpdateResponse response = client.call("async_jobs.update", Json.enc(prepared, AsyncJobsUpdateRequest::encode), AsyncJobsUpdateResponse::decode);
-    return response.job();
+    return response;
   }
 
   /** The async counterpart of `update`. */
-  public CompletableFuture<AsyncJobsUpdateResponseJob> updateAsync(AsyncJobsUpdateRequest request) {
+  public CompletableFuture<AsyncJobsUpdateResponse> updateAsync(AsyncJobsUpdateRequest request) {
     return client.async(() -> update(request));
   }
 
-  public AsyncJobsCompleteResponseJob complete(AsyncJobsCompleteRequest request) {
+  public AsyncJobsCompleteResponse complete(AsyncJobsCompleteRequest request) {
     AsyncJobsCompleteRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncJobsCompleteRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     AsyncJobsCompleteResponse response = client.call("async_jobs.complete", Json.enc(prepared, AsyncJobsCompleteRequest::encode), AsyncJobsCompleteResponse::decode);
-    return response.job();
+    return response;
   }
 
   /** The async counterpart of `complete`. */
-  public CompletableFuture<AsyncJobsCompleteResponseJob> completeAsync(AsyncJobsCompleteRequest request) {
+  public CompletableFuture<AsyncJobsCompleteResponse> completeAsync(AsyncJobsCompleteRequest request) {
     return client.async(() -> complete(request));
   }
 
-  public AsyncJobsFailResponseJob fail(AsyncJobsFailRequest request) {
+  public AsyncJobsFailResponse fail(AsyncJobsFailRequest request) {
     AsyncJobsFailRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncJobsFailRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     AsyncJobsFailResponse response = client.call("async_jobs.fail", Json.enc(prepared, AsyncJobsFailRequest::encode), AsyncJobsFailResponse::decode);
-    return response.job();
+    return response;
   }
 
   /** The async counterpart of `fail`. */
-  public CompletableFuture<AsyncJobsFailResponseJob> failAsync(AsyncJobsFailRequest request) {
+  public CompletableFuture<AsyncJobsFailResponse> failAsync(AsyncJobsFailRequest request) {
     return client.async(() -> fail(request));
   }
 
-  public AsyncJobsCancelResponseJob cancel(AsyncJobsCancelRequest request) {
+  public AsyncJobsCancelResponse cancel(AsyncJobsCancelRequest request) {
     AsyncJobsCancelRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncJobsCancelRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     AsyncJobsCancelResponse response = client.call("async_jobs.cancel", Json.enc(prepared, AsyncJobsCancelRequest::encode), AsyncJobsCancelResponse::decode);
-    return response.job();
+    return response;
   }
 
   /** The async counterpart of `cancel`. */
-  public CompletableFuture<AsyncJobsCancelResponseJob> cancelAsync(AsyncJobsCancelRequest request) {
+  public CompletableFuture<AsyncJobsCancelResponse> cancelAsync(AsyncJobsCancelRequest request) {
     return client.async(() -> cancel(request));
   }
 
-  public AsyncJobsReconcileResponseJob reconcile(AsyncJobsReconcileRequest request) {
+  public AsyncJobsReconcileResponse reconcile(AsyncJobsReconcileRequest request) {
     AsyncJobsReconcileRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncJobsReconcileRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     AsyncJobsReconcileResponse response = client.call("async_jobs.reconcile", Json.enc(prepared, AsyncJobsReconcileRequest::encode), AsyncJobsReconcileResponse::decode);
-    return response.job();
+    return response;
   }
 
   /** The async counterpart of `reconcile`. */
-  public CompletableFuture<AsyncJobsReconcileResponseJob> reconcileAsync(AsyncJobsReconcileRequest request) {
+  public CompletableFuture<AsyncJobsReconcileResponse> reconcileAsync(AsyncJobsReconcileRequest request) {
     return client.async(() -> reconcile(request));
   }
 
-  public Optional<Map<String, JsonNode>> claim(AsyncJobsClaimRequest request) {
+  public AsyncJobsClaimResponse claim(AsyncJobsClaimRequest request) {
     AsyncJobsClaimRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncJobsClaimRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     AsyncJobsClaimResponse response = client.call("async_jobs.claim", Json.enc(prepared, AsyncJobsClaimRequest::encode), AsyncJobsClaimResponse::decode);
-    return response.job();
+    return response;
   }
 
   /** The async counterpart of `claim`. */
-  public CompletableFuture<Optional<Map<String, JsonNode>>> claimAsync(AsyncJobsClaimRequest request) {
+  public CompletableFuture<AsyncJobsClaimResponse> claimAsync(AsyncJobsClaimRequest request) {
     return client.async(() -> claim(request));
   }
 
-  public Map<String, JsonNode> renew(AsyncJobsRenewRequest request) {
+  public AsyncJobsRenewResponse renew(AsyncJobsRenewRequest request) {
     AsyncJobsRenewRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncJobsRenewRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     AsyncJobsRenewResponse response = client.call("async_jobs.renew", Json.enc(prepared, AsyncJobsRenewRequest::encode), AsyncJobsRenewResponse::decode);
-    return response.job();
+    return response;
   }
 
   /** The async counterpart of `renew`. */
-  public CompletableFuture<Map<String, JsonNode>> renewAsync(AsyncJobsRenewRequest request) {
+  public CompletableFuture<AsyncJobsRenewResponse> renewAsync(AsyncJobsRenewRequest request) {
     return client.async(() -> renew(request));
   }
 
-  public Boolean releaseClaim(AsyncJobsReleaseRequest request) {
+  public AsyncJobsReleaseResponse releaseClaim(AsyncJobsReleaseRequest request) {
     AsyncJobsReleaseRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncJobsReleaseRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     AsyncJobsReleaseResponse response = client.call("async_jobs.release", Json.enc(prepared, AsyncJobsReleaseRequest::encode), AsyncJobsReleaseResponse::decode);
-    return response.released();
+    return response;
   }
 
   /** The async counterpart of `release_claim`. */
-  public CompletableFuture<Boolean> releaseClaimAsync(AsyncJobsReleaseRequest request) {
+  public CompletableFuture<AsyncJobsReleaseResponse> releaseClaimAsync(AsyncJobsReleaseRequest request) {
     return client.async(() -> releaseClaim(request));
   }
 
-  public Map<String, JsonNode> completeClaimed(AsyncJobsCompleteClaimedRequest request) {
+  public AsyncJobsCompleteClaimedResponse completeClaimed(AsyncJobsCompleteClaimedRequest request) {
     AsyncJobsCompleteClaimedRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncJobsCompleteClaimedRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     AsyncJobsCompleteClaimedResponse response = client.call("async_jobs.complete_claimed", Json.enc(prepared, AsyncJobsCompleteClaimedRequest::encode), AsyncJobsCompleteClaimedResponse::decode);
-    return response.job();
+    return response;
   }
 
   /** The async counterpart of `complete_claimed`. */
-  public CompletableFuture<Map<String, JsonNode>> completeClaimedAsync(AsyncJobsCompleteClaimedRequest request) {
+  public CompletableFuture<AsyncJobsCompleteClaimedResponse> completeClaimedAsync(AsyncJobsCompleteClaimedRequest request) {
     return client.async(() -> completeClaimed(request));
   }
 
-  public Map<String, JsonNode> failClaimed(AsyncJobsFailClaimedRequest request) {
+  public AsyncJobsFailClaimedResponse failClaimed(AsyncJobsFailClaimedRequest request) {
     AsyncJobsFailClaimedRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncJobsFailClaimedRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     AsyncJobsFailClaimedResponse response = client.call("async_jobs.fail_claimed", Json.enc(prepared, AsyncJobsFailClaimedRequest::encode), AsyncJobsFailClaimedResponse::decode);
-    return response.job();
+    return response;
   }
 
   /** The async counterpart of `fail_claimed`. */
-  public CompletableFuture<Map<String, JsonNode>> failClaimedAsync(AsyncJobsFailClaimedRequest request) {
+  public CompletableFuture<AsyncJobsFailClaimedResponse> failClaimedAsync(AsyncJobsFailClaimedRequest request) {
     return client.async(() -> failClaimed(request));
   }
 
-  public Map<String, JsonNode> cancelClaimed(AsyncJobsCancelClaimedRequest request) {
+  public AsyncJobsCancelClaimedResponse cancelClaimed(AsyncJobsCancelClaimedRequest request) {
     AsyncJobsCancelClaimedRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncJobsCancelClaimedRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     AsyncJobsCancelClaimedResponse response = client.call("async_jobs.cancel_claimed", Json.enc(prepared, AsyncJobsCancelClaimedRequest::encode), AsyncJobsCancelClaimedResponse::decode);
-    return response.job();
+    return response;
   }
 
   /** The async counterpart of `cancel_claimed`. */
-  public CompletableFuture<Map<String, JsonNode>> cancelClaimedAsync(AsyncJobsCancelClaimedRequest request) {
+  public CompletableFuture<AsyncJobsCancelClaimedResponse> cancelClaimedAsync(AsyncJobsCancelClaimedRequest request) {
     return client.async(() -> cancelClaimed(request));
   }
 
-  public Map<String, JsonNode> updateClaimed(AsyncJobsUpdateClaimedRequest request) {
+  public AsyncJobsUpdateClaimedResponse updateClaimed(AsyncJobsUpdateClaimedRequest request) {
     AsyncJobsUpdateClaimedRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncJobsUpdateClaimedRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     AsyncJobsUpdateClaimedResponse response = client.call("async_jobs.update_claimed", Json.enc(prepared, AsyncJobsUpdateClaimedRequest::encode), AsyncJobsUpdateClaimedResponse::decode);
-    return response.job();
+    return response;
   }
 
   /** The async counterpart of `update_claimed`. */
-  public CompletableFuture<Map<String, JsonNode>> updateClaimedAsync(AsyncJobsUpdateClaimedRequest request) {
+  public CompletableFuture<AsyncJobsUpdateClaimedResponse> updateClaimedAsync(AsyncJobsUpdateClaimedRequest request) {
     return client.async(() -> updateClaimed(request));
   }
 

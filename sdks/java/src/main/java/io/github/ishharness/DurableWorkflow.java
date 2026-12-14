@@ -67,13 +67,13 @@ public final class DurableWorkflow implements AutoCloseable {
     return client.async(() -> runStep(request));
   }
 
-  public String stepKey(WorkflowStepKeyRequest request) {
+  public WorkflowStepKeyResponse stepKey(WorkflowStepKeyRequest request) {
     WorkflowStepKeyResponse response = client.call("workflow.step_key", Json.enc(request, WorkflowStepKeyRequest::encode), WorkflowStepKeyResponse::decode);
-    return response.stepKey();
+    return response;
   }
 
   /** The async counterpart of `step_key`. */
-  public CompletableFuture<String> stepKeyAsync(WorkflowStepKeyRequest request) {
+  public CompletableFuture<WorkflowStepKeyResponse> stepKeyAsync(WorkflowStepKeyRequest request) {
     return client.async(() -> stepKey(request));
   }
 
@@ -137,28 +137,16 @@ public final class DurableWorkflow implements AutoCloseable {
     return client.async(() -> reconcileClaim(request));
   }
 
-  public List<PersistenceWorkflowStepsResponseStepsItem> steps(PersistenceWorkflowStepsRequest request) {
+  public PersistenceWorkflowStepsResponse steps(PersistenceWorkflowStepsRequest request) {
     PersistenceWorkflowStepsRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceWorkflowStepsRequest.builder().build()).toBuilder()
         .handle(handle.id()).workflowId(request.workflowId().or(() -> options.workflowId()).orElse(null)).build();
     PersistenceWorkflowStepsResponse response = client.call("persistence.workflow.steps", Json.enc(prepared, PersistenceWorkflowStepsRequest::encode), PersistenceWorkflowStepsResponse::decode);
-    return response.steps();
+    return response;
   }
 
   /** The async counterpart of `steps`. */
-  public CompletableFuture<List<PersistenceWorkflowStepsResponseStepsItem>> stepsAsync(PersistenceWorkflowStepsRequest request) {
+  public CompletableFuture<PersistenceWorkflowStepsResponse> stepsAsync(PersistenceWorkflowStepsRequest request) {
     return client.async(() -> steps(request));
-  }
-
-  public List<PersistenceWorkflowStepsResponseExecutionClaimsItem> executionClaims(PersistenceWorkflowStepsRequest request) {
-    PersistenceWorkflowStepsRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceWorkflowStepsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).workflowId(request.workflowId().or(() -> options.workflowId()).orElse(null)).build();
-    PersistenceWorkflowStepsResponse response = client.call("persistence.workflow.steps", Json.enc(prepared, PersistenceWorkflowStepsRequest::encode), PersistenceWorkflowStepsResponse::decode);
-    return response.executionClaims();
-  }
-
-  /** The async counterpart of `execution_claims`. */
-  public CompletableFuture<List<PersistenceWorkflowStepsResponseExecutionClaimsItem>> executionClaimsAsync(PersistenceWorkflowStepsRequest request) {
-    return client.async(() -> executionClaims(request));
   }
 
   private WorkflowCallbackStepRunResponse runHostStepImpl(WorkflowCallbackStepRunRequest request, ToolHandler handler, CompletableFuture<Void> cancel, boolean allowAsync) {

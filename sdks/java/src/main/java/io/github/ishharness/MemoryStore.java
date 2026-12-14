@@ -67,15 +67,15 @@ public final class MemoryStore implements AutoCloseable {
     });
   }
 
-  public Optional<String> get(MemoryGetRequest request) {
+  public MemoryGetResponse get(MemoryGetRequest request) {
     MemoryGetRequest prepared = Optional.ofNullable(request).orElseGet(() -> MemoryGetRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     MemoryGetResponse response = client.call("memory.get", Json.enc(prepared, MemoryGetRequest::encode), MemoryGetResponse::decode);
-    return response.value();
+    return response;
   }
 
   /** The async counterpart of `get`. */
-  public CompletableFuture<Optional<String>> getAsync(MemoryGetRequest request) {
+  public CompletableFuture<MemoryGetResponse> getAsync(MemoryGetRequest request) {
     return client.async(() -> get(request));
   }
 
@@ -91,27 +91,27 @@ public final class MemoryStore implements AutoCloseable {
     return client.async(() -> search(request));
   }
 
-  public String recallFormatted(MemoryRecallRequest request) {
+  public MemoryRecallResponse recallFormatted(MemoryRecallRequest request) {
     MemoryRecallRequest prepared = Optional.ofNullable(request).orElseGet(() -> MemoryRecallRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     MemoryRecallResponse response = client.call("memory.recall", Json.enc(prepared, MemoryRecallRequest::encode), MemoryRecallResponse::decode);
-    return response.text();
+    return response;
   }
 
   /** The async counterpart of `recall_formatted`. */
-  public CompletableFuture<String> recallFormattedAsync(MemoryRecallRequest request) {
+  public CompletableFuture<MemoryRecallResponse> recallFormattedAsync(MemoryRecallRequest request) {
     return client.async(() -> recallFormatted(request));
   }
 
-  public String getSystemPromptBlock(MemoryPromptRequest request) {
+  public MemoryPromptResponse getSystemPromptBlock(MemoryPromptRequest request) {
     MemoryPromptRequest prepared = Optional.ofNullable(request).orElseGet(() -> MemoryPromptRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     MemoryPromptResponse response = client.call("memory.prompt", Json.enc(prepared, MemoryPromptRequest::encode), MemoryPromptResponse::decode);
-    return response.promptBlock();
+    return response;
   }
 
   /** The async counterpart of `get_system_prompt_block`. */
-  public CompletableFuture<String> getSystemPromptBlockAsync(MemoryPromptRequest request) {
+  public CompletableFuture<MemoryPromptResponse> getSystemPromptBlockAsync(MemoryPromptRequest request) {
     return client.async(() -> getSystemPromptBlock(request));
   }
 
@@ -129,15 +129,15 @@ public final class MemoryStore implements AutoCloseable {
     });
   }
 
-  public List<MemoryAgentToolsResponseToolsItem> agentTools(MemoryAgentToolsRequest request) {
+  public MemoryAgentToolsResponse agentTools(MemoryAgentToolsRequest request) {
     MemoryAgentToolsRequest prepared = Optional.ofNullable(request).orElseGet(() -> MemoryAgentToolsRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     MemoryAgentToolsResponse response = client.call("memory.agent_tools", Json.enc(prepared, MemoryAgentToolsRequest::encode), MemoryAgentToolsResponse::decode);
-    return response.tools();
+    return response;
   }
 
   /** The async counterpart of `agent_tools`. */
-  public CompletableFuture<List<MemoryAgentToolsResponseToolsItem>> agentToolsAsync(MemoryAgentToolsRequest request) {
+  public CompletableFuture<MemoryAgentToolsResponse> agentToolsAsync(MemoryAgentToolsRequest request) {
     return client.async(() -> agentTools(request));
   }
 }

@@ -79,15 +79,15 @@ public final class WorkflowGraphBuilder implements AutoCloseable {
     return client.async(() -> addNode(request));
   }
 
-  public Long addEdge(WorkflowGraphAddEdgeRequest request) {
+  public WorkflowGraphAddEdgeResponse addEdge(WorkflowGraphAddEdgeRequest request) {
     WorkflowGraphAddEdgeRequest prepared = Optional.ofNullable(request).orElseGet(() -> WorkflowGraphAddEdgeRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     WorkflowGraphAddEdgeResponse response = client.call("workflow.graph.add_edge", Json.enc(prepared, WorkflowGraphAddEdgeRequest::encode), WorkflowGraphAddEdgeResponse::decode);
-    return response.targets();
+    return response;
   }
 
   /** The async counterpart of `add_edge`. */
-  public CompletableFuture<Long> addEdgeAsync(WorkflowGraphAddEdgeRequest request) {
+  public CompletableFuture<WorkflowGraphAddEdgeResponse> addEdgeAsync(WorkflowGraphAddEdgeRequest request) {
     return client.async(() -> addEdge(request));
   }
 
@@ -105,15 +105,15 @@ public final class WorkflowGraphBuilder implements AutoCloseable {
     });
   }
 
-  public Long addConditional(WorkflowGraphAddConditionalRequest request) {
+  public WorkflowGraphAddConditionalResponse addConditional(WorkflowGraphAddConditionalRequest request) {
     WorkflowGraphAddConditionalRequest prepared = Optional.ofNullable(request).orElseGet(() -> WorkflowGraphAddConditionalRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     WorkflowGraphAddConditionalResponse response = client.call("workflow.graph.add_conditional", Json.enc(prepared, WorkflowGraphAddConditionalRequest::encode), WorkflowGraphAddConditionalResponse::decode);
-    return response.branches();
+    return response;
   }
 
   /** The async counterpart of `add_conditional`. */
-  public CompletableFuture<Long> addConditionalAsync(WorkflowGraphAddConditionalRequest request) {
+  public CompletableFuture<WorkflowGraphAddConditionalResponse> addConditionalAsync(WorkflowGraphAddConditionalRequest request) {
     return client.async(() -> addConditional(request));
   }
 

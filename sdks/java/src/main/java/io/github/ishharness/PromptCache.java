@@ -37,13 +37,13 @@ public final class PromptCache implements AutoCloseable {
     });
   }
 
-  public ModelCacheableTextResponseBlock markCacheableText(ModelCacheableTextRequest request) {
+  public ModelCacheableTextResponse markCacheableText(ModelCacheableTextRequest request) {
     ModelCacheableTextResponse response = client.call("model.cacheable_text", Json.enc(request, ModelCacheableTextRequest::encode), ModelCacheableTextResponse::decode);
-    return response.block();
+    return response;
   }
 
   /** The async counterpart of `mark_cacheable_text`. */
-  public CompletableFuture<ModelCacheableTextResponseBlock> markCacheableTextAsync(ModelCacheableTextRequest request) {
+  public CompletableFuture<ModelCacheableTextResponse> markCacheableTextAsync(ModelCacheableTextRequest request) {
     return client.async(() -> markCacheableText(request));
   }
 }

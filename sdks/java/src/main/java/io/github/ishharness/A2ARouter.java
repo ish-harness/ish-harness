@@ -53,51 +53,51 @@ public final class A2ARouter implements AutoCloseable {
     });
   }
 
-  public Optional<Boolean> registerEndpoint(A2aEndpointRegisterRequest request) {
+  public A2aEndpointRegisterResponse registerEndpoint(A2aEndpointRegisterRequest request) {
     A2aEndpointRegisterRequest prepared = Optional.ofNullable(request).orElseGet(() -> A2aEndpointRegisterRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     A2aEndpointRegisterResponse response = client.call("a2a.endpoint.register", Json.enc(prepared, A2aEndpointRegisterRequest::encode), A2aEndpointRegisterResponse::decode);
-    return response.registered();
+    return response;
   }
 
   /** The async counterpart of `register_endpoint`. */
-  public CompletableFuture<Optional<Boolean>> registerEndpointAsync(A2aEndpointRegisterRequest request) {
+  public CompletableFuture<A2aEndpointRegisterResponse> registerEndpointAsync(A2aEndpointRegisterRequest request) {
     return client.async(() -> registerEndpoint(request));
   }
 
-  public Optional<Boolean> unregisterEndpoint(A2aEndpointUnregisterRequest request) {
+  public A2aEndpointUnregisterResponse unregisterEndpoint(A2aEndpointUnregisterRequest request) {
     A2aEndpointUnregisterRequest prepared = Optional.ofNullable(request).orElseGet(() -> A2aEndpointUnregisterRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     A2aEndpointUnregisterResponse response = client.call("a2a.endpoint.unregister", Json.enc(prepared, A2aEndpointUnregisterRequest::encode), A2aEndpointUnregisterResponse::decode);
-    return response.removed();
+    return response;
   }
 
   /** The async counterpart of `unregister_endpoint`. */
-  public CompletableFuture<Optional<Boolean>> unregisterEndpointAsync(A2aEndpointUnregisterRequest request) {
+  public CompletableFuture<A2aEndpointUnregisterResponse> unregisterEndpointAsync(A2aEndpointUnregisterRequest request) {
     return client.async(() -> unregisterEndpoint(request));
   }
 
-  public A2aMessageCreateResponseMessage createMessage(A2aMessageCreateRequest request) {
+  public A2aMessageCreateResponse createMessage(A2aMessageCreateRequest request) {
     A2aMessageCreateRequest prepared = Optional.ofNullable(request).orElseGet(() -> A2aMessageCreateRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     A2aMessageCreateResponse response = client.call("a2a.message.create", Json.enc(prepared, A2aMessageCreateRequest::encode), A2aMessageCreateResponse::decode);
-    return response.message();
+    return response;
   }
 
   /** The async counterpart of `create_message`. */
-  public CompletableFuture<A2aMessageCreateResponseMessage> createMessageAsync(A2aMessageCreateRequest request) {
+  public CompletableFuture<A2aMessageCreateResponse> createMessageAsync(A2aMessageCreateRequest request) {
     return client.async(() -> createMessage(request));
   }
 
-  public Boolean appendMessage(A2aMessageAppendRequest request) {
+  public A2aMessageAppendResponse appendMessage(A2aMessageAppendRequest request) {
     A2aMessageAppendRequest prepared = Optional.ofNullable(request).orElseGet(() -> A2aMessageAppendRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     A2aMessageAppendResponse response = client.call("a2a.message.append", Json.enc(prepared, A2aMessageAppendRequest::encode), A2aMessageAppendResponse::decode);
-    return response.appended();
+    return response;
   }
 
   /** The async counterpart of `append_message`. */
-  public CompletableFuture<Boolean> appendMessageAsync(A2aMessageAppendRequest request) {
+  public CompletableFuture<A2aMessageAppendResponse> appendMessageAsync(A2aMessageAppendRequest request) {
     return client.async(() -> appendMessage(request));
   }
 
@@ -113,15 +113,15 @@ public final class A2ARouter implements AutoCloseable {
     return client.async(() -> routeMessage(request));
   }
 
-  public List<JsonNode> history(A2aHistoryRequest request) {
+  public A2aHistoryResponse history(A2aHistoryRequest request) {
     A2aHistoryRequest prepared = Optional.ofNullable(request).orElseGet(() -> A2aHistoryRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     A2aHistoryResponse response = client.call("a2a.history", Json.enc(prepared, A2aHistoryRequest::encode), A2aHistoryResponse::decode);
-    return response.messages();
+    return response;
   }
 
   /** The async counterpart of `history`. */
-  public CompletableFuture<List<JsonNode>> historyAsync(A2aHistoryRequest request) {
+  public CompletableFuture<A2aHistoryResponse> historyAsync(A2aHistoryRequest request) {
     return client.async(() -> history(request));
   }
 
@@ -147,15 +147,15 @@ public final class A2ARouter implements AutoCloseable {
     return client.async(() -> limits(request));
   }
 
-  public Boolean clear(A2aClearRequest request) {
+  public A2aClearResponse clear(A2aClearRequest request) {
     A2aClearRequest prepared = Optional.ofNullable(request).orElseGet(() -> A2aClearRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     A2aClearResponse response = client.call("a2a.clear", Json.enc(prepared, A2aClearRequest::encode), A2aClearResponse::decode);
-    return response.cleared();
+    return response;
   }
 
   /** The async counterpart of `clear`. */
-  public CompletableFuture<Boolean> clearAsync(A2aClearRequest request) {
+  public CompletableFuture<A2aClearResponse> clearAsync(A2aClearRequest request) {
     return client.async(() -> clear(request));
   }
 

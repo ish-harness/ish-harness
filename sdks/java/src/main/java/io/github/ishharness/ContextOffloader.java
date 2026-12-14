@@ -37,13 +37,13 @@ public final class ContextOffloader implements AutoCloseable {
     });
   }
 
-  public Optional<String> offload(ContextOffloadOutputRequest request) {
+  public ContextOffloadOutputResponse offload(ContextOffloadOutputRequest request) {
     ContextOffloadOutputResponse response = client.call("context.offload_output", Json.enc(request, ContextOffloadOutputRequest::encode), ContextOffloadOutputResponse::decode);
-    return response.offloaded();
+    return response;
   }
 
   /** The async counterpart of `offload`. */
-  public CompletableFuture<Optional<String>> offloadAsync(ContextOffloadOutputRequest request) {
+  public CompletableFuture<ContextOffloadOutputResponse> offloadAsync(ContextOffloadOutputRequest request) {
     return client.async(() -> offload(request));
   }
 }

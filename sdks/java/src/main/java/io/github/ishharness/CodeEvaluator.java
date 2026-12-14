@@ -37,25 +37,25 @@ public final class CodeEvaluator implements AutoCloseable {
     });
   }
 
-  public String evalCode(SandboxEvalExpressionRequest request) {
+  public SandboxEvalExpressionResponse evalCode(SandboxEvalExpressionRequest request) {
     SandboxEvalExpressionResponse response = client.call("sandbox.eval_expression", Json.enc(request, SandboxEvalExpressionRequest::encode), SandboxEvalExpressionResponse::decode);
-    return response.output();
+    return response;
   }
 
   /** The async counterpart of `eval_code`. */
-  public CompletableFuture<String> evalCodeAsync(SandboxEvalExpressionRequest request) {
+  public CompletableFuture<SandboxEvalExpressionResponse> evalCodeAsync(SandboxEvalExpressionRequest request) {
     return client.async(() -> evalCode(request));
   }
 
-  public List<Map<String, JsonNode>> agentTools(SandboxToolsRequest request) {
+  public SandboxToolsResponse agentTools(SandboxToolsRequest request) {
     SandboxToolsRequest prepared = Optional.ofNullable(request).orElseGet(() -> SandboxToolsRequest.builder().build()).toBuilder()
         .tool("eval_code").build();
     SandboxToolsResponse response = client.call("sandbox.tools", Json.enc(prepared, SandboxToolsRequest::encode), SandboxToolsResponse::decode);
-    return response.tools();
+    return response;
   }
 
   /** The async counterpart of `agent_tools`. */
-  public CompletableFuture<List<Map<String, JsonNode>>> agentToolsAsync(SandboxToolsRequest request) {
+  public CompletableFuture<SandboxToolsResponse> agentToolsAsync(SandboxToolsRequest request) {
     return client.async(() -> agentTools(request));
   }
 }

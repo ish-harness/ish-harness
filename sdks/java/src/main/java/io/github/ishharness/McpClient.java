@@ -61,93 +61,93 @@ public final class McpClient implements AutoCloseable {
   }
 
   /** The server's tools (tools/list, every page). */
-  public List<Map<String, JsonNode>> listTools(McpTransportListToolsRequest request) {
+  public McpTransportListToolsResponse listTools(McpTransportListToolsRequest request) {
     McpTransportListToolsRequest prepared = Optional.ofNullable(request).orElseGet(() -> McpTransportListToolsRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     McpTransportListToolsResponse response = client.call("mcp.transport.list_tools", Json.enc(prepared, McpTransportListToolsRequest::encode), McpTransportListToolsResponse::decode);
-    return response.tools();
+    return response;
   }
 
   /** The async counterpart of `list_tools`. */
-  public CompletableFuture<List<Map<String, JsonNode>>> listToolsAsync(McpTransportListToolsRequest request) {
+  public CompletableFuture<McpTransportListToolsResponse> listToolsAsync(McpTransportListToolsRequest request) {
     return client.async(() -> listTools(request));
   }
 
   /** Call one tool (tools/call); returns its text result (an error result's text included). */
-  public String callTool(McpTransportCallToolRequest request) {
+  public McpTransportCallToolResponse callTool(McpTransportCallToolRequest request) {
     McpTransportCallToolRequest prepared = Optional.ofNullable(request).orElseGet(() -> McpTransportCallToolRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     McpTransportCallToolResponse response = client.call("mcp.transport.call_tool", Json.enc(prepared, McpTransportCallToolRequest::encode), McpTransportCallToolResponse::decode);
-    return response.text();
+    return response;
   }
 
   /** The async counterpart of `call_tool`. */
-  public CompletableFuture<String> callToolAsync(McpTransportCallToolRequest request) {
+  public CompletableFuture<McpTransportCallToolResponse> callToolAsync(McpTransportCallToolRequest request) {
     return client.async(() -> callTool(request));
   }
 
   /** The server's resources (resources/list, every page). */
-  public List<Map<String, JsonNode>> listResources(McpTransportListResourcesRequest request) {
+  public McpTransportListResourcesResponse listResources(McpTransportListResourcesRequest request) {
     McpTransportListResourcesRequest prepared = Optional.ofNullable(request).orElseGet(() -> McpTransportListResourcesRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     McpTransportListResourcesResponse response = client.call("mcp.transport.list_resources", Json.enc(prepared, McpTransportListResourcesRequest::encode), McpTransportListResourcesResponse::decode);
-    return response.resources();
+    return response;
   }
 
   /** The async counterpart of `list_resources`. */
-  public CompletableFuture<List<Map<String, JsonNode>>> listResourcesAsync(McpTransportListResourcesRequest request) {
+  public CompletableFuture<McpTransportListResourcesResponse> listResourcesAsync(McpTransportListResourcesRequest request) {
     return client.async(() -> listResources(request));
   }
 
   /** Read one resource (resources/read). */
-  public JsonNode readResource(McpTransportReadResourceRequest request) {
+  public McpTransportReadResourceResponse readResource(McpTransportReadResourceRequest request) {
     McpTransportReadResourceRequest prepared = Optional.ofNullable(request).orElseGet(() -> McpTransportReadResourceRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     McpTransportReadResourceResponse response = client.call("mcp.transport.read_resource", Json.enc(prepared, McpTransportReadResourceRequest::encode), McpTransportReadResourceResponse::decode);
-    return response.resource();
+    return response;
   }
 
   /** The async counterpart of `read_resource`. */
-  public CompletableFuture<JsonNode> readResourceAsync(McpTransportReadResourceRequest request) {
+  public CompletableFuture<McpTransportReadResourceResponse> readResourceAsync(McpTransportReadResourceRequest request) {
     return client.async(() -> readResource(request));
   }
 
   /** The server's prompts (prompts/list, every page). */
-  public List<Map<String, JsonNode>> listPrompts(McpTransportListPromptsRequest request) {
+  public McpTransportListPromptsResponse listPrompts(McpTransportListPromptsRequest request) {
     McpTransportListPromptsRequest prepared = Optional.ofNullable(request).orElseGet(() -> McpTransportListPromptsRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     McpTransportListPromptsResponse response = client.call("mcp.transport.list_prompts", Json.enc(prepared, McpTransportListPromptsRequest::encode), McpTransportListPromptsResponse::decode);
-    return response.prompts();
+    return response;
   }
 
   /** The async counterpart of `list_prompts`. */
-  public CompletableFuture<List<Map<String, JsonNode>>> listPromptsAsync(McpTransportListPromptsRequest request) {
+  public CompletableFuture<McpTransportListPromptsResponse> listPromptsAsync(McpTransportListPromptsRequest request) {
     return client.async(() -> listPrompts(request));
   }
 
   /** Get one prompt (prompts/get). */
-  public JsonNode getPrompt(McpTransportGetPromptRequest request) {
+  public McpTransportGetPromptResponse getPrompt(McpTransportGetPromptRequest request) {
     McpTransportGetPromptRequest prepared = Optional.ofNullable(request).orElseGet(() -> McpTransportGetPromptRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     McpTransportGetPromptResponse response = client.call("mcp.transport.get_prompt", Json.enc(prepared, McpTransportGetPromptRequest::encode), McpTransportGetPromptResponse::decode);
-    return response.prompt();
+    return response;
   }
 
   /** The async counterpart of `get_prompt`. */
-  public CompletableFuture<JsonNode> getPromptAsync(McpTransportGetPromptRequest request) {
+  public CompletableFuture<McpTransportGetPromptResponse> getPromptAsync(McpTransportGetPromptRequest request) {
     return client.async(() -> getPrompt(request));
   }
 
   /** Send any MCP request method; returns its result. */
-  public JsonNode request(McpTransportRequestRequest request) {
+  public McpTransportRequestResponse request(McpTransportRequestRequest request) {
     McpTransportRequestRequest prepared = Optional.ofNullable(request).orElseGet(() -> McpTransportRequestRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     McpTransportRequestResponse response = client.call("mcp.transport.request", Json.enc(prepared, McpTransportRequestRequest::encode), McpTransportRequestResponse::decode);
-    return response.result();
+    return response;
   }
 
   /** The async counterpart of `request`. */
-  public CompletableFuture<JsonNode> requestAsync(McpTransportRequestRequest request) {
+  public CompletableFuture<McpTransportRequestResponse> requestAsync(McpTransportRequestRequest request) {
     return client.async(() -> request(request));
   }
 
@@ -166,15 +166,15 @@ public final class McpClient implements AutoCloseable {
   }
 
   /** List the server's tools (tools/list, every page) and return one agent tool descriptor per tool. Pass the descriptors as agent.run tools: Rust executes each through mcp.transport.call (call_tool) on this transport, so the transport must stay open for the run. The 0.1.2 Python load_mcp_tools in every SDK. */
-  public List<McpTransportAgentToolsResponseToolsItem> agentTools(McpTransportAgentToolsRequest request) {
+  public McpTransportAgentToolsResponse agentTools(McpTransportAgentToolsRequest request) {
     McpTransportAgentToolsRequest prepared = Optional.ofNullable(request).orElseGet(() -> McpTransportAgentToolsRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     McpTransportAgentToolsResponse response = client.call("mcp.transport.agent_tools", Json.enc(prepared, McpTransportAgentToolsRequest::encode), McpTransportAgentToolsResponse::decode);
-    return response.tools();
+    return response;
   }
 
   /** The async counterpart of `agent_tools`. */
-  public CompletableFuture<List<McpTransportAgentToolsResponseToolsItem>> agentToolsAsync(McpTransportAgentToolsRequest request) {
+  public CompletableFuture<McpTransportAgentToolsResponse> agentToolsAsync(McpTransportAgentToolsRequest request) {
     return client.async(() -> agentTools(request));
   }
 }

@@ -3,7 +3,7 @@
   "description": "Language-neutral, Rust-owned spec of the host classes that are pure wrappers over ABI operations: one operation per method. SDK generators emit the classes from it; sdks/c/scripts/check_facades.py gates it against sdks/c/abi/operations.json and crates/ish-core/schemas/operation-schemas.json. Names are operation names, request/response field names and snake_case method names only.",
   "rules": {
     "request": "A method takes the operation's request object (typed from the schema). The handle field, when the facade owns a handle, is filled by the facade. Fields in 'fixed' are filled by the facade. An unset optional field is never sent.",
-    "result": "'result' is a response field name (the method returns that field's value), '*' (the method returns the whole response) or null (the response is an acknowledgement; the method returns only success or failure).",
+    "result": "'result' is '*' (the method returns the operation's whole typed response) or null (the response is an acknowledgement; the method returns only success or failure). A facade method never returns a field of the response: one typed request in, one typed response out.",
     "defaults": "The facade never invents a default: omitted optional fields stay omitted and Rust applies its own default.",
     "uses_handle": "A facade with no handle kind of its own may carry a handle of a kind another facade owns: {\"kind\", \"create\"}. Every method, callback method and graph request that has the kind's request field gets the carried handle; its operations may lie outside the kind's owned prefix. Constructors: one that borrows the owning facade's handle (Close never releases a borrowed handle), one wrapping a handle the host already holds (Close releases it), and, when 'create' is true, one that calls the kind's creator with the creator's request and owns the new handle.",
     "constructor_fields": "Request fields the constructor takes as arguments, in order, after the client (an optional field is an optional argument). A method, callback method or graph request that has the field and leaves it unset gets the constructor's value; a request that sets it keeps its own value.",
@@ -224,7 +224,7 @@
         {
           "name": "flush",
           "op": "persistence.flush",
-          "result": "flushed"
+          "result": "*"
         },
         {
           "name": "get_ring_buffer_stats",
@@ -244,7 +244,7 @@
         {
           "name": "list_traces",
           "op": "persistence.trace.list",
-          "result": "traces"
+          "result": "*"
         },
         {
           "name": "log_span",
@@ -254,7 +254,7 @@
         {
           "name": "list_spans",
           "op": "persistence.span.list",
-          "result": "spans"
+          "result": "*"
         },
         {
           "name": "save_session_message",
@@ -264,17 +264,17 @@
         {
           "name": "get_session_messages",
           "op": "persistence.session.get_messages",
-          "result": "messages"
+          "result": "*"
         },
         {
           "name": "save_step",
           "op": "persistence.step.save",
-          "result": "snapshot_id"
+          "result": "*"
         },
         {
           "name": "get_step",
           "op": "persistence.step.get",
-          "result": "step"
+          "result": "*"
         },
         {
           "name": "get_workflow_steps",
@@ -282,19 +282,14 @@
           "result": "*"
         },
         {
-          "name": "execution_claims",
-          "op": "persistence.workflow.steps",
-          "result": "execution_claims"
-        },
-        {
           "name": "list_workflows",
           "op": "persistence.workflow.list",
-          "result": "workflows"
+          "result": "*"
         },
         {
           "name": "save_intent",
           "op": "persistence.intent.save",
-          "result": "sequence"
+          "result": "*"
         },
         {
           "name": "claim_irreversible_intent",
@@ -304,17 +299,17 @@
         {
           "name": "get_intent",
           "op": "persistence.intent.get",
-          "result": "intent"
+          "result": "*"
         },
         {
           "name": "get_intent_by_idempotency_key",
           "op": "persistence.intent.get_by_key",
-          "result": "intent"
+          "result": "*"
         },
         {
           "name": "update_intent_status",
           "op": "persistence.intent.update",
-          "result": "sequence"
+          "result": "*"
         },
         {
           "name": "save_snapshot",
@@ -334,22 +329,22 @@
         {
           "name": "claim_resume",
           "op": "persistence.snapshot.claim_resume",
-          "result": "claimed"
+          "result": "*"
         },
         {
           "name": "finish_resume",
           "op": "persistence.snapshot.finish_resume",
-          "result": "finished"
+          "result": "*"
         },
         {
           "name": "get_resume_claim",
           "op": "persistence.snapshot.get_resume_claim",
-          "result": "claim"
+          "result": "*"
         },
         {
           "name": "reconcile_resume",
           "op": "persistence.snapshot.reconcile_resume",
-          "result": "reconciled"
+          "result": "*"
         },
         {
           "name": "prepare_side_effect",
@@ -417,22 +412,22 @@
         {
           "name": "wal_mode",
           "op": "persistence.info",
-          "result": "wal_mode"
+          "result": "*"
         },
         {
           "name": "get_step_result",
           "op": "persistence.step.result",
-          "result": "step"
+          "result": "*"
         },
         {
           "name": "list_spans_by_trace",
           "op": "persistence.span.list_all",
-          "result": "traces"
+          "result": "*"
         },
         {
           "name": "commit_latency_samples",
           "op": "persistence.latency_samples",
-          "result": "samples"
+          "result": "*"
         }
       ],
       "excluded": {
@@ -459,17 +454,17 @@
         {
           "name": "set",
           "op": "context.set",
-          "result": "revision"
+          "result": "*"
         },
         {
           "name": "get",
           "op": "context.get",
-          "result": "entry"
+          "result": "*"
         },
         {
           "name": "has",
           "op": "context.has",
-          "result": "exists"
+          "result": "*"
         },
         {
           "name": "delete",
@@ -479,32 +474,32 @@
         {
           "name": "list",
           "op": "context.list",
-          "result": "entries"
+          "result": "*"
         },
         {
           "name": "prompt",
           "op": "context.prompt",
-          "result": "prompt"
+          "result": "*"
         },
         {
           "name": "inspect_document",
           "op": "context.document.inspect",
-          "result": "output"
+          "result": "*"
         },
         {
           "name": "search_document",
           "op": "context.document.search",
-          "result": "output"
+          "result": "*"
         },
         {
           "name": "compare_document",
           "op": "context.document.compare",
-          "result": "output"
+          "result": "*"
         },
         {
           "name": "read_document",
           "op": "context.document.read",
-          "result": "output"
+          "result": "*"
         },
         {
           "name": "document_stats",
@@ -514,72 +509,72 @@
         {
           "name": "read_lines",
           "op": "context.read_lines",
-          "result": "slice"
+          "result": "*"
         },
         {
           "name": "read_bytes",
           "op": "context.read_bytes",
-          "result": "slice"
+          "result": "*"
         },
         {
           "name": "read_formatted_slice",
           "op": "context.read_formatted",
-          "result": "output"
+          "result": "*"
         },
         {
           "name": "search_formatted",
           "op": "context.search_formatted",
-          "result": "output"
+          "result": "*"
         },
         {
           "name": "list_formatted",
           "op": "context.list_formatted",
-          "result": "output"
+          "result": "*"
         },
         {
           "name": "grep",
           "op": "context.grep",
-          "result": "matches"
+          "result": "*"
         },
         {
           "name": "append",
           "op": "context.append",
-          "result": "revision"
+          "result": "*"
         },
         {
           "name": "replace_lines",
           "op": "context.replace_lines",
-          "result": "revision"
+          "result": "*"
         },
         {
           "name": "list_sections",
           "op": "context.sections",
-          "result": "output"
+          "result": "*"
         },
         {
           "name": "section",
           "op": "context.section",
-          "result": "output"
+          "result": "*"
         },
         {
           "name": "project",
           "op": "context.project",
-          "result": "output"
+          "result": "*"
         },
         {
           "name": "patch",
           "op": "context.patch",
-          "result": "revision"
+          "result": "*"
         },
         {
           "name": "blackboard_action",
           "op": "context.blackboard.action",
-          "result": "output"
+          "result": "*"
         },
         {
           "name": "tool_action",
           "op": "context.tool_action",
-          "result": "output"
+          "result": "*"
         },
         {
           "name": "clear",
@@ -589,17 +584,17 @@
         {
           "name": "agent_tools",
           "op": "context.agent_tools",
-          "result": "tools"
+          "result": "*"
         },
         {
           "name": "check_storage_path",
           "op": "context.check_storage_path",
-          "result": "path"
+          "result": "*"
         },
         {
           "name": "read_file",
           "op": "context.file.read",
-          "result": "content"
+          "result": "*"
         },
         {
           "name": "write_file",
@@ -632,7 +627,7 @@
         {
           "name": "get",
           "op": "memory.get",
-          "result": "value"
+          "result": "*"
         },
         {
           "name": "search",
@@ -642,12 +637,12 @@
         {
           "name": "recall_formatted",
           "op": "memory.recall",
-          "result": "text"
+          "result": "*"
         },
         {
           "name": "get_system_prompt_block",
           "op": "memory.prompt",
-          "result": "prompt_block"
+          "result": "*"
         },
         {
           "name": "clear",
@@ -657,7 +652,7 @@
         {
           "name": "agent_tools",
           "op": "memory.agent_tools",
-          "result": "tools"
+          "result": "*"
         }
       ],
       "excluded": {}
@@ -671,27 +666,27 @@
         {
           "name": "parse_jsonl",
           "op": "eval.parse_jsonl",
-          "result": "cases"
+          "result": "*"
         },
         {
           "name": "format_scoreboard",
           "op": "eval.format_scoreboard",
-          "result": "scoreboard"
+          "result": "*"
         },
         {
           "name": "case_id",
           "op": "eval.case_id",
-          "result": "id"
+          "result": "*"
         },
         {
           "name": "normalize_concurrency",
           "op": "eval.normalize_concurrency",
-          "result": "concurrency"
+          "result": "*"
         },
         {
           "name": "validate_cases",
           "op": "eval.validate_cases",
-          "result": "cases"
+          "result": "*"
         },
         {
           "name": "evaluate_case",
@@ -761,7 +756,7 @@
         {
           "name": "release_run_claim",
           "op": "eval.run.release",
-          "result": "released"
+          "result": "*"
         },
         {
           "name": "save_claimed_run",
@@ -771,12 +766,12 @@
         {
           "name": "get_run",
           "op": "eval.run.get",
-          "result": "artifact_json"
+          "result": "*"
         },
         {
           "name": "list_runs",
           "op": "eval.run.list",
-          "result": "runs"
+          "result": "*"
         }
       ],
       "excluded": {}
@@ -794,47 +789,47 @@
         {
           "name": "read_file",
           "op": "sandbox.read_file",
-          "result": "output"
+          "result": "*"
         },
         {
           "name": "write_file",
           "op": "sandbox.write_file",
-          "result": "output"
+          "result": "*"
         },
         {
           "name": "edit_file",
           "op": "sandbox.edit_file",
-          "result": "output"
+          "result": "*"
         },
         {
           "name": "delete",
           "op": "sandbox.delete",
-          "result": "output"
+          "result": "*"
         },
         {
           "name": "list",
           "op": "sandbox.ls",
-          "result": "output"
+          "result": "*"
         },
         {
           "name": "glob",
           "op": "sandbox.glob",
-          "result": "output"
+          "result": "*"
         },
         {
           "name": "grep",
           "op": "sandbox.grep",
-          "result": "output"
+          "result": "*"
         },
         {
           "name": "execute",
           "op": "sandbox.execute",
-          "result": "output"
+          "result": "*"
         },
         {
           "name": "evaluate_expression",
           "op": "sandbox.eval_expression",
-          "result": "output"
+          "result": "*"
         },
         {
           "name": "process_options",
@@ -864,12 +859,12 @@
         {
           "name": "agent_tools",
           "op": "sandbox.tools",
-          "result": "tools"
+          "result": "*"
         },
         {
           "name": "resolve",
           "op": "sandbox.resolve",
-          "result": "path"
+          "result": "*"
         }
       ],
       "excluded": {}
@@ -908,12 +903,12 @@
         {
           "name": "stream_record",
           "op": "server.stream_record",
-          "result": "record"
+          "result": "*"
         },
         {
           "name": "sse_frame",
           "op": "server.sse_frame",
-          "result": "frame"
+          "result": "*"
         },
         {
           "name": "json_body",
@@ -943,17 +938,17 @@
         {
           "name": "check",
           "op": "data_policy.check",
-          "result": "allowed"
+          "result": "*"
         },
         {
           "name": "sanitize",
           "op": "data_policy.sanitize",
-          "result": "sanitized"
+          "result": "*"
         },
         {
           "name": "sanitize_nested",
           "op": "data_policy.sanitize_nested",
-          "result": "sanitized"
+          "result": "*"
         },
         {
           "name": "normalize_callback_result",
@@ -963,7 +958,7 @@
         {
           "name": "payload_length",
           "op": "data_policy.payload_length",
-          "result": "payload_length"
+          "result": "*"
         },
         {
           "name": "describe",
@@ -981,7 +976,7 @@
         {
           "name": "sanitize_with_engine",
           "op": "data_policy.engine.sanitize",
-          "result": "sanitized",
+          "result": "*",
           "handlers": [
             "policy_engine"
           ]
@@ -989,7 +984,7 @@
         {
           "name": "unmask_with_engine",
           "op": "data_policy.engine.unmask",
-          "result": "value",
+          "result": "*",
           "handlers": [
             "policy_engine"
           ]
@@ -1009,19 +1004,14 @@
           "result": "*"
         },
         {
-          "name": "check",
-          "op": "permissions.check",
-          "result": "allowed"
-        },
-        {
           "name": "check_file_tool",
           "op": "permissions.check_file_tool",
-          "result": "allowed"
+          "result": "*"
         },
         {
           "name": "explain_file_tool",
           "op": "permissions.explain_file_tool",
-          "result": "decision"
+          "result": "*"
         },
         {
           "name": "check_tool_call",
@@ -1045,22 +1035,22 @@
         {
           "name": "inspect",
           "op": "document_index.inspect",
-          "result": "output"
+          "result": "*"
         },
         {
           "name": "search",
           "op": "document_index.search",
-          "result": "output"
+          "result": "*"
         },
         {
           "name": "compare",
           "op": "document_index.compare",
-          "result": "output"
+          "result": "*"
         },
         {
           "name": "read",
           "op": "document_index.read",
-          "result": "output"
+          "result": "*"
         },
         {
           "name": "stats",
@@ -1089,12 +1079,12 @@
         {
           "name": "remove",
           "op": "skills.remove",
-          "result": "removed"
+          "result": "*"
         },
         {
           "name": "get",
           "op": "skills.get",
-          "result": "content"
+          "result": "*"
         },
         {
           "name": "list",
@@ -1102,17 +1092,17 @@
           "fixed": {
             "records": false
           },
-          "result": "skills"
+          "result": "*"
         },
         {
           "name": "search",
           "op": "skills.search",
-          "result": "skills"
+          "result": "*"
         },
         {
           "name": "get_catalog_prompt",
           "op": "skills.prompt",
-          "result": "prompt"
+          "result": "*"
         },
         {
           "name": "activate_stateless",
@@ -1132,12 +1122,12 @@
         {
           "name": "active_skills",
           "op": "skills.active",
-          "result": "active_skills"
+          "result": "*"
         },
         {
           "name": "deactivate",
           "op": "skills.deactivate",
-          "result": "active_skills"
+          "result": "*"
         },
         {
           "name": "activation_transition",
@@ -1147,12 +1137,12 @@
         {
           "name": "list_files",
           "op": "skills.list_files",
-          "result": "files"
+          "result": "*"
         },
         {
           "name": "read_reference",
           "op": "skills.read_reference",
-          "result": "content"
+          "result": "*"
         },
         {
           "name": "parse_markdown",
@@ -1162,17 +1152,17 @@
         {
           "name": "attach_prompt",
           "op": "skills.attach_prompt",
-          "result": "prompt"
+          "result": "*"
         },
         {
           "name": "agent_tools",
           "op": "skills.agent_tools",
-          "result": "tools"
+          "result": "*"
         },
         {
           "name": "bind_tool",
           "op": "skills.bind_tool",
-          "result": "tool"
+          "result": "*"
         }
       ],
       "excluded": {}
@@ -1220,7 +1210,7 @@
         {
           "name": "finish",
           "op": "approval.resume.session.finish",
-          "result": "finished"
+          "result": "*"
         },
         {
           "name": "inspect",
@@ -1235,7 +1225,7 @@
         {
           "name": "history",
           "op": "approval.resume.history",
-          "result": "history"
+          "result": "*"
         }
       ],
       "excluded": {}
@@ -1289,7 +1279,7 @@
         {
           "name": "step_key",
           "op": "workflow.step_key",
-          "result": "step_key"
+          "result": "*"
         },
         {
           "name": "decide_step",
@@ -1319,12 +1309,7 @@
         {
           "name": "steps",
           "op": "persistence.workflow.steps",
-          "result": "steps"
-        },
-        {
-          "name": "execution_claims",
-          "op": "persistence.workflow.steps",
-          "result": "execution_claims"
+          "result": "*"
         }
       ],
       "callback_methods": [
@@ -1369,12 +1354,12 @@
         {
           "name": "get",
           "op": "runner.checkpoint.get",
-          "result": "checkpoint"
+          "result": "*"
         },
         {
           "name": "reconcile",
           "op": "runner.checkpoint.reconcile",
-          "result": "checkpoint"
+          "result": "*"
         },
         {
           "name": "flush",
@@ -1403,7 +1388,7 @@
         {
           "name": "agent_tools",
           "op": "context.agent_tools",
-          "result": "tools",
+          "result": "*",
           "fixed": {
             "blackboard_only": true
           }
@@ -1420,12 +1405,12 @@
         {
           "name": "send",
           "op": "events.mailbox.send",
-          "result": "sequence"
+          "result": "*"
         },
         {
           "name": "pop",
           "op": "events.mailbox.pop",
-          "result": "message"
+          "result": "*"
         },
         {
           "name": "stats",
@@ -1435,37 +1420,12 @@
         {
           "name": "drain_delivery_gaps",
           "op": "events.mailbox.delivery_gaps",
-          "result": "delivery_gaps"
+          "result": "*"
         },
         {
           "name": "static_telemetry_tags",
           "op": "events.mailbox.telemetry_tags",
-          "result": "tags"
-        },
-        {
-          "name": "len",
-          "op": "events.mailbox.stats",
-          "result": "len"
-        },
-        {
-          "name": "is_empty",
-          "op": "events.mailbox.stats",
-          "result": "is_empty"
-        },
-        {
-          "name": "current_bytes",
-          "op": "events.mailbox.stats",
-          "result": "current_bytes"
-        },
-        {
-          "name": "quota",
-          "op": "events.mailbox.stats",
-          "result": "quota"
-        },
-        {
-          "name": "overflow_policy",
-          "op": "events.mailbox.stats",
-          "result": "overflow_policy"
+          "result": "*"
         }
       ],
       "excluded": {}
@@ -1479,7 +1439,7 @@
         {
           "name": "offload",
           "op": "context.offload_output",
-          "result": "offloaded"
+          "result": "*"
         }
       ],
       "excluded": {}
@@ -1493,7 +1453,7 @@
         {
           "name": "mark_cacheable_text",
           "op": "model.cacheable_text",
-          "result": "block"
+          "result": "*"
         }
       ],
       "excluded": {}
@@ -1512,7 +1472,7 @@
         {
           "name": "run",
           "op": "remote_agent.run",
-          "result": "result"
+          "result": "*"
         }
       ],
       "excluded": {}
@@ -1526,7 +1486,7 @@
         {
           "name": "to_openai_tool",
           "op": "tool.openai_tool",
-          "result": "tool"
+          "result": "*"
         }
       ],
       "excluded": {}
@@ -1540,12 +1500,12 @@
         {
           "name": "check",
           "op": "guardrail.check",
-          "result": "violation"
+          "result": "*"
         },
         {
           "name": "check_all",
           "op": "guardrail.check_all",
-          "result": "violation"
+          "result": "*"
         }
       ],
       "excluded": {}
@@ -1574,7 +1534,7 @@
         {
           "name": "history",
           "op": "cycle_detector.history",
-          "result": "cycles"
+          "result": "*"
         }
       ],
       "excluded": {}
@@ -1588,7 +1548,7 @@
         {
           "name": "store",
           "op": "data.object.store",
-          "result": "reference"
+          "result": "*"
         },
         {
           "name": "get",
@@ -1598,17 +1558,17 @@
         {
           "name": "get_string",
           "op": "data.object.get_str",
-          "result": "text"
+          "result": "*"
         },
         {
           "name": "contains",
           "op": "data.object.contains",
-          "result": "contains"
+          "result": "*"
         },
         {
           "name": "delete",
           "op": "data.object.delete",
-          "result": "deleted"
+          "result": "*"
         },
         {
           "name": "clear",
@@ -1618,7 +1578,7 @@
         {
           "name": "len",
           "op": "data.object.len",
-          "result": "count"
+          "result": "*"
         }
       ],
       "excluded": {}
@@ -1642,22 +1602,22 @@
         {
           "name": "metadata",
           "op": "data.blob.metadata",
-          "result": "metadata"
+          "result": "*"
         },
         {
           "name": "contains",
           "op": "data.blob.contains",
-          "result": "contains"
+          "result": "*"
         },
         {
           "name": "get_path",
           "op": "data.blob.path",
-          "result": "path"
+          "result": "*"
         },
         {
           "name": "delete",
           "op": "data.blob.delete",
-          "result": "deleted"
+          "result": "*"
         },
         {
           "name": "clear",
@@ -1680,24 +1640,9 @@
           "result": "*"
         },
         {
-          "name": "cached_bytes",
-          "op": "data.blob.cache_stats",
-          "result": "cached_bytes"
-        },
-        {
-          "name": "cache_capacity_bytes",
-          "op": "data.blob.cache_stats",
-          "result": "cache_capacity_bytes"
-        },
-        {
           "name": "len",
           "op": "data.blob.len",
-          "result": "len"
-        },
-        {
-          "name": "is_empty",
-          "op": "data.blob.len",
-          "result": "is_empty"
+          "result": "*"
         }
       ],
       "excluded": {}
@@ -1719,7 +1664,7 @@
         {
           "name": "get",
           "op": "scratchpad.get",
-          "result": "value"
+          "result": "*"
         },
         {
           "name": "export",
@@ -1751,54 +1696,39 @@
           "result": "*"
         },
         {
-          "name": "session_id",
-          "op": "security.masker.info",
-          "result": "session_id"
-        },
-        {
-          "name": "tenant_id",
-          "op": "security.masker.info",
-          "result": "tenant_id"
-        },
-        {
-          "name": "default_ttl_secs",
-          "op": "security.masker.info",
-          "result": "default_ttl_secs"
-        },
-        {
           "name": "has_token",
           "op": "security.masker.has",
-          "result": "has_token"
+          "result": "*"
         },
         {
           "name": "is_valid_token",
           "op": "security.masker.valid",
-          "result": "valid"
+          "result": "*"
         },
         {
           "name": "revoke_token",
           "op": "security.masker.revoke",
-          "result": "revoked"
+          "result": "*"
         },
         {
           "name": "register",
           "op": "security.masker.register",
-          "result": "reference"
+          "result": "*"
         },
         {
           "name": "register_capability",
           "op": "security.masker.register_capability",
-          "result": "reference"
+          "result": "*"
         },
         {
           "name": "mask",
           "op": "security.masker.mask",
-          "result": "text"
+          "result": "*"
         },
         {
           "name": "unmask_text",
           "op": "security.masker.unmask",
-          "result": "text"
+          "result": "*"
         },
         {
           "name": "unmask_nested",
@@ -1813,7 +1743,7 @@
         {
           "name": "resolve_secret_reference",
           "op": "security.masker.resolve",
-          "result": "secret"
+          "result": "*"
         }
       ],
       "excluded": {}
@@ -1829,17 +1759,17 @@
         {
           "name": "sanitize",
           "op": "security.sanitize",
-          "result": "sanitized"
+          "result": "*"
         },
         {
           "name": "check_domain",
           "op": "security.check_domain",
-          "result": "allowed"
+          "result": "*"
         },
         {
           "name": "find_forged_secret",
           "op": "security.find_forged_secret",
-          "result": "path"
+          "result": "*"
         }
       ],
       "excluded": {}
@@ -1856,22 +1786,22 @@
         {
           "name": "publish",
           "op": "events.publish",
-          "result": "event"
+          "result": "*"
         },
         {
           "name": "publish_batch",
           "op": "events.publish_batch",
-          "result": "events"
+          "result": "*"
         },
         {
           "name": "subscribe",
           "op": "events.subscribe",
-          "result": "subscription"
+          "result": "*"
         },
         {
           "name": "unsubscribe",
           "op": "events.unsubscribe",
-          "result": "unsubscribed"
+          "result": "*"
         },
         {
           "name": "poll",
@@ -1881,7 +1811,7 @@
         {
           "name": "history",
           "op": "events.history",
-          "result": "events"
+          "result": "*"
         },
         {
           "name": "clear_history",
@@ -1891,17 +1821,17 @@
         {
           "name": "inbox",
           "op": "events.inbox",
-          "result": "events"
+          "result": "*"
         },
         {
           "name": "matches_topic",
           "op": "events.matches_topic",
-          "result": "matches"
+          "result": "*"
         },
         {
           "name": "delivery_failures",
           "op": "events.failures",
-          "result": "failures"
+          "result": "*"
         },
         {
           "name": "clear_delivery_failures",
@@ -1916,17 +1846,17 @@
         {
           "name": "register_callback",
           "op": "events.callback.register",
-          "result": "registration_id"
+          "result": "*"
         },
         {
           "name": "unregister_callback",
           "op": "events.callback.unregister",
-          "result": "unregistered"
+          "result": "*"
         },
         {
           "name": "callback_plan",
           "op": "events.callback.plan",
-          "result": "callbacks"
+          "result": "*"
         },
         {
           "name": "record_callback_failure",
@@ -1936,7 +1866,7 @@
         {
           "name": "agent_tools",
           "op": "events.agent_tools",
-          "result": "tools"
+          "result": "*"
         },
         {
           "name": "run_tool",
@@ -1968,47 +1898,27 @@
         {
           "name": "send",
           "op": "events.durable_mailbox.send",
-          "result": "sequence"
+          "result": "*"
         },
         {
           "name": "pop",
           "op": "events.durable_mailbox.pop",
-          "result": "message"
+          "result": "*"
         },
         {
           "name": "claim",
           "op": "events.durable_mailbox.claim",
-          "result": "claim"
+          "result": "*"
         },
         {
           "name": "ack",
           "op": "events.durable_mailbox.ack",
-          "result": "acknowledged"
+          "result": "*"
         },
         {
           "name": "stats",
           "op": "events.durable_mailbox.stats",
           "result": "*"
-        },
-        {
-          "name": "len",
-          "op": "events.durable_mailbox.stats",
-          "result": "len"
-        },
-        {
-          "name": "is_empty",
-          "op": "events.durable_mailbox.stats",
-          "result": "is_empty"
-        },
-        {
-          "name": "current_bytes",
-          "op": "events.durable_mailbox.stats",
-          "result": "current_bytes"
-        },
-        {
-          "name": "quota",
-          "op": "events.durable_mailbox.stats",
-          "result": "quota"
         }
       ],
       "excluded": {}
@@ -2022,7 +1932,7 @@
         {
           "name": "emit",
           "op": "agui.stream.emit",
-          "result": "timestamp"
+          "result": "*"
         },
         {
           "name": "receive",
@@ -2032,7 +1942,7 @@
         {
           "name": "close_stream",
           "op": "agui.stream.close",
-          "result": "closed"
+          "result": "*"
         }
       ],
       "excluded": {}
@@ -2056,7 +1966,7 @@
         {
           "name": "to_sse",
           "op": "agui.event.sse",
-          "result": "sse"
+          "result": "*"
         }
       ],
       "excluded": {}
@@ -2073,7 +1983,7 @@
         {
           "name": "load",
           "op": "agents_md.load",
-          "result": "content"
+          "result": "*"
         },
         {
           "name": "append",
@@ -2097,22 +2007,22 @@
         {
           "name": "add_document",
           "op": "bm25.add",
-          "result": "doc_id"
+          "result": "*"
         },
         {
           "name": "num_docs",
           "op": "bm25.num_docs",
-          "result": "num_docs"
+          "result": "*"
         },
         {
           "name": "search",
           "op": "bm25.search",
-          "result": "results"
+          "result": "*"
         },
         {
           "name": "tokenize",
           "op": "bm25.tokenize",
-          "result": "tokens"
+          "result": "*"
         }
       ],
       "excluded": {}
@@ -2126,22 +2036,22 @@
         {
           "name": "update_steps",
           "op": "plan.update",
-          "result": "markdown"
+          "result": "*"
         },
         {
           "name": "steps",
           "op": "plan.steps",
-          "result": "steps"
+          "result": "*"
         },
         {
           "name": "to_markdown",
           "op": "plan.markdown",
-          "result": "markdown"
+          "result": "*"
         },
         {
           "name": "agent_tools",
           "op": "plan.agent_tools",
-          "result": "tools"
+          "result": "*"
         }
       ],
       "excluded": {}
@@ -2169,77 +2079,77 @@
         {
           "name": "launch",
           "op": "async_jobs.launch",
-          "result": "job"
+          "result": "*"
         },
         {
           "name": "get",
           "op": "async_jobs.get",
-          "result": "job"
+          "result": "*"
         },
         {
           "name": "list",
           "op": "async_jobs.list",
-          "result": "jobs"
+          "result": "*"
         },
         {
           "name": "update",
           "op": "async_jobs.update",
-          "result": "job"
+          "result": "*"
         },
         {
           "name": "complete",
           "op": "async_jobs.complete",
-          "result": "job"
+          "result": "*"
         },
         {
           "name": "fail",
           "op": "async_jobs.fail",
-          "result": "job"
+          "result": "*"
         },
         {
           "name": "cancel",
           "op": "async_jobs.cancel",
-          "result": "job"
+          "result": "*"
         },
         {
           "name": "reconcile",
           "op": "async_jobs.reconcile",
-          "result": "job"
+          "result": "*"
         },
         {
           "name": "claim",
           "op": "async_jobs.claim",
-          "result": "job"
+          "result": "*"
         },
         {
           "name": "renew",
           "op": "async_jobs.renew",
-          "result": "job"
+          "result": "*"
         },
         {
           "name": "release_claim",
           "op": "async_jobs.release",
-          "result": "released"
+          "result": "*"
         },
         {
           "name": "complete_claimed",
           "op": "async_jobs.complete_claimed",
-          "result": "job"
+          "result": "*"
         },
         {
           "name": "fail_claimed",
           "op": "async_jobs.fail_claimed",
-          "result": "job"
+          "result": "*"
         },
         {
           "name": "cancel_claimed",
           "op": "async_jobs.cancel_claimed",
-          "result": "job"
+          "result": "*"
         },
         {
           "name": "update_claimed",
           "op": "async_jobs.update_claimed",
-          "result": "job"
+          "result": "*"
         },
         {
           "name": "callback_result",
@@ -2263,7 +2173,7 @@
         {
           "name": "assemble",
           "op": "prompt.assemble",
-          "result": "prompt"
+          "result": "*"
         }
       ],
       "excluded": {}
@@ -2323,12 +2233,12 @@
         {
           "name": "fetch_page",
           "op": "web.fetch_page",
-          "result": "output"
+          "result": "*"
         },
         {
           "name": "agent_tools",
           "op": "web.tools",
-          "result": "tools"
+          "result": "*"
         }
       ],
       "excluded": {}
@@ -2342,12 +2252,12 @@
         {
           "name": "eval_code",
           "op": "sandbox.eval_expression",
-          "result": "output"
+          "result": "*"
         },
         {
           "name": "agent_tools",
           "op": "sandbox.tools",
-          "result": "tools",
+          "result": "*",
           "fixed": {
             "tool": "eval_code"
           }
@@ -2408,24 +2318,9 @@
           "result": "*"
         },
         {
-          "name": "call_counts",
-          "op": "metrics.snapshot",
-          "result": "calls"
-        },
-        {
-          "name": "errors_count",
-          "op": "metrics.snapshot",
-          "result": "errors"
-        },
-        {
-          "name": "total_duration_ms",
-          "op": "metrics.snapshot",
-          "result": "total_duration_ms"
-        },
-        {
           "name": "observer",
           "op": "metrics.observer",
-          "result": "observer"
+          "result": "*"
         }
       ],
       "excluded": {}
@@ -2453,22 +2348,17 @@
         {
           "name": "exported_spans",
           "op": "otel.exporter.spans",
-          "result": "spans"
+          "result": "*"
         },
         {
           "name": "observer",
           "op": "otel.exporter.observer",
-          "result": "observer"
+          "result": "*"
         },
         {
           "name": "describe",
           "op": "otel.exporter.describe",
           "result": "*"
-        },
-        {
-          "name": "headers",
-          "op": "otel.exporter.describe",
-          "result": "headers"
         }
       ],
       "excluded": {}
@@ -2485,37 +2375,37 @@
         {
           "name": "list_tools",
           "op": "mcp.transport.list_tools",
-          "result": "tools"
+          "result": "*"
         },
         {
           "name": "call_tool",
           "op": "mcp.transport.call_tool",
-          "result": "text"
+          "result": "*"
         },
         {
           "name": "list_resources",
           "op": "mcp.transport.list_resources",
-          "result": "resources"
+          "result": "*"
         },
         {
           "name": "read_resource",
           "op": "mcp.transport.read_resource",
-          "result": "resource"
+          "result": "*"
         },
         {
           "name": "list_prompts",
           "op": "mcp.transport.list_prompts",
-          "result": "prompts"
+          "result": "*"
         },
         {
           "name": "get_prompt",
           "op": "mcp.transport.get_prompt",
-          "result": "prompt"
+          "result": "*"
         },
         {
           "name": "request",
           "op": "mcp.transport.request",
-          "result": "result"
+          "result": "*"
         },
         {
           "name": "notify",
@@ -2525,7 +2415,7 @@
         {
           "name": "agent_tools",
           "op": "mcp.transport.agent_tools",
-          "result": "tools"
+          "result": "*"
         }
       ],
       "excluded": {
@@ -2547,7 +2437,7 @@
         {
           "name": "tools",
           "op": "mcp.transport.agent_tools",
-          "result": "tools"
+          "result": "*"
         }
       ],
       "excluded": {}
@@ -2561,7 +2451,7 @@
         {
           "name": "anthropic",
           "op": "model.config",
-          "result": "config",
+          "result": "*",
           "fixed": {
             "provider": "anthropic"
           }
@@ -2569,7 +2459,7 @@
         {
           "name": "gemini",
           "op": "model.config",
-          "result": "config",
+          "result": "*",
           "fixed": {
             "provider": "gemini"
           }
@@ -2577,7 +2467,7 @@
         {
           "name": "openai_chat",
           "op": "model.config",
-          "result": "config",
+          "result": "*",
           "fixed": {
             "provider": "openai_chat"
           }
@@ -2585,7 +2475,7 @@
         {
           "name": "openai_responses",
           "op": "model.config",
-          "result": "config",
+          "result": "*",
           "fixed": {
             "provider": "openai_responses"
           }
@@ -2593,7 +2483,7 @@
         {
           "name": "openai_compatible",
           "op": "model.config",
-          "result": "config",
+          "result": "*",
           "fixed": {
             "provider": "openai_compatible"
           }
@@ -2601,7 +2491,7 @@
         {
           "name": "resolve",
           "op": "model.config",
-          "result": "config"
+          "result": "*"
         }
       ],
       "excluded": {}
@@ -2615,7 +2505,7 @@
         {
           "name": "get",
           "op": "runner.registers.get",
-          "result": "value"
+          "result": "*"
         },
         {
           "name": "set",
@@ -2625,17 +2515,17 @@
         {
           "name": "publish",
           "op": "runner.registers.publish",
-          "result": "count"
+          "result": "*"
         },
         {
           "name": "defer",
           "op": "runner.registers.defer",
-          "result": "pending"
+          "result": "*"
         },
         {
           "name": "finish",
           "op": "runner.registers.finish",
-          "result": "published"
+          "result": "*"
         },
         {
           "name": "copy",
@@ -2667,13 +2557,13 @@
           "name": "handle",
           "entry": "ish_ffi_call_with_handlers",
           "op": "mcp.server.handle",
-          "result": "response"
+          "result": "*"
         },
         {
           "name": "serve_stdio",
           "entry": "ish_ffi_call_with_handlers",
           "op": "mcp.server.serve_stdio",
-          "result": "messages"
+          "result": "*"
         }
       ],
       "excluded": {
@@ -2702,7 +2592,7 @@
         {
           "name": "add_edge",
           "op": "workflow.graph.add_edge",
-          "result": "targets"
+          "result": "*"
         },
         {
           "name": "add_parallel",
@@ -2712,7 +2602,7 @@
         {
           "name": "add_conditional",
           "op": "workflow.graph.add_conditional",
-          "result": "branches"
+          "result": "*"
         },
         {
           "name": "set_reducer",
@@ -2741,22 +2631,22 @@
         {
           "name": "register_endpoint",
           "op": "a2a.endpoint.register",
-          "result": "registered"
+          "result": "*"
         },
         {
           "name": "unregister_endpoint",
           "op": "a2a.endpoint.unregister",
-          "result": "removed"
+          "result": "*"
         },
         {
           "name": "create_message",
           "op": "a2a.message.create",
-          "result": "message"
+          "result": "*"
         },
         {
           "name": "append_message",
           "op": "a2a.message.append",
-          "result": "appended"
+          "result": "*"
         },
         {
           "name": "route_message",
@@ -2766,7 +2656,7 @@
         {
           "name": "history",
           "op": "a2a.history",
-          "result": "messages"
+          "result": "*"
         },
         {
           "name": "stats",
@@ -2781,7 +2671,7 @@
         {
           "name": "clear",
           "op": "a2a.clear",
-          "result": "cleared"
+          "result": "*"
         }
       ],
       "dynamic_handler_methods": [
@@ -2813,7 +2703,7 @@
         {
           "name": "session_status",
           "op": "acp.session_status",
-          "result": "status"
+          "result": "*"
         }
       ],
       "dynamic_handler_methods": [
@@ -2821,7 +2711,7 @@
           "name": "serve_rpc",
           "entry": "ish_ffi_call_with_handlers",
           "op": "acp.serve_rpc",
-          "result": "response"
+          "result": "*"
         }
       ],
       "excluded": {}

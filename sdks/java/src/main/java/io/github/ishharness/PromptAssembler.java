@@ -37,13 +37,13 @@ public final class PromptAssembler implements AutoCloseable {
     });
   }
 
-  public String assemble(PromptAssembleRequest request) {
+  public PromptAssembleResponse assemble(PromptAssembleRequest request) {
     PromptAssembleResponse response = client.call("prompt.assemble", Json.enc(request, PromptAssembleRequest::encode), PromptAssembleResponse::decode);
-    return response.prompt();
+    return response;
   }
 
   /** The async counterpart of `assemble`. */
-  public CompletableFuture<String> assembleAsync(PromptAssembleRequest request) {
+  public CompletableFuture<PromptAssembleResponse> assembleAsync(PromptAssembleRequest request) {
     return client.async(() -> assemble(request));
   }
 }

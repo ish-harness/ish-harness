@@ -78,7 +78,7 @@ func (f *PersistenceStore) AwaitDurableAckAsync(request PersistenceAwaitDurableA
 }
 
 // Flush runs `persistence.flush`.
-func (f *PersistenceStore) Flush(request PersistenceFlushRequest) (result int64, err error) {
+func (f *PersistenceStore) Flush(request PersistenceFlushRequest) (result PersistenceFlushResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -88,12 +88,12 @@ func (f *PersistenceStore) Flush(request PersistenceFlushRequest) (result int64,
 	if response, err = callOp[PersistenceFlushResponse](f.client, "persistence.flush", request); err != nil {
 		return
 	}
-	return response.Flushed, nil
+	return response, nil
 }
 
 // FlushAsync is the async form of Flush.
-func (f *PersistenceStore) FlushAsync(request PersistenceFlushRequest) *Future[int64] {
-	return spawn(func() (int64, error) { return f.Flush(request) })
+func (f *PersistenceStore) FlushAsync(request PersistenceFlushRequest) *Future[PersistenceFlushResponse] {
+	return spawn(func() (PersistenceFlushResponse, error) { return f.Flush(request) })
 }
 
 // GetRingBufferStats runs `persistence.ring_buffer_stats`.
@@ -148,7 +148,7 @@ func (f *PersistenceStore) FinishTraceAsync(request PersistenceTraceFinishReques
 }
 
 // ListTraces runs `persistence.trace.list`.
-func (f *PersistenceStore) ListTraces(request PersistenceTraceListRequest) (result []PersistenceTraceListResponseTracesItem, err error) {
+func (f *PersistenceStore) ListTraces(request PersistenceTraceListRequest) (result PersistenceTraceListResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -158,12 +158,12 @@ func (f *PersistenceStore) ListTraces(request PersistenceTraceListRequest) (resu
 	if response, err = callOp[PersistenceTraceListResponse](f.client, "persistence.trace.list", request); err != nil {
 		return
 	}
-	return response.Traces, nil
+	return response, nil
 }
 
 // ListTracesAsync is the async form of ListTraces.
-func (f *PersistenceStore) ListTracesAsync(request PersistenceTraceListRequest) *Future[[]PersistenceTraceListResponseTracesItem] {
-	return spawn(func() ([]PersistenceTraceListResponseTracesItem, error) { return f.ListTraces(request) })
+func (f *PersistenceStore) ListTracesAsync(request PersistenceTraceListRequest) *Future[PersistenceTraceListResponse] {
+	return spawn(func() (PersistenceTraceListResponse, error) { return f.ListTraces(request) })
 }
 
 // LogSpan runs `persistence.span.log`.
@@ -183,7 +183,7 @@ func (f *PersistenceStore) LogSpanAsync(request PersistenceSpanLogRequest) *Futu
 }
 
 // ListSpans runs `persistence.span.list`.
-func (f *PersistenceStore) ListSpans(request PersistenceSpanListRequest) (result []PersistenceSpanListResponseSpansItem, err error) {
+func (f *PersistenceStore) ListSpans(request PersistenceSpanListRequest) (result PersistenceSpanListResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -193,12 +193,12 @@ func (f *PersistenceStore) ListSpans(request PersistenceSpanListRequest) (result
 	if response, err = callOp[PersistenceSpanListResponse](f.client, "persistence.span.list", request); err != nil {
 		return
 	}
-	return response.Spans, nil
+	return response, nil
 }
 
 // ListSpansAsync is the async form of ListSpans.
-func (f *PersistenceStore) ListSpansAsync(request PersistenceSpanListRequest) *Future[[]PersistenceSpanListResponseSpansItem] {
-	return spawn(func() ([]PersistenceSpanListResponseSpansItem, error) { return f.ListSpans(request) })
+func (f *PersistenceStore) ListSpansAsync(request PersistenceSpanListRequest) *Future[PersistenceSpanListResponse] {
+	return spawn(func() (PersistenceSpanListResponse, error) { return f.ListSpans(request) })
 }
 
 // SaveSessionMessage runs `persistence.session.save_message`.
@@ -218,7 +218,7 @@ func (f *PersistenceStore) SaveSessionMessageAsync(request PersistenceSessionSav
 }
 
 // GetSessionMessages runs `persistence.session.get_messages`.
-func (f *PersistenceStore) GetSessionMessages(request PersistenceSessionGetMessagesRequest) (result []PersistenceSessionGetMessagesResponseMessagesItem, err error) {
+func (f *PersistenceStore) GetSessionMessages(request PersistenceSessionGetMessagesRequest) (result PersistenceSessionGetMessagesResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -228,18 +228,16 @@ func (f *PersistenceStore) GetSessionMessages(request PersistenceSessionGetMessa
 	if response, err = callOp[PersistenceSessionGetMessagesResponse](f.client, "persistence.session.get_messages", request); err != nil {
 		return
 	}
-	return response.Messages, nil
+	return response, nil
 }
 
 // GetSessionMessagesAsync is the async form of GetSessionMessages.
-func (f *PersistenceStore) GetSessionMessagesAsync(request PersistenceSessionGetMessagesRequest) *Future[[]PersistenceSessionGetMessagesResponseMessagesItem] {
-	return spawn(func() ([]PersistenceSessionGetMessagesResponseMessagesItem, error) {
-		return f.GetSessionMessages(request)
-	})
+func (f *PersistenceStore) GetSessionMessagesAsync(request PersistenceSessionGetMessagesRequest) *Future[PersistenceSessionGetMessagesResponse] {
+	return spawn(func() (PersistenceSessionGetMessagesResponse, error) { return f.GetSessionMessages(request) })
 }
 
 // SaveStep runs `persistence.step.save`.
-func (f *PersistenceStore) SaveStep(request PersistenceStepSaveRequest) (result string, err error) {
+func (f *PersistenceStore) SaveStep(request PersistenceStepSaveRequest) (result PersistenceStepSaveResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -249,16 +247,16 @@ func (f *PersistenceStore) SaveStep(request PersistenceStepSaveRequest) (result 
 	if response, err = callOp[PersistenceStepSaveResponse](f.client, "persistence.step.save", request); err != nil {
 		return
 	}
-	return response.SnapshotId, nil
+	return response, nil
 }
 
 // SaveStepAsync is the async form of SaveStep.
-func (f *PersistenceStore) SaveStepAsync(request PersistenceStepSaveRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.SaveStep(request) })
+func (f *PersistenceStore) SaveStepAsync(request PersistenceStepSaveRequest) *Future[PersistenceStepSaveResponse] {
+	return spawn(func() (PersistenceStepSaveResponse, error) { return f.SaveStep(request) })
 }
 
 // GetStep runs `persistence.step.get`.
-func (f *PersistenceStore) GetStep(request PersistenceStepGetRequest) (result *PersistenceStepGetResponseStep, err error) {
+func (f *PersistenceStore) GetStep(request PersistenceStepGetRequest) (result PersistenceStepGetResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -268,12 +266,12 @@ func (f *PersistenceStore) GetStep(request PersistenceStepGetRequest) (result *P
 	if response, err = callOp[PersistenceStepGetResponse](f.client, "persistence.step.get", request); err != nil {
 		return
 	}
-	return response.Step, nil
+	return response, nil
 }
 
 // GetStepAsync is the async form of GetStep.
-func (f *PersistenceStore) GetStepAsync(request PersistenceStepGetRequest) *Future[*PersistenceStepGetResponseStep] {
-	return spawn(func() (*PersistenceStepGetResponseStep, error) { return f.GetStep(request) })
+func (f *PersistenceStore) GetStepAsync(request PersistenceStepGetRequest) *Future[PersistenceStepGetResponse] {
+	return spawn(func() (PersistenceStepGetResponse, error) { return f.GetStep(request) })
 }
 
 // GetWorkflowSteps runs `persistence.workflow.steps`.
@@ -295,29 +293,8 @@ func (f *PersistenceStore) GetWorkflowStepsAsync(request PersistenceWorkflowStep
 	return spawn(func() (PersistenceWorkflowStepsResponse, error) { return f.GetWorkflowSteps(request) })
 }
 
-// ExecutionClaims runs `persistence.workflow.steps`.
-func (f *PersistenceStore) ExecutionClaims(request PersistenceWorkflowStepsRequest) (result []PersistenceWorkflowStepsResponseExecutionClaimsItem, err error) {
-	var id string
-	if id, err = f.handle.id(); err != nil {
-		return
-	}
-	request.Handle = ptr(id)
-	var response PersistenceWorkflowStepsResponse
-	if response, err = callOp[PersistenceWorkflowStepsResponse](f.client, "persistence.workflow.steps", request); err != nil {
-		return
-	}
-	return response.ExecutionClaims, nil
-}
-
-// ExecutionClaimsAsync is the async form of ExecutionClaims.
-func (f *PersistenceStore) ExecutionClaimsAsync(request PersistenceWorkflowStepsRequest) *Future[[]PersistenceWorkflowStepsResponseExecutionClaimsItem] {
-	return spawn(func() ([]PersistenceWorkflowStepsResponseExecutionClaimsItem, error) {
-		return f.ExecutionClaims(request)
-	})
-}
-
 // ListWorkflows runs `persistence.workflow.list`.
-func (f *PersistenceStore) ListWorkflows(request PersistenceWorkflowListRequest) (result []PersistenceWorkflowListResponseWorkflowsItem, err error) {
+func (f *PersistenceStore) ListWorkflows(request PersistenceWorkflowListRequest) (result PersistenceWorkflowListResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -327,16 +304,16 @@ func (f *PersistenceStore) ListWorkflows(request PersistenceWorkflowListRequest)
 	if response, err = callOp[PersistenceWorkflowListResponse](f.client, "persistence.workflow.list", request); err != nil {
 		return
 	}
-	return response.Workflows, nil
+	return response, nil
 }
 
 // ListWorkflowsAsync is the async form of ListWorkflows.
-func (f *PersistenceStore) ListWorkflowsAsync(request PersistenceWorkflowListRequest) *Future[[]PersistenceWorkflowListResponseWorkflowsItem] {
-	return spawn(func() ([]PersistenceWorkflowListResponseWorkflowsItem, error) { return f.ListWorkflows(request) })
+func (f *PersistenceStore) ListWorkflowsAsync(request PersistenceWorkflowListRequest) *Future[PersistenceWorkflowListResponse] {
+	return spawn(func() (PersistenceWorkflowListResponse, error) { return f.ListWorkflows(request) })
 }
 
 // SaveIntent runs `persistence.intent.save`.
-func (f *PersistenceStore) SaveIntent(request PersistenceIntentSaveRequest) (result int64, err error) {
+func (f *PersistenceStore) SaveIntent(request PersistenceIntentSaveRequest) (result PersistenceIntentSaveResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -346,12 +323,12 @@ func (f *PersistenceStore) SaveIntent(request PersistenceIntentSaveRequest) (res
 	if response, err = callOp[PersistenceIntentSaveResponse](f.client, "persistence.intent.save", request); err != nil {
 		return
 	}
-	return response.Sequence, nil
+	return response, nil
 }
 
 // SaveIntentAsync is the async form of SaveIntent.
-func (f *PersistenceStore) SaveIntentAsync(request PersistenceIntentSaveRequest) *Future[int64] {
-	return spawn(func() (int64, error) { return f.SaveIntent(request) })
+func (f *PersistenceStore) SaveIntentAsync(request PersistenceIntentSaveRequest) *Future[PersistenceIntentSaveResponse] {
+	return spawn(func() (PersistenceIntentSaveResponse, error) { return f.SaveIntent(request) })
 }
 
 // ClaimIrreversibleIntent runs `persistence.intent.claim_irreversible`.
@@ -374,7 +351,7 @@ func (f *PersistenceStore) ClaimIrreversibleIntentAsync(request PersistenceInten
 }
 
 // GetIntent runs `persistence.intent.get`.
-func (f *PersistenceStore) GetIntent(request PersistenceIntentGetRequest) (result *PersistenceIntentGetResponseIntent, err error) {
+func (f *PersistenceStore) GetIntent(request PersistenceIntentGetRequest) (result PersistenceIntentGetResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -384,16 +361,16 @@ func (f *PersistenceStore) GetIntent(request PersistenceIntentGetRequest) (resul
 	if response, err = callOp[PersistenceIntentGetResponse](f.client, "persistence.intent.get", request); err != nil {
 		return
 	}
-	return response.Intent, nil
+	return response, nil
 }
 
 // GetIntentAsync is the async form of GetIntent.
-func (f *PersistenceStore) GetIntentAsync(request PersistenceIntentGetRequest) *Future[*PersistenceIntentGetResponseIntent] {
-	return spawn(func() (*PersistenceIntentGetResponseIntent, error) { return f.GetIntent(request) })
+func (f *PersistenceStore) GetIntentAsync(request PersistenceIntentGetRequest) *Future[PersistenceIntentGetResponse] {
+	return spawn(func() (PersistenceIntentGetResponse, error) { return f.GetIntent(request) })
 }
 
 // GetIntentByIdempotencyKey runs `persistence.intent.get_by_key`.
-func (f *PersistenceStore) GetIntentByIdempotencyKey(request PersistenceIntentGetByKeyRequest) (result *PersistenceIntentGetByKeyResponseIntent, err error) {
+func (f *PersistenceStore) GetIntentByIdempotencyKey(request PersistenceIntentGetByKeyRequest) (result PersistenceIntentGetByKeyResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -403,16 +380,16 @@ func (f *PersistenceStore) GetIntentByIdempotencyKey(request PersistenceIntentGe
 	if response, err = callOp[PersistenceIntentGetByKeyResponse](f.client, "persistence.intent.get_by_key", request); err != nil {
 		return
 	}
-	return response.Intent, nil
+	return response, nil
 }
 
 // GetIntentByIdempotencyKeyAsync is the async form of GetIntentByIdempotencyKey.
-func (f *PersistenceStore) GetIntentByIdempotencyKeyAsync(request PersistenceIntentGetByKeyRequest) *Future[*PersistenceIntentGetByKeyResponseIntent] {
-	return spawn(func() (*PersistenceIntentGetByKeyResponseIntent, error) { return f.GetIntentByIdempotencyKey(request) })
+func (f *PersistenceStore) GetIntentByIdempotencyKeyAsync(request PersistenceIntentGetByKeyRequest) *Future[PersistenceIntentGetByKeyResponse] {
+	return spawn(func() (PersistenceIntentGetByKeyResponse, error) { return f.GetIntentByIdempotencyKey(request) })
 }
 
 // UpdateIntentStatus runs `persistence.intent.update`.
-func (f *PersistenceStore) UpdateIntentStatus(request PersistenceIntentUpdateRequest) (result int64, err error) {
+func (f *PersistenceStore) UpdateIntentStatus(request PersistenceIntentUpdateRequest) (result PersistenceIntentUpdateResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -422,12 +399,12 @@ func (f *PersistenceStore) UpdateIntentStatus(request PersistenceIntentUpdateReq
 	if response, err = callOp[PersistenceIntentUpdateResponse](f.client, "persistence.intent.update", request); err != nil {
 		return
 	}
-	return response.Sequence, nil
+	return response, nil
 }
 
 // UpdateIntentStatusAsync is the async form of UpdateIntentStatus.
-func (f *PersistenceStore) UpdateIntentStatusAsync(request PersistenceIntentUpdateRequest) *Future[int64] {
-	return spawn(func() (int64, error) { return f.UpdateIntentStatus(request) })
+func (f *PersistenceStore) UpdateIntentStatusAsync(request PersistenceIntentUpdateRequest) *Future[PersistenceIntentUpdateResponse] {
+	return spawn(func() (PersistenceIntentUpdateResponse, error) { return f.UpdateIntentStatus(request) })
 }
 
 // SaveSnapshot runs `persistence.snapshot.save`.
@@ -485,7 +462,7 @@ func (f *PersistenceStore) SaveSnapshotClaimedAsync(request PersistenceSnapshotS
 }
 
 // ClaimResume runs `persistence.snapshot.claim_resume`.
-func (f *PersistenceStore) ClaimResume(request PersistenceSnapshotClaimResumeRequest) (result bool, err error) {
+func (f *PersistenceStore) ClaimResume(request PersistenceSnapshotClaimResumeRequest) (result PersistenceSnapshotClaimResumeResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -495,16 +472,16 @@ func (f *PersistenceStore) ClaimResume(request PersistenceSnapshotClaimResumeReq
 	if response, err = callOp[PersistenceSnapshotClaimResumeResponse](f.client, "persistence.snapshot.claim_resume", request); err != nil {
 		return
 	}
-	return response.Claimed, nil
+	return response, nil
 }
 
 // ClaimResumeAsync is the async form of ClaimResume.
-func (f *PersistenceStore) ClaimResumeAsync(request PersistenceSnapshotClaimResumeRequest) *Future[bool] {
-	return spawn(func() (bool, error) { return f.ClaimResume(request) })
+func (f *PersistenceStore) ClaimResumeAsync(request PersistenceSnapshotClaimResumeRequest) *Future[PersistenceSnapshotClaimResumeResponse] {
+	return spawn(func() (PersistenceSnapshotClaimResumeResponse, error) { return f.ClaimResume(request) })
 }
 
 // FinishResume runs `persistence.snapshot.finish_resume`.
-func (f *PersistenceStore) FinishResume(request PersistenceSnapshotFinishResumeRequest) (result bool, err error) {
+func (f *PersistenceStore) FinishResume(request PersistenceSnapshotFinishResumeRequest) (result PersistenceSnapshotFinishResumeResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -514,16 +491,16 @@ func (f *PersistenceStore) FinishResume(request PersistenceSnapshotFinishResumeR
 	if response, err = callOp[PersistenceSnapshotFinishResumeResponse](f.client, "persistence.snapshot.finish_resume", request); err != nil {
 		return
 	}
-	return response.Finished, nil
+	return response, nil
 }
 
 // FinishResumeAsync is the async form of FinishResume.
-func (f *PersistenceStore) FinishResumeAsync(request PersistenceSnapshotFinishResumeRequest) *Future[bool] {
-	return spawn(func() (bool, error) { return f.FinishResume(request) })
+func (f *PersistenceStore) FinishResumeAsync(request PersistenceSnapshotFinishResumeRequest) *Future[PersistenceSnapshotFinishResumeResponse] {
+	return spawn(func() (PersistenceSnapshotFinishResumeResponse, error) { return f.FinishResume(request) })
 }
 
 // GetResumeClaim runs `persistence.snapshot.get_resume_claim`.
-func (f *PersistenceStore) GetResumeClaim(request PersistenceSnapshotGetResumeClaimRequest) (result *PersistenceSnapshotGetResumeClaimResponseClaim, err error) {
+func (f *PersistenceStore) GetResumeClaim(request PersistenceSnapshotGetResumeClaimRequest) (result PersistenceSnapshotGetResumeClaimResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -533,16 +510,16 @@ func (f *PersistenceStore) GetResumeClaim(request PersistenceSnapshotGetResumeCl
 	if response, err = callOp[PersistenceSnapshotGetResumeClaimResponse](f.client, "persistence.snapshot.get_resume_claim", request); err != nil {
 		return
 	}
-	return response.Claim, nil
+	return response, nil
 }
 
 // GetResumeClaimAsync is the async form of GetResumeClaim.
-func (f *PersistenceStore) GetResumeClaimAsync(request PersistenceSnapshotGetResumeClaimRequest) *Future[*PersistenceSnapshotGetResumeClaimResponseClaim] {
-	return spawn(func() (*PersistenceSnapshotGetResumeClaimResponseClaim, error) { return f.GetResumeClaim(request) })
+func (f *PersistenceStore) GetResumeClaimAsync(request PersistenceSnapshotGetResumeClaimRequest) *Future[PersistenceSnapshotGetResumeClaimResponse] {
+	return spawn(func() (PersistenceSnapshotGetResumeClaimResponse, error) { return f.GetResumeClaim(request) })
 }
 
 // ReconcileResume runs `persistence.snapshot.reconcile_resume`.
-func (f *PersistenceStore) ReconcileResume(request PersistenceSnapshotReconcileResumeRequest) (result bool, err error) {
+func (f *PersistenceStore) ReconcileResume(request PersistenceSnapshotReconcileResumeRequest) (result PersistenceSnapshotReconcileResumeResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -552,12 +529,12 @@ func (f *PersistenceStore) ReconcileResume(request PersistenceSnapshotReconcileR
 	if response, err = callOp[PersistenceSnapshotReconcileResumeResponse](f.client, "persistence.snapshot.reconcile_resume", request); err != nil {
 		return
 	}
-	return response.Reconciled, nil
+	return response, nil
 }
 
 // ReconcileResumeAsync is the async form of ReconcileResume.
-func (f *PersistenceStore) ReconcileResumeAsync(request PersistenceSnapshotReconcileResumeRequest) *Future[bool] {
-	return spawn(func() (bool, error) { return f.ReconcileResume(request) })
+func (f *PersistenceStore) ReconcileResumeAsync(request PersistenceSnapshotReconcileResumeRequest) *Future[PersistenceSnapshotReconcileResumeResponse] {
+	return spawn(func() (PersistenceSnapshotReconcileResumeResponse, error) { return f.ReconcileResume(request) })
 }
 
 // PrepareSideEffect runs `persistence.side_effect.prepare`.
@@ -723,7 +700,7 @@ func (f *PersistenceStore) GetCommitLatencyPercentilesAsync(request PersistenceT
 }
 
 // WalMode runs `persistence.info`.
-func (f *PersistenceStore) WalMode(request PersistenceInfoRequest) (result PersistenceInfoResponseWalMode, err error) {
+func (f *PersistenceStore) WalMode(request PersistenceInfoRequest) (result PersistenceInfoResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -733,16 +710,16 @@ func (f *PersistenceStore) WalMode(request PersistenceInfoRequest) (result Persi
 	if response, err = callOp[PersistenceInfoResponse](f.client, "persistence.info", request); err != nil {
 		return
 	}
-	return response.WalMode, nil
+	return response, nil
 }
 
 // WalModeAsync is the async form of WalMode.
-func (f *PersistenceStore) WalModeAsync(request PersistenceInfoRequest) *Future[PersistenceInfoResponseWalMode] {
-	return spawn(func() (PersistenceInfoResponseWalMode, error) { return f.WalMode(request) })
+func (f *PersistenceStore) WalModeAsync(request PersistenceInfoRequest) *Future[PersistenceInfoResponse] {
+	return spawn(func() (PersistenceInfoResponse, error) { return f.WalMode(request) })
 }
 
 // GetStepResult runs `persistence.step.result`.
-func (f *PersistenceStore) GetStepResult(request PersistenceStepResultRequest) (result *PersistenceStepResultResponseStep, err error) {
+func (f *PersistenceStore) GetStepResult(request PersistenceStepResultRequest) (result PersistenceStepResultResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -752,16 +729,16 @@ func (f *PersistenceStore) GetStepResult(request PersistenceStepResultRequest) (
 	if response, err = callOp[PersistenceStepResultResponse](f.client, "persistence.step.result", request); err != nil {
 		return
 	}
-	return response.Step, nil
+	return response, nil
 }
 
 // GetStepResultAsync is the async form of GetStepResult.
-func (f *PersistenceStore) GetStepResultAsync(request PersistenceStepResultRequest) *Future[*PersistenceStepResultResponseStep] {
-	return spawn(func() (*PersistenceStepResultResponseStep, error) { return f.GetStepResult(request) })
+func (f *PersistenceStore) GetStepResultAsync(request PersistenceStepResultRequest) *Future[PersistenceStepResultResponse] {
+	return spawn(func() (PersistenceStepResultResponse, error) { return f.GetStepResult(request) })
 }
 
 // ListSpansByTrace runs `persistence.span.list_all`.
-func (f *PersistenceStore) ListSpansByTrace(request PersistenceSpanListAllRequest) (result []PersistenceSpanListAllResponseTracesItem, err error) {
+func (f *PersistenceStore) ListSpansByTrace(request PersistenceSpanListAllRequest) (result PersistenceSpanListAllResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -771,16 +748,16 @@ func (f *PersistenceStore) ListSpansByTrace(request PersistenceSpanListAllReques
 	if response, err = callOp[PersistenceSpanListAllResponse](f.client, "persistence.span.list_all", request); err != nil {
 		return
 	}
-	return response.Traces, nil
+	return response, nil
 }
 
 // ListSpansByTraceAsync is the async form of ListSpansByTrace.
-func (f *PersistenceStore) ListSpansByTraceAsync(request PersistenceSpanListAllRequest) *Future[[]PersistenceSpanListAllResponseTracesItem] {
-	return spawn(func() ([]PersistenceSpanListAllResponseTracesItem, error) { return f.ListSpansByTrace(request) })
+func (f *PersistenceStore) ListSpansByTraceAsync(request PersistenceSpanListAllRequest) *Future[PersistenceSpanListAllResponse] {
+	return spawn(func() (PersistenceSpanListAllResponse, error) { return f.ListSpansByTrace(request) })
 }
 
 // CommitLatencySamples runs `persistence.latency_samples`.
-func (f *PersistenceStore) CommitLatencySamples(request PersistenceLatencySamplesRequest) (result []float64, err error) {
+func (f *PersistenceStore) CommitLatencySamples(request PersistenceLatencySamplesRequest) (result PersistenceLatencySamplesResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -790,12 +767,12 @@ func (f *PersistenceStore) CommitLatencySamples(request PersistenceLatencySample
 	if response, err = callOp[PersistenceLatencySamplesResponse](f.client, "persistence.latency_samples", request); err != nil {
 		return
 	}
-	return response.Samples, nil
+	return response, nil
 }
 
 // CommitLatencySamplesAsync is the async form of CommitLatencySamples.
-func (f *PersistenceStore) CommitLatencySamplesAsync(request PersistenceLatencySamplesRequest) *Future[[]float64] {
-	return spawn(func() ([]float64, error) { return f.CommitLatencySamples(request) })
+func (f *PersistenceStore) CommitLatencySamplesAsync(request PersistenceLatencySamplesRequest) *Future[PersistenceLatencySamplesResponse] {
+	return spawn(func() (PersistenceLatencySamplesResponse, error) { return f.CommitLatencySamples(request) })
 }
 
 // ContextStore is the ContextStore class: context.
@@ -849,7 +826,7 @@ func (f *ContextStore) StorageDirectory() *string {
 }
 
 // Set runs `context.set`.
-func (f *ContextStore) Set(request ContextSetRequest) (result int64, err error) {
+func (f *ContextStore) Set(request ContextSetRequest) (result ContextSetResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -859,16 +836,16 @@ func (f *ContextStore) Set(request ContextSetRequest) (result int64, err error) 
 	if response, err = callOp[ContextSetResponse](f.client, "context.set", request); err != nil {
 		return
 	}
-	return response.Revision, nil
+	return response, nil
 }
 
 // SetAsync is the async form of Set.
-func (f *ContextStore) SetAsync(request ContextSetRequest) *Future[int64] {
-	return spawn(func() (int64, error) { return f.Set(request) })
+func (f *ContextStore) SetAsync(request ContextSetRequest) *Future[ContextSetResponse] {
+	return spawn(func() (ContextSetResponse, error) { return f.Set(request) })
 }
 
 // Get runs `context.get`.
-func (f *ContextStore) Get(request ContextGetRequest) (result *ContextEntry, err error) {
+func (f *ContextStore) Get(request ContextGetRequest) (result ContextGetResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -878,16 +855,16 @@ func (f *ContextStore) Get(request ContextGetRequest) (result *ContextEntry, err
 	if response, err = callOp[ContextGetResponse](f.client, "context.get", request); err != nil {
 		return
 	}
-	return response.Entry, nil
+	return response, nil
 }
 
 // GetAsync is the async form of Get.
-func (f *ContextStore) GetAsync(request ContextGetRequest) *Future[*ContextEntry] {
-	return spawn(func() (*ContextEntry, error) { return f.Get(request) })
+func (f *ContextStore) GetAsync(request ContextGetRequest) *Future[ContextGetResponse] {
+	return spawn(func() (ContextGetResponse, error) { return f.Get(request) })
 }
 
 // Has runs `context.has`.
-func (f *ContextStore) Has(request ContextHasRequest) (result bool, err error) {
+func (f *ContextStore) Has(request ContextHasRequest) (result ContextHasResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -897,12 +874,12 @@ func (f *ContextStore) Has(request ContextHasRequest) (result bool, err error) {
 	if response, err = callOp[ContextHasResponse](f.client, "context.has", request); err != nil {
 		return
 	}
-	return response.Exists, nil
+	return response, nil
 }
 
 // HasAsync is the async form of Has.
-func (f *ContextStore) HasAsync(request ContextHasRequest) *Future[bool] {
-	return spawn(func() (bool, error) { return f.Has(request) })
+func (f *ContextStore) HasAsync(request ContextHasRequest) *Future[ContextHasResponse] {
+	return spawn(func() (ContextHasResponse, error) { return f.Has(request) })
 }
 
 // Delete runs `context.delete`.
@@ -925,7 +902,7 @@ func (f *ContextStore) DeleteAsync(request ContextDeleteRequest) *Future[Context
 }
 
 // List runs `context.list`.
-func (f *ContextStore) List(request ContextListRequest) (result []ContextListResponseEntriesItem, err error) {
+func (f *ContextStore) List(request ContextListRequest) (result ContextListResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -935,16 +912,16 @@ func (f *ContextStore) List(request ContextListRequest) (result []ContextListRes
 	if response, err = callOp[ContextListResponse](f.client, "context.list", request); err != nil {
 		return
 	}
-	return response.Entries, nil
+	return response, nil
 }
 
 // ListAsync is the async form of List.
-func (f *ContextStore) ListAsync(request ContextListRequest) *Future[[]ContextListResponseEntriesItem] {
-	return spawn(func() ([]ContextListResponseEntriesItem, error) { return f.List(request) })
+func (f *ContextStore) ListAsync(request ContextListRequest) *Future[ContextListResponse] {
+	return spawn(func() (ContextListResponse, error) { return f.List(request) })
 }
 
 // Prompt runs `context.prompt`.
-func (f *ContextStore) Prompt(request ContextPromptRequest) (result string, err error) {
+func (f *ContextStore) Prompt(request ContextPromptRequest) (result ContextPromptResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -954,16 +931,16 @@ func (f *ContextStore) Prompt(request ContextPromptRequest) (result string, err 
 	if response, err = callOp[ContextPromptResponse](f.client, "context.prompt", request); err != nil {
 		return
 	}
-	return response.Prompt, nil
+	return response, nil
 }
 
 // PromptAsync is the async form of Prompt.
-func (f *ContextStore) PromptAsync(request ContextPromptRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.Prompt(request) })
+func (f *ContextStore) PromptAsync(request ContextPromptRequest) *Future[ContextPromptResponse] {
+	return spawn(func() (ContextPromptResponse, error) { return f.Prompt(request) })
 }
 
 // InspectDocument runs `context.document.inspect`.
-func (f *ContextStore) InspectDocument(request ContextDocumentInspectRequest) (result string, err error) {
+func (f *ContextStore) InspectDocument(request ContextDocumentInspectRequest) (result ContextDocumentInspectResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -973,16 +950,16 @@ func (f *ContextStore) InspectDocument(request ContextDocumentInspectRequest) (r
 	if response, err = callOp[ContextDocumentInspectResponse](f.client, "context.document.inspect", request); err != nil {
 		return
 	}
-	return response.Output, nil
+	return response, nil
 }
 
 // InspectDocumentAsync is the async form of InspectDocument.
-func (f *ContextStore) InspectDocumentAsync(request ContextDocumentInspectRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.InspectDocument(request) })
+func (f *ContextStore) InspectDocumentAsync(request ContextDocumentInspectRequest) *Future[ContextDocumentInspectResponse] {
+	return spawn(func() (ContextDocumentInspectResponse, error) { return f.InspectDocument(request) })
 }
 
 // SearchDocument runs `context.document.search`.
-func (f *ContextStore) SearchDocument(request ContextDocumentSearchRequest) (result string, err error) {
+func (f *ContextStore) SearchDocument(request ContextDocumentSearchRequest) (result ContextDocumentSearchResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -992,16 +969,16 @@ func (f *ContextStore) SearchDocument(request ContextDocumentSearchRequest) (res
 	if response, err = callOp[ContextDocumentSearchResponse](f.client, "context.document.search", request); err != nil {
 		return
 	}
-	return response.Output, nil
+	return response, nil
 }
 
 // SearchDocumentAsync is the async form of SearchDocument.
-func (f *ContextStore) SearchDocumentAsync(request ContextDocumentSearchRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.SearchDocument(request) })
+func (f *ContextStore) SearchDocumentAsync(request ContextDocumentSearchRequest) *Future[ContextDocumentSearchResponse] {
+	return spawn(func() (ContextDocumentSearchResponse, error) { return f.SearchDocument(request) })
 }
 
 // CompareDocument runs `context.document.compare`.
-func (f *ContextStore) CompareDocument(request ContextDocumentCompareRequest) (result string, err error) {
+func (f *ContextStore) CompareDocument(request ContextDocumentCompareRequest) (result ContextDocumentCompareResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -1011,16 +988,16 @@ func (f *ContextStore) CompareDocument(request ContextDocumentCompareRequest) (r
 	if response, err = callOp[ContextDocumentCompareResponse](f.client, "context.document.compare", request); err != nil {
 		return
 	}
-	return response.Output, nil
+	return response, nil
 }
 
 // CompareDocumentAsync is the async form of CompareDocument.
-func (f *ContextStore) CompareDocumentAsync(request ContextDocumentCompareRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.CompareDocument(request) })
+func (f *ContextStore) CompareDocumentAsync(request ContextDocumentCompareRequest) *Future[ContextDocumentCompareResponse] {
+	return spawn(func() (ContextDocumentCompareResponse, error) { return f.CompareDocument(request) })
 }
 
 // ReadDocument runs `context.document.read`.
-func (f *ContextStore) ReadDocument(request ContextDocumentReadRequest) (result string, err error) {
+func (f *ContextStore) ReadDocument(request ContextDocumentReadRequest) (result ContextDocumentReadResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -1030,12 +1007,12 @@ func (f *ContextStore) ReadDocument(request ContextDocumentReadRequest) (result 
 	if response, err = callOp[ContextDocumentReadResponse](f.client, "context.document.read", request); err != nil {
 		return
 	}
-	return response.Output, nil
+	return response, nil
 }
 
 // ReadDocumentAsync is the async form of ReadDocument.
-func (f *ContextStore) ReadDocumentAsync(request ContextDocumentReadRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.ReadDocument(request) })
+func (f *ContextStore) ReadDocumentAsync(request ContextDocumentReadRequest) *Future[ContextDocumentReadResponse] {
+	return spawn(func() (ContextDocumentReadResponse, error) { return f.ReadDocument(request) })
 }
 
 // DocumentStats runs `context.document.stats`.
@@ -1058,7 +1035,7 @@ func (f *ContextStore) DocumentStatsAsync(request ContextDocumentStatsRequest) *
 }
 
 // ReadLines runs `context.read_lines`.
-func (f *ContextStore) ReadLines(request ContextReadLinesRequest) (result *ContextReadLinesResponseSlice, err error) {
+func (f *ContextStore) ReadLines(request ContextReadLinesRequest) (result ContextReadLinesResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -1068,16 +1045,16 @@ func (f *ContextStore) ReadLines(request ContextReadLinesRequest) (result *Conte
 	if response, err = callOp[ContextReadLinesResponse](f.client, "context.read_lines", request); err != nil {
 		return
 	}
-	return response.Slice, nil
+	return response, nil
 }
 
 // ReadLinesAsync is the async form of ReadLines.
-func (f *ContextStore) ReadLinesAsync(request ContextReadLinesRequest) *Future[*ContextReadLinesResponseSlice] {
-	return spawn(func() (*ContextReadLinesResponseSlice, error) { return f.ReadLines(request) })
+func (f *ContextStore) ReadLinesAsync(request ContextReadLinesRequest) *Future[ContextReadLinesResponse] {
+	return spawn(func() (ContextReadLinesResponse, error) { return f.ReadLines(request) })
 }
 
 // ReadBytes runs `context.read_bytes`.
-func (f *ContextStore) ReadBytes(request ContextReadBytesRequest) (result *ContextReadBytesResponseSlice, err error) {
+func (f *ContextStore) ReadBytes(request ContextReadBytesRequest) (result ContextReadBytesResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -1087,16 +1064,16 @@ func (f *ContextStore) ReadBytes(request ContextReadBytesRequest) (result *Conte
 	if response, err = callOp[ContextReadBytesResponse](f.client, "context.read_bytes", request); err != nil {
 		return
 	}
-	return response.Slice, nil
+	return response, nil
 }
 
 // ReadBytesAsync is the async form of ReadBytes.
-func (f *ContextStore) ReadBytesAsync(request ContextReadBytesRequest) *Future[*ContextReadBytesResponseSlice] {
-	return spawn(func() (*ContextReadBytesResponseSlice, error) { return f.ReadBytes(request) })
+func (f *ContextStore) ReadBytesAsync(request ContextReadBytesRequest) *Future[ContextReadBytesResponse] {
+	return spawn(func() (ContextReadBytesResponse, error) { return f.ReadBytes(request) })
 }
 
 // ReadFormattedSlice runs `context.read_formatted`.
-func (f *ContextStore) ReadFormattedSlice(request ContextReadFormattedRequest) (result string, err error) {
+func (f *ContextStore) ReadFormattedSlice(request ContextReadFormattedRequest) (result ContextReadFormattedResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -1106,16 +1083,16 @@ func (f *ContextStore) ReadFormattedSlice(request ContextReadFormattedRequest) (
 	if response, err = callOp[ContextReadFormattedResponse](f.client, "context.read_formatted", request); err != nil {
 		return
 	}
-	return response.Output, nil
+	return response, nil
 }
 
 // ReadFormattedSliceAsync is the async form of ReadFormattedSlice.
-func (f *ContextStore) ReadFormattedSliceAsync(request ContextReadFormattedRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.ReadFormattedSlice(request) })
+func (f *ContextStore) ReadFormattedSliceAsync(request ContextReadFormattedRequest) *Future[ContextReadFormattedResponse] {
+	return spawn(func() (ContextReadFormattedResponse, error) { return f.ReadFormattedSlice(request) })
 }
 
 // SearchFormatted runs `context.search_formatted`.
-func (f *ContextStore) SearchFormatted(request ContextSearchFormattedRequest) (result string, err error) {
+func (f *ContextStore) SearchFormatted(request ContextSearchFormattedRequest) (result ContextSearchFormattedResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -1125,16 +1102,16 @@ func (f *ContextStore) SearchFormatted(request ContextSearchFormattedRequest) (r
 	if response, err = callOp[ContextSearchFormattedResponse](f.client, "context.search_formatted", request); err != nil {
 		return
 	}
-	return response.Output, nil
+	return response, nil
 }
 
 // SearchFormattedAsync is the async form of SearchFormatted.
-func (f *ContextStore) SearchFormattedAsync(request ContextSearchFormattedRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.SearchFormatted(request) })
+func (f *ContextStore) SearchFormattedAsync(request ContextSearchFormattedRequest) *Future[ContextSearchFormattedResponse] {
+	return spawn(func() (ContextSearchFormattedResponse, error) { return f.SearchFormatted(request) })
 }
 
 // ListFormatted runs `context.list_formatted`.
-func (f *ContextStore) ListFormatted(request ContextListFormattedRequest) (result string, err error) {
+func (f *ContextStore) ListFormatted(request ContextListFormattedRequest) (result ContextListFormattedResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -1144,16 +1121,16 @@ func (f *ContextStore) ListFormatted(request ContextListFormattedRequest) (resul
 	if response, err = callOp[ContextListFormattedResponse](f.client, "context.list_formatted", request); err != nil {
 		return
 	}
-	return response.Output, nil
+	return response, nil
 }
 
 // ListFormattedAsync is the async form of ListFormatted.
-func (f *ContextStore) ListFormattedAsync(request ContextListFormattedRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.ListFormatted(request) })
+func (f *ContextStore) ListFormattedAsync(request ContextListFormattedRequest) *Future[ContextListFormattedResponse] {
+	return spawn(func() (ContextListFormattedResponse, error) { return f.ListFormatted(request) })
 }
 
 // Grep runs `context.grep`.
-func (f *ContextStore) Grep(request ContextGrepRequest) (result []ContextGrepResponseMatchesItem, err error) {
+func (f *ContextStore) Grep(request ContextGrepRequest) (result ContextGrepResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -1163,16 +1140,16 @@ func (f *ContextStore) Grep(request ContextGrepRequest) (result []ContextGrepRes
 	if response, err = callOp[ContextGrepResponse](f.client, "context.grep", request); err != nil {
 		return
 	}
-	return response.Matches, nil
+	return response, nil
 }
 
 // GrepAsync is the async form of Grep.
-func (f *ContextStore) GrepAsync(request ContextGrepRequest) *Future[[]ContextGrepResponseMatchesItem] {
-	return spawn(func() ([]ContextGrepResponseMatchesItem, error) { return f.Grep(request) })
+func (f *ContextStore) GrepAsync(request ContextGrepRequest) *Future[ContextGrepResponse] {
+	return spawn(func() (ContextGrepResponse, error) { return f.Grep(request) })
 }
 
 // Append runs `context.append`.
-func (f *ContextStore) Append(request ContextAppendRequest) (result int64, err error) {
+func (f *ContextStore) Append(request ContextAppendRequest) (result ContextAppendResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -1182,16 +1159,16 @@ func (f *ContextStore) Append(request ContextAppendRequest) (result int64, err e
 	if response, err = callOp[ContextAppendResponse](f.client, "context.append", request); err != nil {
 		return
 	}
-	return response.Revision, nil
+	return response, nil
 }
 
 // AppendAsync is the async form of Append.
-func (f *ContextStore) AppendAsync(request ContextAppendRequest) *Future[int64] {
-	return spawn(func() (int64, error) { return f.Append(request) })
+func (f *ContextStore) AppendAsync(request ContextAppendRequest) *Future[ContextAppendResponse] {
+	return spawn(func() (ContextAppendResponse, error) { return f.Append(request) })
 }
 
 // ReplaceLines runs `context.replace_lines`.
-func (f *ContextStore) ReplaceLines(request ContextReplaceLinesRequest) (result int64, err error) {
+func (f *ContextStore) ReplaceLines(request ContextReplaceLinesRequest) (result ContextReplaceLinesResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -1201,16 +1178,16 @@ func (f *ContextStore) ReplaceLines(request ContextReplaceLinesRequest) (result 
 	if response, err = callOp[ContextReplaceLinesResponse](f.client, "context.replace_lines", request); err != nil {
 		return
 	}
-	return response.Revision, nil
+	return response, nil
 }
 
 // ReplaceLinesAsync is the async form of ReplaceLines.
-func (f *ContextStore) ReplaceLinesAsync(request ContextReplaceLinesRequest) *Future[int64] {
-	return spawn(func() (int64, error) { return f.ReplaceLines(request) })
+func (f *ContextStore) ReplaceLinesAsync(request ContextReplaceLinesRequest) *Future[ContextReplaceLinesResponse] {
+	return spawn(func() (ContextReplaceLinesResponse, error) { return f.ReplaceLines(request) })
 }
 
 // ListSections runs `context.sections`.
-func (f *ContextStore) ListSections(request ContextSectionsRequest) (result string, err error) {
+func (f *ContextStore) ListSections(request ContextSectionsRequest) (result ContextSectionsResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -1220,16 +1197,16 @@ func (f *ContextStore) ListSections(request ContextSectionsRequest) (result stri
 	if response, err = callOp[ContextSectionsResponse](f.client, "context.sections", request); err != nil {
 		return
 	}
-	return response.Output, nil
+	return response, nil
 }
 
 // ListSectionsAsync is the async form of ListSections.
-func (f *ContextStore) ListSectionsAsync(request ContextSectionsRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.ListSections(request) })
+func (f *ContextStore) ListSectionsAsync(request ContextSectionsRequest) *Future[ContextSectionsResponse] {
+	return spawn(func() (ContextSectionsResponse, error) { return f.ListSections(request) })
 }
 
 // Section runs `context.section`.
-func (f *ContextStore) Section(request ContextSectionRequest) (result string, err error) {
+func (f *ContextStore) Section(request ContextSectionRequest) (result ContextSectionResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -1239,16 +1216,16 @@ func (f *ContextStore) Section(request ContextSectionRequest) (result string, er
 	if response, err = callOp[ContextSectionResponse](f.client, "context.section", request); err != nil {
 		return
 	}
-	return response.Output, nil
+	return response, nil
 }
 
 // SectionAsync is the async form of Section.
-func (f *ContextStore) SectionAsync(request ContextSectionRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.Section(request) })
+func (f *ContextStore) SectionAsync(request ContextSectionRequest) *Future[ContextSectionResponse] {
+	return spawn(func() (ContextSectionResponse, error) { return f.Section(request) })
 }
 
 // Project runs `context.project`.
-func (f *ContextStore) Project(request ContextProjectRequest) (result string, err error) {
+func (f *ContextStore) Project(request ContextProjectRequest) (result ContextProjectResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -1258,16 +1235,16 @@ func (f *ContextStore) Project(request ContextProjectRequest) (result string, er
 	if response, err = callOp[ContextProjectResponse](f.client, "context.project", request); err != nil {
 		return
 	}
-	return response.Output, nil
+	return response, nil
 }
 
 // ProjectAsync is the async form of Project.
-func (f *ContextStore) ProjectAsync(request ContextProjectRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.Project(request) })
+func (f *ContextStore) ProjectAsync(request ContextProjectRequest) *Future[ContextProjectResponse] {
+	return spawn(func() (ContextProjectResponse, error) { return f.Project(request) })
 }
 
 // Patch runs `context.patch`.
-func (f *ContextStore) Patch(request ContextPatchRequest) (result int64, err error) {
+func (f *ContextStore) Patch(request ContextPatchRequest) (result ContextPatchResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -1277,16 +1254,16 @@ func (f *ContextStore) Patch(request ContextPatchRequest) (result int64, err err
 	if response, err = callOp[ContextPatchResponse](f.client, "context.patch", request); err != nil {
 		return
 	}
-	return response.Revision, nil
+	return response, nil
 }
 
 // PatchAsync is the async form of Patch.
-func (f *ContextStore) PatchAsync(request ContextPatchRequest) *Future[int64] {
-	return spawn(func() (int64, error) { return f.Patch(request) })
+func (f *ContextStore) PatchAsync(request ContextPatchRequest) *Future[ContextPatchResponse] {
+	return spawn(func() (ContextPatchResponse, error) { return f.Patch(request) })
 }
 
 // BlackboardAction runs `context.blackboard.action`.
-func (f *ContextStore) BlackboardAction(request ContextBlackboardActionRequest) (result string, err error) {
+func (f *ContextStore) BlackboardAction(request ContextBlackboardActionRequest) (result ContextBlackboardActionResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -1296,16 +1273,16 @@ func (f *ContextStore) BlackboardAction(request ContextBlackboardActionRequest) 
 	if response, err = callOp[ContextBlackboardActionResponse](f.client, "context.blackboard.action", request); err != nil {
 		return
 	}
-	return response.Output, nil
+	return response, nil
 }
 
 // BlackboardActionAsync is the async form of BlackboardAction.
-func (f *ContextStore) BlackboardActionAsync(request ContextBlackboardActionRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.BlackboardAction(request) })
+func (f *ContextStore) BlackboardActionAsync(request ContextBlackboardActionRequest) *Future[ContextBlackboardActionResponse] {
+	return spawn(func() (ContextBlackboardActionResponse, error) { return f.BlackboardAction(request) })
 }
 
 // ToolAction runs `context.tool_action`.
-func (f *ContextStore) ToolAction(request ContextToolActionRequest) (result string, err error) {
+func (f *ContextStore) ToolAction(request ContextToolActionRequest) (result ContextToolActionResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -1315,12 +1292,12 @@ func (f *ContextStore) ToolAction(request ContextToolActionRequest) (result stri
 	if response, err = callOp[ContextToolActionResponse](f.client, "context.tool_action", request); err != nil {
 		return
 	}
-	return response.Output, nil
+	return response, nil
 }
 
 // ToolActionAsync is the async form of ToolAction.
-func (f *ContextStore) ToolActionAsync(request ContextToolActionRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.ToolAction(request) })
+func (f *ContextStore) ToolActionAsync(request ContextToolActionRequest) *Future[ContextToolActionResponse] {
+	return spawn(func() (ContextToolActionResponse, error) { return f.ToolAction(request) })
 }
 
 // Clear runs `context.clear`.
@@ -1340,7 +1317,7 @@ func (f *ContextStore) ClearAsync(request ContextClearRequest) *Future[struct{}]
 }
 
 // AgentTools runs `context.agent_tools`.
-func (f *ContextStore) AgentTools(request ContextAgentToolsRequest) (result []map[string]any, err error) {
+func (f *ContextStore) AgentTools(request ContextAgentToolsRequest) (result ContextAgentToolsResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -1350,16 +1327,16 @@ func (f *ContextStore) AgentTools(request ContextAgentToolsRequest) (result []ma
 	if response, err = callOp[ContextAgentToolsResponse](f.client, "context.agent_tools", request); err != nil {
 		return
 	}
-	return response.Tools, nil
+	return response, nil
 }
 
 // AgentToolsAsync is the async form of AgentTools.
-func (f *ContextStore) AgentToolsAsync(request ContextAgentToolsRequest) *Future[[]map[string]any] {
-	return spawn(func() ([]map[string]any, error) { return f.AgentTools(request) })
+func (f *ContextStore) AgentToolsAsync(request ContextAgentToolsRequest) *Future[ContextAgentToolsResponse] {
+	return spawn(func() (ContextAgentToolsResponse, error) { return f.AgentTools(request) })
 }
 
 // CheckStoragePath runs `context.check_storage_path`.
-func (f *ContextStore) CheckStoragePath(request ContextCheckStoragePathRequest) (result string, err error) {
+func (f *ContextStore) CheckStoragePath(request ContextCheckStoragePathRequest) (result ContextCheckStoragePathResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -1369,16 +1346,16 @@ func (f *ContextStore) CheckStoragePath(request ContextCheckStoragePathRequest) 
 	if response, err = callOp[ContextCheckStoragePathResponse](f.client, "context.check_storage_path", request); err != nil {
 		return
 	}
-	return response.Path, nil
+	return response, nil
 }
 
 // CheckStoragePathAsync is the async form of CheckStoragePath.
-func (f *ContextStore) CheckStoragePathAsync(request ContextCheckStoragePathRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.CheckStoragePath(request) })
+func (f *ContextStore) CheckStoragePathAsync(request ContextCheckStoragePathRequest) *Future[ContextCheckStoragePathResponse] {
+	return spawn(func() (ContextCheckStoragePathResponse, error) { return f.CheckStoragePath(request) })
 }
 
 // ReadFile runs `context.file.read`.
-func (f *ContextStore) ReadFile(request ContextFileReadRequest) (result string, err error) {
+func (f *ContextStore) ReadFile(request ContextFileReadRequest) (result ContextFileReadResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -1388,12 +1365,12 @@ func (f *ContextStore) ReadFile(request ContextFileReadRequest) (result string, 
 	if response, err = callOp[ContextFileReadResponse](f.client, "context.file.read", request); err != nil {
 		return
 	}
-	return response.Content, nil
+	return response, nil
 }
 
 // ReadFileAsync is the async form of ReadFile.
-func (f *ContextStore) ReadFileAsync(request ContextFileReadRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.ReadFile(request) })
+func (f *ContextStore) ReadFileAsync(request ContextFileReadRequest) *Future[ContextFileReadResponse] {
+	return spawn(func() (ContextFileReadResponse, error) { return f.ReadFile(request) })
 }
 
 // WriteFile runs `context.file.write`.
@@ -1473,7 +1450,7 @@ func (f *MemoryStore) StoreAsync(request MemoryStoreRequest) *Future[struct{}] {
 }
 
 // Get runs `memory.get`.
-func (f *MemoryStore) Get(request MemoryGetRequest) (result *string, err error) {
+func (f *MemoryStore) Get(request MemoryGetRequest) (result MemoryGetResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -1483,12 +1460,12 @@ func (f *MemoryStore) Get(request MemoryGetRequest) (result *string, err error) 
 	if response, err = callOp[MemoryGetResponse](f.client, "memory.get", request); err != nil {
 		return
 	}
-	return response.Value, nil
+	return response, nil
 }
 
 // GetAsync is the async form of Get.
-func (f *MemoryStore) GetAsync(request MemoryGetRequest) *Future[*string] {
-	return spawn(func() (*string, error) { return f.Get(request) })
+func (f *MemoryStore) GetAsync(request MemoryGetRequest) *Future[MemoryGetResponse] {
+	return spawn(func() (MemoryGetResponse, error) { return f.Get(request) })
 }
 
 // Search runs `memory.search`.
@@ -1511,7 +1488,7 @@ func (f *MemoryStore) SearchAsync(request MemorySearchRequest) *Future[MemorySea
 }
 
 // RecallFormatted runs `memory.recall`.
-func (f *MemoryStore) RecallFormatted(request MemoryRecallRequest) (result string, err error) {
+func (f *MemoryStore) RecallFormatted(request MemoryRecallRequest) (result MemoryRecallResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -1521,16 +1498,16 @@ func (f *MemoryStore) RecallFormatted(request MemoryRecallRequest) (result strin
 	if response, err = callOp[MemoryRecallResponse](f.client, "memory.recall", request); err != nil {
 		return
 	}
-	return response.Text, nil
+	return response, nil
 }
 
 // RecallFormattedAsync is the async form of RecallFormatted.
-func (f *MemoryStore) RecallFormattedAsync(request MemoryRecallRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.RecallFormatted(request) })
+func (f *MemoryStore) RecallFormattedAsync(request MemoryRecallRequest) *Future[MemoryRecallResponse] {
+	return spawn(func() (MemoryRecallResponse, error) { return f.RecallFormatted(request) })
 }
 
 // GetSystemPromptBlock runs `memory.prompt`.
-func (f *MemoryStore) GetSystemPromptBlock(request MemoryPromptRequest) (result string, err error) {
+func (f *MemoryStore) GetSystemPromptBlock(request MemoryPromptRequest) (result MemoryPromptResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -1540,12 +1517,12 @@ func (f *MemoryStore) GetSystemPromptBlock(request MemoryPromptRequest) (result 
 	if response, err = callOp[MemoryPromptResponse](f.client, "memory.prompt", request); err != nil {
 		return
 	}
-	return response.PromptBlock, nil
+	return response, nil
 }
 
 // GetSystemPromptBlockAsync is the async form of GetSystemPromptBlock.
-func (f *MemoryStore) GetSystemPromptBlockAsync(request MemoryPromptRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.GetSystemPromptBlock(request) })
+func (f *MemoryStore) GetSystemPromptBlockAsync(request MemoryPromptRequest) *Future[MemoryPromptResponse] {
+	return spawn(func() (MemoryPromptResponse, error) { return f.GetSystemPromptBlock(request) })
 }
 
 // Clear runs `memory.clear`.
@@ -1565,7 +1542,7 @@ func (f *MemoryStore) ClearAsync(request MemoryClearRequest) *Future[struct{}] {
 }
 
 // AgentTools runs `memory.agent_tools`.
-func (f *MemoryStore) AgentTools(request MemoryAgentToolsRequest) (result []MemoryAgentToolsResponseToolsItem, err error) {
+func (f *MemoryStore) AgentTools(request MemoryAgentToolsRequest) (result MemoryAgentToolsResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -1575,12 +1552,12 @@ func (f *MemoryStore) AgentTools(request MemoryAgentToolsRequest) (result []Memo
 	if response, err = callOp[MemoryAgentToolsResponse](f.client, "memory.agent_tools", request); err != nil {
 		return
 	}
-	return response.Tools, nil
+	return response, nil
 }
 
 // AgentToolsAsync is the async form of AgentTools.
-func (f *MemoryStore) AgentToolsAsync(request MemoryAgentToolsRequest) *Future[[]MemoryAgentToolsResponseToolsItem] {
-	return spawn(func() ([]MemoryAgentToolsResponseToolsItem, error) { return f.AgentTools(request) })
+func (f *MemoryStore) AgentToolsAsync(request MemoryAgentToolsRequest) *Future[MemoryAgentToolsResponse] {
+	return spawn(func() (MemoryAgentToolsResponse, error) { return f.AgentTools(request) })
 }
 
 // EvaluationClient is the EvaluationClient class: uses the handle of None.
@@ -1611,73 +1588,73 @@ func (f *EvaluationClient) CloseAsync() *Future[struct{}] {
 }
 
 // ParseJsonl runs `eval.parse_jsonl`.
-func (f *EvaluationClient) ParseJsonl(request EvalParseJsonlRequest) (result []EvalParseJsonlResponseCasesItem, err error) {
+func (f *EvaluationClient) ParseJsonl(request EvalParseJsonlRequest) (result EvalParseJsonlResponse, err error) {
 	var response EvalParseJsonlResponse
 	if response, err = callOp[EvalParseJsonlResponse](f.client, "eval.parse_jsonl", request); err != nil {
 		return
 	}
-	return response.Cases, nil
+	return response, nil
 }
 
 // ParseJsonlAsync is the async form of ParseJsonl.
-func (f *EvaluationClient) ParseJsonlAsync(request EvalParseJsonlRequest) *Future[[]EvalParseJsonlResponseCasesItem] {
-	return spawn(func() ([]EvalParseJsonlResponseCasesItem, error) { return f.ParseJsonl(request) })
+func (f *EvaluationClient) ParseJsonlAsync(request EvalParseJsonlRequest) *Future[EvalParseJsonlResponse] {
+	return spawn(func() (EvalParseJsonlResponse, error) { return f.ParseJsonl(request) })
 }
 
 // FormatScoreboard runs `eval.format_scoreboard`.
-func (f *EvaluationClient) FormatScoreboard(request EvalFormatScoreboardRequest) (result string, err error) {
+func (f *EvaluationClient) FormatScoreboard(request EvalFormatScoreboardRequest) (result EvalFormatScoreboardResponse, err error) {
 	var response EvalFormatScoreboardResponse
 	if response, err = callOp[EvalFormatScoreboardResponse](f.client, "eval.format_scoreboard", request); err != nil {
 		return
 	}
-	return response.Scoreboard, nil
+	return response, nil
 }
 
 // FormatScoreboardAsync is the async form of FormatScoreboard.
-func (f *EvaluationClient) FormatScoreboardAsync(request EvalFormatScoreboardRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.FormatScoreboard(request) })
+func (f *EvaluationClient) FormatScoreboardAsync(request EvalFormatScoreboardRequest) *Future[EvalFormatScoreboardResponse] {
+	return spawn(func() (EvalFormatScoreboardResponse, error) { return f.FormatScoreboard(request) })
 }
 
 // CaseId runs `eval.case_id`.
-func (f *EvaluationClient) CaseId(request EvalCaseIdRequest) (result string, err error) {
+func (f *EvaluationClient) CaseId(request EvalCaseIdRequest) (result EvalCaseIdResponse, err error) {
 	var response EvalCaseIdResponse
 	if response, err = callOp[EvalCaseIdResponse](f.client, "eval.case_id", request); err != nil {
 		return
 	}
-	return response.Id, nil
+	return response, nil
 }
 
 // CaseIdAsync is the async form of CaseId.
-func (f *EvaluationClient) CaseIdAsync(request EvalCaseIdRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.CaseId(request) })
+func (f *EvaluationClient) CaseIdAsync(request EvalCaseIdRequest) *Future[EvalCaseIdResponse] {
+	return spawn(func() (EvalCaseIdResponse, error) { return f.CaseId(request) })
 }
 
 // NormalizeConcurrency runs `eval.normalize_concurrency`.
-func (f *EvaluationClient) NormalizeConcurrency(request EvalNormalizeConcurrencyRequest) (result int64, err error) {
+func (f *EvaluationClient) NormalizeConcurrency(request EvalNormalizeConcurrencyRequest) (result EvalNormalizeConcurrencyResponse, err error) {
 	var response EvalNormalizeConcurrencyResponse
 	if response, err = callOp[EvalNormalizeConcurrencyResponse](f.client, "eval.normalize_concurrency", request); err != nil {
 		return
 	}
-	return response.Concurrency, nil
+	return response, nil
 }
 
 // NormalizeConcurrencyAsync is the async form of NormalizeConcurrency.
-func (f *EvaluationClient) NormalizeConcurrencyAsync(request EvalNormalizeConcurrencyRequest) *Future[int64] {
-	return spawn(func() (int64, error) { return f.NormalizeConcurrency(request) })
+func (f *EvaluationClient) NormalizeConcurrencyAsync(request EvalNormalizeConcurrencyRequest) *Future[EvalNormalizeConcurrencyResponse] {
+	return spawn(func() (EvalNormalizeConcurrencyResponse, error) { return f.NormalizeConcurrency(request) })
 }
 
 // ValidateCases runs `eval.validate_cases`.
-func (f *EvaluationClient) ValidateCases(request EvalValidateCasesRequest) (result []map[string]any, err error) {
+func (f *EvaluationClient) ValidateCases(request EvalValidateCasesRequest) (result EvalValidateCasesResponse, err error) {
 	var response EvalValidateCasesResponse
 	if response, err = callOp[EvalValidateCasesResponse](f.client, "eval.validate_cases", request); err != nil {
 		return
 	}
-	return response.Cases, nil
+	return response, nil
 }
 
 // ValidateCasesAsync is the async form of ValidateCases.
-func (f *EvaluationClient) ValidateCasesAsync(request EvalValidateCasesRequest) *Future[[]map[string]any] {
-	return spawn(func() ([]map[string]any, error) { return f.ValidateCases(request) })
+func (f *EvaluationClient) ValidateCasesAsync(request EvalValidateCasesRequest) *Future[EvalValidateCasesResponse] {
+	return spawn(func() (EvalValidateCasesResponse, error) { return f.ValidateCases(request) })
 }
 
 // EvaluateCase runs `eval.case`.
@@ -1863,17 +1840,17 @@ func (f *EvaluationClient) ClaimRunAsync(request EvalRunClaimRequest) *Future[Ev
 }
 
 // ReleaseRunClaim runs `eval.run.release`.
-func (f *EvaluationClient) ReleaseRunClaim(request EvalRunReleaseRequest) (result bool, err error) {
+func (f *EvaluationClient) ReleaseRunClaim(request EvalRunReleaseRequest) (result EvalRunReleaseResponse, err error) {
 	var response EvalRunReleaseResponse
 	if response, err = callOp[EvalRunReleaseResponse](f.client, "eval.run.release", request); err != nil {
 		return
 	}
-	return response.Released, nil
+	return response, nil
 }
 
 // ReleaseRunClaimAsync is the async form of ReleaseRunClaim.
-func (f *EvaluationClient) ReleaseRunClaimAsync(request EvalRunReleaseRequest) *Future[bool] {
-	return spawn(func() (bool, error) { return f.ReleaseRunClaim(request) })
+func (f *EvaluationClient) ReleaseRunClaimAsync(request EvalRunReleaseRequest) *Future[EvalRunReleaseResponse] {
+	return spawn(func() (EvalRunReleaseResponse, error) { return f.ReleaseRunClaim(request) })
 }
 
 // SaveClaimedRun runs `eval.run.save_claimed`.
@@ -1891,31 +1868,31 @@ func (f *EvaluationClient) SaveClaimedRunAsync(request EvalRunSaveClaimedRequest
 }
 
 // GetRun runs `eval.run.get`.
-func (f *EvaluationClient) GetRun(request EvalRunGetRequest) (result *string, err error) {
+func (f *EvaluationClient) GetRun(request EvalRunGetRequest) (result EvalRunGetResponse, err error) {
 	var response EvalRunGetResponse
 	if response, err = callOp[EvalRunGetResponse](f.client, "eval.run.get", request); err != nil {
 		return
 	}
-	return response.ArtifactJson, nil
+	return response, nil
 }
 
 // GetRunAsync is the async form of GetRun.
-func (f *EvaluationClient) GetRunAsync(request EvalRunGetRequest) *Future[*string] {
-	return spawn(func() (*string, error) { return f.GetRun(request) })
+func (f *EvaluationClient) GetRunAsync(request EvalRunGetRequest) *Future[EvalRunGetResponse] {
+	return spawn(func() (EvalRunGetResponse, error) { return f.GetRun(request) })
 }
 
 // ListRuns runs `eval.run.list`.
-func (f *EvaluationClient) ListRuns(request EvalRunListRequest) (result []EvalRunListResponseRunsItem, err error) {
+func (f *EvaluationClient) ListRuns(request EvalRunListRequest) (result EvalRunListResponse, err error) {
 	var response EvalRunListResponse
 	if response, err = callOp[EvalRunListResponse](f.client, "eval.run.list", request); err != nil {
 		return
 	}
-	return response.Runs, nil
+	return response, nil
 }
 
 // ListRunsAsync is the async form of ListRuns.
-func (f *EvaluationClient) ListRunsAsync(request EvalRunListRequest) *Future[[]EvalRunListResponseRunsItem] {
-	return spawn(func() ([]EvalRunListResponseRunsItem, error) { return f.ListRuns(request) })
+func (f *EvaluationClient) ListRunsAsync(request EvalRunListRequest) *Future[EvalRunListResponse] {
+	return spawn(func() (EvalRunListResponse, error) { return f.ListRuns(request) })
 }
 
 // Sandbox is the Sandbox class: sandbox.
@@ -1977,7 +1954,7 @@ func (f *Sandbox) RootDir() *string {
 }
 
 // ReadFile runs `sandbox.read_file`.
-func (f *Sandbox) ReadFile(request SandboxReadFileRequest) (result string, err error) {
+func (f *Sandbox) ReadFile(request SandboxReadFileRequest) (result SandboxReadFileResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -1987,16 +1964,16 @@ func (f *Sandbox) ReadFile(request SandboxReadFileRequest) (result string, err e
 	if response, err = callOp[SandboxReadFileResponse](f.client, "sandbox.read_file", request); err != nil {
 		return
 	}
-	return response.Output, nil
+	return response, nil
 }
 
 // ReadFileAsync is the async form of ReadFile.
-func (f *Sandbox) ReadFileAsync(request SandboxReadFileRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.ReadFile(request) })
+func (f *Sandbox) ReadFileAsync(request SandboxReadFileRequest) *Future[SandboxReadFileResponse] {
+	return spawn(func() (SandboxReadFileResponse, error) { return f.ReadFile(request) })
 }
 
 // WriteFile runs `sandbox.write_file`.
-func (f *Sandbox) WriteFile(request SandboxWriteFileRequest) (result string, err error) {
+func (f *Sandbox) WriteFile(request SandboxWriteFileRequest) (result SandboxWriteFileResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -2006,16 +1983,16 @@ func (f *Sandbox) WriteFile(request SandboxWriteFileRequest) (result string, err
 	if response, err = callOp[SandboxWriteFileResponse](f.client, "sandbox.write_file", request); err != nil {
 		return
 	}
-	return response.Output, nil
+	return response, nil
 }
 
 // WriteFileAsync is the async form of WriteFile.
-func (f *Sandbox) WriteFileAsync(request SandboxWriteFileRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.WriteFile(request) })
+func (f *Sandbox) WriteFileAsync(request SandboxWriteFileRequest) *Future[SandboxWriteFileResponse] {
+	return spawn(func() (SandboxWriteFileResponse, error) { return f.WriteFile(request) })
 }
 
 // EditFile runs `sandbox.edit_file`.
-func (f *Sandbox) EditFile(request SandboxEditFileRequest) (result string, err error) {
+func (f *Sandbox) EditFile(request SandboxEditFileRequest) (result SandboxEditFileResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -2025,16 +2002,16 @@ func (f *Sandbox) EditFile(request SandboxEditFileRequest) (result string, err e
 	if response, err = callOp[SandboxEditFileResponse](f.client, "sandbox.edit_file", request); err != nil {
 		return
 	}
-	return response.Output, nil
+	return response, nil
 }
 
 // EditFileAsync is the async form of EditFile.
-func (f *Sandbox) EditFileAsync(request SandboxEditFileRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.EditFile(request) })
+func (f *Sandbox) EditFileAsync(request SandboxEditFileRequest) *Future[SandboxEditFileResponse] {
+	return spawn(func() (SandboxEditFileResponse, error) { return f.EditFile(request) })
 }
 
 // Delete runs `sandbox.delete`.
-func (f *Sandbox) Delete(request SandboxDeleteRequest) (result string, err error) {
+func (f *Sandbox) Delete(request SandboxDeleteRequest) (result SandboxDeleteResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -2044,16 +2021,16 @@ func (f *Sandbox) Delete(request SandboxDeleteRequest) (result string, err error
 	if response, err = callOp[SandboxDeleteResponse](f.client, "sandbox.delete", request); err != nil {
 		return
 	}
-	return response.Output, nil
+	return response, nil
 }
 
 // DeleteAsync is the async form of Delete.
-func (f *Sandbox) DeleteAsync(request SandboxDeleteRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.Delete(request) })
+func (f *Sandbox) DeleteAsync(request SandboxDeleteRequest) *Future[SandboxDeleteResponse] {
+	return spawn(func() (SandboxDeleteResponse, error) { return f.Delete(request) })
 }
 
 // List runs `sandbox.ls`.
-func (f *Sandbox) List(request SandboxLsRequest) (result string, err error) {
+func (f *Sandbox) List(request SandboxLsRequest) (result SandboxLsResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -2063,16 +2040,16 @@ func (f *Sandbox) List(request SandboxLsRequest) (result string, err error) {
 	if response, err = callOp[SandboxLsResponse](f.client, "sandbox.ls", request); err != nil {
 		return
 	}
-	return response.Output, nil
+	return response, nil
 }
 
 // ListAsync is the async form of List.
-func (f *Sandbox) ListAsync(request SandboxLsRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.List(request) })
+func (f *Sandbox) ListAsync(request SandboxLsRequest) *Future[SandboxLsResponse] {
+	return spawn(func() (SandboxLsResponse, error) { return f.List(request) })
 }
 
 // Glob runs `sandbox.glob`.
-func (f *Sandbox) Glob(request SandboxGlobRequest) (result string, err error) {
+func (f *Sandbox) Glob(request SandboxGlobRequest) (result SandboxGlobResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -2082,16 +2059,16 @@ func (f *Sandbox) Glob(request SandboxGlobRequest) (result string, err error) {
 	if response, err = callOp[SandboxGlobResponse](f.client, "sandbox.glob", request); err != nil {
 		return
 	}
-	return response.Output, nil
+	return response, nil
 }
 
 // GlobAsync is the async form of Glob.
-func (f *Sandbox) GlobAsync(request SandboxGlobRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.Glob(request) })
+func (f *Sandbox) GlobAsync(request SandboxGlobRequest) *Future[SandboxGlobResponse] {
+	return spawn(func() (SandboxGlobResponse, error) { return f.Glob(request) })
 }
 
 // Grep runs `sandbox.grep`.
-func (f *Sandbox) Grep(request SandboxGrepRequest) (result string, err error) {
+func (f *Sandbox) Grep(request SandboxGrepRequest) (result SandboxGrepResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -2101,16 +2078,16 @@ func (f *Sandbox) Grep(request SandboxGrepRequest) (result string, err error) {
 	if response, err = callOp[SandboxGrepResponse](f.client, "sandbox.grep", request); err != nil {
 		return
 	}
-	return response.Output, nil
+	return response, nil
 }
 
 // GrepAsync is the async form of Grep.
-func (f *Sandbox) GrepAsync(request SandboxGrepRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.Grep(request) })
+func (f *Sandbox) GrepAsync(request SandboxGrepRequest) *Future[SandboxGrepResponse] {
+	return spawn(func() (SandboxGrepResponse, error) { return f.Grep(request) })
 }
 
 // Run a shell command in the sandbox root with the sandbox's execution options (sandbox.create: timeout, CPU and memory limits, kernel isolation) and return Rust's output text: stdout, '[stderr]: ...', '[exit_code: N]', or the timeout message.
-func (f *Sandbox) Execute(request SandboxExecuteRequest) (result string, err error) {
+func (f *Sandbox) Execute(request SandboxExecuteRequest) (result SandboxExecuteResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -2120,26 +2097,26 @@ func (f *Sandbox) Execute(request SandboxExecuteRequest) (result string, err err
 	if response, err = callOp[SandboxExecuteResponse](f.client, "sandbox.execute", request); err != nil {
 		return
 	}
-	return response.Output, nil
+	return response, nil
 }
 
 // ExecuteAsync is the async form of Execute.
-func (f *Sandbox) ExecuteAsync(request SandboxExecuteRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.Execute(request) })
+func (f *Sandbox) ExecuteAsync(request SandboxExecuteRequest) *Future[SandboxExecuteResponse] {
+	return spawn(func() (SandboxExecuteResponse, error) { return f.Execute(request) })
 }
 
 // EvaluateExpression runs `sandbox.eval_expression`.
-func (f *Sandbox) EvaluateExpression(request SandboxEvalExpressionRequest) (result string, err error) {
+func (f *Sandbox) EvaluateExpression(request SandboxEvalExpressionRequest) (result SandboxEvalExpressionResponse, err error) {
 	var response SandboxEvalExpressionResponse
 	if response, err = callOp[SandboxEvalExpressionResponse](f.client, "sandbox.eval_expression", request); err != nil {
 		return
 	}
-	return response.Output, nil
+	return response, nil
 }
 
 // EvaluateExpressionAsync is the async form of EvaluateExpression.
-func (f *Sandbox) EvaluateExpressionAsync(request SandboxEvalExpressionRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.EvaluateExpression(request) })
+func (f *Sandbox) EvaluateExpressionAsync(request SandboxEvalExpressionRequest) *Future[SandboxEvalExpressionResponse] {
+	return spawn(func() (SandboxEvalExpressionResponse, error) { return f.EvaluateExpression(request) })
 }
 
 // ProcessOptions runs `sandbox.process.options`.
@@ -2218,7 +2195,7 @@ func (f *Sandbox) RunWasiModuleAsync(request SandboxWasmExecuteRequest) *Future[
 }
 
 // AgentTools runs `sandbox.tools`.
-func (f *Sandbox) AgentTools(request SandboxToolsRequest) (result []map[string]any, err error) {
+func (f *Sandbox) AgentTools(request SandboxToolsRequest) (result SandboxToolsResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -2228,16 +2205,16 @@ func (f *Sandbox) AgentTools(request SandboxToolsRequest) (result []map[string]a
 	if response, err = callOp[SandboxToolsResponse](f.client, "sandbox.tools", request); err != nil {
 		return
 	}
-	return response.Tools, nil
+	return response, nil
 }
 
 // AgentToolsAsync is the async form of AgentTools.
-func (f *Sandbox) AgentToolsAsync(request SandboxToolsRequest) *Future[[]map[string]any] {
-	return spawn(func() ([]map[string]any, error) { return f.AgentTools(request) })
+func (f *Sandbox) AgentToolsAsync(request SandboxToolsRequest) *Future[SandboxToolsResponse] {
+	return spawn(func() (SandboxToolsResponse, error) { return f.AgentTools(request) })
 }
 
 // Resolve runs `sandbox.resolve`.
-func (f *Sandbox) Resolve(request SandboxResolveRequest) (result string, err error) {
+func (f *Sandbox) Resolve(request SandboxResolveRequest) (result SandboxResolveResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -2247,12 +2224,12 @@ func (f *Sandbox) Resolve(request SandboxResolveRequest) (result string, err err
 	if response, err = callOp[SandboxResolveResponse](f.client, "sandbox.resolve", request); err != nil {
 		return
 	}
-	return response.Path, nil
+	return response, nil
 }
 
 // ResolveAsync is the async form of Resolve.
-func (f *Sandbox) ResolveAsync(request SandboxResolveRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.Resolve(request) })
+func (f *Sandbox) ResolveAsync(request SandboxResolveRequest) *Future[SandboxResolveResponse] {
+	return spawn(func() (SandboxResolveResponse, error) { return f.Resolve(request) })
 }
 
 // HttpServerPolicy is the HttpServerPolicy class: uses the handle of None.
@@ -2353,31 +2330,31 @@ func (f *HttpServerPolicy) StreamPlanAsync(request ServerStreamPlanRequest) *Fut
 }
 
 // StreamRecord runs `server.stream_record`.
-func (f *HttpServerPolicy) StreamRecord(request ServerStreamRecordRequest) (result string, err error) {
+func (f *HttpServerPolicy) StreamRecord(request ServerStreamRecordRequest) (result ServerStreamRecordResponse, err error) {
 	var response ServerStreamRecordResponse
 	if response, err = callOp[ServerStreamRecordResponse](f.client, "server.stream_record", request); err != nil {
 		return
 	}
-	return response.Record, nil
+	return response, nil
 }
 
 // StreamRecordAsync is the async form of StreamRecord.
-func (f *HttpServerPolicy) StreamRecordAsync(request ServerStreamRecordRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.StreamRecord(request) })
+func (f *HttpServerPolicy) StreamRecordAsync(request ServerStreamRecordRequest) *Future[ServerStreamRecordResponse] {
+	return spawn(func() (ServerStreamRecordResponse, error) { return f.StreamRecord(request) })
 }
 
 // Use either comment alone or event_type with data. Rust rejects mixed payloads.
-func (f *HttpServerPolicy) SseFrame(request ServerSseFrameRequest) (result string, err error) {
+func (f *HttpServerPolicy) SseFrame(request ServerSseFrameRequest) (result ServerSseFrameResponse, err error) {
 	var response ServerSseFrameResponse
 	if response, err = callOp[ServerSseFrameResponse](f.client, "server.sse_frame", request); err != nil {
 		return
 	}
-	return response.Frame, nil
+	return response, nil
 }
 
 // SseFrameAsync is the async form of SseFrame.
-func (f *HttpServerPolicy) SseFrameAsync(request ServerSseFrameRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.SseFrame(request) })
+func (f *HttpServerPolicy) SseFrameAsync(request ServerSseFrameRequest) *Future[ServerSseFrameResponse] {
+	return spawn(func() (ServerSseFrameResponse, error) { return f.SseFrame(request) })
 }
 
 // JsonBody runs `server.json_body`.
@@ -2471,7 +2448,7 @@ func (f *DataPlanePolicy) WithEngine(engine ToolHandler) *DataPlanePolicy {
 }
 
 // Check runs `data_policy.check`.
-func (f *DataPlanePolicy) Check(request DataPolicyCheckRequest) (result bool, err error) {
+func (f *DataPlanePolicy) Check(request DataPolicyCheckRequest) (result DataPolicyCheckResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -2481,16 +2458,16 @@ func (f *DataPlanePolicy) Check(request DataPolicyCheckRequest) (result bool, er
 	if response, err = callOp[DataPolicyCheckResponse](f.client, "data_policy.check", request); err != nil {
 		return
 	}
-	return response.Allowed, nil
+	return response, nil
 }
 
 // CheckAsync is the async form of Check.
-func (f *DataPlanePolicy) CheckAsync(request DataPolicyCheckRequest) *Future[bool] {
-	return spawn(func() (bool, error) { return f.Check(request) })
+func (f *DataPlanePolicy) CheckAsync(request DataPolicyCheckRequest) *Future[DataPolicyCheckResponse] {
+	return spawn(func() (DataPolicyCheckResponse, error) { return f.Check(request) })
 }
 
 // Sanitize runs `data_policy.sanitize`.
-func (f *DataPlanePolicy) Sanitize(request DataPolicySanitizeRequest) (result string, err error) {
+func (f *DataPlanePolicy) Sanitize(request DataPolicySanitizeRequest) (result DataPolicySanitizeResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -2500,16 +2477,16 @@ func (f *DataPlanePolicy) Sanitize(request DataPolicySanitizeRequest) (result st
 	if response, err = callOp[DataPolicySanitizeResponse](f.client, "data_policy.sanitize", request); err != nil {
 		return
 	}
-	return response.Sanitized, nil
+	return response, nil
 }
 
 // SanitizeAsync is the async form of Sanitize.
-func (f *DataPlanePolicy) SanitizeAsync(request DataPolicySanitizeRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.Sanitize(request) })
+func (f *DataPlanePolicy) SanitizeAsync(request DataPolicySanitizeRequest) *Future[DataPolicySanitizeResponse] {
+	return spawn(func() (DataPolicySanitizeResponse, error) { return f.Sanitize(request) })
 }
 
 // SanitizeNested runs `data_policy.sanitize_nested`.
-func (f *DataPlanePolicy) SanitizeNested(request DataPolicySanitizeNestedRequest) (result any, err error) {
+func (f *DataPlanePolicy) SanitizeNested(request DataPolicySanitizeNestedRequest) (result DataPolicySanitizeNestedResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -2519,12 +2496,12 @@ func (f *DataPlanePolicy) SanitizeNested(request DataPolicySanitizeNestedRequest
 	if response, err = callOp[DataPolicySanitizeNestedResponse](f.client, "data_policy.sanitize_nested", request); err != nil {
 		return
 	}
-	return response.Sanitized, nil
+	return response, nil
 }
 
 // SanitizeNestedAsync is the async form of SanitizeNested.
-func (f *DataPlanePolicy) SanitizeNestedAsync(request DataPolicySanitizeNestedRequest) *Future[any] {
-	return spawn(func() (any, error) { return f.SanitizeNested(request) })
+func (f *DataPlanePolicy) SanitizeNestedAsync(request DataPolicySanitizeNestedRequest) *Future[DataPolicySanitizeNestedResponse] {
+	return spawn(func() (DataPolicySanitizeNestedResponse, error) { return f.SanitizeNested(request) })
 }
 
 // NormalizeCallbackResult runs `data_policy.normalize_callback_result`.
@@ -2542,17 +2519,17 @@ func (f *DataPlanePolicy) NormalizeCallbackResultAsync(request DataPolicyNormali
 }
 
 // PayloadLength runs `data_policy.payload_length`.
-func (f *DataPlanePolicy) PayloadLength(request DataPolicyPayloadLengthRequest) (result int64, err error) {
+func (f *DataPlanePolicy) PayloadLength(request DataPolicyPayloadLengthRequest) (result DataPolicyPayloadLengthResponse, err error) {
 	var response DataPolicyPayloadLengthResponse
 	if response, err = callOp[DataPolicyPayloadLengthResponse](f.client, "data_policy.payload_length", request); err != nil {
 		return
 	}
-	return response.PayloadLength, nil
+	return response, nil
 }
 
 // PayloadLengthAsync is the async form of PayloadLength.
-func (f *DataPlanePolicy) PayloadLengthAsync(request DataPolicyPayloadLengthRequest) *Future[int64] {
-	return spawn(func() (int64, error) { return f.PayloadLength(request) })
+func (f *DataPlanePolicy) PayloadLengthAsync(request DataPolicyPayloadLengthRequest) *Future[DataPolicyPayloadLengthResponse] {
+	return spawn(func() (DataPolicyPayloadLengthResponse, error) { return f.PayloadLength(request) })
 }
 
 // Describe runs `data_policy.describe`.
@@ -2599,7 +2576,7 @@ func (f *DataPlanePolicy) CheckWithEngineAsync(ctx context.Context, request Data
 	})
 }
 
-func (f *DataPlanePolicy) sanitizeWithEngineImpl(ctx context.Context, request DataPolicyEngineSanitizeRequest, policyEngine *ToolHandler, allowAsync bool) (result string, err error) {
+func (f *DataPlanePolicy) sanitizeWithEngineImpl(ctx context.Context, request DataPolicyEngineSanitizeRequest, policyEngine *ToolHandler, allowAsync bool) (result DataPolicyEngineSanitizeResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -2609,20 +2586,22 @@ func (f *DataPlanePolicy) sanitizeWithEngineImpl(ctx context.Context, request Da
 	if response, err = runHandlersAs[DataPolicyEngineSanitizeResponse](ctx, f.client, "data_policy.engine.sanitize", request, map[string]*ToolHandler{"policy_engine": orElse(policyEngine, f.engine)}, allowAsync); err != nil {
 		return
 	}
-	return response.Sanitized, nil
+	return response, nil
 }
 
 // data_policy.sanitize with the host policy engine first when it is registered (request {action:'sanitize', calling_agent, source_tool, target_tool, payload}): a denial fails with permission_denied (its reason), a sanitized_payload is returned as it is, otherwise the data policy sanitizes.
-func (f *DataPlanePolicy) SanitizeWithEngine(ctx context.Context, request DataPolicyEngineSanitizeRequest, policyEngine *ToolHandler) (result string, err error) {
+func (f *DataPlanePolicy) SanitizeWithEngine(ctx context.Context, request DataPolicyEngineSanitizeRequest, policyEngine *ToolHandler) (result DataPolicyEngineSanitizeResponse, err error) {
 	return f.sanitizeWithEngineImpl(ctx, request, policyEngine, false)
 }
 
 // SanitizeWithEngineAsync is the async form of SanitizeWithEngine.
-func (f *DataPlanePolicy) SanitizeWithEngineAsync(ctx context.Context, request DataPolicyEngineSanitizeRequest, policyEngine *ToolHandler) *Future[string] {
-	return spawn(func() (string, error) { return f.sanitizeWithEngineImpl(ctx, request, policyEngine, true) })
+func (f *DataPlanePolicy) SanitizeWithEngineAsync(ctx context.Context, request DataPolicyEngineSanitizeRequest, policyEngine *ToolHandler) *Future[DataPolicyEngineSanitizeResponse] {
+	return spawn(func() (DataPolicyEngineSanitizeResponse, error) {
+		return f.sanitizeWithEngineImpl(ctx, request, policyEngine, true)
+	})
 }
 
-func (f *DataPlanePolicy) unmaskWithEngineImpl(ctx context.Context, request DataPolicyEngineUnmaskRequest, policyEngine *ToolHandler, allowAsync bool) (result any, err error) {
+func (f *DataPlanePolicy) unmaskWithEngineImpl(ctx context.Context, request DataPolicyEngineUnmaskRequest, policyEngine *ToolHandler, allowAsync bool) (result DataPolicyEngineUnmaskResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -2632,17 +2611,19 @@ func (f *DataPlanePolicy) unmaskWithEngineImpl(ctx context.Context, request Data
 	if response, err = runHandlersAs[DataPolicyEngineUnmaskResponse](ctx, f.client, "data_policy.engine.unmask", request, map[string]*ToolHandler{"policy_engine": orElse(policyEngine, f.engine)}, allowAsync); err != nil {
 		return
 	}
-	return response.Value, nil
+	return response, nil
 }
 
 // security.masker.unmask_nested under this data policy: every unmasked string is sanitized as data_policy.engine.sanitize does (source_tool 'unknown').
-func (f *DataPlanePolicy) UnmaskWithEngine(ctx context.Context, request DataPolicyEngineUnmaskRequest, policyEngine *ToolHandler) (result any, err error) {
+func (f *DataPlanePolicy) UnmaskWithEngine(ctx context.Context, request DataPolicyEngineUnmaskRequest, policyEngine *ToolHandler) (result DataPolicyEngineUnmaskResponse, err error) {
 	return f.unmaskWithEngineImpl(ctx, request, policyEngine, false)
 }
 
 // UnmaskWithEngineAsync is the async form of UnmaskWithEngine.
-func (f *DataPlanePolicy) UnmaskWithEngineAsync(ctx context.Context, request DataPolicyEngineUnmaskRequest, policyEngine *ToolHandler) *Future[any] {
-	return spawn(func() (any, error) { return f.unmaskWithEngineImpl(ctx, request, policyEngine, true) })
+func (f *DataPlanePolicy) UnmaskWithEngineAsync(ctx context.Context, request DataPolicyEngineUnmaskRequest, policyEngine *ToolHandler) *Future[DataPolicyEngineUnmaskResponse] {
+	return spawn(func() (DataPolicyEngineUnmaskResponse, error) {
+		return f.unmaskWithEngineImpl(ctx, request, policyEngine, true)
+	})
 }
 
 // PermissionsManager is the PermissionsManager class: permissions.
@@ -2705,27 +2686,8 @@ func (f *PermissionsManager) ExplainAsync(request PermissionsCheckRequest) *Futu
 	return spawn(func() (PermissionsCheckResponse, error) { return f.Explain(request) })
 }
 
-// Check runs `permissions.check`.
-func (f *PermissionsManager) Check(request PermissionsCheckRequest) (result bool, err error) {
-	var id string
-	if id, err = f.handle.id(); err != nil {
-		return
-	}
-	request.Handle = ptr(id)
-	var response PermissionsCheckResponse
-	if response, err = callOp[PermissionsCheckResponse](f.client, "permissions.check", request); err != nil {
-		return
-	}
-	return response.Allowed, nil
-}
-
-// CheckAsync is the async form of Check.
-func (f *PermissionsManager) CheckAsync(request PermissionsCheckRequest) *Future[bool] {
-	return spawn(func() (bool, error) { return f.Check(request) })
-}
-
 // CheckFileTool runs `permissions.check_file_tool`.
-func (f *PermissionsManager) CheckFileTool(request PermissionsCheckFileToolRequest) (result *bool, err error) {
+func (f *PermissionsManager) CheckFileTool(request PermissionsCheckFileToolRequest) (result PermissionsCheckFileToolResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -2735,16 +2697,16 @@ func (f *PermissionsManager) CheckFileTool(request PermissionsCheckFileToolReque
 	if response, err = callOp[PermissionsCheckFileToolResponse](f.client, "permissions.check_file_tool", request); err != nil {
 		return
 	}
-	return response.Allowed, nil
+	return response, nil
 }
 
 // CheckFileToolAsync is the async form of CheckFileTool.
-func (f *PermissionsManager) CheckFileToolAsync(request PermissionsCheckFileToolRequest) *Future[*bool] {
-	return spawn(func() (*bool, error) { return f.CheckFileTool(request) })
+func (f *PermissionsManager) CheckFileToolAsync(request PermissionsCheckFileToolRequest) *Future[PermissionsCheckFileToolResponse] {
+	return spawn(func() (PermissionsCheckFileToolResponse, error) { return f.CheckFileTool(request) })
 }
 
 // ExplainFileTool runs `permissions.explain_file_tool`.
-func (f *PermissionsManager) ExplainFileTool(request PermissionsExplainFileToolRequest) (result map[string]any, err error) {
+func (f *PermissionsManager) ExplainFileTool(request PermissionsExplainFileToolRequest) (result PermissionsExplainFileToolResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -2754,12 +2716,12 @@ func (f *PermissionsManager) ExplainFileTool(request PermissionsExplainFileToolR
 	if response, err = callOp[PermissionsExplainFileToolResponse](f.client, "permissions.explain_file_tool", request); err != nil {
 		return
 	}
-	return response.Decision, nil
+	return response, nil
 }
 
 // ExplainFileToolAsync is the async form of ExplainFileTool.
-func (f *PermissionsManager) ExplainFileToolAsync(request PermissionsExplainFileToolRequest) *Future[map[string]any] {
-	return spawn(func() (map[string]any, error) { return f.ExplainFileTool(request) })
+func (f *PermissionsManager) ExplainFileToolAsync(request PermissionsExplainFileToolRequest) *Future[PermissionsExplainFileToolResponse] {
+	return spawn(func() (PermissionsExplainFileToolResponse, error) { return f.ExplainFileTool(request) })
 }
 
 // CheckToolCall runs `permissions.check_tool_call`.
@@ -2842,7 +2804,7 @@ func (f *DocumentIndex) CloseAsync() *Future[struct{}] {
 }
 
 // Inspect runs `document_index.inspect`.
-func (f *DocumentIndex) Inspect(request DocumentIndexInspectRequest) (result string, err error) {
+func (f *DocumentIndex) Inspect(request DocumentIndexInspectRequest) (result DocumentIndexInspectResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -2852,16 +2814,16 @@ func (f *DocumentIndex) Inspect(request DocumentIndexInspectRequest) (result str
 	if response, err = callOp[DocumentIndexInspectResponse](f.client, "document_index.inspect", request); err != nil {
 		return
 	}
-	return response.Output, nil
+	return response, nil
 }
 
 // InspectAsync is the async form of Inspect.
-func (f *DocumentIndex) InspectAsync(request DocumentIndexInspectRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.Inspect(request) })
+func (f *DocumentIndex) InspectAsync(request DocumentIndexInspectRequest) *Future[DocumentIndexInspectResponse] {
+	return spawn(func() (DocumentIndexInspectResponse, error) { return f.Inspect(request) })
 }
 
 // Search runs `document_index.search`.
-func (f *DocumentIndex) Search(request DocumentIndexSearchRequest) (result string, err error) {
+func (f *DocumentIndex) Search(request DocumentIndexSearchRequest) (result DocumentIndexSearchResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -2871,16 +2833,16 @@ func (f *DocumentIndex) Search(request DocumentIndexSearchRequest) (result strin
 	if response, err = callOp[DocumentIndexSearchResponse](f.client, "document_index.search", request); err != nil {
 		return
 	}
-	return response.Output, nil
+	return response, nil
 }
 
 // SearchAsync is the async form of Search.
-func (f *DocumentIndex) SearchAsync(request DocumentIndexSearchRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.Search(request) })
+func (f *DocumentIndex) SearchAsync(request DocumentIndexSearchRequest) *Future[DocumentIndexSearchResponse] {
+	return spawn(func() (DocumentIndexSearchResponse, error) { return f.Search(request) })
 }
 
 // Compare runs `document_index.compare`.
-func (f *DocumentIndex) Compare(request DocumentIndexCompareRequest) (result string, err error) {
+func (f *DocumentIndex) Compare(request DocumentIndexCompareRequest) (result DocumentIndexCompareResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -2890,16 +2852,16 @@ func (f *DocumentIndex) Compare(request DocumentIndexCompareRequest) (result str
 	if response, err = callOp[DocumentIndexCompareResponse](f.client, "document_index.compare", request); err != nil {
 		return
 	}
-	return response.Output, nil
+	return response, nil
 }
 
 // CompareAsync is the async form of Compare.
-func (f *DocumentIndex) CompareAsync(request DocumentIndexCompareRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.Compare(request) })
+func (f *DocumentIndex) CompareAsync(request DocumentIndexCompareRequest) *Future[DocumentIndexCompareResponse] {
+	return spawn(func() (DocumentIndexCompareResponse, error) { return f.Compare(request) })
 }
 
 // Read runs `document_index.read`.
-func (f *DocumentIndex) Read(request DocumentIndexReadRequest) (result string, err error) {
+func (f *DocumentIndex) Read(request DocumentIndexReadRequest) (result DocumentIndexReadResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -2909,12 +2871,12 @@ func (f *DocumentIndex) Read(request DocumentIndexReadRequest) (result string, e
 	if response, err = callOp[DocumentIndexReadResponse](f.client, "document_index.read", request); err != nil {
 		return
 	}
-	return response.Output, nil
+	return response, nil
 }
 
 // ReadAsync is the async form of Read.
-func (f *DocumentIndex) ReadAsync(request DocumentIndexReadRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.Read(request) })
+func (f *DocumentIndex) ReadAsync(request DocumentIndexReadRequest) *Future[DocumentIndexReadResponse] {
+	return spawn(func() (DocumentIndexReadResponse, error) { return f.Read(request) })
 }
 
 // Stats runs `document_index.stats`.
@@ -3013,7 +2975,7 @@ func (f *SkillCatalog) AddSearchPathAsync(request SkillsAddSearchPathRequest) *F
 }
 
 // Remove runs `skills.remove`.
-func (f *SkillCatalog) Remove(request SkillsRemoveRequest) (result bool, err error) {
+func (f *SkillCatalog) Remove(request SkillsRemoveRequest) (result SkillsRemoveResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -3023,16 +2985,16 @@ func (f *SkillCatalog) Remove(request SkillsRemoveRequest) (result bool, err err
 	if response, err = callOp[SkillsRemoveResponse](f.client, "skills.remove", request); err != nil {
 		return
 	}
-	return response.Removed, nil
+	return response, nil
 }
 
 // RemoveAsync is the async form of Remove.
-func (f *SkillCatalog) RemoveAsync(request SkillsRemoveRequest) *Future[bool] {
-	return spawn(func() (bool, error) { return f.Remove(request) })
+func (f *SkillCatalog) RemoveAsync(request SkillsRemoveRequest) *Future[SkillsRemoveResponse] {
+	return spawn(func() (SkillsRemoveResponse, error) { return f.Remove(request) })
 }
 
 // Get runs `skills.get`.
-func (f *SkillCatalog) Get(request SkillsGetRequest) (result *string, err error) {
+func (f *SkillCatalog) Get(request SkillsGetRequest) (result SkillsGetResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -3042,16 +3004,16 @@ func (f *SkillCatalog) Get(request SkillsGetRequest) (result *string, err error)
 	if response, err = callOp[SkillsGetResponse](f.client, "skills.get", request); err != nil {
 		return
 	}
-	return response.Content, nil
+	return response, nil
 }
 
 // GetAsync is the async form of Get.
-func (f *SkillCatalog) GetAsync(request SkillsGetRequest) *Future[*string] {
-	return spawn(func() (*string, error) { return f.Get(request) })
+func (f *SkillCatalog) GetAsync(request SkillsGetRequest) *Future[SkillsGetResponse] {
+	return spawn(func() (SkillsGetResponse, error) { return f.Get(request) })
 }
 
 // List runs `skills.list`.
-func (f *SkillCatalog) List(request SkillsListRequest) (result [][]string, err error) {
+func (f *SkillCatalog) List(request SkillsListRequest) (result SkillsListResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -3062,16 +3024,16 @@ func (f *SkillCatalog) List(request SkillsListRequest) (result [][]string, err e
 	if response, err = callOp[SkillsListResponse](f.client, "skills.list", request); err != nil {
 		return
 	}
-	return response.Skills, nil
+	return response, nil
 }
 
 // ListAsync is the async form of List.
-func (f *SkillCatalog) ListAsync(request SkillsListRequest) *Future[[][]string] {
-	return spawn(func() ([][]string, error) { return f.List(request) })
+func (f *SkillCatalog) ListAsync(request SkillsListRequest) *Future[SkillsListResponse] {
+	return spawn(func() (SkillsListResponse, error) { return f.List(request) })
 }
 
 // Search runs `skills.search`.
-func (f *SkillCatalog) Search(request SkillsSearchRequest) (result []string, err error) {
+func (f *SkillCatalog) Search(request SkillsSearchRequest) (result SkillsSearchResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -3081,16 +3043,16 @@ func (f *SkillCatalog) Search(request SkillsSearchRequest) (result []string, err
 	if response, err = callOp[SkillsSearchResponse](f.client, "skills.search", request); err != nil {
 		return
 	}
-	return response.Skills, nil
+	return response, nil
 }
 
 // SearchAsync is the async form of Search.
-func (f *SkillCatalog) SearchAsync(request SkillsSearchRequest) *Future[[]string] {
-	return spawn(func() ([]string, error) { return f.Search(request) })
+func (f *SkillCatalog) SearchAsync(request SkillsSearchRequest) *Future[SkillsSearchResponse] {
+	return spawn(func() (SkillsSearchResponse, error) { return f.Search(request) })
 }
 
 // GetCatalogPrompt runs `skills.prompt`.
-func (f *SkillCatalog) GetCatalogPrompt(request SkillsPromptRequest) (result string, err error) {
+func (f *SkillCatalog) GetCatalogPrompt(request SkillsPromptRequest) (result SkillsPromptResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -3100,12 +3062,12 @@ func (f *SkillCatalog) GetCatalogPrompt(request SkillsPromptRequest) (result str
 	if response, err = callOp[SkillsPromptResponse](f.client, "skills.prompt", request); err != nil {
 		return
 	}
-	return response.Prompt, nil
+	return response, nil
 }
 
 // GetCatalogPromptAsync is the async form of GetCatalogPrompt.
-func (f *SkillCatalog) GetCatalogPromptAsync(request SkillsPromptRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.GetCatalogPrompt(request) })
+func (f *SkillCatalog) GetCatalogPromptAsync(request SkillsPromptRequest) *Future[SkillsPromptResponse] {
+	return spawn(func() (SkillsPromptResponse, error) { return f.GetCatalogPrompt(request) })
 }
 
 // ActivateStateless runs `skills.activate_stateless`.
@@ -3161,7 +3123,7 @@ func (f *SkillCatalog) ActivateAsync(request SkillsActivateRequest) *Future[Skil
 }
 
 // ActiveSkills runs `skills.active`.
-func (f *SkillCatalog) ActiveSkills(request SkillsActiveRequest) (result []string, err error) {
+func (f *SkillCatalog) ActiveSkills(request SkillsActiveRequest) (result SkillsActiveResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -3171,16 +3133,16 @@ func (f *SkillCatalog) ActiveSkills(request SkillsActiveRequest) (result []strin
 	if response, err = callOp[SkillsActiveResponse](f.client, "skills.active", request); err != nil {
 		return
 	}
-	return response.ActiveSkills, nil
+	return response, nil
 }
 
 // ActiveSkillsAsync is the async form of ActiveSkills.
-func (f *SkillCatalog) ActiveSkillsAsync(request SkillsActiveRequest) *Future[[]string] {
-	return spawn(func() ([]string, error) { return f.ActiveSkills(request) })
+func (f *SkillCatalog) ActiveSkillsAsync(request SkillsActiveRequest) *Future[SkillsActiveResponse] {
+	return spawn(func() (SkillsActiveResponse, error) { return f.ActiveSkills(request) })
 }
 
 // Deactivate runs `skills.deactivate`.
-func (f *SkillCatalog) Deactivate(request SkillsDeactivateRequest) (result []string, err error) {
+func (f *SkillCatalog) Deactivate(request SkillsDeactivateRequest) (result SkillsDeactivateResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -3190,12 +3152,12 @@ func (f *SkillCatalog) Deactivate(request SkillsDeactivateRequest) (result []str
 	if response, err = callOp[SkillsDeactivateResponse](f.client, "skills.deactivate", request); err != nil {
 		return
 	}
-	return response.ActiveSkills, nil
+	return response, nil
 }
 
 // DeactivateAsync is the async form of Deactivate.
-func (f *SkillCatalog) DeactivateAsync(request SkillsDeactivateRequest) *Future[[]string] {
-	return spawn(func() ([]string, error) { return f.Deactivate(request) })
+func (f *SkillCatalog) DeactivateAsync(request SkillsDeactivateRequest) *Future[SkillsDeactivateResponse] {
+	return spawn(func() (SkillsDeactivateResponse, error) { return f.Deactivate(request) })
 }
 
 // ActivationTransition runs `skills.activation.transition`.
@@ -3213,31 +3175,31 @@ func (f *SkillCatalog) ActivationTransitionAsync(request SkillsActivationTransit
 }
 
 // ListFiles runs `skills.list_files`.
-func (f *SkillCatalog) ListFiles(request SkillsListFilesRequest) (result []string, err error) {
+func (f *SkillCatalog) ListFiles(request SkillsListFilesRequest) (result SkillsListFilesResponse, err error) {
 	var response SkillsListFilesResponse
 	if response, err = callOp[SkillsListFilesResponse](f.client, "skills.list_files", request); err != nil {
 		return
 	}
-	return response.Files, nil
+	return response, nil
 }
 
 // ListFilesAsync is the async form of ListFiles.
-func (f *SkillCatalog) ListFilesAsync(request SkillsListFilesRequest) *Future[[]string] {
-	return spawn(func() ([]string, error) { return f.ListFiles(request) })
+func (f *SkillCatalog) ListFilesAsync(request SkillsListFilesRequest) *Future[SkillsListFilesResponse] {
+	return spawn(func() (SkillsListFilesResponse, error) { return f.ListFiles(request) })
 }
 
 // ReadReference runs `skills.read_reference`.
-func (f *SkillCatalog) ReadReference(request SkillsReadReferenceRequest) (result string, err error) {
+func (f *SkillCatalog) ReadReference(request SkillsReadReferenceRequest) (result SkillsReadReferenceResponse, err error) {
 	var response SkillsReadReferenceResponse
 	if response, err = callOp[SkillsReadReferenceResponse](f.client, "skills.read_reference", request); err != nil {
 		return
 	}
-	return response.Content, nil
+	return response, nil
 }
 
 // ReadReferenceAsync is the async form of ReadReference.
-func (f *SkillCatalog) ReadReferenceAsync(request SkillsReadReferenceRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.ReadReference(request) })
+func (f *SkillCatalog) ReadReferenceAsync(request SkillsReadReferenceRequest) *Future[SkillsReadReferenceResponse] {
+	return spawn(func() (SkillsReadReferenceResponse, error) { return f.ReadReference(request) })
 }
 
 // ParseMarkdown runs `skills.parse_markdown`.
@@ -3255,21 +3217,21 @@ func (f *SkillCatalog) ParseMarkdownAsync(request SkillsParseMarkdownRequest) *F
 }
 
 // AttachPrompt runs `skills.attach_prompt`.
-func (f *SkillCatalog) AttachPrompt(request SkillsAttachPromptRequest) (result string, err error) {
+func (f *SkillCatalog) AttachPrompt(request SkillsAttachPromptRequest) (result SkillsAttachPromptResponse, err error) {
 	var response SkillsAttachPromptResponse
 	if response, err = callOp[SkillsAttachPromptResponse](f.client, "skills.attach_prompt", request); err != nil {
 		return
 	}
-	return response.Prompt, nil
+	return response, nil
 }
 
 // AttachPromptAsync is the async form of AttachPrompt.
-func (f *SkillCatalog) AttachPromptAsync(request SkillsAttachPromptRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.AttachPrompt(request) })
+func (f *SkillCatalog) AttachPromptAsync(request SkillsAttachPromptRequest) *Future[SkillsAttachPromptResponse] {
+	return spawn(func() (SkillsAttachPromptResponse, error) { return f.AttachPrompt(request) })
 }
 
 // AgentTools runs `skills.agent_tools`.
-func (f *SkillCatalog) AgentTools(request SkillsAgentToolsRequest) (result []map[string]any, err error) {
+func (f *SkillCatalog) AgentTools(request SkillsAgentToolsRequest) (result SkillsAgentToolsResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -3279,16 +3241,16 @@ func (f *SkillCatalog) AgentTools(request SkillsAgentToolsRequest) (result []map
 	if response, err = callOp[SkillsAgentToolsResponse](f.client, "skills.agent_tools", request); err != nil {
 		return
 	}
-	return response.Tools, nil
+	return response, nil
 }
 
 // AgentToolsAsync is the async form of AgentTools.
-func (f *SkillCatalog) AgentToolsAsync(request SkillsAgentToolsRequest) *Future[[]map[string]any] {
-	return spawn(func() ([]map[string]any, error) { return f.AgentTools(request) })
+func (f *SkillCatalog) AgentToolsAsync(request SkillsAgentToolsRequest) *Future[SkillsAgentToolsResponse] {
+	return spawn(func() (SkillsAgentToolsResponse, error) { return f.AgentTools(request) })
 }
 
 // Bind a tool to a skill of this catalog: an agent run exposes it only while the skill is active.
-func (f *SkillCatalog) BindTool(request SkillsBindToolRequest) (result SkillsBindToolResponseTool, err error) {
+func (f *SkillCatalog) BindTool(request SkillsBindToolRequest) (result SkillsBindToolResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -3298,12 +3260,12 @@ func (f *SkillCatalog) BindTool(request SkillsBindToolRequest) (result SkillsBin
 	if response, err = callOp[SkillsBindToolResponse](f.client, "skills.bind_tool", request); err != nil {
 		return
 	}
-	return response.Tool, nil
+	return response, nil
 }
 
 // BindToolAsync is the async form of BindTool.
-func (f *SkillCatalog) BindToolAsync(request SkillsBindToolRequest) *Future[SkillsBindToolResponseTool] {
-	return spawn(func() (SkillsBindToolResponseTool, error) { return f.BindTool(request) })
+func (f *SkillCatalog) BindToolAsync(request SkillsBindToolRequest) *Future[SkillsBindToolResponse] {
+	return spawn(func() (SkillsBindToolResponse, error) { return f.BindTool(request) })
 }
 
 // DecisionsClientOptions are the values the constructor of DecisionsClient carries and a request that leaves them unset gets.
@@ -3440,7 +3402,7 @@ func (f *ApprovalResumeSession) SaveProgressAsync(request ApprovalResumeSessionS
 }
 
 // Finish runs `approval.resume.session.finish`.
-func (f *ApprovalResumeSession) Finish(request ApprovalResumeSessionFinishRequest) (result bool, err error) {
+func (f *ApprovalResumeSession) Finish(request ApprovalResumeSessionFinishRequest) (result ApprovalResumeSessionFinishResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -3450,12 +3412,12 @@ func (f *ApprovalResumeSession) Finish(request ApprovalResumeSessionFinishReques
 	if response, err = callOp[ApprovalResumeSessionFinishResponse](f.client, "approval.resume.session.finish", request); err != nil {
 		return
 	}
-	return response.Finished, nil
+	return response, nil
 }
 
 // FinishAsync is the async form of Finish.
-func (f *ApprovalResumeSession) FinishAsync(request ApprovalResumeSessionFinishRequest) *Future[bool] {
-	return spawn(func() (bool, error) { return f.Finish(request) })
+func (f *ApprovalResumeSession) FinishAsync(request ApprovalResumeSessionFinishRequest) *Future[ApprovalResumeSessionFinishResponse] {
+	return spawn(func() (ApprovalResumeSessionFinishResponse, error) { return f.Finish(request) })
 }
 
 // approval.resume.inspect for the session's claimed snapshot.
@@ -3497,17 +3459,17 @@ func (f *ApprovalResumeSession) SettleAsync(request ApprovalResumeSessionSettleR
 }
 
 // History runs `approval.resume.history`.
-func (f *ApprovalResumeSession) History(request ApprovalResumeHistoryRequest) (result []any, err error) {
+func (f *ApprovalResumeSession) History(request ApprovalResumeHistoryRequest) (result ApprovalResumeHistoryResponse, err error) {
 	var response ApprovalResumeHistoryResponse
 	if response, err = callOp[ApprovalResumeHistoryResponse](f.client, "approval.resume.history", request); err != nil {
 		return
 	}
-	return response.History, nil
+	return response, nil
 }
 
 // HistoryAsync is the async form of History.
-func (f *ApprovalResumeSession) HistoryAsync(request ApprovalResumeHistoryRequest) *Future[[]any] {
-	return spawn(func() ([]any, error) { return f.History(request) })
+func (f *ApprovalResumeSession) HistoryAsync(request ApprovalResumeHistoryRequest) *Future[ApprovalResumeHistoryResponse] {
+	return spawn(func() (ApprovalResumeHistoryResponse, error) { return f.History(request) })
 }
 
 // ControlPlaneServer is the ControlPlaneServer class: control_plane.
@@ -3714,17 +3676,17 @@ func (f *DurableWorkflow) RunStepAsync(request WorkflowRunStepRequest) *Future[W
 }
 
 // StepKey runs `workflow.step_key`.
-func (f *DurableWorkflow) StepKey(request WorkflowStepKeyRequest) (result string, err error) {
+func (f *DurableWorkflow) StepKey(request WorkflowStepKeyRequest) (result WorkflowStepKeyResponse, err error) {
 	var response WorkflowStepKeyResponse
 	if response, err = callOp[WorkflowStepKeyResponse](f.client, "workflow.step_key", request); err != nil {
 		return
 	}
-	return response.StepKey, nil
+	return response, nil
 }
 
 // StepKeyAsync is the async form of StepKey.
-func (f *DurableWorkflow) StepKeyAsync(request WorkflowStepKeyRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.StepKey(request) })
+func (f *DurableWorkflow) StepKeyAsync(request WorkflowStepKeyRequest) *Future[WorkflowStepKeyResponse] {
+	return spawn(func() (WorkflowStepKeyResponse, error) { return f.StepKey(request) })
 }
 
 // DecideStep runs `workflow.step_decision`.
@@ -3808,7 +3770,7 @@ func (f *DurableWorkflow) ReconcileClaimAsync(request WorkflowReconcileClaimRequ
 }
 
 // Steps runs `persistence.workflow.steps`.
-func (f *DurableWorkflow) Steps(request PersistenceWorkflowStepsRequest) (result []PersistenceWorkflowStepsResponseStepsItem, err error) {
+func (f *DurableWorkflow) Steps(request PersistenceWorkflowStepsRequest) (result PersistenceWorkflowStepsResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -3819,34 +3781,12 @@ func (f *DurableWorkflow) Steps(request PersistenceWorkflowStepsRequest) (result
 	if response, err = callOp[PersistenceWorkflowStepsResponse](f.client, "persistence.workflow.steps", request); err != nil {
 		return
 	}
-	return response.Steps, nil
+	return response, nil
 }
 
 // StepsAsync is the async form of Steps.
-func (f *DurableWorkflow) StepsAsync(request PersistenceWorkflowStepsRequest) *Future[[]PersistenceWorkflowStepsResponseStepsItem] {
-	return spawn(func() ([]PersistenceWorkflowStepsResponseStepsItem, error) { return f.Steps(request) })
-}
-
-// ExecutionClaims runs `persistence.workflow.steps`.
-func (f *DurableWorkflow) ExecutionClaims(request PersistenceWorkflowStepsRequest) (result []PersistenceWorkflowStepsResponseExecutionClaimsItem, err error) {
-	var id string
-	if id, err = f.handle.id(); err != nil {
-		return
-	}
-	request.Handle = ptr(id)
-	request.WorkflowId = orElse(request.WorkflowId, f.options.WorkflowId)
-	var response PersistenceWorkflowStepsResponse
-	if response, err = callOp[PersistenceWorkflowStepsResponse](f.client, "persistence.workflow.steps", request); err != nil {
-		return
-	}
-	return response.ExecutionClaims, nil
-}
-
-// ExecutionClaimsAsync is the async form of ExecutionClaims.
-func (f *DurableWorkflow) ExecutionClaimsAsync(request PersistenceWorkflowStepsRequest) *Future[[]PersistenceWorkflowStepsResponseExecutionClaimsItem] {
-	return spawn(func() ([]PersistenceWorkflowStepsResponseExecutionClaimsItem, error) {
-		return f.ExecutionClaims(request)
-	})
+func (f *DurableWorkflow) StepsAsync(request PersistenceWorkflowStepsRequest) *Future[PersistenceWorkflowStepsResponse] {
+	return spawn(func() (PersistenceWorkflowStepsResponse, error) { return f.Steps(request) })
 }
 
 func (f *DurableWorkflow) runHostStepImpl(ctx context.Context, request WorkflowCallbackStepRunRequest, handler ToolHandler, allowAsync bool) (result WorkflowCallbackStepRunResponse, err error) {
@@ -3953,7 +3893,7 @@ func (f *RunnerCheckpointStore) CloseAsync() *Future[struct{}] {
 }
 
 // Get runs `runner.checkpoint.get`.
-func (f *RunnerCheckpointStore) Get(request RunnerCheckpointGetRequest) (result map[string]any, err error) {
+func (f *RunnerCheckpointStore) Get(request RunnerCheckpointGetRequest) (result RunnerCheckpointGetResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -3963,16 +3903,16 @@ func (f *RunnerCheckpointStore) Get(request RunnerCheckpointGetRequest) (result 
 	if response, err = callOp[RunnerCheckpointGetResponse](f.client, "runner.checkpoint.get", request); err != nil {
 		return
 	}
-	return response.Checkpoint, nil
+	return response, nil
 }
 
 // GetAsync is the async form of Get.
-func (f *RunnerCheckpointStore) GetAsync(request RunnerCheckpointGetRequest) *Future[map[string]any] {
-	return spawn(func() (map[string]any, error) { return f.Get(request) })
+func (f *RunnerCheckpointStore) GetAsync(request RunnerCheckpointGetRequest) *Future[RunnerCheckpointGetResponse] {
+	return spawn(func() (RunnerCheckpointGetResponse, error) { return f.Get(request) })
 }
 
 // Reconcile runs `runner.checkpoint.reconcile`.
-func (f *RunnerCheckpointStore) Reconcile(request RunnerCheckpointReconcileRequest) (result map[string]any, err error) {
+func (f *RunnerCheckpointStore) Reconcile(request RunnerCheckpointReconcileRequest) (result RunnerCheckpointReconcileResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -3982,12 +3922,12 @@ func (f *RunnerCheckpointStore) Reconcile(request RunnerCheckpointReconcileReque
 	if response, err = callOp[RunnerCheckpointReconcileResponse](f.client, "runner.checkpoint.reconcile", request); err != nil {
 		return
 	}
-	return response.Checkpoint, nil
+	return response, nil
 }
 
 // ReconcileAsync is the async form of Reconcile.
-func (f *RunnerCheckpointStore) ReconcileAsync(request RunnerCheckpointReconcileRequest) *Future[map[string]any] {
-	return spawn(func() (map[string]any, error) { return f.Reconcile(request) })
+func (f *RunnerCheckpointStore) ReconcileAsync(request RunnerCheckpointReconcileRequest) *Future[RunnerCheckpointReconcileResponse] {
+	return spawn(func() (RunnerCheckpointReconcileResponse, error) { return f.Reconcile(request) })
 }
 
 // Flush runs `persistence.flush`.
@@ -4039,7 +3979,7 @@ func (f *ProgressiveContext) CloseAsync() *Future[struct{}] {
 }
 
 // AgentTools runs `context.agent_tools`.
-func (f *ProgressiveContext) AgentTools(request ContextAgentToolsRequest) (result []map[string]any, err error) {
+func (f *ProgressiveContext) AgentTools(request ContextAgentToolsRequest) (result ContextAgentToolsResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -4051,12 +3991,12 @@ func (f *ProgressiveContext) AgentTools(request ContextAgentToolsRequest) (resul
 	if response, err = callOp[ContextAgentToolsResponse](f.client, "context.agent_tools", request); err != nil {
 		return
 	}
-	return response.Tools, nil
+	return response, nil
 }
 
 // AgentToolsAsync is the async form of AgentTools.
-func (f *ProgressiveContext) AgentToolsAsync(request ContextAgentToolsRequest) *Future[[]map[string]any] {
-	return spawn(func() ([]map[string]any, error) { return f.AgentTools(request) })
+func (f *ProgressiveContext) AgentToolsAsync(request ContextAgentToolsRequest) *Future[ContextAgentToolsResponse] {
+	return spawn(func() (ContextAgentToolsResponse, error) { return f.AgentTools(request) })
 }
 
 // BoundedMailbox is the BoundedMailbox class: mailbox.
@@ -4101,7 +4041,7 @@ func (f *BoundedMailbox) CloseAsync() *Future[struct{}] {
 }
 
 // Send runs `events.mailbox.send`.
-func (f *BoundedMailbox) Send(request EventsMailboxSendRequest) (result int64, err error) {
+func (f *BoundedMailbox) Send(request EventsMailboxSendRequest) (result EventsMailboxSendResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -4111,16 +4051,16 @@ func (f *BoundedMailbox) Send(request EventsMailboxSendRequest) (result int64, e
 	if response, err = callOp[EventsMailboxSendResponse](f.client, "events.mailbox.send", request); err != nil {
 		return
 	}
-	return response.Sequence, nil
+	return response, nil
 }
 
 // SendAsync is the async form of Send.
-func (f *BoundedMailbox) SendAsync(request EventsMailboxSendRequest) *Future[int64] {
-	return spawn(func() (int64, error) { return f.Send(request) })
+func (f *BoundedMailbox) SendAsync(request EventsMailboxSendRequest) *Future[EventsMailboxSendResponse] {
+	return spawn(func() (EventsMailboxSendResponse, error) { return f.Send(request) })
 }
 
 // Pop runs `events.mailbox.pop`.
-func (f *BoundedMailbox) Pop(request EventsMailboxPopRequest) (result *EventsMailboxPopResponseMessage, err error) {
+func (f *BoundedMailbox) Pop(request EventsMailboxPopRequest) (result EventsMailboxPopResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -4130,12 +4070,12 @@ func (f *BoundedMailbox) Pop(request EventsMailboxPopRequest) (result *EventsMai
 	if response, err = callOp[EventsMailboxPopResponse](f.client, "events.mailbox.pop", request); err != nil {
 		return
 	}
-	return response.Message, nil
+	return response, nil
 }
 
 // PopAsync is the async form of Pop.
-func (f *BoundedMailbox) PopAsync(request EventsMailboxPopRequest) *Future[*EventsMailboxPopResponseMessage] {
-	return spawn(func() (*EventsMailboxPopResponseMessage, error) { return f.Pop(request) })
+func (f *BoundedMailbox) PopAsync(request EventsMailboxPopRequest) *Future[EventsMailboxPopResponse] {
+	return spawn(func() (EventsMailboxPopResponse, error) { return f.Pop(request) })
 }
 
 // Stats runs `events.mailbox.stats`.
@@ -4158,7 +4098,7 @@ func (f *BoundedMailbox) StatsAsync(request EventsMailboxStatsRequest) *Future[E
 }
 
 // DrainDeliveryGaps runs `events.mailbox.delivery_gaps`.
-func (f *BoundedMailbox) DrainDeliveryGaps(request EventsMailboxDeliveryGapsRequest) (result []EventsMailboxDeliveryGapsResponseDeliveryGapsItem, err error) {
+func (f *BoundedMailbox) DrainDeliveryGaps(request EventsMailboxDeliveryGapsRequest) (result EventsMailboxDeliveryGapsResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -4168,123 +4108,26 @@ func (f *BoundedMailbox) DrainDeliveryGaps(request EventsMailboxDeliveryGapsRequ
 	if response, err = callOp[EventsMailboxDeliveryGapsResponse](f.client, "events.mailbox.delivery_gaps", request); err != nil {
 		return
 	}
-	return response.DeliveryGaps, nil
+	return response, nil
 }
 
 // DrainDeliveryGapsAsync is the async form of DrainDeliveryGaps.
-func (f *BoundedMailbox) DrainDeliveryGapsAsync(request EventsMailboxDeliveryGapsRequest) *Future[[]EventsMailboxDeliveryGapsResponseDeliveryGapsItem] {
-	return spawn(func() ([]EventsMailboxDeliveryGapsResponseDeliveryGapsItem, error) {
-		return f.DrainDeliveryGaps(request)
-	})
+func (f *BoundedMailbox) DrainDeliveryGapsAsync(request EventsMailboxDeliveryGapsRequest) *Future[EventsMailboxDeliveryGapsResponse] {
+	return spawn(func() (EventsMailboxDeliveryGapsResponse, error) { return f.DrainDeliveryGaps(request) })
 }
 
 // StaticTelemetryTags runs `events.mailbox.telemetry_tags`.
-func (f *BoundedMailbox) StaticTelemetryTags(request EventsMailboxTelemetryTagsRequest) (result EventsMailboxTelemetryTagsResponseTags, err error) {
+func (f *BoundedMailbox) StaticTelemetryTags(request EventsMailboxTelemetryTagsRequest) (result EventsMailboxTelemetryTagsResponse, err error) {
 	var response EventsMailboxTelemetryTagsResponse
 	if response, err = callOp[EventsMailboxTelemetryTagsResponse](f.client, "events.mailbox.telemetry_tags", request); err != nil {
 		return
 	}
-	return response.Tags, nil
+	return response, nil
 }
 
 // StaticTelemetryTagsAsync is the async form of StaticTelemetryTags.
-func (f *BoundedMailbox) StaticTelemetryTagsAsync(request EventsMailboxTelemetryTagsRequest) *Future[EventsMailboxTelemetryTagsResponseTags] {
-	return spawn(func() (EventsMailboxTelemetryTagsResponseTags, error) { return f.StaticTelemetryTags(request) })
-}
-
-// Len runs `events.mailbox.stats`.
-func (f *BoundedMailbox) Len(request EventsMailboxStatsRequest) (result int64, err error) {
-	var id string
-	if id, err = f.handle.id(); err != nil {
-		return
-	}
-	request.Handle = ptr(id)
-	var response EventsMailboxStatsResponse
-	if response, err = callOp[EventsMailboxStatsResponse](f.client, "events.mailbox.stats", request); err != nil {
-		return
-	}
-	return response.Len, nil
-}
-
-// LenAsync is the async form of Len.
-func (f *BoundedMailbox) LenAsync(request EventsMailboxStatsRequest) *Future[int64] {
-	return spawn(func() (int64, error) { return f.Len(request) })
-}
-
-// IsEmpty runs `events.mailbox.stats`.
-func (f *BoundedMailbox) IsEmpty(request EventsMailboxStatsRequest) (result bool, err error) {
-	var id string
-	if id, err = f.handle.id(); err != nil {
-		return
-	}
-	request.Handle = ptr(id)
-	var response EventsMailboxStatsResponse
-	if response, err = callOp[EventsMailboxStatsResponse](f.client, "events.mailbox.stats", request); err != nil {
-		return
-	}
-	return response.IsEmpty, nil
-}
-
-// IsEmptyAsync is the async form of IsEmpty.
-func (f *BoundedMailbox) IsEmptyAsync(request EventsMailboxStatsRequest) *Future[bool] {
-	return spawn(func() (bool, error) { return f.IsEmpty(request) })
-}
-
-// CurrentBytes runs `events.mailbox.stats`.
-func (f *BoundedMailbox) CurrentBytes(request EventsMailboxStatsRequest) (result int64, err error) {
-	var id string
-	if id, err = f.handle.id(); err != nil {
-		return
-	}
-	request.Handle = ptr(id)
-	var response EventsMailboxStatsResponse
-	if response, err = callOp[EventsMailboxStatsResponse](f.client, "events.mailbox.stats", request); err != nil {
-		return
-	}
-	return response.CurrentBytes, nil
-}
-
-// CurrentBytesAsync is the async form of CurrentBytes.
-func (f *BoundedMailbox) CurrentBytesAsync(request EventsMailboxStatsRequest) *Future[int64] {
-	return spawn(func() (int64, error) { return f.CurrentBytes(request) })
-}
-
-// Quota runs `events.mailbox.stats`.
-func (f *BoundedMailbox) Quota(request EventsMailboxStatsRequest) (result EventsMailboxStatsResponseQuota, err error) {
-	var id string
-	if id, err = f.handle.id(); err != nil {
-		return
-	}
-	request.Handle = ptr(id)
-	var response EventsMailboxStatsResponse
-	if response, err = callOp[EventsMailboxStatsResponse](f.client, "events.mailbox.stats", request); err != nil {
-		return
-	}
-	return response.Quota, nil
-}
-
-// QuotaAsync is the async form of Quota.
-func (f *BoundedMailbox) QuotaAsync(request EventsMailboxStatsRequest) *Future[EventsMailboxStatsResponseQuota] {
-	return spawn(func() (EventsMailboxStatsResponseQuota, error) { return f.Quota(request) })
-}
-
-// OverflowPolicy runs `events.mailbox.stats`.
-func (f *BoundedMailbox) OverflowPolicy(request EventsMailboxStatsRequest) (result EventsMailboxStatsResponseOverflowPolicy, err error) {
-	var id string
-	if id, err = f.handle.id(); err != nil {
-		return
-	}
-	request.Handle = ptr(id)
-	var response EventsMailboxStatsResponse
-	if response, err = callOp[EventsMailboxStatsResponse](f.client, "events.mailbox.stats", request); err != nil {
-		return
-	}
-	return response.OverflowPolicy, nil
-}
-
-// OverflowPolicyAsync is the async form of OverflowPolicy.
-func (f *BoundedMailbox) OverflowPolicyAsync(request EventsMailboxStatsRequest) *Future[EventsMailboxStatsResponseOverflowPolicy] {
-	return spawn(func() (EventsMailboxStatsResponseOverflowPolicy, error) { return f.OverflowPolicy(request) })
+func (f *BoundedMailbox) StaticTelemetryTagsAsync(request EventsMailboxTelemetryTagsRequest) *Future[EventsMailboxTelemetryTagsResponse] {
+	return spawn(func() (EventsMailboxTelemetryTagsResponse, error) { return f.StaticTelemetryTags(request) })
 }
 
 // ContextOffloader is the ContextOffloader class: uses the handle of None.
@@ -4315,17 +4158,17 @@ func (f *ContextOffloader) CloseAsync() *Future[struct{}] {
 }
 
 // Offload runs `context.offload_output`.
-func (f *ContextOffloader) Offload(request ContextOffloadOutputRequest) (result *string, err error) {
+func (f *ContextOffloader) Offload(request ContextOffloadOutputRequest) (result ContextOffloadOutputResponse, err error) {
 	var response ContextOffloadOutputResponse
 	if response, err = callOp[ContextOffloadOutputResponse](f.client, "context.offload_output", request); err != nil {
 		return
 	}
-	return response.Offloaded, nil
+	return response, nil
 }
 
 // OffloadAsync is the async form of Offload.
-func (f *ContextOffloader) OffloadAsync(request ContextOffloadOutputRequest) *Future[*string] {
-	return spawn(func() (*string, error) { return f.Offload(request) })
+func (f *ContextOffloader) OffloadAsync(request ContextOffloadOutputRequest) *Future[ContextOffloadOutputResponse] {
+	return spawn(func() (ContextOffloadOutputResponse, error) { return f.Offload(request) })
 }
 
 // PromptCache is the PromptCache class: uses the handle of None.
@@ -4356,17 +4199,17 @@ func (f *PromptCache) CloseAsync() *Future[struct{}] {
 }
 
 // MarkCacheableText runs `model.cacheable_text`.
-func (f *PromptCache) MarkCacheableText(request ModelCacheableTextRequest) (result ModelCacheableTextResponseBlock, err error) {
+func (f *PromptCache) MarkCacheableText(request ModelCacheableTextRequest) (result ModelCacheableTextResponse, err error) {
 	var response ModelCacheableTextResponse
 	if response, err = callOp[ModelCacheableTextResponse](f.client, "model.cacheable_text", request); err != nil {
 		return
 	}
-	return response.Block, nil
+	return response, nil
 }
 
 // MarkCacheableTextAsync is the async form of MarkCacheableText.
-func (f *PromptCache) MarkCacheableTextAsync(request ModelCacheableTextRequest) *Future[ModelCacheableTextResponseBlock] {
-	return spawn(func() (ModelCacheableTextResponseBlock, error) { return f.MarkCacheableText(request) })
+func (f *PromptCache) MarkCacheableTextAsync(request ModelCacheableTextRequest) *Future[ModelCacheableTextResponse] {
+	return spawn(func() (ModelCacheableTextResponse, error) { return f.MarkCacheableText(request) })
 }
 
 // RemoteAgentOptions are the values the constructor of RemoteAgent carries and a request that leaves them unset gets.
@@ -4405,7 +4248,7 @@ func (f *RemoteAgent) CloseAsync() *Future[struct{}] {
 }
 
 // Run runs `remote_agent.run`.
-func (f *RemoteAgent) Run(request RemoteAgentRunRequest) (result map[string]any, err error) {
+func (f *RemoteAgent) Run(request RemoteAgentRunRequest) (result RemoteAgentRunResponse, err error) {
 	request.Url = orElse(request.Url, f.options.Url)
 	request.ApiKey = orElse(request.ApiKey, f.options.ApiKey)
 	request.Timeout = orElse(request.Timeout, f.options.Timeout)
@@ -4413,12 +4256,12 @@ func (f *RemoteAgent) Run(request RemoteAgentRunRequest) (result map[string]any,
 	if response, err = callOp[RemoteAgentRunResponse](f.client, "remote_agent.run", request); err != nil {
 		return
 	}
-	return response.Result, nil
+	return response, nil
 }
 
 // RunAsync is the async form of Run.
-func (f *RemoteAgent) RunAsync(request RemoteAgentRunRequest) *Future[map[string]any] {
-	return spawn(func() (map[string]any, error) { return f.Run(request) })
+func (f *RemoteAgent) RunAsync(request RemoteAgentRunRequest) *Future[RemoteAgentRunResponse] {
+	return spawn(func() (RemoteAgentRunResponse, error) { return f.Run(request) })
 }
 
 // ToolDefinitions is the ToolDefinitions class: uses the handle of None.
@@ -4449,17 +4292,17 @@ func (f *ToolDefinitions) CloseAsync() *Future[struct{}] {
 }
 
 // A tool definition as an OpenAI function tool.
-func (f *ToolDefinitions) ToOpenaiTool(request ToolOpenaiToolRequest) (result ToolOpenaiToolResponseTool, err error) {
+func (f *ToolDefinitions) ToOpenaiTool(request ToolOpenaiToolRequest) (result ToolOpenaiToolResponse, err error) {
 	var response ToolOpenaiToolResponse
 	if response, err = callOp[ToolOpenaiToolResponse](f.client, "tool.openai_tool", request); err != nil {
 		return
 	}
-	return response.Tool, nil
+	return response, nil
 }
 
 // ToOpenaiToolAsync is the async form of ToOpenaiTool.
-func (f *ToolDefinitions) ToOpenaiToolAsync(request ToolOpenaiToolRequest) *Future[ToolOpenaiToolResponseTool] {
-	return spawn(func() (ToolOpenaiToolResponseTool, error) { return f.ToOpenaiTool(request) })
+func (f *ToolDefinitions) ToOpenaiToolAsync(request ToolOpenaiToolRequest) *Future[ToolOpenaiToolResponse] {
+	return spawn(func() (ToolOpenaiToolResponse, error) { return f.ToOpenaiTool(request) })
 }
 
 // GuardrailChecker is the GuardrailChecker class: guardrail.
@@ -4504,7 +4347,7 @@ func (f *GuardrailChecker) CloseAsync() *Future[struct{}] {
 }
 
 // Check runs `guardrail.check`.
-func (f *GuardrailChecker) Check(request GuardrailCheckRequest) (result *GuardrailCheckResponseViolation, err error) {
+func (f *GuardrailChecker) Check(request GuardrailCheckRequest) (result GuardrailCheckResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -4514,26 +4357,26 @@ func (f *GuardrailChecker) Check(request GuardrailCheckRequest) (result *Guardra
 	if response, err = callOp[GuardrailCheckResponse](f.client, "guardrail.check", request); err != nil {
 		return
 	}
-	return response.Violation, nil
+	return response, nil
 }
 
 // CheckAsync is the async form of Check.
-func (f *GuardrailChecker) CheckAsync(request GuardrailCheckRequest) *Future[*GuardrailCheckResponseViolation] {
-	return spawn(func() (*GuardrailCheckResponseViolation, error) { return f.Check(request) })
+func (f *GuardrailChecker) CheckAsync(request GuardrailCheckRequest) *Future[GuardrailCheckResponse] {
+	return spawn(func() (GuardrailCheckResponse, error) { return f.Check(request) })
 }
 
 // CheckAll runs `guardrail.check_all`.
-func (f *GuardrailChecker) CheckAll(request GuardrailCheckAllRequest) (result *GuardrailCheckAllResponseViolation, err error) {
+func (f *GuardrailChecker) CheckAll(request GuardrailCheckAllRequest) (result GuardrailCheckAllResponse, err error) {
 	var response GuardrailCheckAllResponse
 	if response, err = callOp[GuardrailCheckAllResponse](f.client, "guardrail.check_all", request); err != nil {
 		return
 	}
-	return response.Violation, nil
+	return response, nil
 }
 
 // CheckAllAsync is the async form of CheckAll.
-func (f *GuardrailChecker) CheckAllAsync(request GuardrailCheckAllRequest) *Future[*GuardrailCheckAllResponseViolation] {
-	return spawn(func() (*GuardrailCheckAllResponseViolation, error) { return f.CheckAll(request) })
+func (f *GuardrailChecker) CheckAllAsync(request GuardrailCheckAllRequest) *Future[GuardrailCheckAllResponse] {
+	return spawn(func() (GuardrailCheckAllResponse, error) { return f.CheckAll(request) })
 }
 
 // CycleDetector is the CycleDetector class: cycle_detector.
@@ -4635,7 +4478,7 @@ func (f *CycleDetector) BeforeToolAsync(request CycleDetectorBeforeToolRequest) 
 }
 
 // History runs `cycle_detector.history`.
-func (f *CycleDetector) History(request CycleDetectorHistoryRequest) (result []CycleDetectorHistoryResponseCyclesItem, err error) {
+func (f *CycleDetector) History(request CycleDetectorHistoryRequest) (result CycleDetectorHistoryResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -4645,12 +4488,12 @@ func (f *CycleDetector) History(request CycleDetectorHistoryRequest) (result []C
 	if response, err = callOp[CycleDetectorHistoryResponse](f.client, "cycle_detector.history", request); err != nil {
 		return
 	}
-	return response.Cycles, nil
+	return response, nil
 }
 
 // HistoryAsync is the async form of History.
-func (f *CycleDetector) HistoryAsync(request CycleDetectorHistoryRequest) *Future[[]CycleDetectorHistoryResponseCyclesItem] {
-	return spawn(func() ([]CycleDetectorHistoryResponseCyclesItem, error) { return f.History(request) })
+func (f *CycleDetector) HistoryAsync(request CycleDetectorHistoryRequest) *Future[CycleDetectorHistoryResponse] {
+	return spawn(func() (CycleDetectorHistoryResponse, error) { return f.History(request) })
 }
 
 // ObjectTable is the ObjectTable class: object_table.
@@ -4695,7 +4538,7 @@ func (f *ObjectTable) CloseAsync() *Future[struct{}] {
 }
 
 // Store runs `data.object.store`.
-func (f *ObjectTable) Store(request DataObjectStoreRequest) (result string, err error) {
+func (f *ObjectTable) Store(request DataObjectStoreRequest) (result DataObjectStoreResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -4705,12 +4548,12 @@ func (f *ObjectTable) Store(request DataObjectStoreRequest) (result string, err 
 	if response, err = callOp[DataObjectStoreResponse](f.client, "data.object.store", request); err != nil {
 		return
 	}
-	return response.Reference, nil
+	return response, nil
 }
 
 // StoreAsync is the async form of Store.
-func (f *ObjectTable) StoreAsync(request DataObjectStoreRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.Store(request) })
+func (f *ObjectTable) StoreAsync(request DataObjectStoreRequest) *Future[DataObjectStoreResponse] {
+	return spawn(func() (DataObjectStoreResponse, error) { return f.Store(request) })
 }
 
 // Get runs `data.object.get`.
@@ -4733,7 +4576,7 @@ func (f *ObjectTable) GetAsync(request DataObjectGetRequest) *Future[DataObjectG
 }
 
 // GetString runs `data.object.get_str`.
-func (f *ObjectTable) GetString(request DataObjectGetStrRequest) (result *string, err error) {
+func (f *ObjectTable) GetString(request DataObjectGetStrRequest) (result DataObjectGetStrResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -4743,16 +4586,16 @@ func (f *ObjectTable) GetString(request DataObjectGetStrRequest) (result *string
 	if response, err = callOp[DataObjectGetStrResponse](f.client, "data.object.get_str", request); err != nil {
 		return
 	}
-	return response.Text, nil
+	return response, nil
 }
 
 // GetStringAsync is the async form of GetString.
-func (f *ObjectTable) GetStringAsync(request DataObjectGetStrRequest) *Future[*string] {
-	return spawn(func() (*string, error) { return f.GetString(request) })
+func (f *ObjectTable) GetStringAsync(request DataObjectGetStrRequest) *Future[DataObjectGetStrResponse] {
+	return spawn(func() (DataObjectGetStrResponse, error) { return f.GetString(request) })
 }
 
 // Contains runs `data.object.contains`.
-func (f *ObjectTable) Contains(request DataObjectContainsRequest) (result bool, err error) {
+func (f *ObjectTable) Contains(request DataObjectContainsRequest) (result DataObjectContainsResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -4762,16 +4605,16 @@ func (f *ObjectTable) Contains(request DataObjectContainsRequest) (result bool, 
 	if response, err = callOp[DataObjectContainsResponse](f.client, "data.object.contains", request); err != nil {
 		return
 	}
-	return response.Contains, nil
+	return response, nil
 }
 
 // ContainsAsync is the async form of Contains.
-func (f *ObjectTable) ContainsAsync(request DataObjectContainsRequest) *Future[bool] {
-	return spawn(func() (bool, error) { return f.Contains(request) })
+func (f *ObjectTable) ContainsAsync(request DataObjectContainsRequest) *Future[DataObjectContainsResponse] {
+	return spawn(func() (DataObjectContainsResponse, error) { return f.Contains(request) })
 }
 
 // Delete runs `data.object.delete`.
-func (f *ObjectTable) Delete(request DataObjectDeleteRequest) (result bool, err error) {
+func (f *ObjectTable) Delete(request DataObjectDeleteRequest) (result DataObjectDeleteResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -4781,12 +4624,12 @@ func (f *ObjectTable) Delete(request DataObjectDeleteRequest) (result bool, err 
 	if response, err = callOp[DataObjectDeleteResponse](f.client, "data.object.delete", request); err != nil {
 		return
 	}
-	return response.Deleted, nil
+	return response, nil
 }
 
 // DeleteAsync is the async form of Delete.
-func (f *ObjectTable) DeleteAsync(request DataObjectDeleteRequest) *Future[bool] {
-	return spawn(func() (bool, error) { return f.Delete(request) })
+func (f *ObjectTable) DeleteAsync(request DataObjectDeleteRequest) *Future[DataObjectDeleteResponse] {
+	return spawn(func() (DataObjectDeleteResponse, error) { return f.Delete(request) })
 }
 
 // Clear runs `data.object.clear`.
@@ -4806,7 +4649,7 @@ func (f *ObjectTable) ClearAsync(request DataObjectClearRequest) *Future[struct{
 }
 
 // Len runs `data.object.len`.
-func (f *ObjectTable) Len(request DataObjectLenRequest) (result int64, err error) {
+func (f *ObjectTable) Len(request DataObjectLenRequest) (result DataObjectLenResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -4816,12 +4659,12 @@ func (f *ObjectTable) Len(request DataObjectLenRequest) (result int64, err error
 	if response, err = callOp[DataObjectLenResponse](f.client, "data.object.len", request); err != nil {
 		return
 	}
-	return response.Count, nil
+	return response, nil
 }
 
 // LenAsync is the async form of Len.
-func (f *ObjectTable) LenAsync(request DataObjectLenRequest) *Future[int64] {
-	return spawn(func() (int64, error) { return f.Len(request) })
+func (f *ObjectTable) LenAsync(request DataObjectLenRequest) *Future[DataObjectLenResponse] {
+	return spawn(func() (DataObjectLenResponse, error) { return f.Len(request) })
 }
 
 // BlobTable is the BlobTable class: blob_table.
@@ -4907,7 +4750,7 @@ func (f *BlobTable) GetAsync(request DataBlobGetRequest) *Future[DataBlobGetResp
 }
 
 // Metadata runs `data.blob.metadata`.
-func (f *BlobTable) Metadata(request DataBlobMetadataRequest) (result *DataBlobMetadataResponseMetadata, err error) {
+func (f *BlobTable) Metadata(request DataBlobMetadataRequest) (result DataBlobMetadataResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -4917,16 +4760,16 @@ func (f *BlobTable) Metadata(request DataBlobMetadataRequest) (result *DataBlobM
 	if response, err = callOp[DataBlobMetadataResponse](f.client, "data.blob.metadata", request); err != nil {
 		return
 	}
-	return response.Metadata, nil
+	return response, nil
 }
 
 // MetadataAsync is the async form of Metadata.
-func (f *BlobTable) MetadataAsync(request DataBlobMetadataRequest) *Future[*DataBlobMetadataResponseMetadata] {
-	return spawn(func() (*DataBlobMetadataResponseMetadata, error) { return f.Metadata(request) })
+func (f *BlobTable) MetadataAsync(request DataBlobMetadataRequest) *Future[DataBlobMetadataResponse] {
+	return spawn(func() (DataBlobMetadataResponse, error) { return f.Metadata(request) })
 }
 
 // Contains runs `data.blob.contains`.
-func (f *BlobTable) Contains(request DataBlobContainsRequest) (result *bool, err error) {
+func (f *BlobTable) Contains(request DataBlobContainsRequest) (result DataBlobContainsResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -4936,16 +4779,16 @@ func (f *BlobTable) Contains(request DataBlobContainsRequest) (result *bool, err
 	if response, err = callOp[DataBlobContainsResponse](f.client, "data.blob.contains", request); err != nil {
 		return
 	}
-	return response.Contains, nil
+	return response, nil
 }
 
 // ContainsAsync is the async form of Contains.
-func (f *BlobTable) ContainsAsync(request DataBlobContainsRequest) *Future[*bool] {
-	return spawn(func() (*bool, error) { return f.Contains(request) })
+func (f *BlobTable) ContainsAsync(request DataBlobContainsRequest) *Future[DataBlobContainsResponse] {
+	return spawn(func() (DataBlobContainsResponse, error) { return f.Contains(request) })
 }
 
 // GetPath runs `data.blob.path`.
-func (f *BlobTable) GetPath(request DataBlobPathRequest) (result *string, err error) {
+func (f *BlobTable) GetPath(request DataBlobPathRequest) (result DataBlobPathResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -4955,16 +4798,16 @@ func (f *BlobTable) GetPath(request DataBlobPathRequest) (result *string, err er
 	if response, err = callOp[DataBlobPathResponse](f.client, "data.blob.path", request); err != nil {
 		return
 	}
-	return response.Path, nil
+	return response, nil
 }
 
 // GetPathAsync is the async form of GetPath.
-func (f *BlobTable) GetPathAsync(request DataBlobPathRequest) *Future[*string] {
-	return spawn(func() (*string, error) { return f.GetPath(request) })
+func (f *BlobTable) GetPathAsync(request DataBlobPathRequest) *Future[DataBlobPathResponse] {
+	return spawn(func() (DataBlobPathResponse, error) { return f.GetPath(request) })
 }
 
 // Delete runs `data.blob.delete`.
-func (f *BlobTable) Delete(request DataBlobDeleteRequest) (result bool, err error) {
+func (f *BlobTable) Delete(request DataBlobDeleteRequest) (result DataBlobDeleteResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -4974,12 +4817,12 @@ func (f *BlobTable) Delete(request DataBlobDeleteRequest) (result bool, err erro
 	if response, err = callOp[DataBlobDeleteResponse](f.client, "data.blob.delete", request); err != nil {
 		return
 	}
-	return response.Deleted, nil
+	return response, nil
 }
 
 // DeleteAsync is the async form of Delete.
-func (f *BlobTable) DeleteAsync(request DataBlobDeleteRequest) *Future[bool] {
-	return spawn(func() (bool, error) { return f.Delete(request) })
+func (f *BlobTable) DeleteAsync(request DataBlobDeleteRequest) *Future[DataBlobDeleteResponse] {
+	return spawn(func() (DataBlobDeleteResponse, error) { return f.Delete(request) })
 }
 
 // Clear runs `data.blob.clear`.
@@ -5049,46 +4892,8 @@ func (f *BlobTable) CacheStatsAsync(request DataBlobCacheStatsRequest) *Future[D
 	return spawn(func() (DataBlobCacheStatsResponse, error) { return f.CacheStats(request) })
 }
 
-// CachedBytes runs `data.blob.cache_stats`.
-func (f *BlobTable) CachedBytes(request DataBlobCacheStatsRequest) (result *int64, err error) {
-	var id string
-	if id, err = f.handle.id(); err != nil {
-		return
-	}
-	request.Handle = ptr(id)
-	var response DataBlobCacheStatsResponse
-	if response, err = callOp[DataBlobCacheStatsResponse](f.client, "data.blob.cache_stats", request); err != nil {
-		return
-	}
-	return response.CachedBytes, nil
-}
-
-// CachedBytesAsync is the async form of CachedBytes.
-func (f *BlobTable) CachedBytesAsync(request DataBlobCacheStatsRequest) *Future[*int64] {
-	return spawn(func() (*int64, error) { return f.CachedBytes(request) })
-}
-
-// CacheCapacityBytes runs `data.blob.cache_stats`.
-func (f *BlobTable) CacheCapacityBytes(request DataBlobCacheStatsRequest) (result *int64, err error) {
-	var id string
-	if id, err = f.handle.id(); err != nil {
-		return
-	}
-	request.Handle = ptr(id)
-	var response DataBlobCacheStatsResponse
-	if response, err = callOp[DataBlobCacheStatsResponse](f.client, "data.blob.cache_stats", request); err != nil {
-		return
-	}
-	return response.CacheCapacityBytes, nil
-}
-
-// CacheCapacityBytesAsync is the async form of CacheCapacityBytes.
-func (f *BlobTable) CacheCapacityBytesAsync(request DataBlobCacheStatsRequest) *Future[*int64] {
-	return spawn(func() (*int64, error) { return f.CacheCapacityBytes(request) })
-}
-
 // Len runs `data.blob.len`.
-func (f *BlobTable) Len(request DataBlobLenRequest) (result int64, err error) {
+func (f *BlobTable) Len(request DataBlobLenRequest) (result DataBlobLenResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -5098,31 +4903,12 @@ func (f *BlobTable) Len(request DataBlobLenRequest) (result int64, err error) {
 	if response, err = callOp[DataBlobLenResponse](f.client, "data.blob.len", request); err != nil {
 		return
 	}
-	return response.Len, nil
+	return response, nil
 }
 
 // LenAsync is the async form of Len.
-func (f *BlobTable) LenAsync(request DataBlobLenRequest) *Future[int64] {
-	return spawn(func() (int64, error) { return f.Len(request) })
-}
-
-// IsEmpty runs `data.blob.len`.
-func (f *BlobTable) IsEmpty(request DataBlobLenRequest) (result bool, err error) {
-	var id string
-	if id, err = f.handle.id(); err != nil {
-		return
-	}
-	request.Handle = ptr(id)
-	var response DataBlobLenResponse
-	if response, err = callOp[DataBlobLenResponse](f.client, "data.blob.len", request); err != nil {
-		return
-	}
-	return response.IsEmpty, nil
-}
-
-// IsEmptyAsync is the async form of IsEmpty.
-func (f *BlobTable) IsEmptyAsync(request DataBlobLenRequest) *Future[bool] {
-	return spawn(func() (bool, error) { return f.IsEmpty(request) })
+func (f *BlobTable) LenAsync(request DataBlobLenRequest) *Future[DataBlobLenResponse] {
+	return spawn(func() (DataBlobLenResponse, error) { return f.Len(request) })
 }
 
 // Scratchpad is the Scratchpad class: scratchpad.
@@ -5192,7 +4978,7 @@ func (f *Scratchpad) SetAsync(request ScratchpadSetRequest) *Future[struct{}] {
 }
 
 // Get runs `scratchpad.get`.
-func (f *Scratchpad) Get(request ScratchpadGetRequest) (result any, err error) {
+func (f *Scratchpad) Get(request ScratchpadGetRequest) (result ScratchpadGetResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -5202,12 +4988,12 @@ func (f *Scratchpad) Get(request ScratchpadGetRequest) (result any, err error) {
 	if response, err = callOp[ScratchpadGetResponse](f.client, "scratchpad.get", request); err != nil {
 		return
 	}
-	return response.Value, nil
+	return response, nil
 }
 
 // GetAsync is the async form of Get.
-func (f *Scratchpad) GetAsync(request ScratchpadGetRequest) *Future[any] {
-	return spawn(func() (any, error) { return f.Get(request) })
+func (f *Scratchpad) GetAsync(request ScratchpadGetRequest) *Future[ScratchpadGetResponse] {
+	return spawn(func() (ScratchpadGetResponse, error) { return f.Get(request) })
 }
 
 // Export runs `scratchpad.export`.
@@ -5322,65 +5108,8 @@ func (f *SecretMasker) InfoAsync(request SecurityMaskerInfoRequest) *Future[Secu
 	return spawn(func() (SecurityMaskerInfoResponse, error) { return f.Info(request) })
 }
 
-// SessionId runs `security.masker.info`.
-func (f *SecretMasker) SessionId(request SecurityMaskerInfoRequest) (result string, err error) {
-	var id string
-	if id, err = f.handle.id(); err != nil {
-		return
-	}
-	request.Handle = ptr(id)
-	var response SecurityMaskerInfoResponse
-	if response, err = callOp[SecurityMaskerInfoResponse](f.client, "security.masker.info", request); err != nil {
-		return
-	}
-	return response.SessionId, nil
-}
-
-// SessionIdAsync is the async form of SessionId.
-func (f *SecretMasker) SessionIdAsync(request SecurityMaskerInfoRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.SessionId(request) })
-}
-
-// TenantId runs `security.masker.info`.
-func (f *SecretMasker) TenantId(request SecurityMaskerInfoRequest) (result string, err error) {
-	var id string
-	if id, err = f.handle.id(); err != nil {
-		return
-	}
-	request.Handle = ptr(id)
-	var response SecurityMaskerInfoResponse
-	if response, err = callOp[SecurityMaskerInfoResponse](f.client, "security.masker.info", request); err != nil {
-		return
-	}
-	return response.TenantId, nil
-}
-
-// TenantIdAsync is the async form of TenantId.
-func (f *SecretMasker) TenantIdAsync(request SecurityMaskerInfoRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.TenantId(request) })
-}
-
-// DefaultTtlSecs runs `security.masker.info`.
-func (f *SecretMasker) DefaultTtlSecs(request SecurityMaskerInfoRequest) (result float64, err error) {
-	var id string
-	if id, err = f.handle.id(); err != nil {
-		return
-	}
-	request.Handle = ptr(id)
-	var response SecurityMaskerInfoResponse
-	if response, err = callOp[SecurityMaskerInfoResponse](f.client, "security.masker.info", request); err != nil {
-		return
-	}
-	return response.DefaultTtlSecs, nil
-}
-
-// DefaultTtlSecsAsync is the async form of DefaultTtlSecs.
-func (f *SecretMasker) DefaultTtlSecsAsync(request SecurityMaskerInfoRequest) *Future[float64] {
-	return spawn(func() (float64, error) { return f.DefaultTtlSecs(request) })
-}
-
 // HasToken runs `security.masker.has`.
-func (f *SecretMasker) HasToken(request SecurityMaskerHasRequest) (result bool, err error) {
+func (f *SecretMasker) HasToken(request SecurityMaskerHasRequest) (result SecurityMaskerHasResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -5390,16 +5119,16 @@ func (f *SecretMasker) HasToken(request SecurityMaskerHasRequest) (result bool, 
 	if response, err = callOp[SecurityMaskerHasResponse](f.client, "security.masker.has", request); err != nil {
 		return
 	}
-	return response.HasToken, nil
+	return response, nil
 }
 
 // HasTokenAsync is the async form of HasToken.
-func (f *SecretMasker) HasTokenAsync(request SecurityMaskerHasRequest) *Future[bool] {
-	return spawn(func() (bool, error) { return f.HasToken(request) })
+func (f *SecretMasker) HasTokenAsync(request SecurityMaskerHasRequest) *Future[SecurityMaskerHasResponse] {
+	return spawn(func() (SecurityMaskerHasResponse, error) { return f.HasToken(request) })
 }
 
 // IsValidToken runs `security.masker.valid`.
-func (f *SecretMasker) IsValidToken(request SecurityMaskerValidRequest) (result bool, err error) {
+func (f *SecretMasker) IsValidToken(request SecurityMaskerValidRequest) (result SecurityMaskerValidResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -5409,16 +5138,16 @@ func (f *SecretMasker) IsValidToken(request SecurityMaskerValidRequest) (result 
 	if response, err = callOp[SecurityMaskerValidResponse](f.client, "security.masker.valid", request); err != nil {
 		return
 	}
-	return response.Valid, nil
+	return response, nil
 }
 
 // IsValidTokenAsync is the async form of IsValidToken.
-func (f *SecretMasker) IsValidTokenAsync(request SecurityMaskerValidRequest) *Future[bool] {
-	return spawn(func() (bool, error) { return f.IsValidToken(request) })
+func (f *SecretMasker) IsValidTokenAsync(request SecurityMaskerValidRequest) *Future[SecurityMaskerValidResponse] {
+	return spawn(func() (SecurityMaskerValidResponse, error) { return f.IsValidToken(request) })
 }
 
 // RevokeToken runs `security.masker.revoke`.
-func (f *SecretMasker) RevokeToken(request SecurityMaskerRevokeRequest) (result bool, err error) {
+func (f *SecretMasker) RevokeToken(request SecurityMaskerRevokeRequest) (result SecurityMaskerRevokeResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -5428,16 +5157,16 @@ func (f *SecretMasker) RevokeToken(request SecurityMaskerRevokeRequest) (result 
 	if response, err = callOp[SecurityMaskerRevokeResponse](f.client, "security.masker.revoke", request); err != nil {
 		return
 	}
-	return response.Revoked, nil
+	return response, nil
 }
 
 // RevokeTokenAsync is the async form of RevokeToken.
-func (f *SecretMasker) RevokeTokenAsync(request SecurityMaskerRevokeRequest) *Future[bool] {
-	return spawn(func() (bool, error) { return f.RevokeToken(request) })
+func (f *SecretMasker) RevokeTokenAsync(request SecurityMaskerRevokeRequest) *Future[SecurityMaskerRevokeResponse] {
+	return spawn(func() (SecurityMaskerRevokeResponse, error) { return f.RevokeToken(request) })
 }
 
 // Register runs `security.masker.register`.
-func (f *SecretMasker) Register(request SecurityMaskerRegisterRequest) (result string, err error) {
+func (f *SecretMasker) Register(request SecurityMaskerRegisterRequest) (result SecurityMaskerRegisterResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -5447,16 +5176,16 @@ func (f *SecretMasker) Register(request SecurityMaskerRegisterRequest) (result s
 	if response, err = callOp[SecurityMaskerRegisterResponse](f.client, "security.masker.register", request); err != nil {
 		return
 	}
-	return response.Reference, nil
+	return response, nil
 }
 
 // RegisterAsync is the async form of Register.
-func (f *SecretMasker) RegisterAsync(request SecurityMaskerRegisterRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.Register(request) })
+func (f *SecretMasker) RegisterAsync(request SecurityMaskerRegisterRequest) *Future[SecurityMaskerRegisterResponse] {
+	return spawn(func() (SecurityMaskerRegisterResponse, error) { return f.Register(request) })
 }
 
 // RegisterCapability runs `security.masker.register_capability`.
-func (f *SecretMasker) RegisterCapability(request SecurityMaskerRegisterCapabilityRequest) (result string, err error) {
+func (f *SecretMasker) RegisterCapability(request SecurityMaskerRegisterCapabilityRequest) (result SecurityMaskerRegisterCapabilityResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -5466,16 +5195,16 @@ func (f *SecretMasker) RegisterCapability(request SecurityMaskerRegisterCapabili
 	if response, err = callOp[SecurityMaskerRegisterCapabilityResponse](f.client, "security.masker.register_capability", request); err != nil {
 		return
 	}
-	return response.Reference, nil
+	return response, nil
 }
 
 // RegisterCapabilityAsync is the async form of RegisterCapability.
-func (f *SecretMasker) RegisterCapabilityAsync(request SecurityMaskerRegisterCapabilityRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.RegisterCapability(request) })
+func (f *SecretMasker) RegisterCapabilityAsync(request SecurityMaskerRegisterCapabilityRequest) *Future[SecurityMaskerRegisterCapabilityResponse] {
+	return spawn(func() (SecurityMaskerRegisterCapabilityResponse, error) { return f.RegisterCapability(request) })
 }
 
 // Mask runs `security.masker.mask`.
-func (f *SecretMasker) Mask(request SecurityMaskerMaskRequest) (result string, err error) {
+func (f *SecretMasker) Mask(request SecurityMaskerMaskRequest) (result SecurityMaskerMaskResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -5485,16 +5214,16 @@ func (f *SecretMasker) Mask(request SecurityMaskerMaskRequest) (result string, e
 	if response, err = callOp[SecurityMaskerMaskResponse](f.client, "security.masker.mask", request); err != nil {
 		return
 	}
-	return response.Text, nil
+	return response, nil
 }
 
 // MaskAsync is the async form of Mask.
-func (f *SecretMasker) MaskAsync(request SecurityMaskerMaskRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.Mask(request) })
+func (f *SecretMasker) MaskAsync(request SecurityMaskerMaskRequest) *Future[SecurityMaskerMaskResponse] {
+	return spawn(func() (SecurityMaskerMaskResponse, error) { return f.Mask(request) })
 }
 
 // UnmaskText runs `security.masker.unmask`.
-func (f *SecretMasker) UnmaskText(request SecurityMaskerUnmaskRequest) (result string, err error) {
+func (f *SecretMasker) UnmaskText(request SecurityMaskerUnmaskRequest) (result SecurityMaskerUnmaskResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -5504,12 +5233,12 @@ func (f *SecretMasker) UnmaskText(request SecurityMaskerUnmaskRequest) (result s
 	if response, err = callOp[SecurityMaskerUnmaskResponse](f.client, "security.masker.unmask", request); err != nil {
 		return
 	}
-	return response.Text, nil
+	return response, nil
 }
 
 // UnmaskTextAsync is the async form of UnmaskText.
-func (f *SecretMasker) UnmaskTextAsync(request SecurityMaskerUnmaskRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.UnmaskText(request) })
+func (f *SecretMasker) UnmaskTextAsync(request SecurityMaskerUnmaskRequest) *Future[SecurityMaskerUnmaskResponse] {
+	return spawn(func() (SecurityMaskerUnmaskResponse, error) { return f.UnmaskText(request) })
 }
 
 // UnmaskNested runs `security.masker.unmask_nested`.
@@ -5551,7 +5280,7 @@ func (f *SecretMasker) UnmaskNestedHostAsync(request SecurityMaskerUnmaskNestedH
 }
 
 // ResolveSecretReference runs `security.masker.resolve`.
-func (f *SecretMasker) ResolveSecretReference(request SecurityMaskerResolveRequest) (result string, err error) {
+func (f *SecretMasker) ResolveSecretReference(request SecurityMaskerResolveRequest) (result SecurityMaskerResolveResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -5561,12 +5290,12 @@ func (f *SecretMasker) ResolveSecretReference(request SecurityMaskerResolveReque
 	if response, err = callOp[SecurityMaskerResolveResponse](f.client, "security.masker.resolve", request); err != nil {
 		return
 	}
-	return response.Secret, nil
+	return response, nil
 }
 
 // ResolveSecretReferenceAsync is the async form of ResolveSecretReference.
-func (f *SecretMasker) ResolveSecretReferenceAsync(request SecurityMaskerResolveRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.ResolveSecretReference(request) })
+func (f *SecretMasker) ResolveSecretReferenceAsync(request SecurityMaskerResolveRequest) *Future[SecurityMaskerResolveResponse] {
+	return spawn(func() (SecurityMaskerResolveResponse, error) { return f.ResolveSecretReference(request) })
 }
 
 // SecurityClient is the SecurityClient class: uses the handle of None.
@@ -5597,45 +5326,45 @@ func (f *SecurityClient) CloseAsync() *Future[struct{}] {
 }
 
 // Sanitize runs `security.sanitize`.
-func (f *SecurityClient) Sanitize(request SecuritySanitizeRequest) (result string, err error) {
+func (f *SecurityClient) Sanitize(request SecuritySanitizeRequest) (result SecuritySanitizeResponse, err error) {
 	var response SecuritySanitizeResponse
 	if response, err = callOp[SecuritySanitizeResponse](f.client, "security.sanitize", request); err != nil {
 		return
 	}
-	return response.Sanitized, nil
+	return response, nil
 }
 
 // SanitizeAsync is the async form of Sanitize.
-func (f *SecurityClient) SanitizeAsync(request SecuritySanitizeRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.Sanitize(request) })
+func (f *SecurityClient) SanitizeAsync(request SecuritySanitizeRequest) *Future[SecuritySanitizeResponse] {
+	return spawn(func() (SecuritySanitizeResponse, error) { return f.Sanitize(request) })
 }
 
 // CheckDomain runs `security.check_domain`.
-func (f *SecurityClient) CheckDomain(request SecurityCheckDomainRequest) (result bool, err error) {
+func (f *SecurityClient) CheckDomain(request SecurityCheckDomainRequest) (result SecurityCheckDomainResponse, err error) {
 	var response SecurityCheckDomainResponse
 	if response, err = callOp[SecurityCheckDomainResponse](f.client, "security.check_domain", request); err != nil {
 		return
 	}
-	return response.Allowed, nil
+	return response, nil
 }
 
 // CheckDomainAsync is the async form of CheckDomain.
-func (f *SecurityClient) CheckDomainAsync(request SecurityCheckDomainRequest) *Future[bool] {
-	return spawn(func() (bool, error) { return f.CheckDomain(request) })
+func (f *SecurityClient) CheckDomainAsync(request SecurityCheckDomainRequest) *Future[SecurityCheckDomainResponse] {
+	return spawn(func() (SecurityCheckDomainResponse, error) { return f.CheckDomain(request) })
 }
 
 // FindForgedSecret runs `security.find_forged_secret`.
-func (f *SecurityClient) FindForgedSecret(request SecurityFindForgedSecretRequest) (result *string, err error) {
+func (f *SecurityClient) FindForgedSecret(request SecurityFindForgedSecretRequest) (result SecurityFindForgedSecretResponse, err error) {
 	var response SecurityFindForgedSecretResponse
 	if response, err = callOp[SecurityFindForgedSecretResponse](f.client, "security.find_forged_secret", request); err != nil {
 		return
 	}
-	return response.Path, nil
+	return response, nil
 }
 
 // FindForgedSecretAsync is the async form of FindForgedSecret.
-func (f *SecurityClient) FindForgedSecretAsync(request SecurityFindForgedSecretRequest) *Future[*string] {
-	return spawn(func() (*string, error) { return f.FindForgedSecret(request) })
+func (f *SecurityClient) FindForgedSecretAsync(request SecurityFindForgedSecretRequest) *Future[SecurityFindForgedSecretResponse] {
+	return spawn(func() (SecurityFindForgedSecretResponse, error) { return f.FindForgedSecret(request) })
 }
 
 // EventBus is the EventBus class: events.
@@ -5689,7 +5418,7 @@ func (f *EventBus) TopicGrammar() *EventsCreateResponseGrammar {
 }
 
 // Publish runs `events.publish`.
-func (f *EventBus) Publish(request EventsPublishRequest) (result EventsPublishResponseEvent, err error) {
+func (f *EventBus) Publish(request EventsPublishRequest) (result EventsPublishResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -5699,16 +5428,16 @@ func (f *EventBus) Publish(request EventsPublishRequest) (result EventsPublishRe
 	if response, err = callOp[EventsPublishResponse](f.client, "events.publish", request); err != nil {
 		return
 	}
-	return response.Event, nil
+	return response, nil
 }
 
 // PublishAsync is the async form of Publish.
-func (f *EventBus) PublishAsync(request EventsPublishRequest) *Future[EventsPublishResponseEvent] {
-	return spawn(func() (EventsPublishResponseEvent, error) { return f.Publish(request) })
+func (f *EventBus) PublishAsync(request EventsPublishRequest) *Future[EventsPublishResponse] {
+	return spawn(func() (EventsPublishResponse, error) { return f.Publish(request) })
 }
 
 // PublishBatch runs `events.publish_batch`.
-func (f *EventBus) PublishBatch(request EventsPublishBatchRequest) (result []EventsPublishBatchResponseEventsItem, err error) {
+func (f *EventBus) PublishBatch(request EventsPublishBatchRequest) (result EventsPublishBatchResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -5718,16 +5447,16 @@ func (f *EventBus) PublishBatch(request EventsPublishBatchRequest) (result []Eve
 	if response, err = callOp[EventsPublishBatchResponse](f.client, "events.publish_batch", request); err != nil {
 		return
 	}
-	return response.Events, nil
+	return response, nil
 }
 
 // PublishBatchAsync is the async form of PublishBatch.
-func (f *EventBus) PublishBatchAsync(request EventsPublishBatchRequest) *Future[[]EventsPublishBatchResponseEventsItem] {
-	return spawn(func() ([]EventsPublishBatchResponseEventsItem, error) { return f.PublishBatch(request) })
+func (f *EventBus) PublishBatchAsync(request EventsPublishBatchRequest) *Future[EventsPublishBatchResponse] {
+	return spawn(func() (EventsPublishBatchResponse, error) { return f.PublishBatch(request) })
 }
 
 // Subscribe runs `events.subscribe`.
-func (f *EventBus) Subscribe(request EventsSubscribeRequest) (result *string, err error) {
+func (f *EventBus) Subscribe(request EventsSubscribeRequest) (result EventsSubscribeResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -5737,16 +5466,16 @@ func (f *EventBus) Subscribe(request EventsSubscribeRequest) (result *string, er
 	if response, err = callOp[EventsSubscribeResponse](f.client, "events.subscribe", request); err != nil {
 		return
 	}
-	return response.Subscription, nil
+	return response, nil
 }
 
 // SubscribeAsync is the async form of Subscribe.
-func (f *EventBus) SubscribeAsync(request EventsSubscribeRequest) *Future[*string] {
-	return spawn(func() (*string, error) { return f.Subscribe(request) })
+func (f *EventBus) SubscribeAsync(request EventsSubscribeRequest) *Future[EventsSubscribeResponse] {
+	return spawn(func() (EventsSubscribeResponse, error) { return f.Subscribe(request) })
 }
 
 // Unsubscribe runs `events.unsubscribe`.
-func (f *EventBus) Unsubscribe(request EventsUnsubscribeRequest) (result bool, err error) {
+func (f *EventBus) Unsubscribe(request EventsUnsubscribeRequest) (result EventsUnsubscribeResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -5756,12 +5485,12 @@ func (f *EventBus) Unsubscribe(request EventsUnsubscribeRequest) (result bool, e
 	if response, err = callOp[EventsUnsubscribeResponse](f.client, "events.unsubscribe", request); err != nil {
 		return
 	}
-	return response.Unsubscribed, nil
+	return response, nil
 }
 
 // UnsubscribeAsync is the async form of Unsubscribe.
-func (f *EventBus) UnsubscribeAsync(request EventsUnsubscribeRequest) *Future[bool] {
-	return spawn(func() (bool, error) { return f.Unsubscribe(request) })
+func (f *EventBus) UnsubscribeAsync(request EventsUnsubscribeRequest) *Future[EventsUnsubscribeResponse] {
+	return spawn(func() (EventsUnsubscribeResponse, error) { return f.Unsubscribe(request) })
 }
 
 // Poll runs `events.poll`.
@@ -5784,7 +5513,7 @@ func (f *EventBus) PollAsync(request EventsPollRequest) *Future[EventsPollRespon
 }
 
 // History runs `events.history`.
-func (f *EventBus) History(request EventsHistoryRequest) (result []EventsHistoryResponseEventsItem, err error) {
+func (f *EventBus) History(request EventsHistoryRequest) (result EventsHistoryResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -5794,12 +5523,12 @@ func (f *EventBus) History(request EventsHistoryRequest) (result []EventsHistory
 	if response, err = callOp[EventsHistoryResponse](f.client, "events.history", request); err != nil {
 		return
 	}
-	return response.Events, nil
+	return response, nil
 }
 
 // HistoryAsync is the async form of History.
-func (f *EventBus) HistoryAsync(request EventsHistoryRequest) *Future[[]EventsHistoryResponseEventsItem] {
-	return spawn(func() ([]EventsHistoryResponseEventsItem, error) { return f.History(request) })
+func (f *EventBus) HistoryAsync(request EventsHistoryRequest) *Future[EventsHistoryResponse] {
+	return spawn(func() (EventsHistoryResponse, error) { return f.History(request) })
 }
 
 // ClearHistory runs `events.clear_history`.
@@ -5819,7 +5548,7 @@ func (f *EventBus) ClearHistoryAsync(request EventsClearHistoryRequest) *Future[
 }
 
 // Inbox runs `events.inbox`.
-func (f *EventBus) Inbox(request EventsInboxRequest) (result []EventsInboxResponseEventsItem, err error) {
+func (f *EventBus) Inbox(request EventsInboxRequest) (result EventsInboxResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -5829,16 +5558,16 @@ func (f *EventBus) Inbox(request EventsInboxRequest) (result []EventsInboxRespon
 	if response, err = callOp[EventsInboxResponse](f.client, "events.inbox", request); err != nil {
 		return
 	}
-	return response.Events, nil
+	return response, nil
 }
 
 // InboxAsync is the async form of Inbox.
-func (f *EventBus) InboxAsync(request EventsInboxRequest) *Future[[]EventsInboxResponseEventsItem] {
-	return spawn(func() ([]EventsInboxResponseEventsItem, error) { return f.Inbox(request) })
+func (f *EventBus) InboxAsync(request EventsInboxRequest) *Future[EventsInboxResponse] {
+	return spawn(func() (EventsInboxResponse, error) { return f.Inbox(request) })
 }
 
 // MatchesTopic runs `events.matches_topic`.
-func (f *EventBus) MatchesTopic(request EventsMatchesTopicRequest) (result bool, err error) {
+func (f *EventBus) MatchesTopic(request EventsMatchesTopicRequest) (result EventsMatchesTopicResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -5848,16 +5577,16 @@ func (f *EventBus) MatchesTopic(request EventsMatchesTopicRequest) (result bool,
 	if response, err = callOp[EventsMatchesTopicResponse](f.client, "events.matches_topic", request); err != nil {
 		return
 	}
-	return response.Matches, nil
+	return response, nil
 }
 
 // MatchesTopicAsync is the async form of MatchesTopic.
-func (f *EventBus) MatchesTopicAsync(request EventsMatchesTopicRequest) *Future[bool] {
-	return spawn(func() (bool, error) { return f.MatchesTopic(request) })
+func (f *EventBus) MatchesTopicAsync(request EventsMatchesTopicRequest) *Future[EventsMatchesTopicResponse] {
+	return spawn(func() (EventsMatchesTopicResponse, error) { return f.MatchesTopic(request) })
 }
 
 // ISH events.failures request/response
-func (f *EventBus) DeliveryFailures(request EventsFailuresRequest) (result []map[string]any, err error) {
+func (f *EventBus) DeliveryFailures(request EventsFailuresRequest) (result EventsFailuresResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -5867,12 +5596,12 @@ func (f *EventBus) DeliveryFailures(request EventsFailuresRequest) (result []map
 	if response, err = callOp[EventsFailuresResponse](f.client, "events.failures", request); err != nil {
 		return
 	}
-	return response.Failures, nil
+	return response, nil
 }
 
 // DeliveryFailuresAsync is the async form of DeliveryFailures.
-func (f *EventBus) DeliveryFailuresAsync(request EventsFailuresRequest) *Future[[]map[string]any] {
-	return spawn(func() ([]map[string]any, error) { return f.DeliveryFailures(request) })
+func (f *EventBus) DeliveryFailuresAsync(request EventsFailuresRequest) *Future[EventsFailuresResponse] {
+	return spawn(func() (EventsFailuresResponse, error) { return f.DeliveryFailures(request) })
 }
 
 // ISH events.clear_failures request/response
@@ -5908,7 +5637,7 @@ func (f *EventBus) RecordFailureAsync(request EventsRecordFailureRequest) *Futur
 }
 
 // RegisterCallback runs `events.callback.register`.
-func (f *EventBus) RegisterCallback(request EventsCallbackRegisterRequest) (result string, err error) {
+func (f *EventBus) RegisterCallback(request EventsCallbackRegisterRequest) (result EventsCallbackRegisterResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -5918,16 +5647,16 @@ func (f *EventBus) RegisterCallback(request EventsCallbackRegisterRequest) (resu
 	if response, err = callOp[EventsCallbackRegisterResponse](f.client, "events.callback.register", request); err != nil {
 		return
 	}
-	return response.RegistrationId, nil
+	return response, nil
 }
 
 // RegisterCallbackAsync is the async form of RegisterCallback.
-func (f *EventBus) RegisterCallbackAsync(request EventsCallbackRegisterRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.RegisterCallback(request) })
+func (f *EventBus) RegisterCallbackAsync(request EventsCallbackRegisterRequest) *Future[EventsCallbackRegisterResponse] {
+	return spawn(func() (EventsCallbackRegisterResponse, error) { return f.RegisterCallback(request) })
 }
 
 // UnregisterCallback runs `events.callback.unregister`.
-func (f *EventBus) UnregisterCallback(request EventsCallbackUnregisterRequest) (result bool, err error) {
+func (f *EventBus) UnregisterCallback(request EventsCallbackUnregisterRequest) (result EventsCallbackUnregisterResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -5937,16 +5666,16 @@ func (f *EventBus) UnregisterCallback(request EventsCallbackUnregisterRequest) (
 	if response, err = callOp[EventsCallbackUnregisterResponse](f.client, "events.callback.unregister", request); err != nil {
 		return
 	}
-	return response.Unregistered, nil
+	return response, nil
 }
 
 // UnregisterCallbackAsync is the async form of UnregisterCallback.
-func (f *EventBus) UnregisterCallbackAsync(request EventsCallbackUnregisterRequest) *Future[bool] {
-	return spawn(func() (bool, error) { return f.UnregisterCallback(request) })
+func (f *EventBus) UnregisterCallbackAsync(request EventsCallbackUnregisterRequest) *Future[EventsCallbackUnregisterResponse] {
+	return spawn(func() (EventsCallbackUnregisterResponse, error) { return f.UnregisterCallback(request) })
 }
 
 // CallbackPlan runs `events.callback.plan`.
-func (f *EventBus) CallbackPlan(request EventsCallbackPlanRequest) (result []EventsCallbackPlanResponseCallbacksItem, err error) {
+func (f *EventBus) CallbackPlan(request EventsCallbackPlanRequest) (result EventsCallbackPlanResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -5956,12 +5685,12 @@ func (f *EventBus) CallbackPlan(request EventsCallbackPlanRequest) (result []Eve
 	if response, err = callOp[EventsCallbackPlanResponse](f.client, "events.callback.plan", request); err != nil {
 		return
 	}
-	return response.Callbacks, nil
+	return response, nil
 }
 
 // CallbackPlanAsync is the async form of CallbackPlan.
-func (f *EventBus) CallbackPlanAsync(request EventsCallbackPlanRequest) *Future[[]EventsCallbackPlanResponseCallbacksItem] {
-	return spawn(func() ([]EventsCallbackPlanResponseCallbacksItem, error) { return f.CallbackPlan(request) })
+func (f *EventBus) CallbackPlanAsync(request EventsCallbackPlanRequest) *Future[EventsCallbackPlanResponse] {
+	return spawn(func() (EventsCallbackPlanResponse, error) { return f.CallbackPlan(request) })
 }
 
 // RecordCallbackFailure runs `events.callback.failure`.
@@ -5981,7 +5710,7 @@ func (f *EventBus) RecordCallbackFailureAsync(request EventsCallbackFailureReque
 }
 
 // AgentTools runs `events.agent_tools`.
-func (f *EventBus) AgentTools(request EventsAgentToolsRequest) (result []map[string]any, err error) {
+func (f *EventBus) AgentTools(request EventsAgentToolsRequest) (result EventsAgentToolsResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -5991,12 +5720,12 @@ func (f *EventBus) AgentTools(request EventsAgentToolsRequest) (result []map[str
 	if response, err = callOp[EventsAgentToolsResponse](f.client, "events.agent_tools", request); err != nil {
 		return
 	}
-	return response.Tools, nil
+	return response, nil
 }
 
 // AgentToolsAsync is the async form of AgentTools.
-func (f *EventBus) AgentToolsAsync(request EventsAgentToolsRequest) *Future[[]map[string]any] {
-	return spawn(func() ([]map[string]any, error) { return f.AgentTools(request) })
+func (f *EventBus) AgentToolsAsync(request EventsAgentToolsRequest) *Future[EventsAgentToolsResponse] {
+	return spawn(func() (EventsAgentToolsResponse, error) { return f.AgentTools(request) })
 }
 
 // RunTool runs `events.tool_action`.
@@ -6060,7 +5789,7 @@ func (f *DurableMailbox) CloseAsync() *Future[struct{}] {
 }
 
 // Send runs `events.durable_mailbox.send`.
-func (f *DurableMailbox) Send(request EventsDurableMailboxSendRequest) (result int64, err error) {
+func (f *DurableMailbox) Send(request EventsDurableMailboxSendRequest) (result EventsDurableMailboxSendResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -6070,16 +5799,16 @@ func (f *DurableMailbox) Send(request EventsDurableMailboxSendRequest) (result i
 	if response, err = callOp[EventsDurableMailboxSendResponse](f.client, "events.durable_mailbox.send", request); err != nil {
 		return
 	}
-	return response.Sequence, nil
+	return response, nil
 }
 
 // SendAsync is the async form of Send.
-func (f *DurableMailbox) SendAsync(request EventsDurableMailboxSendRequest) *Future[int64] {
-	return spawn(func() (int64, error) { return f.Send(request) })
+func (f *DurableMailbox) SendAsync(request EventsDurableMailboxSendRequest) *Future[EventsDurableMailboxSendResponse] {
+	return spawn(func() (EventsDurableMailboxSendResponse, error) { return f.Send(request) })
 }
 
 // Pop runs `events.durable_mailbox.pop`.
-func (f *DurableMailbox) Pop(request EventsDurableMailboxPopRequest) (result map[string]any, err error) {
+func (f *DurableMailbox) Pop(request EventsDurableMailboxPopRequest) (result EventsDurableMailboxPopResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -6089,16 +5818,16 @@ func (f *DurableMailbox) Pop(request EventsDurableMailboxPopRequest) (result map
 	if response, err = callOp[EventsDurableMailboxPopResponse](f.client, "events.durable_mailbox.pop", request); err != nil {
 		return
 	}
-	return response.Message, nil
+	return response, nil
 }
 
 // PopAsync is the async form of Pop.
-func (f *DurableMailbox) PopAsync(request EventsDurableMailboxPopRequest) *Future[map[string]any] {
-	return spawn(func() (map[string]any, error) { return f.Pop(request) })
+func (f *DurableMailbox) PopAsync(request EventsDurableMailboxPopRequest) *Future[EventsDurableMailboxPopResponse] {
+	return spawn(func() (EventsDurableMailboxPopResponse, error) { return f.Pop(request) })
 }
 
 // Claim runs `events.durable_mailbox.claim`.
-func (f *DurableMailbox) Claim(request EventsDurableMailboxClaimRequest) (result *EventsDurableMailboxClaimResponseClaim, err error) {
+func (f *DurableMailbox) Claim(request EventsDurableMailboxClaimRequest) (result EventsDurableMailboxClaimResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -6108,16 +5837,16 @@ func (f *DurableMailbox) Claim(request EventsDurableMailboxClaimRequest) (result
 	if response, err = callOp[EventsDurableMailboxClaimResponse](f.client, "events.durable_mailbox.claim", request); err != nil {
 		return
 	}
-	return response.Claim, nil
+	return response, nil
 }
 
 // ClaimAsync is the async form of Claim.
-func (f *DurableMailbox) ClaimAsync(request EventsDurableMailboxClaimRequest) *Future[*EventsDurableMailboxClaimResponseClaim] {
-	return spawn(func() (*EventsDurableMailboxClaimResponseClaim, error) { return f.Claim(request) })
+func (f *DurableMailbox) ClaimAsync(request EventsDurableMailboxClaimRequest) *Future[EventsDurableMailboxClaimResponse] {
+	return spawn(func() (EventsDurableMailboxClaimResponse, error) { return f.Claim(request) })
 }
 
 // Ack runs `events.durable_mailbox.ack`.
-func (f *DurableMailbox) Ack(request EventsDurableMailboxAckRequest) (result bool, err error) {
+func (f *DurableMailbox) Ack(request EventsDurableMailboxAckRequest) (result EventsDurableMailboxAckResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -6127,12 +5856,12 @@ func (f *DurableMailbox) Ack(request EventsDurableMailboxAckRequest) (result boo
 	if response, err = callOp[EventsDurableMailboxAckResponse](f.client, "events.durable_mailbox.ack", request); err != nil {
 		return
 	}
-	return response.Acknowledged, nil
+	return response, nil
 }
 
 // AckAsync is the async form of Ack.
-func (f *DurableMailbox) AckAsync(request EventsDurableMailboxAckRequest) *Future[bool] {
-	return spawn(func() (bool, error) { return f.Ack(request) })
+func (f *DurableMailbox) AckAsync(request EventsDurableMailboxAckRequest) *Future[EventsDurableMailboxAckResponse] {
+	return spawn(func() (EventsDurableMailboxAckResponse, error) { return f.Ack(request) })
 }
 
 // Stats runs `events.durable_mailbox.stats`.
@@ -6152,82 +5881,6 @@ func (f *DurableMailbox) Stats(request EventsDurableMailboxStatsRequest) (result
 // StatsAsync is the async form of Stats.
 func (f *DurableMailbox) StatsAsync(request EventsDurableMailboxStatsRequest) *Future[EventsDurableMailboxStatsResponse] {
 	return spawn(func() (EventsDurableMailboxStatsResponse, error) { return f.Stats(request) })
-}
-
-// Len runs `events.durable_mailbox.stats`.
-func (f *DurableMailbox) Len(request EventsDurableMailboxStatsRequest) (result int64, err error) {
-	var id string
-	if id, err = f.handle.id(); err != nil {
-		return
-	}
-	request.Handle = ptr(id)
-	var response EventsDurableMailboxStatsResponse
-	if response, err = callOp[EventsDurableMailboxStatsResponse](f.client, "events.durable_mailbox.stats", request); err != nil {
-		return
-	}
-	return response.Len, nil
-}
-
-// LenAsync is the async form of Len.
-func (f *DurableMailbox) LenAsync(request EventsDurableMailboxStatsRequest) *Future[int64] {
-	return spawn(func() (int64, error) { return f.Len(request) })
-}
-
-// IsEmpty runs `events.durable_mailbox.stats`.
-func (f *DurableMailbox) IsEmpty(request EventsDurableMailboxStatsRequest) (result bool, err error) {
-	var id string
-	if id, err = f.handle.id(); err != nil {
-		return
-	}
-	request.Handle = ptr(id)
-	var response EventsDurableMailboxStatsResponse
-	if response, err = callOp[EventsDurableMailboxStatsResponse](f.client, "events.durable_mailbox.stats", request); err != nil {
-		return
-	}
-	return response.IsEmpty, nil
-}
-
-// IsEmptyAsync is the async form of IsEmpty.
-func (f *DurableMailbox) IsEmptyAsync(request EventsDurableMailboxStatsRequest) *Future[bool] {
-	return spawn(func() (bool, error) { return f.IsEmpty(request) })
-}
-
-// CurrentBytes runs `events.durable_mailbox.stats`.
-func (f *DurableMailbox) CurrentBytes(request EventsDurableMailboxStatsRequest) (result int64, err error) {
-	var id string
-	if id, err = f.handle.id(); err != nil {
-		return
-	}
-	request.Handle = ptr(id)
-	var response EventsDurableMailboxStatsResponse
-	if response, err = callOp[EventsDurableMailboxStatsResponse](f.client, "events.durable_mailbox.stats", request); err != nil {
-		return
-	}
-	return response.CurrentBytes, nil
-}
-
-// CurrentBytesAsync is the async form of CurrentBytes.
-func (f *DurableMailbox) CurrentBytesAsync(request EventsDurableMailboxStatsRequest) *Future[int64] {
-	return spawn(func() (int64, error) { return f.CurrentBytes(request) })
-}
-
-// Quota runs `events.durable_mailbox.stats`.
-func (f *DurableMailbox) Quota(request EventsDurableMailboxStatsRequest) (result EventsDurableMailboxStatsResponseQuota, err error) {
-	var id string
-	if id, err = f.handle.id(); err != nil {
-		return
-	}
-	request.Handle = ptr(id)
-	var response EventsDurableMailboxStatsResponse
-	if response, err = callOp[EventsDurableMailboxStatsResponse](f.client, "events.durable_mailbox.stats", request); err != nil {
-		return
-	}
-	return response.Quota, nil
-}
-
-// QuotaAsync is the async form of Quota.
-func (f *DurableMailbox) QuotaAsync(request EventsDurableMailboxStatsRequest) *Future[EventsDurableMailboxStatsResponseQuota] {
-	return spawn(func() (EventsDurableMailboxStatsResponseQuota, error) { return f.Quota(request) })
 }
 
 // AGUIStream is the AGUIStream class: agui_stream.
@@ -6272,7 +5925,7 @@ func (f *AGUIStream) CloseAsync() *Future[struct{}] {
 }
 
 // Emit runs `agui.stream.emit`.
-func (f *AGUIStream) Emit(request AguiStreamEmitRequest) (result float64, err error) {
+func (f *AGUIStream) Emit(request AguiStreamEmitRequest) (result AguiStreamEmitResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -6282,12 +5935,12 @@ func (f *AGUIStream) Emit(request AguiStreamEmitRequest) (result float64, err er
 	if response, err = callOp[AguiStreamEmitResponse](f.client, "agui.stream.emit", request); err != nil {
 		return
 	}
-	return response.Timestamp, nil
+	return response, nil
 }
 
 // EmitAsync is the async form of Emit.
-func (f *AGUIStream) EmitAsync(request AguiStreamEmitRequest) *Future[float64] {
-	return spawn(func() (float64, error) { return f.Emit(request) })
+func (f *AGUIStream) EmitAsync(request AguiStreamEmitRequest) *Future[AguiStreamEmitResponse] {
+	return spawn(func() (AguiStreamEmitResponse, error) { return f.Emit(request) })
 }
 
 // Receive runs `agui.stream.receive`.
@@ -6310,7 +5963,7 @@ func (f *AGUIStream) ReceiveAsync(request AguiStreamReceiveRequest) *Future[Agui
 }
 
 // CloseStream runs `agui.stream.close`.
-func (f *AGUIStream) CloseStream(request AguiStreamCloseRequest) (result bool, err error) {
+func (f *AGUIStream) CloseStream(request AguiStreamCloseRequest) (result AguiStreamCloseResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -6320,12 +5973,12 @@ func (f *AGUIStream) CloseStream(request AguiStreamCloseRequest) (result bool, e
 	if response, err = callOp[AguiStreamCloseResponse](f.client, "agui.stream.close", request); err != nil {
 		return
 	}
-	return response.Closed, nil
+	return response, nil
 }
 
 // CloseStreamAsync is the async form of CloseStream.
-func (f *AGUIStream) CloseStreamAsync(request AguiStreamCloseRequest) *Future[bool] {
-	return spawn(func() (bool, error) { return f.CloseStream(request) })
+func (f *AGUIStream) CloseStreamAsync(request AguiStreamCloseRequest) *Future[AguiStreamCloseResponse] {
+	return spawn(func() (AguiStreamCloseResponse, error) { return f.CloseStream(request) })
 }
 
 // AGUIEventOptions are the values the constructor of AGUIEvent carries and a request that leaves them unset gets.
@@ -6381,7 +6034,7 @@ func (f *AGUIEvent) ValidateAsync(request AguiEventValidateRequest) *Future[Agui
 }
 
 // ToSse runs `agui.event.sse`.
-func (f *AGUIEvent) ToSse(request AguiEventSseRequest) (result *string, err error) {
+func (f *AGUIEvent) ToSse(request AguiEventSseRequest) (result AguiEventSseResponse, err error) {
 	request.EventType = coalesceAs(request.EventType, f.options.EventType)
 	request.Data = orElse(request.Data, f.options.Data)
 	request.Timestamp = orElse(request.Timestamp, f.options.Timestamp)
@@ -6389,12 +6042,12 @@ func (f *AGUIEvent) ToSse(request AguiEventSseRequest) (result *string, err erro
 	if response, err = callOp[AguiEventSseResponse](f.client, "agui.event.sse", request); err != nil {
 		return
 	}
-	return response.Sse, nil
+	return response, nil
 }
 
 // ToSseAsync is the async form of ToSse.
-func (f *AGUIEvent) ToSseAsync(request AguiEventSseRequest) *Future[*string] {
-	return spawn(func() (*string, error) { return f.ToSse(request) })
+func (f *AGUIEvent) ToSseAsync(request AguiEventSseRequest) *Future[AguiEventSseResponse] {
+	return spawn(func() (AguiEventSseResponse, error) { return f.ToSse(request) })
 }
 
 // AgentsMdMemory is the AgentsMdMemory class: agents_md.
@@ -6448,7 +6101,7 @@ func (f *AgentsMdMemory) Path() *string {
 }
 
 // Load runs `agents_md.load`.
-func (f *AgentsMdMemory) Load(request AgentsMdLoadRequest) (result string, err error) {
+func (f *AgentsMdMemory) Load(request AgentsMdLoadRequest) (result AgentsMdLoadResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -6458,12 +6111,12 @@ func (f *AgentsMdMemory) Load(request AgentsMdLoadRequest) (result string, err e
 	if response, err = callOp[AgentsMdLoadResponse](f.client, "agents_md.load", request); err != nil {
 		return
 	}
-	return response.Content, nil
+	return response, nil
 }
 
 // LoadAsync is the async form of Load.
-func (f *AgentsMdMemory) LoadAsync(request AgentsMdLoadRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.Load(request) })
+func (f *AgentsMdMemory) LoadAsync(request AgentsMdLoadRequest) *Future[AgentsMdLoadResponse] {
+	return spawn(func() (AgentsMdLoadResponse, error) { return f.Load(request) })
 }
 
 // Append runs `agents_md.append`.
@@ -6540,7 +6193,7 @@ func (f *BM25Index) CloseAsync() *Future[struct{}] {
 }
 
 // AddDocument runs `bm25.add`.
-func (f *BM25Index) AddDocument(request Bm25AddRequest) (result int64, err error) {
+func (f *BM25Index) AddDocument(request Bm25AddRequest) (result Bm25AddResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -6550,16 +6203,16 @@ func (f *BM25Index) AddDocument(request Bm25AddRequest) (result int64, err error
 	if response, err = callOp[Bm25AddResponse](f.client, "bm25.add", request); err != nil {
 		return
 	}
-	return response.DocId, nil
+	return response, nil
 }
 
 // AddDocumentAsync is the async form of AddDocument.
-func (f *BM25Index) AddDocumentAsync(request Bm25AddRequest) *Future[int64] {
-	return spawn(func() (int64, error) { return f.AddDocument(request) })
+func (f *BM25Index) AddDocumentAsync(request Bm25AddRequest) *Future[Bm25AddResponse] {
+	return spawn(func() (Bm25AddResponse, error) { return f.AddDocument(request) })
 }
 
 // NumDocs runs `bm25.num_docs`.
-func (f *BM25Index) NumDocs(request Bm25NumDocsRequest) (result int64, err error) {
+func (f *BM25Index) NumDocs(request Bm25NumDocsRequest) (result Bm25NumDocsResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -6569,16 +6222,16 @@ func (f *BM25Index) NumDocs(request Bm25NumDocsRequest) (result int64, err error
 	if response, err = callOp[Bm25NumDocsResponse](f.client, "bm25.num_docs", request); err != nil {
 		return
 	}
-	return response.NumDocs, nil
+	return response, nil
 }
 
 // NumDocsAsync is the async form of NumDocs.
-func (f *BM25Index) NumDocsAsync(request Bm25NumDocsRequest) *Future[int64] {
-	return spawn(func() (int64, error) { return f.NumDocs(request) })
+func (f *BM25Index) NumDocsAsync(request Bm25NumDocsRequest) *Future[Bm25NumDocsResponse] {
+	return spawn(func() (Bm25NumDocsResponse, error) { return f.NumDocs(request) })
 }
 
 // Search runs `bm25.search`.
-func (f *BM25Index) Search(request Bm25SearchRequest) (result []Bm25SearchResponseResultsItem, err error) {
+func (f *BM25Index) Search(request Bm25SearchRequest) (result Bm25SearchResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -6588,16 +6241,16 @@ func (f *BM25Index) Search(request Bm25SearchRequest) (result []Bm25SearchRespon
 	if response, err = callOp[Bm25SearchResponse](f.client, "bm25.search", request); err != nil {
 		return
 	}
-	return response.Results, nil
+	return response, nil
 }
 
 // SearchAsync is the async form of Search.
-func (f *BM25Index) SearchAsync(request Bm25SearchRequest) *Future[[]Bm25SearchResponseResultsItem] {
-	return spawn(func() ([]Bm25SearchResponseResultsItem, error) { return f.Search(request) })
+func (f *BM25Index) SearchAsync(request Bm25SearchRequest) *Future[Bm25SearchResponse] {
+	return spawn(func() (Bm25SearchResponse, error) { return f.Search(request) })
 }
 
 // Tokenize runs `bm25.tokenize`.
-func (f *BM25Index) Tokenize(request Bm25TokenizeRequest) (result []string, err error) {
+func (f *BM25Index) Tokenize(request Bm25TokenizeRequest) (result Bm25TokenizeResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -6607,12 +6260,12 @@ func (f *BM25Index) Tokenize(request Bm25TokenizeRequest) (result []string, err 
 	if response, err = callOp[Bm25TokenizeResponse](f.client, "bm25.tokenize", request); err != nil {
 		return
 	}
-	return response.Tokens, nil
+	return response, nil
 }
 
 // TokenizeAsync is the async form of Tokenize.
-func (f *BM25Index) TokenizeAsync(request Bm25TokenizeRequest) *Future[[]string] {
-	return spawn(func() ([]string, error) { return f.Tokenize(request) })
+func (f *BM25Index) TokenizeAsync(request Bm25TokenizeRequest) *Future[Bm25TokenizeResponse] {
+	return spawn(func() (Bm25TokenizeResponse, error) { return f.Tokenize(request) })
 }
 
 // Plan is the Plan class: plan.
@@ -6657,7 +6310,7 @@ func (f *Plan) CloseAsync() *Future[struct{}] {
 }
 
 // UpdateSteps runs `plan.update`.
-func (f *Plan) UpdateSteps(request PlanUpdateRequest) (result string, err error) {
+func (f *Plan) UpdateSteps(request PlanUpdateRequest) (result PlanUpdateResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -6667,16 +6320,16 @@ func (f *Plan) UpdateSteps(request PlanUpdateRequest) (result string, err error)
 	if response, err = callOp[PlanUpdateResponse](f.client, "plan.update", request); err != nil {
 		return
 	}
-	return response.Markdown, nil
+	return response, nil
 }
 
 // UpdateStepsAsync is the async form of UpdateSteps.
-func (f *Plan) UpdateStepsAsync(request PlanUpdateRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.UpdateSteps(request) })
+func (f *Plan) UpdateStepsAsync(request PlanUpdateRequest) *Future[PlanUpdateResponse] {
+	return spawn(func() (PlanUpdateResponse, error) { return f.UpdateSteps(request) })
 }
 
 // Steps runs `plan.steps`.
-func (f *Plan) Steps(request PlanStepsRequest) (result []PlanStepsResponseStepsItem, err error) {
+func (f *Plan) Steps(request PlanStepsRequest) (result PlanStepsResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -6686,16 +6339,16 @@ func (f *Plan) Steps(request PlanStepsRequest) (result []PlanStepsResponseStepsI
 	if response, err = callOp[PlanStepsResponse](f.client, "plan.steps", request); err != nil {
 		return
 	}
-	return response.Steps, nil
+	return response, nil
 }
 
 // StepsAsync is the async form of Steps.
-func (f *Plan) StepsAsync(request PlanStepsRequest) *Future[[]PlanStepsResponseStepsItem] {
-	return spawn(func() ([]PlanStepsResponseStepsItem, error) { return f.Steps(request) })
+func (f *Plan) StepsAsync(request PlanStepsRequest) *Future[PlanStepsResponse] {
+	return spawn(func() (PlanStepsResponse, error) { return f.Steps(request) })
 }
 
 // ToMarkdown runs `plan.markdown`.
-func (f *Plan) ToMarkdown(request PlanMarkdownRequest) (result string, err error) {
+func (f *Plan) ToMarkdown(request PlanMarkdownRequest) (result PlanMarkdownResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -6705,16 +6358,16 @@ func (f *Plan) ToMarkdown(request PlanMarkdownRequest) (result string, err error
 	if response, err = callOp[PlanMarkdownResponse](f.client, "plan.markdown", request); err != nil {
 		return
 	}
-	return response.Markdown, nil
+	return response, nil
 }
 
 // ToMarkdownAsync is the async form of ToMarkdown.
-func (f *Plan) ToMarkdownAsync(request PlanMarkdownRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.ToMarkdown(request) })
+func (f *Plan) ToMarkdownAsync(request PlanMarkdownRequest) *Future[PlanMarkdownResponse] {
+	return spawn(func() (PlanMarkdownResponse, error) { return f.ToMarkdown(request) })
 }
 
 // AgentTools runs `plan.agent_tools`.
-func (f *Plan) AgentTools(request PlanAgentToolsRequest) (result []PlanAgentToolsResponseToolsItem, err error) {
+func (f *Plan) AgentTools(request PlanAgentToolsRequest) (result PlanAgentToolsResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -6724,12 +6377,12 @@ func (f *Plan) AgentTools(request PlanAgentToolsRequest) (result []PlanAgentTool
 	if response, err = callOp[PlanAgentToolsResponse](f.client, "plan.agent_tools", request); err != nil {
 		return
 	}
-	return response.Tools, nil
+	return response, nil
 }
 
 // AgentToolsAsync is the async form of AgentTools.
-func (f *Plan) AgentToolsAsync(request PlanAgentToolsRequest) *Future[[]PlanAgentToolsResponseToolsItem] {
-	return spawn(func() ([]PlanAgentToolsResponseToolsItem, error) { return f.AgentTools(request) })
+func (f *Plan) AgentToolsAsync(request PlanAgentToolsRequest) *Future[PlanAgentToolsResponse] {
+	return spawn(func() (PlanAgentToolsResponse, error) { return f.AgentTools(request) })
 }
 
 // ContextCompactor is the ContextCompactor class: uses the handle of None.
@@ -6815,7 +6468,7 @@ func (f *AsyncJobStore) CloseAsync() *Future[struct{}] {
 }
 
 // Launch runs `async_jobs.launch`.
-func (f *AsyncJobStore) Launch(request AsyncJobsLaunchRequest) (result AsyncJobsLaunchResponseJob, err error) {
+func (f *AsyncJobStore) Launch(request AsyncJobsLaunchRequest) (result AsyncJobsLaunchResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -6825,16 +6478,16 @@ func (f *AsyncJobStore) Launch(request AsyncJobsLaunchRequest) (result AsyncJobs
 	if response, err = callOp[AsyncJobsLaunchResponse](f.client, "async_jobs.launch", request); err != nil {
 		return
 	}
-	return response.Job, nil
+	return response, nil
 }
 
 // LaunchAsync is the async form of Launch.
-func (f *AsyncJobStore) LaunchAsync(request AsyncJobsLaunchRequest) *Future[AsyncJobsLaunchResponseJob] {
-	return spawn(func() (AsyncJobsLaunchResponseJob, error) { return f.Launch(request) })
+func (f *AsyncJobStore) LaunchAsync(request AsyncJobsLaunchRequest) *Future[AsyncJobsLaunchResponse] {
+	return spawn(func() (AsyncJobsLaunchResponse, error) { return f.Launch(request) })
 }
 
 // Get runs `async_jobs.get`.
-func (f *AsyncJobStore) Get(request AsyncJobsGetRequest) (result *AsyncJobsGetResponseJob, err error) {
+func (f *AsyncJobStore) Get(request AsyncJobsGetRequest) (result AsyncJobsGetResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -6844,16 +6497,16 @@ func (f *AsyncJobStore) Get(request AsyncJobsGetRequest) (result *AsyncJobsGetRe
 	if response, err = callOp[AsyncJobsGetResponse](f.client, "async_jobs.get", request); err != nil {
 		return
 	}
-	return response.Job, nil
+	return response, nil
 }
 
 // GetAsync is the async form of Get.
-func (f *AsyncJobStore) GetAsync(request AsyncJobsGetRequest) *Future[*AsyncJobsGetResponseJob] {
-	return spawn(func() (*AsyncJobsGetResponseJob, error) { return f.Get(request) })
+func (f *AsyncJobStore) GetAsync(request AsyncJobsGetRequest) *Future[AsyncJobsGetResponse] {
+	return spawn(func() (AsyncJobsGetResponse, error) { return f.Get(request) })
 }
 
 // List runs `async_jobs.list`.
-func (f *AsyncJobStore) List(request AsyncJobsListRequest) (result []AsyncJobsListResponseJobsItem, err error) {
+func (f *AsyncJobStore) List(request AsyncJobsListRequest) (result AsyncJobsListResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -6863,16 +6516,16 @@ func (f *AsyncJobStore) List(request AsyncJobsListRequest) (result []AsyncJobsLi
 	if response, err = callOp[AsyncJobsListResponse](f.client, "async_jobs.list", request); err != nil {
 		return
 	}
-	return response.Jobs, nil
+	return response, nil
 }
 
 // ListAsync is the async form of List.
-func (f *AsyncJobStore) ListAsync(request AsyncJobsListRequest) *Future[[]AsyncJobsListResponseJobsItem] {
-	return spawn(func() ([]AsyncJobsListResponseJobsItem, error) { return f.List(request) })
+func (f *AsyncJobStore) ListAsync(request AsyncJobsListRequest) *Future[AsyncJobsListResponse] {
+	return spawn(func() (AsyncJobsListResponse, error) { return f.List(request) })
 }
 
 // Update runs `async_jobs.update`.
-func (f *AsyncJobStore) Update(request AsyncJobsUpdateRequest) (result AsyncJobsUpdateResponseJob, err error) {
+func (f *AsyncJobStore) Update(request AsyncJobsUpdateRequest) (result AsyncJobsUpdateResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -6882,16 +6535,16 @@ func (f *AsyncJobStore) Update(request AsyncJobsUpdateRequest) (result AsyncJobs
 	if response, err = callOp[AsyncJobsUpdateResponse](f.client, "async_jobs.update", request); err != nil {
 		return
 	}
-	return response.Job, nil
+	return response, nil
 }
 
 // UpdateAsync is the async form of Update.
-func (f *AsyncJobStore) UpdateAsync(request AsyncJobsUpdateRequest) *Future[AsyncJobsUpdateResponseJob] {
-	return spawn(func() (AsyncJobsUpdateResponseJob, error) { return f.Update(request) })
+func (f *AsyncJobStore) UpdateAsync(request AsyncJobsUpdateRequest) *Future[AsyncJobsUpdateResponse] {
+	return spawn(func() (AsyncJobsUpdateResponse, error) { return f.Update(request) })
 }
 
 // Complete runs `async_jobs.complete`.
-func (f *AsyncJobStore) Complete(request AsyncJobsCompleteRequest) (result AsyncJobsCompleteResponseJob, err error) {
+func (f *AsyncJobStore) Complete(request AsyncJobsCompleteRequest) (result AsyncJobsCompleteResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -6901,16 +6554,16 @@ func (f *AsyncJobStore) Complete(request AsyncJobsCompleteRequest) (result Async
 	if response, err = callOp[AsyncJobsCompleteResponse](f.client, "async_jobs.complete", request); err != nil {
 		return
 	}
-	return response.Job, nil
+	return response, nil
 }
 
 // CompleteAsync is the async form of Complete.
-func (f *AsyncJobStore) CompleteAsync(request AsyncJobsCompleteRequest) *Future[AsyncJobsCompleteResponseJob] {
-	return spawn(func() (AsyncJobsCompleteResponseJob, error) { return f.Complete(request) })
+func (f *AsyncJobStore) CompleteAsync(request AsyncJobsCompleteRequest) *Future[AsyncJobsCompleteResponse] {
+	return spawn(func() (AsyncJobsCompleteResponse, error) { return f.Complete(request) })
 }
 
 // Fail runs `async_jobs.fail`.
-func (f *AsyncJobStore) Fail(request AsyncJobsFailRequest) (result AsyncJobsFailResponseJob, err error) {
+func (f *AsyncJobStore) Fail(request AsyncJobsFailRequest) (result AsyncJobsFailResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -6920,16 +6573,16 @@ func (f *AsyncJobStore) Fail(request AsyncJobsFailRequest) (result AsyncJobsFail
 	if response, err = callOp[AsyncJobsFailResponse](f.client, "async_jobs.fail", request); err != nil {
 		return
 	}
-	return response.Job, nil
+	return response, nil
 }
 
 // FailAsync is the async form of Fail.
-func (f *AsyncJobStore) FailAsync(request AsyncJobsFailRequest) *Future[AsyncJobsFailResponseJob] {
-	return spawn(func() (AsyncJobsFailResponseJob, error) { return f.Fail(request) })
+func (f *AsyncJobStore) FailAsync(request AsyncJobsFailRequest) *Future[AsyncJobsFailResponse] {
+	return spawn(func() (AsyncJobsFailResponse, error) { return f.Fail(request) })
 }
 
 // Cancel runs `async_jobs.cancel`.
-func (f *AsyncJobStore) Cancel(request AsyncJobsCancelRequest) (result AsyncJobsCancelResponseJob, err error) {
+func (f *AsyncJobStore) Cancel(request AsyncJobsCancelRequest) (result AsyncJobsCancelResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -6939,16 +6592,16 @@ func (f *AsyncJobStore) Cancel(request AsyncJobsCancelRequest) (result AsyncJobs
 	if response, err = callOp[AsyncJobsCancelResponse](f.client, "async_jobs.cancel", request); err != nil {
 		return
 	}
-	return response.Job, nil
+	return response, nil
 }
 
 // CancelAsync is the async form of Cancel.
-func (f *AsyncJobStore) CancelAsync(request AsyncJobsCancelRequest) *Future[AsyncJobsCancelResponseJob] {
-	return spawn(func() (AsyncJobsCancelResponseJob, error) { return f.Cancel(request) })
+func (f *AsyncJobStore) CancelAsync(request AsyncJobsCancelRequest) *Future[AsyncJobsCancelResponse] {
+	return spawn(func() (AsyncJobsCancelResponse, error) { return f.Cancel(request) })
 }
 
 // Reconcile runs `async_jobs.reconcile`.
-func (f *AsyncJobStore) Reconcile(request AsyncJobsReconcileRequest) (result AsyncJobsReconcileResponseJob, err error) {
+func (f *AsyncJobStore) Reconcile(request AsyncJobsReconcileRequest) (result AsyncJobsReconcileResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -6958,16 +6611,16 @@ func (f *AsyncJobStore) Reconcile(request AsyncJobsReconcileRequest) (result Asy
 	if response, err = callOp[AsyncJobsReconcileResponse](f.client, "async_jobs.reconcile", request); err != nil {
 		return
 	}
-	return response.Job, nil
+	return response, nil
 }
 
 // ReconcileAsync is the async form of Reconcile.
-func (f *AsyncJobStore) ReconcileAsync(request AsyncJobsReconcileRequest) *Future[AsyncJobsReconcileResponseJob] {
-	return spawn(func() (AsyncJobsReconcileResponseJob, error) { return f.Reconcile(request) })
+func (f *AsyncJobStore) ReconcileAsync(request AsyncJobsReconcileRequest) *Future[AsyncJobsReconcileResponse] {
+	return spawn(func() (AsyncJobsReconcileResponse, error) { return f.Reconcile(request) })
 }
 
 // Claim runs `async_jobs.claim`.
-func (f *AsyncJobStore) Claim(request AsyncJobsClaimRequest) (result map[string]any, err error) {
+func (f *AsyncJobStore) Claim(request AsyncJobsClaimRequest) (result AsyncJobsClaimResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -6977,16 +6630,16 @@ func (f *AsyncJobStore) Claim(request AsyncJobsClaimRequest) (result map[string]
 	if response, err = callOp[AsyncJobsClaimResponse](f.client, "async_jobs.claim", request); err != nil {
 		return
 	}
-	return response.Job, nil
+	return response, nil
 }
 
 // ClaimAsync is the async form of Claim.
-func (f *AsyncJobStore) ClaimAsync(request AsyncJobsClaimRequest) *Future[map[string]any] {
-	return spawn(func() (map[string]any, error) { return f.Claim(request) })
+func (f *AsyncJobStore) ClaimAsync(request AsyncJobsClaimRequest) *Future[AsyncJobsClaimResponse] {
+	return spawn(func() (AsyncJobsClaimResponse, error) { return f.Claim(request) })
 }
 
 // Renew runs `async_jobs.renew`.
-func (f *AsyncJobStore) Renew(request AsyncJobsRenewRequest) (result map[string]any, err error) {
+func (f *AsyncJobStore) Renew(request AsyncJobsRenewRequest) (result AsyncJobsRenewResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -6996,16 +6649,16 @@ func (f *AsyncJobStore) Renew(request AsyncJobsRenewRequest) (result map[string]
 	if response, err = callOp[AsyncJobsRenewResponse](f.client, "async_jobs.renew", request); err != nil {
 		return
 	}
-	return response.Job, nil
+	return response, nil
 }
 
 // RenewAsync is the async form of Renew.
-func (f *AsyncJobStore) RenewAsync(request AsyncJobsRenewRequest) *Future[map[string]any] {
-	return spawn(func() (map[string]any, error) { return f.Renew(request) })
+func (f *AsyncJobStore) RenewAsync(request AsyncJobsRenewRequest) *Future[AsyncJobsRenewResponse] {
+	return spawn(func() (AsyncJobsRenewResponse, error) { return f.Renew(request) })
 }
 
 // ReleaseClaim runs `async_jobs.release`.
-func (f *AsyncJobStore) ReleaseClaim(request AsyncJobsReleaseRequest) (result bool, err error) {
+func (f *AsyncJobStore) ReleaseClaim(request AsyncJobsReleaseRequest) (result AsyncJobsReleaseResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -7015,16 +6668,16 @@ func (f *AsyncJobStore) ReleaseClaim(request AsyncJobsReleaseRequest) (result bo
 	if response, err = callOp[AsyncJobsReleaseResponse](f.client, "async_jobs.release", request); err != nil {
 		return
 	}
-	return response.Released, nil
+	return response, nil
 }
 
 // ReleaseClaimAsync is the async form of ReleaseClaim.
-func (f *AsyncJobStore) ReleaseClaimAsync(request AsyncJobsReleaseRequest) *Future[bool] {
-	return spawn(func() (bool, error) { return f.ReleaseClaim(request) })
+func (f *AsyncJobStore) ReleaseClaimAsync(request AsyncJobsReleaseRequest) *Future[AsyncJobsReleaseResponse] {
+	return spawn(func() (AsyncJobsReleaseResponse, error) { return f.ReleaseClaim(request) })
 }
 
 // CompleteClaimed runs `async_jobs.complete_claimed`.
-func (f *AsyncJobStore) CompleteClaimed(request AsyncJobsCompleteClaimedRequest) (result map[string]any, err error) {
+func (f *AsyncJobStore) CompleteClaimed(request AsyncJobsCompleteClaimedRequest) (result AsyncJobsCompleteClaimedResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -7034,16 +6687,16 @@ func (f *AsyncJobStore) CompleteClaimed(request AsyncJobsCompleteClaimedRequest)
 	if response, err = callOp[AsyncJobsCompleteClaimedResponse](f.client, "async_jobs.complete_claimed", request); err != nil {
 		return
 	}
-	return response.Job, nil
+	return response, nil
 }
 
 // CompleteClaimedAsync is the async form of CompleteClaimed.
-func (f *AsyncJobStore) CompleteClaimedAsync(request AsyncJobsCompleteClaimedRequest) *Future[map[string]any] {
-	return spawn(func() (map[string]any, error) { return f.CompleteClaimed(request) })
+func (f *AsyncJobStore) CompleteClaimedAsync(request AsyncJobsCompleteClaimedRequest) *Future[AsyncJobsCompleteClaimedResponse] {
+	return spawn(func() (AsyncJobsCompleteClaimedResponse, error) { return f.CompleteClaimed(request) })
 }
 
 // FailClaimed runs `async_jobs.fail_claimed`.
-func (f *AsyncJobStore) FailClaimed(request AsyncJobsFailClaimedRequest) (result map[string]any, err error) {
+func (f *AsyncJobStore) FailClaimed(request AsyncJobsFailClaimedRequest) (result AsyncJobsFailClaimedResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -7053,16 +6706,16 @@ func (f *AsyncJobStore) FailClaimed(request AsyncJobsFailClaimedRequest) (result
 	if response, err = callOp[AsyncJobsFailClaimedResponse](f.client, "async_jobs.fail_claimed", request); err != nil {
 		return
 	}
-	return response.Job, nil
+	return response, nil
 }
 
 // FailClaimedAsync is the async form of FailClaimed.
-func (f *AsyncJobStore) FailClaimedAsync(request AsyncJobsFailClaimedRequest) *Future[map[string]any] {
-	return spawn(func() (map[string]any, error) { return f.FailClaimed(request) })
+func (f *AsyncJobStore) FailClaimedAsync(request AsyncJobsFailClaimedRequest) *Future[AsyncJobsFailClaimedResponse] {
+	return spawn(func() (AsyncJobsFailClaimedResponse, error) { return f.FailClaimed(request) })
 }
 
 // CancelClaimed runs `async_jobs.cancel_claimed`.
-func (f *AsyncJobStore) CancelClaimed(request AsyncJobsCancelClaimedRequest) (result map[string]any, err error) {
+func (f *AsyncJobStore) CancelClaimed(request AsyncJobsCancelClaimedRequest) (result AsyncJobsCancelClaimedResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -7072,16 +6725,16 @@ func (f *AsyncJobStore) CancelClaimed(request AsyncJobsCancelClaimedRequest) (re
 	if response, err = callOp[AsyncJobsCancelClaimedResponse](f.client, "async_jobs.cancel_claimed", request); err != nil {
 		return
 	}
-	return response.Job, nil
+	return response, nil
 }
 
 // CancelClaimedAsync is the async form of CancelClaimed.
-func (f *AsyncJobStore) CancelClaimedAsync(request AsyncJobsCancelClaimedRequest) *Future[map[string]any] {
-	return spawn(func() (map[string]any, error) { return f.CancelClaimed(request) })
+func (f *AsyncJobStore) CancelClaimedAsync(request AsyncJobsCancelClaimedRequest) *Future[AsyncJobsCancelClaimedResponse] {
+	return spawn(func() (AsyncJobsCancelClaimedResponse, error) { return f.CancelClaimed(request) })
 }
 
 // UpdateClaimed runs `async_jobs.update_claimed`.
-func (f *AsyncJobStore) UpdateClaimed(request AsyncJobsUpdateClaimedRequest) (result map[string]any, err error) {
+func (f *AsyncJobStore) UpdateClaimed(request AsyncJobsUpdateClaimedRequest) (result AsyncJobsUpdateClaimedResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -7091,12 +6744,12 @@ func (f *AsyncJobStore) UpdateClaimed(request AsyncJobsUpdateClaimedRequest) (re
 	if response, err = callOp[AsyncJobsUpdateClaimedResponse](f.client, "async_jobs.update_claimed", request); err != nil {
 		return
 	}
-	return response.Job, nil
+	return response, nil
 }
 
 // UpdateClaimedAsync is the async form of UpdateClaimed.
-func (f *AsyncJobStore) UpdateClaimedAsync(request AsyncJobsUpdateClaimedRequest) *Future[map[string]any] {
-	return spawn(func() (map[string]any, error) { return f.UpdateClaimed(request) })
+func (f *AsyncJobStore) UpdateClaimedAsync(request AsyncJobsUpdateClaimedRequest) *Future[AsyncJobsUpdateClaimedResponse] {
+	return spawn(func() (AsyncJobsUpdateClaimedResponse, error) { return f.UpdateClaimed(request) })
 }
 
 // CallbackResult runs `async_jobs.callback_result`.
@@ -7165,17 +6818,17 @@ func (f *PromptAssembler) CloseAsync() *Future[struct{}] {
 }
 
 // Assemble runs `prompt.assemble`.
-func (f *PromptAssembler) Assemble(request PromptAssembleRequest) (result string, err error) {
+func (f *PromptAssembler) Assemble(request PromptAssembleRequest) (result PromptAssembleResponse, err error) {
 	var response PromptAssembleResponse
 	if response, err = callOp[PromptAssembleResponse](f.client, "prompt.assemble", request); err != nil {
 		return
 	}
-	return response.Prompt, nil
+	return response, nil
 }
 
 // AssembleAsync is the async form of Assemble.
-func (f *PromptAssembler) AssembleAsync(request PromptAssembleRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.Assemble(request) })
+func (f *PromptAssembler) AssembleAsync(request PromptAssembleRequest) *Future[PromptAssembleResponse] {
+	return spawn(func() (PromptAssembleResponse, error) { return f.Assemble(request) })
 }
 
 // SubagentSupport is the SubagentSupport class: uses the handle of None.
@@ -7331,31 +6984,31 @@ func (f *WebTools) CloseAsync() *Future[struct{}] {
 }
 
 // FetchPage runs `web.fetch_page`.
-func (f *WebTools) FetchPage(request WebFetchPageRequest) (result string, err error) {
+func (f *WebTools) FetchPage(request WebFetchPageRequest) (result WebFetchPageResponse, err error) {
 	var response WebFetchPageResponse
 	if response, err = callOp[WebFetchPageResponse](f.client, "web.fetch_page", request); err != nil {
 		return
 	}
-	return response.Output, nil
+	return response, nil
 }
 
 // FetchPageAsync is the async form of FetchPage.
-func (f *WebTools) FetchPageAsync(request WebFetchPageRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.FetchPage(request) })
+func (f *WebTools) FetchPageAsync(request WebFetchPageRequest) *Future[WebFetchPageResponse] {
+	return spawn(func() (WebFetchPageResponse, error) { return f.FetchPage(request) })
 }
 
 // AgentTools runs `web.tools`.
-func (f *WebTools) AgentTools(request WebToolsRequest) (result []map[string]any, err error) {
+func (f *WebTools) AgentTools(request WebToolsRequest) (result WebToolsResponse, err error) {
 	var response WebToolsResponse
 	if response, err = callOp[WebToolsResponse](f.client, "web.tools", request); err != nil {
 		return
 	}
-	return response.Tools, nil
+	return response, nil
 }
 
 // AgentToolsAsync is the async form of AgentTools.
-func (f *WebTools) AgentToolsAsync(request WebToolsRequest) *Future[[]map[string]any] {
-	return spawn(func() ([]map[string]any, error) { return f.AgentTools(request) })
+func (f *WebTools) AgentToolsAsync(request WebToolsRequest) *Future[WebToolsResponse] {
+	return spawn(func() (WebToolsResponse, error) { return f.AgentTools(request) })
 }
 
 // CodeEvaluator is the CodeEvaluator class: uses the handle of None.
@@ -7386,32 +7039,32 @@ func (f *CodeEvaluator) CloseAsync() *Future[struct{}] {
 }
 
 // EvalCode runs `sandbox.eval_expression`.
-func (f *CodeEvaluator) EvalCode(request SandboxEvalExpressionRequest) (result string, err error) {
+func (f *CodeEvaluator) EvalCode(request SandboxEvalExpressionRequest) (result SandboxEvalExpressionResponse, err error) {
 	var response SandboxEvalExpressionResponse
 	if response, err = callOp[SandboxEvalExpressionResponse](f.client, "sandbox.eval_expression", request); err != nil {
 		return
 	}
-	return response.Output, nil
+	return response, nil
 }
 
 // EvalCodeAsync is the async form of EvalCode.
-func (f *CodeEvaluator) EvalCodeAsync(request SandboxEvalExpressionRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.EvalCode(request) })
+func (f *CodeEvaluator) EvalCodeAsync(request SandboxEvalExpressionRequest) *Future[SandboxEvalExpressionResponse] {
+	return spawn(func() (SandboxEvalExpressionResponse, error) { return f.EvalCode(request) })
 }
 
 // AgentTools runs `sandbox.tools`.
-func (f *CodeEvaluator) AgentTools(request SandboxToolsRequest) (result []map[string]any, err error) {
+func (f *CodeEvaluator) AgentTools(request SandboxToolsRequest) (result SandboxToolsResponse, err error) {
 	request.Tool = ptr("eval_code")
 	var response SandboxToolsResponse
 	if response, err = callOp[SandboxToolsResponse](f.client, "sandbox.tools", request); err != nil {
 		return
 	}
-	return response.Tools, nil
+	return response, nil
 }
 
 // AgentToolsAsync is the async form of AgentTools.
-func (f *CodeEvaluator) AgentToolsAsync(request SandboxToolsRequest) *Future[[]map[string]any] {
-	return spawn(func() ([]map[string]any, error) { return f.AgentTools(request) })
+func (f *CodeEvaluator) AgentToolsAsync(request SandboxToolsRequest) *Future[SandboxToolsResponse] {
+	return spawn(func() (SandboxToolsResponse, error) { return f.AgentTools(request) })
 }
 
 // TransactionalSideEffect is the TransactionalSideEffect class: uses the handle of persistence.
@@ -7572,65 +7225,8 @@ func (f *MetricsInterceptor) SnapshotAsync(request MetricsSnapshotRequest) *Futu
 	return spawn(func() (MetricsSnapshotResponse, error) { return f.Snapshot(request) })
 }
 
-// CallCounts runs `metrics.snapshot`.
-func (f *MetricsInterceptor) CallCounts(request MetricsSnapshotRequest) (result map[string]any, err error) {
-	var id string
-	if id, err = f.handle.id(); err != nil {
-		return
-	}
-	request.Handle = ptr(id)
-	var response MetricsSnapshotResponse
-	if response, err = callOp[MetricsSnapshotResponse](f.client, "metrics.snapshot", request); err != nil {
-		return
-	}
-	return response.Calls, nil
-}
-
-// CallCountsAsync is the async form of CallCounts.
-func (f *MetricsInterceptor) CallCountsAsync(request MetricsSnapshotRequest) *Future[map[string]any] {
-	return spawn(func() (map[string]any, error) { return f.CallCounts(request) })
-}
-
-// ErrorsCount runs `metrics.snapshot`.
-func (f *MetricsInterceptor) ErrorsCount(request MetricsSnapshotRequest) (result int64, err error) {
-	var id string
-	if id, err = f.handle.id(); err != nil {
-		return
-	}
-	request.Handle = ptr(id)
-	var response MetricsSnapshotResponse
-	if response, err = callOp[MetricsSnapshotResponse](f.client, "metrics.snapshot", request); err != nil {
-		return
-	}
-	return response.Errors, nil
-}
-
-// ErrorsCountAsync is the async form of ErrorsCount.
-func (f *MetricsInterceptor) ErrorsCountAsync(request MetricsSnapshotRequest) *Future[int64] {
-	return spawn(func() (int64, error) { return f.ErrorsCount(request) })
-}
-
-// TotalDurationMs runs `metrics.snapshot`.
-func (f *MetricsInterceptor) TotalDurationMs(request MetricsSnapshotRequest) (result float64, err error) {
-	var id string
-	if id, err = f.handle.id(); err != nil {
-		return
-	}
-	request.Handle = ptr(id)
-	var response MetricsSnapshotResponse
-	if response, err = callOp[MetricsSnapshotResponse](f.client, "metrics.snapshot", request); err != nil {
-		return
-	}
-	return response.TotalDurationMs, nil
-}
-
-// TotalDurationMsAsync is the async form of TotalDurationMs.
-func (f *MetricsInterceptor) TotalDurationMsAsync(request MetricsSnapshotRequest) *Future[float64] {
-	return spawn(func() (float64, error) { return f.TotalDurationMs(request) })
-}
-
 // The agent.run lifecycle observer that makes Rust feed an agent run's lifecycle events into this metrics accumulator: pass the returned observer in agent.run lifecycle_observers. events/entity_types restrict it (omitted: every event and entity type).
-func (f *MetricsInterceptor) Observer(request MetricsObserverRequest) (result LifecycleObserver, err error) {
+func (f *MetricsInterceptor) Observer(request MetricsObserverRequest) (result MetricsObserverResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -7640,12 +7236,12 @@ func (f *MetricsInterceptor) Observer(request MetricsObserverRequest) (result Li
 	if response, err = callOp[MetricsObserverResponse](f.client, "metrics.observer", request); err != nil {
 		return
 	}
-	return response.Observer, nil
+	return response, nil
 }
 
 // ObserverAsync is the async form of Observer.
-func (f *MetricsInterceptor) ObserverAsync(request MetricsObserverRequest) *Future[LifecycleObserver] {
-	return spawn(func() (LifecycleObserver, error) { return f.Observer(request) })
+func (f *MetricsInterceptor) ObserverAsync(request MetricsObserverRequest) *Future[MetricsObserverResponse] {
+	return spawn(func() (MetricsObserverResponse, error) { return f.Observer(request) })
 }
 
 // OTelInterceptor is the OTelInterceptor class: otel_exporter.
@@ -7763,7 +7359,7 @@ func (f *OTelInterceptor) OnLifecycleAsync(request OtelExporterOnLifecycleReques
 }
 
 // ExportedSpans runs `otel.exporter.spans`.
-func (f *OTelInterceptor) ExportedSpans(request OtelExporterSpansRequest) (result []any, err error) {
+func (f *OTelInterceptor) ExportedSpans(request OtelExporterSpansRequest) (result OtelExporterSpansResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -7773,16 +7369,16 @@ func (f *OTelInterceptor) ExportedSpans(request OtelExporterSpansRequest) (resul
 	if response, err = callOp[OtelExporterSpansResponse](f.client, "otel.exporter.spans", request); err != nil {
 		return
 	}
-	return response.Spans, nil
+	return response, nil
 }
 
 // ExportedSpansAsync is the async form of ExportedSpans.
-func (f *OTelInterceptor) ExportedSpansAsync(request OtelExporterSpansRequest) *Future[[]any] {
-	return spawn(func() ([]any, error) { return f.ExportedSpans(request) })
+func (f *OTelInterceptor) ExportedSpansAsync(request OtelExporterSpansRequest) *Future[OtelExporterSpansResponse] {
+	return spawn(func() (OtelExporterSpansResponse, error) { return f.ExportedSpans(request) })
 }
 
 // The agent.run lifecycle observer that makes Rust feed an agent run's lifecycle events into this OTel exporter: pass the returned observer in agent.run lifecycle_observers. events/entity_types restrict it (omitted: every event and entity type).
-func (f *OTelInterceptor) Observer(request OtelExporterObserverRequest) (result LifecycleObserver, err error) {
+func (f *OTelInterceptor) Observer(request OtelExporterObserverRequest) (result OtelExporterObserverResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -7792,12 +7388,12 @@ func (f *OTelInterceptor) Observer(request OtelExporterObserverRequest) (result 
 	if response, err = callOp[OtelExporterObserverResponse](f.client, "otel.exporter.observer", request); err != nil {
 		return
 	}
-	return response.Observer, nil
+	return response, nil
 }
 
 // ObserverAsync is the async form of Observer.
-func (f *OTelInterceptor) ObserverAsync(request OtelExporterObserverRequest) *Future[LifecycleObserver] {
-	return spawn(func() (LifecycleObserver, error) { return f.Observer(request) })
+func (f *OTelInterceptor) ObserverAsync(request OtelExporterObserverRequest) *Future[OtelExporterObserverResponse] {
+	return spawn(func() (OtelExporterObserverResponse, error) { return f.Observer(request) })
 }
 
 // The exporter's resolved settings, Rust's defaults applied (service_name ish-agent, trace_export_data digest, the preset's endpoint and headers).
@@ -7817,25 +7413,6 @@ func (f *OTelInterceptor) Describe(request OtelExporterDescribeRequest) (result 
 // DescribeAsync is the async form of Describe.
 func (f *OTelInterceptor) DescribeAsync(request OtelExporterDescribeRequest) *Future[OtelExporterDescribeResponse] {
 	return spawn(func() (OtelExporterDescribeResponse, error) { return f.Describe(request) })
-}
-
-// The exporter's resolved settings, Rust's defaults applied (service_name ish-agent, trace_export_data digest, the preset's endpoint and headers).
-func (f *OTelInterceptor) Headers(request OtelExporterDescribeRequest) (result map[string]string, err error) {
-	var id string
-	if id, err = f.handle.id(); err != nil {
-		return
-	}
-	request.Handle = ptr(id)
-	var response OtelExporterDescribeResponse
-	if response, err = callOp[OtelExporterDescribeResponse](f.client, "otel.exporter.describe", request); err != nil {
-		return
-	}
-	return response.Headers, nil
-}
-
-// HeadersAsync is the async form of Headers.
-func (f *OTelInterceptor) HeadersAsync(request OtelExporterDescribeRequest) *Future[map[string]string] {
-	return spawn(func() (map[string]string, error) { return f.Headers(request) })
 }
 
 // McpClient is the McpClient class: mcp_transport.
@@ -7889,7 +7466,7 @@ func (f *McpClient) Transport() *McpTransportStartResponseTransport {
 }
 
 // The server's tools (tools/list, every page).
-func (f *McpClient) ListTools(request McpTransportListToolsRequest) (result []map[string]any, err error) {
+func (f *McpClient) ListTools(request McpTransportListToolsRequest) (result McpTransportListToolsResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -7899,16 +7476,16 @@ func (f *McpClient) ListTools(request McpTransportListToolsRequest) (result []ma
 	if response, err = callOp[McpTransportListToolsResponse](f.client, "mcp.transport.list_tools", request); err != nil {
 		return
 	}
-	return response.Tools, nil
+	return response, nil
 }
 
 // ListToolsAsync is the async form of ListTools.
-func (f *McpClient) ListToolsAsync(request McpTransportListToolsRequest) *Future[[]map[string]any] {
-	return spawn(func() ([]map[string]any, error) { return f.ListTools(request) })
+func (f *McpClient) ListToolsAsync(request McpTransportListToolsRequest) *Future[McpTransportListToolsResponse] {
+	return spawn(func() (McpTransportListToolsResponse, error) { return f.ListTools(request) })
 }
 
 // Call one tool (tools/call); returns its text result (an error result's text included).
-func (f *McpClient) CallTool(request McpTransportCallToolRequest) (result string, err error) {
+func (f *McpClient) CallTool(request McpTransportCallToolRequest) (result McpTransportCallToolResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -7918,16 +7495,16 @@ func (f *McpClient) CallTool(request McpTransportCallToolRequest) (result string
 	if response, err = callOp[McpTransportCallToolResponse](f.client, "mcp.transport.call_tool", request); err != nil {
 		return
 	}
-	return response.Text, nil
+	return response, nil
 }
 
 // CallToolAsync is the async form of CallTool.
-func (f *McpClient) CallToolAsync(request McpTransportCallToolRequest) *Future[string] {
-	return spawn(func() (string, error) { return f.CallTool(request) })
+func (f *McpClient) CallToolAsync(request McpTransportCallToolRequest) *Future[McpTransportCallToolResponse] {
+	return spawn(func() (McpTransportCallToolResponse, error) { return f.CallTool(request) })
 }
 
 // The server's resources (resources/list, every page).
-func (f *McpClient) ListResources(request McpTransportListResourcesRequest) (result []map[string]any, err error) {
+func (f *McpClient) ListResources(request McpTransportListResourcesRequest) (result McpTransportListResourcesResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -7937,16 +7514,16 @@ func (f *McpClient) ListResources(request McpTransportListResourcesRequest) (res
 	if response, err = callOp[McpTransportListResourcesResponse](f.client, "mcp.transport.list_resources", request); err != nil {
 		return
 	}
-	return response.Resources, nil
+	return response, nil
 }
 
 // ListResourcesAsync is the async form of ListResources.
-func (f *McpClient) ListResourcesAsync(request McpTransportListResourcesRequest) *Future[[]map[string]any] {
-	return spawn(func() ([]map[string]any, error) { return f.ListResources(request) })
+func (f *McpClient) ListResourcesAsync(request McpTransportListResourcesRequest) *Future[McpTransportListResourcesResponse] {
+	return spawn(func() (McpTransportListResourcesResponse, error) { return f.ListResources(request) })
 }
 
 // Read one resource (resources/read).
-func (f *McpClient) ReadResource(request McpTransportReadResourceRequest) (result any, err error) {
+func (f *McpClient) ReadResource(request McpTransportReadResourceRequest) (result McpTransportReadResourceResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -7956,16 +7533,16 @@ func (f *McpClient) ReadResource(request McpTransportReadResourceRequest) (resul
 	if response, err = callOp[McpTransportReadResourceResponse](f.client, "mcp.transport.read_resource", request); err != nil {
 		return
 	}
-	return response.Resource, nil
+	return response, nil
 }
 
 // ReadResourceAsync is the async form of ReadResource.
-func (f *McpClient) ReadResourceAsync(request McpTransportReadResourceRequest) *Future[any] {
-	return spawn(func() (any, error) { return f.ReadResource(request) })
+func (f *McpClient) ReadResourceAsync(request McpTransportReadResourceRequest) *Future[McpTransportReadResourceResponse] {
+	return spawn(func() (McpTransportReadResourceResponse, error) { return f.ReadResource(request) })
 }
 
 // The server's prompts (prompts/list, every page).
-func (f *McpClient) ListPrompts(request McpTransportListPromptsRequest) (result []map[string]any, err error) {
+func (f *McpClient) ListPrompts(request McpTransportListPromptsRequest) (result McpTransportListPromptsResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -7975,16 +7552,16 @@ func (f *McpClient) ListPrompts(request McpTransportListPromptsRequest) (result 
 	if response, err = callOp[McpTransportListPromptsResponse](f.client, "mcp.transport.list_prompts", request); err != nil {
 		return
 	}
-	return response.Prompts, nil
+	return response, nil
 }
 
 // ListPromptsAsync is the async form of ListPrompts.
-func (f *McpClient) ListPromptsAsync(request McpTransportListPromptsRequest) *Future[[]map[string]any] {
-	return spawn(func() ([]map[string]any, error) { return f.ListPrompts(request) })
+func (f *McpClient) ListPromptsAsync(request McpTransportListPromptsRequest) *Future[McpTransportListPromptsResponse] {
+	return spawn(func() (McpTransportListPromptsResponse, error) { return f.ListPrompts(request) })
 }
 
 // Get one prompt (prompts/get).
-func (f *McpClient) GetPrompt(request McpTransportGetPromptRequest) (result any, err error) {
+func (f *McpClient) GetPrompt(request McpTransportGetPromptRequest) (result McpTransportGetPromptResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -7994,16 +7571,16 @@ func (f *McpClient) GetPrompt(request McpTransportGetPromptRequest) (result any,
 	if response, err = callOp[McpTransportGetPromptResponse](f.client, "mcp.transport.get_prompt", request); err != nil {
 		return
 	}
-	return response.Prompt, nil
+	return response, nil
 }
 
 // GetPromptAsync is the async form of GetPrompt.
-func (f *McpClient) GetPromptAsync(request McpTransportGetPromptRequest) *Future[any] {
-	return spawn(func() (any, error) { return f.GetPrompt(request) })
+func (f *McpClient) GetPromptAsync(request McpTransportGetPromptRequest) *Future[McpTransportGetPromptResponse] {
+	return spawn(func() (McpTransportGetPromptResponse, error) { return f.GetPrompt(request) })
 }
 
 // Send any MCP request method; returns its result.
-func (f *McpClient) Request(request McpTransportRequestRequest) (result any, err error) {
+func (f *McpClient) Request(request McpTransportRequestRequest) (result McpTransportRequestResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -8013,12 +7590,12 @@ func (f *McpClient) Request(request McpTransportRequestRequest) (result any, err
 	if response, err = callOp[McpTransportRequestResponse](f.client, "mcp.transport.request", request); err != nil {
 		return
 	}
-	return response.Result, nil
+	return response, nil
 }
 
 // RequestAsync is the async form of Request.
-func (f *McpClient) RequestAsync(request McpTransportRequestRequest) *Future[any] {
-	return spawn(func() (any, error) { return f.Request(request) })
+func (f *McpClient) RequestAsync(request McpTransportRequestRequest) *Future[McpTransportRequestResponse] {
+	return spawn(func() (McpTransportRequestResponse, error) { return f.Request(request) })
 }
 
 // Notify runs `mcp.transport.notify`.
@@ -8038,7 +7615,7 @@ func (f *McpClient) NotifyAsync(request McpTransportNotifyRequest) *Future[struc
 }
 
 // List the server's tools (tools/list, every page) and return one agent tool descriptor per tool. Pass the descriptors as agent.run tools: Rust executes each through mcp.transport.call (call_tool) on this transport, so the transport must stay open for the run. The 0.1.2 Python load_mcp_tools in every SDK.
-func (f *McpClient) AgentTools(request McpTransportAgentToolsRequest) (result []McpTransportAgentToolsResponseToolsItem, err error) {
+func (f *McpClient) AgentTools(request McpTransportAgentToolsRequest) (result McpTransportAgentToolsResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -8048,12 +7625,12 @@ func (f *McpClient) AgentTools(request McpTransportAgentToolsRequest) (result []
 	if response, err = callOp[McpTransportAgentToolsResponse](f.client, "mcp.transport.agent_tools", request); err != nil {
 		return
 	}
-	return response.Tools, nil
+	return response, nil
 }
 
 // AgentToolsAsync is the async form of AgentTools.
-func (f *McpClient) AgentToolsAsync(request McpTransportAgentToolsRequest) *Future[[]McpTransportAgentToolsResponseToolsItem] {
-	return spawn(func() ([]McpTransportAgentToolsResponseToolsItem, error) { return f.AgentTools(request) })
+func (f *McpClient) AgentToolsAsync(request McpTransportAgentToolsRequest) *Future[McpTransportAgentToolsResponse] {
+	return spawn(func() (McpTransportAgentToolsResponse, error) { return f.AgentTools(request) })
 }
 
 // McpToolSet is the McpToolSet class: uses the handle of mcp_transport.
@@ -8098,7 +7675,7 @@ func (f *McpToolSet) CloseAsync() *Future[struct{}] {
 }
 
 // List the server's tools (tools/list, every page) and return one agent tool descriptor per tool. Pass the descriptors as agent.run tools: Rust executes each through mcp.transport.call (call_tool) on this transport, so the transport must stay open for the run. The 0.1.2 Python load_mcp_tools in every SDK.
-func (f *McpToolSet) Tools(request McpTransportAgentToolsRequest) (result []McpTransportAgentToolsResponseToolsItem, err error) {
+func (f *McpToolSet) Tools(request McpTransportAgentToolsRequest) (result McpTransportAgentToolsResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -8108,12 +7685,12 @@ func (f *McpToolSet) Tools(request McpTransportAgentToolsRequest) (result []McpT
 	if response, err = callOp[McpTransportAgentToolsResponse](f.client, "mcp.transport.agent_tools", request); err != nil {
 		return
 	}
-	return response.Tools, nil
+	return response, nil
 }
 
 // ToolsAsync is the async form of Tools.
-func (f *McpToolSet) ToolsAsync(request McpTransportAgentToolsRequest) *Future[[]McpTransportAgentToolsResponseToolsItem] {
-	return spawn(func() ([]McpTransportAgentToolsResponseToolsItem, error) { return f.Tools(request) })
+func (f *McpToolSet) ToolsAsync(request McpTransportAgentToolsRequest) *Future[McpTransportAgentToolsResponse] {
+	return spawn(func() (McpTransportAgentToolsResponse, error) { return f.Tools(request) })
 }
 
 // ModelProviders is the ModelProviders class: uses the handle of None.
@@ -8144,92 +7721,92 @@ func (f *ModelProviders) CloseAsync() *Future[struct{}] {
 }
 
 // Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider.
-func (f *ModelProviders) Anthropic(request ModelConfigRequest) (result ModelConfig, err error) {
+func (f *ModelProviders) Anthropic(request ModelConfigRequest) (result ModelConfigResponse, err error) {
 	request.Provider = ptr(ModelConfigRequestProvider("anthropic"))
 	var response ModelConfigResponse
 	if response, err = callOp[ModelConfigResponse](f.client, "model.config", request); err != nil {
 		return
 	}
-	return response.Config, nil
+	return response, nil
 }
 
 // AnthropicAsync is the async form of Anthropic.
-func (f *ModelProviders) AnthropicAsync(request ModelConfigRequest) *Future[ModelConfig] {
-	return spawn(func() (ModelConfig, error) { return f.Anthropic(request) })
+func (f *ModelProviders) AnthropicAsync(request ModelConfigRequest) *Future[ModelConfigResponse] {
+	return spawn(func() (ModelConfigResponse, error) { return f.Anthropic(request) })
 }
 
 // Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider.
-func (f *ModelProviders) Gemini(request ModelConfigRequest) (result ModelConfig, err error) {
+func (f *ModelProviders) Gemini(request ModelConfigRequest) (result ModelConfigResponse, err error) {
 	request.Provider = ptr(ModelConfigRequestProvider("gemini"))
 	var response ModelConfigResponse
 	if response, err = callOp[ModelConfigResponse](f.client, "model.config", request); err != nil {
 		return
 	}
-	return response.Config, nil
+	return response, nil
 }
 
 // GeminiAsync is the async form of Gemini.
-func (f *ModelProviders) GeminiAsync(request ModelConfigRequest) *Future[ModelConfig] {
-	return spawn(func() (ModelConfig, error) { return f.Gemini(request) })
+func (f *ModelProviders) GeminiAsync(request ModelConfigRequest) *Future[ModelConfigResponse] {
+	return spawn(func() (ModelConfigResponse, error) { return f.Gemini(request) })
 }
 
 // Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider.
-func (f *ModelProviders) OpenaiChat(request ModelConfigRequest) (result ModelConfig, err error) {
+func (f *ModelProviders) OpenaiChat(request ModelConfigRequest) (result ModelConfigResponse, err error) {
 	request.Provider = ptr(ModelConfigRequestProvider("openai_chat"))
 	var response ModelConfigResponse
 	if response, err = callOp[ModelConfigResponse](f.client, "model.config", request); err != nil {
 		return
 	}
-	return response.Config, nil
+	return response, nil
 }
 
 // OpenaiChatAsync is the async form of OpenaiChat.
-func (f *ModelProviders) OpenaiChatAsync(request ModelConfigRequest) *Future[ModelConfig] {
-	return spawn(func() (ModelConfig, error) { return f.OpenaiChat(request) })
+func (f *ModelProviders) OpenaiChatAsync(request ModelConfigRequest) *Future[ModelConfigResponse] {
+	return spawn(func() (ModelConfigResponse, error) { return f.OpenaiChat(request) })
 }
 
 // Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider.
-func (f *ModelProviders) OpenaiResponses(request ModelConfigRequest) (result ModelConfig, err error) {
+func (f *ModelProviders) OpenaiResponses(request ModelConfigRequest) (result ModelConfigResponse, err error) {
 	request.Provider = ptr(ModelConfigRequestProvider("openai_responses"))
 	var response ModelConfigResponse
 	if response, err = callOp[ModelConfigResponse](f.client, "model.config", request); err != nil {
 		return
 	}
-	return response.Config, nil
+	return response, nil
 }
 
 // OpenaiResponsesAsync is the async form of OpenaiResponses.
-func (f *ModelProviders) OpenaiResponsesAsync(request ModelConfigRequest) *Future[ModelConfig] {
-	return spawn(func() (ModelConfig, error) { return f.OpenaiResponses(request) })
+func (f *ModelProviders) OpenaiResponsesAsync(request ModelConfigRequest) *Future[ModelConfigResponse] {
+	return spawn(func() (ModelConfigResponse, error) { return f.OpenaiResponses(request) })
 }
 
 // Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider.
-func (f *ModelProviders) OpenaiCompatible(request ModelConfigRequest) (result ModelConfig, err error) {
+func (f *ModelProviders) OpenaiCompatible(request ModelConfigRequest) (result ModelConfigResponse, err error) {
 	request.Provider = ptr(ModelConfigRequestProvider("openai_compatible"))
 	var response ModelConfigResponse
 	if response, err = callOp[ModelConfigResponse](f.client, "model.config", request); err != nil {
 		return
 	}
-	return response.Config, nil
+	return response, nil
 }
 
 // OpenaiCompatibleAsync is the async form of OpenaiCompatible.
-func (f *ModelProviders) OpenaiCompatibleAsync(request ModelConfigRequest) *Future[ModelConfig] {
-	return spawn(func() (ModelConfig, error) { return f.OpenaiCompatible(request) })
+func (f *ModelProviders) OpenaiCompatibleAsync(request ModelConfigRequest) *Future[ModelConfigResponse] {
+	return spawn(func() (ModelConfigResponse, error) { return f.OpenaiCompatible(request) })
 }
 
 // Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider.
-func (f *ModelProviders) Resolve(request ModelConfigRequest) (result ModelConfig, err error) {
+func (f *ModelProviders) Resolve(request ModelConfigRequest) (result ModelConfigResponse, err error) {
 	var response ModelConfigResponse
 	if response, err = callOp[ModelConfigResponse](f.client, "model.config", request); err != nil {
 		return
 	}
-	return response.Config, nil
+	return response, nil
 }
 
 // ResolveAsync is the async form of Resolve.
-func (f *ModelProviders) ResolveAsync(request ModelConfigRequest) *Future[ModelConfig] {
-	return spawn(func() (ModelConfig, error) { return f.Resolve(request) })
+func (f *ModelProviders) ResolveAsync(request ModelConfigRequest) *Future[ModelConfigResponse] {
+	return spawn(func() (ModelConfigResponse, error) { return f.Resolve(request) })
 }
 
 // RunnerRegisters is the RunnerRegisters class: runner_registers.
@@ -8274,7 +7851,7 @@ func (f *RunnerRegisters) CloseAsync() *Future[struct{}] {
 }
 
 // Get runs `runner.registers.get`.
-func (f *RunnerRegisters) Get(request RunnerRegistersGetRequest) (result map[string]any, err error) {
+func (f *RunnerRegisters) Get(request RunnerRegistersGetRequest) (result RunnerRegistersGetResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -8284,12 +7861,12 @@ func (f *RunnerRegisters) Get(request RunnerRegistersGetRequest) (result map[str
 	if response, err = callOp[RunnerRegistersGetResponse](f.client, "runner.registers.get", request); err != nil {
 		return
 	}
-	return response.Value, nil
+	return response, nil
 }
 
 // GetAsync is the async form of Get.
-func (f *RunnerRegisters) GetAsync(request RunnerRegistersGetRequest) *Future[map[string]any] {
-	return spawn(func() (map[string]any, error) { return f.Get(request) })
+func (f *RunnerRegisters) GetAsync(request RunnerRegistersGetRequest) *Future[RunnerRegistersGetResponse] {
+	return spawn(func() (RunnerRegistersGetResponse, error) { return f.Get(request) })
 }
 
 // Set runs `runner.registers.set`.
@@ -8309,7 +7886,7 @@ func (f *RunnerRegisters) SetAsync(request RunnerRegistersSetRequest) *Future[st
 }
 
 // Publish runs `runner.registers.publish`.
-func (f *RunnerRegisters) Publish(request RunnerRegistersPublishRequest) (result int64, err error) {
+func (f *RunnerRegisters) Publish(request RunnerRegistersPublishRequest) (result RunnerRegistersPublishResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -8319,16 +7896,16 @@ func (f *RunnerRegisters) Publish(request RunnerRegistersPublishRequest) (result
 	if response, err = callOp[RunnerRegistersPublishResponse](f.client, "runner.registers.publish", request); err != nil {
 		return
 	}
-	return response.Count, nil
+	return response, nil
 }
 
 // PublishAsync is the async form of Publish.
-func (f *RunnerRegisters) PublishAsync(request RunnerRegistersPublishRequest) *Future[int64] {
-	return spawn(func() (int64, error) { return f.Publish(request) })
+func (f *RunnerRegisters) PublishAsync(request RunnerRegistersPublishRequest) *Future[RunnerRegistersPublishResponse] {
+	return spawn(func() (RunnerRegistersPublishResponse, error) { return f.Publish(request) })
 }
 
 // Defer runs `runner.registers.defer`.
-func (f *RunnerRegisters) Defer(request RunnerRegistersDeferRequest) (result int64, err error) {
+func (f *RunnerRegisters) Defer(request RunnerRegistersDeferRequest) (result RunnerRegistersDeferResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -8338,16 +7915,16 @@ func (f *RunnerRegisters) Defer(request RunnerRegistersDeferRequest) (result int
 	if response, err = callOp[RunnerRegistersDeferResponse](f.client, "runner.registers.defer", request); err != nil {
 		return
 	}
-	return response.Pending, nil
+	return response, nil
 }
 
 // DeferAsync is the async form of Defer.
-func (f *RunnerRegisters) DeferAsync(request RunnerRegistersDeferRequest) *Future[int64] {
-	return spawn(func() (int64, error) { return f.Defer(request) })
+func (f *RunnerRegisters) DeferAsync(request RunnerRegistersDeferRequest) *Future[RunnerRegistersDeferResponse] {
+	return spawn(func() (RunnerRegistersDeferResponse, error) { return f.Defer(request) })
 }
 
 // Finish runs `runner.registers.finish`.
-func (f *RunnerRegisters) Finish(request RunnerRegistersFinishRequest) (result bool, err error) {
+func (f *RunnerRegisters) Finish(request RunnerRegistersFinishRequest) (result RunnerRegistersFinishResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -8357,12 +7934,12 @@ func (f *RunnerRegisters) Finish(request RunnerRegistersFinishRequest) (result b
 	if response, err = callOp[RunnerRegistersFinishResponse](f.client, "runner.registers.finish", request); err != nil {
 		return
 	}
-	return response.Published, nil
+	return response, nil
 }
 
 // FinishAsync is the async form of Finish.
-func (f *RunnerRegisters) FinishAsync(request RunnerRegistersFinishRequest) *Future[bool] {
-	return spawn(func() (bool, error) { return f.Finish(request) })
+func (f *RunnerRegisters) FinishAsync(request RunnerRegistersFinishRequest) *Future[RunnerRegistersFinishResponse] {
+	return spawn(func() (RunnerRegistersFinishResponse, error) { return f.Finish(request) })
 }
 
 // Copy runs `runner.registers.clone`.
@@ -8460,7 +8037,7 @@ func (f *McpServer) RegisterAsync(request McpServerRegisterRequest) *Future[McpS
 	return spawn(func() (McpServerRegisterResponse, error) { return f.Register(request) })
 }
 
-func (f *McpServer) handleImpl(ctx context.Context, request McpServerHandleRequest, handlers map[string]ToolHandler, allowAsync bool) (result map[string]any, err error) {
+func (f *McpServer) handleImpl(ctx context.Context, request McpServerHandleRequest, handlers map[string]ToolHandler, allowAsync bool) (result McpServerHandleResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -8470,20 +8047,20 @@ func (f *McpServer) handleImpl(ctx context.Context, request McpServerHandleReque
 	if response, err = runHandlersAs[McpServerHandleResponse](ctx, f.client, "mcp.server.handle", request, pointers(handlers), allowAsync); err != nil {
 		return
 	}
-	return response.Response, nil
+	return response, nil
 }
 
 // Handle runs `mcp.server.handle` with one host handler per registered name (the names `register` answered).
-func (f *McpServer) Handle(ctx context.Context, request McpServerHandleRequest, handlers map[string]ToolHandler) (result map[string]any, err error) {
+func (f *McpServer) Handle(ctx context.Context, request McpServerHandleRequest, handlers map[string]ToolHandler) (result McpServerHandleResponse, err error) {
 	return f.handleImpl(ctx, request, handlers, false)
 }
 
 // HandleAsync is the async form of Handle.
-func (f *McpServer) HandleAsync(ctx context.Context, request McpServerHandleRequest, handlers map[string]ToolHandler) *Future[map[string]any] {
-	return spawn(func() (map[string]any, error) { return f.handleImpl(ctx, request, handlers, true) })
+func (f *McpServer) HandleAsync(ctx context.Context, request McpServerHandleRequest, handlers map[string]ToolHandler) *Future[McpServerHandleResponse] {
+	return spawn(func() (McpServerHandleResponse, error) { return f.handleImpl(ctx, request, handlers, true) })
 }
 
-func (f *McpServer) serveStdioImpl(ctx context.Context, request McpServerServeStdioRequest, handlers map[string]ToolHandler, allowAsync bool) (result int64, err error) {
+func (f *McpServer) serveStdioImpl(ctx context.Context, request McpServerServeStdioRequest, handlers map[string]ToolHandler, allowAsync bool) (result McpServerServeStdioResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -8493,17 +8070,17 @@ func (f *McpServer) serveStdioImpl(ctx context.Context, request McpServerServeSt
 	if response, err = runHandlersAs[McpServerServeStdioResponse](ctx, f.client, "mcp.server.serve_stdio", request, pointers(handlers), allowAsync); err != nil {
 		return
 	}
-	return response.Messages, nil
+	return response, nil
 }
 
 // ServeStdio runs `mcp.server.serve_stdio` with one host handler per registered name (the names `register` answered).
-func (f *McpServer) ServeStdio(ctx context.Context, request McpServerServeStdioRequest, handlers map[string]ToolHandler) (result int64, err error) {
+func (f *McpServer) ServeStdio(ctx context.Context, request McpServerServeStdioRequest, handlers map[string]ToolHandler) (result McpServerServeStdioResponse, err error) {
 	return f.serveStdioImpl(ctx, request, handlers, false)
 }
 
 // ServeStdioAsync is the async form of ServeStdio.
-func (f *McpServer) ServeStdioAsync(ctx context.Context, request McpServerServeStdioRequest, handlers map[string]ToolHandler) *Future[int64] {
-	return spawn(func() (int64, error) { return f.serveStdioImpl(ctx, request, handlers, true) })
+func (f *McpServer) ServeStdioAsync(ctx context.Context, request McpServerServeStdioRequest, handlers map[string]ToolHandler) *Future[McpServerServeStdioResponse] {
+	return spawn(func() (McpServerServeStdioResponse, error) { return f.serveStdioImpl(ctx, request, handlers, true) })
 }
 
 // WorkflowGraphBuilder is the WorkflowGraphBuilder class: workflow_graph.
@@ -8583,7 +8160,7 @@ func (f *WorkflowGraphBuilder) AddNodeAsync(request WorkflowGraphAddNodeRequest)
 }
 
 // AddEdge runs `workflow.graph.add_edge`.
-func (f *WorkflowGraphBuilder) AddEdge(request WorkflowGraphAddEdgeRequest) (result int64, err error) {
+func (f *WorkflowGraphBuilder) AddEdge(request WorkflowGraphAddEdgeRequest) (result WorkflowGraphAddEdgeResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -8593,12 +8170,12 @@ func (f *WorkflowGraphBuilder) AddEdge(request WorkflowGraphAddEdgeRequest) (res
 	if response, err = callOp[WorkflowGraphAddEdgeResponse](f.client, "workflow.graph.add_edge", request); err != nil {
 		return
 	}
-	return response.Targets, nil
+	return response, nil
 }
 
 // AddEdgeAsync is the async form of AddEdge.
-func (f *WorkflowGraphBuilder) AddEdgeAsync(request WorkflowGraphAddEdgeRequest) *Future[int64] {
-	return spawn(func() (int64, error) { return f.AddEdge(request) })
+func (f *WorkflowGraphBuilder) AddEdgeAsync(request WorkflowGraphAddEdgeRequest) *Future[WorkflowGraphAddEdgeResponse] {
+	return spawn(func() (WorkflowGraphAddEdgeResponse, error) { return f.AddEdge(request) })
 }
 
 // AddParallel runs `workflow.graph.add_parallel`.
@@ -8618,7 +8195,7 @@ func (f *WorkflowGraphBuilder) AddParallelAsync(request WorkflowGraphAddParallel
 }
 
 // AddConditional runs `workflow.graph.add_conditional`.
-func (f *WorkflowGraphBuilder) AddConditional(request WorkflowGraphAddConditionalRequest) (result int64, err error) {
+func (f *WorkflowGraphBuilder) AddConditional(request WorkflowGraphAddConditionalRequest) (result WorkflowGraphAddConditionalResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -8628,12 +8205,12 @@ func (f *WorkflowGraphBuilder) AddConditional(request WorkflowGraphAddConditiona
 	if response, err = callOp[WorkflowGraphAddConditionalResponse](f.client, "workflow.graph.add_conditional", request); err != nil {
 		return
 	}
-	return response.Branches, nil
+	return response, nil
 }
 
 // AddConditionalAsync is the async form of AddConditional.
-func (f *WorkflowGraphBuilder) AddConditionalAsync(request WorkflowGraphAddConditionalRequest) *Future[int64] {
-	return spawn(func() (int64, error) { return f.AddConditional(request) })
+func (f *WorkflowGraphBuilder) AddConditionalAsync(request WorkflowGraphAddConditionalRequest) *Future[WorkflowGraphAddConditionalResponse] {
+	return spawn(func() (WorkflowGraphAddConditionalResponse, error) { return f.AddConditional(request) })
 }
 
 // SetReducer runs `workflow.graph.set_reducer`.
@@ -8732,7 +8309,7 @@ func (f *A2ARouter) CloseAsync() *Future[struct{}] {
 }
 
 // RegisterEndpoint runs `a2a.endpoint.register`.
-func (f *A2ARouter) RegisterEndpoint(request A2aEndpointRegisterRequest) (result *bool, err error) {
+func (f *A2ARouter) RegisterEndpoint(request A2aEndpointRegisterRequest) (result A2aEndpointRegisterResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -8742,16 +8319,16 @@ func (f *A2ARouter) RegisterEndpoint(request A2aEndpointRegisterRequest) (result
 	if response, err = callOp[A2aEndpointRegisterResponse](f.client, "a2a.endpoint.register", request); err != nil {
 		return
 	}
-	return response.Registered, nil
+	return response, nil
 }
 
 // RegisterEndpointAsync is the async form of RegisterEndpoint.
-func (f *A2ARouter) RegisterEndpointAsync(request A2aEndpointRegisterRequest) *Future[*bool] {
-	return spawn(func() (*bool, error) { return f.RegisterEndpoint(request) })
+func (f *A2ARouter) RegisterEndpointAsync(request A2aEndpointRegisterRequest) *Future[A2aEndpointRegisterResponse] {
+	return spawn(func() (A2aEndpointRegisterResponse, error) { return f.RegisterEndpoint(request) })
 }
 
 // UnregisterEndpoint runs `a2a.endpoint.unregister`.
-func (f *A2ARouter) UnregisterEndpoint(request A2aEndpointUnregisterRequest) (result *bool, err error) {
+func (f *A2ARouter) UnregisterEndpoint(request A2aEndpointUnregisterRequest) (result A2aEndpointUnregisterResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -8761,16 +8338,16 @@ func (f *A2ARouter) UnregisterEndpoint(request A2aEndpointUnregisterRequest) (re
 	if response, err = callOp[A2aEndpointUnregisterResponse](f.client, "a2a.endpoint.unregister", request); err != nil {
 		return
 	}
-	return response.Removed, nil
+	return response, nil
 }
 
 // UnregisterEndpointAsync is the async form of UnregisterEndpoint.
-func (f *A2ARouter) UnregisterEndpointAsync(request A2aEndpointUnregisterRequest) *Future[*bool] {
-	return spawn(func() (*bool, error) { return f.UnregisterEndpoint(request) })
+func (f *A2ARouter) UnregisterEndpointAsync(request A2aEndpointUnregisterRequest) *Future[A2aEndpointUnregisterResponse] {
+	return spawn(func() (A2aEndpointUnregisterResponse, error) { return f.UnregisterEndpoint(request) })
 }
 
 // CreateMessage runs `a2a.message.create`.
-func (f *A2ARouter) CreateMessage(request A2aMessageCreateRequest) (result A2aMessageCreateResponseMessage, err error) {
+func (f *A2ARouter) CreateMessage(request A2aMessageCreateRequest) (result A2aMessageCreateResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -8780,16 +8357,16 @@ func (f *A2ARouter) CreateMessage(request A2aMessageCreateRequest) (result A2aMe
 	if response, err = callOp[A2aMessageCreateResponse](f.client, "a2a.message.create", request); err != nil {
 		return
 	}
-	return response.Message, nil
+	return response, nil
 }
 
 // CreateMessageAsync is the async form of CreateMessage.
-func (f *A2ARouter) CreateMessageAsync(request A2aMessageCreateRequest) *Future[A2aMessageCreateResponseMessage] {
-	return spawn(func() (A2aMessageCreateResponseMessage, error) { return f.CreateMessage(request) })
+func (f *A2ARouter) CreateMessageAsync(request A2aMessageCreateRequest) *Future[A2aMessageCreateResponse] {
+	return spawn(func() (A2aMessageCreateResponse, error) { return f.CreateMessage(request) })
 }
 
 // AppendMessage runs `a2a.message.append`.
-func (f *A2ARouter) AppendMessage(request A2aMessageAppendRequest) (result bool, err error) {
+func (f *A2ARouter) AppendMessage(request A2aMessageAppendRequest) (result A2aMessageAppendResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -8799,12 +8376,12 @@ func (f *A2ARouter) AppendMessage(request A2aMessageAppendRequest) (result bool,
 	if response, err = callOp[A2aMessageAppendResponse](f.client, "a2a.message.append", request); err != nil {
 		return
 	}
-	return response.Appended, nil
+	return response, nil
 }
 
 // AppendMessageAsync is the async form of AppendMessage.
-func (f *A2ARouter) AppendMessageAsync(request A2aMessageAppendRequest) *Future[bool] {
-	return spawn(func() (bool, error) { return f.AppendMessage(request) })
+func (f *A2ARouter) AppendMessageAsync(request A2aMessageAppendRequest) *Future[A2aMessageAppendResponse] {
+	return spawn(func() (A2aMessageAppendResponse, error) { return f.AppendMessage(request) })
 }
 
 // RouteMessage runs `a2a.message.route`.
@@ -8827,7 +8404,7 @@ func (f *A2ARouter) RouteMessageAsync(request A2aMessageRouteRequest) *Future[A2
 }
 
 // History runs `a2a.history`.
-func (f *A2ARouter) History(request A2aHistoryRequest) (result []any, err error) {
+func (f *A2ARouter) History(request A2aHistoryRequest) (result A2aHistoryResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -8837,12 +8414,12 @@ func (f *A2ARouter) History(request A2aHistoryRequest) (result []any, err error)
 	if response, err = callOp[A2aHistoryResponse](f.client, "a2a.history", request); err != nil {
 		return
 	}
-	return response.Messages, nil
+	return response, nil
 }
 
 // HistoryAsync is the async form of History.
-func (f *A2ARouter) HistoryAsync(request A2aHistoryRequest) *Future[[]any] {
-	return spawn(func() ([]any, error) { return f.History(request) })
+func (f *A2ARouter) HistoryAsync(request A2aHistoryRequest) *Future[A2aHistoryResponse] {
+	return spawn(func() (A2aHistoryResponse, error) { return f.History(request) })
 }
 
 // Stats runs `a2a.stats`.
@@ -8879,7 +8456,7 @@ func (f *A2ARouter) LimitsAsync(request A2aLimitsRequest) *Future[A2aLimitsRespo
 }
 
 // Clear runs `a2a.clear`.
-func (f *A2ARouter) Clear(request A2aClearRequest) (result bool, err error) {
+func (f *A2ARouter) Clear(request A2aClearRequest) (result A2aClearResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -8889,12 +8466,12 @@ func (f *A2ARouter) Clear(request A2aClearRequest) (result bool, err error) {
 	if response, err = callOp[A2aClearResponse](f.client, "a2a.clear", request); err != nil {
 		return
 	}
-	return response.Cleared, nil
+	return response, nil
 }
 
 // ClearAsync is the async form of Clear.
-func (f *A2ARouter) ClearAsync(request A2aClearRequest) *Future[bool] {
-	return spawn(func() (bool, error) { return f.Clear(request) })
+func (f *A2ARouter) ClearAsync(request A2aClearRequest) *Future[A2aClearResponse] {
+	return spawn(func() (A2aClearResponse, error) { return f.Clear(request) })
 }
 
 func (f *A2ARouter) sendImpl(ctx context.Context, request A2aMessageSendRequest, handlers map[string]ToolHandler, allowAsync bool) (result A2aMessageSendResponse, err error) {
@@ -9000,7 +8577,7 @@ func (f *ACPServer) CompleteTurnAsync(request AcpCompleteTurnRequest) *Future[Ac
 }
 
 // SessionStatus runs `acp.session_status`.
-func (f *ACPServer) SessionStatus(request AcpSessionStatusRequest) (result *string, err error) {
+func (f *ACPServer) SessionStatus(request AcpSessionStatusRequest) (result AcpSessionStatusResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -9010,15 +8587,15 @@ func (f *ACPServer) SessionStatus(request AcpSessionStatusRequest) (result *stri
 	if response, err = callOp[AcpSessionStatusResponse](f.client, "acp.session_status", request); err != nil {
 		return
 	}
-	return response.Status, nil
+	return response, nil
 }
 
 // SessionStatusAsync is the async form of SessionStatus.
-func (f *ACPServer) SessionStatusAsync(request AcpSessionStatusRequest) *Future[*string] {
-	return spawn(func() (*string, error) { return f.SessionStatus(request) })
+func (f *ACPServer) SessionStatusAsync(request AcpSessionStatusRequest) *Future[AcpSessionStatusResponse] {
+	return spawn(func() (AcpSessionStatusResponse, error) { return f.SessionStatus(request) })
 }
 
-func (f *ACPServer) serveRpcImpl(ctx context.Context, request AcpServeRpcRequest, handlers map[string]ToolHandler, allowAsync bool) (result any, err error) {
+func (f *ACPServer) serveRpcImpl(ctx context.Context, request AcpServeRpcRequest, handlers map[string]ToolHandler, allowAsync bool) (result AcpServeRpcResponse, err error) {
 	var id string
 	if id, err = f.handle.id(); err != nil {
 		return
@@ -9028,15 +8605,15 @@ func (f *ACPServer) serveRpcImpl(ctx context.Context, request AcpServeRpcRequest
 	if response, err = runHandlersAs[AcpServeRpcResponse](ctx, f.client, "acp.serve_rpc", request, pointers(handlers), allowAsync); err != nil {
 		return
 	}
-	return response.Response, nil
+	return response, nil
 }
 
 // ServeRpc runs `acp.serve_rpc` with one host handler per registered name (the names `register` answered).
-func (f *ACPServer) ServeRpc(ctx context.Context, request AcpServeRpcRequest, handlers map[string]ToolHandler) (result any, err error) {
+func (f *ACPServer) ServeRpc(ctx context.Context, request AcpServeRpcRequest, handlers map[string]ToolHandler) (result AcpServeRpcResponse, err error) {
 	return f.serveRpcImpl(ctx, request, handlers, false)
 }
 
 // ServeRpcAsync is the async form of ServeRpc.
-func (f *ACPServer) ServeRpcAsync(ctx context.Context, request AcpServeRpcRequest, handlers map[string]ToolHandler) *Future[any] {
-	return spawn(func() (any, error) { return f.serveRpcImpl(ctx, request, handlers, true) })
+func (f *ACPServer) ServeRpcAsync(ctx context.Context, request AcpServeRpcRequest, handlers map[string]ToolHandler) *Future[AcpServeRpcResponse] {
+	return spawn(func() (AcpServeRpcResponse, error) { return f.serveRpcImpl(ctx, request, handlers, true) })
 }

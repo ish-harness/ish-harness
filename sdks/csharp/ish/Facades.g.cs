@@ -75,15 +75,15 @@ public sealed class PersistenceStore : IDisposable, IAsyncDisposable
     public Task<PersistenceAwaitDurableAckResponse> AwaitDurableAckAsync(PersistenceAwaitDurableAckRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => AwaitDurableAck(request, cancellationToken));
 
-    public long Flush(PersistenceFlushRequest request, CancellationToken cancellationToken = default)
+    public PersistenceFlushResponse Flush(PersistenceFlushRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<PersistenceFlushResponse>("persistence.flush", request, cancellationToken);
-        return response.Flushed;
+        return response;
     }
 
     /// <summary>The async form of `Flush`.</summary>
-    public Task<long> FlushAsync(PersistenceFlushRequest request, CancellationToken cancellationToken = default) =>
+    public Task<PersistenceFlushResponse> FlushAsync(PersistenceFlushRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Flush(request, cancellationToken));
 
     public PersistenceRingBufferStatsResponse GetRingBufferStats(PersistenceRingBufferStatsRequest request, CancellationToken cancellationToken = default)
@@ -117,15 +117,15 @@ public sealed class PersistenceStore : IDisposable, IAsyncDisposable
     public Task FinishTraceAsync(PersistenceTraceFinishRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => FinishTrace(request, cancellationToken));
 
-    public IReadOnlyList<PersistenceTraceListResponseTracesItem> ListTraces(PersistenceTraceListRequest request, CancellationToken cancellationToken = default)
+    public PersistenceTraceListResponse ListTraces(PersistenceTraceListRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<PersistenceTraceListResponse>("persistence.trace.list", request, cancellationToken);
-        return response.Traces;
+        return response;
     }
 
     /// <summary>The async form of `ListTraces`.</summary>
-    public Task<IReadOnlyList<PersistenceTraceListResponseTracesItem>> ListTracesAsync(PersistenceTraceListRequest request, CancellationToken cancellationToken = default) =>
+    public Task<PersistenceTraceListResponse> ListTracesAsync(PersistenceTraceListRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ListTraces(request, cancellationToken));
 
     public void LogSpan(PersistenceSpanLogRequest request, CancellationToken cancellationToken = default)
@@ -138,15 +138,15 @@ public sealed class PersistenceStore : IDisposable, IAsyncDisposable
     public Task LogSpanAsync(PersistenceSpanLogRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => LogSpan(request, cancellationToken));
 
-    public IReadOnlyList<PersistenceSpanListResponseSpansItem> ListSpans(PersistenceSpanListRequest request, CancellationToken cancellationToken = default)
+    public PersistenceSpanListResponse ListSpans(PersistenceSpanListRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<PersistenceSpanListResponse>("persistence.span.list", request, cancellationToken);
-        return response.Spans;
+        return response;
     }
 
     /// <summary>The async form of `ListSpans`.</summary>
-    public Task<IReadOnlyList<PersistenceSpanListResponseSpansItem>> ListSpansAsync(PersistenceSpanListRequest request, CancellationToken cancellationToken = default) =>
+    public Task<PersistenceSpanListResponse> ListSpansAsync(PersistenceSpanListRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ListSpans(request, cancellationToken));
 
     public void SaveSessionMessage(PersistenceSessionSaveMessageRequest request, CancellationToken cancellationToken = default)
@@ -159,37 +159,37 @@ public sealed class PersistenceStore : IDisposable, IAsyncDisposable
     public Task SaveSessionMessageAsync(PersistenceSessionSaveMessageRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => SaveSessionMessage(request, cancellationToken));
 
-    public IReadOnlyList<PersistenceSessionGetMessagesResponseMessagesItem> GetSessionMessages(PersistenceSessionGetMessagesRequest request, CancellationToken cancellationToken = default)
+    public PersistenceSessionGetMessagesResponse GetSessionMessages(PersistenceSessionGetMessagesRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<PersistenceSessionGetMessagesResponse>("persistence.session.get_messages", request, cancellationToken);
-        return response.Messages;
+        return response;
     }
 
     /// <summary>The async form of `GetSessionMessages`.</summary>
-    public Task<IReadOnlyList<PersistenceSessionGetMessagesResponseMessagesItem>> GetSessionMessagesAsync(PersistenceSessionGetMessagesRequest request, CancellationToken cancellationToken = default) =>
+    public Task<PersistenceSessionGetMessagesResponse> GetSessionMessagesAsync(PersistenceSessionGetMessagesRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => GetSessionMessages(request, cancellationToken));
 
-    public string SaveStep(PersistenceStepSaveRequest request, CancellationToken cancellationToken = default)
+    public PersistenceStepSaveResponse SaveStep(PersistenceStepSaveRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<PersistenceStepSaveResponse>("persistence.step.save", request, cancellationToken);
-        return response.SnapshotId;
+        return response;
     }
 
     /// <summary>The async form of `SaveStep`.</summary>
-    public Task<string> SaveStepAsync(PersistenceStepSaveRequest request, CancellationToken cancellationToken = default) =>
+    public Task<PersistenceStepSaveResponse> SaveStepAsync(PersistenceStepSaveRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => SaveStep(request, cancellationToken));
 
-    public PersistenceStepGetResponseStep? GetStep(PersistenceStepGetRequest request, CancellationToken cancellationToken = default)
+    public PersistenceStepGetResponse GetStep(PersistenceStepGetRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<PersistenceStepGetResponse>("persistence.step.get", request, cancellationToken);
-        return response.Step;
+        return response;
     }
 
     /// <summary>The async form of `GetStep`.</summary>
-    public Task<PersistenceStepGetResponseStep?> GetStepAsync(PersistenceStepGetRequest request, CancellationToken cancellationToken = default) =>
+    public Task<PersistenceStepGetResponse> GetStepAsync(PersistenceStepGetRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => GetStep(request, cancellationToken));
 
     public PersistenceWorkflowStepsResponse GetWorkflowSteps(PersistenceWorkflowStepsRequest request, CancellationToken cancellationToken = default)
@@ -203,37 +203,26 @@ public sealed class PersistenceStore : IDisposable, IAsyncDisposable
     public Task<PersistenceWorkflowStepsResponse> GetWorkflowStepsAsync(PersistenceWorkflowStepsRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => GetWorkflowSteps(request, cancellationToken));
 
-    public IReadOnlyList<PersistenceWorkflowStepsResponseExecutionClaimsItem> ExecutionClaims(PersistenceWorkflowStepsRequest request, CancellationToken cancellationToken = default)
-    {
-        request = request with { Handle = _handle.Id() };
-        var response = _client.Call<PersistenceWorkflowStepsResponse>("persistence.workflow.steps", request, cancellationToken);
-        return response.ExecutionClaims;
-    }
-
-    /// <summary>The async form of `ExecutionClaims`.</summary>
-    public Task<IReadOnlyList<PersistenceWorkflowStepsResponseExecutionClaimsItem>> ExecutionClaimsAsync(PersistenceWorkflowStepsRequest request, CancellationToken cancellationToken = default) =>
-        Task.Run(() => ExecutionClaims(request, cancellationToken));
-
-    public IReadOnlyList<PersistenceWorkflowListResponseWorkflowsItem> ListWorkflows(PersistenceWorkflowListRequest request, CancellationToken cancellationToken = default)
+    public PersistenceWorkflowListResponse ListWorkflows(PersistenceWorkflowListRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<PersistenceWorkflowListResponse>("persistence.workflow.list", request, cancellationToken);
-        return response.Workflows;
+        return response;
     }
 
     /// <summary>The async form of `ListWorkflows`.</summary>
-    public Task<IReadOnlyList<PersistenceWorkflowListResponseWorkflowsItem>> ListWorkflowsAsync(PersistenceWorkflowListRequest request, CancellationToken cancellationToken = default) =>
+    public Task<PersistenceWorkflowListResponse> ListWorkflowsAsync(PersistenceWorkflowListRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ListWorkflows(request, cancellationToken));
 
-    public long SaveIntent(PersistenceIntentSaveRequest request, CancellationToken cancellationToken = default)
+    public PersistenceIntentSaveResponse SaveIntent(PersistenceIntentSaveRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<PersistenceIntentSaveResponse>("persistence.intent.save", request, cancellationToken);
-        return response.Sequence;
+        return response;
     }
 
     /// <summary>The async form of `SaveIntent`.</summary>
-    public Task<long> SaveIntentAsync(PersistenceIntentSaveRequest request, CancellationToken cancellationToken = default) =>
+    public Task<PersistenceIntentSaveResponse> SaveIntentAsync(PersistenceIntentSaveRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => SaveIntent(request, cancellationToken));
 
     public PersistenceIntentClaimIrreversibleResponse ClaimIrreversibleIntent(PersistenceIntentClaimIrreversibleRequest request, CancellationToken cancellationToken = default)
@@ -247,37 +236,37 @@ public sealed class PersistenceStore : IDisposable, IAsyncDisposable
     public Task<PersistenceIntentClaimIrreversibleResponse> ClaimIrreversibleIntentAsync(PersistenceIntentClaimIrreversibleRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ClaimIrreversibleIntent(request, cancellationToken));
 
-    public PersistenceIntentGetResponseIntent? GetIntent(PersistenceIntentGetRequest request, CancellationToken cancellationToken = default)
+    public PersistenceIntentGetResponse GetIntent(PersistenceIntentGetRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<PersistenceIntentGetResponse>("persistence.intent.get", request, cancellationToken);
-        return response.Intent;
+        return response;
     }
 
     /// <summary>The async form of `GetIntent`.</summary>
-    public Task<PersistenceIntentGetResponseIntent?> GetIntentAsync(PersistenceIntentGetRequest request, CancellationToken cancellationToken = default) =>
+    public Task<PersistenceIntentGetResponse> GetIntentAsync(PersistenceIntentGetRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => GetIntent(request, cancellationToken));
 
-    public PersistenceIntentGetByKeyResponseIntent? GetIntentByIdempotencyKey(PersistenceIntentGetByKeyRequest request, CancellationToken cancellationToken = default)
+    public PersistenceIntentGetByKeyResponse GetIntentByIdempotencyKey(PersistenceIntentGetByKeyRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<PersistenceIntentGetByKeyResponse>("persistence.intent.get_by_key", request, cancellationToken);
-        return response.Intent;
+        return response;
     }
 
     /// <summary>The async form of `GetIntentByIdempotencyKey`.</summary>
-    public Task<PersistenceIntentGetByKeyResponseIntent?> GetIntentByIdempotencyKeyAsync(PersistenceIntentGetByKeyRequest request, CancellationToken cancellationToken = default) =>
+    public Task<PersistenceIntentGetByKeyResponse> GetIntentByIdempotencyKeyAsync(PersistenceIntentGetByKeyRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => GetIntentByIdempotencyKey(request, cancellationToken));
 
-    public long UpdateIntentStatus(PersistenceIntentUpdateRequest request, CancellationToken cancellationToken = default)
+    public PersistenceIntentUpdateResponse UpdateIntentStatus(PersistenceIntentUpdateRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<PersistenceIntentUpdateResponse>("persistence.intent.update", request, cancellationToken);
-        return response.Sequence;
+        return response;
     }
 
     /// <summary>The async form of `UpdateIntentStatus`.</summary>
-    public Task<long> UpdateIntentStatusAsync(PersistenceIntentUpdateRequest request, CancellationToken cancellationToken = default) =>
+    public Task<PersistenceIntentUpdateResponse> UpdateIntentStatusAsync(PersistenceIntentUpdateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => UpdateIntentStatus(request, cancellationToken));
 
     public void SaveSnapshot(PersistenceSnapshotSaveRequest request, CancellationToken cancellationToken = default)
@@ -312,48 +301,48 @@ public sealed class PersistenceStore : IDisposable, IAsyncDisposable
     public Task<PersistenceSnapshotSaveClaimedResponse> SaveSnapshotClaimedAsync(PersistenceSnapshotSaveClaimedRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => SaveSnapshotClaimed(request, cancellationToken));
 
-    public bool ClaimResume(PersistenceSnapshotClaimResumeRequest request, CancellationToken cancellationToken = default)
+    public PersistenceSnapshotClaimResumeResponse ClaimResume(PersistenceSnapshotClaimResumeRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<PersistenceSnapshotClaimResumeResponse>("persistence.snapshot.claim_resume", request, cancellationToken);
-        return response.Claimed;
+        return response;
     }
 
     /// <summary>The async form of `ClaimResume`.</summary>
-    public Task<bool> ClaimResumeAsync(PersistenceSnapshotClaimResumeRequest request, CancellationToken cancellationToken = default) =>
+    public Task<PersistenceSnapshotClaimResumeResponse> ClaimResumeAsync(PersistenceSnapshotClaimResumeRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ClaimResume(request, cancellationToken));
 
-    public bool FinishResume(PersistenceSnapshotFinishResumeRequest request, CancellationToken cancellationToken = default)
+    public PersistenceSnapshotFinishResumeResponse FinishResume(PersistenceSnapshotFinishResumeRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<PersistenceSnapshotFinishResumeResponse>("persistence.snapshot.finish_resume", request, cancellationToken);
-        return response.Finished;
+        return response;
     }
 
     /// <summary>The async form of `FinishResume`.</summary>
-    public Task<bool> FinishResumeAsync(PersistenceSnapshotFinishResumeRequest request, CancellationToken cancellationToken = default) =>
+    public Task<PersistenceSnapshotFinishResumeResponse> FinishResumeAsync(PersistenceSnapshotFinishResumeRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => FinishResume(request, cancellationToken));
 
-    public PersistenceSnapshotGetResumeClaimResponseClaim? GetResumeClaim(PersistenceSnapshotGetResumeClaimRequest request, CancellationToken cancellationToken = default)
+    public PersistenceSnapshotGetResumeClaimResponse GetResumeClaim(PersistenceSnapshotGetResumeClaimRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<PersistenceSnapshotGetResumeClaimResponse>("persistence.snapshot.get_resume_claim", request, cancellationToken);
-        return response.Claim;
+        return response;
     }
 
     /// <summary>The async form of `GetResumeClaim`.</summary>
-    public Task<PersistenceSnapshotGetResumeClaimResponseClaim?> GetResumeClaimAsync(PersistenceSnapshotGetResumeClaimRequest request, CancellationToken cancellationToken = default) =>
+    public Task<PersistenceSnapshotGetResumeClaimResponse> GetResumeClaimAsync(PersistenceSnapshotGetResumeClaimRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => GetResumeClaim(request, cancellationToken));
 
-    public bool ReconcileResume(PersistenceSnapshotReconcileResumeRequest request, CancellationToken cancellationToken = default)
+    public PersistenceSnapshotReconcileResumeResponse ReconcileResume(PersistenceSnapshotReconcileResumeRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<PersistenceSnapshotReconcileResumeResponse>("persistence.snapshot.reconcile_resume", request, cancellationToken);
-        return response.Reconciled;
+        return response;
     }
 
     /// <summary>The async form of `ReconcileResume`.</summary>
-    public Task<bool> ReconcileResumeAsync(PersistenceSnapshotReconcileResumeRequest request, CancellationToken cancellationToken = default) =>
+    public Task<PersistenceSnapshotReconcileResumeResponse> ReconcileResumeAsync(PersistenceSnapshotReconcileResumeRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ReconcileResume(request, cancellationToken));
 
     public PersistenceSideEffectPrepareResponse PrepareSideEffect(PersistenceSideEffectPrepareRequest request, CancellationToken cancellationToken = default)
@@ -456,48 +445,48 @@ public sealed class PersistenceStore : IDisposable, IAsyncDisposable
     public Task<PersistenceTelemetryResponse> GetCommitLatencyPercentilesAsync(PersistenceTelemetryRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => GetCommitLatencyPercentiles(request, cancellationToken));
 
-    public PersistenceInfoResponseWalMode WalMode(PersistenceInfoRequest request, CancellationToken cancellationToken = default)
+    public PersistenceInfoResponse WalMode(PersistenceInfoRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<PersistenceInfoResponse>("persistence.info", request, cancellationToken);
-        return response.WalMode;
+        return response;
     }
 
     /// <summary>The async form of `WalMode`.</summary>
-    public Task<PersistenceInfoResponseWalMode> WalModeAsync(PersistenceInfoRequest request, CancellationToken cancellationToken = default) =>
+    public Task<PersistenceInfoResponse> WalModeAsync(PersistenceInfoRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => WalMode(request, cancellationToken));
 
-    public PersistenceStepResultResponseStep? GetStepResult(PersistenceStepResultRequest request, CancellationToken cancellationToken = default)
+    public PersistenceStepResultResponse GetStepResult(PersistenceStepResultRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<PersistenceStepResultResponse>("persistence.step.result", request, cancellationToken);
-        return response.Step;
+        return response;
     }
 
     /// <summary>The async form of `GetStepResult`.</summary>
-    public Task<PersistenceStepResultResponseStep?> GetStepResultAsync(PersistenceStepResultRequest request, CancellationToken cancellationToken = default) =>
+    public Task<PersistenceStepResultResponse> GetStepResultAsync(PersistenceStepResultRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => GetStepResult(request, cancellationToken));
 
-    public IReadOnlyList<PersistenceSpanListAllResponseTracesItem> ListSpansByTrace(PersistenceSpanListAllRequest request, CancellationToken cancellationToken = default)
+    public PersistenceSpanListAllResponse ListSpansByTrace(PersistenceSpanListAllRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<PersistenceSpanListAllResponse>("persistence.span.list_all", request, cancellationToken);
-        return response.Traces;
+        return response;
     }
 
     /// <summary>The async form of `ListSpansByTrace`.</summary>
-    public Task<IReadOnlyList<PersistenceSpanListAllResponseTracesItem>> ListSpansByTraceAsync(PersistenceSpanListAllRequest request, CancellationToken cancellationToken = default) =>
+    public Task<PersistenceSpanListAllResponse> ListSpansByTraceAsync(PersistenceSpanListAllRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ListSpansByTrace(request, cancellationToken));
 
-    public IReadOnlyList<double> CommitLatencySamples(PersistenceLatencySamplesRequest request, CancellationToken cancellationToken = default)
+    public PersistenceLatencySamplesResponse CommitLatencySamples(PersistenceLatencySamplesRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<PersistenceLatencySamplesResponse>("persistence.latency_samples", request, cancellationToken);
-        return response.Samples;
+        return response;
     }
 
     /// <summary>The async form of `CommitLatencySamples`.</summary>
-    public Task<IReadOnlyList<double>> CommitLatencySamplesAsync(PersistenceLatencySamplesRequest request, CancellationToken cancellationToken = default) =>
+    public Task<PersistenceLatencySamplesResponse> CommitLatencySamplesAsync(PersistenceLatencySamplesRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => CommitLatencySamples(request, cancellationToken));
 }
 
@@ -558,37 +547,37 @@ public sealed class ContextStore : IDisposable, IAsyncDisposable
     /// <summary>`storage_dir` of the creator's answer (absent for an attached or borrowed handle).</summary>
     public string? StorageDirectory => _created?.StorageDir;
 
-    public long Set(ContextSetRequest request, CancellationToken cancellationToken = default)
+    public ContextSetResponse Set(ContextSetRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<ContextSetResponse>("context.set", request, cancellationToken);
-        return response.Revision;
+        return response;
     }
 
     /// <summary>The async form of `Set`.</summary>
-    public Task<long> SetAsync(ContextSetRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ContextSetResponse> SetAsync(ContextSetRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Set(request, cancellationToken));
 
-    public ContextEntry? Get(ContextGetRequest request, CancellationToken cancellationToken = default)
+    public ContextGetResponse Get(ContextGetRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<ContextGetResponse>("context.get", request, cancellationToken);
-        return response.Entry;
+        return response;
     }
 
     /// <summary>The async form of `Get`.</summary>
-    public Task<ContextEntry?> GetAsync(ContextGetRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ContextGetResponse> GetAsync(ContextGetRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Get(request, cancellationToken));
 
-    public bool Has(ContextHasRequest request, CancellationToken cancellationToken = default)
+    public ContextHasResponse Has(ContextHasRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<ContextHasResponse>("context.has", request, cancellationToken);
-        return response.Exists;
+        return response;
     }
 
     /// <summary>The async form of `Has`.</summary>
-    public Task<bool> HasAsync(ContextHasRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ContextHasResponse> HasAsync(ContextHasRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Has(request, cancellationToken));
 
     public ContextDeleteResponse Delete(ContextDeleteRequest request, CancellationToken cancellationToken = default)
@@ -602,70 +591,70 @@ public sealed class ContextStore : IDisposable, IAsyncDisposable
     public Task<ContextDeleteResponse> DeleteAsync(ContextDeleteRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Delete(request, cancellationToken));
 
-    public IReadOnlyList<ContextListResponseEntriesItem> List(ContextListRequest request, CancellationToken cancellationToken = default)
+    public ContextListResponse List(ContextListRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<ContextListResponse>("context.list", request, cancellationToken);
-        return response.Entries;
+        return response;
     }
 
     /// <summary>The async form of `List`.</summary>
-    public Task<IReadOnlyList<ContextListResponseEntriesItem>> ListAsync(ContextListRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ContextListResponse> ListAsync(ContextListRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => List(request, cancellationToken));
 
-    public string Prompt(ContextPromptRequest request, CancellationToken cancellationToken = default)
+    public ContextPromptResponse Prompt(ContextPromptRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<ContextPromptResponse>("context.prompt", request, cancellationToken);
-        return response.Prompt;
+        return response;
     }
 
     /// <summary>The async form of `Prompt`.</summary>
-    public Task<string> PromptAsync(ContextPromptRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ContextPromptResponse> PromptAsync(ContextPromptRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Prompt(request, cancellationToken));
 
-    public string InspectDocument(ContextDocumentInspectRequest request, CancellationToken cancellationToken = default)
+    public ContextDocumentInspectResponse InspectDocument(ContextDocumentInspectRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<ContextDocumentInspectResponse>("context.document.inspect", request, cancellationToken);
-        return response.Output;
+        return response;
     }
 
     /// <summary>The async form of `InspectDocument`.</summary>
-    public Task<string> InspectDocumentAsync(ContextDocumentInspectRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ContextDocumentInspectResponse> InspectDocumentAsync(ContextDocumentInspectRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => InspectDocument(request, cancellationToken));
 
-    public string SearchDocument(ContextDocumentSearchRequest request, CancellationToken cancellationToken = default)
+    public ContextDocumentSearchResponse SearchDocument(ContextDocumentSearchRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<ContextDocumentSearchResponse>("context.document.search", request, cancellationToken);
-        return response.Output;
+        return response;
     }
 
     /// <summary>The async form of `SearchDocument`.</summary>
-    public Task<string> SearchDocumentAsync(ContextDocumentSearchRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ContextDocumentSearchResponse> SearchDocumentAsync(ContextDocumentSearchRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => SearchDocument(request, cancellationToken));
 
-    public string CompareDocument(ContextDocumentCompareRequest request, CancellationToken cancellationToken = default)
+    public ContextDocumentCompareResponse CompareDocument(ContextDocumentCompareRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<ContextDocumentCompareResponse>("context.document.compare", request, cancellationToken);
-        return response.Output;
+        return response;
     }
 
     /// <summary>The async form of `CompareDocument`.</summary>
-    public Task<string> CompareDocumentAsync(ContextDocumentCompareRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ContextDocumentCompareResponse> CompareDocumentAsync(ContextDocumentCompareRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => CompareDocument(request, cancellationToken));
 
-    public string ReadDocument(ContextDocumentReadRequest request, CancellationToken cancellationToken = default)
+    public ContextDocumentReadResponse ReadDocument(ContextDocumentReadRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<ContextDocumentReadResponse>("context.document.read", request, cancellationToken);
-        return response.Output;
+        return response;
     }
 
     /// <summary>The async form of `ReadDocument`.</summary>
-    public Task<string> ReadDocumentAsync(ContextDocumentReadRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ContextDocumentReadResponse> ReadDocumentAsync(ContextDocumentReadRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ReadDocument(request, cancellationToken));
 
     public ContextDocumentStatsResponse DocumentStats(ContextDocumentStatsRequest request, CancellationToken cancellationToken = default)
@@ -679,158 +668,158 @@ public sealed class ContextStore : IDisposable, IAsyncDisposable
     public Task<ContextDocumentStatsResponse> DocumentStatsAsync(ContextDocumentStatsRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => DocumentStats(request, cancellationToken));
 
-    public ContextReadLinesResponseSlice? ReadLines(ContextReadLinesRequest request, CancellationToken cancellationToken = default)
+    public ContextReadLinesResponse ReadLines(ContextReadLinesRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<ContextReadLinesResponse>("context.read_lines", request, cancellationToken);
-        return response.Slice;
+        return response;
     }
 
     /// <summary>The async form of `ReadLines`.</summary>
-    public Task<ContextReadLinesResponseSlice?> ReadLinesAsync(ContextReadLinesRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ContextReadLinesResponse> ReadLinesAsync(ContextReadLinesRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ReadLines(request, cancellationToken));
 
-    public ContextReadBytesResponseSlice? ReadBytes(ContextReadBytesRequest request, CancellationToken cancellationToken = default)
+    public ContextReadBytesResponse ReadBytes(ContextReadBytesRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<ContextReadBytesResponse>("context.read_bytes", request, cancellationToken);
-        return response.Slice;
+        return response;
     }
 
     /// <summary>The async form of `ReadBytes`.</summary>
-    public Task<ContextReadBytesResponseSlice?> ReadBytesAsync(ContextReadBytesRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ContextReadBytesResponse> ReadBytesAsync(ContextReadBytesRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ReadBytes(request, cancellationToken));
 
-    public string ReadFormattedSlice(ContextReadFormattedRequest request, CancellationToken cancellationToken = default)
+    public ContextReadFormattedResponse ReadFormattedSlice(ContextReadFormattedRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<ContextReadFormattedResponse>("context.read_formatted", request, cancellationToken);
-        return response.Output;
+        return response;
     }
 
     /// <summary>The async form of `ReadFormattedSlice`.</summary>
-    public Task<string> ReadFormattedSliceAsync(ContextReadFormattedRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ContextReadFormattedResponse> ReadFormattedSliceAsync(ContextReadFormattedRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ReadFormattedSlice(request, cancellationToken));
 
-    public string SearchFormatted(ContextSearchFormattedRequest request, CancellationToken cancellationToken = default)
+    public ContextSearchFormattedResponse SearchFormatted(ContextSearchFormattedRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<ContextSearchFormattedResponse>("context.search_formatted", request, cancellationToken);
-        return response.Output;
+        return response;
     }
 
     /// <summary>The async form of `SearchFormatted`.</summary>
-    public Task<string> SearchFormattedAsync(ContextSearchFormattedRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ContextSearchFormattedResponse> SearchFormattedAsync(ContextSearchFormattedRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => SearchFormatted(request, cancellationToken));
 
-    public string ListFormatted(ContextListFormattedRequest request, CancellationToken cancellationToken = default)
+    public ContextListFormattedResponse ListFormatted(ContextListFormattedRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<ContextListFormattedResponse>("context.list_formatted", request, cancellationToken);
-        return response.Output;
+        return response;
     }
 
     /// <summary>The async form of `ListFormatted`.</summary>
-    public Task<string> ListFormattedAsync(ContextListFormattedRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ContextListFormattedResponse> ListFormattedAsync(ContextListFormattedRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ListFormatted(request, cancellationToken));
 
-    public IReadOnlyList<ContextGrepResponseMatchesItem> Grep(ContextGrepRequest request, CancellationToken cancellationToken = default)
+    public ContextGrepResponse Grep(ContextGrepRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<ContextGrepResponse>("context.grep", request, cancellationToken);
-        return response.Matches;
+        return response;
     }
 
     /// <summary>The async form of `Grep`.</summary>
-    public Task<IReadOnlyList<ContextGrepResponseMatchesItem>> GrepAsync(ContextGrepRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ContextGrepResponse> GrepAsync(ContextGrepRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Grep(request, cancellationToken));
 
-    public long Append(ContextAppendRequest request, CancellationToken cancellationToken = default)
+    public ContextAppendResponse Append(ContextAppendRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<ContextAppendResponse>("context.append", request, cancellationToken);
-        return response.Revision;
+        return response;
     }
 
     /// <summary>The async form of `Append`.</summary>
-    public Task<long> AppendAsync(ContextAppendRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ContextAppendResponse> AppendAsync(ContextAppendRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Append(request, cancellationToken));
 
-    public long ReplaceLines(ContextReplaceLinesRequest request, CancellationToken cancellationToken = default)
+    public ContextReplaceLinesResponse ReplaceLines(ContextReplaceLinesRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<ContextReplaceLinesResponse>("context.replace_lines", request, cancellationToken);
-        return response.Revision;
+        return response;
     }
 
     /// <summary>The async form of `ReplaceLines`.</summary>
-    public Task<long> ReplaceLinesAsync(ContextReplaceLinesRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ContextReplaceLinesResponse> ReplaceLinesAsync(ContextReplaceLinesRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ReplaceLines(request, cancellationToken));
 
-    public string ListSections(ContextSectionsRequest request, CancellationToken cancellationToken = default)
+    public ContextSectionsResponse ListSections(ContextSectionsRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<ContextSectionsResponse>("context.sections", request, cancellationToken);
-        return response.Output;
+        return response;
     }
 
     /// <summary>The async form of `ListSections`.</summary>
-    public Task<string> ListSectionsAsync(ContextSectionsRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ContextSectionsResponse> ListSectionsAsync(ContextSectionsRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ListSections(request, cancellationToken));
 
-    public string Section(ContextSectionRequest request, CancellationToken cancellationToken = default)
+    public ContextSectionResponse Section(ContextSectionRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<ContextSectionResponse>("context.section", request, cancellationToken);
-        return response.Output;
+        return response;
     }
 
     /// <summary>The async form of `Section`.</summary>
-    public Task<string> SectionAsync(ContextSectionRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ContextSectionResponse> SectionAsync(ContextSectionRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Section(request, cancellationToken));
 
-    public string Project(ContextProjectRequest request, CancellationToken cancellationToken = default)
+    public ContextProjectResponse Project(ContextProjectRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<ContextProjectResponse>("context.project", request, cancellationToken);
-        return response.Output;
+        return response;
     }
 
     /// <summary>The async form of `Project`.</summary>
-    public Task<string> ProjectAsync(ContextProjectRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ContextProjectResponse> ProjectAsync(ContextProjectRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Project(request, cancellationToken));
 
-    public long Patch(ContextPatchRequest request, CancellationToken cancellationToken = default)
+    public ContextPatchResponse Patch(ContextPatchRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<ContextPatchResponse>("context.patch", request, cancellationToken);
-        return response.Revision;
+        return response;
     }
 
     /// <summary>The async form of `Patch`.</summary>
-    public Task<long> PatchAsync(ContextPatchRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ContextPatchResponse> PatchAsync(ContextPatchRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Patch(request, cancellationToken));
 
-    public string BlackboardAction(ContextBlackboardActionRequest request, CancellationToken cancellationToken = default)
+    public ContextBlackboardActionResponse BlackboardAction(ContextBlackboardActionRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<ContextBlackboardActionResponse>("context.blackboard.action", request, cancellationToken);
-        return response.Output;
+        return response;
     }
 
     /// <summary>The async form of `BlackboardAction`.</summary>
-    public Task<string> BlackboardActionAsync(ContextBlackboardActionRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ContextBlackboardActionResponse> BlackboardActionAsync(ContextBlackboardActionRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => BlackboardAction(request, cancellationToken));
 
-    public string ToolAction(ContextToolActionRequest request, CancellationToken cancellationToken = default)
+    public ContextToolActionResponse ToolAction(ContextToolActionRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<ContextToolActionResponse>("context.tool_action", request, cancellationToken);
-        return response.Output;
+        return response;
     }
 
     /// <summary>The async form of `ToolAction`.</summary>
-    public Task<string> ToolActionAsync(ContextToolActionRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ContextToolActionResponse> ToolActionAsync(ContextToolActionRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ToolAction(request, cancellationToken));
 
     public void Clear(ContextClearRequest request, CancellationToken cancellationToken = default)
@@ -843,37 +832,37 @@ public sealed class ContextStore : IDisposable, IAsyncDisposable
     public Task ClearAsync(ContextClearRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Clear(request, cancellationToken));
 
-    public IReadOnlyList<IReadOnlyDictionary<string, JsonElement>> AgentTools(ContextAgentToolsRequest request, CancellationToken cancellationToken = default)
+    public ContextAgentToolsResponse AgentTools(ContextAgentToolsRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<ContextAgentToolsResponse>("context.agent_tools", request, cancellationToken);
-        return response.Tools;
+        return response;
     }
 
     /// <summary>The async form of `AgentTools`.</summary>
-    public Task<IReadOnlyList<IReadOnlyDictionary<string, JsonElement>>> AgentToolsAsync(ContextAgentToolsRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ContextAgentToolsResponse> AgentToolsAsync(ContextAgentToolsRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => AgentTools(request, cancellationToken));
 
-    public string CheckStoragePath(ContextCheckStoragePathRequest request, CancellationToken cancellationToken = default)
+    public ContextCheckStoragePathResponse CheckStoragePath(ContextCheckStoragePathRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<ContextCheckStoragePathResponse>("context.check_storage_path", request, cancellationToken);
-        return response.Path;
+        return response;
     }
 
     /// <summary>The async form of `CheckStoragePath`.</summary>
-    public Task<string> CheckStoragePathAsync(ContextCheckStoragePathRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ContextCheckStoragePathResponse> CheckStoragePathAsync(ContextCheckStoragePathRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => CheckStoragePath(request, cancellationToken));
 
-    public string ReadFile(ContextFileReadRequest request, CancellationToken cancellationToken = default)
+    public ContextFileReadResponse ReadFile(ContextFileReadRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<ContextFileReadResponse>("context.file.read", request, cancellationToken);
-        return response.Content;
+        return response;
     }
 
     /// <summary>The async form of `ReadFile`.</summary>
-    public Task<string> ReadFileAsync(ContextFileReadRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ContextFileReadResponse> ReadFileAsync(ContextFileReadRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ReadFile(request, cancellationToken));
 
     public ContextFileWriteResponse WriteFile(ContextFileWriteRequest request, CancellationToken cancellationToken = default)
@@ -950,15 +939,15 @@ public sealed class MemoryStore : IDisposable, IAsyncDisposable
     public Task StoreAsync(MemoryStoreRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Store(request, cancellationToken));
 
-    public string? Get(MemoryGetRequest request, CancellationToken cancellationToken = default)
+    public MemoryGetResponse Get(MemoryGetRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<MemoryGetResponse>("memory.get", request, cancellationToken);
-        return response.Value;
+        return response;
     }
 
     /// <summary>The async form of `Get`.</summary>
-    public Task<string?> GetAsync(MemoryGetRequest request, CancellationToken cancellationToken = default) =>
+    public Task<MemoryGetResponse> GetAsync(MemoryGetRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Get(request, cancellationToken));
 
     public MemorySearchResponse Search(MemorySearchRequest request, CancellationToken cancellationToken = default)
@@ -972,26 +961,26 @@ public sealed class MemoryStore : IDisposable, IAsyncDisposable
     public Task<MemorySearchResponse> SearchAsync(MemorySearchRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Search(request, cancellationToken));
 
-    public string RecallFormatted(MemoryRecallRequest request, CancellationToken cancellationToken = default)
+    public MemoryRecallResponse RecallFormatted(MemoryRecallRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<MemoryRecallResponse>("memory.recall", request, cancellationToken);
-        return response.Text;
+        return response;
     }
 
     /// <summary>The async form of `RecallFormatted`.</summary>
-    public Task<string> RecallFormattedAsync(MemoryRecallRequest request, CancellationToken cancellationToken = default) =>
+    public Task<MemoryRecallResponse> RecallFormattedAsync(MemoryRecallRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => RecallFormatted(request, cancellationToken));
 
-    public string GetSystemPromptBlock(MemoryPromptRequest request, CancellationToken cancellationToken = default)
+    public MemoryPromptResponse GetSystemPromptBlock(MemoryPromptRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<MemoryPromptResponse>("memory.prompt", request, cancellationToken);
-        return response.PromptBlock;
+        return response;
     }
 
     /// <summary>The async form of `GetSystemPromptBlock`.</summary>
-    public Task<string> GetSystemPromptBlockAsync(MemoryPromptRequest request, CancellationToken cancellationToken = default) =>
+    public Task<MemoryPromptResponse> GetSystemPromptBlockAsync(MemoryPromptRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => GetSystemPromptBlock(request, cancellationToken));
 
     public void Clear(MemoryClearRequest request, CancellationToken cancellationToken = default)
@@ -1004,15 +993,15 @@ public sealed class MemoryStore : IDisposable, IAsyncDisposable
     public Task ClearAsync(MemoryClearRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Clear(request, cancellationToken));
 
-    public IReadOnlyList<MemoryAgentToolsResponseToolsItem> AgentTools(MemoryAgentToolsRequest request, CancellationToken cancellationToken = default)
+    public MemoryAgentToolsResponse AgentTools(MemoryAgentToolsRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<MemoryAgentToolsResponse>("memory.agent_tools", request, cancellationToken);
-        return response.Tools;
+        return response;
     }
 
     /// <summary>The async form of `AgentTools`.</summary>
-    public Task<IReadOnlyList<MemoryAgentToolsResponseToolsItem>> AgentToolsAsync(MemoryAgentToolsRequest request, CancellationToken cancellationToken = default) =>
+    public Task<MemoryAgentToolsResponse> AgentToolsAsync(MemoryAgentToolsRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => AgentTools(request, cancellationToken));
 }
 
@@ -1053,56 +1042,56 @@ public sealed class EvaluationClient : IDisposable, IAsyncDisposable
         }
     }
 
-    public IReadOnlyList<EvalParseJsonlResponseCasesItem> ParseJsonl(EvalParseJsonlRequest request, CancellationToken cancellationToken = default)
+    public EvalParseJsonlResponse ParseJsonl(EvalParseJsonlRequest request, CancellationToken cancellationToken = default)
     {
         var response = _client.Call<EvalParseJsonlResponse>("eval.parse_jsonl", request, cancellationToken);
-        return response.Cases;
+        return response;
     }
 
     /// <summary>The async form of `ParseJsonl`.</summary>
-    public Task<IReadOnlyList<EvalParseJsonlResponseCasesItem>> ParseJsonlAsync(EvalParseJsonlRequest request, CancellationToken cancellationToken = default) =>
+    public Task<EvalParseJsonlResponse> ParseJsonlAsync(EvalParseJsonlRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ParseJsonl(request, cancellationToken));
 
-    public string FormatScoreboard(EvalFormatScoreboardRequest request, CancellationToken cancellationToken = default)
+    public EvalFormatScoreboardResponse FormatScoreboard(EvalFormatScoreboardRequest request, CancellationToken cancellationToken = default)
     {
         var response = _client.Call<EvalFormatScoreboardResponse>("eval.format_scoreboard", request, cancellationToken);
-        return response.Scoreboard;
+        return response;
     }
 
     /// <summary>The async form of `FormatScoreboard`.</summary>
-    public Task<string> FormatScoreboardAsync(EvalFormatScoreboardRequest request, CancellationToken cancellationToken = default) =>
+    public Task<EvalFormatScoreboardResponse> FormatScoreboardAsync(EvalFormatScoreboardRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => FormatScoreboard(request, cancellationToken));
 
-    public string CaseId(EvalCaseIdRequest? request = null, CancellationToken cancellationToken = default)
+    public EvalCaseIdResponse CaseId(EvalCaseIdRequest? request = null, CancellationToken cancellationToken = default)
     {
         request ??= new EvalCaseIdRequest();
         var response = _client.Call<EvalCaseIdResponse>("eval.case_id", request, cancellationToken);
-        return response.Id;
+        return response;
     }
 
     /// <summary>The async form of `CaseId`.</summary>
-    public Task<string> CaseIdAsync(EvalCaseIdRequest? request = null, CancellationToken cancellationToken = default) =>
+    public Task<EvalCaseIdResponse> CaseIdAsync(EvalCaseIdRequest? request = null, CancellationToken cancellationToken = default) =>
         Task.Run(() => CaseId(request, cancellationToken));
 
-    public long NormalizeConcurrency(EvalNormalizeConcurrencyRequest? request = null, CancellationToken cancellationToken = default)
+    public EvalNormalizeConcurrencyResponse NormalizeConcurrency(EvalNormalizeConcurrencyRequest? request = null, CancellationToken cancellationToken = default)
     {
         request ??= new EvalNormalizeConcurrencyRequest();
         var response = _client.Call<EvalNormalizeConcurrencyResponse>("eval.normalize_concurrency", request, cancellationToken);
-        return response.Concurrency;
+        return response;
     }
 
     /// <summary>The async form of `NormalizeConcurrency`.</summary>
-    public Task<long> NormalizeConcurrencyAsync(EvalNormalizeConcurrencyRequest? request = null, CancellationToken cancellationToken = default) =>
+    public Task<EvalNormalizeConcurrencyResponse> NormalizeConcurrencyAsync(EvalNormalizeConcurrencyRequest? request = null, CancellationToken cancellationToken = default) =>
         Task.Run(() => NormalizeConcurrency(request, cancellationToken));
 
-    public IReadOnlyList<IReadOnlyDictionary<string, JsonElement>> ValidateCases(EvalValidateCasesRequest request, CancellationToken cancellationToken = default)
+    public EvalValidateCasesResponse ValidateCases(EvalValidateCasesRequest request, CancellationToken cancellationToken = default)
     {
         var response = _client.Call<EvalValidateCasesResponse>("eval.validate_cases", request, cancellationToken);
-        return response.Cases;
+        return response;
     }
 
     /// <summary>The async form of `ValidateCases`.</summary>
-    public Task<IReadOnlyList<IReadOnlyDictionary<string, JsonElement>>> ValidateCasesAsync(EvalValidateCasesRequest request, CancellationToken cancellationToken = default) =>
+    public Task<EvalValidateCasesResponse> ValidateCasesAsync(EvalValidateCasesRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ValidateCases(request, cancellationToken));
 
     public EvalCaseResponse EvaluateCase(EvalCaseRequest? request = null, CancellationToken cancellationToken = default)
@@ -1241,14 +1230,14 @@ public sealed class EvaluationClient : IDisposable, IAsyncDisposable
     public Task<EvalRunClaimResponse> ClaimRunAsync(EvalRunClaimRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ClaimRun(request, cancellationToken));
 
-    public bool ReleaseRunClaim(EvalRunReleaseRequest request, CancellationToken cancellationToken = default)
+    public EvalRunReleaseResponse ReleaseRunClaim(EvalRunReleaseRequest request, CancellationToken cancellationToken = default)
     {
         var response = _client.Call<EvalRunReleaseResponse>("eval.run.release", request, cancellationToken);
-        return response.Released;
+        return response;
     }
 
     /// <summary>The async form of `ReleaseRunClaim`.</summary>
-    public Task<bool> ReleaseRunClaimAsync(EvalRunReleaseRequest request, CancellationToken cancellationToken = default) =>
+    public Task<EvalRunReleaseResponse> ReleaseRunClaimAsync(EvalRunReleaseRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ReleaseRunClaim(request, cancellationToken));
 
     public EvalRunSaveClaimedResponse SaveClaimedRun(EvalRunSaveClaimedRequest request, CancellationToken cancellationToken = default)
@@ -1261,24 +1250,24 @@ public sealed class EvaluationClient : IDisposable, IAsyncDisposable
     public Task<EvalRunSaveClaimedResponse> SaveClaimedRunAsync(EvalRunSaveClaimedRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => SaveClaimedRun(request, cancellationToken));
 
-    public string? GetRun(EvalRunGetRequest request, CancellationToken cancellationToken = default)
+    public EvalRunGetResponse GetRun(EvalRunGetRequest request, CancellationToken cancellationToken = default)
     {
         var response = _client.Call<EvalRunGetResponse>("eval.run.get", request, cancellationToken);
-        return response.ArtifactJson;
+        return response;
     }
 
     /// <summary>The async form of `GetRun`.</summary>
-    public Task<string?> GetRunAsync(EvalRunGetRequest request, CancellationToken cancellationToken = default) =>
+    public Task<EvalRunGetResponse> GetRunAsync(EvalRunGetRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => GetRun(request, cancellationToken));
 
-    public IReadOnlyList<EvalRunListResponseRunsItem> ListRuns(EvalRunListRequest request, CancellationToken cancellationToken = default)
+    public EvalRunListResponse ListRuns(EvalRunListRequest request, CancellationToken cancellationToken = default)
     {
         var response = _client.Call<EvalRunListResponse>("eval.run.list", request, cancellationToken);
-        return response.Runs;
+        return response;
     }
 
     /// <summary>The async form of `ListRuns`.</summary>
-    public Task<IReadOnlyList<EvalRunListResponseRunsItem>> ListRunsAsync(EvalRunListRequest request, CancellationToken cancellationToken = default) =>
+    public Task<EvalRunListResponse> ListRunsAsync(EvalRunListRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ListRuns(request, cancellationToken));
 }
 
@@ -1342,103 +1331,103 @@ public sealed class Sandbox : IDisposable, IAsyncDisposable
     /// <summary>`root_dir` of the creator's answer (absent for an attached or borrowed handle).</summary>
     public string? RootDir => _created?.RootDir;
 
-    public string ReadFile(SandboxReadFileRequest request, CancellationToken cancellationToken = default)
+    public SandboxReadFileResponse ReadFile(SandboxReadFileRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<SandboxReadFileResponse>("sandbox.read_file", request, cancellationToken);
-        return response.Output;
+        return response;
     }
 
     /// <summary>The async form of `ReadFile`.</summary>
-    public Task<string> ReadFileAsync(SandboxReadFileRequest request, CancellationToken cancellationToken = default) =>
+    public Task<SandboxReadFileResponse> ReadFileAsync(SandboxReadFileRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ReadFile(request, cancellationToken));
 
-    public string WriteFile(SandboxWriteFileRequest request, CancellationToken cancellationToken = default)
+    public SandboxWriteFileResponse WriteFile(SandboxWriteFileRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<SandboxWriteFileResponse>("sandbox.write_file", request, cancellationToken);
-        return response.Output;
+        return response;
     }
 
     /// <summary>The async form of `WriteFile`.</summary>
-    public Task<string> WriteFileAsync(SandboxWriteFileRequest request, CancellationToken cancellationToken = default) =>
+    public Task<SandboxWriteFileResponse> WriteFileAsync(SandboxWriteFileRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => WriteFile(request, cancellationToken));
 
-    public string EditFile(SandboxEditFileRequest request, CancellationToken cancellationToken = default)
+    public SandboxEditFileResponse EditFile(SandboxEditFileRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<SandboxEditFileResponse>("sandbox.edit_file", request, cancellationToken);
-        return response.Output;
+        return response;
     }
 
     /// <summary>The async form of `EditFile`.</summary>
-    public Task<string> EditFileAsync(SandboxEditFileRequest request, CancellationToken cancellationToken = default) =>
+    public Task<SandboxEditFileResponse> EditFileAsync(SandboxEditFileRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => EditFile(request, cancellationToken));
 
-    public string Delete(SandboxDeleteRequest request, CancellationToken cancellationToken = default)
+    public SandboxDeleteResponse Delete(SandboxDeleteRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<SandboxDeleteResponse>("sandbox.delete", request, cancellationToken);
-        return response.Output;
+        return response;
     }
 
     /// <summary>The async form of `Delete`.</summary>
-    public Task<string> DeleteAsync(SandboxDeleteRequest request, CancellationToken cancellationToken = default) =>
+    public Task<SandboxDeleteResponse> DeleteAsync(SandboxDeleteRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Delete(request, cancellationToken));
 
-    public string List(SandboxLsRequest request, CancellationToken cancellationToken = default)
+    public SandboxLsResponse List(SandboxLsRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<SandboxLsResponse>("sandbox.ls", request, cancellationToken);
-        return response.Output;
+        return response;
     }
 
     /// <summary>The async form of `List`.</summary>
-    public Task<string> ListAsync(SandboxLsRequest request, CancellationToken cancellationToken = default) =>
+    public Task<SandboxLsResponse> ListAsync(SandboxLsRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => List(request, cancellationToken));
 
-    public string Glob(SandboxGlobRequest request, CancellationToken cancellationToken = default)
+    public SandboxGlobResponse Glob(SandboxGlobRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<SandboxGlobResponse>("sandbox.glob", request, cancellationToken);
-        return response.Output;
+        return response;
     }
 
     /// <summary>The async form of `Glob`.</summary>
-    public Task<string> GlobAsync(SandboxGlobRequest request, CancellationToken cancellationToken = default) =>
+    public Task<SandboxGlobResponse> GlobAsync(SandboxGlobRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Glob(request, cancellationToken));
 
-    public string Grep(SandboxGrepRequest request, CancellationToken cancellationToken = default)
+    public SandboxGrepResponse Grep(SandboxGrepRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<SandboxGrepResponse>("sandbox.grep", request, cancellationToken);
-        return response.Output;
+        return response;
     }
 
     /// <summary>The async form of `Grep`.</summary>
-    public Task<string> GrepAsync(SandboxGrepRequest request, CancellationToken cancellationToken = default) =>
+    public Task<SandboxGrepResponse> GrepAsync(SandboxGrepRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Grep(request, cancellationToken));
 
     /// <summary>Run a shell command in the sandbox root with the sandbox's execution options (sandbox.create: timeout, CPU and memory limits, kernel isolation) and return Rust's output text: stdout, '[stderr]: ...', '[exit_code: N]', or the timeout message.</summary>
-    public string Execute(SandboxExecuteRequest request, CancellationToken cancellationToken = default)
+    public SandboxExecuteResponse Execute(SandboxExecuteRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<SandboxExecuteResponse>("sandbox.execute", request, cancellationToken);
-        return response.Output;
+        return response;
     }
 
     /// <summary>The async form of `Execute`.</summary>
-    public Task<string> ExecuteAsync(SandboxExecuteRequest request, CancellationToken cancellationToken = default) =>
+    public Task<SandboxExecuteResponse> ExecuteAsync(SandboxExecuteRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Execute(request, cancellationToken));
 
-    public string EvaluateExpression(SandboxEvalExpressionRequest request, CancellationToken cancellationToken = default)
+    public SandboxEvalExpressionResponse EvaluateExpression(SandboxEvalExpressionRequest request, CancellationToken cancellationToken = default)
     {
         var response = _client.Call<SandboxEvalExpressionResponse>("sandbox.eval_expression", request, cancellationToken);
-        return response.Output;
+        return response;
     }
 
     /// <summary>The async form of `EvaluateExpression`.</summary>
-    public Task<string> EvaluateExpressionAsync(SandboxEvalExpressionRequest request, CancellationToken cancellationToken = default) =>
+    public Task<SandboxEvalExpressionResponse> EvaluateExpressionAsync(SandboxEvalExpressionRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => EvaluateExpression(request, cancellationToken));
 
     public SandboxProcessOptionsResponse ProcessOptions(SandboxProcessOptionsRequest? request = null, CancellationToken cancellationToken = default)
@@ -1494,27 +1483,27 @@ public sealed class Sandbox : IDisposable, IAsyncDisposable
     public Task<SandboxWasmExecuteResponse> RunWasiModuleAsync(SandboxWasmExecuteRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => RunWasiModule(request, cancellationToken));
 
-    public IReadOnlyList<IReadOnlyDictionary<string, JsonElement>> AgentTools(SandboxToolsRequest? request = null, CancellationToken cancellationToken = default)
+    public SandboxToolsResponse AgentTools(SandboxToolsRequest? request = null, CancellationToken cancellationToken = default)
     {
         request ??= new SandboxToolsRequest();
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<SandboxToolsResponse>("sandbox.tools", request, cancellationToken);
-        return response.Tools;
+        return response;
     }
 
     /// <summary>The async form of `AgentTools`.</summary>
-    public Task<IReadOnlyList<IReadOnlyDictionary<string, JsonElement>>> AgentToolsAsync(SandboxToolsRequest? request = null, CancellationToken cancellationToken = default) =>
+    public Task<SandboxToolsResponse> AgentToolsAsync(SandboxToolsRequest? request = null, CancellationToken cancellationToken = default) =>
         Task.Run(() => AgentTools(request, cancellationToken));
 
-    public string Resolve(SandboxResolveRequest request, CancellationToken cancellationToken = default)
+    public SandboxResolveResponse Resolve(SandboxResolveRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<SandboxResolveResponse>("sandbox.resolve", request, cancellationToken);
-        return response.Path;
+        return response;
     }
 
     /// <summary>The async form of `Resolve`.</summary>
-    public Task<string> ResolveAsync(SandboxResolveRequest request, CancellationToken cancellationToken = default) =>
+    public Task<SandboxResolveResponse> ResolveAsync(SandboxResolveRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Resolve(request, cancellationToken));
 }
 
@@ -1608,26 +1597,26 @@ public sealed class HttpServerPolicy : IDisposable, IAsyncDisposable
     public Task<ServerStreamPlanResponse> StreamPlanAsync(ServerStreamPlanRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => StreamPlan(request, cancellationToken));
 
-    public string StreamRecord(ServerStreamRecordRequest request, CancellationToken cancellationToken = default)
+    public ServerStreamRecordResponse StreamRecord(ServerStreamRecordRequest request, CancellationToken cancellationToken = default)
     {
         var response = _client.Call<ServerStreamRecordResponse>("server.stream_record", request, cancellationToken);
-        return response.Record;
+        return response;
     }
 
     /// <summary>The async form of `StreamRecord`.</summary>
-    public Task<string> StreamRecordAsync(ServerStreamRecordRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ServerStreamRecordResponse> StreamRecordAsync(ServerStreamRecordRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => StreamRecord(request, cancellationToken));
 
     /// <summary>Use either comment alone or event_type with data. Rust rejects mixed payloads.</summary>
-    public string SseFrame(ServerSseFrameRequest? request = null, CancellationToken cancellationToken = default)
+    public ServerSseFrameResponse SseFrame(ServerSseFrameRequest? request = null, CancellationToken cancellationToken = default)
     {
         request ??= new ServerSseFrameRequest();
         var response = _client.Call<ServerSseFrameResponse>("server.sse_frame", request, cancellationToken);
-        return response.Frame;
+        return response;
     }
 
     /// <summary>The async form of `SseFrame`.</summary>
-    public Task<string> SseFrameAsync(ServerSseFrameRequest? request = null, CancellationToken cancellationToken = default) =>
+    public Task<ServerSseFrameResponse> SseFrameAsync(ServerSseFrameRequest? request = null, CancellationToken cancellationToken = default) =>
         Task.Run(() => SseFrame(request, cancellationToken));
 
     public ServerJsonBodyResponse JsonBody(ServerJsonBodyRequest request, CancellationToken cancellationToken = default)
@@ -1722,37 +1711,37 @@ public sealed class DataPlanePolicy : IDisposable, IAsyncDisposable
         return this;
     }
 
-    public bool Check(DataPolicyCheckRequest request, CancellationToken cancellationToken = default)
+    public DataPolicyCheckResponse Check(DataPolicyCheckRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<DataPolicyCheckResponse>("data_policy.check", request, cancellationToken);
-        return response.Allowed;
+        return response;
     }
 
     /// <summary>The async form of `Check`.</summary>
-    public Task<bool> CheckAsync(DataPolicyCheckRequest request, CancellationToken cancellationToken = default) =>
+    public Task<DataPolicyCheckResponse> CheckAsync(DataPolicyCheckRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Check(request, cancellationToken));
 
-    public string Sanitize(DataPolicySanitizeRequest request, CancellationToken cancellationToken = default)
+    public DataPolicySanitizeResponse Sanitize(DataPolicySanitizeRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<DataPolicySanitizeResponse>("data_policy.sanitize", request, cancellationToken);
-        return response.Sanitized;
+        return response;
     }
 
     /// <summary>The async form of `Sanitize`.</summary>
-    public Task<string> SanitizeAsync(DataPolicySanitizeRequest request, CancellationToken cancellationToken = default) =>
+    public Task<DataPolicySanitizeResponse> SanitizeAsync(DataPolicySanitizeRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Sanitize(request, cancellationToken));
 
-    public JsonElement SanitizeNested(DataPolicySanitizeNestedRequest request, CancellationToken cancellationToken = default)
+    public DataPolicySanitizeNestedResponse SanitizeNested(DataPolicySanitizeNestedRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<DataPolicySanitizeNestedResponse>("data_policy.sanitize_nested", request, cancellationToken);
-        return response.Sanitized;
+        return response;
     }
 
     /// <summary>The async form of `SanitizeNested`.</summary>
-    public Task<JsonElement> SanitizeNestedAsync(DataPolicySanitizeNestedRequest request, CancellationToken cancellationToken = default) =>
+    public Task<DataPolicySanitizeNestedResponse> SanitizeNestedAsync(DataPolicySanitizeNestedRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => SanitizeNested(request, cancellationToken));
 
     public PolicyDecision NormalizeCallbackResult(DataPolicyNormalizeCallbackResultRequest request, CancellationToken cancellationToken = default)
@@ -1765,15 +1754,15 @@ public sealed class DataPlanePolicy : IDisposable, IAsyncDisposable
     public Task<PolicyDecision> NormalizeCallbackResultAsync(DataPolicyNormalizeCallbackResultRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => NormalizeCallbackResult(request, cancellationToken));
 
-    public long PayloadLength(DataPolicyPayloadLengthRequest? request = null, CancellationToken cancellationToken = default)
+    public DataPolicyPayloadLengthResponse PayloadLength(DataPolicyPayloadLengthRequest? request = null, CancellationToken cancellationToken = default)
     {
         request ??= new DataPolicyPayloadLengthRequest();
         var response = _client.Call<DataPolicyPayloadLengthResponse>("data_policy.payload_length", request, cancellationToken);
-        return response.PayloadLength;
+        return response;
     }
 
     /// <summary>The async form of `PayloadLength`.</summary>
-    public Task<long> PayloadLengthAsync(DataPolicyPayloadLengthRequest? request = null, CancellationToken cancellationToken = default) =>
+    public Task<DataPolicyPayloadLengthResponse> PayloadLengthAsync(DataPolicyPayloadLengthRequest? request = null, CancellationToken cancellationToken = default) =>
         Task.Run(() => PayloadLength(request, cancellationToken));
 
     public DataPolicyDescribeResponse Describe(DataPolicyDescribeRequest request, CancellationToken cancellationToken = default)
@@ -1816,17 +1805,17 @@ public sealed class DataPlanePolicy : IDisposable, IAsyncDisposable
     }
 
     /// <summary>data_policy.sanitize with the host policy engine first when it is registered (request {action:'sanitize', calling_agent, source_tool, target_tool, payload}): a denial fails with permission_denied (its reason), a sanitized_payload is returned as it is, otherwise the data policy sanitizes.</summary>
-    public string SanitizeWithEngine(DataPolicyEngineSanitizeRequest request, ToolHandler? policyEngine = null, CancellationToken cancellationToken = default)
+    public DataPolicyEngineSanitizeResponse SanitizeWithEngine(DataPolicyEngineSanitizeRequest request, ToolHandler? policyEngine = null, CancellationToken cancellationToken = default)
     {
         var response = Codec.Decode<DataPolicyEngineSanitizeResponse>(_client.RunEntryCall(SanitizeWithEnginePrepare(request, policyEngine), cancellationToken, false));
-        return response.Sanitized;
+        return response;
     }
 
     /// <summary>The async form of `SanitizeWithEngine`.</summary>
-    public async Task<string> SanitizeWithEngineAsync(DataPolicyEngineSanitizeRequest request, ToolHandler? policyEngine = null, CancellationToken cancellationToken = default)
+    public async Task<DataPolicyEngineSanitizeResponse> SanitizeWithEngineAsync(DataPolicyEngineSanitizeRequest request, ToolHandler? policyEngine = null, CancellationToken cancellationToken = default)
     {
         var response = Codec.Decode<DataPolicyEngineSanitizeResponse>(await _client.RunEntryCallAsync(SanitizeWithEnginePrepare(request, policyEngine), cancellationToken).ConfigureAwait(false));
-        return response.Sanitized;
+        return response;
     }
 
     private Prepared SanitizeWithEnginePrepare(DataPolicyEngineSanitizeRequest request, ToolHandler? policyEngine)
@@ -1844,17 +1833,17 @@ public sealed class DataPlanePolicy : IDisposable, IAsyncDisposable
     }
 
     /// <summary>security.masker.unmask_nested under this data policy: every unmasked string is sanitized as data_policy.engine.sanitize does (source_tool 'unknown').</summary>
-    public JsonElement UnmaskWithEngine(DataPolicyEngineUnmaskRequest request, ToolHandler? policyEngine = null, CancellationToken cancellationToken = default)
+    public DataPolicyEngineUnmaskResponse UnmaskWithEngine(DataPolicyEngineUnmaskRequest request, ToolHandler? policyEngine = null, CancellationToken cancellationToken = default)
     {
         var response = Codec.Decode<DataPolicyEngineUnmaskResponse>(_client.RunEntryCall(UnmaskWithEnginePrepare(request, policyEngine), cancellationToken, false));
-        return response.Value;
+        return response;
     }
 
     /// <summary>The async form of `UnmaskWithEngine`.</summary>
-    public async Task<JsonElement> UnmaskWithEngineAsync(DataPolicyEngineUnmaskRequest request, ToolHandler? policyEngine = null, CancellationToken cancellationToken = default)
+    public async Task<DataPolicyEngineUnmaskResponse> UnmaskWithEngineAsync(DataPolicyEngineUnmaskRequest request, ToolHandler? policyEngine = null, CancellationToken cancellationToken = default)
     {
         var response = Codec.Decode<DataPolicyEngineUnmaskResponse>(await _client.RunEntryCallAsync(UnmaskWithEnginePrepare(request, policyEngine), cancellationToken).ConfigureAwait(false));
-        return response.Value;
+        return response;
     }
 
     private Prepared UnmaskWithEnginePrepare(DataPolicyEngineUnmaskRequest request, ToolHandler? policyEngine)
@@ -1935,37 +1924,26 @@ public sealed class PermissionsManager : IDisposable, IAsyncDisposable
     public Task<PermissionsCheckResponse> ExplainAsync(PermissionsCheckRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Explain(request, cancellationToken));
 
-    public bool Check(PermissionsCheckRequest request, CancellationToken cancellationToken = default)
-    {
-        request = request with { Handle = _handle.Id() };
-        var response = _client.Call<PermissionsCheckResponse>("permissions.check", request, cancellationToken);
-        return response.Allowed;
-    }
-
-    /// <summary>The async form of `Check`.</summary>
-    public Task<bool> CheckAsync(PermissionsCheckRequest request, CancellationToken cancellationToken = default) =>
-        Task.Run(() => Check(request, cancellationToken));
-
-    public bool? CheckFileTool(PermissionsCheckFileToolRequest request, CancellationToken cancellationToken = default)
+    public PermissionsCheckFileToolResponse CheckFileTool(PermissionsCheckFileToolRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<PermissionsCheckFileToolResponse>("permissions.check_file_tool", request, cancellationToken);
-        return response.Allowed;
+        return response;
     }
 
     /// <summary>The async form of `CheckFileTool`.</summary>
-    public Task<bool?> CheckFileToolAsync(PermissionsCheckFileToolRequest request, CancellationToken cancellationToken = default) =>
+    public Task<PermissionsCheckFileToolResponse> CheckFileToolAsync(PermissionsCheckFileToolRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => CheckFileTool(request, cancellationToken));
 
-    public IReadOnlyDictionary<string, JsonElement>? ExplainFileTool(PermissionsExplainFileToolRequest request, CancellationToken cancellationToken = default)
+    public PermissionsExplainFileToolResponse ExplainFileTool(PermissionsExplainFileToolRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<PermissionsExplainFileToolResponse>("permissions.explain_file_tool", request, cancellationToken);
-        return response.Decision;
+        return response;
     }
 
     /// <summary>The async form of `ExplainFileTool`.</summary>
-    public Task<IReadOnlyDictionary<string, JsonElement>?> ExplainFileToolAsync(PermissionsExplainFileToolRequest request, CancellationToken cancellationToken = default) =>
+    public Task<PermissionsExplainFileToolResponse> ExplainFileToolAsync(PermissionsExplainFileToolRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ExplainFileTool(request, cancellationToken));
 
     public PermissionsCheckToolCallResponse CheckToolCall(PermissionsCheckToolCallRequest? request = null, CancellationToken cancellationToken = default)
@@ -2043,48 +2021,48 @@ public sealed class DocumentIndex : IDisposable, IAsyncDisposable
         }
     }
 
-    public string Inspect(DocumentIndexInspectRequest request, CancellationToken cancellationToken = default)
+    public DocumentIndexInspectResponse Inspect(DocumentIndexInspectRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<DocumentIndexInspectResponse>("document_index.inspect", request, cancellationToken);
-        return response.Output;
+        return response;
     }
 
     /// <summary>The async form of `Inspect`.</summary>
-    public Task<string> InspectAsync(DocumentIndexInspectRequest request, CancellationToken cancellationToken = default) =>
+    public Task<DocumentIndexInspectResponse> InspectAsync(DocumentIndexInspectRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Inspect(request, cancellationToken));
 
-    public string Search(DocumentIndexSearchRequest request, CancellationToken cancellationToken = default)
+    public DocumentIndexSearchResponse Search(DocumentIndexSearchRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<DocumentIndexSearchResponse>("document_index.search", request, cancellationToken);
-        return response.Output;
+        return response;
     }
 
     /// <summary>The async form of `Search`.</summary>
-    public Task<string> SearchAsync(DocumentIndexSearchRequest request, CancellationToken cancellationToken = default) =>
+    public Task<DocumentIndexSearchResponse> SearchAsync(DocumentIndexSearchRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Search(request, cancellationToken));
 
-    public string Compare(DocumentIndexCompareRequest request, CancellationToken cancellationToken = default)
+    public DocumentIndexCompareResponse Compare(DocumentIndexCompareRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<DocumentIndexCompareResponse>("document_index.compare", request, cancellationToken);
-        return response.Output;
+        return response;
     }
 
     /// <summary>The async form of `Compare`.</summary>
-    public Task<string> CompareAsync(DocumentIndexCompareRequest request, CancellationToken cancellationToken = default) =>
+    public Task<DocumentIndexCompareResponse> CompareAsync(DocumentIndexCompareRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Compare(request, cancellationToken));
 
-    public string Read(DocumentIndexReadRequest request, CancellationToken cancellationToken = default)
+    public DocumentIndexReadResponse Read(DocumentIndexReadRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<DocumentIndexReadResponse>("document_index.read", request, cancellationToken);
-        return response.Output;
+        return response;
     }
 
     /// <summary>The async form of `Read`.</summary>
-    public Task<string> ReadAsync(DocumentIndexReadRequest request, CancellationToken cancellationToken = default) =>
+    public Task<DocumentIndexReadResponse> ReadAsync(DocumentIndexReadRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Read(request, cancellationToken));
 
     public DocumentIndexStatsResponse Stats(DocumentIndexStatsRequest request, CancellationToken cancellationToken = default)
@@ -2172,60 +2150,60 @@ public sealed class SkillCatalog : IDisposable, IAsyncDisposable
     public Task<SkillLoadResult> AddSearchPathAsync(SkillsAddSearchPathRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => AddSearchPath(request, cancellationToken));
 
-    public bool Remove(SkillsRemoveRequest request, CancellationToken cancellationToken = default)
+    public SkillsRemoveResponse Remove(SkillsRemoveRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<SkillsRemoveResponse>("skills.remove", request, cancellationToken);
-        return response.Removed;
+        return response;
     }
 
     /// <summary>The async form of `Remove`.</summary>
-    public Task<bool> RemoveAsync(SkillsRemoveRequest request, CancellationToken cancellationToken = default) =>
+    public Task<SkillsRemoveResponse> RemoveAsync(SkillsRemoveRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Remove(request, cancellationToken));
 
-    public string? Get(SkillsGetRequest request, CancellationToken cancellationToken = default)
+    public SkillsGetResponse Get(SkillsGetRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<SkillsGetResponse>("skills.get", request, cancellationToken);
-        return response.Content;
+        return response;
     }
 
     /// <summary>The async form of `Get`.</summary>
-    public Task<string?> GetAsync(SkillsGetRequest request, CancellationToken cancellationToken = default) =>
+    public Task<SkillsGetResponse> GetAsync(SkillsGetRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Get(request, cancellationToken));
 
-    public IReadOnlyList<IReadOnlyList<string>> List(SkillsListRequest request, CancellationToken cancellationToken = default)
+    public SkillsListResponse List(SkillsListRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         request = request with { Records = false };
         var response = _client.Call<SkillsListResponse>("skills.list", request, cancellationToken);
-        return response.Skills;
+        return response;
     }
 
     /// <summary>The async form of `List`.</summary>
-    public Task<IReadOnlyList<IReadOnlyList<string>>> ListAsync(SkillsListRequest request, CancellationToken cancellationToken = default) =>
+    public Task<SkillsListResponse> ListAsync(SkillsListRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => List(request, cancellationToken));
 
-    public IReadOnlyList<string> Search(SkillsSearchRequest request, CancellationToken cancellationToken = default)
+    public SkillsSearchResponse Search(SkillsSearchRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<SkillsSearchResponse>("skills.search", request, cancellationToken);
-        return response.Skills;
+        return response;
     }
 
     /// <summary>The async form of `Search`.</summary>
-    public Task<IReadOnlyList<string>> SearchAsync(SkillsSearchRequest request, CancellationToken cancellationToken = default) =>
+    public Task<SkillsSearchResponse> SearchAsync(SkillsSearchRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Search(request, cancellationToken));
 
-    public string GetCatalogPrompt(SkillsPromptRequest request, CancellationToken cancellationToken = default)
+    public SkillsPromptResponse GetCatalogPrompt(SkillsPromptRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<SkillsPromptResponse>("skills.prompt", request, cancellationToken);
-        return response.Prompt;
+        return response;
     }
 
     /// <summary>The async form of `GetCatalogPrompt`.</summary>
-    public Task<string> GetCatalogPromptAsync(SkillsPromptRequest request, CancellationToken cancellationToken = default) =>
+    public Task<SkillsPromptResponse> GetCatalogPromptAsync(SkillsPromptRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => GetCatalogPrompt(request, cancellationToken));
 
     public SkillsActivateStatelessResponse ActivateStateless(SkillsActivateStatelessRequest request, CancellationToken cancellationToken = default)
@@ -2261,26 +2239,26 @@ public sealed class SkillCatalog : IDisposable, IAsyncDisposable
     public Task<SkillActivation> ActivateAsync(SkillsActivateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Activate(request, cancellationToken));
 
-    public IReadOnlyList<string> ActiveSkills(SkillsActiveRequest request, CancellationToken cancellationToken = default)
+    public SkillsActiveResponse ActiveSkills(SkillsActiveRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<SkillsActiveResponse>("skills.active", request, cancellationToken);
-        return response.ActiveSkills;
+        return response;
     }
 
     /// <summary>The async form of `ActiveSkills`.</summary>
-    public Task<IReadOnlyList<string>> ActiveSkillsAsync(SkillsActiveRequest request, CancellationToken cancellationToken = default) =>
+    public Task<SkillsActiveResponse> ActiveSkillsAsync(SkillsActiveRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ActiveSkills(request, cancellationToken));
 
-    public IReadOnlyList<string> Deactivate(SkillsDeactivateRequest request, CancellationToken cancellationToken = default)
+    public SkillsDeactivateResponse Deactivate(SkillsDeactivateRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<SkillsDeactivateResponse>("skills.deactivate", request, cancellationToken);
-        return response.ActiveSkills;
+        return response;
     }
 
     /// <summary>The async form of `Deactivate`.</summary>
-    public Task<IReadOnlyList<string>> DeactivateAsync(SkillsDeactivateRequest request, CancellationToken cancellationToken = default) =>
+    public Task<SkillsDeactivateResponse> DeactivateAsync(SkillsDeactivateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Deactivate(request, cancellationToken));
 
     public SkillsActivationTransitionResponse ActivationTransition(SkillsActivationTransitionRequest request, CancellationToken cancellationToken = default)
@@ -2293,26 +2271,26 @@ public sealed class SkillCatalog : IDisposable, IAsyncDisposable
     public Task<SkillsActivationTransitionResponse> ActivationTransitionAsync(SkillsActivationTransitionRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ActivationTransition(request, cancellationToken));
 
-    public IReadOnlyList<string> ListFiles(SkillsListFilesRequest? request = null, CancellationToken cancellationToken = default)
+    public SkillsListFilesResponse ListFiles(SkillsListFilesRequest? request = null, CancellationToken cancellationToken = default)
     {
         request ??= new SkillsListFilesRequest();
         var response = _client.Call<SkillsListFilesResponse>("skills.list_files", request, cancellationToken);
-        return response.Files;
+        return response;
     }
 
     /// <summary>The async form of `ListFiles`.</summary>
-    public Task<IReadOnlyList<string>> ListFilesAsync(SkillsListFilesRequest? request = null, CancellationToken cancellationToken = default) =>
+    public Task<SkillsListFilesResponse> ListFilesAsync(SkillsListFilesRequest? request = null, CancellationToken cancellationToken = default) =>
         Task.Run(() => ListFiles(request, cancellationToken));
 
-    public string ReadReference(SkillsReadReferenceRequest? request = null, CancellationToken cancellationToken = default)
+    public SkillsReadReferenceResponse ReadReference(SkillsReadReferenceRequest? request = null, CancellationToken cancellationToken = default)
     {
         request ??= new SkillsReadReferenceRequest();
         var response = _client.Call<SkillsReadReferenceResponse>("skills.read_reference", request, cancellationToken);
-        return response.Content;
+        return response;
     }
 
     /// <summary>The async form of `ReadReference`.</summary>
-    public Task<string> ReadReferenceAsync(SkillsReadReferenceRequest? request = null, CancellationToken cancellationToken = default) =>
+    public Task<SkillsReadReferenceResponse> ReadReferenceAsync(SkillsReadReferenceRequest? request = null, CancellationToken cancellationToken = default) =>
         Task.Run(() => ReadReference(request, cancellationToken));
 
     public SkillsParseMarkdownResponse ParseMarkdown(SkillsParseMarkdownRequest? request = null, CancellationToken cancellationToken = default)
@@ -2326,38 +2304,38 @@ public sealed class SkillCatalog : IDisposable, IAsyncDisposable
     public Task<SkillsParseMarkdownResponse> ParseMarkdownAsync(SkillsParseMarkdownRequest? request = null, CancellationToken cancellationToken = default) =>
         Task.Run(() => ParseMarkdown(request, cancellationToken));
 
-    public string AttachPrompt(SkillsAttachPromptRequest? request = null, CancellationToken cancellationToken = default)
+    public SkillsAttachPromptResponse AttachPrompt(SkillsAttachPromptRequest? request = null, CancellationToken cancellationToken = default)
     {
         request ??= new SkillsAttachPromptRequest();
         var response = _client.Call<SkillsAttachPromptResponse>("skills.attach_prompt", request, cancellationToken);
-        return response.Prompt;
+        return response;
     }
 
     /// <summary>The async form of `AttachPrompt`.</summary>
-    public Task<string> AttachPromptAsync(SkillsAttachPromptRequest? request = null, CancellationToken cancellationToken = default) =>
+    public Task<SkillsAttachPromptResponse> AttachPromptAsync(SkillsAttachPromptRequest? request = null, CancellationToken cancellationToken = default) =>
         Task.Run(() => AttachPrompt(request, cancellationToken));
 
-    public IReadOnlyList<IReadOnlyDictionary<string, JsonElement>> AgentTools(SkillsAgentToolsRequest request, CancellationToken cancellationToken = default)
+    public SkillsAgentToolsResponse AgentTools(SkillsAgentToolsRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<SkillsAgentToolsResponse>("skills.agent_tools", request, cancellationToken);
-        return response.Tools;
+        return response;
     }
 
     /// <summary>The async form of `AgentTools`.</summary>
-    public Task<IReadOnlyList<IReadOnlyDictionary<string, JsonElement>>> AgentToolsAsync(SkillsAgentToolsRequest request, CancellationToken cancellationToken = default) =>
+    public Task<SkillsAgentToolsResponse> AgentToolsAsync(SkillsAgentToolsRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => AgentTools(request, cancellationToken));
 
     /// <summary>Bind a tool to a skill of this catalog: an agent run exposes it only while the skill is active.</summary>
-    public SkillsBindToolResponseTool BindTool(SkillsBindToolRequest request, CancellationToken cancellationToken = default)
+    public SkillsBindToolResponse BindTool(SkillsBindToolRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<SkillsBindToolResponse>("skills.bind_tool", request, cancellationToken);
-        return response.Tool;
+        return response;
     }
 
     /// <summary>The async form of `BindTool`.</summary>
-    public Task<SkillsBindToolResponseTool> BindToolAsync(SkillsBindToolRequest request, CancellationToken cancellationToken = default) =>
+    public Task<SkillsBindToolResponse> BindToolAsync(SkillsBindToolRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => BindTool(request, cancellationToken));
 }
 
@@ -2500,15 +2478,15 @@ public sealed class ApprovalResumeSession : IDisposable, IAsyncDisposable
     public Task<ApprovalResumeSessionSaveProgressResponse> SaveProgressAsync(ApprovalResumeSessionSaveProgressRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => SaveProgress(request, cancellationToken));
 
-    public bool Finish(ApprovalResumeSessionFinishRequest request, CancellationToken cancellationToken = default)
+    public ApprovalResumeSessionFinishResponse Finish(ApprovalResumeSessionFinishRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<ApprovalResumeSessionFinishResponse>("approval.resume.session.finish", request, cancellationToken);
-        return response.Finished;
+        return response;
     }
 
     /// <summary>The async form of `Finish`.</summary>
-    public Task<bool> FinishAsync(ApprovalResumeSessionFinishRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ApprovalResumeSessionFinishResponse> FinishAsync(ApprovalResumeSessionFinishRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Finish(request, cancellationToken));
 
     /// <summary>approval.resume.inspect for the session's claimed snapshot.</summary>
@@ -2535,14 +2513,14 @@ public sealed class ApprovalResumeSession : IDisposable, IAsyncDisposable
     public Task<ApprovalResumeSessionSettleResponse> SettleAsync(ApprovalResumeSessionSettleRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Settle(request, cancellationToken));
 
-    public IReadOnlyList<JsonElement> History(ApprovalResumeHistoryRequest request, CancellationToken cancellationToken = default)
+    public ApprovalResumeHistoryResponse History(ApprovalResumeHistoryRequest request, CancellationToken cancellationToken = default)
     {
         var response = _client.Call<ApprovalResumeHistoryResponse>("approval.resume.history", request, cancellationToken);
-        return response.History;
+        return response;
     }
 
     /// <summary>The async form of `History`.</summary>
-    public Task<IReadOnlyList<JsonElement>> HistoryAsync(ApprovalResumeHistoryRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ApprovalResumeHistoryResponse> HistoryAsync(ApprovalResumeHistoryRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => History(request, cancellationToken));
 }
 
@@ -2718,14 +2696,14 @@ public sealed class DurableWorkflow : IDisposable, IAsyncDisposable
     public Task<WorkflowRunStepResponse> RunStepAsync(WorkflowRunStepRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => RunStep(request, cancellationToken));
 
-    public string StepKey(WorkflowStepKeyRequest request, CancellationToken cancellationToken = default)
+    public WorkflowStepKeyResponse StepKey(WorkflowStepKeyRequest request, CancellationToken cancellationToken = default)
     {
         var response = _client.Call<WorkflowStepKeyResponse>("workflow.step_key", request, cancellationToken);
-        return response.StepKey;
+        return response;
     }
 
     /// <summary>The async form of `StepKey`.</summary>
-    public Task<string> StepKeyAsync(WorkflowStepKeyRequest request, CancellationToken cancellationToken = default) =>
+    public Task<WorkflowStepKeyResponse> StepKeyAsync(WorkflowStepKeyRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => StepKey(request, cancellationToken));
 
     public WorkflowStepDecisionResponse DecideStep(WorkflowStepDecisionRequest? request = null, CancellationToken cancellationToken = default)
@@ -2782,29 +2760,17 @@ public sealed class DurableWorkflow : IDisposable, IAsyncDisposable
     public Task<WorkflowReconcileClaimResponse> ReconcileClaimAsync(WorkflowReconcileClaimRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ReconcileClaim(request, cancellationToken));
 
-    public IReadOnlyList<PersistenceWorkflowStepsResponseStepsItem> Steps(PersistenceWorkflowStepsRequest request, CancellationToken cancellationToken = default)
+    public PersistenceWorkflowStepsResponse Steps(PersistenceWorkflowStepsRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         request = request with { WorkflowId = Codec.Or(request.WorkflowId, _options.WorkflowId) };
         var response = _client.Call<PersistenceWorkflowStepsResponse>("persistence.workflow.steps", request, cancellationToken);
-        return response.Steps;
+        return response;
     }
 
     /// <summary>The async form of `Steps`.</summary>
-    public Task<IReadOnlyList<PersistenceWorkflowStepsResponseStepsItem>> StepsAsync(PersistenceWorkflowStepsRequest request, CancellationToken cancellationToken = default) =>
+    public Task<PersistenceWorkflowStepsResponse> StepsAsync(PersistenceWorkflowStepsRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Steps(request, cancellationToken));
-
-    public IReadOnlyList<PersistenceWorkflowStepsResponseExecutionClaimsItem> ExecutionClaims(PersistenceWorkflowStepsRequest request, CancellationToken cancellationToken = default)
-    {
-        request = request with { Handle = _handle.Id() };
-        request = request with { WorkflowId = Codec.Or(request.WorkflowId, _options.WorkflowId) };
-        var response = _client.Call<PersistenceWorkflowStepsResponse>("persistence.workflow.steps", request, cancellationToken);
-        return response.ExecutionClaims;
-    }
-
-    /// <summary>The async form of `ExecutionClaims`.</summary>
-    public Task<IReadOnlyList<PersistenceWorkflowStepsResponseExecutionClaimsItem>> ExecutionClaimsAsync(PersistenceWorkflowStepsRequest request, CancellationToken cancellationToken = default) =>
-        Task.Run(() => ExecutionClaims(request, cancellationToken));
 
     /// <summary>Runs the host callback entry point `ish_ffi_workflow_callback_step_run`: the request, the host handler that serves every callback and the cancellation token.</summary>
     public WorkflowCallbackStepRunResponse RunHostStep(WorkflowCallbackStepRunRequest request, ToolHandler handler, CancellationToken cancellationToken = default)
@@ -2913,26 +2879,26 @@ public sealed class RunnerCheckpointStore : IDisposable, IAsyncDisposable
         }
     }
 
-    public IReadOnlyDictionary<string, JsonElement>? Get(RunnerCheckpointGetRequest request, CancellationToken cancellationToken = default)
+    public RunnerCheckpointGetResponse Get(RunnerCheckpointGetRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<RunnerCheckpointGetResponse>("runner.checkpoint.get", request, cancellationToken);
-        return response.Checkpoint;
+        return response;
     }
 
     /// <summary>The async form of `Get`.</summary>
-    public Task<IReadOnlyDictionary<string, JsonElement>?> GetAsync(RunnerCheckpointGetRequest request, CancellationToken cancellationToken = default) =>
+    public Task<RunnerCheckpointGetResponse> GetAsync(RunnerCheckpointGetRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Get(request, cancellationToken));
 
-    public IReadOnlyDictionary<string, JsonElement>? Reconcile(RunnerCheckpointReconcileRequest request, CancellationToken cancellationToken = default)
+    public RunnerCheckpointReconcileResponse Reconcile(RunnerCheckpointReconcileRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<RunnerCheckpointReconcileResponse>("runner.checkpoint.reconcile", request, cancellationToken);
-        return response.Checkpoint;
+        return response;
     }
 
     /// <summary>The async form of `Reconcile`.</summary>
-    public Task<IReadOnlyDictionary<string, JsonElement>?> ReconcileAsync(RunnerCheckpointReconcileRequest request, CancellationToken cancellationToken = default) =>
+    public Task<RunnerCheckpointReconcileResponse> ReconcileAsync(RunnerCheckpointReconcileRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Reconcile(request, cancellationToken));
 
     public void Flush(PersistenceFlushRequest request, CancellationToken cancellationToken = default)
@@ -2994,17 +2960,17 @@ public sealed class ProgressiveContext : IDisposable, IAsyncDisposable
         }
     }
 
-    public IReadOnlyList<IReadOnlyDictionary<string, JsonElement>> AgentTools(ContextAgentToolsRequest request, CancellationToken cancellationToken = default)
+    public ContextAgentToolsResponse AgentTools(ContextAgentToolsRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         request = request with { BlackboardOnly = true };
         request = request with { DefaultKey = Codec.Or(request.DefaultKey, _options.DefaultKey) };
         var response = _client.Call<ContextAgentToolsResponse>("context.agent_tools", request, cancellationToken);
-        return response.Tools;
+        return response;
     }
 
     /// <summary>The async form of `AgentTools`.</summary>
-    public Task<IReadOnlyList<IReadOnlyDictionary<string, JsonElement>>> AgentToolsAsync(ContextAgentToolsRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ContextAgentToolsResponse> AgentToolsAsync(ContextAgentToolsRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => AgentTools(request, cancellationToken));
 }
 
@@ -3060,26 +3026,26 @@ public sealed class BoundedMailbox : IDisposable, IAsyncDisposable
         }
     }
 
-    public long Send(EventsMailboxSendRequest request, CancellationToken cancellationToken = default)
+    public EventsMailboxSendResponse Send(EventsMailboxSendRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<EventsMailboxSendResponse>("events.mailbox.send", request, cancellationToken);
-        return response.Sequence;
+        return response;
     }
 
     /// <summary>The async form of `Send`.</summary>
-    public Task<long> SendAsync(EventsMailboxSendRequest request, CancellationToken cancellationToken = default) =>
+    public Task<EventsMailboxSendResponse> SendAsync(EventsMailboxSendRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Send(request, cancellationToken));
 
-    public EventsMailboxPopResponseMessage? Pop(EventsMailboxPopRequest request, CancellationToken cancellationToken = default)
+    public EventsMailboxPopResponse Pop(EventsMailboxPopRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<EventsMailboxPopResponse>("events.mailbox.pop", request, cancellationToken);
-        return response.Message;
+        return response;
     }
 
     /// <summary>The async form of `Pop`.</summary>
-    public Task<EventsMailboxPopResponseMessage?> PopAsync(EventsMailboxPopRequest request, CancellationToken cancellationToken = default) =>
+    public Task<EventsMailboxPopResponse> PopAsync(EventsMailboxPopRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Pop(request, cancellationToken));
 
     public EventsMailboxStatsResponse Stats(EventsMailboxStatsRequest request, CancellationToken cancellationToken = default)
@@ -3093,81 +3059,26 @@ public sealed class BoundedMailbox : IDisposable, IAsyncDisposable
     public Task<EventsMailboxStatsResponse> StatsAsync(EventsMailboxStatsRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Stats(request, cancellationToken));
 
-    public IReadOnlyList<EventsMailboxDeliveryGapsResponseDeliveryGapsItem> DrainDeliveryGaps(EventsMailboxDeliveryGapsRequest request, CancellationToken cancellationToken = default)
+    public EventsMailboxDeliveryGapsResponse DrainDeliveryGaps(EventsMailboxDeliveryGapsRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<EventsMailboxDeliveryGapsResponse>("events.mailbox.delivery_gaps", request, cancellationToken);
-        return response.DeliveryGaps;
+        return response;
     }
 
     /// <summary>The async form of `DrainDeliveryGaps`.</summary>
-    public Task<IReadOnlyList<EventsMailboxDeliveryGapsResponseDeliveryGapsItem>> DrainDeliveryGapsAsync(EventsMailboxDeliveryGapsRequest request, CancellationToken cancellationToken = default) =>
+    public Task<EventsMailboxDeliveryGapsResponse> DrainDeliveryGapsAsync(EventsMailboxDeliveryGapsRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => DrainDeliveryGaps(request, cancellationToken));
 
-    public EventsMailboxTelemetryTagsResponseTags StaticTelemetryTags(EventsMailboxTelemetryTagsRequest request, CancellationToken cancellationToken = default)
+    public EventsMailboxTelemetryTagsResponse StaticTelemetryTags(EventsMailboxTelemetryTagsRequest request, CancellationToken cancellationToken = default)
     {
         var response = _client.Call<EventsMailboxTelemetryTagsResponse>("events.mailbox.telemetry_tags", request, cancellationToken);
-        return response.Tags;
+        return response;
     }
 
     /// <summary>The async form of `StaticTelemetryTags`.</summary>
-    public Task<EventsMailboxTelemetryTagsResponseTags> StaticTelemetryTagsAsync(EventsMailboxTelemetryTagsRequest request, CancellationToken cancellationToken = default) =>
+    public Task<EventsMailboxTelemetryTagsResponse> StaticTelemetryTagsAsync(EventsMailboxTelemetryTagsRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => StaticTelemetryTags(request, cancellationToken));
-
-    public long Len(EventsMailboxStatsRequest request, CancellationToken cancellationToken = default)
-    {
-        request = request with { Handle = _handle.Id() };
-        var response = _client.Call<EventsMailboxStatsResponse>("events.mailbox.stats", request, cancellationToken);
-        return response.Len;
-    }
-
-    /// <summary>The async form of `Len`.</summary>
-    public Task<long> LenAsync(EventsMailboxStatsRequest request, CancellationToken cancellationToken = default) =>
-        Task.Run(() => Len(request, cancellationToken));
-
-    public bool IsEmpty(EventsMailboxStatsRequest request, CancellationToken cancellationToken = default)
-    {
-        request = request with { Handle = _handle.Id() };
-        var response = _client.Call<EventsMailboxStatsResponse>("events.mailbox.stats", request, cancellationToken);
-        return response.IsEmpty;
-    }
-
-    /// <summary>The async form of `IsEmpty`.</summary>
-    public Task<bool> IsEmptyAsync(EventsMailboxStatsRequest request, CancellationToken cancellationToken = default) =>
-        Task.Run(() => IsEmpty(request, cancellationToken));
-
-    public long CurrentBytes(EventsMailboxStatsRequest request, CancellationToken cancellationToken = default)
-    {
-        request = request with { Handle = _handle.Id() };
-        var response = _client.Call<EventsMailboxStatsResponse>("events.mailbox.stats", request, cancellationToken);
-        return response.CurrentBytes;
-    }
-
-    /// <summary>The async form of `CurrentBytes`.</summary>
-    public Task<long> CurrentBytesAsync(EventsMailboxStatsRequest request, CancellationToken cancellationToken = default) =>
-        Task.Run(() => CurrentBytes(request, cancellationToken));
-
-    public EventsMailboxStatsResponseQuota Quota(EventsMailboxStatsRequest request, CancellationToken cancellationToken = default)
-    {
-        request = request with { Handle = _handle.Id() };
-        var response = _client.Call<EventsMailboxStatsResponse>("events.mailbox.stats", request, cancellationToken);
-        return response.Quota;
-    }
-
-    /// <summary>The async form of `Quota`.</summary>
-    public Task<EventsMailboxStatsResponseQuota> QuotaAsync(EventsMailboxStatsRequest request, CancellationToken cancellationToken = default) =>
-        Task.Run(() => Quota(request, cancellationToken));
-
-    public EventsMailboxStatsResponseOverflowPolicy OverflowPolicy(EventsMailboxStatsRequest request, CancellationToken cancellationToken = default)
-    {
-        request = request with { Handle = _handle.Id() };
-        var response = _client.Call<EventsMailboxStatsResponse>("events.mailbox.stats", request, cancellationToken);
-        return response.OverflowPolicy;
-    }
-
-    /// <summary>The async form of `OverflowPolicy`.</summary>
-    public Task<EventsMailboxStatsResponseOverflowPolicy> OverflowPolicyAsync(EventsMailboxStatsRequest request, CancellationToken cancellationToken = default) =>
-        Task.Run(() => OverflowPolicy(request, cancellationToken));
 }
 
 /// <summary>The ContextOffloader class: has no handle.</summary>
@@ -3207,14 +3118,14 @@ public sealed class ContextOffloader : IDisposable, IAsyncDisposable
         }
     }
 
-    public string? Offload(ContextOffloadOutputRequest request, CancellationToken cancellationToken = default)
+    public ContextOffloadOutputResponse Offload(ContextOffloadOutputRequest request, CancellationToken cancellationToken = default)
     {
         var response = _client.Call<ContextOffloadOutputResponse>("context.offload_output", request, cancellationToken);
-        return response.Offloaded;
+        return response;
     }
 
     /// <summary>The async form of `Offload`.</summary>
-    public Task<string?> OffloadAsync(ContextOffloadOutputRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ContextOffloadOutputResponse> OffloadAsync(ContextOffloadOutputRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Offload(request, cancellationToken));
 }
 
@@ -3255,14 +3166,14 @@ public sealed class PromptCache : IDisposable, IAsyncDisposable
         }
     }
 
-    public ModelCacheableTextResponseBlock MarkCacheableText(ModelCacheableTextRequest request, CancellationToken cancellationToken = default)
+    public ModelCacheableTextResponse MarkCacheableText(ModelCacheableTextRequest request, CancellationToken cancellationToken = default)
     {
         var response = _client.Call<ModelCacheableTextResponse>("model.cacheable_text", request, cancellationToken);
-        return response.Block;
+        return response;
     }
 
     /// <summary>The async form of `MarkCacheableText`.</summary>
-    public Task<ModelCacheableTextResponseBlock> MarkCacheableTextAsync(ModelCacheableTextRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ModelCacheableTextResponse> MarkCacheableTextAsync(ModelCacheableTextRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => MarkCacheableText(request, cancellationToken));
 }
 
@@ -3315,17 +3226,17 @@ public sealed class RemoteAgent : IDisposable, IAsyncDisposable
         }
     }
 
-    public IReadOnlyDictionary<string, JsonElement> Run(RemoteAgentRunRequest request, CancellationToken cancellationToken = default)
+    public RemoteAgentRunResponse Run(RemoteAgentRunRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Url = Codec.Or(request.Url, _options.Url) };
         request = request with { ApiKey = Codec.Or(request.ApiKey, _options.ApiKey) };
         request = request with { Timeout = Codec.Or(request.Timeout, _options.Timeout) };
         var response = _client.Call<RemoteAgentRunResponse>("remote_agent.run", request, cancellationToken);
-        return response.Result;
+        return response;
     }
 
     /// <summary>The async form of `Run`.</summary>
-    public Task<IReadOnlyDictionary<string, JsonElement>> RunAsync(RemoteAgentRunRequest request, CancellationToken cancellationToken = default) =>
+    public Task<RemoteAgentRunResponse> RunAsync(RemoteAgentRunRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Run(request, cancellationToken));
 }
 
@@ -3367,14 +3278,14 @@ public sealed class ToolDefinitions : IDisposable, IAsyncDisposable
     }
 
     /// <summary>A tool definition as an OpenAI function tool.</summary>
-    public ToolOpenaiToolResponseTool ToOpenaiTool(ToolOpenaiToolRequest request, CancellationToken cancellationToken = default)
+    public ToolOpenaiToolResponse ToOpenaiTool(ToolOpenaiToolRequest request, CancellationToken cancellationToken = default)
     {
         var response = _client.Call<ToolOpenaiToolResponse>("tool.openai_tool", request, cancellationToken);
-        return response.Tool;
+        return response;
     }
 
     /// <summary>The async form of `ToOpenaiTool`.</summary>
-    public Task<ToolOpenaiToolResponseTool> ToOpenaiToolAsync(ToolOpenaiToolRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ToolOpenaiToolResponse> ToOpenaiToolAsync(ToolOpenaiToolRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ToOpenaiTool(request, cancellationToken));
 }
 
@@ -3430,25 +3341,25 @@ public sealed class GuardrailChecker : IDisposable, IAsyncDisposable
         }
     }
 
-    public GuardrailCheckResponseViolation? Check(GuardrailCheckRequest request, CancellationToken cancellationToken = default)
+    public GuardrailCheckResponse Check(GuardrailCheckRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<GuardrailCheckResponse>("guardrail.check", request, cancellationToken);
-        return response.Violation;
+        return response;
     }
 
     /// <summary>The async form of `Check`.</summary>
-    public Task<GuardrailCheckResponseViolation?> CheckAsync(GuardrailCheckRequest request, CancellationToken cancellationToken = default) =>
+    public Task<GuardrailCheckResponse> CheckAsync(GuardrailCheckRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Check(request, cancellationToken));
 
-    public GuardrailCheckAllResponseViolation? CheckAll(GuardrailCheckAllRequest request, CancellationToken cancellationToken = default)
+    public GuardrailCheckAllResponse CheckAll(GuardrailCheckAllRequest request, CancellationToken cancellationToken = default)
     {
         var response = _client.Call<GuardrailCheckAllResponse>("guardrail.check_all", request, cancellationToken);
-        return response.Violation;
+        return response;
     }
 
     /// <summary>The async form of `CheckAll`.</summary>
-    public Task<GuardrailCheckAllResponseViolation?> CheckAllAsync(GuardrailCheckAllRequest request, CancellationToken cancellationToken = default) =>
+    public Task<GuardrailCheckAllResponse> CheckAllAsync(GuardrailCheckAllRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => CheckAll(request, cancellationToken));
 }
 
@@ -3538,15 +3449,15 @@ public sealed class CycleDetector : IDisposable, IAsyncDisposable
     public Task<CycleDetectorBeforeToolResponse> BeforeToolAsync(CycleDetectorBeforeToolRequest? request = null, CancellationToken cancellationToken = default) =>
         Task.Run(() => BeforeTool(request, cancellationToken));
 
-    public IReadOnlyList<CycleDetectorHistoryResponseCyclesItem> History(CycleDetectorHistoryRequest request, CancellationToken cancellationToken = default)
+    public CycleDetectorHistoryResponse History(CycleDetectorHistoryRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<CycleDetectorHistoryResponse>("cycle_detector.history", request, cancellationToken);
-        return response.Cycles;
+        return response;
     }
 
     /// <summary>The async form of `History`.</summary>
-    public Task<IReadOnlyList<CycleDetectorHistoryResponseCyclesItem>> HistoryAsync(CycleDetectorHistoryRequest request, CancellationToken cancellationToken = default) =>
+    public Task<CycleDetectorHistoryResponse> HistoryAsync(CycleDetectorHistoryRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => History(request, cancellationToken));
 }
 
@@ -3602,15 +3513,15 @@ public sealed class ObjectTable : IDisposable, IAsyncDisposable
         }
     }
 
-    public string Store(DataObjectStoreRequest request, CancellationToken cancellationToken = default)
+    public DataObjectStoreResponse Store(DataObjectStoreRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<DataObjectStoreResponse>("data.object.store", request, cancellationToken);
-        return response.Reference;
+        return response;
     }
 
     /// <summary>The async form of `Store`.</summary>
-    public Task<string> StoreAsync(DataObjectStoreRequest request, CancellationToken cancellationToken = default) =>
+    public Task<DataObjectStoreResponse> StoreAsync(DataObjectStoreRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Store(request, cancellationToken));
 
     public DataObjectGetResponse Get(DataObjectGetRequest request, CancellationToken cancellationToken = default)
@@ -3624,37 +3535,37 @@ public sealed class ObjectTable : IDisposable, IAsyncDisposable
     public Task<DataObjectGetResponse> GetAsync(DataObjectGetRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Get(request, cancellationToken));
 
-    public string? GetString(DataObjectGetStrRequest request, CancellationToken cancellationToken = default)
+    public DataObjectGetStrResponse GetString(DataObjectGetStrRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<DataObjectGetStrResponse>("data.object.get_str", request, cancellationToken);
-        return response.Text;
+        return response;
     }
 
     /// <summary>The async form of `GetString`.</summary>
-    public Task<string?> GetStringAsync(DataObjectGetStrRequest request, CancellationToken cancellationToken = default) =>
+    public Task<DataObjectGetStrResponse> GetStringAsync(DataObjectGetStrRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => GetString(request, cancellationToken));
 
-    public bool Contains(DataObjectContainsRequest request, CancellationToken cancellationToken = default)
+    public DataObjectContainsResponse Contains(DataObjectContainsRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<DataObjectContainsResponse>("data.object.contains", request, cancellationToken);
-        return response.Contains;
+        return response;
     }
 
     /// <summary>The async form of `Contains`.</summary>
-    public Task<bool> ContainsAsync(DataObjectContainsRequest request, CancellationToken cancellationToken = default) =>
+    public Task<DataObjectContainsResponse> ContainsAsync(DataObjectContainsRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Contains(request, cancellationToken));
 
-    public bool Delete(DataObjectDeleteRequest request, CancellationToken cancellationToken = default)
+    public DataObjectDeleteResponse Delete(DataObjectDeleteRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<DataObjectDeleteResponse>("data.object.delete", request, cancellationToken);
-        return response.Deleted;
+        return response;
     }
 
     /// <summary>The async form of `Delete`.</summary>
-    public Task<bool> DeleteAsync(DataObjectDeleteRequest request, CancellationToken cancellationToken = default) =>
+    public Task<DataObjectDeleteResponse> DeleteAsync(DataObjectDeleteRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Delete(request, cancellationToken));
 
     public void Clear(DataObjectClearRequest request, CancellationToken cancellationToken = default)
@@ -3667,15 +3578,15 @@ public sealed class ObjectTable : IDisposable, IAsyncDisposable
     public Task ClearAsync(DataObjectClearRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Clear(request, cancellationToken));
 
-    public long Len(DataObjectLenRequest request, CancellationToken cancellationToken = default)
+    public DataObjectLenResponse Len(DataObjectLenRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<DataObjectLenResponse>("data.object.len", request, cancellationToken);
-        return response.Count;
+        return response;
     }
 
     /// <summary>The async form of `Len`.</summary>
-    public Task<long> LenAsync(DataObjectLenRequest request, CancellationToken cancellationToken = default) =>
+    public Task<DataObjectLenResponse> LenAsync(DataObjectLenRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Len(request, cancellationToken));
 }
 
@@ -3753,48 +3664,48 @@ public sealed class BlobTable : IDisposable, IAsyncDisposable
     public Task<DataBlobGetResponse> GetAsync(DataBlobGetRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Get(request, cancellationToken));
 
-    public DataBlobMetadataResponseMetadata? Metadata(DataBlobMetadataRequest request, CancellationToken cancellationToken = default)
+    public DataBlobMetadataResponse Metadata(DataBlobMetadataRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<DataBlobMetadataResponse>("data.blob.metadata", request, cancellationToken);
-        return response.Metadata;
+        return response;
     }
 
     /// <summary>The async form of `Metadata`.</summary>
-    public Task<DataBlobMetadataResponseMetadata?> MetadataAsync(DataBlobMetadataRequest request, CancellationToken cancellationToken = default) =>
+    public Task<DataBlobMetadataResponse> MetadataAsync(DataBlobMetadataRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Metadata(request, cancellationToken));
 
-    public bool? Contains(DataBlobContainsRequest request, CancellationToken cancellationToken = default)
+    public DataBlobContainsResponse Contains(DataBlobContainsRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<DataBlobContainsResponse>("data.blob.contains", request, cancellationToken);
-        return response.Contains;
+        return response;
     }
 
     /// <summary>The async form of `Contains`.</summary>
-    public Task<bool?> ContainsAsync(DataBlobContainsRequest request, CancellationToken cancellationToken = default) =>
+    public Task<DataBlobContainsResponse> ContainsAsync(DataBlobContainsRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Contains(request, cancellationToken));
 
-    public string? GetPath(DataBlobPathRequest request, CancellationToken cancellationToken = default)
+    public DataBlobPathResponse GetPath(DataBlobPathRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<DataBlobPathResponse>("data.blob.path", request, cancellationToken);
-        return response.Path;
+        return response;
     }
 
     /// <summary>The async form of `GetPath`.</summary>
-    public Task<string?> GetPathAsync(DataBlobPathRequest request, CancellationToken cancellationToken = default) =>
+    public Task<DataBlobPathResponse> GetPathAsync(DataBlobPathRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => GetPath(request, cancellationToken));
 
-    public bool Delete(DataBlobDeleteRequest request, CancellationToken cancellationToken = default)
+    public DataBlobDeleteResponse Delete(DataBlobDeleteRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<DataBlobDeleteResponse>("data.blob.delete", request, cancellationToken);
-        return response.Deleted;
+        return response;
     }
 
     /// <summary>The async form of `Delete`.</summary>
-    public Task<bool> DeleteAsync(DataBlobDeleteRequest request, CancellationToken cancellationToken = default) =>
+    public Task<DataBlobDeleteResponse> DeleteAsync(DataBlobDeleteRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Delete(request, cancellationToken));
 
     public void Clear(DataBlobClearRequest request, CancellationToken cancellationToken = default)
@@ -3838,49 +3749,16 @@ public sealed class BlobTable : IDisposable, IAsyncDisposable
     public Task<DataBlobCacheStatsResponse> CacheStatsAsync(DataBlobCacheStatsRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => CacheStats(request, cancellationToken));
 
-    public long? CachedBytes(DataBlobCacheStatsRequest request, CancellationToken cancellationToken = default)
-    {
-        request = request with { Handle = _handle.Id() };
-        var response = _client.Call<DataBlobCacheStatsResponse>("data.blob.cache_stats", request, cancellationToken);
-        return response.CachedBytes;
-    }
-
-    /// <summary>The async form of `CachedBytes`.</summary>
-    public Task<long?> CachedBytesAsync(DataBlobCacheStatsRequest request, CancellationToken cancellationToken = default) =>
-        Task.Run(() => CachedBytes(request, cancellationToken));
-
-    public long? CacheCapacityBytes(DataBlobCacheStatsRequest request, CancellationToken cancellationToken = default)
-    {
-        request = request with { Handle = _handle.Id() };
-        var response = _client.Call<DataBlobCacheStatsResponse>("data.blob.cache_stats", request, cancellationToken);
-        return response.CacheCapacityBytes;
-    }
-
-    /// <summary>The async form of `CacheCapacityBytes`.</summary>
-    public Task<long?> CacheCapacityBytesAsync(DataBlobCacheStatsRequest request, CancellationToken cancellationToken = default) =>
-        Task.Run(() => CacheCapacityBytes(request, cancellationToken));
-
-    public long Len(DataBlobLenRequest request, CancellationToken cancellationToken = default)
+    public DataBlobLenResponse Len(DataBlobLenRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<DataBlobLenResponse>("data.blob.len", request, cancellationToken);
-        return response.Len;
+        return response;
     }
 
     /// <summary>The async form of `Len`.</summary>
-    public Task<long> LenAsync(DataBlobLenRequest request, CancellationToken cancellationToken = default) =>
+    public Task<DataBlobLenResponse> LenAsync(DataBlobLenRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Len(request, cancellationToken));
-
-    public bool IsEmpty(DataBlobLenRequest request, CancellationToken cancellationToken = default)
-    {
-        request = request with { Handle = _handle.Id() };
-        var response = _client.Call<DataBlobLenResponse>("data.blob.len", request, cancellationToken);
-        return response.IsEmpty;
-    }
-
-    /// <summary>The async form of `IsEmpty`.</summary>
-    public Task<bool> IsEmptyAsync(DataBlobLenRequest request, CancellationToken cancellationToken = default) =>
-        Task.Run(() => IsEmpty(request, cancellationToken));
 }
 
 /// <summary>The Scratchpad class: scratchpad.</summary>
@@ -3950,15 +3828,15 @@ public sealed class Scratchpad : IDisposable, IAsyncDisposable
     public Task SetAsync(ScratchpadSetRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Set(request, cancellationToken));
 
-    public JsonElement Get(ScratchpadGetRequest request, CancellationToken cancellationToken = default)
+    public ScratchpadGetResponse Get(ScratchpadGetRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<ScratchpadGetResponse>("scratchpad.get", request, cancellationToken);
-        return response.Value;
+        return response;
     }
 
     /// <summary>The async form of `Get`.</summary>
-    public Task<JsonElement> GetAsync(ScratchpadGetRequest request, CancellationToken cancellationToken = default) =>
+    public Task<ScratchpadGetResponse> GetAsync(ScratchpadGetRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Get(request, cancellationToken));
 
     public ScratchpadExportResponse Export(ScratchpadExportRequest request, CancellationToken cancellationToken = default)
@@ -4058,114 +3936,81 @@ public sealed class SecretMasker : IDisposable, IAsyncDisposable
     public Task<SecurityMaskerInfoResponse> InfoAsync(SecurityMaskerInfoRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Info(request, cancellationToken));
 
-    public string SessionId(SecurityMaskerInfoRequest request, CancellationToken cancellationToken = default)
-    {
-        request = request with { Handle = _handle.Id() };
-        var response = _client.Call<SecurityMaskerInfoResponse>("security.masker.info", request, cancellationToken);
-        return response.SessionId;
-    }
-
-    /// <summary>The async form of `SessionId`.</summary>
-    public Task<string> SessionIdAsync(SecurityMaskerInfoRequest request, CancellationToken cancellationToken = default) =>
-        Task.Run(() => SessionId(request, cancellationToken));
-
-    public string TenantId(SecurityMaskerInfoRequest request, CancellationToken cancellationToken = default)
-    {
-        request = request with { Handle = _handle.Id() };
-        var response = _client.Call<SecurityMaskerInfoResponse>("security.masker.info", request, cancellationToken);
-        return response.TenantId;
-    }
-
-    /// <summary>The async form of `TenantId`.</summary>
-    public Task<string> TenantIdAsync(SecurityMaskerInfoRequest request, CancellationToken cancellationToken = default) =>
-        Task.Run(() => TenantId(request, cancellationToken));
-
-    public double DefaultTtlSecs(SecurityMaskerInfoRequest request, CancellationToken cancellationToken = default)
-    {
-        request = request with { Handle = _handle.Id() };
-        var response = _client.Call<SecurityMaskerInfoResponse>("security.masker.info", request, cancellationToken);
-        return response.DefaultTtlSecs;
-    }
-
-    /// <summary>The async form of `DefaultTtlSecs`.</summary>
-    public Task<double> DefaultTtlSecsAsync(SecurityMaskerInfoRequest request, CancellationToken cancellationToken = default) =>
-        Task.Run(() => DefaultTtlSecs(request, cancellationToken));
-
-    public bool HasToken(SecurityMaskerHasRequest request, CancellationToken cancellationToken = default)
+    public SecurityMaskerHasResponse HasToken(SecurityMaskerHasRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<SecurityMaskerHasResponse>("security.masker.has", request, cancellationToken);
-        return response.HasToken;
+        return response;
     }
 
     /// <summary>The async form of `HasToken`.</summary>
-    public Task<bool> HasTokenAsync(SecurityMaskerHasRequest request, CancellationToken cancellationToken = default) =>
+    public Task<SecurityMaskerHasResponse> HasTokenAsync(SecurityMaskerHasRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => HasToken(request, cancellationToken));
 
-    public bool IsValidToken(SecurityMaskerValidRequest request, CancellationToken cancellationToken = default)
+    public SecurityMaskerValidResponse IsValidToken(SecurityMaskerValidRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<SecurityMaskerValidResponse>("security.masker.valid", request, cancellationToken);
-        return response.Valid;
+        return response;
     }
 
     /// <summary>The async form of `IsValidToken`.</summary>
-    public Task<bool> IsValidTokenAsync(SecurityMaskerValidRequest request, CancellationToken cancellationToken = default) =>
+    public Task<SecurityMaskerValidResponse> IsValidTokenAsync(SecurityMaskerValidRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => IsValidToken(request, cancellationToken));
 
-    public bool RevokeToken(SecurityMaskerRevokeRequest request, CancellationToken cancellationToken = default)
+    public SecurityMaskerRevokeResponse RevokeToken(SecurityMaskerRevokeRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<SecurityMaskerRevokeResponse>("security.masker.revoke", request, cancellationToken);
-        return response.Revoked;
+        return response;
     }
 
     /// <summary>The async form of `RevokeToken`.</summary>
-    public Task<bool> RevokeTokenAsync(SecurityMaskerRevokeRequest request, CancellationToken cancellationToken = default) =>
+    public Task<SecurityMaskerRevokeResponse> RevokeTokenAsync(SecurityMaskerRevokeRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => RevokeToken(request, cancellationToken));
 
-    public string Register(SecurityMaskerRegisterRequest request, CancellationToken cancellationToken = default)
+    public SecurityMaskerRegisterResponse Register(SecurityMaskerRegisterRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<SecurityMaskerRegisterResponse>("security.masker.register", request, cancellationToken);
-        return response.Reference;
+        return response;
     }
 
     /// <summary>The async form of `Register`.</summary>
-    public Task<string> RegisterAsync(SecurityMaskerRegisterRequest request, CancellationToken cancellationToken = default) =>
+    public Task<SecurityMaskerRegisterResponse> RegisterAsync(SecurityMaskerRegisterRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Register(request, cancellationToken));
 
-    public string RegisterCapability(SecurityMaskerRegisterCapabilityRequest request, CancellationToken cancellationToken = default)
+    public SecurityMaskerRegisterCapabilityResponse RegisterCapability(SecurityMaskerRegisterCapabilityRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<SecurityMaskerRegisterCapabilityResponse>("security.masker.register_capability", request, cancellationToken);
-        return response.Reference;
+        return response;
     }
 
     /// <summary>The async form of `RegisterCapability`.</summary>
-    public Task<string> RegisterCapabilityAsync(SecurityMaskerRegisterCapabilityRequest request, CancellationToken cancellationToken = default) =>
+    public Task<SecurityMaskerRegisterCapabilityResponse> RegisterCapabilityAsync(SecurityMaskerRegisterCapabilityRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => RegisterCapability(request, cancellationToken));
 
-    public string Mask(SecurityMaskerMaskRequest request, CancellationToken cancellationToken = default)
+    public SecurityMaskerMaskResponse Mask(SecurityMaskerMaskRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<SecurityMaskerMaskResponse>("security.masker.mask", request, cancellationToken);
-        return response.Text;
+        return response;
     }
 
     /// <summary>The async form of `Mask`.</summary>
-    public Task<string> MaskAsync(SecurityMaskerMaskRequest request, CancellationToken cancellationToken = default) =>
+    public Task<SecurityMaskerMaskResponse> MaskAsync(SecurityMaskerMaskRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Mask(request, cancellationToken));
 
-    public string UnmaskText(SecurityMaskerUnmaskRequest request, CancellationToken cancellationToken = default)
+    public SecurityMaskerUnmaskResponse UnmaskText(SecurityMaskerUnmaskRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<SecurityMaskerUnmaskResponse>("security.masker.unmask", request, cancellationToken);
-        return response.Text;
+        return response;
     }
 
     /// <summary>The async form of `UnmaskText`.</summary>
-    public Task<string> UnmaskTextAsync(SecurityMaskerUnmaskRequest request, CancellationToken cancellationToken = default) =>
+    public Task<SecurityMaskerUnmaskResponse> UnmaskTextAsync(SecurityMaskerUnmaskRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => UnmaskText(request, cancellationToken));
 
     public JsonElement UnmaskNested(SecurityMaskerUnmaskNestedRequest request, CancellationToken cancellationToken = default)
@@ -4191,15 +4036,15 @@ public sealed class SecretMasker : IDisposable, IAsyncDisposable
     public Task<SecurityMaskerUnmaskNestedHostResponse> UnmaskNestedHostAsync(SecurityMaskerUnmaskNestedHostRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => UnmaskNestedHost(request, cancellationToken));
 
-    public string ResolveSecretReference(SecurityMaskerResolveRequest request, CancellationToken cancellationToken = default)
+    public SecurityMaskerResolveResponse ResolveSecretReference(SecurityMaskerResolveRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<SecurityMaskerResolveResponse>("security.masker.resolve", request, cancellationToken);
-        return response.Secret;
+        return response;
     }
 
     /// <summary>The async form of `ResolveSecretReference`.</summary>
-    public Task<string> ResolveSecretReferenceAsync(SecurityMaskerResolveRequest request, CancellationToken cancellationToken = default) =>
+    public Task<SecurityMaskerResolveResponse> ResolveSecretReferenceAsync(SecurityMaskerResolveRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ResolveSecretReference(request, cancellationToken));
 }
 
@@ -4240,37 +4085,37 @@ public sealed class SecurityClient : IDisposable, IAsyncDisposable
         }
     }
 
-    public string Sanitize(SecuritySanitizeRequest? request = null, CancellationToken cancellationToken = default)
+    public SecuritySanitizeResponse Sanitize(SecuritySanitizeRequest? request = null, CancellationToken cancellationToken = default)
     {
         request ??= new SecuritySanitizeRequest();
         var response = _client.Call<SecuritySanitizeResponse>("security.sanitize", request, cancellationToken);
-        return response.Sanitized;
+        return response;
     }
 
     /// <summary>The async form of `Sanitize`.</summary>
-    public Task<string> SanitizeAsync(SecuritySanitizeRequest? request = null, CancellationToken cancellationToken = default) =>
+    public Task<SecuritySanitizeResponse> SanitizeAsync(SecuritySanitizeRequest? request = null, CancellationToken cancellationToken = default) =>
         Task.Run(() => Sanitize(request, cancellationToken));
 
-    public bool CheckDomain(SecurityCheckDomainRequest? request = null, CancellationToken cancellationToken = default)
+    public SecurityCheckDomainResponse CheckDomain(SecurityCheckDomainRequest? request = null, CancellationToken cancellationToken = default)
     {
         request ??= new SecurityCheckDomainRequest();
         var response = _client.Call<SecurityCheckDomainResponse>("security.check_domain", request, cancellationToken);
-        return response.Allowed;
+        return response;
     }
 
     /// <summary>The async form of `CheckDomain`.</summary>
-    public Task<bool> CheckDomainAsync(SecurityCheckDomainRequest? request = null, CancellationToken cancellationToken = default) =>
+    public Task<SecurityCheckDomainResponse> CheckDomainAsync(SecurityCheckDomainRequest? request = null, CancellationToken cancellationToken = default) =>
         Task.Run(() => CheckDomain(request, cancellationToken));
 
-    public string? FindForgedSecret(SecurityFindForgedSecretRequest? request = null, CancellationToken cancellationToken = default)
+    public SecurityFindForgedSecretResponse FindForgedSecret(SecurityFindForgedSecretRequest? request = null, CancellationToken cancellationToken = default)
     {
         request ??= new SecurityFindForgedSecretRequest();
         var response = _client.Call<SecurityFindForgedSecretResponse>("security.find_forged_secret", request, cancellationToken);
-        return response.Path;
+        return response;
     }
 
     /// <summary>The async form of `FindForgedSecret`.</summary>
-    public Task<string?> FindForgedSecretAsync(SecurityFindForgedSecretRequest? request = null, CancellationToken cancellationToken = default) =>
+    public Task<SecurityFindForgedSecretResponse> FindForgedSecretAsync(SecurityFindForgedSecretRequest? request = null, CancellationToken cancellationToken = default) =>
         Task.Run(() => FindForgedSecret(request, cancellationToken));
 }
 
@@ -4331,48 +4176,48 @@ public sealed class EventBus : IDisposable, IAsyncDisposable
     /// <summary>`grammar` of the creator's answer (absent for an attached or borrowed handle).</summary>
     public EventsCreateResponseGrammar? TopicGrammar => _created?.Grammar;
 
-    public EventsPublishResponseEvent Publish(EventsPublishRequest request, CancellationToken cancellationToken = default)
+    public EventsPublishResponse Publish(EventsPublishRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<EventsPublishResponse>("events.publish", request, cancellationToken);
-        return response.Event;
+        return response;
     }
 
     /// <summary>The async form of `Publish`.</summary>
-    public Task<EventsPublishResponseEvent> PublishAsync(EventsPublishRequest request, CancellationToken cancellationToken = default) =>
+    public Task<EventsPublishResponse> PublishAsync(EventsPublishRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Publish(request, cancellationToken));
 
-    public IReadOnlyList<EventsPublishBatchResponseEventsItem> PublishBatch(EventsPublishBatchRequest request, CancellationToken cancellationToken = default)
+    public EventsPublishBatchResponse PublishBatch(EventsPublishBatchRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<EventsPublishBatchResponse>("events.publish_batch", request, cancellationToken);
-        return response.Events;
+        return response;
     }
 
     /// <summary>The async form of `PublishBatch`.</summary>
-    public Task<IReadOnlyList<EventsPublishBatchResponseEventsItem>> PublishBatchAsync(EventsPublishBatchRequest request, CancellationToken cancellationToken = default) =>
+    public Task<EventsPublishBatchResponse> PublishBatchAsync(EventsPublishBatchRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => PublishBatch(request, cancellationToken));
 
-    public string? Subscribe(EventsSubscribeRequest request, CancellationToken cancellationToken = default)
+    public EventsSubscribeResponse Subscribe(EventsSubscribeRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<EventsSubscribeResponse>("events.subscribe", request, cancellationToken);
-        return response.Subscription;
+        return response;
     }
 
     /// <summary>The async form of `Subscribe`.</summary>
-    public Task<string?> SubscribeAsync(EventsSubscribeRequest request, CancellationToken cancellationToken = default) =>
+    public Task<EventsSubscribeResponse> SubscribeAsync(EventsSubscribeRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Subscribe(request, cancellationToken));
 
-    public bool Unsubscribe(EventsUnsubscribeRequest request, CancellationToken cancellationToken = default)
+    public EventsUnsubscribeResponse Unsubscribe(EventsUnsubscribeRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<EventsUnsubscribeResponse>("events.unsubscribe", request, cancellationToken);
-        return response.Unsubscribed;
+        return response;
     }
 
     /// <summary>The async form of `Unsubscribe`.</summary>
-    public Task<bool> UnsubscribeAsync(EventsUnsubscribeRequest request, CancellationToken cancellationToken = default) =>
+    public Task<EventsUnsubscribeResponse> UnsubscribeAsync(EventsUnsubscribeRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Unsubscribe(request, cancellationToken));
 
     public EventsPollResponse Poll(EventsPollRequest request, CancellationToken cancellationToken = default)
@@ -4386,15 +4231,15 @@ public sealed class EventBus : IDisposable, IAsyncDisposable
     public Task<EventsPollResponse> PollAsync(EventsPollRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Poll(request, cancellationToken));
 
-    public IReadOnlyList<EventsHistoryResponseEventsItem> History(EventsHistoryRequest request, CancellationToken cancellationToken = default)
+    public EventsHistoryResponse History(EventsHistoryRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<EventsHistoryResponse>("events.history", request, cancellationToken);
-        return response.Events;
+        return response;
     }
 
     /// <summary>The async form of `History`.</summary>
-    public Task<IReadOnlyList<EventsHistoryResponseEventsItem>> HistoryAsync(EventsHistoryRequest request, CancellationToken cancellationToken = default) =>
+    public Task<EventsHistoryResponse> HistoryAsync(EventsHistoryRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => History(request, cancellationToken));
 
     public void ClearHistory(EventsClearHistoryRequest request, CancellationToken cancellationToken = default)
@@ -4407,38 +4252,38 @@ public sealed class EventBus : IDisposable, IAsyncDisposable
     public Task ClearHistoryAsync(EventsClearHistoryRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ClearHistory(request, cancellationToken));
 
-    public IReadOnlyList<EventsInboxResponseEventsItem> Inbox(EventsInboxRequest request, CancellationToken cancellationToken = default)
+    public EventsInboxResponse Inbox(EventsInboxRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<EventsInboxResponse>("events.inbox", request, cancellationToken);
-        return response.Events;
+        return response;
     }
 
     /// <summary>The async form of `Inbox`.</summary>
-    public Task<IReadOnlyList<EventsInboxResponseEventsItem>> InboxAsync(EventsInboxRequest request, CancellationToken cancellationToken = default) =>
+    public Task<EventsInboxResponse> InboxAsync(EventsInboxRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Inbox(request, cancellationToken));
 
-    public bool MatchesTopic(EventsMatchesTopicRequest request, CancellationToken cancellationToken = default)
+    public EventsMatchesTopicResponse MatchesTopic(EventsMatchesTopicRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<EventsMatchesTopicResponse>("events.matches_topic", request, cancellationToken);
-        return response.Matches;
+        return response;
     }
 
     /// <summary>The async form of `MatchesTopic`.</summary>
-    public Task<bool> MatchesTopicAsync(EventsMatchesTopicRequest request, CancellationToken cancellationToken = default) =>
+    public Task<EventsMatchesTopicResponse> MatchesTopicAsync(EventsMatchesTopicRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => MatchesTopic(request, cancellationToken));
 
     /// <summary>ISH events.failures request/response</summary>
-    public IReadOnlyList<IReadOnlyDictionary<string, JsonElement>> DeliveryFailures(EventsFailuresRequest request, CancellationToken cancellationToken = default)
+    public EventsFailuresResponse DeliveryFailures(EventsFailuresRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<EventsFailuresResponse>("events.failures", request, cancellationToken);
-        return response.Failures;
+        return response;
     }
 
     /// <summary>The async form of `DeliveryFailures`.</summary>
-    public Task<IReadOnlyList<IReadOnlyDictionary<string, JsonElement>>> DeliveryFailuresAsync(EventsFailuresRequest request, CancellationToken cancellationToken = default) =>
+    public Task<EventsFailuresResponse> DeliveryFailuresAsync(EventsFailuresRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => DeliveryFailures(request, cancellationToken));
 
     /// <summary>ISH events.clear_failures request/response</summary>
@@ -4463,37 +4308,37 @@ public sealed class EventBus : IDisposable, IAsyncDisposable
     public Task RecordFailureAsync(EventsRecordFailureRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => RecordFailure(request, cancellationToken));
 
-    public string RegisterCallback(EventsCallbackRegisterRequest request, CancellationToken cancellationToken = default)
+    public EventsCallbackRegisterResponse RegisterCallback(EventsCallbackRegisterRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<EventsCallbackRegisterResponse>("events.callback.register", request, cancellationToken);
-        return response.RegistrationId;
+        return response;
     }
 
     /// <summary>The async form of `RegisterCallback`.</summary>
-    public Task<string> RegisterCallbackAsync(EventsCallbackRegisterRequest request, CancellationToken cancellationToken = default) =>
+    public Task<EventsCallbackRegisterResponse> RegisterCallbackAsync(EventsCallbackRegisterRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => RegisterCallback(request, cancellationToken));
 
-    public bool UnregisterCallback(EventsCallbackUnregisterRequest request, CancellationToken cancellationToken = default)
+    public EventsCallbackUnregisterResponse UnregisterCallback(EventsCallbackUnregisterRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<EventsCallbackUnregisterResponse>("events.callback.unregister", request, cancellationToken);
-        return response.Unregistered;
+        return response;
     }
 
     /// <summary>The async form of `UnregisterCallback`.</summary>
-    public Task<bool> UnregisterCallbackAsync(EventsCallbackUnregisterRequest request, CancellationToken cancellationToken = default) =>
+    public Task<EventsCallbackUnregisterResponse> UnregisterCallbackAsync(EventsCallbackUnregisterRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => UnregisterCallback(request, cancellationToken));
 
-    public IReadOnlyList<EventsCallbackPlanResponseCallbacksItem> CallbackPlan(EventsCallbackPlanRequest request, CancellationToken cancellationToken = default)
+    public EventsCallbackPlanResponse CallbackPlan(EventsCallbackPlanRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<EventsCallbackPlanResponse>("events.callback.plan", request, cancellationToken);
-        return response.Callbacks;
+        return response;
     }
 
     /// <summary>The async form of `CallbackPlan`.</summary>
-    public Task<IReadOnlyList<EventsCallbackPlanResponseCallbacksItem>> CallbackPlanAsync(EventsCallbackPlanRequest request, CancellationToken cancellationToken = default) =>
+    public Task<EventsCallbackPlanResponse> CallbackPlanAsync(EventsCallbackPlanRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => CallbackPlan(request, cancellationToken));
 
     public void RecordCallbackFailure(EventsCallbackFailureRequest request, CancellationToken cancellationToken = default)
@@ -4506,16 +4351,16 @@ public sealed class EventBus : IDisposable, IAsyncDisposable
     public Task RecordCallbackFailureAsync(EventsCallbackFailureRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => RecordCallbackFailure(request, cancellationToken));
 
-    public IReadOnlyList<IReadOnlyDictionary<string, JsonElement>> AgentTools(EventsAgentToolsRequest? request = null, CancellationToken cancellationToken = default)
+    public EventsAgentToolsResponse AgentTools(EventsAgentToolsRequest? request = null, CancellationToken cancellationToken = default)
     {
         request ??= new EventsAgentToolsRequest();
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<EventsAgentToolsResponse>("events.agent_tools", request, cancellationToken);
-        return response.Tools;
+        return response;
     }
 
     /// <summary>The async form of `AgentTools`.</summary>
-    public Task<IReadOnlyList<IReadOnlyDictionary<string, JsonElement>>> AgentToolsAsync(EventsAgentToolsRequest? request = null, CancellationToken cancellationToken = default) =>
+    public Task<EventsAgentToolsResponse> AgentToolsAsync(EventsAgentToolsRequest? request = null, CancellationToken cancellationToken = default) =>
         Task.Run(() => AgentTools(request, cancellationToken));
 
     public EventsToolActionResponse RunTool(EventsToolActionRequest request, CancellationToken cancellationToken = default)
@@ -4581,48 +4426,48 @@ public sealed class DurableMailbox : IDisposable, IAsyncDisposable
         }
     }
 
-    public long Send(EventsDurableMailboxSendRequest request, CancellationToken cancellationToken = default)
+    public EventsDurableMailboxSendResponse Send(EventsDurableMailboxSendRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<EventsDurableMailboxSendResponse>("events.durable_mailbox.send", request, cancellationToken);
-        return response.Sequence;
+        return response;
     }
 
     /// <summary>The async form of `Send`.</summary>
-    public Task<long> SendAsync(EventsDurableMailboxSendRequest request, CancellationToken cancellationToken = default) =>
+    public Task<EventsDurableMailboxSendResponse> SendAsync(EventsDurableMailboxSendRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Send(request, cancellationToken));
 
-    public IReadOnlyDictionary<string, JsonElement>? Pop(EventsDurableMailboxPopRequest request, CancellationToken cancellationToken = default)
+    public EventsDurableMailboxPopResponse Pop(EventsDurableMailboxPopRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<EventsDurableMailboxPopResponse>("events.durable_mailbox.pop", request, cancellationToken);
-        return response.Message;
+        return response;
     }
 
     /// <summary>The async form of `Pop`.</summary>
-    public Task<IReadOnlyDictionary<string, JsonElement>?> PopAsync(EventsDurableMailboxPopRequest request, CancellationToken cancellationToken = default) =>
+    public Task<EventsDurableMailboxPopResponse> PopAsync(EventsDurableMailboxPopRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Pop(request, cancellationToken));
 
-    public EventsDurableMailboxClaimResponseClaim? Claim(EventsDurableMailboxClaimRequest request, CancellationToken cancellationToken = default)
+    public EventsDurableMailboxClaimResponse Claim(EventsDurableMailboxClaimRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<EventsDurableMailboxClaimResponse>("events.durable_mailbox.claim", request, cancellationToken);
-        return response.Claim;
+        return response;
     }
 
     /// <summary>The async form of `Claim`.</summary>
-    public Task<EventsDurableMailboxClaimResponseClaim?> ClaimAsync(EventsDurableMailboxClaimRequest request, CancellationToken cancellationToken = default) =>
+    public Task<EventsDurableMailboxClaimResponse> ClaimAsync(EventsDurableMailboxClaimRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Claim(request, cancellationToken));
 
-    public bool Ack(EventsDurableMailboxAckRequest request, CancellationToken cancellationToken = default)
+    public EventsDurableMailboxAckResponse Ack(EventsDurableMailboxAckRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<EventsDurableMailboxAckResponse>("events.durable_mailbox.ack", request, cancellationToken);
-        return response.Acknowledged;
+        return response;
     }
 
     /// <summary>The async form of `Ack`.</summary>
-    public Task<bool> AckAsync(EventsDurableMailboxAckRequest request, CancellationToken cancellationToken = default) =>
+    public Task<EventsDurableMailboxAckResponse> AckAsync(EventsDurableMailboxAckRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Ack(request, cancellationToken));
 
     public EventsDurableMailboxStatsResponse Stats(EventsDurableMailboxStatsRequest request, CancellationToken cancellationToken = default)
@@ -4635,50 +4480,6 @@ public sealed class DurableMailbox : IDisposable, IAsyncDisposable
     /// <summary>The async form of `Stats`.</summary>
     public Task<EventsDurableMailboxStatsResponse> StatsAsync(EventsDurableMailboxStatsRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Stats(request, cancellationToken));
-
-    public long Len(EventsDurableMailboxStatsRequest request, CancellationToken cancellationToken = default)
-    {
-        request = request with { Handle = _handle.Id() };
-        var response = _client.Call<EventsDurableMailboxStatsResponse>("events.durable_mailbox.stats", request, cancellationToken);
-        return response.Len;
-    }
-
-    /// <summary>The async form of `Len`.</summary>
-    public Task<long> LenAsync(EventsDurableMailboxStatsRequest request, CancellationToken cancellationToken = default) =>
-        Task.Run(() => Len(request, cancellationToken));
-
-    public bool IsEmpty(EventsDurableMailboxStatsRequest request, CancellationToken cancellationToken = default)
-    {
-        request = request with { Handle = _handle.Id() };
-        var response = _client.Call<EventsDurableMailboxStatsResponse>("events.durable_mailbox.stats", request, cancellationToken);
-        return response.IsEmpty;
-    }
-
-    /// <summary>The async form of `IsEmpty`.</summary>
-    public Task<bool> IsEmptyAsync(EventsDurableMailboxStatsRequest request, CancellationToken cancellationToken = default) =>
-        Task.Run(() => IsEmpty(request, cancellationToken));
-
-    public long CurrentBytes(EventsDurableMailboxStatsRequest request, CancellationToken cancellationToken = default)
-    {
-        request = request with { Handle = _handle.Id() };
-        var response = _client.Call<EventsDurableMailboxStatsResponse>("events.durable_mailbox.stats", request, cancellationToken);
-        return response.CurrentBytes;
-    }
-
-    /// <summary>The async form of `CurrentBytes`.</summary>
-    public Task<long> CurrentBytesAsync(EventsDurableMailboxStatsRequest request, CancellationToken cancellationToken = default) =>
-        Task.Run(() => CurrentBytes(request, cancellationToken));
-
-    public EventsDurableMailboxStatsResponseQuota Quota(EventsDurableMailboxStatsRequest request, CancellationToken cancellationToken = default)
-    {
-        request = request with { Handle = _handle.Id() };
-        var response = _client.Call<EventsDurableMailboxStatsResponse>("events.durable_mailbox.stats", request, cancellationToken);
-        return response.Quota;
-    }
-
-    /// <summary>The async form of `Quota`.</summary>
-    public Task<EventsDurableMailboxStatsResponseQuota> QuotaAsync(EventsDurableMailboxStatsRequest request, CancellationToken cancellationToken = default) =>
-        Task.Run(() => Quota(request, cancellationToken));
 }
 
 /// <summary>The AGUIStream class: agui_stream.</summary>
@@ -4733,15 +4534,15 @@ public sealed class AGUIStream : IDisposable, IAsyncDisposable
         }
     }
 
-    public double Emit(AguiStreamEmitRequest request, CancellationToken cancellationToken = default)
+    public AguiStreamEmitResponse Emit(AguiStreamEmitRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<AguiStreamEmitResponse>("agui.stream.emit", request, cancellationToken);
-        return response.Timestamp;
+        return response;
     }
 
     /// <summary>The async form of `Emit`.</summary>
-    public Task<double> EmitAsync(AguiStreamEmitRequest request, CancellationToken cancellationToken = default) =>
+    public Task<AguiStreamEmitResponse> EmitAsync(AguiStreamEmitRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Emit(request, cancellationToken));
 
     public AguiStreamReceiveResponse Receive(AguiStreamReceiveRequest request, CancellationToken cancellationToken = default)
@@ -4755,15 +4556,15 @@ public sealed class AGUIStream : IDisposable, IAsyncDisposable
     public Task<AguiStreamReceiveResponse> ReceiveAsync(AguiStreamReceiveRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Receive(request, cancellationToken));
 
-    public bool CloseStream(AguiStreamCloseRequest request, CancellationToken cancellationToken = default)
+    public AguiStreamCloseResponse CloseStream(AguiStreamCloseRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<AguiStreamCloseResponse>("agui.stream.close", request, cancellationToken);
-        return response.Closed;
+        return response;
     }
 
     /// <summary>The async form of `CloseStream`.</summary>
-    public Task<bool> CloseStreamAsync(AguiStreamCloseRequest request, CancellationToken cancellationToken = default) =>
+    public Task<AguiStreamCloseResponse> CloseStreamAsync(AguiStreamCloseRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => CloseStream(request, cancellationToken));
 }
 
@@ -4829,17 +4630,17 @@ public sealed class AGUIEvent : IDisposable, IAsyncDisposable
     public Task<AguiEventValidateResponse> ValidateAsync(AguiEventValidateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Validate(request, cancellationToken));
 
-    public string? ToSse(AguiEventSseRequest request, CancellationToken cancellationToken = default)
+    public AguiEventSseResponse ToSse(AguiEventSseRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { EventType = Codec.Or(request.EventType, Codec.Enum<AguiEventSseRequestEventType>(_options.EventType)) };
         request = request with { Data = Codec.Or(request.Data, _options.Data) };
         request = request with { Timestamp = Codec.Or(request.Timestamp, _options.Timestamp) };
         var response = _client.Call<AguiEventSseResponse>("agui.event.sse", request, cancellationToken);
-        return response.Sse;
+        return response;
     }
 
     /// <summary>The async form of `ToSse`.</summary>
-    public Task<string?> ToSseAsync(AguiEventSseRequest request, CancellationToken cancellationToken = default) =>
+    public Task<AguiEventSseResponse> ToSseAsync(AguiEventSseRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ToSse(request, cancellationToken));
 }
 
@@ -4900,15 +4701,15 @@ public sealed class AgentsMdMemory : IDisposable, IAsyncDisposable
     /// <summary>`path` of the creator's answer (absent for an attached or borrowed handle).</summary>
     public string? Path => _created?.Path;
 
-    public string Load(AgentsMdLoadRequest request, CancellationToken cancellationToken = default)
+    public AgentsMdLoadResponse Load(AgentsMdLoadRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<AgentsMdLoadResponse>("agents_md.load", request, cancellationToken);
-        return response.Content;
+        return response;
     }
 
     /// <summary>The async form of `Load`.</summary>
-    public Task<string> LoadAsync(AgentsMdLoadRequest request, CancellationToken cancellationToken = default) =>
+    public Task<AgentsMdLoadResponse> LoadAsync(AgentsMdLoadRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Load(request, cancellationToken));
 
     public void Append(AgentsMdAppendRequest request, CancellationToken cancellationToken = default)
@@ -4984,48 +4785,48 @@ public sealed class BM25Index : IDisposable, IAsyncDisposable
         }
     }
 
-    public long AddDocument(Bm25AddRequest request, CancellationToken cancellationToken = default)
+    public Bm25AddResponse AddDocument(Bm25AddRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<Bm25AddResponse>("bm25.add", request, cancellationToken);
-        return response.DocId;
+        return response;
     }
 
     /// <summary>The async form of `AddDocument`.</summary>
-    public Task<long> AddDocumentAsync(Bm25AddRequest request, CancellationToken cancellationToken = default) =>
+    public Task<Bm25AddResponse> AddDocumentAsync(Bm25AddRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => AddDocument(request, cancellationToken));
 
-    public long NumDocs(Bm25NumDocsRequest request, CancellationToken cancellationToken = default)
+    public Bm25NumDocsResponse NumDocs(Bm25NumDocsRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<Bm25NumDocsResponse>("bm25.num_docs", request, cancellationToken);
-        return response.NumDocs;
+        return response;
     }
 
     /// <summary>The async form of `NumDocs`.</summary>
-    public Task<long> NumDocsAsync(Bm25NumDocsRequest request, CancellationToken cancellationToken = default) =>
+    public Task<Bm25NumDocsResponse> NumDocsAsync(Bm25NumDocsRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => NumDocs(request, cancellationToken));
 
-    public IReadOnlyList<Bm25SearchResponseResultsItem> Search(Bm25SearchRequest request, CancellationToken cancellationToken = default)
+    public Bm25SearchResponse Search(Bm25SearchRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<Bm25SearchResponse>("bm25.search", request, cancellationToken);
-        return response.Results;
+        return response;
     }
 
     /// <summary>The async form of `Search`.</summary>
-    public Task<IReadOnlyList<Bm25SearchResponseResultsItem>> SearchAsync(Bm25SearchRequest request, CancellationToken cancellationToken = default) =>
+    public Task<Bm25SearchResponse> SearchAsync(Bm25SearchRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Search(request, cancellationToken));
 
-    public IReadOnlyList<string> Tokenize(Bm25TokenizeRequest request, CancellationToken cancellationToken = default)
+    public Bm25TokenizeResponse Tokenize(Bm25TokenizeRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<Bm25TokenizeResponse>("bm25.tokenize", request, cancellationToken);
-        return response.Tokens;
+        return response;
     }
 
     /// <summary>The async form of `Tokenize`.</summary>
-    public Task<IReadOnlyList<string>> TokenizeAsync(Bm25TokenizeRequest request, CancellationToken cancellationToken = default) =>
+    public Task<Bm25TokenizeResponse> TokenizeAsync(Bm25TokenizeRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Tokenize(request, cancellationToken));
 }
 
@@ -5081,48 +4882,48 @@ public sealed class Plan : IDisposable, IAsyncDisposable
         }
     }
 
-    public string UpdateSteps(PlanUpdateRequest request, CancellationToken cancellationToken = default)
+    public PlanUpdateResponse UpdateSteps(PlanUpdateRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<PlanUpdateResponse>("plan.update", request, cancellationToken);
-        return response.Markdown;
+        return response;
     }
 
     /// <summary>The async form of `UpdateSteps`.</summary>
-    public Task<string> UpdateStepsAsync(PlanUpdateRequest request, CancellationToken cancellationToken = default) =>
+    public Task<PlanUpdateResponse> UpdateStepsAsync(PlanUpdateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => UpdateSteps(request, cancellationToken));
 
-    public IReadOnlyList<PlanStepsResponseStepsItem> Steps(PlanStepsRequest request, CancellationToken cancellationToken = default)
+    public PlanStepsResponse Steps(PlanStepsRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<PlanStepsResponse>("plan.steps", request, cancellationToken);
-        return response.Steps;
+        return response;
     }
 
     /// <summary>The async form of `Steps`.</summary>
-    public Task<IReadOnlyList<PlanStepsResponseStepsItem>> StepsAsync(PlanStepsRequest request, CancellationToken cancellationToken = default) =>
+    public Task<PlanStepsResponse> StepsAsync(PlanStepsRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Steps(request, cancellationToken));
 
-    public string ToMarkdown(PlanMarkdownRequest request, CancellationToken cancellationToken = default)
+    public PlanMarkdownResponse ToMarkdown(PlanMarkdownRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<PlanMarkdownResponse>("plan.markdown", request, cancellationToken);
-        return response.Markdown;
+        return response;
     }
 
     /// <summary>The async form of `ToMarkdown`.</summary>
-    public Task<string> ToMarkdownAsync(PlanMarkdownRequest request, CancellationToken cancellationToken = default) =>
+    public Task<PlanMarkdownResponse> ToMarkdownAsync(PlanMarkdownRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ToMarkdown(request, cancellationToken));
 
-    public IReadOnlyList<PlanAgentToolsResponseToolsItem> AgentTools(PlanAgentToolsRequest request, CancellationToken cancellationToken = default)
+    public PlanAgentToolsResponse AgentTools(PlanAgentToolsRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<PlanAgentToolsResponse>("plan.agent_tools", request, cancellationToken);
-        return response.Tools;
+        return response;
     }
 
     /// <summary>The async form of `AgentTools`.</summary>
-    public Task<IReadOnlyList<PlanAgentToolsResponseToolsItem>> AgentToolsAsync(PlanAgentToolsRequest request, CancellationToken cancellationToken = default) =>
+    public Task<PlanAgentToolsResponse> AgentToolsAsync(PlanAgentToolsRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => AgentTools(request, cancellationToken));
 }
 
@@ -5227,169 +5028,169 @@ public sealed class AsyncJobStore : IDisposable, IAsyncDisposable
         }
     }
 
-    public AsyncJobsLaunchResponseJob Launch(AsyncJobsLaunchRequest request, CancellationToken cancellationToken = default)
+    public AsyncJobsLaunchResponse Launch(AsyncJobsLaunchRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<AsyncJobsLaunchResponse>("async_jobs.launch", request, cancellationToken);
-        return response.Job;
+        return response;
     }
 
     /// <summary>The async form of `Launch`.</summary>
-    public Task<AsyncJobsLaunchResponseJob> LaunchAsync(AsyncJobsLaunchRequest request, CancellationToken cancellationToken = default) =>
+    public Task<AsyncJobsLaunchResponse> LaunchAsync(AsyncJobsLaunchRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Launch(request, cancellationToken));
 
-    public AsyncJobsGetResponseJob? Get(AsyncJobsGetRequest request, CancellationToken cancellationToken = default)
+    public AsyncJobsGetResponse Get(AsyncJobsGetRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<AsyncJobsGetResponse>("async_jobs.get", request, cancellationToken);
-        return response.Job;
+        return response;
     }
 
     /// <summary>The async form of `Get`.</summary>
-    public Task<AsyncJobsGetResponseJob?> GetAsync(AsyncJobsGetRequest request, CancellationToken cancellationToken = default) =>
+    public Task<AsyncJobsGetResponse> GetAsync(AsyncJobsGetRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Get(request, cancellationToken));
 
-    public IReadOnlyList<AsyncJobsListResponseJobsItem> List(AsyncJobsListRequest request, CancellationToken cancellationToken = default)
+    public AsyncJobsListResponse List(AsyncJobsListRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<AsyncJobsListResponse>("async_jobs.list", request, cancellationToken);
-        return response.Jobs;
+        return response;
     }
 
     /// <summary>The async form of `List`.</summary>
-    public Task<IReadOnlyList<AsyncJobsListResponseJobsItem>> ListAsync(AsyncJobsListRequest request, CancellationToken cancellationToken = default) =>
+    public Task<AsyncJobsListResponse> ListAsync(AsyncJobsListRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => List(request, cancellationToken));
 
-    public AsyncJobsUpdateResponseJob Update(AsyncJobsUpdateRequest request, CancellationToken cancellationToken = default)
+    public AsyncJobsUpdateResponse Update(AsyncJobsUpdateRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<AsyncJobsUpdateResponse>("async_jobs.update", request, cancellationToken);
-        return response.Job;
+        return response;
     }
 
     /// <summary>The async form of `Update`.</summary>
-    public Task<AsyncJobsUpdateResponseJob> UpdateAsync(AsyncJobsUpdateRequest request, CancellationToken cancellationToken = default) =>
+    public Task<AsyncJobsUpdateResponse> UpdateAsync(AsyncJobsUpdateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Update(request, cancellationToken));
 
-    public AsyncJobsCompleteResponseJob Complete(AsyncJobsCompleteRequest request, CancellationToken cancellationToken = default)
+    public AsyncJobsCompleteResponse Complete(AsyncJobsCompleteRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<AsyncJobsCompleteResponse>("async_jobs.complete", request, cancellationToken);
-        return response.Job;
+        return response;
     }
 
     /// <summary>The async form of `Complete`.</summary>
-    public Task<AsyncJobsCompleteResponseJob> CompleteAsync(AsyncJobsCompleteRequest request, CancellationToken cancellationToken = default) =>
+    public Task<AsyncJobsCompleteResponse> CompleteAsync(AsyncJobsCompleteRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Complete(request, cancellationToken));
 
-    public AsyncJobsFailResponseJob Fail(AsyncJobsFailRequest request, CancellationToken cancellationToken = default)
+    public AsyncJobsFailResponse Fail(AsyncJobsFailRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<AsyncJobsFailResponse>("async_jobs.fail", request, cancellationToken);
-        return response.Job;
+        return response;
     }
 
     /// <summary>The async form of `Fail`.</summary>
-    public Task<AsyncJobsFailResponseJob> FailAsync(AsyncJobsFailRequest request, CancellationToken cancellationToken = default) =>
+    public Task<AsyncJobsFailResponse> FailAsync(AsyncJobsFailRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Fail(request, cancellationToken));
 
-    public AsyncJobsCancelResponseJob Cancel(AsyncJobsCancelRequest request, CancellationToken cancellationToken = default)
+    public AsyncJobsCancelResponse Cancel(AsyncJobsCancelRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<AsyncJobsCancelResponse>("async_jobs.cancel", request, cancellationToken);
-        return response.Job;
+        return response;
     }
 
     /// <summary>The async form of `Cancel`.</summary>
-    public Task<AsyncJobsCancelResponseJob> CancelAsync(AsyncJobsCancelRequest request, CancellationToken cancellationToken = default) =>
+    public Task<AsyncJobsCancelResponse> CancelAsync(AsyncJobsCancelRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Cancel(request, cancellationToken));
 
-    public AsyncJobsReconcileResponseJob Reconcile(AsyncJobsReconcileRequest request, CancellationToken cancellationToken = default)
+    public AsyncJobsReconcileResponse Reconcile(AsyncJobsReconcileRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<AsyncJobsReconcileResponse>("async_jobs.reconcile", request, cancellationToken);
-        return response.Job;
+        return response;
     }
 
     /// <summary>The async form of `Reconcile`.</summary>
-    public Task<AsyncJobsReconcileResponseJob> ReconcileAsync(AsyncJobsReconcileRequest request, CancellationToken cancellationToken = default) =>
+    public Task<AsyncJobsReconcileResponse> ReconcileAsync(AsyncJobsReconcileRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Reconcile(request, cancellationToken));
 
-    public IReadOnlyDictionary<string, JsonElement>? Claim(AsyncJobsClaimRequest request, CancellationToken cancellationToken = default)
+    public AsyncJobsClaimResponse Claim(AsyncJobsClaimRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<AsyncJobsClaimResponse>("async_jobs.claim", request, cancellationToken);
-        return response.Job;
+        return response;
     }
 
     /// <summary>The async form of `Claim`.</summary>
-    public Task<IReadOnlyDictionary<string, JsonElement>?> ClaimAsync(AsyncJobsClaimRequest request, CancellationToken cancellationToken = default) =>
+    public Task<AsyncJobsClaimResponse> ClaimAsync(AsyncJobsClaimRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Claim(request, cancellationToken));
 
-    public IReadOnlyDictionary<string, JsonElement> Renew(AsyncJobsRenewRequest request, CancellationToken cancellationToken = default)
+    public AsyncJobsRenewResponse Renew(AsyncJobsRenewRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<AsyncJobsRenewResponse>("async_jobs.renew", request, cancellationToken);
-        return response.Job;
+        return response;
     }
 
     /// <summary>The async form of `Renew`.</summary>
-    public Task<IReadOnlyDictionary<string, JsonElement>> RenewAsync(AsyncJobsRenewRequest request, CancellationToken cancellationToken = default) =>
+    public Task<AsyncJobsRenewResponse> RenewAsync(AsyncJobsRenewRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Renew(request, cancellationToken));
 
-    public bool ReleaseClaim(AsyncJobsReleaseRequest request, CancellationToken cancellationToken = default)
+    public AsyncJobsReleaseResponse ReleaseClaim(AsyncJobsReleaseRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<AsyncJobsReleaseResponse>("async_jobs.release", request, cancellationToken);
-        return response.Released;
+        return response;
     }
 
     /// <summary>The async form of `ReleaseClaim`.</summary>
-    public Task<bool> ReleaseClaimAsync(AsyncJobsReleaseRequest request, CancellationToken cancellationToken = default) =>
+    public Task<AsyncJobsReleaseResponse> ReleaseClaimAsync(AsyncJobsReleaseRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ReleaseClaim(request, cancellationToken));
 
-    public IReadOnlyDictionary<string, JsonElement> CompleteClaimed(AsyncJobsCompleteClaimedRequest request, CancellationToken cancellationToken = default)
+    public AsyncJobsCompleteClaimedResponse CompleteClaimed(AsyncJobsCompleteClaimedRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<AsyncJobsCompleteClaimedResponse>("async_jobs.complete_claimed", request, cancellationToken);
-        return response.Job;
+        return response;
     }
 
     /// <summary>The async form of `CompleteClaimed`.</summary>
-    public Task<IReadOnlyDictionary<string, JsonElement>> CompleteClaimedAsync(AsyncJobsCompleteClaimedRequest request, CancellationToken cancellationToken = default) =>
+    public Task<AsyncJobsCompleteClaimedResponse> CompleteClaimedAsync(AsyncJobsCompleteClaimedRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => CompleteClaimed(request, cancellationToken));
 
-    public IReadOnlyDictionary<string, JsonElement> FailClaimed(AsyncJobsFailClaimedRequest request, CancellationToken cancellationToken = default)
+    public AsyncJobsFailClaimedResponse FailClaimed(AsyncJobsFailClaimedRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<AsyncJobsFailClaimedResponse>("async_jobs.fail_claimed", request, cancellationToken);
-        return response.Job;
+        return response;
     }
 
     /// <summary>The async form of `FailClaimed`.</summary>
-    public Task<IReadOnlyDictionary<string, JsonElement>> FailClaimedAsync(AsyncJobsFailClaimedRequest request, CancellationToken cancellationToken = default) =>
+    public Task<AsyncJobsFailClaimedResponse> FailClaimedAsync(AsyncJobsFailClaimedRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => FailClaimed(request, cancellationToken));
 
-    public IReadOnlyDictionary<string, JsonElement> CancelClaimed(AsyncJobsCancelClaimedRequest request, CancellationToken cancellationToken = default)
+    public AsyncJobsCancelClaimedResponse CancelClaimed(AsyncJobsCancelClaimedRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<AsyncJobsCancelClaimedResponse>("async_jobs.cancel_claimed", request, cancellationToken);
-        return response.Job;
+        return response;
     }
 
     /// <summary>The async form of `CancelClaimed`.</summary>
-    public Task<IReadOnlyDictionary<string, JsonElement>> CancelClaimedAsync(AsyncJobsCancelClaimedRequest request, CancellationToken cancellationToken = default) =>
+    public Task<AsyncJobsCancelClaimedResponse> CancelClaimedAsync(AsyncJobsCancelClaimedRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => CancelClaimed(request, cancellationToken));
 
-    public IReadOnlyDictionary<string, JsonElement> UpdateClaimed(AsyncJobsUpdateClaimedRequest request, CancellationToken cancellationToken = default)
+    public AsyncJobsUpdateClaimedResponse UpdateClaimed(AsyncJobsUpdateClaimedRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<AsyncJobsUpdateClaimedResponse>("async_jobs.update_claimed", request, cancellationToken);
-        return response.Job;
+        return response;
     }
 
     /// <summary>The async form of `UpdateClaimed`.</summary>
-    public Task<IReadOnlyDictionary<string, JsonElement>> UpdateClaimedAsync(AsyncJobsUpdateClaimedRequest request, CancellationToken cancellationToken = default) =>
+    public Task<AsyncJobsUpdateClaimedResponse> UpdateClaimedAsync(AsyncJobsUpdateClaimedRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => UpdateClaimed(request, cancellationToken));
 
     public AsyncJobsCallbackResultResponse CallbackResult(AsyncJobsCallbackResultRequest request, CancellationToken cancellationToken = default)
@@ -5452,15 +5253,15 @@ public sealed class PromptAssembler : IDisposable, IAsyncDisposable
         }
     }
 
-    public string Assemble(PromptAssembleRequest? request = null, CancellationToken cancellationToken = default)
+    public PromptAssembleResponse Assemble(PromptAssembleRequest? request = null, CancellationToken cancellationToken = default)
     {
         request ??= new PromptAssembleRequest();
         var response = _client.Call<PromptAssembleResponse>("prompt.assemble", request, cancellationToken);
-        return response.Prompt;
+        return response;
     }
 
     /// <summary>The async form of `Assemble`.</summary>
-    public Task<string> AssembleAsync(PromptAssembleRequest? request = null, CancellationToken cancellationToken = default) =>
+    public Task<PromptAssembleResponse> AssembleAsync(PromptAssembleRequest? request = null, CancellationToken cancellationToken = default) =>
         Task.Run(() => Assemble(request, cancellationToken));
 }
 
@@ -5612,25 +5413,25 @@ public sealed class WebTools : IDisposable, IAsyncDisposable
         }
     }
 
-    public string FetchPage(WebFetchPageRequest request, CancellationToken cancellationToken = default)
+    public WebFetchPageResponse FetchPage(WebFetchPageRequest request, CancellationToken cancellationToken = default)
     {
         var response = _client.Call<WebFetchPageResponse>("web.fetch_page", request, cancellationToken);
-        return response.Output;
+        return response;
     }
 
     /// <summary>The async form of `FetchPage`.</summary>
-    public Task<string> FetchPageAsync(WebFetchPageRequest request, CancellationToken cancellationToken = default) =>
+    public Task<WebFetchPageResponse> FetchPageAsync(WebFetchPageRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => FetchPage(request, cancellationToken));
 
-    public IReadOnlyList<IReadOnlyDictionary<string, JsonElement>> AgentTools(WebToolsRequest? request = null, CancellationToken cancellationToken = default)
+    public WebToolsResponse AgentTools(WebToolsRequest? request = null, CancellationToken cancellationToken = default)
     {
         request ??= new WebToolsRequest();
         var response = _client.Call<WebToolsResponse>("web.tools", request, cancellationToken);
-        return response.Tools;
+        return response;
     }
 
     /// <summary>The async form of `AgentTools`.</summary>
-    public Task<IReadOnlyList<IReadOnlyDictionary<string, JsonElement>>> AgentToolsAsync(WebToolsRequest? request = null, CancellationToken cancellationToken = default) =>
+    public Task<WebToolsResponse> AgentToolsAsync(WebToolsRequest? request = null, CancellationToken cancellationToken = default) =>
         Task.Run(() => AgentTools(request, cancellationToken));
 }
 
@@ -5671,26 +5472,26 @@ public sealed class CodeEvaluator : IDisposable, IAsyncDisposable
         }
     }
 
-    public string EvalCode(SandboxEvalExpressionRequest request, CancellationToken cancellationToken = default)
+    public SandboxEvalExpressionResponse EvalCode(SandboxEvalExpressionRequest request, CancellationToken cancellationToken = default)
     {
         var response = _client.Call<SandboxEvalExpressionResponse>("sandbox.eval_expression", request, cancellationToken);
-        return response.Output;
+        return response;
     }
 
     /// <summary>The async form of `EvalCode`.</summary>
-    public Task<string> EvalCodeAsync(SandboxEvalExpressionRequest request, CancellationToken cancellationToken = default) =>
+    public Task<SandboxEvalExpressionResponse> EvalCodeAsync(SandboxEvalExpressionRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => EvalCode(request, cancellationToken));
 
-    public IReadOnlyList<IReadOnlyDictionary<string, JsonElement>> AgentTools(SandboxToolsRequest? request = null, CancellationToken cancellationToken = default)
+    public SandboxToolsResponse AgentTools(SandboxToolsRequest? request = null, CancellationToken cancellationToken = default)
     {
         request ??= new SandboxToolsRequest();
         request = request with { Tool = "eval_code" };
         var response = _client.Call<SandboxToolsResponse>("sandbox.tools", request, cancellationToken);
-        return response.Tools;
+        return response;
     }
 
     /// <summary>The async form of `AgentTools`.</summary>
-    public Task<IReadOnlyList<IReadOnlyDictionary<string, JsonElement>>> AgentToolsAsync(SandboxToolsRequest? request = null, CancellationToken cancellationToken = default) =>
+    public Task<SandboxToolsResponse> AgentToolsAsync(SandboxToolsRequest? request = null, CancellationToken cancellationToken = default) =>
         Task.Run(() => AgentTools(request, cancellationToken));
 }
 
@@ -5863,49 +5664,16 @@ public sealed class MetricsInterceptor : IDisposable, IAsyncDisposable
     public Task<MetricsSnapshotResponse> SnapshotAsync(MetricsSnapshotRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Snapshot(request, cancellationToken));
 
-    public IReadOnlyDictionary<string, JsonElement> CallCounts(MetricsSnapshotRequest request, CancellationToken cancellationToken = default)
-    {
-        request = request with { Handle = _handle.Id() };
-        var response = _client.Call<MetricsSnapshotResponse>("metrics.snapshot", request, cancellationToken);
-        return response.Calls;
-    }
-
-    /// <summary>The async form of `CallCounts`.</summary>
-    public Task<IReadOnlyDictionary<string, JsonElement>> CallCountsAsync(MetricsSnapshotRequest request, CancellationToken cancellationToken = default) =>
-        Task.Run(() => CallCounts(request, cancellationToken));
-
-    public long ErrorsCount(MetricsSnapshotRequest request, CancellationToken cancellationToken = default)
-    {
-        request = request with { Handle = _handle.Id() };
-        var response = _client.Call<MetricsSnapshotResponse>("metrics.snapshot", request, cancellationToken);
-        return response.Errors;
-    }
-
-    /// <summary>The async form of `ErrorsCount`.</summary>
-    public Task<long> ErrorsCountAsync(MetricsSnapshotRequest request, CancellationToken cancellationToken = default) =>
-        Task.Run(() => ErrorsCount(request, cancellationToken));
-
-    public double TotalDurationMs(MetricsSnapshotRequest request, CancellationToken cancellationToken = default)
-    {
-        request = request with { Handle = _handle.Id() };
-        var response = _client.Call<MetricsSnapshotResponse>("metrics.snapshot", request, cancellationToken);
-        return response.TotalDurationMs;
-    }
-
-    /// <summary>The async form of `TotalDurationMs`.</summary>
-    public Task<double> TotalDurationMsAsync(MetricsSnapshotRequest request, CancellationToken cancellationToken = default) =>
-        Task.Run(() => TotalDurationMs(request, cancellationToken));
-
     /// <summary>The agent.run lifecycle observer that makes Rust feed an agent run's lifecycle events into this metrics accumulator: pass the returned observer in agent.run lifecycle_observers. events/entity_types restrict it (omitted: every event and entity type).</summary>
-    public LifecycleObserver Observer(MetricsObserverRequest request, CancellationToken cancellationToken = default)
+    public MetricsObserverResponse Observer(MetricsObserverRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<MetricsObserverResponse>("metrics.observer", request, cancellationToken);
-        return response.Observer;
+        return response;
     }
 
     /// <summary>The async form of `Observer`.</summary>
-    public Task<LifecycleObserver> ObserverAsync(MetricsObserverRequest request, CancellationToken cancellationToken = default) =>
+    public Task<MetricsObserverResponse> ObserverAsync(MetricsObserverRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Observer(request, cancellationToken));
 }
 
@@ -5994,27 +5762,27 @@ public sealed class OTelInterceptor : IDisposable, IAsyncDisposable
     public Task OnLifecycleAsync(OtelExporterOnLifecycleRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => OnLifecycle(request, cancellationToken));
 
-    public IReadOnlyList<JsonElement>? ExportedSpans(OtelExporterSpansRequest request, CancellationToken cancellationToken = default)
+    public OtelExporterSpansResponse ExportedSpans(OtelExporterSpansRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<OtelExporterSpansResponse>("otel.exporter.spans", request, cancellationToken);
-        return response.Spans;
+        return response;
     }
 
     /// <summary>The async form of `ExportedSpans`.</summary>
-    public Task<IReadOnlyList<JsonElement>?> ExportedSpansAsync(OtelExporterSpansRequest request, CancellationToken cancellationToken = default) =>
+    public Task<OtelExporterSpansResponse> ExportedSpansAsync(OtelExporterSpansRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ExportedSpans(request, cancellationToken));
 
     /// <summary>The agent.run lifecycle observer that makes Rust feed an agent run's lifecycle events into this OTel exporter: pass the returned observer in agent.run lifecycle_observers. events/entity_types restrict it (omitted: every event and entity type).</summary>
-    public LifecycleObserver Observer(OtelExporterObserverRequest request, CancellationToken cancellationToken = default)
+    public OtelExporterObserverResponse Observer(OtelExporterObserverRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<OtelExporterObserverResponse>("otel.exporter.observer", request, cancellationToken);
-        return response.Observer;
+        return response;
     }
 
     /// <summary>The async form of `Observer`.</summary>
-    public Task<LifecycleObserver> ObserverAsync(OtelExporterObserverRequest request, CancellationToken cancellationToken = default) =>
+    public Task<OtelExporterObserverResponse> ObserverAsync(OtelExporterObserverRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Observer(request, cancellationToken));
 
     /// <summary>The exporter's resolved settings, Rust's defaults applied (service_name ish-agent, trace_export_data digest, the preset's endpoint and headers).</summary>
@@ -6028,18 +5796,6 @@ public sealed class OTelInterceptor : IDisposable, IAsyncDisposable
     /// <summary>The async form of `Describe`.</summary>
     public Task<OtelExporterDescribeResponse> DescribeAsync(OtelExporterDescribeRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Describe(request, cancellationToken));
-
-    /// <summary>The exporter's resolved settings, Rust's defaults applied (service_name ish-agent, trace_export_data digest, the preset's endpoint and headers).</summary>
-    public IReadOnlyDictionary<string, string> Headers(OtelExporterDescribeRequest request, CancellationToken cancellationToken = default)
-    {
-        request = request with { Handle = _handle.Id() };
-        var response = _client.Call<OtelExporterDescribeResponse>("otel.exporter.describe", request, cancellationToken);
-        return response.Headers;
-    }
-
-    /// <summary>The async form of `Headers`.</summary>
-    public Task<IReadOnlyDictionary<string, string>> HeadersAsync(OtelExporterDescribeRequest request, CancellationToken cancellationToken = default) =>
-        Task.Run(() => Headers(request, cancellationToken));
 }
 
 /// <summary>The McpClient class: mcp_transport.</summary>
@@ -6100,87 +5856,87 @@ public sealed class McpClient : IDisposable, IAsyncDisposable
     public McpTransportStartResponseTransport? Transport => _created?.Transport;
 
     /// <summary>The server's tools (tools/list, every page).</summary>
-    public IReadOnlyList<IReadOnlyDictionary<string, JsonElement>> ListTools(McpTransportListToolsRequest request, CancellationToken cancellationToken = default)
+    public McpTransportListToolsResponse ListTools(McpTransportListToolsRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<McpTransportListToolsResponse>("mcp.transport.list_tools", request, cancellationToken);
-        return response.Tools;
+        return response;
     }
 
     /// <summary>The async form of `ListTools`.</summary>
-    public Task<IReadOnlyList<IReadOnlyDictionary<string, JsonElement>>> ListToolsAsync(McpTransportListToolsRequest request, CancellationToken cancellationToken = default) =>
+    public Task<McpTransportListToolsResponse> ListToolsAsync(McpTransportListToolsRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ListTools(request, cancellationToken));
 
     /// <summary>Call one tool (tools/call); returns its text result (an error result's text included).</summary>
-    public string CallTool(McpTransportCallToolRequest request, CancellationToken cancellationToken = default)
+    public McpTransportCallToolResponse CallTool(McpTransportCallToolRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<McpTransportCallToolResponse>("mcp.transport.call_tool", request, cancellationToken);
-        return response.Text;
+        return response;
     }
 
     /// <summary>The async form of `CallTool`.</summary>
-    public Task<string> CallToolAsync(McpTransportCallToolRequest request, CancellationToken cancellationToken = default) =>
+    public Task<McpTransportCallToolResponse> CallToolAsync(McpTransportCallToolRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => CallTool(request, cancellationToken));
 
     /// <summary>The server's resources (resources/list, every page).</summary>
-    public IReadOnlyList<IReadOnlyDictionary<string, JsonElement>> ListResources(McpTransportListResourcesRequest request, CancellationToken cancellationToken = default)
+    public McpTransportListResourcesResponse ListResources(McpTransportListResourcesRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<McpTransportListResourcesResponse>("mcp.transport.list_resources", request, cancellationToken);
-        return response.Resources;
+        return response;
     }
 
     /// <summary>The async form of `ListResources`.</summary>
-    public Task<IReadOnlyList<IReadOnlyDictionary<string, JsonElement>>> ListResourcesAsync(McpTransportListResourcesRequest request, CancellationToken cancellationToken = default) =>
+    public Task<McpTransportListResourcesResponse> ListResourcesAsync(McpTransportListResourcesRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ListResources(request, cancellationToken));
 
     /// <summary>Read one resource (resources/read).</summary>
-    public JsonElement ReadResource(McpTransportReadResourceRequest request, CancellationToken cancellationToken = default)
+    public McpTransportReadResourceResponse ReadResource(McpTransportReadResourceRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<McpTransportReadResourceResponse>("mcp.transport.read_resource", request, cancellationToken);
-        return response.Resource;
+        return response;
     }
 
     /// <summary>The async form of `ReadResource`.</summary>
-    public Task<JsonElement> ReadResourceAsync(McpTransportReadResourceRequest request, CancellationToken cancellationToken = default) =>
+    public Task<McpTransportReadResourceResponse> ReadResourceAsync(McpTransportReadResourceRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ReadResource(request, cancellationToken));
 
     /// <summary>The server's prompts (prompts/list, every page).</summary>
-    public IReadOnlyList<IReadOnlyDictionary<string, JsonElement>> ListPrompts(McpTransportListPromptsRequest request, CancellationToken cancellationToken = default)
+    public McpTransportListPromptsResponse ListPrompts(McpTransportListPromptsRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<McpTransportListPromptsResponse>("mcp.transport.list_prompts", request, cancellationToken);
-        return response.Prompts;
+        return response;
     }
 
     /// <summary>The async form of `ListPrompts`.</summary>
-    public Task<IReadOnlyList<IReadOnlyDictionary<string, JsonElement>>> ListPromptsAsync(McpTransportListPromptsRequest request, CancellationToken cancellationToken = default) =>
+    public Task<McpTransportListPromptsResponse> ListPromptsAsync(McpTransportListPromptsRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => ListPrompts(request, cancellationToken));
 
     /// <summary>Get one prompt (prompts/get).</summary>
-    public JsonElement GetPrompt(McpTransportGetPromptRequest request, CancellationToken cancellationToken = default)
+    public McpTransportGetPromptResponse GetPrompt(McpTransportGetPromptRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<McpTransportGetPromptResponse>("mcp.transport.get_prompt", request, cancellationToken);
-        return response.Prompt;
+        return response;
     }
 
     /// <summary>The async form of `GetPrompt`.</summary>
-    public Task<JsonElement> GetPromptAsync(McpTransportGetPromptRequest request, CancellationToken cancellationToken = default) =>
+    public Task<McpTransportGetPromptResponse> GetPromptAsync(McpTransportGetPromptRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => GetPrompt(request, cancellationToken));
 
     /// <summary>Send any MCP request method; returns its result.</summary>
-    public JsonElement Request(McpTransportRequestRequest request, CancellationToken cancellationToken = default)
+    public McpTransportRequestResponse Request(McpTransportRequestRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<McpTransportRequestResponse>("mcp.transport.request", request, cancellationToken);
-        return response.Result;
+        return response;
     }
 
     /// <summary>The async form of `Request`.</summary>
-    public Task<JsonElement> RequestAsync(McpTransportRequestRequest request, CancellationToken cancellationToken = default) =>
+    public Task<McpTransportRequestResponse> RequestAsync(McpTransportRequestRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Request(request, cancellationToken));
 
     public void Notify(McpTransportNotifyRequest request, CancellationToken cancellationToken = default)
@@ -6194,15 +5950,15 @@ public sealed class McpClient : IDisposable, IAsyncDisposable
         Task.Run(() => Notify(request, cancellationToken));
 
     /// <summary>List the server's tools (tools/list, every page) and return one agent tool descriptor per tool. Pass the descriptors as agent.run tools: Rust executes each through mcp.transport.call (call_tool) on this transport, so the transport must stay open for the run. The 0.1.2 Python load_mcp_tools in every SDK.</summary>
-    public IReadOnlyList<McpTransportAgentToolsResponseToolsItem> AgentTools(McpTransportAgentToolsRequest request, CancellationToken cancellationToken = default)
+    public McpTransportAgentToolsResponse AgentTools(McpTransportAgentToolsRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<McpTransportAgentToolsResponse>("mcp.transport.agent_tools", request, cancellationToken);
-        return response.Tools;
+        return response;
     }
 
     /// <summary>The async form of `AgentTools`.</summary>
-    public Task<IReadOnlyList<McpTransportAgentToolsResponseToolsItem>> AgentToolsAsync(McpTransportAgentToolsRequest request, CancellationToken cancellationToken = default) =>
+    public Task<McpTransportAgentToolsResponse> AgentToolsAsync(McpTransportAgentToolsRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => AgentTools(request, cancellationToken));
 }
 
@@ -6259,15 +6015,15 @@ public sealed class McpToolSet : IDisposable, IAsyncDisposable
     }
 
     /// <summary>List the server's tools (tools/list, every page) and return one agent tool descriptor per tool. Pass the descriptors as agent.run tools: Rust executes each through mcp.transport.call (call_tool) on this transport, so the transport must stay open for the run. The 0.1.2 Python load_mcp_tools in every SDK.</summary>
-    public IReadOnlyList<McpTransportAgentToolsResponseToolsItem> Tools(McpTransportAgentToolsRequest request, CancellationToken cancellationToken = default)
+    public McpTransportAgentToolsResponse Tools(McpTransportAgentToolsRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<McpTransportAgentToolsResponse>("mcp.transport.agent_tools", request, cancellationToken);
-        return response.Tools;
+        return response;
     }
 
     /// <summary>The async form of `Tools`.</summary>
-    public Task<IReadOnlyList<McpTransportAgentToolsResponseToolsItem>> ToolsAsync(McpTransportAgentToolsRequest request, CancellationToken cancellationToken = default) =>
+    public Task<McpTransportAgentToolsResponse> ToolsAsync(McpTransportAgentToolsRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Tools(request, cancellationToken));
 }
 
@@ -6309,80 +6065,80 @@ public sealed class ModelProviders : IDisposable, IAsyncDisposable
     }
 
     /// <summary>Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider.</summary>
-    public ModelConfig Anthropic(ModelConfigRequest? request = null, CancellationToken cancellationToken = default)
+    public ModelConfigResponse Anthropic(ModelConfigRequest? request = null, CancellationToken cancellationToken = default)
     {
         request ??= new ModelConfigRequest();
         request = request with { Provider = new ModelConfigRequestProvider("anthropic") };
         var response = _client.Call<ModelConfigResponse>("model.config", request, cancellationToken);
-        return response.Config;
+        return response;
     }
 
     /// <summary>The async form of `Anthropic`.</summary>
-    public Task<ModelConfig> AnthropicAsync(ModelConfigRequest? request = null, CancellationToken cancellationToken = default) =>
+    public Task<ModelConfigResponse> AnthropicAsync(ModelConfigRequest? request = null, CancellationToken cancellationToken = default) =>
         Task.Run(() => Anthropic(request, cancellationToken));
 
     /// <summary>Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider.</summary>
-    public ModelConfig Gemini(ModelConfigRequest? request = null, CancellationToken cancellationToken = default)
+    public ModelConfigResponse Gemini(ModelConfigRequest? request = null, CancellationToken cancellationToken = default)
     {
         request ??= new ModelConfigRequest();
         request = request with { Provider = new ModelConfigRequestProvider("gemini") };
         var response = _client.Call<ModelConfigResponse>("model.config", request, cancellationToken);
-        return response.Config;
+        return response;
     }
 
     /// <summary>The async form of `Gemini`.</summary>
-    public Task<ModelConfig> GeminiAsync(ModelConfigRequest? request = null, CancellationToken cancellationToken = default) =>
+    public Task<ModelConfigResponse> GeminiAsync(ModelConfigRequest? request = null, CancellationToken cancellationToken = default) =>
         Task.Run(() => Gemini(request, cancellationToken));
 
     /// <summary>Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider.</summary>
-    public ModelConfig OpenaiChat(ModelConfigRequest? request = null, CancellationToken cancellationToken = default)
+    public ModelConfigResponse OpenaiChat(ModelConfigRequest? request = null, CancellationToken cancellationToken = default)
     {
         request ??= new ModelConfigRequest();
         request = request with { Provider = new ModelConfigRequestProvider("openai_chat") };
         var response = _client.Call<ModelConfigResponse>("model.config", request, cancellationToken);
-        return response.Config;
+        return response;
     }
 
     /// <summary>The async form of `OpenaiChat`.</summary>
-    public Task<ModelConfig> OpenaiChatAsync(ModelConfigRequest? request = null, CancellationToken cancellationToken = default) =>
+    public Task<ModelConfigResponse> OpenaiChatAsync(ModelConfigRequest? request = null, CancellationToken cancellationToken = default) =>
         Task.Run(() => OpenaiChat(request, cancellationToken));
 
     /// <summary>Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider.</summary>
-    public ModelConfig OpenaiResponses(ModelConfigRequest? request = null, CancellationToken cancellationToken = default)
+    public ModelConfigResponse OpenaiResponses(ModelConfigRequest? request = null, CancellationToken cancellationToken = default)
     {
         request ??= new ModelConfigRequest();
         request = request with { Provider = new ModelConfigRequestProvider("openai_responses") };
         var response = _client.Call<ModelConfigResponse>("model.config", request, cancellationToken);
-        return response.Config;
+        return response;
     }
 
     /// <summary>The async form of `OpenaiResponses`.</summary>
-    public Task<ModelConfig> OpenaiResponsesAsync(ModelConfigRequest? request = null, CancellationToken cancellationToken = default) =>
+    public Task<ModelConfigResponse> OpenaiResponsesAsync(ModelConfigRequest? request = null, CancellationToken cancellationToken = default) =>
         Task.Run(() => OpenaiResponses(request, cancellationToken));
 
     /// <summary>Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider.</summary>
-    public ModelConfig OpenaiCompatible(ModelConfigRequest? request = null, CancellationToken cancellationToken = default)
+    public ModelConfigResponse OpenaiCompatible(ModelConfigRequest? request = null, CancellationToken cancellationToken = default)
     {
         request ??= new ModelConfigRequest();
         request = request with { Provider = new ModelConfigRequestProvider("openai_compatible") };
         var response = _client.Call<ModelConfigResponse>("model.config", request, cancellationToken);
-        return response.Config;
+        return response;
     }
 
     /// <summary>The async form of `OpenaiCompatible`.</summary>
-    public Task<ModelConfig> OpenaiCompatibleAsync(ModelConfigRequest? request = null, CancellationToken cancellationToken = default) =>
+    public Task<ModelConfigResponse> OpenaiCompatibleAsync(ModelConfigRequest? request = null, CancellationToken cancellationToken = default) =>
         Task.Run(() => OpenaiCompatible(request, cancellationToken));
 
     /// <summary>Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider.</summary>
-    public ModelConfig Resolve(ModelConfigRequest? request = null, CancellationToken cancellationToken = default)
+    public ModelConfigResponse Resolve(ModelConfigRequest? request = null, CancellationToken cancellationToken = default)
     {
         request ??= new ModelConfigRequest();
         var response = _client.Call<ModelConfigResponse>("model.config", request, cancellationToken);
-        return response.Config;
+        return response;
     }
 
     /// <summary>The async form of `Resolve`.</summary>
-    public Task<ModelConfig> ResolveAsync(ModelConfigRequest? request = null, CancellationToken cancellationToken = default) =>
+    public Task<ModelConfigResponse> ResolveAsync(ModelConfigRequest? request = null, CancellationToken cancellationToken = default) =>
         Task.Run(() => Resolve(request, cancellationToken));
 }
 
@@ -6438,15 +6194,15 @@ public sealed class RunnerRegisters : IDisposable, IAsyncDisposable
         }
     }
 
-    public IReadOnlyDictionary<string, JsonElement> Get(RunnerRegistersGetRequest request, CancellationToken cancellationToken = default)
+    public RunnerRegistersGetResponse Get(RunnerRegistersGetRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<RunnerRegistersGetResponse>("runner.registers.get", request, cancellationToken);
-        return response.Value;
+        return response;
     }
 
     /// <summary>The async form of `Get`.</summary>
-    public Task<IReadOnlyDictionary<string, JsonElement>> GetAsync(RunnerRegistersGetRequest request, CancellationToken cancellationToken = default) =>
+    public Task<RunnerRegistersGetResponse> GetAsync(RunnerRegistersGetRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Get(request, cancellationToken));
 
     public void Set(RunnerRegistersSetRequest request, CancellationToken cancellationToken = default)
@@ -6459,37 +6215,37 @@ public sealed class RunnerRegisters : IDisposable, IAsyncDisposable
     public Task SetAsync(RunnerRegistersSetRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Set(request, cancellationToken));
 
-    public long Publish(RunnerRegistersPublishRequest request, CancellationToken cancellationToken = default)
+    public RunnerRegistersPublishResponse Publish(RunnerRegistersPublishRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<RunnerRegistersPublishResponse>("runner.registers.publish", request, cancellationToken);
-        return response.Count;
+        return response;
     }
 
     /// <summary>The async form of `Publish`.</summary>
-    public Task<long> PublishAsync(RunnerRegistersPublishRequest request, CancellationToken cancellationToken = default) =>
+    public Task<RunnerRegistersPublishResponse> PublishAsync(RunnerRegistersPublishRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Publish(request, cancellationToken));
 
-    public long Defer(RunnerRegistersDeferRequest request, CancellationToken cancellationToken = default)
+    public RunnerRegistersDeferResponse Defer(RunnerRegistersDeferRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<RunnerRegistersDeferResponse>("runner.registers.defer", request, cancellationToken);
-        return response.Pending;
+        return response;
     }
 
     /// <summary>The async form of `Defer`.</summary>
-    public Task<long> DeferAsync(RunnerRegistersDeferRequest request, CancellationToken cancellationToken = default) =>
+    public Task<RunnerRegistersDeferResponse> DeferAsync(RunnerRegistersDeferRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Defer(request, cancellationToken));
 
-    public bool Finish(RunnerRegistersFinishRequest request, CancellationToken cancellationToken = default)
+    public RunnerRegistersFinishResponse Finish(RunnerRegistersFinishRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<RunnerRegistersFinishResponse>("runner.registers.finish", request, cancellationToken);
-        return response.Published;
+        return response;
     }
 
     /// <summary>The async form of `Finish`.</summary>
-    public Task<bool> FinishAsync(RunnerRegistersFinishRequest request, CancellationToken cancellationToken = default) =>
+    public Task<RunnerRegistersFinishResponse> FinishAsync(RunnerRegistersFinishRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Finish(request, cancellationToken));
 
     public RunnerRegistersCloneResponse Copy(RunnerRegistersCloneRequest request, CancellationToken cancellationToken = default)
@@ -6578,17 +6334,17 @@ public sealed class McpServer : IDisposable, IAsyncDisposable
         Task.Run(() => Register(request, cancellationToken));
 
     /// <summary>Runs `mcp.server.handle` with one host handler per registered name (the names `Register` answered).</summary>
-    public IReadOnlyDictionary<string, JsonElement>? Handle(McpServerHandleRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, CancellationToken cancellationToken = default)
+    public McpServerHandleResponse Handle(McpServerHandleRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, CancellationToken cancellationToken = default)
     {
         var response = Codec.Decode<McpServerHandleResponse>(_client.RunEntryCall(HandlePrepare(request, handlers), cancellationToken, false));
-        return response.Response;
+        return response;
     }
 
     /// <summary>The async form of `Handle`.</summary>
-    public async Task<IReadOnlyDictionary<string, JsonElement>?> HandleAsync(McpServerHandleRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, CancellationToken cancellationToken = default)
+    public async Task<McpServerHandleResponse> HandleAsync(McpServerHandleRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, CancellationToken cancellationToken = default)
     {
         var response = Codec.Decode<McpServerHandleResponse>(await _client.RunEntryCallAsync(HandlePrepare(request, handlers), cancellationToken).ConfigureAwait(false));
-        return response.Response;
+        return response;
     }
 
     private Prepared HandlePrepare(McpServerHandleRequest request, IReadOnlyDictionary<string, ToolHandler> handlers)
@@ -6600,17 +6356,17 @@ public sealed class McpServer : IDisposable, IAsyncDisposable
     }
 
     /// <summary>Runs `mcp.server.serve_stdio` with one host handler per registered name (the names `Register` answered).</summary>
-    public long ServeStdio(McpServerServeStdioRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, CancellationToken cancellationToken = default)
+    public McpServerServeStdioResponse ServeStdio(McpServerServeStdioRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, CancellationToken cancellationToken = default)
     {
         var response = Codec.Decode<McpServerServeStdioResponse>(_client.RunEntryCall(ServeStdioPrepare(request, handlers), cancellationToken, false));
-        return response.Messages;
+        return response;
     }
 
     /// <summary>The async form of `ServeStdio`.</summary>
-    public async Task<long> ServeStdioAsync(McpServerServeStdioRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, CancellationToken cancellationToken = default)
+    public async Task<McpServerServeStdioResponse> ServeStdioAsync(McpServerServeStdioRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, CancellationToken cancellationToken = default)
     {
         var response = Codec.Decode<McpServerServeStdioResponse>(await _client.RunEntryCallAsync(ServeStdioPrepare(request, handlers), cancellationToken).ConfigureAwait(false));
-        return response.Messages;
+        return response;
     }
 
     private Prepared ServeStdioPrepare(McpServerServeStdioRequest request, IReadOnlyDictionary<string, ToolHandler> handlers)
@@ -6695,15 +6451,15 @@ public sealed class WorkflowGraphBuilder : IDisposable, IAsyncDisposable
     public Task<WorkflowGraphAddNodeResponse> AddNodeAsync(WorkflowGraphAddNodeRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => AddNode(request, cancellationToken));
 
-    public long AddEdge(WorkflowGraphAddEdgeRequest request, CancellationToken cancellationToken = default)
+    public WorkflowGraphAddEdgeResponse AddEdge(WorkflowGraphAddEdgeRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<WorkflowGraphAddEdgeResponse>("workflow.graph.add_edge", request, cancellationToken);
-        return response.Targets;
+        return response;
     }
 
     /// <summary>The async form of `AddEdge`.</summary>
-    public Task<long> AddEdgeAsync(WorkflowGraphAddEdgeRequest request, CancellationToken cancellationToken = default) =>
+    public Task<WorkflowGraphAddEdgeResponse> AddEdgeAsync(WorkflowGraphAddEdgeRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => AddEdge(request, cancellationToken));
 
     public void AddParallel(WorkflowGraphAddParallelRequest request, CancellationToken cancellationToken = default)
@@ -6716,15 +6472,15 @@ public sealed class WorkflowGraphBuilder : IDisposable, IAsyncDisposable
     public Task AddParallelAsync(WorkflowGraphAddParallelRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => AddParallel(request, cancellationToken));
 
-    public long AddConditional(WorkflowGraphAddConditionalRequest request, CancellationToken cancellationToken = default)
+    public WorkflowGraphAddConditionalResponse AddConditional(WorkflowGraphAddConditionalRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<WorkflowGraphAddConditionalResponse>("workflow.graph.add_conditional", request, cancellationToken);
-        return response.Branches;
+        return response;
     }
 
     /// <summary>The async form of `AddConditional`.</summary>
-    public Task<long> AddConditionalAsync(WorkflowGraphAddConditionalRequest request, CancellationToken cancellationToken = default) =>
+    public Task<WorkflowGraphAddConditionalResponse> AddConditionalAsync(WorkflowGraphAddConditionalRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => AddConditional(request, cancellationToken));
 
     public void SetReducer(WorkflowGraphSetReducerRequest request, CancellationToken cancellationToken = default)
@@ -6814,48 +6570,48 @@ public sealed class A2ARouter : IDisposable, IAsyncDisposable
         }
     }
 
-    public bool? RegisterEndpoint(A2aEndpointRegisterRequest request, CancellationToken cancellationToken = default)
+    public A2aEndpointRegisterResponse RegisterEndpoint(A2aEndpointRegisterRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<A2aEndpointRegisterResponse>("a2a.endpoint.register", request, cancellationToken);
-        return response.Registered;
+        return response;
     }
 
     /// <summary>The async form of `RegisterEndpoint`.</summary>
-    public Task<bool?> RegisterEndpointAsync(A2aEndpointRegisterRequest request, CancellationToken cancellationToken = default) =>
+    public Task<A2aEndpointRegisterResponse> RegisterEndpointAsync(A2aEndpointRegisterRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => RegisterEndpoint(request, cancellationToken));
 
-    public bool? UnregisterEndpoint(A2aEndpointUnregisterRequest request, CancellationToken cancellationToken = default)
+    public A2aEndpointUnregisterResponse UnregisterEndpoint(A2aEndpointUnregisterRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<A2aEndpointUnregisterResponse>("a2a.endpoint.unregister", request, cancellationToken);
-        return response.Removed;
+        return response;
     }
 
     /// <summary>The async form of `UnregisterEndpoint`.</summary>
-    public Task<bool?> UnregisterEndpointAsync(A2aEndpointUnregisterRequest request, CancellationToken cancellationToken = default) =>
+    public Task<A2aEndpointUnregisterResponse> UnregisterEndpointAsync(A2aEndpointUnregisterRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => UnregisterEndpoint(request, cancellationToken));
 
-    public A2aMessageCreateResponseMessage CreateMessage(A2aMessageCreateRequest request, CancellationToken cancellationToken = default)
+    public A2aMessageCreateResponse CreateMessage(A2aMessageCreateRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<A2aMessageCreateResponse>("a2a.message.create", request, cancellationToken);
-        return response.Message;
+        return response;
     }
 
     /// <summary>The async form of `CreateMessage`.</summary>
-    public Task<A2aMessageCreateResponseMessage> CreateMessageAsync(A2aMessageCreateRequest request, CancellationToken cancellationToken = default) =>
+    public Task<A2aMessageCreateResponse> CreateMessageAsync(A2aMessageCreateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => CreateMessage(request, cancellationToken));
 
-    public bool AppendMessage(A2aMessageAppendRequest request, CancellationToken cancellationToken = default)
+    public A2aMessageAppendResponse AppendMessage(A2aMessageAppendRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<A2aMessageAppendResponse>("a2a.message.append", request, cancellationToken);
-        return response.Appended;
+        return response;
     }
 
     /// <summary>The async form of `AppendMessage`.</summary>
-    public Task<bool> AppendMessageAsync(A2aMessageAppendRequest request, CancellationToken cancellationToken = default) =>
+    public Task<A2aMessageAppendResponse> AppendMessageAsync(A2aMessageAppendRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => AppendMessage(request, cancellationToken));
 
     public A2aMessageRouteResponse RouteMessage(A2aMessageRouteRequest request, CancellationToken cancellationToken = default)
@@ -6869,15 +6625,15 @@ public sealed class A2ARouter : IDisposable, IAsyncDisposable
     public Task<A2aMessageRouteResponse> RouteMessageAsync(A2aMessageRouteRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => RouteMessage(request, cancellationToken));
 
-    public IReadOnlyList<JsonElement> History(A2aHistoryRequest request, CancellationToken cancellationToken = default)
+    public A2aHistoryResponse History(A2aHistoryRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<A2aHistoryResponse>("a2a.history", request, cancellationToken);
-        return response.Messages;
+        return response;
     }
 
     /// <summary>The async form of `History`.</summary>
-    public Task<IReadOnlyList<JsonElement>> HistoryAsync(A2aHistoryRequest request, CancellationToken cancellationToken = default) =>
+    public Task<A2aHistoryResponse> HistoryAsync(A2aHistoryRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => History(request, cancellationToken));
 
     public A2aStatsResponse Stats(A2aStatsRequest request, CancellationToken cancellationToken = default)
@@ -6902,15 +6658,15 @@ public sealed class A2ARouter : IDisposable, IAsyncDisposable
     public Task<A2aLimitsResponse> LimitsAsync(A2aLimitsRequest? request = null, CancellationToken cancellationToken = default) =>
         Task.Run(() => Limits(request, cancellationToken));
 
-    public bool Clear(A2aClearRequest request, CancellationToken cancellationToken = default)
+    public A2aClearResponse Clear(A2aClearRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<A2aClearResponse>("a2a.clear", request, cancellationToken);
-        return response.Cleared;
+        return response;
     }
 
     /// <summary>The async form of `Clear`.</summary>
-    public Task<bool> ClearAsync(A2aClearRequest request, CancellationToken cancellationToken = default) =>
+    public Task<A2aClearResponse> ClearAsync(A2aClearRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Clear(request, cancellationToken));
 
     /// <summary>Runs `a2a.message.send` with one host handler per registered name (the names `Register` answered).</summary>
@@ -7010,29 +6766,29 @@ public sealed class ACPServer : IDisposable, IAsyncDisposable
     public Task<AcpCompleteTurnResponse> CompleteTurnAsync(AcpCompleteTurnRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => CompleteTurn(request, cancellationToken));
 
-    public string? SessionStatus(AcpSessionStatusRequest request, CancellationToken cancellationToken = default)
+    public AcpSessionStatusResponse SessionStatus(AcpSessionStatusRequest request, CancellationToken cancellationToken = default)
     {
         request = request with { Handle = _handle.Id() };
         var response = _client.Call<AcpSessionStatusResponse>("acp.session_status", request, cancellationToken);
-        return response.Status;
+        return response;
     }
 
     /// <summary>The async form of `SessionStatus`.</summary>
-    public Task<string?> SessionStatusAsync(AcpSessionStatusRequest request, CancellationToken cancellationToken = default) =>
+    public Task<AcpSessionStatusResponse> SessionStatusAsync(AcpSessionStatusRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => SessionStatus(request, cancellationToken));
 
     /// <summary>Runs `acp.serve_rpc` with one host handler per registered name (the names `Register` answered).</summary>
-    public JsonElement ServeRpc(AcpServeRpcRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, CancellationToken cancellationToken = default)
+    public AcpServeRpcResponse ServeRpc(AcpServeRpcRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, CancellationToken cancellationToken = default)
     {
         var response = Codec.Decode<AcpServeRpcResponse>(_client.RunEntryCall(ServeRpcPrepare(request, handlers), cancellationToken, false));
-        return response.Response;
+        return response;
     }
 
     /// <summary>The async form of `ServeRpc`.</summary>
-    public async Task<JsonElement> ServeRpcAsync(AcpServeRpcRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, CancellationToken cancellationToken = default)
+    public async Task<AcpServeRpcResponse> ServeRpcAsync(AcpServeRpcRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, CancellationToken cancellationToken = default)
     {
         var response = Codec.Decode<AcpServeRpcResponse>(await _client.RunEntryCallAsync(ServeRpcPrepare(request, handlers), cancellationToken).ConfigureAwait(false));
-        return response.Response;
+        return response;
     }
 
     private Prepared ServeRpcPrepare(AcpServeRpcRequest request, IReadOnlyDictionary<string, ToolHandler> handlers)
