@@ -5,16 +5,22 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum McpServerCompleteResultRequestKind {
-  GENERIC("generic"),
-  RESOURCE("resource"),
-  PROMPT("prompt"),
-  COMPLETION("completion");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class McpServerCompleteResultRequestKind {
+  /** The schema string "generic". */
+  public static final McpServerCompleteResultRequestKind GENERIC = new McpServerCompleteResultRequestKind("generic");
+  /** The schema string "resource". */
+  public static final McpServerCompleteResultRequestKind RESOURCE = new McpServerCompleteResultRequestKind("resource");
+  /** The schema string "prompt". */
+  public static final McpServerCompleteResultRequestKind PROMPT = new McpServerCompleteResultRequestKind("prompt");
+  /** The schema string "completion". */
+  public static final McpServerCompleteResultRequestKind COMPLETION = new McpServerCompleteResultRequestKind("completion");
+
+  private static final List<McpServerCompleteResultRequestKind> VALUES = List.of(GENERIC, RESOURCE, PROMPT, COMPLETION);
 
   private final String value;
 
-  McpServerCompleteResultRequestKind(String value) {
+  private McpServerCompleteResultRequestKind(String value) {
     this.value = value;
   }
 
@@ -24,10 +30,30 @@ public enum McpServerCompleteResultRequestKind {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static McpServerCompleteResultRequestKind[] values() {
+    return VALUES.toArray(new McpServerCompleteResultRequestKind[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static McpServerCompleteResultRequestKind fromValue(String value) {
-    for (McpServerCompleteResultRequestKind candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown McpServerCompleteResultRequestKind value: " + value);
+    for (McpServerCompleteResultRequestKind candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new McpServerCompleteResultRequestKind(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof McpServerCompleteResultRequestKind that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

@@ -24,7 +24,7 @@ public final class OTelInterceptor implements AutoCloseable, RustHandle {
   }
 
   private OTelInterceptor(IshClient client, OtelExporterCreateResponse created) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.handle = created.handle();
     this.endpoint = created.endpoint();
     this.serviceName = created.serviceName();
@@ -41,7 +41,7 @@ public final class OTelInterceptor implements AutoCloseable, RustHandle {
   }
 
   private OTelInterceptor(IshClient client, String handle) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.handle = handle;
     this.endpoint = null;
     this.serviceName = null;

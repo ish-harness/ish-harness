@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from ish import _ish_core
-from ish.errors import ModelFailureError
+from ish.errors import IshError, ModelFailureError
 from ish import (
     ObjectTable,
     Agent,
@@ -38,9 +38,10 @@ from ish.primitives.permissions import (
 
 
 def test_runner_rejects_python_owned_object_and_blob_stores():
-    with pytest.raises(TypeError, match="object_table must be an ObjectTable"):
+    with pytest.raises(IshError, match="object_table must be an ObjectTable, not object") as refused:
         host_of(Agent(request=AgentRequest(object_table_handle={})))
-    with pytest.raises(TypeError, match="blob_table must be a BlobTable"):
+    assert refused.value.code == "invalid_argument"
+    with pytest.raises(IshError, match="blob_table must be a BlobTable, not object"):
         host_of(Agent(request=AgentRequest(blob_table_handle={})))
 
 

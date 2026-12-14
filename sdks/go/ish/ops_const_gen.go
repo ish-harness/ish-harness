@@ -33,6 +33,7 @@ const (
 	opAgentStreamEvent                     = "agent.stream.event"
 	opAgentStreamOpen                      = "agent.stream.open"
 	opAgentStreamResult                    = "agent.stream.result"
+	opAgentSubagentRequireExecutor         = "agent.subagent.require_executor"
 	opAgentsMdAppend                       = "agents_md.append"
 	opAgentsMdAppendPitfall                = "agents_md.append_pitfall"
 	opAgentsMdCreate                       = "agents_md.create"
@@ -235,8 +236,9 @@ const (
 	opGuardrailCheckAll                    = "guardrail.check_all"
 	opGuardrailCreate                      = "guardrail.create"
 	opHandleClose                          = "handle.close"
-	opHostBlockingCallInAsyncContext       = "host.blocking_call_in_async_context"
 	opHostHandlersAdd                      = "host.handlers.add"
+	opHostOptionsValidate                  = "host.options.validate"
+	opHostValueRequire                     = "host.value.require"
 	opHttpServerAddress                    = "http_server.address"
 	opHttpServerStart                      = "http_server.start"
 	opHttpServerStop                       = "http_server.stop"
@@ -255,6 +257,7 @@ const (
 	opMcpServerDispatch                    = "mcp.server.dispatch"
 	opMcpServerError                       = "mcp.server.error"
 	opMcpServerHandle                      = "mcp.server.handle"
+	opMcpServerRegister                    = "mcp.server.register"
 	opMcpServerServeStdio                  = "mcp.server.serve_stdio"
 	opMcpTransportAgentTools               = "mcp.transport.agent_tools"
 	opMcpTransportCall                     = "mcp.transport.call"
@@ -284,6 +287,7 @@ const (
 	opMetricsRecordCall                    = "metrics.record_call"
 	opMetricsRecordError                   = "metrics.record_error"
 	opMetricsSnapshot                      = "metrics.snapshot"
+	opModelArgumentCheck                   = "model.argument.check"
 	opModelCacheableText                   = "model.cacheable_text"
 	opModelCascadeNormalize                = "model.cascade.normalize"
 	opModelConfig                          = "model.config"
@@ -311,6 +315,7 @@ const (
 	opPermissionsDescribe                  = "permissions.describe"
 	opPermissionsExplainFileTool           = "permissions.explain_file_tool"
 	opPermissionsRemove                    = "permissions.remove"
+	opPersistenceArgumentCheck             = "persistence.argument.check"
 	opPersistenceAwaitDurableAck           = "persistence.await_durable_ack"
 	opPersistenceCreate                    = "persistence.create"
 	opPersistenceFlush                     = "persistence.flush"
@@ -435,6 +440,7 @@ const (
 	opSqliteDsnParse                       = "sqlite.dsn.parse"
 	opSqlitePathIsMemory                   = "sqlite.path_is_memory"
 	opStatisticsPercentiles                = "statistics.percentiles"
+	opStreamDemandValidate                 = "stream.demand.validate"
 	opSubagentDefinitionNormalize          = "subagent.definition.normalize"
 	opSubagentGuardCheck                   = "subagent.guard.check"
 	opSubagentTaskFormatReport             = "subagent.task.format_report"
@@ -504,6 +510,7 @@ var allOperations = []string{
 	opAgentStreamEvent,
 	opAgentStreamOpen,
 	opAgentStreamResult,
+	opAgentSubagentRequireExecutor,
 	opAgentsMdAppend,
 	opAgentsMdAppendPitfall,
 	opAgentsMdCreate,
@@ -706,8 +713,9 @@ var allOperations = []string{
 	opGuardrailCheckAll,
 	opGuardrailCreate,
 	opHandleClose,
-	opHostBlockingCallInAsyncContext,
 	opHostHandlersAdd,
+	opHostOptionsValidate,
+	opHostValueRequire,
 	opHttpServerAddress,
 	opHttpServerStart,
 	opHttpServerStop,
@@ -726,6 +734,7 @@ var allOperations = []string{
 	opMcpServerDispatch,
 	opMcpServerError,
 	opMcpServerHandle,
+	opMcpServerRegister,
 	opMcpServerServeStdio,
 	opMcpTransportAgentTools,
 	opMcpTransportCall,
@@ -755,6 +764,7 @@ var allOperations = []string{
 	opMetricsRecordCall,
 	opMetricsRecordError,
 	opMetricsSnapshot,
+	opModelArgumentCheck,
 	opModelCacheableText,
 	opModelCascadeNormalize,
 	opModelConfig,
@@ -782,6 +792,7 @@ var allOperations = []string{
 	opPermissionsDescribe,
 	opPermissionsExplainFileTool,
 	opPermissionsRemove,
+	opPersistenceArgumentCheck,
 	opPersistenceAwaitDurableAck,
 	opPersistenceCreate,
 	opPersistenceFlush,
@@ -906,6 +917,7 @@ var allOperations = []string{
 	opSqliteDsnParse,
 	opSqlitePathIsMemory,
 	opStatisticsPercentiles,
+	opStreamDemandValidate,
 	opSubagentDefinitionNormalize,
 	opSubagentGuardCheck,
 	opSubagentTaskFormatReport,

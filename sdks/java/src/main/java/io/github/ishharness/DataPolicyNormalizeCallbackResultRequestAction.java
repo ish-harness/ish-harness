@@ -5,14 +5,18 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum DataPolicyNormalizeCallbackResultRequestAction {
-  AUTHORIZE("authorize"),
-  SANITIZE("sanitize");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class DataPolicyNormalizeCallbackResultRequestAction {
+  /** The schema string "authorize". */
+  public static final DataPolicyNormalizeCallbackResultRequestAction AUTHORIZE = new DataPolicyNormalizeCallbackResultRequestAction("authorize");
+  /** The schema string "sanitize". */
+  public static final DataPolicyNormalizeCallbackResultRequestAction SANITIZE = new DataPolicyNormalizeCallbackResultRequestAction("sanitize");
+
+  private static final List<DataPolicyNormalizeCallbackResultRequestAction> VALUES = List.of(AUTHORIZE, SANITIZE);
 
   private final String value;
 
-  DataPolicyNormalizeCallbackResultRequestAction(String value) {
+  private DataPolicyNormalizeCallbackResultRequestAction(String value) {
     this.value = value;
   }
 
@@ -22,10 +26,30 @@ public enum DataPolicyNormalizeCallbackResultRequestAction {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static DataPolicyNormalizeCallbackResultRequestAction[] values() {
+    return VALUES.toArray(new DataPolicyNormalizeCallbackResultRequestAction[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static DataPolicyNormalizeCallbackResultRequestAction fromValue(String value) {
-    for (DataPolicyNormalizeCallbackResultRequestAction candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown DataPolicyNormalizeCallbackResultRequestAction value: " + value);
+    for (DataPolicyNormalizeCallbackResultRequestAction candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new DataPolicyNormalizeCallbackResultRequestAction(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof DataPolicyNormalizeCallbackResultRequestAction that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

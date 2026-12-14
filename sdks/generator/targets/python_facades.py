@@ -250,24 +250,23 @@ async def _run_host_op(op: str, payload: dict, handlers: dict) -> Any:
     return _kernel.unwrap(await _kernel.arun("ish_ffi_call_with_completion_handlers", request, served))
 
 
-def _blocking(call: str, entry: str, request: dict, handlers: dict) -> Any:
-    """The blocking form of a host-callback call (`call`, its public name): refused on a thread running an asyncio event
-    loop (Rust's blocking_call_in_async_context); the handlers answer synchronously (an awaitable answer ends the call
-    with code async_handler_in_sync_call)."""
-    _ish_core._refuse_on_loop(call)
+def _blocking(entry: str, request: dict, handlers: dict) -> Any:
+    """The blocking form of a host-callback call: it runs wherever it is called (on a thread
+    running an asyncio event loop it blocks that loop); the handlers answer synchronously (an awaitable answer ends the
+    call with code async_handler_in_sync_call)."""
     return _kernel.unwrap(_ish_core._call_context(True).run(_kernel.run, entry, request, handlers))
 
 
-def _run_entry_blocking(call: str, entry: str, payload: dict, handlers: dict) -> Any:
+def _run_entry_blocking(entry: str, payload: dict, handlers: dict) -> Any:
     """_run_entry, blocking (see _blocking)."""
-    return _blocking(call, entry + "_completion", _given(payload), handlers)
+    return _blocking(entry + "_completion", _given(payload), handlers)
 
 
-def _run_host_op_blocking(call: str, op: str, payload: dict, handlers: dict) -> Any:
+def _run_host_op_blocking(op: str, payload: dict, handlers: dict) -> Any:
     """_run_host_op, blocking (see _blocking)."""
     given = {name: fn for name, fn in handlers.items() if fn is not None}
     request = {"operation": op, "payload": {**_given(payload), "registered_handlers": list(given)}}
-    return _blocking(call, "ish_ffi_call_with_completion_handlers", request, {name: _step(fn, False) for name, fn in given.items()})
+    return _blocking("ish_ffi_call_with_completion_handlers", request, {name: _step(fn, False) for name, fn in given.items()})
 
 
 def _bound_tools(specs: list) -> list:
@@ -359,7 +358,6 @@ class Emitter:
         self.emit(f"def _setup({', '.join(args)}):", *["    " + b for b in body or ["pass"]], "")
 
     def cls(self, cls, f):
-        self.cls_name = cls  # the public name a blocking call reports when refused on an event-loop thread
         m = self.m
         k, uk, hk = m.handle_kind(f)
         cfields = m.ctor_fields(f)
@@ -491,7 +489,7 @@ class Emitter:
                       + ("returns the response" if res == "*" else f"returns its {res!r} field") + ". "
                       + ", ".join(handlers) + " (a function of the handler arguments; None: not registered, Rust decides)",
                       '    serves the host handler of the same name and answers synchronously."""',
-                      f"    return {self.typed(op, res, f'(_run_host_op_blocking({self.cls_name + chr(46) + meth['name']!r}, {op_const(op)}, {self.payload(fields)}, {served})){ret}')}", "")
+                      f"    return {self.typed(op, res, f'(_run_host_op_blocking({op_const(op)}, {self.payload(fields)}, {served})){ret}')}", "")
             self.emit(f"async def {meth['name']}_async({sig}):",
                       f'    """{meth["name"]} for a coroutine caller: a handler may be a coroutine function. Cancelling the awaiting',
                       '    task reaches Rust\'s cancellation token."""',
@@ -556,7 +554,7 @@ class Emitter:
                       + ", ".join(ident(r.removeprefix("__ish_")) for r in reserved) + " (a function",
                       "    of the arguments; None: not registered, Rust decides) the reserved callback of the same name, each answering",
                       "    synchronously; a failure of a callback is re-raised.\"\"\"", *prep,
-                      f"    return _run_entry_blocking({self.cls_name + '.' + cm['name']!r}, {cm['entry']!r}, payload, handlers){ret}", "")
+                      f"    return _run_entry_blocking({cm['entry']!r}, payload, handlers){ret}", "")
             self.emit(f"async def {cm['name']}_async({sig}):",
                       f'    """{cm["name"]} for a coroutine caller: a callback may be a coroutine function. Cancelling the awaiting',
                       "    task reaches Rust's cancellation token; a failure of a callback is re-raised.\"\"\"", *prep,
@@ -566,7 +564,7 @@ class Emitter:
         self.emit(f"def {cm['name']}({sig}):",
                   f'    """Runs {cm["entry"]} with the facade\'s handle, blocking; execute(input) serves the step and answers',
                   '    synchronously; a failure of execute fails the step and is re-raised."""',
-                  f"    return _run_entry_blocking({self.cls_name + '.' + cm['name']!r}, {cm['entry']!r}, {self.payload(fields)}, {{'*': _step(execute, False)}}){ret}", "")
+                  f"    return _run_entry_blocking({cm['entry']!r}, {self.payload(fields)}, {{'*': _step(execute, False)}}){ret}", "")
         self.emit(f"async def {cm['name']}_async({sig}):",
                   f'    """{cm["name"]} for a coroutine caller: execute may be a coroutine function. Cancelling the awaiting task',
                   "    reaches Rust's cancellation token; a failure of execute fails the step and is re-raised.\"\"\"",
@@ -585,7 +583,7 @@ class Emitter:
             "    self._raise_on_pending_approval = enabled", "    return self", "",
             "def _node(self, id, kind, handler, options, **fields):",
             '    """Appends a node served by handler (a function or coroutine function of the input), registered under the node id."""',
-            "    if not callable(handler):", "        raise TypeError('handler must be a function of the step input')",
+            "    _ish_core._require_value('callable', handler, 'handler')",
             "    self._steps[id] = handler",
             "    self._graph['nodes'].append({**_given(dataclasses.asdict(options) if options else {}), **fields, 'id': id, 'kind': kind, 'handler': id})",
             "    return self", "",
@@ -638,7 +636,7 @@ class Emitter:
             f'    """Runs the graph through {g["run"]} with the facade\'s handle, blocking: each node\'s callback serves it,',
             "    answering synchronously. A run paused for approval returns its response unless",
             '    raise_on_pending_approval(True) is set; then Rust fails it with ApprovalRequiredError."""',
-            f"    return _run_entry_blocking({self.cls_name + '.run'!r}, {g['run']!r}, {self.payload(fields)}, _graph_handlers(self._steps))", "",
+            f"    return _run_entry_blocking({g['run']!r}, {self.payload(fields)}, _graph_handlers(self._steps))", "",
             f"async def run_async(self, {ident(state)}):",
             '    """run() for a coroutine caller: callbacks may be coroutine functions and may run concurrently. Cancelling the',
             '    awaiting task reaches Rust\'s cancellation token."""',

@@ -3,6 +3,7 @@ the ModelChunks whose chunks become the run's token events."""
 
 import pytest
 from ish import Agent, AgentRequest, HostModelProvider, ModelResponse
+from ish.errors import InvalidArgumentError
 
 
 class Streaming:
@@ -43,5 +44,5 @@ def test_of_streams_chunks_in_a_blocking_stream():
 
 
 def test_a_model_provider_must_be_a_host_model_provider():
-    with pytest.raises(TypeError, match="HostModelProvider"):
+    with pytest.raises(InvalidArgumentError, match="HostModelProvider"):
         Agent(request=AgentRequest(agent_name="bare", model_provider=Streaming())).run("hi")

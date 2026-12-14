@@ -5,15 +5,20 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum PersistenceResolveRequestMode {
-  MEMORY("Memory"),
-  TIERED("Tiered"),
-  DISKSYNC("DiskSync");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class PersistenceResolveRequestMode {
+  /** The schema string "Memory". */
+  public static final PersistenceResolveRequestMode MEMORY = new PersistenceResolveRequestMode("Memory");
+  /** The schema string "Tiered". */
+  public static final PersistenceResolveRequestMode TIERED = new PersistenceResolveRequestMode("Tiered");
+  /** The schema string "DiskSync". */
+  public static final PersistenceResolveRequestMode DISKSYNC = new PersistenceResolveRequestMode("DiskSync");
+
+  private static final List<PersistenceResolveRequestMode> VALUES = List.of(MEMORY, TIERED, DISKSYNC);
 
   private final String value;
 
-  PersistenceResolveRequestMode(String value) {
+  private PersistenceResolveRequestMode(String value) {
     this.value = value;
   }
 
@@ -23,10 +28,30 @@ public enum PersistenceResolveRequestMode {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static PersistenceResolveRequestMode[] values() {
+    return VALUES.toArray(new PersistenceResolveRequestMode[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static PersistenceResolveRequestMode fromValue(String value) {
-    for (PersistenceResolveRequestMode candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown PersistenceResolveRequestMode value: " + value);
+    for (PersistenceResolveRequestMode candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new PersistenceResolveRequestMode(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof PersistenceResolveRequestMode that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

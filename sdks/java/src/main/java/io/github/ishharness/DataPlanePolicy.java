@@ -22,7 +22,7 @@ public final class DataPlanePolicy implements AutoCloseable, RustHandle {
   }
 
   private DataPlanePolicy(IshClient client, String handle) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.handle = handle;
   }
 
@@ -55,7 +55,7 @@ public final class DataPlanePolicy implements AutoCloseable, RustHandle {
 
   /** Installs the host policy engine (answering a Boolean, a decision object, or a CompletionStage of either): Rust keeps it on this handle (ish_ffi_host_callback_open) and the *WithEngine methods ask it when given no handler. Returns this policy. */
   public DataPlanePolicy withEngine(IshClient.PolicyEvaluator engine) {
-    Objects.requireNonNull(engine, "engine");
+    IshClient.AgentRules.required("engine", engine);
     client.hostCallbackOpen(HostCallbackOpenRequest.builder().owner(handle).handler("policy_engine").build(),
         Map.of("policy_engine", (name, args, cancellation) -> IshJson.text(IshClient.settle(engine.evaluate(IshJson.parse(args)), null))));
     return this;

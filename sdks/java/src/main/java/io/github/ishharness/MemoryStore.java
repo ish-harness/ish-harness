@@ -22,7 +22,7 @@ public final class MemoryStore implements AutoCloseable, RustHandle {
   }
 
   private MemoryStore(IshClient client, String handle) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.handle = handle;
   }
 

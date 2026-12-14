@@ -10,7 +10,7 @@ public final class PromptCache {
   private final IshClient client;
 
   public PromptCache(IshClient client) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
   }
 
   /** Calls Rust operation 'model.cacheable_text'. Returns the response's 'block' field. */

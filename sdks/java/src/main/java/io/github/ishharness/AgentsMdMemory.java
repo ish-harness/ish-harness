@@ -18,7 +18,7 @@ public final class AgentsMdMemory implements AutoCloseable, RustHandle {
   }
 
   private AgentsMdMemory(IshClient client, AgentsMdCreateResponse created) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.handle = created.handle();
     this.path = created.path();
   }
@@ -29,7 +29,7 @@ public final class AgentsMdMemory implements AutoCloseable, RustHandle {
   }
 
   private AgentsMdMemory(IshClient client, String handle) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.handle = handle;
     this.path = null;
   }

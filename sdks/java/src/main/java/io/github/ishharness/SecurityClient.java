@@ -10,7 +10,7 @@ public final class SecurityClient {
   private final IshClient client;
 
   public SecurityClient(IshClient client) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
   }
 
   /** Calls Rust operation 'security.sanitize'. Returns the response's 'sanitized' field. */

@@ -60,12 +60,13 @@ func (v *A2aCreateResponse) UnmarshalJSON(data []byte) error {
 
 // A2aEndpointRegisterRequest is generated from the Rust JSON Schema.
 type A2aEndpointRegisterRequest struct {
-	Handle string         `json:"handle"`
-	Name   string         `json:"name"`
-	Extra  map[string]any `json:"-"`
+	Handle     string         `json:"handle"`
+	HasHandler *bool          `json:"has_handler,omitzero"`
+	Name       string         `json:"name"`
+	Extra      map[string]any `json:"-"`
 }
 
-var a2aEndpointRegisterRequestKeys = []string{"handle", "name"}
+var a2aEndpointRegisterRequestKeys = []string{"handle", "has_handler", "name"}
 
 func (v A2aEndpointRegisterRequest) MarshalJSON() ([]byte, error) {
 	type plain A2aEndpointRegisterRequest
@@ -1620,6 +1621,28 @@ type AgentStreamResultResponse struct {
 
 func (v *AgentStreamResultResponse) UnmarshalJSON(data []byte) error {
 	type plain AgentStreamResultResponse
+	return decodeJSON(data, (*plain)(v))
+}
+
+// AgentSubagentRequireExecutorRequest is generated from the Rust JSON Schema.
+type AgentSubagentRequireExecutorRequest struct {
+	Agent   bool `json:"agent"`
+	Execute bool `json:"execute"`
+}
+
+func (v *AgentSubagentRequireExecutorRequest) UnmarshalJSON(data []byte) error {
+	type plain AgentSubagentRequireExecutorRequest
+	return decodeStrict(data, (*plain)(v))
+}
+
+// AgentSubagentRequireExecutorResponse is generated from the Rust JSON Schema.
+type AgentSubagentRequireExecutorResponse struct {
+	Agent   bool `json:"agent"`
+	Execute bool `json:"execute"`
+}
+
+func (v *AgentSubagentRequireExecutorResponse) UnmarshalJSON(data []byte) error {
+	type plain AgentSubagentRequireExecutorResponse
 	return decodeJSON(data, (*plain)(v))
 }
 
@@ -9049,25 +9072,6 @@ func (v *HandleCloseResponse) UnmarshalJSON(data []byte) error {
 	return decodeJSON(data, (*plain)(v))
 }
 
-// HostBlockingCallInAsyncContextRequest is generated from the Rust JSON Schema.
-type HostBlockingCallInAsyncContextRequest struct {
-	Call string `json:"call"`
-}
-
-func (v *HostBlockingCallInAsyncContextRequest) UnmarshalJSON(data []byte) error {
-	type plain HostBlockingCallInAsyncContextRequest
-	return decodeStrict(data, (*plain)(v))
-}
-
-// HostBlockingCallInAsyncContextResponse is generated from the Rust JSON Schema.
-type HostBlockingCallInAsyncContextResponse struct {
-}
-
-func (v *HostBlockingCallInAsyncContextResponse) UnmarshalJSON(data []byte) error {
-	type plain HostBlockingCallInAsyncContextResponse
-	return decodeJSON(data, (*plain)(v))
-}
-
 // HostHandlersAddRequest is generated from the Rust JSON Schema.
 type HostHandlersAddRequest struct {
 	Names []string `json:"names"`
@@ -9086,6 +9090,61 @@ type HostHandlersAddResponse struct {
 
 func (v *HostHandlersAddResponse) UnmarshalJSON(data []byte) error {
 	type plain HostHandlersAddResponse
+	return decodeJSON(data, (*plain)(v))
+}
+
+type HostOptionsValidateRequestKind string
+
+const (
+	HostOptionsValidateRequestKindPrimitive          HostOptionsValidateRequestKind = "primitive"
+	HostOptionsValidateRequestKindSubagentDefinition HostOptionsValidateRequestKind = "subagent_definition"
+	HostOptionsValidateRequestKindHostSubagent       HostOptionsValidateRequestKind = "host_subagent"
+	HostOptionsValidateRequestKindWorkflow           HostOptionsValidateRequestKind = "workflow"
+	HostOptionsValidateRequestKindSubagent           HostOptionsValidateRequestKind = "subagent"
+)
+
+// HostOptionsValidateRequest is generated from the Rust JSON Schema.
+type HostOptionsValidateRequest struct {
+	Kind    HostOptionsValidateRequestKind `json:"kind"`
+	Options []string                       `json:"options"`
+}
+
+func (v *HostOptionsValidateRequest) UnmarshalJSON(data []byte) error {
+	type plain HostOptionsValidateRequest
+	return decodeStrict(data, (*plain)(v))
+}
+
+// HostOptionsValidateResponse is generated from the Rust JSON Schema.
+type HostOptionsValidateResponse struct {
+	Kind string `json:"kind"`
+}
+
+func (v *HostOptionsValidateResponse) UnmarshalJSON(data []byte) error {
+	type plain HostOptionsValidateResponse
+	return decodeJSON(data, (*plain)(v))
+}
+
+// HostValueRequireRequest is generated from the Rust JSON Schema.
+type HostValueRequireRequest struct {
+	Kind    string  `json:"kind"`
+	Matches *bool   `json:"matches,omitzero"`
+	Name    *string `json:"name,omitzero"`
+	Rule    string  `json:"rule"`
+}
+
+func (v *HostValueRequireRequest) UnmarshalJSON(data []byte) error {
+	type plain HostValueRequireRequest
+	return decodeStrict(data, (*plain)(v))
+}
+
+// HostValueRequireResponse is generated from the Rust JSON Schema.
+type HostValueRequireResponse struct {
+	Kind string `json:"kind"`
+	Rule string `json:"rule"`
+}
+
+func (v *HostValueRequireResponse) UnmarshalJSON(data []byte) error {
+	type plain HostValueRequireResponse
 	return decodeJSON(data, (*plain)(v))
 }
 
@@ -9721,6 +9780,43 @@ type McpServerHandleResponse struct {
 func (v *McpServerHandleResponse) UnmarshalJSON(data []byte) error {
 	type plain McpServerHandleResponse
 	return decodeJSON(data, (*plain)(v))
+}
+
+// McpServerRegisterRequest is generated from the Rust JSON Schema.
+type McpServerRegisterRequest struct {
+	Descriptor any    `json:"descriptor"`
+	HasHandler bool   `json:"has_handler"`
+	Kind       string `json:"kind"`
+}
+
+func (v *McpServerRegisterRequest) UnmarshalJSON(data []byte) error {
+	type plain McpServerRegisterRequest
+	return decodeStrict(data, (*plain)(v))
+}
+
+// McpServerRegisterResponse is generated from the Rust JSON Schema.
+type McpServerRegisterResponse struct {
+	Handler string         `json:"handler"`
+	Extra   map[string]any `json:"-"`
+}
+
+var mcpServerRegisterResponseKeys = []string{"handler"}
+
+func (v McpServerRegisterResponse) MarshalJSON() ([]byte, error) {
+	type plain McpServerRegisterResponse
+	return marshalWithExtra(plain(v), v.Extra)
+}
+
+func (v *McpServerRegisterResponse) UnmarshalJSON(data []byte) error {
+	type plain McpServerRegisterResponse
+	var p plain
+	extra, err := unmarshalWithExtra(data, &p, mcpServerRegisterResponseKeys)
+	if err != nil {
+		return err
+	}
+	*v = McpServerRegisterResponse(p)
+	v.Extra = extra
+	return nil
 }
 
 // McpServerServeStdioRequest is generated from the Rust JSON Schema.
@@ -10524,6 +10620,37 @@ func (v *MetricsSnapshotResponse) UnmarshalJSON(data []byte) error {
 	*v = MetricsSnapshotResponse(p)
 	v.Extra = extra
 	return nil
+}
+
+type ModelArgumentCheckRequestField string
+
+const (
+	ModelArgumentCheckRequestFieldModel                 ModelArgumentCheckRequestField = "model"
+	ModelArgumentCheckRequestFieldSpeculativeDraftModel ModelArgumentCheckRequestField = "speculative_draft_model"
+	ModelArgumentCheckRequestFieldModelProvider         ModelArgumentCheckRequestField = "model_provider"
+	ModelArgumentCheckRequestFieldDraftModelProvider    ModelArgumentCheckRequestField = "draft_model_provider"
+)
+
+// ModelArgumentCheckRequest is generated from the Rust JSON Schema.
+type ModelArgumentCheckRequest struct {
+	Config       bool                           `json:"config"`
+	Field        ModelArgumentCheckRequestField `json:"field"`
+	HostProvider bool                           `json:"host_provider"`
+}
+
+func (v *ModelArgumentCheckRequest) UnmarshalJSON(data []byte) error {
+	type plain ModelArgumentCheckRequest
+	return decodeStrict(data, (*plain)(v))
+}
+
+// ModelArgumentCheckResponse is generated from the Rust JSON Schema.
+type ModelArgumentCheckResponse struct {
+	Field string `json:"field"`
+}
+
+func (v *ModelArgumentCheckResponse) UnmarshalJSON(data []byte) error {
+	type plain ModelArgumentCheckResponse
+	return decodeJSON(data, (*plain)(v))
 }
 
 // ModelCacheableTextRequest is generated from the Rust JSON Schema.
@@ -11608,6 +11735,46 @@ type PermissionsRemoveResponse struct {
 
 func (v *PermissionsRemoveResponse) UnmarshalJSON(data []byte) error {
 	type plain PermissionsRemoveResponse
+	return decodeJSON(data, (*plain)(v))
+}
+
+type PersistenceArgumentCheckRequestArgument string
+
+const (
+	PersistenceArgumentCheckRequestArgumentResolve           PersistenceArgumentCheckRequestArgument = "resolve"
+	PersistenceArgumentCheckRequestArgumentStore             PersistenceArgumentCheckRequestArgument = "store"
+	PersistenceArgumentCheckRequestArgumentPersistenceHandle PersistenceArgumentCheckRequestArgument = "persistence_handle"
+	PersistenceArgumentCheckRequestArgumentHostPersistence   PersistenceArgumentCheckRequestArgument = "host_persistence"
+)
+
+type PersistenceArgumentCheckRequestKind string
+
+const (
+	PersistenceArgumentCheckRequestKindNone       PersistenceArgumentCheckRequestKind = "none"
+	PersistenceArgumentCheckRequestKindString     PersistenceArgumentCheckRequestKind = "string"
+	PersistenceArgumentCheckRequestKindRustStore  PersistenceArgumentCheckRequestKind = "rust_store"
+	PersistenceArgumentCheckRequestKindHostObject PersistenceArgumentCheckRequestKind = "host_object"
+	PersistenceArgumentCheckRequestKindOther      PersistenceArgumentCheckRequestKind = "other"
+)
+
+// PersistenceArgumentCheckRequest is generated from the Rust JSON Schema.
+type PersistenceArgumentCheckRequest struct {
+	Argument PersistenceArgumentCheckRequestArgument `json:"argument"`
+	Kind     PersistenceArgumentCheckRequestKind     `json:"kind"`
+}
+
+func (v *PersistenceArgumentCheckRequest) UnmarshalJSON(data []byte) error {
+	type plain PersistenceArgumentCheckRequest
+	return decodeStrict(data, (*plain)(v))
+}
+
+// PersistenceArgumentCheckResponse is generated from the Rust JSON Schema.
+type PersistenceArgumentCheckResponse struct {
+	Argument string `json:"argument"`
+}
+
+func (v *PersistenceArgumentCheckResponse) UnmarshalJSON(data []byte) error {
+	type plain PersistenceArgumentCheckResponse
 	return decodeJSON(data, (*plain)(v))
 }
 
@@ -15837,6 +16004,26 @@ func (v *StatisticsPercentilesResponse) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// StreamDemandValidateRequest is generated from the Rust JSON Schema.
+type StreamDemandValidateRequest struct {
+	Demand int64 `json:"demand"`
+}
+
+func (v *StreamDemandValidateRequest) UnmarshalJSON(data []byte) error {
+	type plain StreamDemandValidateRequest
+	return decodeStrict(data, (*plain)(v))
+}
+
+// StreamDemandValidateResponse is generated from the Rust JSON Schema.
+type StreamDemandValidateResponse struct {
+	Demand int64 `json:"demand"`
+}
+
+func (v *StreamDemandValidateResponse) UnmarshalJSON(data []byte) error {
+	type plain StreamDemandValidateResponse
+	return decodeJSON(data, (*plain)(v))
+}
+
 // SubagentDefinitionNormalizeRequest is generated from the Rust JSON Schema.
 type SubagentDefinitionNormalizeRequest struct {
 	Definition map[string]any `json:"definition"`
@@ -17462,6 +17649,8 @@ const (
 // PersistenceOpenConnectorRequest is generated from the Rust JSON Schema.
 type PersistenceOpenConnectorRequest struct {
 	Capacity        *int64                                         `json:"capacity,omitzero"`
+	ConnectorQuery  *bool                                          `json:"connector_query,omitzero"`
+	ConnectorScan   *bool                                          `json:"connector_scan,omitzero"`
 	Mode            *PersistenceOpenConnectorRequestMode           `json:"mode,omitzero"`
 	OverflowPolicy  *PersistenceOpenConnectorRequestOverflowPolicy `json:"overflow_policy,omitzero"`
 	ScanMode        *bool                                          `json:"scan_mode,omitzero"`

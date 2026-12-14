@@ -12,6 +12,7 @@ for arbitrary dynamic callback behavior.
 from __future__ import annotations
 
 import ast
+import argparse
 import hashlib
 import importlib.util
 import json
@@ -42,7 +43,12 @@ OWNERSHIP = HERE / "source-ownership-map.json"
 ALLOWLIST = HERE / "wrapper_allowlist.json"
 # Go, C# and Java are generated (sdks/generator): every file is generated except the budgeted kernel, so wrapper-only
 # holds by construction and is asserted through generated_sdks.verify() in main(). The hand-written SDKs stay here.
-SDK_NAMES = {"python", "typescript"}
+SDK_NAMES = {"python", "typescript", "go", "csharp", "java"}
+# The declaration/call-path pass predates generated-SDK source provenance and
+# is complemented by generated_sdks.verify().  The source-level policy,
+# branching, mutable-state, forbidden-primitive, and constructed-error passes
+# below cover all five SDKs, including generated Go/C#/Java output.
+DECLARATION_SDK_NAMES = {"python", "typescript"}
 CALLABLE_KINDS = {
     # function-export rows are aliases in the root Python package and are
     # public callable entry points too.  They must resolve to their actual
@@ -61,6 +67,22 @@ IGNORED_PARTS = {"tests", "test", "node_modules", "target", "bin", "obj", "dist"
 KERNEL_SOURCES = {
     "sdks/python/src/ish/_kernel.py", "sdks/python/src/ish/_native.py",
     "sdks/typescript/src/kernel.ts", "sdks/typescript/src/generated/library.ts", "sdks/typescript/src/generated/ffi.ts",
+}
+
+SOURCE_SUFFIXES = {
+    "python": {".py"},
+    "typescript": {".ts", ".tsx"},
+    "go": {".go"},
+    "csharp": {".cs"},
+    "java": {".java"},
+}
+
+FINDING_GROUPS = {
+    "agent-runner",
+    "tools-mcp-protocols",
+    "workflows-persistence-storage",
+    "streams-http-events",
+    "context-skills-models-misc",
 }
 
 # Branching beyond these nodes is difficult to distinguish from a local policy
@@ -741,29 +763,17 @@ def is_abstract_host_callback(item: dict, allow_row: dict | None, contracts: dic
                     for member in node.body
                 ):
                     return True
-        if item.get("sdk") == "go" and re.search(
-            rf"\btype\s+{re.escape(owner)}\s+interface\s*\{{[\s\S]*?\b{re.escape(name)}\s*\(",
-            text,
-        ):
+        # Bound the search to the declaration instead of running a collection
+        # of nested ``[\s\S]*?`` expressions over generated multi-megabyte
+        # sources.  The old expressions became catastrophically slow once the
+        # generated SDKs entered this gate.
+        if item.get("sdk") == "go":
+            header = re.search(rf"\btype\s+{re.escape(owner)}\s+interface\s*\{{", text)
+        else:
+            header = re.search(rf"\binterface\s+{re.escape(owner)}\b[^{{]*\{{", text)
+        if header and re.search(signature, text[header.start():header.start() + 20_000]):
             return True
-        if item.get("sdk") == "java" and re.search(
-            rf"\binterface\s+{re.escape(owner)}\b[\s\S]*?\b{re.escape(name)}\s*\([^;{{}}]*\)[^{{}}]*;",
-            text,
-        ):
-            return True
-        if item.get("sdk") == "typescript" and re.search(
-            rf"\binterface\s+{re.escape(owner)}\b[\s\S]*?\b{re.escape(name)}\??\s*\([^;{{}}]*\)\s*:\s*[^;{{}}]+;",
-            text,
-        ):
-            return True
-        declarations = (
-            rf"\binterface\s+{re.escape(owner)}\b[\s\S]*?\{{[\s\S]*?{signature}",
-            rf"\bdelegate\b[^;]*\b{re.escape(owner)}\s*\(",
-            rf"\btype\s+{re.escape(owner)}\s+interface\s*\{{[\s\S]*?{signature}",
-            rf"@FunctionalInterface[\s\S]{{0,100}}?interface\s+{re.escape(owner)}\b[\s\S]*?\{{[\s\S]*?{signature}",
-            rf"class\s+{re.escape(owner)}\s*\([^)]*\bProtocol\s*\)[\s\S]*?\b{python_signature}",
-        )
-        if any(re.search(pattern, text) for pattern in declarations):
+        if re.search(rf"\bdelegate\b[^;]*\b{re.escape(owner)}\s*\(", text):
             return True
     return False
 
@@ -1154,6 +1164,227 @@ def walk_tree(node):
         pending.extend(current.named_children)
 
 
+NULL_GUARD_CALL = re.compile(
+    r"^(?:java\.util\.)?Objects\.requireNonNull\s*\(|^(?:System\.)?(?:ArgumentNullException|ArgumentException|ArgumentOutOfRangeException|"
+    r"ObjectDisposedException|InvalidOperationException)\.(?:ThrowIf\w*)\s*\(")
+
+
+def constructed_error_sites(sdk: str, source: Path) -> list[dict]:
+    """Return exact sites which construct an error that can escape a call."""
+    relative = source.relative_to(ROOT).as_posix()
+    rows: list[dict] = []
+    if sdk == "python":
+        text = source.read_text(errors="ignore")
+        try:
+            tree = ast.parse(text)
+        except SyntaxError:
+            return []
+        for node in ast.walk(tree):
+            # A raise of a constructed error, or an `assert` (an AssertionError the SDK raises for an argument it judged itself).
+            if (isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call)) or isinstance(node, ast.Assert):
+                snippet = ast.get_source_segment(text, node) or ast.unparse(node)
+                rows.append({"sdk": sdk, "file": relative, "line": node.lineno,
+                             "column": node.col_offset + 1, "snippet": snippet.strip()})
+        return rows
+    tree = parsed_source(sdk, str(source))
+    if tree is None or tree.root_node.has_error:
+        return []
+    if sdk == "go":
+        for node in walk_tree(tree.root_node):
+            if node.type != "call_expression":
+                continue
+            function = node.child_by_field_name("function")
+            name = function.text.decode("utf-8", "replace") if function is not None else ""
+            # An error the SDK mints (errors.New, fmt.Errorf, a typed-error constructor such as NewInvalidArgumentError) or a
+            # panic: a Go nil/required-argument guard is one of these unless it reports the fact to Rust (host.value.require).
+            arguments = node.child_by_field_name("arguments")
+            argument = arguments.text.decode("utf-8", "replace").strip("() \t\n") if arguments is not None else ""
+            # `panic(err)` re-raises an error Rust (or a host call) already produced; a panic of a message the SDK words is its own.
+            reraise = name == "panic" and re.fullmatch(r"\w+(?:\(.*\))?", argument, re.S) and not argument.startswith(("fmt.", "errors."))
+            if (name in {"errors.New", "fmt.Errorf", "panic"} and not reraise) or re.fullmatch(r"New\w*Error", name):
+                rows.append({"sdk": sdk, "file": relative, "line": node.start_point.row + 1,
+                             "column": node.start_point.column + 1,
+                             "snippet": node.text.decode("utf-8", "replace").strip()})
+        return rows
+    for node in walk_tree(tree.root_node):
+        if node.type in {"method_invocation", "invocation_expression"}:
+            # The null/argument guards of the standard libraries throw without a `new`: Java Objects.requireNonNull, C#
+            # ArgumentNullException.ThrowIfNull and the other ThrowIf helpers.
+            call = node.text.decode("utf-8", "replace")
+            if NULL_GUARD_CALL.match(call) and not any(r["line"] == node.start_point.row + 1 and r["column"] == node.start_point.column + 1 for r in rows):
+                rows.append({"sdk": sdk, "file": relative, "line": node.start_point.row + 1,
+                             "column": node.start_point.column + 1, "snippet": call.strip()})
+            continue
+        if node.type not in {"throw_statement", "throw_expression"}:
+            continue
+        # `throw new X(...)`, or a TypeScript `throw makeError(...)` (an error built by a call).
+        if not any(child.type in {"new_expression", "object_creation_expression", "call_expression"} for child in walk_tree(node)):
+            continue
+        rows.append({"sdk": sdk, "file": relative, "line": node.start_point.row + 1,
+                     "column": node.start_point.column + 1,
+                     "snippet": node.text.decode("utf-8", "replace").strip()})
+    return rows
+
+
+def is_rust_error_reconstruction(site: dict) -> bool:
+    """Recognize a typed error reconstructed directly from Rust's envelope."""
+    path, snippet = site["file"], site["snippet"]
+    if path.endswith(("/errors_gen.go", "/Errors.g.cs", "/IshException.java")):
+        return True
+    if any(marker in snippet for marker in (
+        "FromEnvelope(", "fromEnvelope(", "from_envelope(",
+        "error(envelope", "envelope.error", "envelope.Error", "env.Message", "env.message",
+    )):
+        return True
+    return path == "sdks/go/native/native.go" and snippet == "errors.New(msg)"
+
+
+def site_identity(site: dict) -> tuple[str, str, int, str]:
+    return (site["sdk"], site["file"], site["line"],
+            hashlib.sha256(site["snippet"].encode("utf-8")).hexdigest())
+
+
+def finding_group(site: dict) -> str:
+    text = (site["file"] + " " + site["snippet"]).lower()
+    if any(word in text for word in ("agent", "runner", "subagent", "fleet", "delegat")):
+        return "agent-runner"
+    if any(word in text for word in ("tool", "mcp", "a2a", "acp", "protocol", "prompt", "resource", "completion")):
+        return "tools-mcp-protocols"
+    if any(word in text for word in ("workflow", "storage", "persist", "checkpoint", "sqlite", "wal")):
+        return "workflows-persistence-storage"
+    if any(word in text for word in ("stream", "http", "server", "event", "sse", "webhook")):
+        return "streams-http-events"
+    return "context-skills-models-misc"
+
+
+def portable_rule(site: dict) -> str:
+    """Give equivalent cross-language checks a stable rule id."""
+    lowered = site["snippet"].lower()
+    canonical = (
+        ("sandboxorpath", "sandbox-or-path-type-validation"),
+        ("primitive", "runner-primitive-kind-validation"),
+        ("a subagent is a", "subagent-kind-validation"),
+        ("subagent needs an execute", "subagent-executor-validation"),
+        ("model accepts a model config", "model-provider-argument-routing"),
+        ("draft_model", "draft-model-provider-argument-routing"),
+        ("takes a hostmodelprovider", "host-model-provider-type-validation"),
+        ("json.rawjson", "exact-json-integer-host-capability"),
+        ("losslessly parse large json integers", "exact-json-integer-host-capability"),
+        ("condition is empty", "workflow-condition-validation"),
+        ("client must not be", "http-client-required"),
+        ("subagent callback must be callable", "subagent-callback-callability"),
+    )
+    for marker, rule in canonical:
+        if marker in lowered:
+            return rule
+    guard = re.search(r"(?:requirenonnull|throwifnull\w*)\s*\(\s*([\w.]+)", lowered)
+    if guard:
+        return f"null-guard-{guard.group(1)}"
+    argument = re.search(r"argumentnullexception\s*\(\s*nameof\((\w+)\)", lowered)
+    if argument:
+        return f"required-argument-{argument.group(1)}"
+    enum_value = re.search(r"unknown\s+([a-z0-9_]+)\s+value", lowered)
+    if enum_value:
+        return f"enum-value-{enum_value.group(1)}"
+    strings = re.findall(r'(?:"([^"\n]+)"|\'([^\'\n]+)\')', site["snippet"])
+    message = max((a or b for a, b in strings), key=len, default=site["snippet"])
+    message = re.sub(r"[%$][a-zA-Z]|\{[^}]*\}", " value ", message)
+    message = re.sub(r"[^a-z0-9]+", "-", message.lower()).strip("-")
+    return (message or hashlib.sha256(site["snippet"].encode()).hexdigest()[:12])[:96]
+
+
+@lru_cache(maxsize=1)
+def generator_source_index() -> tuple[list[tuple[Path, list[str]]], list[tuple[Path, int, str]]]:
+    templates: list[tuple[Path, list[str]]] = []
+    constants: list[tuple[Path, int, str]] = []
+    for path in sorted((ROOT / "sdks/generator/targets").rglob("*")):
+        if not path.is_file():
+            continue
+        if path.suffix in {".tmpl", ".txt"}:
+            templates.append((path, path.read_text(errors="ignore").splitlines()))
+        elif path.suffix == ".py":
+            try:
+                tree = ast.parse(path.read_text(errors="ignore"))
+            except SyntaxError:
+                continue
+            constants.extend((path, node.lineno, node.value) for node in ast.walk(tree)
+                             if isinstance(node, ast.Constant) and isinstance(node.value, str))
+    return templates, constants
+
+
+def generator_origin(site: dict) -> tuple[str | None, int | None]:
+    """Map a generated finding to its checked-in template or generator literal."""
+    source = ROOT / site["file"]
+    head = source.read_text(errors="ignore")[:300]
+    if "generated" not in head.lower() or "do not edit" not in head.lower():
+        return None, None
+    if source.name == "types_gen.go":
+        emitter = ROOT / "sdks/generator/targets/go.py"
+        line = next(index for index, text in enumerate(emitter.read_text().splitlines(), 1)
+                    if 'files["ish/types_gen.go"]' in text)
+        return emitter.relative_to(ROOT).as_posix(), line
+    quoted = [a or b for a, b in re.findall(r'(?:"([^"\n]{6,})"|\'([^\'\n]{6,})\')', site["snippet"])]
+    templates, constants = generator_source_index()
+    shared = {"callbacks.py", "module_items.py", "native_library.py", "runner.py", "sandboxes.py", "streams.py"}
+
+    def relevant(path: Path) -> bool:
+        relative = path.as_posix().lower()
+        if path.name in shared:
+            return True
+        return (
+            path.name.startswith(site["sdk"])
+            or f"/{site['sdk']}_templates/" in relative
+            or f"/targets/{site['sdk']}.py" in relative
+        )
+
+    first_line = site["snippet"].splitlines()[0].strip()
+    if first_line:
+        for path, lines in templates:
+            if not relevant(path):
+                continue
+            for line, text in enumerate(lines, 1):
+                if first_line == text.strip():
+                    return path.relative_to(ROOT).as_posix(), line
+
+    for needle in sorted(quoted, key=len, reverse=True):
+        for path, lines in templates:
+            if not relevant(path):
+                continue
+            for line, text in enumerate(lines, 1):
+                if needle in text:
+                    return path.relative_to(ROOT).as_posix(), line
+        matches = [(path, line) for path, line, value in constants if relevant(path) and needle in value]
+        if matches:
+            preferred = [row for row in matches if site["sdk"] in row[0].name]
+            path, line = (preferred or matches)[0]
+            return path.relative_to(ROOT).as_posix(), line
+    basename = source.name
+    for path in sorted((ROOT / "sdks/generator/targets").glob("*.py")):
+        for line, text in enumerate(path.read_text(errors="ignore").splitlines(), 1):
+            if basename in text:
+                return path.relative_to(ROOT).as_posix(), line
+    return f"sdks/generator/targets/{site['sdk']}.py", 1
+
+
+def write_findings(rows: list[dict], json_path: Path) -> None:
+    json_path.parent.mkdir(parents=True, exist_ok=True)
+    json_path.write_text(json.dumps(rows, indent=2, sort_keys=True) + "\n")
+    counts = Counter((row["proposed_group"], row["sdk"], row["classification"]) for row in rows)
+    lines = ["# Thin-wrapper findings", "", "## Counts", "",
+             "| Group | SDK | Classification | Count |", "|---|---|---|---:|"]
+    lines.extend(f"| {group} | {sdk} | {classification} | {count} |"
+                 for (group, sdk, classification), count in sorted(counts.items()))
+    portable: dict[str, list[dict]] = {}
+    for row in rows:
+        if row["classification"] == "portable":
+            portable.setdefault(row["rule"], []).append(row)
+    lines += ["", "## Portable rules", ""]
+    for rule, members in sorted(portable.items()):
+        sdks = ", ".join(sorted({row["sdk"] for row in members}))
+        lines.append(f"- `{rule}` ({sdks}, {len(members)} site{'s' if len(members) != 1 else ''})")
+    json_path.with_suffix(".md").write_text("\n".join(lines) + "\n")
+
+
 def csharp_property_body(source: Path, name: str, owner_name: str | None) -> str | None:
     """Resolve the complete property declaration including getter/setter bodies."""
     raw = source.read_bytes()
@@ -1281,6 +1512,8 @@ def module_mutable_state_names(source: Path, sdk: str) -> list[str]:
                     continue
                 value = raw[node.start_byte:node.end_byte].decode("utf-8", "replace")
                 if "static" not in value:
+                    continue
+                if sdk == "java" and "final" in value and re.search(r"\b(?:List|Map|Set)\.of\s*\(", value):
                     continue
                 if not re.search(r"\b(?:Map|Set|Dictionary|ConcurrentHashMap|ConcurrentMap|List|ArrayList|HashMap)\b", value):
                     continue
@@ -1619,6 +1852,9 @@ def is_native_c_abi_export(item: dict) -> bool:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--findings-json", type=Path, help="write the complete constructed-error inventory")
+    args = parser.parse_args()
     inventory = json.loads(INVENTORY.read_text())
     ownership = json.loads(OWNERSHIP.read_text())
     allow_doc = json.loads(ALLOWLIST.read_text())
@@ -1687,6 +1923,22 @@ def main() -> int:
         if row.get("sdk") not in SDK_NAMES or not source.is_file() or not source.resolve().is_relative_to(ROOT.resolve()):
             raise ValueError(f"private_symbols allowlist path must name an SDK source file: {row!r}")
         private_symbols[key] = row
+    constructed_errors = {}
+    for row in allow_doc.get("constructed_errors", []):
+        key = (row.get("sdk"), row.get("path"), row.get("line"), row.get("snippet_sha256"))
+        source = ROOT / row.get("path", "")
+        if (
+            key in constructed_errors
+            or row.get("sdk") not in SDK_NAMES
+            or row.get("category") not in allow_doc["categories"]
+            or not row.get("reason", "").strip()
+            or not isinstance(row.get("line"), int)
+            or not re.fullmatch(r"[0-9a-f]{64}", str(row.get("snippet_sha256", "")))
+            or not source.is_file()
+            or not source.resolve().is_relative_to(ROOT.resolve())
+        ):
+            raise ValueError(f"invalid or duplicate constructed_errors allowlist entry: {row!r}")
+        constructed_errors[key] = row
     checker = load_source_checker()
     errors: list[str] = []
 
@@ -1694,7 +1946,7 @@ def main() -> int:
     # bridge -> Rust capability chain. The separate checker validates all links.
     callable_items = [
         item for item in inventory.get("api_items", [])
-        if item.get("sdk") in SDK_NAMES
+        if item.get("sdk") in DECLARATION_SDK_NAMES
         and item.get("kind") in CALLABLE_KINDS[item["sdk"]]
     ]
     callable_ids = {item.get("id") for item in callable_items}
@@ -1750,7 +2002,7 @@ def main() -> int:
                 errors.append(f"wrapper allowlist {contract_id} member {member['id']} audit identity is stale")
                 continue
             sdk = item.get("sdk")
-            if sdk not in SDK_NAMES or item.get("kind") not in CALLABLE_KINDS[sdk]:
+            if sdk not in DECLARATION_SDK_NAMES or item.get("kind") not in CALLABLE_KINDS[sdk]:
                 if audit.get("exclusion") != "non_callable_surface_member":
                     errors.append(f"wrapper allowlist {contract_id} non-callable member {member['id']} lacks an explicit exclusion")
                 continue
@@ -1828,7 +2080,7 @@ def main() -> int:
     checked_progress = 0
     for item in inventory.get("api_items", []):
         sdk = item.get("sdk")
-        if sdk not in SDK_NAMES or item.get("kind") not in CALLABLE_KINDS[sdk]:
+        if sdk not in DECLARATION_SDK_NAMES or item.get("kind") not in CALLABLE_KINDS[sdk]:
             continue
         if is_constructor(item):
             audited["constructor"] += 1
@@ -1899,6 +2151,21 @@ def main() -> int:
     # source files not explicitly named as unavoidable host adapters. Specific
     # symbols, rather than whole SDKs, may be exempted in wrapper_allowlist.json.
     print("wrapper-only: scanning local-logic primitives", flush=True)
+    finding_rows: list[dict] = []
+
+    def record_source_finding(sdk: str, relative: str, line: int, snippet: str, rule: str) -> None:
+        site = {"sdk": sdk, "file": relative, "line": line, "column": 1, "snippet": snippet.strip()}
+        template, template_line = generator_origin(site)
+        finding_rows.append({
+            **site,
+            "generator_template": template,
+            "generator_template_line": template_line,
+            "proposed_group": finding_group(site),
+            "classification": "portable",
+            "reason": None,
+            "rule": rule,
+        })
+
     for sdk in sorted(SDK_NAMES):
         for source in checker.source_files(ROOT / "sdks" / sdk):
             relative = source.relative_to(ROOT).as_posix()
@@ -1906,18 +2173,22 @@ def main() -> int:
             # programs, not SDK runtime code. Their loops and assertions test
             # behavior; they do not ship as library implementation. Public
             # SDK declarations are still covered by the inventory gate above.
-            if relative.startswith(("sdks/go/cmd/conformance/", "sdks/go/internal/apiprobe/")):
+            if "/conformance/" in relative or relative.startswith((
+                "sdks/go/cmd/conformance/", "sdks/go/internal/apiprobe/", "sdks/typescript/scripts/",
+            )):
                 continue
             if any(part.lower() in IGNORED_PARTS | {"examples"} for part in source.parts):
                 continue
             if source.name.endswith(("_test.go", "_test.py", "Tests.cs", "Test.java")) or relative in KERNEL_SOURCES:
                 continue
+            source_text = source.read_text(errors="ignore")
             for name in module_mutable_state_names(source, sdk):
                 if (sdk, relative, name) not in state_rows:
                     errors.append(f"{relative}: module-level mutable state {name!r} is not an approved host adapter")
-            code = strip_comments_and_literals(source.read_text(errors="ignore"), sdk)
+                    line = next((index for index, text in enumerate(source_text.splitlines(), 1) if name in text), 1)
+                    record_source_finding(sdk, relative, line, source_text.splitlines()[line - 1], "module-mutable-state")
+            code = strip_comments_and_literals(source_text, sdk)
             if sdk == "python":
-                source_text = source.read_text(errors="ignore")
                 for binding in assigned_lambda_bindings(source_text):
                     errors.append(f"{relative}: lambda-bound implementation {binding} must be a named function")
                 for name, line, branches in python_private_callable_branches(source_text):
@@ -1927,6 +2198,8 @@ def main() -> int:
                         errors.append(
                             f"{relative}:{line}: private/nested callable {name} has {branches} branches; portable policy must move to Rust"
                         )
+                        snippet = source_text.splitlines()[line - 1] if line <= len(source_text.splitlines()) else name
+                        record_source_finding(sdk, relative, line, snippet, "control-flow-branch-budget")
             else:
                 for name, line, branches in tree_sitter_private_callable_branches(sdk, source):
                     allow_private = private_symbols.get((sdk, relative, name))
@@ -1935,15 +2208,67 @@ def main() -> int:
                         errors.append(
                             f"{relative}:{line}: private/unexported callable or constructor {name} has {branches} branches; portable policy must move to Rust"
                         )
+                        snippet = source_text.splitlines()[line - 1] if line <= len(source_text.splitlines()) else name
+                        record_source_finding(sdk, relative, line, snippet, "control-flow-branch-budget")
             for label, pattern in FORBIDDEN_PATTERNS:
-                if pattern.search(code):
+                match = pattern.search(code)
+                if match:
                     errors.append(f"{relative}: local {label} primitive found outside allowlist")
+                    line = code.count("\n", 0, match.start()) + 1
+                    snippet = source_text.splitlines()[line - 1] if line <= len(source_text.splitlines()) else match.group(0)
+                    record_source_finding(sdk, relative, line, snippet, "forbidden-" + re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-"))
+
+    print("wrapper-only: scanning constructed errors", flush=True)
+    seen_constructed: set[tuple[str, str, int, str]] = set()
+    for sdk in sorted(SDK_NAMES):
+        for source in checker.source_files(ROOT / "sdks" / sdk):
+            relative = source.relative_to(ROOT).as_posix()
+            if "/conformance/" in relative or relative.startswith((
+                "sdks/go/cmd/conformance/", "sdks/go/internal/apiprobe/", "sdks/typescript/scripts/",
+            )):
+                continue
+            if any(part.lower() in IGNORED_PARTS | {"examples"} for part in source.parts):
+                continue
+            if source.name.endswith(("_test.go", "_test.py", "Tests.cs", "Test.java")):
+                continue
+            for site in constructed_error_sites(sdk, source):
+                if is_rust_error_reconstruction(site):
+                    continue
+                identity = site_identity(site)
+                seen_constructed.add(identity)
+                allow_row = constructed_errors.get(identity)
+                template, template_line = generator_origin(site)
+                row = {
+                    **site,
+                    "generator_template": template,
+                    "generator_template_line": template_line,
+                    "proposed_group": finding_group(site),
+                    "classification": "plumbing" if allow_row else "portable",
+                    "reason": allow_row.get("reason") if allow_row else None,
+                    "rule": None if allow_row else portable_rule(site),
+                }
+                finding_rows.append(row)
+                if allow_row is None:
+                    errors.append(
+                        f"{site['file']}:{site['line']}: SDK constructs error {site['snippet']!r}; "
+                        "portable error policy must come from Rust or the exact plumbing site must be allowlisted"
+                    )
+    stale_constructed = set(constructed_errors) - seen_constructed
+    for sdk, path, line, _ in sorted(stale_constructed):
+        errors.append(f"constructed-error allowlist entry is stale: {sdk}:{path}:{line}")
+    finding_rows = list({
+        (row["sdk"], row["file"], row["line"], row.get("column", 1), row["snippet"], row["classification"], row["rule"]): row
+        for row in finding_rows
+    }.values())
+    finding_rows.sort(key=lambda row: (row["sdk"], row["file"], row["line"], row.get("column", 1), row["snippet"]))
+    if args.findings_json:
+        write_findings(finding_rows, args.findings_json)
 
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import generated_sdks
     errors.extend(f"generated SDK coverage: {problem}" for problem in generated_sdks.verify())
     print(generated_sdks.SUMMARY)
-    print(f"Wrapper-only declaration gate: {len(callable_items)} callable declarations across the hand-written SDKs; {len(contracts)} approved host-adapter contracts")
+    print(f"Wrapper-only declaration gate: {len(callable_items)} Python/TypeScript declarations; source policy gate: all five SDKs; {len(contracts)} approved host-adapter contracts")
     unchecked_ids = in_scope_ids - checked_ids
     if unchecked_ids:
         errors.append(f"{len(unchecked_ids)} public callable declarations were not checked")

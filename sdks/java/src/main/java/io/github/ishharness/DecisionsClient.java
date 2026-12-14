@@ -16,7 +16,7 @@ public final class DecisionsClient {
 
   /** Request members this facade fills in when a request leaves them unset. */
   public DecisionsClient(IshClient client, DecisionsClientDefaults defaults) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.defaults = defaults == null ? DecisionsClientDefaults.builder().build() : defaults;
   }
 

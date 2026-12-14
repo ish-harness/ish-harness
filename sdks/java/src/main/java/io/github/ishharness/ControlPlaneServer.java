@@ -24,7 +24,7 @@ public final class ControlPlaneServer implements AutoCloseable, RustHandle {
   }
 
   private ControlPlaneServer(IshClient client, ControlPlaneStartResult created) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.handle = created.handle();
     this.url = created.url();
     this.address = created.address();
@@ -41,7 +41,7 @@ public final class ControlPlaneServer implements AutoCloseable, RustHandle {
   }
 
   private ControlPlaneServer(IshClient client, String handle) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.handle = handle;
     this.url = null;
     this.address = null;

@@ -10,7 +10,7 @@ public final class ContextCompactor {
   private final IshClient client;
 
   public ContextCompactor(IshClient client) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
   }
 
   /** Calls Rust operation 'context.compact_messages'. */

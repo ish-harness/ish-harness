@@ -171,7 +171,7 @@ naming another file fails.
 
 ### ABI version check
 
-Loading throws `UnsupportedOperationException` when the library's ABI major differs or its minor is below 2.0 (the ABI this SDK was generated against).
+Loading throws `UnsupportedOperationException` when the library's ABI major differs or its minor is below 3.0 (the ABI this SDK was generated against).
 
 ## Building from source
 

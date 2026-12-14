@@ -173,24 +173,23 @@ async def _run_host_op(op: str, payload: dict, handlers: dict) -> Any:
     return _kernel.unwrap(await _kernel.arun("ish_ffi_call_with_completion_handlers", request, served))
 
 
-def _blocking(call: str, entry: str, request: dict, handlers: dict) -> Any:
-    """The blocking form of a host-callback call (`call`, its public name): refused on a thread running an asyncio event
-    loop (Rust's blocking_call_in_async_context); the handlers answer synchronously (an awaitable answer ends the call
-    with code async_handler_in_sync_call)."""
-    _ish_core._refuse_on_loop(call)
+def _blocking(entry: str, request: dict, handlers: dict) -> Any:
+    """The blocking form of a host-callback call: it runs wherever it is called (on a thread
+    running an asyncio event loop it blocks that loop); the handlers answer synchronously (an awaitable answer ends the
+    call with code async_handler_in_sync_call)."""
     return _kernel.unwrap(_ish_core._call_context(True).run(_kernel.run, entry, request, handlers))
 
 
-def _run_entry_blocking(call: str, entry: str, payload: dict, handlers: dict) -> Any:
+def _run_entry_blocking(entry: str, payload: dict, handlers: dict) -> Any:
     """_run_entry, blocking (see _blocking)."""
-    return _blocking(call, entry + "_completion", _given(payload), handlers)
+    return _blocking(entry + "_completion", _given(payload), handlers)
 
 
-def _run_host_op_blocking(call: str, op: str, payload: dict, handlers: dict) -> Any:
+def _run_host_op_blocking(op: str, payload: dict, handlers: dict) -> Any:
     """_run_host_op, blocking (see _blocking)."""
     given = {name: fn for name, fn in handlers.items() if fn is not None}
     request = {"operation": op, "payload": {**_given(payload), "registered_handlers": list(given)}}
-    return _blocking(call, "ish_ffi_call_with_completion_handlers", request, {name: _step(fn, False) for name, fn in given.items()})
+    return _blocking("ish_ffi_call_with_completion_handlers", request, {name: _step(fn, False) for name, fn in given.items()})
 
 
 def _bound_tools(specs: list) -> list:
@@ -1223,7 +1222,7 @@ class DataPlanePolicy:
     def check_with_engine(self, *, agent_name=None, source_tool=None, target_tool=None, payload=None, policy_engine: Callable[..., Any] | None=None):
         """Runs Rust operation data_policy.engine.check through ish_ffi_call_with_handlers, blocking; returns the response. policy_engine (a function of the handler arguments; None: not registered, Rust decides)
         serves the host handler of the same name and answers synchronously."""
-        return _as(dto.DataPolicyEngineCheckResponse, (_run_host_op_blocking('DataPlanePolicy.check_with_engine', Op.DataPolicyEngineCheck, {'handle': self.handle, 'agent_name': agent_name, 'source_tool': source_tool, 'target_tool': target_tool, 'payload': payload}, {'policy_engine': policy_engine})))
+        return _as(dto.DataPolicyEngineCheckResponse, (_run_host_op_blocking(Op.DataPolicyEngineCheck, {'handle': self.handle, 'agent_name': agent_name, 'source_tool': source_tool, 'target_tool': target_tool, 'payload': payload}, {'policy_engine': policy_engine})))
 
     async def check_with_engine_async(self, *, agent_name=None, source_tool=None, target_tool=None, payload=None, policy_engine: Callable[..., Any] | None=None):
         """check_with_engine for a coroutine caller: a handler may be a coroutine function. Cancelling the awaiting
@@ -1233,7 +1232,7 @@ class DataPlanePolicy:
     def sanitize_with_engine(self, *, payload=None, agent_name=None, source_tool=None, target_tool=None, policy_engine: Callable[..., Any] | None=None):
         """Runs Rust operation data_policy.engine.sanitize through ish_ffi_call_with_handlers, blocking; returns its 'sanitized' field. policy_engine (a function of the handler arguments; None: not registered, Rust decides)
         serves the host handler of the same name and answers synchronously."""
-        return (_run_host_op_blocking('DataPlanePolicy.sanitize_with_engine', Op.DataPolicyEngineSanitize, {'handle': self.handle, 'payload': payload, 'agent_name': agent_name, 'source_tool': source_tool, 'target_tool': target_tool}, {'policy_engine': policy_engine})).get('sanitized')
+        return (_run_host_op_blocking(Op.DataPolicyEngineSanitize, {'handle': self.handle, 'payload': payload, 'agent_name': agent_name, 'source_tool': source_tool, 'target_tool': target_tool}, {'policy_engine': policy_engine})).get('sanitized')
 
     async def sanitize_with_engine_async(self, *, payload=None, agent_name=None, source_tool=None, target_tool=None, policy_engine: Callable[..., Any] | None=None):
         """sanitize_with_engine for a coroutine caller: a handler may be a coroutine function. Cancelling the awaiting
@@ -1243,7 +1242,7 @@ class DataPlanePolicy:
     def unmask_with_engine(self, masker_handle, *, value=None, principal=None, target_tool=None, argument_path=None, fail_closed=None, policy_engine: Callable[..., Any] | None=None):
         """Runs Rust operation data_policy.engine.unmask through ish_ffi_call_with_handlers, blocking; returns its 'value' field. policy_engine (a function of the handler arguments; None: not registered, Rust decides)
         serves the host handler of the same name and answers synchronously."""
-        return (_run_host_op_blocking('DataPlanePolicy.unmask_with_engine', Op.DataPolicyEngineUnmask, {'handle': self.handle, 'masker_handle': masker_handle, 'value': value, 'principal': principal, 'target_tool': target_tool, 'argument_path': argument_path, 'fail_closed': fail_closed}, {'policy_engine': policy_engine})).get('value')
+        return (_run_host_op_blocking(Op.DataPolicyEngineUnmask, {'handle': self.handle, 'masker_handle': masker_handle, 'value': value, 'principal': principal, 'target_tool': target_tool, 'argument_path': argument_path, 'fail_closed': fail_closed}, {'policy_engine': policy_engine})).get('value')
 
     async def unmask_with_engine_async(self, masker_handle, *, value=None, principal=None, target_tool=None, argument_path=None, fail_closed=None, policy_engine: Callable[..., Any] | None=None):
         """unmask_with_engine for a coroutine caller: a handler may be a coroutine function. Cancelling the awaiting
@@ -1506,7 +1505,7 @@ class DurableWorkflow:
     def run_host_step(self, step_name, step_key, execute: Callable[[Any], Any], *, workflow_id=None, position=None, input=None, requires_approval=None, retries=None, backoff_seconds=None, backoff_factor=None):
         """Runs ish_ffi_workflow_callback_step_run with the facade's handle, blocking; execute(input) serves the step and answers
         synchronously; a failure of execute fails the step and is re-raised."""
-        return _run_entry_blocking('DurableWorkflow.run_host_step', 'ish_ffi_workflow_callback_step_run', {'handle': self.handle, 'workflow_id': _fill(workflow_id, self._workflow_id), 'step_name': step_name, 'step_key': step_key, 'position': position, 'input': input, 'requires_approval': requires_approval, 'retries': retries, 'backoff_seconds': backoff_seconds, 'backoff_factor': backoff_factor}, {'*': _step(execute, False)})
+        return _run_entry_blocking('ish_ffi_workflow_callback_step_run', {'handle': self.handle, 'workflow_id': _fill(workflow_id, self._workflow_id), 'step_name': step_name, 'step_key': step_key, 'position': position, 'input': input, 'requires_approval': requires_approval, 'retries': retries, 'backoff_seconds': backoff_seconds, 'backoff_factor': backoff_factor}, {'*': _step(execute, False)})
 
     async def run_host_step_async(self, step_name, step_key, execute: Callable[[Any], Any], *, workflow_id=None, position=None, input=None, requires_approval=None, retries=None, backoff_seconds=None, backoff_factor=None):
         """run_host_step for a coroutine caller: execute may be a coroutine function. Cancelling the awaiting task
@@ -1521,8 +1520,7 @@ class DurableWorkflow:
 
     def _node(self, id, kind, handler, options, **fields):
         """Appends a node served by handler (a function or coroutine function of the input), registered under the node id."""
-        if not callable(handler):
-            raise TypeError('handler must be a function of the step input')
+        _ish_core._require_value('callable', handler, 'handler')
         self._steps[id] = handler
         self._graph['nodes'].append({**_given(dataclasses.asdict(options) if options else {}), **fields, 'id': id, 'kind': kind, 'handler': id})
         return self
@@ -1588,7 +1586,7 @@ class DurableWorkflow:
         """Runs the graph through ish_ffi_workflow_graph_run with the facade's handle, blocking: each node's callback serves it,
         answering synchronously. A run paused for approval returns its response unless
         raise_on_pending_approval(True) is set; then Rust fails it with ApprovalRequiredError."""
-        return _run_entry_blocking('DurableWorkflow.run', 'ish_ffi_workflow_graph_run', {'handle': self.handle, 'workflow_id': self._workflow_id, 'graph': self.graph(), 'initial_state': initial_state, 'registered_handlers': list(self._steps), 'raise_on_pending_approval': self._raise_on_pending_approval}, _graph_handlers(self._steps))
+        return _run_entry_blocking('ish_ffi_workflow_graph_run', {'handle': self.handle, 'workflow_id': self._workflow_id, 'graph': self.graph(), 'initial_state': initial_state, 'registered_handlers': list(self._steps), 'raise_on_pending_approval': self._raise_on_pending_approval}, _graph_handlers(self._steps))
 
     async def run_async(self, initial_state):
         """run() for a coroutine caller: callbacks may be coroutine functions and may run concurrently. Cancelling the
@@ -3424,7 +3422,7 @@ class TransactionalSideEffect:
         reserved = {name: fn for name, fn in {'__ish_status_lookup': status_lookup}.items() if fn is not None}
         payload = {**{'handle': self.handle, 'intent_id': intent_id, 'step_id': step_id, 'idempotency_key': idempotency_key, 'tool_name': tool_name, 'capability_tier': capability_tier, 'arguments': arguments}, 'registered_handlers': registered_handlers if registered_handlers is not None else [tool_name, *reserved]}
         handlers = {'*': _step(execute, False), **{name: _step(fn, False) for name, fn in reserved.items()}}
-        return _run_entry_blocking('TransactionalSideEffect.execute', 'ish_ffi_transactional_side_effect_run', payload, handlers)
+        return _run_entry_blocking('ish_ffi_transactional_side_effect_run', payload, handlers)
 
     async def execute_async(self, intent_id, step_id, idempotency_key, tool_name, capability_tier, execute: Callable[[Any], Any], *, arguments=None, registered_handlers=None, status_lookup=None):
         """execute for a coroutine caller: a callback may be a coroutine function. Cancelling the awaiting

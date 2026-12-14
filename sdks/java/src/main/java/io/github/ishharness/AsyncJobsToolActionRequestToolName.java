@@ -5,18 +5,26 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum AsyncJobsToolActionRequestToolName {
-  LAUNCH_SUBAGENT("launch_subagent"),
-  CHECK_SUBAGENT("check_subagent"),
-  UPDATE_SUBAGENT("update_subagent"),
-  CANCEL_SUBAGENT("cancel_subagent"),
-  LIST_SUBAGENTS("list_subagents"),
-  RECONCILE_SUBAGENT("reconcile_subagent");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class AsyncJobsToolActionRequestToolName {
+  /** The schema string "launch_subagent". */
+  public static final AsyncJobsToolActionRequestToolName LAUNCH_SUBAGENT = new AsyncJobsToolActionRequestToolName("launch_subagent");
+  /** The schema string "check_subagent". */
+  public static final AsyncJobsToolActionRequestToolName CHECK_SUBAGENT = new AsyncJobsToolActionRequestToolName("check_subagent");
+  /** The schema string "update_subagent". */
+  public static final AsyncJobsToolActionRequestToolName UPDATE_SUBAGENT = new AsyncJobsToolActionRequestToolName("update_subagent");
+  /** The schema string "cancel_subagent". */
+  public static final AsyncJobsToolActionRequestToolName CANCEL_SUBAGENT = new AsyncJobsToolActionRequestToolName("cancel_subagent");
+  /** The schema string "list_subagents". */
+  public static final AsyncJobsToolActionRequestToolName LIST_SUBAGENTS = new AsyncJobsToolActionRequestToolName("list_subagents");
+  /** The schema string "reconcile_subagent". */
+  public static final AsyncJobsToolActionRequestToolName RECONCILE_SUBAGENT = new AsyncJobsToolActionRequestToolName("reconcile_subagent");
+
+  private static final List<AsyncJobsToolActionRequestToolName> VALUES = List.of(LAUNCH_SUBAGENT, CHECK_SUBAGENT, UPDATE_SUBAGENT, CANCEL_SUBAGENT, LIST_SUBAGENTS, RECONCILE_SUBAGENT);
 
   private final String value;
 
-  AsyncJobsToolActionRequestToolName(String value) {
+  private AsyncJobsToolActionRequestToolName(String value) {
     this.value = value;
   }
 
@@ -26,10 +34,30 @@ public enum AsyncJobsToolActionRequestToolName {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static AsyncJobsToolActionRequestToolName[] values() {
+    return VALUES.toArray(new AsyncJobsToolActionRequestToolName[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static AsyncJobsToolActionRequestToolName fromValue(String value) {
-    for (AsyncJobsToolActionRequestToolName candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown AsyncJobsToolActionRequestToolName value: " + value);
+    for (AsyncJobsToolActionRequestToolName candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new AsyncJobsToolActionRequestToolName(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof AsyncJobsToolActionRequestToolName that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

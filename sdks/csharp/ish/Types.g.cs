@@ -49,6 +49,9 @@ public sealed record A2aEndpointRegisterRequest
     [JsonPropertyName("handle")]
     public string Handle { get; init; } = "";
 
+    [JsonPropertyName("has_handler"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? HasHandler { get; init; }
+
     [JsonPropertyName("name")]
     public string Name { get; init; } = "";
 
@@ -1770,6 +1773,27 @@ public sealed record AgentStreamResultResponse
 {
     [JsonPropertyName("result")]
     public IReadOnlyDictionary<string, object?>? Result { get; init; }
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record AgentSubagentRequireExecutorRequest
+{
+    [JsonPropertyName("agent")]
+    public bool Agent { get; init; }
+
+    [JsonPropertyName("execute")]
+    public bool Execute { get; init; }
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+public sealed record AgentSubagentRequireExecutorResponse
+{
+    [JsonPropertyName("agent")]
+    public bool Agent { get; init; }
+
+    [JsonPropertyName("execute")]
+    public bool Execute { get; init; }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -8546,17 +8570,6 @@ public sealed record HandleCloseResponse
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record HostBlockingCallInAsyncContextRequest
-{
-    [JsonPropertyName("call")]
-    public string Call { get; init; } = "";
-}
-
-/// <summary>Generated from the Rust JSON Schema.</summary>
-public sealed record HostBlockingCallInAsyncContextResponse;
-
-/// <summary>Generated from the Rust JSON Schema.</summary>
-[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record HostHandlersAddRequest
 {
     [JsonPropertyName("names")]
@@ -8571,6 +8584,61 @@ public sealed record HostHandlersAddResponse
 {
     [JsonPropertyName("table")]
     public IReadOnlyList<string> Table { get; init; } = [];
+}
+
+/// <summary>Generated from the Rust JSON Schema (closed set of strings).</summary>
+public enum HostOptionsValidateRequestKind
+{
+    [JsonStringEnumMemberName("primitive")] Primitive = 1,
+    [JsonStringEnumMemberName("subagent_definition")] SubagentDefinition,
+    [JsonStringEnumMemberName("host_subagent")] HostSubagent,
+    [JsonStringEnumMemberName("workflow")] Workflow,
+    [JsonStringEnumMemberName("subagent")] Subagent,
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record HostOptionsValidateRequest
+{
+    [JsonPropertyName("kind")]
+    public HostOptionsValidateRequestKind Kind { get; init; }
+
+    [JsonPropertyName("options")]
+    public IReadOnlyList<string> Options { get; init; } = [];
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+public sealed record HostOptionsValidateResponse
+{
+    [JsonPropertyName("kind")]
+    public string Kind { get; init; } = "";
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record HostValueRequireRequest
+{
+    [JsonPropertyName("kind")]
+    public string Kind { get; init; } = "";
+
+    [JsonPropertyName("matches"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Matches { get; init; }
+
+    [JsonPropertyName("name"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Name { get; init; }
+
+    [JsonPropertyName("rule")]
+    public string Rule { get; init; } = "";
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+public sealed record HostValueRequireResponse
+{
+    [JsonPropertyName("kind")]
+    public string Kind { get; init; } = "";
+
+    [JsonPropertyName("rule")]
+    public string Rule { get; init; } = "";
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -9146,6 +9214,31 @@ public sealed record McpServerHandleResponse
 {
     [JsonPropertyName("response")]
     public IReadOnlyDictionary<string, object?>? Response { get; init; }
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record McpServerRegisterRequest
+{
+    [JsonPropertyName("descriptor")]
+    public object? Descriptor { get; init; }
+
+    [JsonPropertyName("has_handler")]
+    public bool HasHandler { get; init; }
+
+    [JsonPropertyName("kind")]
+    public string Kind { get; init; } = "";
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+public sealed record McpServerRegisterResponse
+{
+    [JsonPropertyName("handler")]
+    public string Handler { get; init; } = "";
+
+    /// <summary>Members the schema does not name (the schema is open).</summary>
+    [JsonExtensionData]
+    public Dictionary<string, object?>? Extra { get; init; }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -9893,6 +9986,36 @@ public sealed record MetricsSnapshotResponse
     /// <summary>Members the schema does not name (the schema is open).</summary>
     [JsonExtensionData]
     public Dictionary<string, object?>? Extra { get; init; }
+}
+
+/// <summary>Generated from the Rust JSON Schema (closed set of strings).</summary>
+public enum ModelArgumentCheckRequestField
+{
+    [JsonStringEnumMemberName("model")] Model = 1,
+    [JsonStringEnumMemberName("speculative_draft_model")] SpeculativeDraftModel,
+    [JsonStringEnumMemberName("model_provider")] ModelProvider,
+    [JsonStringEnumMemberName("draft_model_provider")] DraftModelProvider,
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record ModelArgumentCheckRequest
+{
+    [JsonPropertyName("config")]
+    public bool Config { get; init; }
+
+    [JsonPropertyName("field")]
+    public ModelArgumentCheckRequestField Field { get; init; }
+
+    [JsonPropertyName("host_provider")]
+    public bool HostProvider { get; init; }
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+public sealed record ModelArgumentCheckResponse
+{
+    [JsonPropertyName("field")]
+    public string Field { get; init; } = "";
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -10988,6 +11111,43 @@ public sealed record PermissionsRemoveResponse
 {
     [JsonPropertyName("removed")]
     public bool Removed { get; init; }
+}
+
+/// <summary>Generated from the Rust JSON Schema (closed set of strings).</summary>
+public enum PersistenceArgumentCheckRequestArgument
+{
+    [JsonStringEnumMemberName("resolve")] Resolve = 1,
+    [JsonStringEnumMemberName("store")] Store,
+    [JsonStringEnumMemberName("persistence_handle")] PersistenceHandle,
+    [JsonStringEnumMemberName("host_persistence")] HostPersistence,
+}
+
+/// <summary>Generated from the Rust JSON Schema (closed set of strings).</summary>
+public enum PersistenceArgumentCheckRequestKind
+{
+    [JsonStringEnumMemberName("none")] None = 1,
+    [JsonStringEnumMemberName("string")] String,
+    [JsonStringEnumMemberName("rust_store")] RustStore,
+    [JsonStringEnumMemberName("host_object")] HostObject,
+    [JsonStringEnumMemberName("other")] Other,
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record PersistenceArgumentCheckRequest
+{
+    [JsonPropertyName("argument")]
+    public PersistenceArgumentCheckRequestArgument Argument { get; init; }
+
+    [JsonPropertyName("kind")]
+    public PersistenceArgumentCheckRequestKind Kind { get; init; }
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+public sealed record PersistenceArgumentCheckResponse
+{
+    [JsonPropertyName("argument")]
+    public string Argument { get; init; } = "";
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -15132,6 +15292,21 @@ public sealed record StatisticsPercentilesResponse
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record StreamDemandValidateRequest
+{
+    [JsonPropertyName("demand")]
+    public long Demand { get; init; }
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+public sealed record StreamDemandValidateResponse
+{
+    [JsonPropertyName("demand")]
+    public long Demand { get; init; }
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SubagentDefinitionNormalizeRequest
 {
     [JsonPropertyName("definition")]
@@ -16644,6 +16819,12 @@ public sealed record PersistenceOpenConnectorRequest
 {
     [JsonPropertyName("capacity"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? Capacity { get; init; }
+
+    [JsonPropertyName("connector_query"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ConnectorQuery { get; init; }
+
+    [JsonPropertyName("connector_scan"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ConnectorScan { get; init; }
 
     [JsonPropertyName("mode"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PersistenceOpenConnectorRequestMode? Mode { get; init; }

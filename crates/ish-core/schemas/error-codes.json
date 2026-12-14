@@ -462,15 +462,6 @@
       "description": "A host handler answered a blocking call with a pending awaitable (a promise, coroutine or unfinished future). A blocking call serves its handlers synchronously, so the host rejects the request with ish_ffi_callback_reject_async and the call ends with this code; use the asynchronous form of the call for asynchronous handlers.",
       "details": {}
     },
-    "blocking_call_in_async_context": {
-      "type": "BlockingCallInAsyncContext",
-      "description": "A blocking call was made on a thread that is running an asynchronous event loop (for example a running asyncio loop), where it would block the loop that serves its own asynchronous work. The SDK refuses it through operation host.blocking_call_in_async_context before the call starts; use the asynchronous form of the call. details: call (the refused call's name).",
-      "details": {
-        "call": {
-          "type": "string"
-        }
-      }
-    },
     "stream_handler_failed": {
       "type": "StreamHandlerFailed",
       "description": "The host reported through ish_ffi_cancellation_token_fail that a stream or event handler failed. The error text is 'StreamHandlerFailed: <message>'; the run was cancelled because of it.",

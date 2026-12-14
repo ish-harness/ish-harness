@@ -22,7 +22,7 @@ public final class ObjectTable implements AutoCloseable, RustHandle {
   }
 
   private ObjectTable(IshClient client, String handle) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.handle = handle;
   }
 

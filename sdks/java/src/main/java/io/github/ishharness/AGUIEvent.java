@@ -13,7 +13,7 @@ public final class AGUIEvent {
   private final Double timestamp;
 
   public AGUIEvent(IshClient client, AguiEventValidateRequestEventType eventType, Object data, Double timestamp) {
-    this.client = Objects.requireNonNull(client, "client");
+    this.client = Functions.requireClient(client);
     this.eventType = eventType;
     this.data = data;
     this.timestamp = timestamp;

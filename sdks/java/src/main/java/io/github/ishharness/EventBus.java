@@ -18,7 +18,7 @@ public final class EventBus implements AutoCloseable, RustHandle {
   }
 
   private EventBus(IshClient client, EventsCreateResponse created) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.handle = created.handle();
     this.topicGrammar = created.grammar();
   }
@@ -29,7 +29,7 @@ public final class EventBus implements AutoCloseable, RustHandle {
   }
 
   private EventBus(IshClient client, String handle) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.handle = handle;
     this.topicGrammar = null;
   }

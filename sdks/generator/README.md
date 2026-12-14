@@ -264,7 +264,7 @@ conventions per callback kind) is still a table in `generate.py`; only the stora
 ## C# target
 
 The same generator (`generator/spec.py` reads the specs, `generator/targets/{go,csharp}.py` emit) also produces a C# SDK
-under `csharp/`, namespace and assembly `Ish.Harness` (NuGet package id `Ish.Harness`, 0.1.4, project `csharp/Ish.Harness.csproj`;
+under `csharp/`, namespace and assembly `Ish.Harness` (NuGet package id `Ish.Harness`, 0.1.5, project `csharp/Ish.Harness.csproj`;
 `generator/targets/csharp_agent.py` emits the host-side agent adapter). The Go output is unchanged by the refactor (`generate.py --check`).
 
 | Path | What | Hand-written? |
@@ -297,7 +297,7 @@ generated typed handles and facades already cover, so no behaviour was left out 
 ## Java target
 
 The same generator emits a Java 25 (FFM, `java.lang.foreign`) SDK under `java/`, package `io.github.ishharness`
-(`generator/targets/java.py`, `java_agent.py`, `java_templates/`). Maven project (coordinates `io.github.ish-harness:ish-harness:0.1.4`,
+(`generator/targets/java.py`, `java_agent.py`, `java_templates/`). Maven project (coordinates `io.github.ish-harness:ish-harness:0.1.5`,
 with license, scm, developer, source and javadoc plugins and the `maven-central-release` profile), Jackson for JSON.
 `generate.py --check` covers it.
 

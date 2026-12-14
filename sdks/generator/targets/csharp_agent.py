@@ -98,7 +98,7 @@ def record(name, props, required, types=None, extras=(), skip=(), doc="", open_=
         members = re.findall(r"public (?:required )?\S+ (\w+) \{ get; init; \}", "\n".join(rows))
         rows += [f"    /// <summary>An empty {name}: every member unset (Rust owns the defaults).</summary>\n    public {name}() {{ }}",
                  f"    /// <summary>A copy of fields: its members and host callbacks.</summary>\n    public {name}({name} fields)\n    {{\n"
-                 "        ArgumentNullException.ThrowIfNull(fields);\n" + "".join(f"        {m} = fields.{m};\n" for m in members) + "    }"]
+                 "        AgentRules.Required(\"fields\", fields);\n" + "".join(f"        {m} = fields.{m};\n" for m in members) + "    }"]
     return [f"/// <summary>{doc}</summary>", f"public sealed record {name}", "{", "\n\n".join(rows), "}", ""]
 
 
@@ -162,7 +162,7 @@ internal sealed class ToolTable
     /// name wins (Rust rejects duplicates).</summary>
     public ToolTable(AgentRequest request)
     {
-        ArgumentNullException.ThrowIfNull(request);
+        AgentRules.Required("request", request);
         foreach (var tool in (request.Tools ?? []).Concat(request.Workflows ?? []))
             if (HostCallback.Either(tool.Execute, tool.ExecuteAsync) is { } execute) _tools.TryAdd(tool.Name, execute);
         foreach (var subagent in request.Subagents ?? [])
@@ -264,7 +264,7 @@ public sealed partial class IshClient
     internal JsonElement Execute(AgentRequest request, Func<JsonElement, CancellationToken, ValueTask<object?>>? policy, bool blocking,
         CancellationToken cancellationToken, Func<StreamEvent, ValueTask>? onEvent = null)
     {
-        ArgumentNullException.ThrowIfNull(request);
+        AgentRules.Required("request", request);
         var raw = AgentPayload(request);
         var composed = AgentRequestCompose(new AgentRequestComposeRequest { Request = raw.Deserialize<Dictionary<string, object?>>(IshJson.Options)! });
         var payload = IshJson.Bytes(composed.Request);
@@ -297,27 +297,32 @@ public sealed partial class IshClient
     /// is declared by handle (Rust mounts its tools and prompt), and the ambient delegation is forwarded to a nested run.</summary>
     internal static JsonObject AgentPayload(AgentRequest request)
     {
-        ArgumentNullException.ThrowIfNull(request);
+        AgentRules.Required("request", request);
         var payload = JsonSerializer.SerializeToNode(request, IshJson.Options)?.AsObject() ?? throw new IshException("could not serialize the agent request");
-        var subagents = request.Subagents ?? [];
+        AddSubagents(payload, request.Subagents ?? []);
+        AddHostObjects(payload, request);
+        if (request.Context is { } context) payload.TryAdd("context_handle", context.Handle);
+        // Rust rejects a model call to a tool without a host callback before it reaches the host.
+        payload["@REGISTERED@"] = new JsonArray(new ToolTable(request).RegisteredTools.Select(tool => (JsonNode?)JsonValue.Create(tool)).ToArray());
+        if (AgentDelegation.Current.Value is { } delegation) payload.TryAdd(AgentDelegation.DelegationMember, delegation.DeepClone());
+        return payload;
+    }
+
+    private static void AddSubagents(JsonObject payload, IReadOnlyList<object> subagents)
+    {
         var host = subagents.Select(SubagentKinds.HostOf).Where(subagent => subagent is not null).Select(subagent => subagent!).ToArray();
         var native = subagents.OfType<SubagentDefinition>().ToArray();
         if (native.Length > 0) payload["subagents"] = new JsonArray(native.Select(definition => JsonSerializer.SerializeToNode(definition.ToDict(), IshJson.Options)).ToArray());
         if (host.Length > 0) payload["host_subagents"] = new JsonArray(host.Select(subagent => (JsonNode?)subagent.Descriptor()).ToArray());
+    }
+
+    private static void AddHostObjects(JsonObject payload, AgentRequest request)
+    {
         if (request.ModelProvider?.Options is { } options) payload["model"] = JsonSerializer.SerializeToNode(options, IshJson.Options);
         if (request.DraftModelProvider is not null) payload["speculative_draft_model"] = new JsonObject { ["host"] = true };
         if (request.HostPersistence is { } persistence)
             payload[AgentDelegation.HostPersistenceMember] =
                 new JsonObject { ["hooks"] = new JsonArray(HostPersistenceHooks.Implemented(persistence).Select(hook => (JsonNode?)JsonValue.Create(hook)).ToArray()) };
-        if (request.Context is { } context)
-        {
-            if (!payload.ContainsKey("context_handle")) payload["context_handle"] = context.Handle;
-        }
-        // Rust rejects a model call to a tool without a host callback before it reaches the host.
-        payload["@REGISTERED@"] = new JsonArray(new ToolTable(request).RegisteredTools.Select(tool => (JsonNode?)JsonValue.Create(tool)).ToArray());
-        if (!payload.ContainsKey(AgentDelegation.DelegationMember) && AgentDelegation.Current.Value is { } delegation)
-            payload[AgentDelegation.DelegationMember] = delegation.DeepClone();
-        return payload;
     }
 
 }
@@ -347,10 +352,10 @@ public sealed class ModelCascade
     /// <summary>Normalizes the providers (Rust `model.cascade.normalize`, on the process-wide native library).</summary>
     public ModelCascade(IEnumerable<ModelConfig> providers)
     {
-        ArgumentNullException.ThrowIfNull(providers);
+        AgentRules.Required("providers", providers);
         var normalized = Functions.NormalizeModelCascade(new ModelCascadeNormalizeRequest
         {
-            Providers = providers.Select(provider => JsonSerializer.SerializeToElement(provider ?? throw new ArgumentNullException(nameof(providers)), IshJson.Options)
+            Providers = providers.Select(provider => JsonSerializer.SerializeToElement(AgentRules.Required("providers", provider), IshJson.Options)
                 .Deserialize<Dictionary<string, object?>>(IshJson.Options)!).ToArray(),
         });
         _providers = JsonSerializer.SerializeToElement(normalized, IshJson.Options);
@@ -366,14 +371,14 @@ public sealed partial class DataPlanePolicy
     /// *WithEngine methods and runs that take this policy ask it. Returns this policy.</summary>
     public DataPlanePolicy WithEngine(Func<JsonElement, object?> engine)
     {
-        ArgumentNullException.ThrowIfNull(engine);
+        AgentRules.Callable("policy engine", engine);
         return WithEngine((request, _) => ValueTask.FromResult(engine(request)));
     }
 
     /// <summary>Installs a host decision engine that may complete asynchronously (see the synchronous form). Returns this policy.</summary>
     public DataPlanePolicy WithEngine(Func<JsonElement, CancellationToken, ValueTask<object?>> engine)
     {
-        ArgumentNullException.ThrowIfNull(engine);
+        AgentRules.Callable("policy engine", engine);
         var payload = IshJson.Bytes(new HostCallbackOpenRequest { Owner = Handle, Handler = "policy_engine" });
         client.Retain<HostCallbackOpenResponse>(async (_, args, token) => JsonSerializer.Serialize(await engine(IshJson.Parse(args), token).ConfigureAwait(false), HostJson.Options),
             user => client.K.Lib.HostCallbackOpenCompletion(payload, user, 0));
@@ -635,13 +640,13 @@ dotnet run --project sdks/csharp/tests/Ish.Harness.Tests.csproj -c Release
 # or {allowed, reason, sanitized_payload}; Rust normalizes it. (A DataPlanePolicy with an engine is the request's
 # DataPolicyHandle: Rust asks the engine it keeps.)
 POLICY_KINDS = [
-    ("Func<JsonElement, CancellationToken, ValueTask<object?>> policy", "policy ?? throw new ArgumentNullException(nameof(policy))"),
-    ("Func<JsonElement, object?> policy", "HostCallback.Lift(policy ?? throw new ArgumentNullException(nameof(policy)))"),
+    ("Func<JsonElement, CancellationToken, ValueTask<object?>> policy", "AgentRules.Callable(\"policy\", policy)"),
+    ("Func<JsonElement, object?> policy", "HostCallback.Lift(AgentRules.Callable(\"policy\", policy))"),
 ]
 
 EVENT_KINDS = [
     ("Action<StreamEvent> onEvent", "LiftEvent(onEvent)"),
-    ("Func<StreamEvent, ValueTask> onEvent", "onEvent ?? throw new ArgumentNullException(nameof(onEvent))"),
+    ("Func<StreamEvent, ValueTask> onEvent", "AgentRules.Callable(\"event handler\", onEvent)"),
 ]
 
 FRAME_KINDS = [
@@ -681,7 +686,7 @@ CLIENT_FORMS = """\
 
     /// <summary>StreamTo with an async event handler on a worker thread; completes with the run's result.</summary>
     public Task<JsonElement> StreamToAsync(AgentRequest request, Func<StreamEvent, ValueTask> onEvent, CancellationToken cancellationToken = default) =>
-        Task.Run(() => Pump(request, onEvent ?? throw new ArgumentNullException(nameof(onEvent)), null, false, cancellationToken), CancellationToken.None);
+        Task.Run(() => Pump(request, AgentRules.Callable("event handler", onEvent), null, false, cancellationToken), CancellationToken.None);
 
     /// <summary>The run's events as Server-Sent Events frames (`server.stream_record`), blocking: a lazy pull.</summary>
     public SseStream StreamSse(AgentRequest request, CancellationToken cancellationToken = default) =>
@@ -710,19 +715,19 @@ CLIENT_FORMS = """\
 
     private static Func<StreamEvent, ValueTask> LiftEvent(Action<StreamEvent> onEvent)
     {
-        ArgumentNullException.ThrowIfNull(onEvent);
+        AgentRules.Callable("event handler", onEvent);
         return item => { onEvent(item); return ValueTask.CompletedTask; };
     }
 
     private Func<StreamEvent, ValueTask> SseFrame(Action<string> onFrame)
     {
-        ArgumentNullException.ThrowIfNull(onFrame);
+        AgentRules.Callable("frame handler", onFrame);
         return item => { onFrame(SseRecord(item)); return ValueTask.CompletedTask; };
     }
 
     private Func<StreamEvent, ValueTask> SseFrameAsync(Func<string, ValueTask> onFrame)
     {
-        ArgumentNullException.ThrowIfNull(onFrame);
+        AgentRules.Callable("frame handler", onFrame);
         return item => onFrame(SseRecord(item));
     }
 
@@ -730,7 +735,7 @@ CLIENT_FORMS = """\
     // records the run's outcome on the stream.
     private AgentStreamHandle StartStream(AgentRequest request, bool blocking, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(request);
+        AgentRules.Required("request", request);
         var stream = new AgentStreamHandle(this, AgentStreamOpen().Stream);
         _ = Task.Run(() => Execute(request with { StreamHandle = stream.Id }, null, blocking, cancellationToken), CancellationToken.None);
         return stream;
@@ -739,7 +744,7 @@ CLIENT_FORMS = """\
     // The push form: one run whose stream events Rust hands to onEvent (blocking: the run's handlers must answer synchronously).
     private JsonElement Pump(AgentRequest request, Func<StreamEvent, ValueTask> onEvent, Func<JsonElement, CancellationToken, ValueTask<object?>>? policy,
         bool blocking, CancellationToken cancellationToken) =>
-        Execute(request, policy, blocking, cancellationToken, onEvent ?? throw new ArgumentNullException(nameof(onEvent)));
+        Execute(request, policy, blocking, cancellationToken, AgentRules.Callable("event handler", onEvent));
 """
 
 
@@ -816,14 +821,14 @@ def request_registration(spec) -> list[str]:
         arg, args = reg.singular, reg.plural
         for ptype in singles:
             L.append(f'    /// <summary>This request with one more {arg} (the list form is {many}).</summary>\n'
-                     f'    public AgentRequest {one}({ptype} {arg}) => this with {{ {member} = [.. {member} ?? [], {arg} ?? throw new ArgumentNullException(nameof({arg}))] }};')
-        sel = ("Select(item => { SubagentKinds.HostOf(item ?? throw new ArgumentNullException(nameof(" + args + "))); return item; })"
-               if reg.singular == "subagent" else f"Select(item => item ?? throw new ArgumentNullException(nameof({args})))")
+                     f'    public AgentRequest {one}({ptype} {arg}) => this with {{ {member} = [.. {member} ?? [], AgentRules.Required("{arg}", {arg})] }};')
+        sel = ("Select(item => { SubagentKinds.HostOf(AgentRules.Required(\"" + args + "\", item)); return item; })"
+               if reg.singular == "subagent" else f'Select(item => AgentRules.Required("{args}", item))')
         L.append(f'    /// <summary>This request with the given {args} appended, in order.</summary>\n'
-                 f'    public AgentRequest {many}(IEnumerable<{elem}> {args}) => this with {{ {member} = [.. {member} ?? [], .. ({args} ?? throw new ArgumentNullException(nameof({args}))).{sel}] }};')
+                 f'    public AgentRequest {many}(IEnumerable<{elem}> {args}) => this with {{ {member} = [.. {member} ?? [], .. (AgentRules.Required("{args}", {args})).{sel}] }};')
         if reg.singular == "workflow":
             L.append(f'    /// <summary>This request with one more workflow, a host function served as a Workflow.</summary>\n'
-                     f'    public AgentRequest {one}(Workflow {arg}) => {one}(({arg} ?? throw new ArgumentNullException(nameof({arg}))).ToTool());')
+                     f'    public AgentRequest {one}(Workflow {arg}) => {one}((AgentRules.Required("{arg}", {arg})).ToTool());')
     return L
 
 
@@ -833,8 +838,8 @@ def agent_class(spec) -> str:
          "/// handlers), run with or without a prompt. Every call of IshClient has the same form here.</summary>",
          "public sealed class Agent", "{", "    private readonly IshClient _client;", "    private AgentRequest _request;", "",
          "    /// <summary>Binds a request to a client.</summary>", "    public Agent(IshClient client, AgentRequest request)", "    {",
-         "        _client = client ?? throw new ArgumentNullException(nameof(client));",
-         "        _request = request ?? throw new ArgumentNullException(nameof(request));", "    }", "",
+         "        _client = Functions.RequireClient(client);",
+         "        _request = AgentRules.Required(\"request\", request);", "    }", "",
          "    /// <summary>The agent's name (its request's agent_name), when it has one.</summary>",
          "    internal string? AgentName => _request.AgentName;", ""]
     for reg in spec.surface.agent_contract.registrations:

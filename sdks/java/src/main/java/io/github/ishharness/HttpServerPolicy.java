@@ -10,7 +10,7 @@ public final class HttpServerPolicy {
   private final IshClient client;
 
   public HttpServerPolicy(IshClient client) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
   }
 
   /** Calls Rust operation 'server.validate_bind'. */

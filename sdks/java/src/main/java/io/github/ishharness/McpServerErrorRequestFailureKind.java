@@ -5,15 +5,20 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum McpServerErrorRequestFailureKind {
-  COMPLETION("completion"),
-  RESOURCE("resource"),
-  PROMPT("prompt");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class McpServerErrorRequestFailureKind {
+  /** The schema string "completion". */
+  public static final McpServerErrorRequestFailureKind COMPLETION = new McpServerErrorRequestFailureKind("completion");
+  /** The schema string "resource". */
+  public static final McpServerErrorRequestFailureKind RESOURCE = new McpServerErrorRequestFailureKind("resource");
+  /** The schema string "prompt". */
+  public static final McpServerErrorRequestFailureKind PROMPT = new McpServerErrorRequestFailureKind("prompt");
+
+  private static final List<McpServerErrorRequestFailureKind> VALUES = List.of(COMPLETION, RESOURCE, PROMPT);
 
   private final String value;
 
-  McpServerErrorRequestFailureKind(String value) {
+  private McpServerErrorRequestFailureKind(String value) {
     this.value = value;
   }
 
@@ -23,10 +28,30 @@ public enum McpServerErrorRequestFailureKind {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static McpServerErrorRequestFailureKind[] values() {
+    return VALUES.toArray(new McpServerErrorRequestFailureKind[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static McpServerErrorRequestFailureKind fromValue(String value) {
-    for (McpServerErrorRequestFailureKind candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown McpServerErrorRequestFailureKind value: " + value);
+    for (McpServerErrorRequestFailureKind candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new McpServerErrorRequestFailureKind(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof McpServerErrorRequestFailureKind that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

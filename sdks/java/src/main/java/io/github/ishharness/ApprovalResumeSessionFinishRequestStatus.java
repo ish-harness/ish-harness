@@ -5,14 +5,18 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum ApprovalResumeSessionFinishRequestStatus {
-  COMPLETED("completed"),
-  UNCERTAIN("uncertain");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class ApprovalResumeSessionFinishRequestStatus {
+  /** The schema string "completed". */
+  public static final ApprovalResumeSessionFinishRequestStatus COMPLETED = new ApprovalResumeSessionFinishRequestStatus("completed");
+  /** The schema string "uncertain". */
+  public static final ApprovalResumeSessionFinishRequestStatus UNCERTAIN = new ApprovalResumeSessionFinishRequestStatus("uncertain");
+
+  private static final List<ApprovalResumeSessionFinishRequestStatus> VALUES = List.of(COMPLETED, UNCERTAIN);
 
   private final String value;
 
-  ApprovalResumeSessionFinishRequestStatus(String value) {
+  private ApprovalResumeSessionFinishRequestStatus(String value) {
     this.value = value;
   }
 
@@ -22,10 +26,30 @@ public enum ApprovalResumeSessionFinishRequestStatus {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static ApprovalResumeSessionFinishRequestStatus[] values() {
+    return VALUES.toArray(new ApprovalResumeSessionFinishRequestStatus[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static ApprovalResumeSessionFinishRequestStatus fromValue(String value) {
-    for (ApprovalResumeSessionFinishRequestStatus candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown ApprovalResumeSessionFinishRequestStatus value: " + value);
+    for (ApprovalResumeSessionFinishRequestStatus candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new ApprovalResumeSessionFinishRequestStatus(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof ApprovalResumeSessionFinishRequestStatus that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

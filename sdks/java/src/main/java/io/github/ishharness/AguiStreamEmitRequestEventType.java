@@ -5,22 +5,34 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum AguiStreamEmitRequestEventType {
-  THOUGHT("thought"),
-  TOKEN("token"),
-  TOOL_CALL("tool_call"),
-  TOOL_RESULT("tool_result"),
-  TODOS_UPDATED("todos_updated"),
-  SUBAGENT_EVENT("subagent_event"),
-  APPROVAL_REQUIRED("approval_required"),
-  WIDGET("widget"),
-  STATUS("status"),
-  DONE("done");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class AguiStreamEmitRequestEventType {
+  /** The schema string "thought". */
+  public static final AguiStreamEmitRequestEventType THOUGHT = new AguiStreamEmitRequestEventType("thought");
+  /** The schema string "token". */
+  public static final AguiStreamEmitRequestEventType TOKEN = new AguiStreamEmitRequestEventType("token");
+  /** The schema string "tool_call". */
+  public static final AguiStreamEmitRequestEventType TOOL_CALL = new AguiStreamEmitRequestEventType("tool_call");
+  /** The schema string "tool_result". */
+  public static final AguiStreamEmitRequestEventType TOOL_RESULT = new AguiStreamEmitRequestEventType("tool_result");
+  /** The schema string "todos_updated". */
+  public static final AguiStreamEmitRequestEventType TODOS_UPDATED = new AguiStreamEmitRequestEventType("todos_updated");
+  /** The schema string "subagent_event". */
+  public static final AguiStreamEmitRequestEventType SUBAGENT_EVENT = new AguiStreamEmitRequestEventType("subagent_event");
+  /** The schema string "approval_required". */
+  public static final AguiStreamEmitRequestEventType APPROVAL_REQUIRED = new AguiStreamEmitRequestEventType("approval_required");
+  /** The schema string "widget". */
+  public static final AguiStreamEmitRequestEventType WIDGET = new AguiStreamEmitRequestEventType("widget");
+  /** The schema string "status". */
+  public static final AguiStreamEmitRequestEventType STATUS = new AguiStreamEmitRequestEventType("status");
+  /** The schema string "done". */
+  public static final AguiStreamEmitRequestEventType DONE = new AguiStreamEmitRequestEventType("done");
+
+  private static final List<AguiStreamEmitRequestEventType> VALUES = List.of(THOUGHT, TOKEN, TOOL_CALL, TOOL_RESULT, TODOS_UPDATED, SUBAGENT_EVENT, APPROVAL_REQUIRED, WIDGET, STATUS, DONE);
 
   private final String value;
 
-  AguiStreamEmitRequestEventType(String value) {
+  private AguiStreamEmitRequestEventType(String value) {
     this.value = value;
   }
 
@@ -30,10 +42,30 @@ public enum AguiStreamEmitRequestEventType {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static AguiStreamEmitRequestEventType[] values() {
+    return VALUES.toArray(new AguiStreamEmitRequestEventType[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static AguiStreamEmitRequestEventType fromValue(String value) {
-    for (AguiStreamEmitRequestEventType candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown AguiStreamEmitRequestEventType value: " + value);
+    for (AguiStreamEmitRequestEventType candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new AguiStreamEmitRequestEventType(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof AguiStreamEmitRequestEventType that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

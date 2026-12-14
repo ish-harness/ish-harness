@@ -204,6 +204,13 @@
       "python",
       "typescript"
     ],
+    "agent.subagent.require_executor": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
     "agents_md.append": [
       "csharp",
       "go",
@@ -1584,14 +1591,21 @@
       "python",
       "typescript"
     ],
-    "host.blocking_call_in_async_context": [
+    "host.handlers.add": [
       "csharp",
       "go",
       "java",
       "python",
       "typescript"
     ],
-    "host.handlers.add": [
+    "host.options.validate": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "host.value.require": [
       "csharp",
       "go",
       "java",
@@ -1718,6 +1732,13 @@
       "typescript"
     ],
     "mcp.server.handle": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "mcp.server.register": [
       "csharp",
       "go",
       "java",
@@ -1927,6 +1948,13 @@
       "python",
       "typescript"
     ],
+    "model.argument.check": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
     "model.cacheable_text": [
       "csharp",
       "go",
@@ -2110,6 +2138,13 @@
       "typescript"
     ],
     "permissions.remove": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.argument.check": [
       "csharp",
       "go",
       "java",
@@ -2964,6 +2999,13 @@
       "typescript"
     ],
     "statistics.percentiles": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "stream.demand.validate": [
       "csharp",
       "go",
       "java",

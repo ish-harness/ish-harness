@@ -22,7 +22,7 @@ public final class PermissionsManager implements AutoCloseable, RustHandle {
   }
 
   private PermissionsManager(IshClient client, String handle) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.handle = handle;
   }
 

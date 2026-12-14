@@ -5,14 +5,18 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum SkillsPromptRequestCatalogFormat {
-  STANDARD("standard"),
-  COMPACT("compact");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class SkillsPromptRequestCatalogFormat {
+  /** The schema string "standard". */
+  public static final SkillsPromptRequestCatalogFormat STANDARD = new SkillsPromptRequestCatalogFormat("standard");
+  /** The schema string "compact". */
+  public static final SkillsPromptRequestCatalogFormat COMPACT = new SkillsPromptRequestCatalogFormat("compact");
+
+  private static final List<SkillsPromptRequestCatalogFormat> VALUES = List.of(STANDARD, COMPACT);
 
   private final String value;
 
-  SkillsPromptRequestCatalogFormat(String value) {
+  private SkillsPromptRequestCatalogFormat(String value) {
     this.value = value;
   }
 
@@ -22,10 +26,30 @@ public enum SkillsPromptRequestCatalogFormat {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static SkillsPromptRequestCatalogFormat[] values() {
+    return VALUES.toArray(new SkillsPromptRequestCatalogFormat[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static SkillsPromptRequestCatalogFormat fromValue(String value) {
-    for (SkillsPromptRequestCatalogFormat candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown SkillsPromptRequestCatalogFormat value: " + value);
+    for (SkillsPromptRequestCatalogFormat candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new SkillsPromptRequestCatalogFormat(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof SkillsPromptRequestCatalogFormat that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

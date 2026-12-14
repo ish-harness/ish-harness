@@ -28,7 +28,8 @@ class RunnerTest {
 
   @Test
   void refusesAPrimitiveItCannotServe() {
-    assertThrows(IllegalArgumentException.class, () -> new RunnerOptions().primitives(Map.of("x", 1)));
+    IshException refused = assertThrows(IshException.class, () -> new RunnerOptions().primitives(Map.of("x", 1)));
+    assertTrue(refused.getMessage().contains("primitive 'x' must be a Tool, SubagentDefinition, HostSubagent or Subagent, not number"), refused.getMessage());
   }
   @Test
   void callsTheLifecycleHookOfItsOptions() throws Exception {

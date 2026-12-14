@@ -146,8 +146,6 @@
      "sig": "connector, mode=None, capacity=None, policy=None, scan_mode=None, workflow_adapter=None",
      "static": true,
      "body": [
-      "if not any(callable(getattr(connector, n, None)) for n in ('query', 'query_async', 'scan', 'scan_async')):",
-      "    raise TypeError('StorageConnector must implement query(collection, filters, order_by, descending, limit) or scan(collection)')",
       "self = NativeSqliteWalLogger.__new__(NativeSqliteWalLogger)",
       "self._connector_state = state = {'loop': None, 'thread': None}",
       "def storage(_name, args):",
@@ -166,11 +164,14 @@
       "            while frame is not None:",
       "                if frame.f_code.co_name == 'call_json' and frame.f_code.co_filename.endswith('_kernel.py'):",
       "                    result.close()",
-      "                    _call('host.blocking_call_in_async_context', {'call': 'StorageConnector'})",
+      "                    _kernel.lib().ish_ffi_callback_reject_async(_kernel.request_id())",
+      "                    raise _kernel._native.Settled()",
       "                frame = frame.f_back",
       "            result = asyncio.run_coroutine_threadsafe(result, loop).result()",
       "    return json.dumps(result)",
-      "options = _drop({'mode': mode, 'capacity': capacity, 'overflow_policy': policy, 'workflow_adapter': workflow_adapter, 'scan_mode': scan_mode if scan_mode is not None else (None if any(callable(getattr(connector, n, None)) for n in ('query', 'query_async')) else True)})",
+      "def implements(*names):",
+      "    return any(callable(getattr(connector, n, None)) for n in names)",
+      "options = _drop({'mode': mode, 'capacity': capacity, 'overflow_policy': policy, 'workflow_adapter': workflow_adapter, 'scan_mode': scan_mode, 'connector_query': implements('query', 'query_async'), 'connector_scan': implements('scan', 'scan_async')})",
       "raw = _kernel.retain('ish_ffi_persistence_open_connector_completion', options, {'__ish_storage': storage})",
       "self._handle = _kernel.unwrap(raw)['handle']",
       "self._db_path, self._closed = None, False",
@@ -818,7 +819,6 @@
     "_run": {
      "sig": "self, initial_state, state_overrides",
      "body": [
-      "_refuse_on_loop('Workflow.run_sync')",
       "store = _call('persistence.create', {'mode': 'Memory'})['handle']",
       "try:",
       "    return self._run_steps(store, initial_state, state_overrides)",

@@ -156,10 +156,32 @@ def _or(value: Any, default: Any) -> Any:
     return value if value else default
 
 
-def _require_callable(value: Any, message: str) -> None:
-    """TypeError(message) for a host value that is set but not callable."""
-    if value is not None and not callable(value):
-        raise TypeError(message)
+def _host_kind(value: Any) -> str:
+    """The neutral kind of a host value (null, bool, number, string, array, object, callable or other): what Rust's
+    host.value.require is told, never a Python type name."""
+    if value is None:
+        return "null"
+    for kind, types in (("bool", bool), ("number", (int, float)), ("string", str), ("array", (list, tuple)), ("object", dict)):
+        if isinstance(value, types):
+            return kind
+    return "callable" if callable(value) else "other"
+
+
+def _require_value(rule: str, value: Any, name: Optional[str] = None, matches: Optional[bool] = None) -> None:
+    """Reports the kind of a host value (and, for the host's own classes, whether it matches) to Rust (host.value.require),
+    which refuses a value the rule does not accept and words the error."""
+    request = {"rule": rule, "kind": _host_kind(value)}
+    if name is not None:
+        request["name"] = name
+    if matches is not None:
+        request["matches"] = matches
+    _call(Op.HostValueRequire, request)
+
+
+def _require_callable(value: Any, role: str) -> None:
+    """A host value that is set must be callable (host.value.require refuses one that is not)."""
+    if value is not None:
+        _require_value("callable", value, role)
 
 
 # ---- shared host helpers (core: event loops) ---------------------------------------------------------------------
@@ -320,18 +342,6 @@ async def _await_blocking(executor: Any, token: Any, fn: Any, *args: Any) -> Any
         raise
 
 
-def _persistence_handle(persistence: Any, message: str) -> Any:
-    """The native handle of an optional persistence object (an SQLiteLogger's `_native.handle`, else its `handle`);
-    TypeError(message) when it exposes none."""
-    if persistence is None:
-        return None
-    handle = getattr(getattr(persistence, "_native", None), "handle", None)
-    handle = getattr(persistence, "handle", None) if handle is None else handle
-    if not isinstance(handle, str) or not handle:
-        raise TypeError(message)
-    return handle
-
-
 # ---- shared host helpers (integ) ----
 
 
@@ -410,10 +420,10 @@ async def _call_with_handlers(operation: str, payload: dict, handlers: Any, canc
     return await _run_entry_async("ish_ffi_call_with_completion_handlers", request, handlers, cancellation)
 
 
-def _call_with_handlers_blocking(call: str, operation: str, payload: dict, handlers: Any, cancellation: Any = None) -> Any:
-    """The blocking form of _call_with_handlers (`call`, its public name)."""
+def _call_with_handlers_blocking(operation: str, payload: dict, handlers: Any, cancellation: Any = None) -> Any:
+    """The blocking form of _call_with_handlers."""
     request = {"operation": operation, "payload": {**payload, "registered_handlers": list(handlers)}}
-    return _run_entry(call, "ish_ffi_call_with_completion_handlers", request, handlers, cancellation)
+    return _run_entry("ish_ffi_call_with_completion_handlers", request, handlers, cancellation)
 
 
 async def _run_entry_async(entry: str, request: dict, handlers: Any, cancellation: Any = None) -> Any:
@@ -424,11 +434,10 @@ async def _run_entry_async(entry: str, request: dict, handlers: Any, cancellatio
     return _kernel.unwrap(await _kernel.arun(entry, request, table, token=token))
 
 
-def _run_entry(call: str, entry: str, request: dict, handlers: Any, cancellation: Any = None) -> Any:
-    """The blocking form of _run_entry_async (`call`, its public name): refused on a thread running an asyncio event
-    loop (blocking_call_in_async_context); the handlers answer synchronously (an awaitable answer ends the call with
-    code async_handler_in_sync_call)."""
-    _refuse_on_loop(call)
+def _run_entry(entry: str, request: dict, handlers: Any, cancellation: Any = None) -> Any:
+    """The blocking form of _run_entry_async: it runs wherever it is called (on a thread
+    running an asyncio event loop it blocks that loop); the handlers answer synchronously (an awaitable answer ends the
+    call with code async_handler_in_sync_call)."""
     table = {name: _completion_handler(handler) for name, handler in handlers.items()}
     token = None if cancellation is None else cancellation._token
     return _kernel.unwrap(_call_context(True).run(_kernel.run, entry, request, table, token=token))
@@ -1091,8 +1100,6 @@ class NativeDataPlanePolicy(_Handle):
     # glue:end
 
     def sanitize(self, payload):
-        if not isinstance(payload, str):
-            raise TypeError(f"argument 'payload': '{type(payload).__name__}' object cannot be converted to 'PyString'")
         r = _call(Op.DataPolicySanitize, _drop({"handle": self._handle, "payload": payload}))
         return r['sanitized']
 
@@ -1228,7 +1235,6 @@ class NativeRunner:
 
     def run_sync(self, fields, cancellation_token=None, on_event=None):
         """One agent.run; with `on_event` Rust hands it each stream event of the run, one at a time (a failing on_event ends the run with stream_handler_failed)."""
-        _refuse_on_loop("NativeRunner.run_sync")
         return self._execute(self._payload(fields), cancellation_token, on_event)
 
     # glue:begin NativeRunner._stream
@@ -1329,10 +1335,7 @@ class NativeSkillCatalog(_Handle):
         return _kernel.call(Op.SkillsGet, {'handle': self._handle, 'name': name}).get('content')
 
     def get_reference(self, name, relative_path):
-        content = _call(Op.SkillsGet, {'handle': self._handle, 'name': name, 'file_path': relative_path}).get('content')
-        if content is None:
-            raise KeyError(f"Skill '{name}' not found")
-        return content
+        return _call(Op.SkillsGet, {'handle': self._handle, 'name': name, 'file_path': relative_path}).get('content')
 
     def list(self):
         r = _call(Op.SkillsList, _drop({"handle": self._handle}))
@@ -1373,8 +1376,6 @@ class NativeSqliteWalLogger(_Handle):
     # glue:begin NativeSqliteWalLogger.from_connector
     @staticmethod
     def from_connector(connector, mode=None, capacity=None, policy=None, scan_mode=None, workflow_adapter=None):
-        if not any(callable(getattr(connector, n, None)) for n in ('query', 'query_async', 'scan', 'scan_async')):
-            raise TypeError('StorageConnector must implement query(collection, filters, order_by, descending, limit) or scan(collection)')
         self = NativeSqliteWalLogger.__new__(NativeSqliteWalLogger)
         self._connector_state = state = {'loop': None, 'thread': None}
         def storage(_name, args):
@@ -1393,11 +1394,14 @@ class NativeSqliteWalLogger(_Handle):
                     while frame is not None:
                         if frame.f_code.co_name == 'call_json' and frame.f_code.co_filename.endswith('_kernel.py'):
                             result.close()
-                            _call(Op.HostBlockingCallInAsyncContext, {'call': 'StorageConnector'})
+                            _kernel.lib().ish_ffi_callback_reject_async(_kernel.request_id())
+                            raise _kernel._native.Settled()
                         frame = frame.f_back
                     result = asyncio.run_coroutine_threadsafe(result, loop).result()
             return json.dumps(result)
-        options = _drop({'mode': mode, 'capacity': capacity, 'overflow_policy': policy, 'workflow_adapter': workflow_adapter, 'scan_mode': scan_mode if scan_mode is not None else (None if any(callable(getattr(connector, n, None)) for n in ('query', 'query_async')) else True)})
+        def implements(*names):
+            return any(callable(getattr(connector, n, None)) for n in names)
+        options = _drop({'mode': mode, 'capacity': capacity, 'overflow_policy': policy, 'workflow_adapter': workflow_adapter, 'scan_mode': scan_mode, 'connector_query': implements('query', 'query_async'), 'connector_scan': implements('scan', 'scan_async')})
         raw = _kernel.retain('ish_ffi_persistence_open_connector_completion', options, {'__ish_storage': storage})
         self._handle = _kernel.unwrap(raw)['handle']
         self._db_path, self._closed = None, False
@@ -1654,7 +1658,6 @@ class NativeWorkflow(_Handle):
 
     # glue:begin NativeWorkflow._run
     def _run(self, initial_state, state_overrides):
-        _refuse_on_loop('Workflow.run_sync')
         store = _call(Op.PersistenceCreate, {'mode': 'Memory'})['handle']
         try:
             return self._run_steps(store, initial_state, state_overrides)
@@ -1786,8 +1789,6 @@ class NativeRegisterScopes:
 
 
 def prepare_runner_trace_context_py(raw):
-    if not isinstance(raw, dict):
-        raise ValueError("trace_context must be a dict with traceparent and optional tracestate")
     r = _call(Op.TraceContextParseHeaders, {"trace_context": raw})
     return r["trace_id"], json.dumps(raw, separators=(",", ":"))
 
@@ -1898,14 +1899,6 @@ def _run_fields(run):
     return [name for name in _inspect.signature(run).parameters if name not in ("self", "prompt", "cancellation")]
 
 
-def _refuse_on_loop(call):
-    """Refuses blocking call `call` on a thread running an asyncio event loop, whose own asynchronous work it would
-    block: Rust's host.blocking_call_in_async_context fails with code blocking_call_in_async_context, raised as its
-    typed error (BlockingCallInAsyncContextError), as in every SDK."""
-    if _running_loop() is not None:
-        _call(Op.HostBlockingCallInAsyncContext, {"call": call})
-
-
 def _await_value(value, loop=None):
     """The result of `value`; an awaitable runs on `loop` (the loop running when the runner was built) or, without
     one, on a fresh loop. It is cancelled when Rust abandons the request this handler serves (a cancelled run)."""
@@ -1934,9 +1927,9 @@ def _probe(owner, name, convert, default=None):
 
 
 def _host_model(model, field):
-    """`model` when it is a HostModelProvider; another host model object is refused (a model configuration is not one)."""
-    if model is not None and not _is_host_model(model) and _model_config(model) is None:
-        raise TypeError(f"{field} takes a HostModelProvider (HostModelProvider.of wraps a ModelProvider)")
+    """`model`, after reporting what it is to Rust (model.argument.check): Rust refuses a host model object that is neither a HostModelProvider nor a model configuration."""
+    if model is not None:
+        _call(Op.ModelArgumentCheck, {"field": field, "host_provider": _is_host_model(model), "config": _model_config(model) is not None})
     return model
 
 
@@ -2001,16 +1994,10 @@ def _tool_record(tool, staged):
 
 
 def _tool_text(result, loop=None):
+    """The text a host tool answers with. A result that is not text is reported to Rust, which refuses it."""
     result = _await_value(result, loop)
     if not isinstance(result, str):
-        raise TypeError(f"'{type(result).__name__}' object cannot be converted to 'PyString'")
-    return result
-
-
-def _tool_value(result, loop):
-    result = _await_value(result, loop)
-    if not isinstance(result, str):
-        raise TypeError(f"'{type(result).__name__}' object is not an instance of 'str'")
+        _require_value("string", result, "tool result")
     return result
 
 
@@ -2026,9 +2013,9 @@ def _tool_handler(tool, loop=None):
         arguments = json.loads(args) if args else {}
         if isinstance(arguments, dict):
             if callable(tool):
-                return _tool_value(_host_function(tool)(**arguments), loop)
-            return _tool_value(tool.func(**arguments), loop)
-        return _tool_value(_host_function(tool)(arguments), loop)
+                return _tool_text(_host_function(tool)(**arguments), loop)
+            return _tool_text(tool.func(**arguments), loop)
+        return _tool_text(_host_function(tool)(arguments), loop)
 
     return invoke
 

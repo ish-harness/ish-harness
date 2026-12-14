@@ -22,7 +22,7 @@ public final class MetricsInterceptor implements AutoCloseable, RustHandle {
   }
 
   private MetricsInterceptor(IshClient client, String handle) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.handle = handle;
   }
 

@@ -155,7 +155,7 @@ public final class IshClient implements AutoCloseable {
 
     /** Adapts an asynchronous hook: a blocking run refuses a stage still pending with async_handler_in_sync_call (IshClient.awaitStage). */
     static PersistenceHook async(Async hook) {
-      Objects.requireNonNull(hook, "hook");
+      IshClient.AgentRules.required("hook", hook);
       return request -> awaitStage(hook.handle(request), null);
     }
   }
@@ -173,7 +173,7 @@ public final class IshClient implements AutoCloseable {
 
     /** Adapts an asynchronous hook (see {@link PersistenceHook#async}). */
     static SessionHistoryHook async(Async hook) {
-      Objects.requireNonNull(hook, "hook");
+      IshClient.AgentRules.required("hook", hook);
       return request -> (JsonNode) awaitStage(hook.handle(request), null);
     }
   }
@@ -286,7 +286,7 @@ public final class IshClient implements AutoCloseable {
   // Rust stopped. A stream is the same run with a Rust pull-stream handle; with onEvent, Rust hands it each stream event
   // ("__ish_event", one at a time) and a failing onEvent ends the run with stream_handler_failed, whose cause is its error.
   JsonNode run(AgentRequest request, CancellationToken cancellationToken, PolicyDecider policy, String streamHandle, Consumer<StreamEvent> onEvent) {
-    Objects.requireNonNull(request, "request");
+    IshClient.AgentRules.required("request", request);
     CancellationToken token = cancellationToken == null ? new CancellationToken() : cancellationToken;
     ObjectNode raw = request.toJson();
     if (streamHandle != null) raw.put(STREAM_FIELD, streamHandle);
@@ -313,13 +313,13 @@ public final class IshClient implements AutoCloseable {
   }
 
   JsonNode push(AgentRequest request, CancellationToken token, PolicyDecider policy, Consumer<StreamEvent> onEvent) {
-    return run(request, token, policy, null, Objects.requireNonNull(onEvent, "onEvent"));
+    return run(request, token, policy, null, IshClient.AgentRules.required("onEvent", onEvent));
   }
 
   // Opens a Rust agent stream and starts the run on it on a thread of its own; Rust holds the run until the first advance
   // and records its outcome on the stream.
   AgentStream open(AgentRequest request, CancellationToken token, PolicyDecider policy, boolean async) {
-    Objects.requireNonNull(request, "request");
+    IshClient.AgentRules.required("request", request);
     String handle = agentStreamOpen(AgentStreamOpenRequest.builder().build()).stream();
     Thread.ofPlatform().daemon().start(() -> {
       ASYNC_CALL.set(async);
@@ -470,7 +470,7 @@ public final class IshClient implements AutoCloseable {
   /** The policy decider of a policy callback: its value (a Boolean or {allowed, reason, sanitized_payload}), or the value of
    * the CompletionStage it returns (see {@link #awaitStage}: refused while pending in a blocking call, awaited otherwise). */
   static PolicyDecider decider(PolicyEvaluator policy, CancellationToken token) {
-    Objects.requireNonNull(policy, "policy");
+    IshClient.AgentRules.required("policy", policy);
     return input -> JSON.valueToTree(settle(policy.evaluate(input), token));
   }
 
@@ -480,13 +480,13 @@ public final class IshClient implements AutoCloseable {
   }
 
   static Consumer<StreamEvent> events(EventConsumer onEvent, CancellationToken token) {
-    Objects.requireNonNull(onEvent, "onEvent");
+    IshClient.AgentRules.required("onEvent", onEvent);
     if (onEvent instanceof EventConsumer.Async async) return event -> awaitConsumer(() -> async.acceptAsync(event), token);
     return event -> invokeConsumer(() -> { onEvent.accept(event); return null; });
   }
 
   static Consumer<String> frames(FrameConsumer onFrame, CancellationToken token) {
-    Objects.requireNonNull(onFrame, "onFrame");
+    IshClient.AgentRules.required("onFrame", onFrame);
     if (onFrame instanceof FrameConsumer.Async async) return frame -> awaitConsumer(() -> async.acceptAsync(frame), token);
     return frame -> invokeConsumer(() -> { onFrame.accept(frame); return null; });
   }
@@ -534,7 +534,7 @@ public final class IshClient implements AutoCloseable {
     private CancellableToolHandler handler;
 
     public Tool(String name) {
-      value.put("name", Objects.requireNonNull(name, "name"));
+      value.put("name", IshClient.AgentRules.required("name", name));
     }
 
     public String name() {
@@ -543,7 +543,7 @@ public final class IshClient implements AutoCloseable {
 
     /** Sets operation. */
     public Tool operation(String item) {
-      value.put("operation", Objects.requireNonNull(item, "operation"));
+      value.put("operation", IshClient.AgentRules.required("operation", item));
       return this;
     }
 
@@ -555,7 +555,7 @@ public final class IshClient implements AutoCloseable {
 
     /** Sets description. */
     public Tool description(String item) {
-      value.put("description", Objects.requireNonNull(item, "description"));
+      value.put("description", IshClient.AgentRules.required("description", item));
       return this;
     }
 
@@ -567,7 +567,7 @@ public final class IshClient implements AutoCloseable {
 
     /** Sets parameters. */
     public Tool parameters(JsonNode item) {
-      value.set("parameters", Objects.requireNonNull(item, "parameters").deepCopy());
+      value.set("parameters", IshClient.AgentRules.required("parameters", item).deepCopy());
       return this;
     }
 
@@ -579,7 +579,7 @@ public final class IshClient implements AutoCloseable {
 
     /** Sets base_payload. */
     public Tool basePayload(JsonNode item) {
-      value.set("base_payload", Objects.requireNonNull(item, "base_payload").deepCopy());
+      value.set("base_payload", IshClient.AgentRules.required("base_payload", item).deepCopy());
       return this;
     }
 
@@ -591,7 +591,7 @@ public final class IshClient implements AutoCloseable {
 
     /** Sets arguments_field. */
     public Tool argumentsField(String item) {
-      value.put("arguments_field", Objects.requireNonNull(item, "arguments_field"));
+      value.put("arguments_field", IshClient.AgentRules.required("arguments_field", item));
       return this;
     }
 
@@ -615,7 +615,7 @@ public final class IshClient implements AutoCloseable {
 
     /** Sets secret_inputs. */
     public Tool secretInputs(List<String> item) {
-      value.set("secret_inputs", JSON.valueToTree(Objects.requireNonNull(item, "secret_inputs")));
+      value.set("secret_inputs", JSON.valueToTree(IshClient.AgentRules.required("secret_inputs", item)));
       return this;
     }
 
@@ -723,7 +723,7 @@ public final class IshClient implements AutoCloseable {
 
     /** Sets unfold_strategy. */
     public Tool unfoldStrategy(String item) {
-      value.put("unfold_strategy", Objects.requireNonNull(item, "unfold_strategy"));
+      value.put("unfold_strategy", IshClient.AgentRules.required("unfold_strategy", item));
       return this;
     }
 
@@ -735,7 +735,7 @@ public final class IshClient implements AutoCloseable {
 
     /** Sets requires_skill. */
     public Tool requiresSkill(String item) {
-      value.put("requires_skill", Objects.requireNonNull(item, "requires_skill"));
+      value.put("requires_skill", IshClient.AgentRules.required("requires_skill", item));
       return this;
     }
 
@@ -747,7 +747,7 @@ public final class IshClient implements AutoCloseable {
 
     /** Sets skill_catalog_handle. */
     public Tool skillCatalogHandle(String item) {
-      value.put("skill_catalog_handle", Objects.requireNonNull(item, "skill_catalog_handle"));
+      value.put("skill_catalog_handle", IshClient.AgentRules.required("skill_catalog_handle", item));
       return this;
     }
 
@@ -759,7 +759,7 @@ public final class IshClient implements AutoCloseable {
 
     /** Sets result_text_field. */
     public Tool resultTextField(String item) {
-      value.put("result_text_field", Objects.requireNonNull(item, "result_text_field"));
+      value.put("result_text_field", IshClient.AgentRules.required("result_text_field", item));
       return this;
     }
 
@@ -771,7 +771,7 @@ public final class IshClient implements AutoCloseable {
 
     /** Sets entity_type. */
     public Tool entityType(String item) {
-      value.put("entity_type", Objects.requireNonNull(item, "entity_type"));
+      value.put("entity_type", IshClient.AgentRules.required("entity_type", item));
       return this;
     }
 
@@ -783,7 +783,7 @@ public final class IshClient implements AutoCloseable {
 
     /** Sets output_schema. */
     public Tool outputSchema(JsonNode item) {
-      value.set("output_schema", Objects.requireNonNull(item, "output_schema").deepCopy());
+      value.set("output_schema", IshClient.AgentRules.required("output_schema", item).deepCopy());
       return this;
     }
 
@@ -835,26 +835,26 @@ public final class IshClient implements AutoCloseable {
 
     /** The host function that runs the tool: arguments to result. */
     public Tool execute(ToolHandler execute) {
-      Objects.requireNonNull(execute, "execute");
+      IshClient.AgentRules.required("execute", execute);
       handler = (arguments, token) -> execute.invoke(arguments);
       return this;
     }
 
     /** The host function that runs the tool, with the cancellation token of the call. */
     public Tool execute(CancellableToolHandler execute) {
-      handler = Objects.requireNonNull(execute, "execute");
+      handler = IshClient.AgentRules.required("execute", execute);
       return this;
     }
 
     /** A CompletionStage-returning executor (see {@link IshClient#awaitStage}). */
     public Tool executeAsync(AsyncToolHandler callback) {
-      Objects.requireNonNull(callback, "callback");
+      IshClient.AgentRules.required("callback", callback);
       handler = (arguments, token) -> awaitStage(callback.invoke(arguments), token);
       return this;
     }
 
     public Tool executeAsync(CancellableAsyncToolHandler callback) {
-      Objects.requireNonNull(callback, "callback");
+      IshClient.AgentRules.required("callback", callback);
       handler = (arguments, token) -> awaitStage(callback.invoke(arguments, token), token);
       return this;
     }
@@ -873,7 +873,7 @@ public final class IshClient implements AutoCloseable {
     public static List<Tool> fromDescriptors(JsonNode descriptors) {
       List<Tool> tools = new ArrayList<>();
       ToolFromDescriptorsRequest request = JSON.convertValue(
-          JSON.createObjectNode().set("descriptors", Objects.requireNonNull(descriptors, "descriptors")), ToolFromDescriptorsRequest.class);
+          JSON.createObjectNode().set("descriptors", IshClient.AgentRules.required("descriptors", descriptors)), ToolFromDescriptorsRequest.class);
       for (ToolFromDescriptorsResponseToolsItem item : Functions.readToolDescriptors(request)) {
         ObjectNode descriptor = JSON.valueToTree(item);
         Tool tool = new Tool(descriptor.get("name").asText());
@@ -893,21 +893,19 @@ public final class IshClient implements AutoCloseable {
 
     /** Whether the tool accepts a secret at the argument path (Rust tool.accepts_secret_path). */
     public boolean acceptsSecretAtPath(String path) {
-      ToolAcceptsSecretPathRequest.Builder request = ToolAcceptsSecretPathRequest.builder().path(Objects.requireNonNull(path, "path"));
+      ToolAcceptsSecretPathRequest.Builder request = ToolAcceptsSecretPathRequest.builder().path(IshClient.AgentRules.required("path", path));
       if (parameters() != null) request.schema(JSON.convertValue(parameters(), Object.class));
       if (secretInputs() != null) request.secretInputPaths(secretInputs());
       return Functions.acceptsSecretPath(request.build());
     }
   }
 
-  /** The reader of a constructor's options: each key is a wire name from the allowed set, anything else is refused. */
-  private static ObjectNode readOptions(Map<String, ?> options, Set<String> allowed) {
+  /** The reader of a constructor's options: Rust (host.options.validate) refuses a name the primitive kind does not take. */
+  private static ObjectNode readOptions(Map<String, ?> options, String kind) {
     ObjectNode read = JSON.createObjectNode();
     if (options != null) {
-      options.forEach((key, item) -> {
-        if (!allowed.contains(key)) throw new IllegalArgumentException("unknown option '" + key + "'; options are " + new TreeSet<>(allowed));
-        read.set(key, JSON.valueToTree(item));
-      });
+      Functions.processClient().hostOptionsValidate(HostOptionsValidateRequest.builder().kind(HostOptionsValidateRequestKind.fromValue(kind)).options(new ArrayList<>(options.keySet())).build());
+      options.forEach((key, item) -> read.set(key, JSON.valueToTree(item)));
     }
     return read;
   }
@@ -921,14 +919,13 @@ public final class IshClient implements AutoCloseable {
 
   /** The model-facing facts every host primitive has: a name, a description and a parameter schema, around an opaque host function. */
   public static class BasePrimitive {
-    private static final Set<String> OPTIONS = Set.of("name", "description", "entity_type", "requires_approval", "parameters");
     private final Object execute;
     private final ObjectNode options;
 
     /** A primitive by its options (name, description, entity_type, requires_approval, parameters) around a host function. */
     public BasePrimitive(Object execute, Map<String, ?> options) {
       this.execute = execute;
-      this.options = readOptions(options, OPTIONS);
+      this.options = readOptions(options, "primitive");
     }
 
     /** The primitive's name ("" when unset). */
@@ -946,19 +943,17 @@ public final class IshClient implements AutoCloseable {
 
   /** A portable child agent: the `subagents` item of agent.run, which the shared Rust runner executes. */
   public static final class SubagentDefinition {
-    private static final Set<String> OPTIONS = Set.of("description", "instructions", "tools", "max_turns", "max_depth", "pass_by_reference",
-        "subagents", "model", "return_direct", "parameters");
     private final ObjectNode value = JSON.createObjectNode();
 
     public SubagentDefinition(String name) {
-      value.put("name", Objects.requireNonNull(name, "name"));
+      value.put("name", IshClient.AgentRules.required("name", name));
     }
 
     /** A definition by name and its options (description, instructions, tools, max_turns, max_depth, pass_by_reference, subagents,
      * model, return_direct, parameters), read as the schema reads them; Rust validates the definition when an agent runs it. */
     public SubagentDefinition(String name, Map<String, ?> options) {
       this(name);
-      readOptions(options, OPTIONS).fields().forEachRemaining(entry -> value.set(entry.getKey(), entry.getValue()));
+      readOptions(options, "subagent_definition").fields().forEachRemaining(entry -> value.set(entry.getKey(), entry.getValue()));
     }
 
     /** The subagent's name. */
@@ -970,8 +965,8 @@ public final class IshClient implements AutoCloseable {
     /** Sets the child's instructions. */
     public SubagentDefinition instructions(String instructions) { value.put("instructions", instructions); return this; }
     /** A child-specific provider/model configuration object; omission inherits the parent. */
-    public SubagentDefinition model(JsonNode config) { value.set("model", Objects.requireNonNull(config, "config").deepCopy()); return this; }
-    public SubagentDefinition model(ModelConfig config) { value.set("model", JSON.valueToTree(Objects.requireNonNull(config, "config"))); return this; }
+    public SubagentDefinition model(JsonNode config) { value.set("model", IshClient.AgentRules.required("config", config).deepCopy()); return this; }
+    public SubagentDefinition model(ModelConfig config) { value.set("model", JSON.valueToTree(IshClient.AgentRules.required("config", config))); return this; }
     public SubagentDefinition tools(Collection<String> names) { value.set("tools", JSON.valueToTree(names)); return this; }
     public SubagentDefinition maxTurns(int count) { value.put("max_turns", count); return this; }
     public SubagentDefinition maxDepth(int count) { value.put("max_depth", count); return this; }
@@ -979,7 +974,7 @@ public final class IshClient implements AutoCloseable {
     /** Returns this child's result directly when it is the only configured child. */
     public SubagentDefinition returnDirect(boolean enabled) { value.put("return_direct", enabled); return this; }
     /** JSON Schema of the task tool's arguments, for {@link #toOpenaiTool}; not sent to Rust. */
-    public SubagentDefinition parameters(JsonNode schema) { value.set("parameters", Objects.requireNonNull(schema, "schema").deepCopy()); return this; }
+    public SubagentDefinition parameters(JsonNode schema) { value.set("parameters", IshClient.AgentRules.required("schema", schema).deepCopy()); return this; }
     /** The JSON Schema of the task tool's arguments, or null when unset. */
     public JsonNode parameters() { return value.has("parameters") ? value.get("parameters").deepCopy() : null; }
     public SubagentDefinition subagents(Collection<SubagentDefinition> children) {
@@ -1004,7 +999,6 @@ public final class IshClient implements AutoCloseable {
   /** A process-local child-agent callback: Rust plans its `task` tool and calls the handler with the task (and its optional
    * context) when the model delegates. A nested agent run inside the handler inherits the delegation. */
   public static final class HostSubagent {
-    private static final Set<String> OPTIONS = Set.of("return_direct", "requires_approval");
     private final String name;
     private final String description;
     private final ObjectNode options;
@@ -1012,10 +1006,10 @@ public final class IshClient implements AutoCloseable {
 
     /** A host subagent served by a synchronous handler (task, context, cancellation) to result; options are return_direct and requires_approval. */
     public HostSubagent(String name, String description, HostSubagentHandler execute, Map<String, ?> options) {
-      this.name = Objects.requireNonNull(name, "name");
+      this.name = IshClient.AgentRules.required("name", name);
       this.description = description == null ? "" : description;
-      this.execute = Objects.requireNonNull(execute, "execute");
-      this.options = readOptions(options, OPTIONS);
+      this.execute = IshClient.AgentRules.required("execute", execute);
+      this.options = readOptions(options, "host_subagent");
     }
 
     public HostSubagent(String name, String description, HostSubagentHandler execute) {
@@ -1079,7 +1073,6 @@ public final class IshClient implements AutoCloseable {
 
   /** A host function the model can call as a workflow; an agent registers it as it registers a workflow {@link Tool}. */
   public static final class Workflow extends BasePrimitive {
-    private static final Set<String> OPTIONS = Set.of("name", "description", "requires_approval", "return_direct", "parameters");
     private final Tool tool;
 
     /** A workflow served by a handler of the arguments; options are name, description, requires_approval, return_direct and parameters. */
@@ -1107,7 +1100,7 @@ public final class IshClient implements AutoCloseable {
     }
 
     private static Map<String, Object> described(Map<String, ?> options) {
-      ObjectNode read = readOptions(options, OPTIONS);
+      ObjectNode read = readOptions(options, "workflow");
       read.remove("return_direct");
       read.put("entity_type", "workflow");
       return JSON.convertValue(read, new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
@@ -1115,7 +1108,7 @@ public final class IshClient implements AutoCloseable {
 
     /** The workflow's tool as Rust reads its descriptor (tool.from_descriptors), as for every Tool. */
     private Tool declared(Map<String, ?> options) {
-      ObjectNode read = readOptions(options, OPTIONS).put("name", name()).put("entity_type", "workflow");
+      ObjectNode read = readOptions(options, "workflow").put("name", name()).put("entity_type", "workflow");
       return Tool.fromDescriptors(JSON.createArrayNode().add(read)).get(0);
     }
 
@@ -1125,7 +1118,6 @@ public final class IshClient implements AutoCloseable {
 
   /** A host function, or an agent, that serves a `task` call; an agent registers it like a {@link HostSubagent}. */
   public static final class Subagent {
-    private static final Set<String> OPTIONS = Set.of("name", "description", "requires_approval", "return_direct", "parameters");
     private final HostSubagent host;
     private final ObjectNode options;
 
@@ -1133,22 +1125,34 @@ public final class IshClient implements AutoCloseable {
      * content answers the task); options are name, description, requires_approval, return_direct and parameters. An agent supplies
      * its own name unless the options name the subagent. */
     public Subagent(HostSubagentHandler execute, Agent agentInstance, Map<String, ?> options) {
-      this(execute == null && agentInstance != null ? runAgent(agentInstance) : execute, agentInstance, options, 0);
+      this(executorOf(execute, agentInstance), agentInstance, options, 0);
     }
 
     /** A subagent served by an asynchronous handler, or, with an agent instance, by that agent's run. */
     public Subagent(AsyncHostSubagentHandler executeAsync, Agent agentInstance, Map<String, ?> options) {
-      this(executeAsync == null && agentInstance != null ? runAgent(agentInstance)
-          : (HostSubagentHandler) (task, context, token) -> awaitStage(executeAsync.invoke(task, context, token), token), agentInstance, options, 0);
+      this(executorOf(executeAsync == null ? null : (HostSubagentHandler) (task, context, token) -> awaitStage(executeAsync.invoke(task, context, token), token),
+          agentInstance), agentInstance, options, 0);
     }
 
     private Subagent(HostSubagentHandler execute, Agent agentInstance, Map<String, ?> options, int unused) {
-      this.options = readOptions(options, OPTIONS);
-      if (execute == null) throw new IllegalArgumentException("a subagent needs an execute handler or an agent");
-      String name = this.options.has("name") ? this.options.get("name").asText() : agentInstance != null && agentInstance.agentName() != null ? agentInstance.agentName() : "subagent";
+      this.options = readOptions(options, "subagent");
+      this.host = new HostSubagent(nameOf(this.options, agentInstance), description(), execute, hostOptionsOf(this.options));
+    }
+
+    // Rust decides whether the subagent has what it needs to run (agent.subagent.require_executor): an execute handler, else the agent's run.
+    private static HostSubagentHandler executorOf(HostSubagentHandler execute, Agent agentInstance) {
+      AgentRules.requireExecutor(execute != null, agentInstance != null);
+      return execute != null ? execute : runAgent(agentInstance);
+    }
+
+    private static String nameOf(ObjectNode options, Agent agentInstance) {
+      return options.has("name") ? options.get("name").asText() : agentInstance != null && agentInstance.agentName() != null ? agentInstance.agentName() : "subagent";
+    }
+
+    private static Map<String, Object> hostOptionsOf(ObjectNode options) {
       ObjectNode hostOptions = JSON.createObjectNode();
-      for (String key : List.of("return_direct", "requires_approval")) if (this.options.has(key)) hostOptions.set(key, this.options.get(key));
-      this.host = new HostSubagent(name, description(), execute, JSON.convertValue(hostOptions, new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {}));
+      for (String key : List.of("return_direct", "requires_approval")) if (options.has(key)) hostOptions.set(key, options.get(key));
+      return JSON.convertValue(hostOptions, new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
     }
 
     private static HostSubagentHandler runAgent(Agent agentInstance) {
@@ -1167,6 +1171,45 @@ public final class IshClient implements AutoCloseable {
     HostSubagent host() { return host; }
   }
 
+  /** Reports host facts about the agent runner's arguments to Rust (host.value.require, agent.subagent.require_executor);
+   * Rust decides each rule and words its error, the same in every SDK. */
+  static final class AgentRules {
+    private AgentRules() {}
+
+    /** The neutral kind of a host value (null, bool, number, string, array, object, callable or other) that Rust's
+     * host.value.require is told, never a Java class name. */
+    static String kindOf(Object value) {
+      if (value == null) return "null";
+      if (value instanceof Boolean) return "bool";
+      if (value instanceof Number) return "number";
+      if (value instanceof CharSequence) return "string";
+      if (value instanceof Map) return "object";
+      if (value instanceof Iterable || value.getClass().isArray()) return "array";
+      return "other";
+    }
+
+    /** The argument, after reporting its kind to Rust (rule present). */
+    static <T> T required(String name, T value) {
+      Functions.processClient().hostValueRequire(HostValueRequireRequest.builder().rule("present").name(name).kind(kindOf(value)).build());
+      return value;
+    }
+
+    /** The callable, after reporting to Rust whether the host supplied one. */
+    static <T> T callable(String role, T value) {
+      return HostHandlers.callable(role, value);
+    }
+
+    /** Reports the kind of a value no accepted class matched; Rust raises the typed error for rule. */
+    static void rejectKind(String rule, String name, Object value) {
+      Functions.processClient().hostValueRequire(HostValueRequireRequest.builder().rule(rule).name(name).kind(kindOf(value)).matches(false).build());
+    }
+
+    /** Reports whether a host subagent has an execute handler and an agent instance. */
+    static void requireExecutor(boolean execute, boolean agent) {
+      Functions.processClient().agentSubagentRequireExecutor(AgentSubagentRequireExecutorRequest.builder().execute(execute).agent(agent).build());
+    }
+  }
+
   /** The `agent.run` request, built with host executors for tools and subagents. */
   public static final class AgentRequest {
     private final ObjectNode payload = JSON.createObjectNode();
@@ -1180,48 +1223,48 @@ public final class IshClient implements AutoCloseable {
     private PolicyEvaluator policyEngine;
 
     public AgentRequest(String model, String systemPrompt, String userPrompt) {
-      payload.putObject("model").put("name", Objects.requireNonNull(model, "model"));
-      payload.put("system_prompt", Objects.requireNonNull(systemPrompt, "systemPrompt"));
-      payload.put("user_prompt", Objects.requireNonNull(userPrompt, "userPrompt"));
+      payload.putObject("model").put("name", IshClient.AgentRules.required("model", model));
+      payload.put("system_prompt", IshClient.AgentRules.required("systemPrompt", systemPrompt));
+      payload.put("user_prompt", IshClient.AgentRules.required("userPrompt", userPrompt));
     }
 
     /** A run using the defaults Rust owns. */
     public AgentRequest(String userPrompt) {
-      payload.put("user_prompt", Objects.requireNonNull(userPrompt, "userPrompt"));
+      payload.put("user_prompt", IshClient.AgentRules.required("userPrompt", userPrompt));
     }
 
     /** A request with the given agent.run fields set (a field left null is omitted: Rust owns the default); the host
      * callbacks and the tool, workflow and subagent registrations are added with the methods below. */
     public AgentRequest(AgentRunRequest fields) {
-      payload.setAll((ObjectNode) JSON.valueToTree(Objects.requireNonNull(fields, "fields")));
+      payload.setAll((ObjectNode) JSON.valueToTree(IshClient.AgentRules.required("fields", fields)));
     }
 
     /** A copy of another request: its fields, host callbacks and registrations (the other request is left unchanged). */
     public AgentRequest(AgentRequest fields) {
-      overlay(Objects.requireNonNull(fields, "fields"));
+      overlay(IshClient.AgentRules.required("fields", fields));
     }
 
     /** Registers a lifecycle hook (sync or LifecycleHook.Async); return an updated context or null for no change. */
     public AgentRequest lifecycle(LifecycleHook callback) {
-      lifecycleHook = Objects.requireNonNull(callback, "callback");
+      lifecycleHook = IshClient.AgentRules.required("callback", callback);
       return this;
     }
 
     /** Serves the model from the host, instead of a Rust-side provider; the provider's options are the run's model. */
     public AgentRequest modelProvider(HostModelProvider provider) {
-      modelProvider = Objects.requireNonNull(provider, "provider");
+      modelProvider = IshClient.AgentRules.required("provider", provider);
       if (provider.options() != null) payload.set("model", JSON.valueToTree(provider.options()));
       return this;
     }
 
     /** Attaches a host persistence object (host_persistence: the hooks it implements). Not combinable with persistenceHandle. */
     public AgentRequest hostPersistence(HostPersistence value) {
-      return attach(Objects.requireNonNull(value, "value"));
+      return attach(IshClient.AgentRules.required("value", value));
     }
 
     /** Attaches a host policy engine (sync or PolicyEvaluator.Async) to the request. */
     public AgentRequest policyEngine(PolicyEvaluator policy) {
-      policyEngine = Objects.requireNonNull(policy, "policy");
+      policyEngine = IshClient.AgentRules.required("policy", policy);
       return this;
     }
 
@@ -1239,31 +1282,31 @@ public final class IshClient implements AutoCloseable {
 
     /** Serves the speculative-decoding draft model from the host (speculative_draft_model {"host": true}). */
     public AgentRequest draftModelProvider(HostModelProvider provider) {
-      draftModelProvider = Objects.requireNonNull(provider, "provider");
+      draftModelProvider = IshClient.AgentRules.required("provider", provider);
       payload.putObject("speculative_draft_model").put("host", true);
       return this;
     }
 
     /** Sets the whole model configuration, as {@link ModelProviders} builds it. */
     public AgentRequest model(ModelConfig config) {
-      payload.set("model", JSON.valueToTree(Objects.requireNonNull(config, "config")));
+      payload.set("model", JSON.valueToTree(IshClient.AgentRules.required("config", config)));
       return this;
     }
 
     /** Sets the whole model configuration from a JSON node. */
     public AgentRequest model(JsonNode config) {
-      payload.set("model", Objects.requireNonNull(config, "config").deepCopy());
+      payload.set("model", IshClient.AgentRules.required("config", config).deepCopy());
       return this;
     }
 
     /** Sets the model by name: Rust resolves the provider configuration from it (agent.run). */
     public AgentRequest model(String name) {
-      return model(JSON.getNodeFactory().textNode(Objects.requireNonNull(name, "name")));
+      return model(JSON.getNodeFactory().textNode(IshClient.AgentRules.required("name", name)));
     }
 
     /** Attaches Rust-backed context; Rust mounts its Blackboard tools and prompt block. */
     public AgentRequest context(ContextStore context) {
-      payload.put("context_handle", Objects.requireNonNull(context, "context").handle());
+      payload.put("context_handle", IshClient.AgentRules.required("context", context).handle());
       return this;
     }
 
@@ -1297,7 +1340,7 @@ public final class IshClient implements AutoCloseable {
 
     /** Sets lifecycle_observers. */
     public AgentRequest lifecycleObservers(List<LifecycleObserver> value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.set("lifecycle_observers", JSON.valueToTree(value));
       return this;
     }
@@ -1316,14 +1359,14 @@ public final class IshClient implements AutoCloseable {
 
     /** Sets agent_name. */
     public AgentRequest agentName(String value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.put("agent_name", value);
       return this;
     }
 
     /** Sets preset. */
     public AgentRequest preset(String value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.put("preset", value);
       return this;
     }
@@ -1336,26 +1379,26 @@ public final class IshClient implements AutoCloseable {
 
     /** Sets speculative_draft_model. */
     public AgentRequest speculativeDraftModel(ModelConfig value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.set("speculative_draft_model", JSON.valueToTree(value));
       return this;
     }
 
     /** Sets speculative_draft_model. */
     public AgentRequest speculativeDraftModel(JsonNode value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.set("speculative_draft_model", value.deepCopy());
       return this;
     }
 
     /** Sets speculative_draft_model by name: the shorthand of {"name": &lt;string&gt;}, which Rust resolves (agent.run). */
     public AgentRequest speculativeDraftModel(String name) {
-      return speculativeDraftModel(JSON.getNodeFactory().textNode(Objects.requireNonNull(name, "name")));
+      return speculativeDraftModel(JSON.getNodeFactory().textNode(IshClient.AgentRules.required("name", name)));
     }
 
     /** Sets speculative_gate. */
     public AgentRequest speculativeGate(String value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.put("speculative_gate", value);
       return this;
     }
@@ -1374,7 +1417,7 @@ public final class IshClient implements AutoCloseable {
 
     /** Sets trace_id. */
     public AgentRequest traceId(String value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.put("trace_id", value);
       return this;
     }
@@ -1387,35 +1430,35 @@ public final class IshClient implements AutoCloseable {
 
     /** Sets user_prompt. */
     public AgentRequest userPrompt(String value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.put("user_prompt", value);
       return this;
     }
 
     /** Sets history. */
     public AgentRequest history(java.util.Collection<JsonNode> value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.set("history", JSON.valueToTree(value));
       return this;
     }
 
     /** Sets history. */
     public AgentRequest history(JsonNode value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.set("history", value.deepCopy());
       return this;
     }
 
     /** Sets approved_actions. */
     public AgentRequest approvedActions(java.util.Collection<JsonNode> value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.set("approved_actions", JSON.valueToTree(value));
       return this;
     }
 
     /** Sets approved_actions. */
     public AgentRequest approvedActions(JsonNode value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.set("approved_actions", value.deepCopy());
       return this;
     }
@@ -1434,7 +1477,7 @@ public final class IshClient implements AutoCloseable {
 
     /** Sets cost_rate_provenance. */
     public AgentRequest costRateProvenance(JsonNode value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.set("cost_rate_provenance", value.deepCopy());
       return this;
     }
@@ -1471,7 +1514,7 @@ public final class IshClient implements AutoCloseable {
 
     /** Sets structured_output_schema. */
     public AgentRequest structuredOutputSchema(JsonNode value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.set("structured_output_schema", value.deepCopy());
       return this;
     }
@@ -1484,14 +1527,14 @@ public final class IshClient implements AutoCloseable {
 
     /** Sets on_budget_exceeded. */
     public AgentRequest onBudgetExceeded(String value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.put("on_budget_exceeded", value);
       return this;
     }
 
     /** Sets tool_errors. */
     public AgentRequest toolErrors(String value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.put("tool_errors", value);
       return this;
     }
@@ -1510,7 +1553,7 @@ public final class IshClient implements AutoCloseable {
 
     /** Sets context_offload. */
     public AgentRequest contextOffload(JsonNode value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.set("context_offload", value.deepCopy());
       return this;
     }
@@ -1571,14 +1614,14 @@ public final class IshClient implements AutoCloseable {
 
     /** Sets known_secrets. */
     public AgentRequest knownSecrets(java.util.Collection<String> value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.set("known_secrets", JSON.valueToTree(value));
       return this;
     }
 
     /** Sets expected_artifacts. */
     public AgentRequest expectedArtifacts(java.util.Collection<String> value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.set("expected_artifacts", JSON.valueToTree(value));
       return this;
     }
@@ -1597,14 +1640,14 @@ public final class IshClient implements AutoCloseable {
 
     /** Sets initial_source_data. */
     public AgentRequest initialSourceData(JsonNode value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.set("initial_source_data", value.deepCopy());
       return this;
     }
 
     /** Sets inherited_source_data. */
     public AgentRequest inheritedSourceData(JsonNode value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.set("inherited_source_data", value.deepCopy());
       return this;
     }
@@ -1617,63 +1660,63 @@ public final class IshClient implements AutoCloseable {
 
     /** Sets guardrails. */
     public AgentRequest guardrails(JsonNode value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.set("guardrails", value.deepCopy());
       return this;
     }
 
     /** Sets blob_table_handle. */
     public AgentRequest blobTableHandle(String value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.put("blob_table_handle", value);
       return this;
     }
 
     /** Sets object_table_handle. */
     public AgentRequest objectTableHandle(String value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.put("object_table_handle", value);
       return this;
     }
 
     /** Sets persistence_handle. */
     public AgentRequest persistenceHandle(String value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.put("persistence_handle", value);
       return this;
     }
 
     /** Sets session_id. */
     public AgentRequest sessionId(String value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.put("session_id", value);
       return this;
     }
 
     /** Sets data_policy_handle. */
     public AgentRequest dataPolicyHandle(String value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.put("data_policy_handle", value);
       return this;
     }
 
     /** Sets secret_masker_handle. */
     public AgentRequest secretMaskerHandle(String value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.put("secret_masker_handle", value);
       return this;
     }
 
     /** Sets data_plane_policy. */
     public AgentRequest dataPlanePolicy(JsonNode value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.set("data_plane_policy", value.deepCopy());
       return this;
     }
 
     /** Sets checkpoint_run_id. */
     public AgentRequest checkpointRunId(String value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.put("checkpoint_run_id", value);
       return this;
     }
@@ -1686,14 +1729,14 @@ public final class IshClient implements AutoCloseable {
 
     /** Sets execution_fingerprint. */
     public AgentRequest executionFingerprint(String value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.put("execution_fingerprint", value);
       return this;
     }
 
     /** Sets trace_context. */
     public AgentRequest traceContext(JsonNode value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.set("trace_context", value.deepCopy());
       return this;
     }
@@ -1718,28 +1761,28 @@ public final class IshClient implements AutoCloseable {
 
     /** Sets host_subagents. */
     public AgentRequest hostSubagents(java.util.Collection<JsonNode> value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.set("host_subagents", JSON.valueToTree(value));
       return this;
     }
 
     /** Sets host_subagents. */
     public AgentRequest hostSubagents(JsonNode value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.set("host_subagents", value.deepCopy());
       return this;
     }
 
     /** Sets registered_tools. */
     public AgentRequest registeredTools(java.util.Collection<String> value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.set("registered_tools", JSON.valueToTree(value));
       return this;
     }
 
     /** Sets delegation. */
     public AgentRequest delegation(JsonNode value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.set("delegation", value.deepCopy());
       return this;
     }
@@ -1752,7 +1795,7 @@ public final class IshClient implements AutoCloseable {
 
     /** Sets context_keys. */
     public AgentRequest contextKeys(java.util.Collection<String> value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.set("context_keys", JSON.valueToTree(value));
       return this;
     }
@@ -1795,56 +1838,56 @@ public final class IshClient implements AutoCloseable {
 
     /** Sets context_tools. */
     public AgentRequest contextTools(java.util.Collection<JsonNode> value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.set("context_tools", JSON.valueToTree(value));
       return this;
     }
 
     /** Sets context_tools. */
     public AgentRequest contextTools(JsonNode value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.set("context_tools", value.deepCopy());
       return this;
     }
 
     /** Sets context_host_entries. */
     public AgentRequest contextHostEntries(java.util.Collection<JsonNode> value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.set("context_host_entries", JSON.valueToTree(value));
       return this;
     }
 
     /** Sets context_host_entries. */
     public AgentRequest contextHostEntries(JsonNode value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.set("context_host_entries", value.deepCopy());
       return this;
     }
 
     /** Sets context_projections. */
     public AgentRequest contextProjections(java.util.Collection<JsonNode> value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.set("context_projections", JSON.valueToTree(value));
       return this;
     }
 
     /** Sets context_projections. */
     public AgentRequest contextProjections(JsonNode value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.set("context_projections", value.deepCopy());
       return this;
     }
 
     /** Sets context_prompt. */
     public AgentRequest contextPrompt(String value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.put("context_prompt", value);
       return this;
     }
 
     /** Sets skill_prompt. */
     public AgentRequest skillPrompt(String value) {
-      Objects.requireNonNull(value, "value");
+      IshClient.AgentRules.required("value", value);
       payload.put("skill_prompt", value);
       return this;
     }
@@ -1854,56 +1897,56 @@ public final class IshClient implements AutoCloseable {
 
     /** Registers one host tool. */
     public AgentRequest addTool(Tool tool) {
-      return register("tools", Objects.requireNonNull(tool, "tool"));
+      return register("tools", IshClient.AgentRules.required("tool", tool));
     }
 
     /** Registers each tool in order, as {@link #addTool(Tool)} does. */
     public AgentRequest addTools(Collection<Tool> tools) {
-      Objects.requireNonNull(tools, "tools").forEach(this::addTool);
+      IshClient.AgentRules.required("tools", tools).forEach(this::addTool);
       return this;
     }
 
     /** Registers one agent-callable workflow: a host tool sent in the request's workflows (not tools). Rust lists it to the
      * model like a tool and reports its lifecycle events with entity type workflow; a workflow may not share a tool's name. */
     public AgentRequest addWorkflow(Tool workflow) {
-      return register("workflows", Objects.requireNonNull(workflow, "workflow"));
+      return register("workflows", IshClient.AgentRules.required("workflow", workflow));
     }
 
     /** Registers one workflow, a host function served as a {@link Workflow}. */
     public AgentRequest addWorkflow(Workflow workflow) {
-      return addWorkflow(Objects.requireNonNull(workflow, "workflow").toTool());
+      return addWorkflow(IshClient.AgentRules.required("workflow", workflow).toTool());
     }
 
     /** Registers each workflow in order, as {@link #addWorkflow(Tool)} does. */
     public AgentRequest addWorkflows(Collection<Tool> workflows) {
-      Objects.requireNonNull(workflows, "workflows").forEach(this::addWorkflow);
+      IshClient.AgentRules.required("workflows", workflows).forEach(this::addWorkflow);
       return this;
     }
 
     /** Registers one portable child agent, which Rust runs. */
     public AgentRequest addSubagent(SubagentDefinition subagent) {
-      payload.withArray("subagents").add(Objects.requireNonNull(subagent, "subagent").toDict());
+      payload.withArray("subagents").add(IshClient.AgentRules.required("subagent", subagent).toDict());
       return this;
     }
 
     /** Registers one host child agent, served over the reserved host-subagent callback. */
     public AgentRequest addSubagent(HostSubagent subagent) {
-      hostSubagents.add(Objects.requireNonNull(subagent, "subagent"));
+      hostSubagents.add(IshClient.AgentRules.required("subagent", subagent));
       return this;
     }
 
     /** Registers one host function (or agent) as a child agent, as {@link #addSubagent(HostSubagent)} does. */
     public AgentRequest addSubagent(Subagent subagent) {
-      return addSubagent(Objects.requireNonNull(subagent, "subagent").host());
+      return addSubagent(IshClient.AgentRules.required("subagent", subagent).host());
     }
 
     /** Registers each child agent (a SubagentDefinition, HostSubagent or Subagent) in order. */
     public AgentRequest addSubagents(Collection<?> subagents) {
-      for (Object subagent : Objects.requireNonNull(subagents, "subagents")) {
+      for (Object subagent : IshClient.AgentRules.required("subagents", subagents)) {
         if (subagent instanceof SubagentDefinition definition) addSubagent(definition);
         else if (subagent instanceof HostSubagent host) addSubagent(host);
         else if (subagent instanceof Subagent served) addSubagent(served);
-        else throw new IllegalArgumentException("a subagent is a SubagentDefinition, HostSubagent or Subagent, not " + (subagent == null ? "null" : subagent.getClass().getSimpleName()));
+        else AgentRules.rejectKind("subagent", null, subagent);
       }
       return this;
     }
@@ -1959,7 +2002,7 @@ public final class IshClient implements AutoCloseable {
     /** A copy with another user prompt; the original request is left unchanged. */
     AgentRequest withUserPrompt(String prompt) {
       AgentRequest copy = copy();
-      copy.payload.put("user_prompt", Objects.requireNonNull(prompt, "prompt"));
+      copy.payload.put("user_prompt", IshClient.AgentRules.required("prompt", prompt));
       return copy;
     }
 
@@ -2039,12 +2082,12 @@ public final class IshClient implements AutoCloseable {
     private Object invokePersistence(JsonNode a) throws Exception {
       if (persistence == null) throw new IllegalArgumentException("no host persistence object is attached");
       HostPersistenceRequest request = JSON.treeToValue(a, HostPersistenceRequest.class);
-      switch (request.hook()) {
-        case GET_SESSION_HISTORY -> { return implemented(persistence.getSessionHistory(), request).handle(request); }
-        case START_TRACE -> implemented(persistence.startTrace(), request).handle(request);
-        case LOG_SPAN -> implemented(persistence.logSpan(), request).handle(request);
-        case END_TRACE -> implemented(persistence.endTrace(), request).handle(request);
-        case SAVE_SESSION_MESSAGE -> implemented(persistence.saveSessionMessage(), request).handle(request);
+      switch (request.hook().value()) {
+        case "get_session_history" -> { return implemented(persistence.getSessionHistory(), request).handle(request); }
+        case "start_trace" -> implemented(persistence.startTrace(), request).handle(request);
+        case "log_span" -> implemented(persistence.logSpan(), request).handle(request);
+        case "end_trace" -> implemented(persistence.endTrace(), request).handle(request);
+        case "save_session_message" -> implemented(persistence.saveSessionMessage(), request).handle(request);
         default -> throw new IllegalArgumentException("unknown host persistence hook '" + a.path("hook").asText("") + "'");
       }
       return null;
@@ -2086,7 +2129,7 @@ public final class IshClient implements AutoCloseable {
 
   /** run with a cancellation token (null: a fresh one); cancelling it cancels the run in Rust. */
   public JsonNode run(IshClient.AgentRequest request, IshClient.CancellationToken token) {
-    Objects.requireNonNull(request, "request");
+    IshClient.AgentRules.required("request", request);
     return call(request, token, null);
   }
 
@@ -2097,7 +2140,7 @@ public final class IshClient implements AutoCloseable {
 
   /** runAsync with a cancellation token (null: a fresh one); cancelling it cancels the run in Rust. */
   public CompletableFuture<JsonNode> runAsync(IshClient.AgentRequest request, IshClient.CancellationToken token) {
-    Objects.requireNonNull(request, "request");
+    IshClient.AgentRules.required("request", request);
     IshClient.CancellationToken t = fresh(token);
     return IshClient.background(t, () -> call(request, t, null));
   }
@@ -2109,7 +2152,7 @@ public final class IshClient implements AutoCloseable {
 
   /** stream with a cancellation token (null: a fresh one); cancelling it cancels the run in Rust. */
   public IshClient.AgentStream stream(IshClient.AgentRequest request, IshClient.CancellationToken token) {
-    Objects.requireNonNull(request, "request");
+    IshClient.AgentRules.required("request", request);
     return open(request, token, null, false);
   }
 
@@ -2120,7 +2163,7 @@ public final class IshClient implements AutoCloseable {
 
   /** streamAsync with a cancellation token (null: a fresh one); cancelling it cancels the run in Rust. */
   public AsyncAgentStream streamAsync(IshClient.AgentRequest request, IshClient.CancellationToken token) {
-    Objects.requireNonNull(request, "request");
+    IshClient.AgentRules.required("request", request);
     IshClient.CancellationToken t = fresh(token);
     return new AsyncAgentStream(open(request, t, null, true), t);
   }
@@ -2132,7 +2175,7 @@ public final class IshClient implements AutoCloseable {
 
   /** streamTo with a cancellation token (null: a fresh one); cancelling it cancels the run in Rust. */
   public JsonNode streamTo(IshClient.AgentRequest request, IshClient.EventConsumer onEvent, IshClient.CancellationToken token) {
-    Objects.requireNonNull(request, "request");
+    IshClient.AgentRules.required("request", request);
     IshClient.CancellationToken t = fresh(token);
     return push(request, t, null, IshClient.events(onEvent, t));
   }
@@ -2144,8 +2187,8 @@ public final class IshClient implements AutoCloseable {
 
   /** streamToAsync with a cancellation token (null: a fresh one); cancelling it cancels the run in Rust. */
   public CompletableFuture<JsonNode> streamToAsync(IshClient.AgentRequest request, IshClient.EventConsumer onEvent, IshClient.CancellationToken token) {
-    Objects.requireNonNull(request, "request");
-    Objects.requireNonNull(onEvent, "onEvent");
+    IshClient.AgentRules.required("request", request);
+    IshClient.AgentRules.required("onEvent", onEvent);
     IshClient.CancellationToken t = fresh(token);
     Consumer<StreamEvent> sink = IshClient.events(onEvent, t);
     return IshClient.background(t, () -> push(request, t, null, sink));
@@ -2158,7 +2201,7 @@ public final class IshClient implements AutoCloseable {
 
   /** streamSse with a cancellation token (null: a fresh one); cancelling it cancels the run in Rust. */
   public SseStream streamSse(IshClient.AgentRequest request, IshClient.CancellationToken token) {
-    Objects.requireNonNull(request, "request");
+    IshClient.AgentRules.required("request", request);
     return new SseStream(open(request, token, null, false), ops());
   }
 
@@ -2169,7 +2212,7 @@ public final class IshClient implements AutoCloseable {
 
   /** streamSseAsync with a cancellation token (null: a fresh one); cancelling it cancels the run in Rust. */
   public AsyncSseStream streamSseAsync(IshClient.AgentRequest request, IshClient.CancellationToken token) {
-    Objects.requireNonNull(request, "request");
+    IshClient.AgentRules.required("request", request);
     IshClient.CancellationToken t = fresh(token);
     return new AsyncSseStream(open(request, t, null, true), t, ops());
   }
@@ -2181,7 +2224,7 @@ public final class IshClient implements AutoCloseable {
 
   /** streamSseTo with a cancellation token (null: a fresh one); cancelling it cancels the run in Rust. */
   public JsonNode streamSseTo(IshClient.AgentRequest request, IshClient.FrameConsumer onFrame, IshClient.CancellationToken token) {
-    Objects.requireNonNull(request, "request");
+    IshClient.AgentRules.required("request", request);
     IshClient.CancellationToken t = fresh(token);
     return push(request, t, null, SseStream.frames(ops(), IshClient.frames(onFrame, t)));
   }
@@ -2193,7 +2236,7 @@ public final class IshClient implements AutoCloseable {
 
   /** streamSseToAsync with a cancellation token (null: a fresh one); cancelling it cancels the run in Rust. */
   public CompletableFuture<JsonNode> streamSseToAsync(IshClient.AgentRequest request, IshClient.FrameConsumer onFrame, IshClient.CancellationToken token) {
-    Objects.requireNonNull(request, "request");
+    IshClient.AgentRules.required("request", request);
     IshClient.CancellationToken t = fresh(token);
     Consumer<StreamEvent> frames = SseStream.frames(ops(), IshClient.frames(onFrame, t));
     return IshClient.background(t, () -> push(request, t, null, frames));
@@ -2206,7 +2249,7 @@ public final class IshClient implements AutoCloseable {
 
   /** runWithPolicy with a cancellation token (null: a fresh one); cancelling it cancels the run in Rust. */
   public JsonNode runWithPolicy(IshClient.AgentRequest request, IshClient.PolicyEvaluator policy, IshClient.CancellationToken token) {
-    Objects.requireNonNull(request, "request");
+    IshClient.AgentRules.required("request", request);
     IshClient.CancellationToken t = fresh(token);
     return call(request, t, IshClient.decider(policy, t));
   }
@@ -2218,7 +2261,7 @@ public final class IshClient implements AutoCloseable {
 
   /** runWithPolicyAsync with a cancellation token (null: a fresh one); cancelling it cancels the run in Rust. */
   public CompletableFuture<JsonNode> runWithPolicyAsync(IshClient.AgentRequest request, IshClient.PolicyEvaluator policy, IshClient.CancellationToken token) {
-    Objects.requireNonNull(request, "request");
+    IshClient.AgentRules.required("request", request);
     IshClient.CancellationToken t = fresh(token);
     IshClient.PolicyDecider decider = IshClient.decider(policy, t);
     return IshClient.background(t, () -> call(request, t, decider));
@@ -2231,7 +2274,7 @@ public final class IshClient implements AutoCloseable {
 
   /** streamWithPolicy with a cancellation token (null: a fresh one); cancelling it cancels the run in Rust. */
   public JsonNode streamWithPolicy(IshClient.AgentRequest request, IshClient.EventConsumer onEvent, IshClient.PolicyEvaluator policy, IshClient.CancellationToken token) {
-    Objects.requireNonNull(request, "request");
+    IshClient.AgentRules.required("request", request);
     IshClient.CancellationToken t = fresh(token);
     return push(request, t, IshClient.decider(policy, t), IshClient.events(onEvent, t));
   }
@@ -2243,8 +2286,8 @@ public final class IshClient implements AutoCloseable {
 
   /** streamWithPolicyAsync with a cancellation token (null: a fresh one); cancelling it cancels the run in Rust. */
   public CompletableFuture<JsonNode> streamWithPolicyAsync(IshClient.AgentRequest request, IshClient.EventConsumer onEvent, IshClient.PolicyEvaluator policy, IshClient.CancellationToken token) {
-    Objects.requireNonNull(request, "request");
-    Objects.requireNonNull(onEvent, "onEvent");
+    IshClient.AgentRules.required("request", request);
+    IshClient.AgentRules.required("onEvent", onEvent);
     IshClient.CancellationToken t = fresh(token);
     Consumer<StreamEvent> sink = IshClient.events(onEvent, t);
     IshClient.PolicyDecider decider = IshClient.decider(policy, t);
@@ -2714,6 +2757,16 @@ public final class IshClient implements AutoCloseable {
   /** agentStreamResult on a worker thread. */
   public java.util.concurrent.CompletableFuture<AgentStreamResultResponse> agentStreamResultAsync(AgentStreamResultRequest request) {
     return IshClient.background(new IshClient.CancellationToken(), () -> agentStreamResult(request));
+  }
+
+  /** Calls Rust operation 'agent.subagent.require_executor'. */
+  public AgentSubagentRequireExecutorResponse agentSubagentRequireExecutor(AgentSubagentRequireExecutorRequest request) {
+    return call(OpNames.AGENT_SUBAGENT_REQUIRE_EXECUTOR, request, AgentSubagentRequireExecutorResponse.class);
+  }
+
+  /** agentSubagentRequireExecutor on a worker thread. */
+  public java.util.concurrent.CompletableFuture<AgentSubagentRequireExecutorResponse> agentSubagentRequireExecutorAsync(AgentSubagentRequireExecutorRequest request) {
+    return IshClient.background(new IshClient.CancellationToken(), () -> agentSubagentRequireExecutor(request));
   }
 
   /** Calls Rust operation 'agents_md.append'. */
@@ -4860,16 +4913,6 @@ public final class IshClient implements AutoCloseable {
     return IshClient.background(new IshClient.CancellationToken(), () -> handleClose(request));
   }
 
-  /** Calls Rust operation 'host.blocking_call_in_async_context'. */
-  public HostBlockingCallInAsyncContextResponse hostBlockingCallInAsyncContext(HostBlockingCallInAsyncContextRequest request) {
-    return call(OpNames.HOST_BLOCKING_CALL_IN_ASYNC_CONTEXT, request, HostBlockingCallInAsyncContextResponse.class);
-  }
-
-  /** hostBlockingCallInAsyncContext on a worker thread. */
-  public java.util.concurrent.CompletableFuture<HostBlockingCallInAsyncContextResponse> hostBlockingCallInAsyncContextAsync(HostBlockingCallInAsyncContextRequest request) {
-    return IshClient.background(new IshClient.CancellationToken(), () -> hostBlockingCallInAsyncContext(request));
-  }
-
   /** Calls Rust operation 'host.handlers.add'. */
   public HostHandlersAddResponse hostHandlersAdd(HostHandlersAddRequest request) {
     return call(OpNames.HOST_HANDLERS_ADD, request, HostHandlersAddResponse.class);
@@ -4878,6 +4921,26 @@ public final class IshClient implements AutoCloseable {
   /** hostHandlersAdd on a worker thread. */
   public java.util.concurrent.CompletableFuture<HostHandlersAddResponse> hostHandlersAddAsync(HostHandlersAddRequest request) {
     return IshClient.background(new IshClient.CancellationToken(), () -> hostHandlersAdd(request));
+  }
+
+  /** Calls Rust operation 'host.options.validate'. */
+  public HostOptionsValidateResponse hostOptionsValidate(HostOptionsValidateRequest request) {
+    return call(OpNames.HOST_OPTIONS_VALIDATE, request, HostOptionsValidateResponse.class);
+  }
+
+  /** hostOptionsValidate on a worker thread. */
+  public java.util.concurrent.CompletableFuture<HostOptionsValidateResponse> hostOptionsValidateAsync(HostOptionsValidateRequest request) {
+    return IshClient.background(new IshClient.CancellationToken(), () -> hostOptionsValidate(request));
+  }
+
+  /** Calls Rust operation 'host.value.require'. */
+  public HostValueRequireResponse hostValueRequire(HostValueRequireRequest request) {
+    return call(OpNames.HOST_VALUE_REQUIRE, request, HostValueRequireResponse.class);
+  }
+
+  /** hostValueRequire on a worker thread. */
+  public java.util.concurrent.CompletableFuture<HostValueRequireResponse> hostValueRequireAsync(HostValueRequireRequest request) {
+    return IshClient.background(new IshClient.CancellationToken(), () -> hostValueRequire(request));
   }
 
   /** Calls Rust operation 'http_server.address'. */
@@ -5074,6 +5137,16 @@ public final class IshClient implements AutoCloseable {
   /** mcpServerHandleAsync without a cancellation. */
   public java.util.concurrent.CompletableFuture<McpServerHandleResponse> mcpServerHandleAsync(McpServerHandleRequest request, HostHandlers handlers) {
     return mcpServerHandleAsync(request, handlers, null);
+  }
+
+  /** Calls Rust operation 'mcp.server.register'. */
+  public McpServerRegisterResponse mcpServerRegister(McpServerRegisterRequest request) {
+    return call(OpNames.MCP_SERVER_REGISTER, request, McpServerRegisterResponse.class);
+  }
+
+  /** mcpServerRegister on a worker thread. */
+  public java.util.concurrent.CompletableFuture<McpServerRegisterResponse> mcpServerRegisterAsync(McpServerRegisterRequest request) {
+    return IshClient.background(new IshClient.CancellationToken(), () -> mcpServerRegister(request));
   }
 
   /** Calls Rust operation 'mcp.server.serve_stdio'; handlers serves the host handlers Rust dispatches to (ish_ffi_call_with_completion_handlers). */
@@ -5392,6 +5465,16 @@ public final class IshClient implements AutoCloseable {
     return IshClient.background(new IshClient.CancellationToken(), () -> metricsSnapshot(request));
   }
 
+  /** Calls Rust operation 'model.argument.check'. */
+  public ModelArgumentCheckResponse modelArgumentCheck(ModelArgumentCheckRequest request) {
+    return call(OpNames.MODEL_ARGUMENT_CHECK, request, ModelArgumentCheckResponse.class);
+  }
+
+  /** modelArgumentCheck on a worker thread. */
+  public java.util.concurrent.CompletableFuture<ModelArgumentCheckResponse> modelArgumentCheckAsync(ModelArgumentCheckRequest request) {
+    return IshClient.background(new IshClient.CancellationToken(), () -> modelArgumentCheck(request));
+  }
+
   /** Calls Rust operation 'model.cacheable_text'. */
   public ModelCacheableTextResponse modelCacheableText(ModelCacheableTextRequest request) {
     return call(OpNames.MODEL_CACHEABLE_TEXT, request, ModelCacheableTextResponse.class);
@@ -5660,6 +5743,16 @@ public final class IshClient implements AutoCloseable {
   /** permissionsRemove on a worker thread. */
   public java.util.concurrent.CompletableFuture<PermissionsRemoveResponse> permissionsRemoveAsync(PermissionsRemoveRequest request) {
     return IshClient.background(new IshClient.CancellationToken(), () -> permissionsRemove(request));
+  }
+
+  /** Calls Rust operation 'persistence.argument.check'. */
+  public PersistenceArgumentCheckResponse persistenceArgumentCheck(PersistenceArgumentCheckRequest request) {
+    return call(OpNames.PERSISTENCE_ARGUMENT_CHECK, request, PersistenceArgumentCheckResponse.class);
+  }
+
+  /** persistenceArgumentCheck on a worker thread. */
+  public java.util.concurrent.CompletableFuture<PersistenceArgumentCheckResponse> persistenceArgumentCheckAsync(PersistenceArgumentCheckRequest request) {
+    return IshClient.background(new IshClient.CancellationToken(), () -> persistenceArgumentCheck(request));
   }
 
   /** Calls Rust operation 'persistence.await_durable_ack'. */
@@ -7002,6 +7095,16 @@ public final class IshClient implements AutoCloseable {
     return sqlitePathIsMemory(SqlitePathIsMemoryRequest.builder().build());
   }
 
+  /** Calls Rust operation 'stream.demand.validate'. */
+  public StreamDemandValidateResponse streamDemandValidate(StreamDemandValidateRequest request) {
+    return call(OpNames.STREAM_DEMAND_VALIDATE, request, StreamDemandValidateResponse.class);
+  }
+
+  /** streamDemandValidate on a worker thread. */
+  public java.util.concurrent.CompletableFuture<StreamDemandValidateResponse> streamDemandValidateAsync(StreamDemandValidateRequest request) {
+    return IshClient.background(new IshClient.CancellationToken(), () -> streamDemandValidate(request));
+  }
+
   /** Calls Rust operation 'subagent.definition.normalize'. */
   public SubagentDefinitionNormalizeResponse subagentDefinitionNormalize(SubagentDefinitionNormalizeRequest request) {
     return call(OpNames.SUBAGENT_DEFINITION_NORMALIZE, request, SubagentDefinitionNormalizeResponse.class);
@@ -8072,9 +8175,12 @@ public final class IshClient implements AutoCloseable {
 
   /** Opens a Rust persistence handle backed by a host connector (ish_ffi_persistence_open_connector_completion). A connector that also implements StorageQuerier is opened with query pushdown (Rust sends filters, ordering and limit to query) unless req sets scanMode to true; any other connector is opened in scan mode and Rust applies filters, ordering and limits to what scan returns. Closing the returned store releases the connector. */
   public PersistenceStore openStorageConnector(PersistenceOpenConnectorRequest req, StorageConnector connector) {
-    Objects.requireNonNull(connector);
-    boolean scan = !(connector instanceof StorageQuerier) || Boolean.TRUE.equals(req.scanMode());
-    return PersistenceStore.fromHandle(this, persistenceOpenConnector(req.toBuilder().scanMode(scan).build(), Map.of(STORAGE_REQUEST, IshJson.handler(storageHandler(connector, null)))).handle());
+    return openStorageConnector(req, connector, connector instanceof StorageQuerier);
+  }
+
+  // The methods the connector implements are host facts; Rust decides between pushdown and scan mode.
+  private PersistenceStore openStorageConnector(PersistenceOpenConnectorRequest req, StorageConnector connector, boolean query) {
+    return PersistenceStore.fromHandle(this, persistenceOpenConnector(req.toBuilder().connectorQuery(query).connectorScan(connector != null).build(), Map.of(STORAGE_REQUEST, IshJson.handler(storageHandler(connector, null)))).handle());
   }
 
   /** Opens a host connector with default options; see openStorageConnector(req, connector). */
@@ -8084,8 +8190,7 @@ public final class IshClient implements AutoCloseable {
 
   /** openStorageConnector with an asynchronous connector (query pushdown when it also implements AsyncStorageQuerier); a stage still pending when Rust calls from a blocking call fails with async_handler_in_sync_call. */
   public PersistenceStore openStorageConnector(PersistenceOpenConnectorRequest req, AsyncStorageConnector connector) {
-    Objects.requireNonNull(connector);
-    return openStorageConnector(connector instanceof AsyncStorageQuerier ? req : req.toBuilder().scanMode(true).build(), new AsyncStorage(connector, null));
+    return openStorageConnector(req, connector == null ? null : new AsyncStorage(connector, null), connector instanceof AsyncStorageQuerier);
   }
 
   /** Opens an asynchronous host connector with default options. */
@@ -8095,7 +8200,7 @@ public final class IshClient implements AutoCloseable {
 
   /** openWorkflowStepStore with an asynchronous step store. */
   public PersistenceStore openWorkflowStepStore(AsyncWorkflowStepStore steps) {
-    return openWorkflowStepStore((WorkflowStepStore) new AsyncStorage(null, Objects.requireNonNull(steps)));
+    return openWorkflowStepStore((WorkflowStepStore) new AsyncStorage(null, IshClient.AgentRules.required("steps", steps)));
   }
 
   // The blocking view of an asynchronous connector or step store: each call awaits its stage (IshClient.awaitStage).
@@ -8121,7 +8226,7 @@ public final class IshClient implements AutoCloseable {
 
   /** Registers an WorkflowStepStore as a handle for the durable callback step. */
   public PersistenceStore openWorkflowStepStore(WorkflowStepStore steps) {
-    Objects.requireNonNull(steps);
+    IshClient.AgentRules.required("steps", steps);
     return PersistenceStore.fromHandle(this, persistenceOpenConnector(PersistenceOpenConnectorRequest.builder().workflowAdapter(true).build(), Map.of(STORAGE_REQUEST, IshJson.handler(storageHandler(null, steps)))).handle());
   }
   // schema-derived:end

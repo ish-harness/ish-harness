@@ -42,7 +42,7 @@ public static partial class Functions
             KernelSandbox s => s.SandboxHandle,
             string path => (owned = new LocalSandbox(rootDir: path)).SandboxHandle,
             null => (owned = new LocalSandbox(rootDir: rootDir)).SandboxHandle,
-            _ => throw new ArgumentException($"sandboxOrPath is a LocalSandbox, ProcessSandbox, KernelSandbox or a path, not {sandboxOrPath.GetType()}", nameof(sandboxOrPath)),
+            _ => ProcessClient.HostValueRequire(new HostValueRequireRequest { Rule = "sandbox_or_path", Kind = AgentRules.KindOf(sandboxOrPath), Matches = false }).Rule, // Rust refuses a value that is neither
         };
         try
         {
@@ -62,15 +62,33 @@ public static partial class Functions
     {
         var req = new PersistenceResolveRequest { SqliteSynchronous = sqliteSynchronous, SqliteBusyTimeoutMs = sqliteBusyTimeoutMs, Mode = mode, OverflowPolicy = overflowPolicy, Capacity = capacity };
         var existing = persistence as PersistenceStore;
+        // The kind of the argument is the host fact; Rust refuses a kind persistence does not accept.
+        CheckPersistenceArgument(PersistenceArgumentCheckRequestArgument.Resolve, persistence switch
+        {
+            null => PersistenceArgumentCheckRequestKind.None,
+            string => PersistenceArgumentCheckRequestKind.String,
+            PersistenceStore => PersistenceArgumentCheckRequestKind.RustStore,
+            _ => PersistenceArgumentCheckRequestKind.Other,
+        });
         req = persistence switch
         {
-            null => req,
             string path => req with { Path = path },
             PersistenceStore store => req with { Handle = store.Handle },
-            _ => throw new ArgumentException($"persistence is null, a path or a PersistenceStore, not {persistence.GetType()}", nameof(persistence)),
+            _ => req,
         };
         var resolved = ProcessClient.PersistenceResolve(req);
         return resolved.Created ? PersistenceStore.FromHandle(ProcessClient, resolved.Handle) : existing;
+    }
+
+    /// <summary>Reports the kind of a persistence argument to Rust (persistence.argument.check), which refuses a kind the argument does not accept.</summary>
+    internal static void CheckPersistenceArgument(PersistenceArgumentCheckRequestArgument argument, PersistenceArgumentCheckRequestKind kind) =>
+        ProcessClient.PersistenceArgumentCheck(new PersistenceArgumentCheckRequest { Argument = argument, Kind = kind });
+
+    /// <summary>The persistence store, after Rust has checked that one was given.</summary>
+    internal static PersistenceStore RequirePersistence(PersistenceStore? persistence)
+    {
+        CheckPersistenceArgument(PersistenceArgumentCheckRequestArgument.Store, persistence is null ? PersistenceArgumentCheckRequestKind.None : PersistenceArgumentCheckRequestKind.RustStore);
+        return persistence!;
     }
 }
 

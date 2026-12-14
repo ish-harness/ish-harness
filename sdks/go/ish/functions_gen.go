@@ -454,4 +454,4 @@ func VerifyEnvironmentIntegrity(request EnvVerifyRequest) (*EnvVerifyResponse, e
 const HasRustCore = true
 
 // Version is a module constant (sdks/generator/surface/functions.json).
-const Version = "0.1.4"
+const Version = "0.1.5"

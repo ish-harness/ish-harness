@@ -29,7 +29,7 @@ public static class RunnerTests
     public static void RunnerRefusesWhatItCannotServe()
     {
         var primitive = false;
-        try { _ = new Runner(new RunnerOptions { Primitives = new Dictionary<string, object> { ["x"] = 1 } }); } catch (ArgumentException) { primitive = true; }
+        try { _ = new Runner(new RunnerOptions { Primitives = new Dictionary<string, object> { ["x"] = 1 } }); } catch (InvalidArgumentException refused) { primitive = refused.Message.Contains("primitive 'x' must be a Tool, SubagentDefinition, HostSubagent or Subagent, not number"); }
         Check.That(primitive, "a runner refuses a numeric primitive");
     }
     [Test]

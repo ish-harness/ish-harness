@@ -48,8 +48,7 @@ class HostModelProvider:
     def __init__(self, generate: HostModelHandler, options: Optional[dict[str, Any]] = None):
         """A provider answering each model request with generate (a function or a coroutine function); options is the
         model configuration of the run."""
-        if not callable(generate):
-            raise TypeError("generate must be callable")
+        _ish_core._require_value('callable', generate, 'generate')
         self._serve: Callable[[HostModelRequest, Optional[ModelChunks]], Any] = lambda request, _chunks: generate(request)
         self.options = options
 
@@ -58,8 +57,7 @@ class HostModelProvider:
         """A provider answering each model request with a message-based model: its generate (or generate_async)
         receives the messages, the tools and, on a streaming request, the ModelChunks."""
         generate = getattr(provider, "generate_async", None) or getattr(provider, "generate", None)
-        if not callable(generate):
-            raise TypeError("provider must implement generate or generate_async")
+        _ish_core._require_value('callable', generate, 'generate')
         model = HostModelProvider(generate, options)
         model._serve = lambda request, chunks: generate(request.messages, request.tools or [], chunks)
         return model

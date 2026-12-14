@@ -17,8 +17,8 @@ public final class ModelCascade {
 
   /** Normalises providers (Rust model.cascade.normalize) on the process-wide native library. */
   public ModelCascade(List<JsonNode> providers) {
-    Objects.requireNonNull(providers, "providers");
-    for (JsonNode provider : providers) Objects.requireNonNull(provider, "provider");
+    IshClient.AgentRules.required("providers", providers);
+    for (JsonNode provider : providers) IshClient.AgentRules.required("provider", provider);
     JsonNode normalized = Functions.abiInvoke(OpNames.MODEL_CASCADE_NORMALIZE, JSON.valueToTree(Map.of("providers", providers)));
     normalized.path("providers").forEach(item -> this.providers.add(item.deepCopy()));
   }

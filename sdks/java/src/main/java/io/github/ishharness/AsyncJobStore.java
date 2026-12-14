@@ -22,7 +22,7 @@ public final class AsyncJobStore implements AutoCloseable, RustHandle {
   }
 
   private AsyncJobStore(IshClient client, String handle) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.handle = handle;
   }
 

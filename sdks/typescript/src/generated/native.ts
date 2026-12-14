@@ -26,7 +26,7 @@ export interface NativeAgentAddon {
   cancelCancellationToken(token: bigint): void;
   freeCancellationToken(token: bigint): void;
   invokeJsonWithStorageCallback(operation: string, payloadJson: string, storageHandle: string,
-    syncCallback: (requestJson: string) => string): string;
+    syncCallback: (requestJson: string) => string | Promise<string>): string;
   createStorageConnector(optionsJson: string, asyncCallback: (requestJson: string) => Promise<string>): string;
   runWorkflowGraphJson(requestJson: string, callback: (invocationJson: string, signal?: AbortSignal) => string | Promise<string>,
     signal?: AbortSignal): Promise<string>;

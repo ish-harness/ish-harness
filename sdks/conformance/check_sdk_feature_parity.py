@@ -37,7 +37,7 @@ Canonical naming and forms (the only differences allowed between SDKs):
   * release: C# `Dispose`/`DisposeAsync` and Python `__enter__`/`__exit__`/`__aenter__`/`__aexit__` are `close`;
   * the language's object protocol (serialization hooks, equality, hashing, string form, C# conversion and operator overloads, iteration (`__iter__`), a Python callable's `__call__`,
     `[Symbol.asyncIterator]`, `GetEnumerator`, `iterator`/`hasNext`, a Go `iter.Seq` method); a Java enum's value/fromValue/
-    UNKNOWN_VALUE; Go's Error/Unwrap/Is/As on an error type) belongs to the type, not to a feature of its own;
+    values; Go's Error/Unwrap/Is/As on an error type) belongs to the type, not to a feature of its own;
   * Go drops the package name from a type name (`ish.Client` is IshClient, `ish.Error` is IshError);
   * errors: `...Error` (Python, TypeScript, Go) and `...Exception` (C#, Java) are one error, when the type is an error
     (derives from the language's exception type, or has Go's Error()); a value type named `...Error` is a value type;
@@ -49,7 +49,8 @@ Canonical naming and forms (the only differences allowed between SDKs):
     `client`; the call's request object (a `request`/`options`/... parameter, or a `...Request`/`...Options`/`...Input`
     type, through Optional and type aliases; a TypeScript inline object type) stands for its fields, and a `request`
     field of it for that request's fields, so a request object and separate arguments are one option set; a method's
-    `handle` field is filled by an object that has a handle. An untyped map parameter (Mapping, JsonObject, JsonNode,
+    `handle` field is filled by an object that has a handle, and a storage connector's `connector_query`/`connector_scan` fields
+    by what the connector implements. An untyped map parameter (Mapping, JsonObject, JsonNode,
     map[string]any) carries every option (counted apart, as a typing difference). Overloads of one member are one feature;
   * a fluent setter (one argument, returns its own object) is the field of that name where another SDK has the field
     or the object is a value type, otherwise a member taking that option; an `extra()` accessor is the `extra` field;
@@ -453,7 +454,10 @@ OBJECT_PROTOCOL = {
     "csharp": {"ToString", "Equals", "GetHashCode", "Deconstruct", "operator", "PrintMembers", "GetEnumerator", "GetAsyncEnumerator"},
     "java": {"equals", "hashCode", "toString", "iterator", "hasNext", "spliterator"},
 }
-ENUM_PROTOCOL = {"java": {"value", "fromValue", "UNKNOWN_VALUE"}}
+# Request fields the SDK fills from what the host object implements (host facts Rust decides on), never from the caller: the
+# connector's query and scan methods. Python and TypeScript read the facts off the connector without a field for them.
+SDK_FILLED_OPTIONS = frozenset({"connectorquery", "connectorscan"})
+ENUM_PROTOCOL = {"java": {"value", "fromValue", "values"}}
 GO_ERROR_PROTOCOL = {"Error", "Unwrap", "Is", "As"}
 RELEASE = {"csharp": {"Dispose": "blocking", "DisposeAsync": "async"},
            "python": {"__enter__": "blocking", "__exit__": "blocking", "__aenter__": "async", "__aexit__": "async"}}
@@ -709,10 +713,19 @@ def member_symbol(lang: Language, d: Decl, owner: str) -> Sym:
     return Sym(f"{owner}.{key(name)}", "member", form, frozenset(handlers), decl=d)
 
 
+def open_enums(items: list[Decl]) -> list[Decl]:
+    """A generated Java value class with a static `fromValue` returning itself is an enum that carries any string to Rust
+    (which validates it): its `public static final` constants are the enum's members."""
+    names = {d.owner for d in items if d.kind == "method" and d.name == "fromValue" and d.static and d.ret == d.owner}
+    return [Decl(**{**d.__dict__, "type_kind": "enum"}) if d.kind == "type" and d.name in names else
+            Decl(**{**d.__dict__, "kind": "enum-member"}) if d.kind == "field" and d.owner in names and d.static else d for d in items]
+
+
 def symbols(decls: dict[str, list[Decl]]) -> tuple[dict[str, list[Sym]], dict[str, list[Decl]]]:
     syms: dict[str, list[Sym]] = {}
     unparsed: dict[str, list[Decl]] = {}
     for sdk, items in decls.items():
+        items = open_enums(items) if sdk == "java" else items
         lang = Language(sdk, items)
         tk = lang.tk
         records = {d.name for d in items if d.kind == "type" and d.type_kind == "record"}
@@ -973,7 +986,7 @@ def option_sets(syms: dict[str, list[Sym]], langs: dict[str, Language]) -> dict[
                     if "ishclient" in cands:
                         names = {"client"}
                     elif hit:
-                        names = flatten(hit, frozenset({hit}))
+                        names = flatten(hit, frozenset({hit})) - SDK_FILLED_OPTIONS
                         handlers |= flat_handlers(hit, frozenset({hit}))
                         if d.kind != "ctor":
                             names -= {"handle"} if "handle" in members.get(owner, ()) else set()

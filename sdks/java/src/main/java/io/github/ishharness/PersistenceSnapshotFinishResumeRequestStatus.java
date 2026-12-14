@@ -5,14 +5,18 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum PersistenceSnapshotFinishResumeRequestStatus {
-  COMPLETED("completed"),
-  UNCERTAIN("uncertain");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class PersistenceSnapshotFinishResumeRequestStatus {
+  /** The schema string "completed". */
+  public static final PersistenceSnapshotFinishResumeRequestStatus COMPLETED = new PersistenceSnapshotFinishResumeRequestStatus("completed");
+  /** The schema string "uncertain". */
+  public static final PersistenceSnapshotFinishResumeRequestStatus UNCERTAIN = new PersistenceSnapshotFinishResumeRequestStatus("uncertain");
+
+  private static final List<PersistenceSnapshotFinishResumeRequestStatus> VALUES = List.of(COMPLETED, UNCERTAIN);
 
   private final String value;
 
-  PersistenceSnapshotFinishResumeRequestStatus(String value) {
+  private PersistenceSnapshotFinishResumeRequestStatus(String value) {
     this.value = value;
   }
 
@@ -22,10 +26,30 @@ public enum PersistenceSnapshotFinishResumeRequestStatus {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static PersistenceSnapshotFinishResumeRequestStatus[] values() {
+    return VALUES.toArray(new PersistenceSnapshotFinishResumeRequestStatus[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static PersistenceSnapshotFinishResumeRequestStatus fromValue(String value) {
-    for (PersistenceSnapshotFinishResumeRequestStatus candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown PersistenceSnapshotFinishResumeRequestStatus value: " + value);
+    for (PersistenceSnapshotFinishResumeRequestStatus candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new PersistenceSnapshotFinishResumeRequestStatus(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof PersistenceSnapshotFinishResumeRequestStatus that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

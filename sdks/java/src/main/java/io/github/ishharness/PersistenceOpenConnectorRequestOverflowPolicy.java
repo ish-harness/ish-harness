@@ -5,15 +5,20 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum PersistenceOpenConnectorRequestOverflowPolicy {
-  REJECT("Reject"),
-  FORCEFLUSH("ForceFlush"),
-  BLOCK("Block");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class PersistenceOpenConnectorRequestOverflowPolicy {
+  /** The schema string "Reject". */
+  public static final PersistenceOpenConnectorRequestOverflowPolicy REJECT = new PersistenceOpenConnectorRequestOverflowPolicy("Reject");
+  /** The schema string "ForceFlush". */
+  public static final PersistenceOpenConnectorRequestOverflowPolicy FORCEFLUSH = new PersistenceOpenConnectorRequestOverflowPolicy("ForceFlush");
+  /** The schema string "Block". */
+  public static final PersistenceOpenConnectorRequestOverflowPolicy BLOCK = new PersistenceOpenConnectorRequestOverflowPolicy("Block");
+
+  private static final List<PersistenceOpenConnectorRequestOverflowPolicy> VALUES = List.of(REJECT, FORCEFLUSH, BLOCK);
 
   private final String value;
 
-  PersistenceOpenConnectorRequestOverflowPolicy(String value) {
+  private PersistenceOpenConnectorRequestOverflowPolicy(String value) {
     this.value = value;
   }
 
@@ -23,10 +28,30 @@ public enum PersistenceOpenConnectorRequestOverflowPolicy {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static PersistenceOpenConnectorRequestOverflowPolicy[] values() {
+    return VALUES.toArray(new PersistenceOpenConnectorRequestOverflowPolicy[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static PersistenceOpenConnectorRequestOverflowPolicy fromValue(String value) {
-    for (PersistenceOpenConnectorRequestOverflowPolicy candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown PersistenceOpenConnectorRequestOverflowPolicy value: " + value);
+    for (PersistenceOpenConnectorRequestOverflowPolicy candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new PersistenceOpenConnectorRequestOverflowPolicy(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof PersistenceOpenConnectorRequestOverflowPolicy that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

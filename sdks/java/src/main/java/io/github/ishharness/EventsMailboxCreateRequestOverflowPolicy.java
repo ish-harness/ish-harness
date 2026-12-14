@@ -5,16 +5,22 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum EventsMailboxCreateRequestOverflowPolicy {
-  DROPOLDEST("DropOldest"),
-  DROPNEWEST("DropNewest"),
-  REJECT("Reject"),
-  BLOCK("Block");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class EventsMailboxCreateRequestOverflowPolicy {
+  /** The schema string "DropOldest". */
+  public static final EventsMailboxCreateRequestOverflowPolicy DROPOLDEST = new EventsMailboxCreateRequestOverflowPolicy("DropOldest");
+  /** The schema string "DropNewest". */
+  public static final EventsMailboxCreateRequestOverflowPolicy DROPNEWEST = new EventsMailboxCreateRequestOverflowPolicy("DropNewest");
+  /** The schema string "Reject". */
+  public static final EventsMailboxCreateRequestOverflowPolicy REJECT = new EventsMailboxCreateRequestOverflowPolicy("Reject");
+  /** The schema string "Block". */
+  public static final EventsMailboxCreateRequestOverflowPolicy BLOCK = new EventsMailboxCreateRequestOverflowPolicy("Block");
+
+  private static final List<EventsMailboxCreateRequestOverflowPolicy> VALUES = List.of(DROPOLDEST, DROPNEWEST, REJECT, BLOCK);
 
   private final String value;
 
-  EventsMailboxCreateRequestOverflowPolicy(String value) {
+  private EventsMailboxCreateRequestOverflowPolicy(String value) {
     this.value = value;
   }
 
@@ -24,10 +30,30 @@ public enum EventsMailboxCreateRequestOverflowPolicy {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static EventsMailboxCreateRequestOverflowPolicy[] values() {
+    return VALUES.toArray(new EventsMailboxCreateRequestOverflowPolicy[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static EventsMailboxCreateRequestOverflowPolicy fromValue(String value) {
-    for (EventsMailboxCreateRequestOverflowPolicy candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown EventsMailboxCreateRequestOverflowPolicy value: " + value);
+    for (EventsMailboxCreateRequestOverflowPolicy candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new EventsMailboxCreateRequestOverflowPolicy(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof EventsMailboxCreateRequestOverflowPolicy that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

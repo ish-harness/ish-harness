@@ -10,7 +10,7 @@ public final class ModelProviders {
   private final IshClient client;
 
   public ModelProviders(IshClient client) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
   }
 
   /** Calls Rust operation 'model.config'. Returns the response's 'config' field. */

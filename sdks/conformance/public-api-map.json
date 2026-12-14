@@ -10242,16 +10242,6 @@
       "rust_capability": "a2a.create",
       "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
     },
-    "8eb55dc7943e60dfc2c318d7f33afd957bfd94494ca560ff3fd8c6c828b55d75": {
-      "classification": "portable",
-      "contract_ids": [
-        "abi.generic-operation-invoke"
-      ],
-      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
-      "host_contract_ids": [],
-      "rust_capability": "a2a.endpoint.register",
-      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
-    },
     "23c83e3b3a81b068854bada865bcd4b9388d1b10e47d4852a73908657fa272e9": {
       "classification": "portable",
       "contract_ids": [
@@ -62396,76 +62386,6 @@
       "reason": "python public symbol (ish.primitives.agent.Agent).",
       "side_effects": "None or operates on host runtime objects."
     },
-    "3e9086f3a5287414113b70619e16a31952f34cb4046a2c881c9cf1e0f7d4844a": {
-      "classification": "portable",
-      "contract_ids": [
-        "abi.generic-operation-invoke"
-      ],
-      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
-      "host_contract_ids": [],
-      "rust_capability": "host.blocking_call_in_async_context",
-      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
-    },
-    "292b3daf3cb526bd37902d4f8ce205966f67124cd784e2b508da7f8b4c9841aa": {
-      "classification": "portable",
-      "contract_ids": [
-        "abi.generic-operation-invoke"
-      ],
-      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
-      "host_contract_ids": [],
-      "rust_capability": "host.blocking_call_in_async_context",
-      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
-    },
-    "62edb216099b1f5885c4ea5e106a276cb72219b3d99a051d605c71b4802d3e5b": {
-      "classification": "portable",
-      "contract_ids": [
-        "abi.generic-operation-invoke"
-      ],
-      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
-      "host_contract_ids": [],
-      "rust_capability": "host.blocking_call_in_async_context",
-      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
-    },
-    "8cf0f448c3cdbd140ea1994134235e248c21efb3286266518295adb07b03b5b8": {
-      "classification": "host-specific",
-      "contract_ids": [],
-      "error_behavior": "Reads fields of a failed Rust envelope; accessors return None/undefined when Rust did not report the member.",
-      "host_contract_ids": [
-        "host.client-handle-lifecycle-adapters"
-      ],
-      "reason": "`AsyncHandlerInSyncCallError` is a generated Python exception for the Rust error-code catalogue (crates/ish-core/schemas/error-codes.json); its construction, `cause`, and typed accessors over the Rust envelope's code/details are host language behaviour.",
-      "side_effects": "Constructs or reads host exception state; no Rust operation is performed."
-    },
-    "58a7457b4662311f609adca1b34f1e56b1fa8f3d773e9791d0e1da73eb52de8d": {
-      "classification": "host-specific",
-      "contract_ids": [],
-      "error_behavior": "Reads fields of a failed Rust envelope; accessors return None/undefined when Rust did not report the member.",
-      "host_contract_ids": [
-        "host.client-handle-lifecycle-adapters"
-      ],
-      "reason": "`AsyncHandlerInSyncCallError` is a generated Python exception for the Rust error-code catalogue (crates/ish-core/schemas/error-codes.json); its construction, `cause`, and typed accessors over the Rust envelope's code/details are host language behaviour.",
-      "side_effects": "Constructs or reads host exception state; no Rust operation is performed."
-    },
-    "7e2b65fc0c87e903f079f79da24b7c2282a77b3dae0cf432c529be9094dd9650": {
-      "classification": "host-specific",
-      "contract_ids": [],
-      "error_behavior": "Reads fields of a failed Rust envelope; accessors return None/undefined when Rust did not report the member.",
-      "host_contract_ids": [
-        "host.client-handle-lifecycle-adapters"
-      ],
-      "reason": "`AsyncHandlerInSyncCallError` is a generated Python exception for the Rust error-code catalogue (crates/ish-core/schemas/error-codes.json); its construction, `cause`, and typed accessors over the Rust envelope's code/details are host language behaviour.",
-      "side_effects": "Constructs or reads host exception state; no Rust operation is performed."
-    },
-    "b7c17f9bf9a2af9d28860d3238498483ed4b2ce4f9f3f446c2422aa1e99bfe3d": {
-      "classification": "host-specific",
-      "contract_ids": [],
-      "error_behavior": "Reads fields of a failed Rust envelope; accessors return None/undefined when Rust did not report the member.",
-      "host_contract_ids": [
-        "host.client-handle-lifecycle-adapters"
-      ],
-      "reason": "`AsyncHandlerInSyncCallError` is a generated Python exception for the Rust error-code catalogue (crates/ish-core/schemas/error-codes.json); its construction, `cause`, and typed accessors over the Rust envelope's code/details are host language behaviour.",
-      "side_effects": "Constructs or reads host exception state; no Rust operation is performed."
-    },
     "183874aaf215eaf39566f8fffe4b8603830e31c89229c44fbf9d4bce6fda9410": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -62579,26 +62499,6 @@
       "reason": "typescript public symbol (ish.AgentOptions).",
       "side_effects": "None or operates on host runtime objects."
     },
-    "00af76d176fc11826dbe2fec72eb9fde2f7b2d7acf44d14ef5b4dd9bbcfd21aa": {
-      "classification": "host-specific",
-      "contract_ids": [],
-      "error_behavior": "Reads fields of a failed Rust envelope; accessors return undefined when Rust did not report the member.",
-      "host_contract_ids": [
-        "host.client-handle-lifecycle-adapters"
-      ],
-      "reason": "`AsyncHandlerInSyncCallError` is a generated TypeScript Error subclass for the Rust error-code catalogue (crates/ish-core/schemas/error-codes.json); its prototype, `cause`, and typed accessors over the Rust envelope's code/details are host language behaviour.",
-      "side_effects": "Constructs or reads JavaScript Error state; no Rust operation is performed."
-    },
-    "66a3d4d0b9c8ec669787e65b4d760e01a8d1a795cdb171511f07fa1b1930b79f": {
-      "classification": "host-specific",
-      "contract_ids": [],
-      "error_behavior": "Reads fields of a failed Rust envelope; accessors return undefined when Rust did not report the member.",
-      "host_contract_ids": [
-        "host.client-handle-lifecycle-adapters"
-      ],
-      "reason": "`AsyncHandlerInSyncCallError` is a generated TypeScript Error subclass for the Rust error-code catalogue (crates/ish-core/schemas/error-codes.json); its prototype, `cause`, and typed accessors over the Rust envelope's code/details are host language behaviour.",
-      "side_effects": "Constructs or reads JavaScript Error state; no Rust operation is performed."
-    },
     "257bec35afb82c23e02f2a884c3a7a5cc60d066baa0cb0e71deda522da183832": {
       "classification": "portable",
       "contract_ids": [
@@ -62689,16 +62589,6 @@
       "rust_capability": "data_policy.engine.unmask",
       "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
     },
-    "93b42b19372b051a350f0944a27b6edf13ca587f99c177fe135bffcc5786bf91": {
-      "classification": "portable",
-      "contract_ids": [
-        "abi.generic-operation-invoke"
-      ],
-      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
-      "host_contract_ids": [],
-      "rust_capability": "host.blocking_call_in_async_context",
-      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
-    },
     "c6acfcc6895a54270bc11c82eed0c67a368b016e247fb1146116c6ee1427692d": {
       "classification": "portable",
       "contract_ids": [
@@ -62728,26 +62618,6 @@
       "host_contract_ids": [],
       "rust_capability": "mcp.server.handle",
       "side_effects": "Dispatches or serializes protocol messages/events through the shared Rust protocol engine."
-    },
-    "c35a071ba5235044035d0a089035765060250efbc88712d781dd2d4c430da22c": {
-      "classification": "host-specific",
-      "contract_ids": [],
-      "error_behavior": "Reads fields of a failed Rust envelope; accessors return None/undefined when Rust did not report the member.",
-      "host_contract_ids": [
-        "host.client-handle-lifecycle-adapters"
-      ],
-      "reason": "`ApprovalRequiredError` is a generated Python exception for the Rust error-code catalogue (crates/ish-core/schemas/error-codes.json); its construction, `cause`, and typed accessors over the Rust envelope's code/details are host language behaviour.",
-      "side_effects": "Constructs or reads host exception state; no Rust operation is performed."
-    },
-    "4d0467427d6b302848bd97b64c127e819b0d645d26b6216bbe653b4554ca96e4": {
-      "classification": "host-specific",
-      "contract_ids": [],
-      "error_behavior": "Reads fields of a failed Rust envelope; accessors return None/undefined when Rust did not report the member.",
-      "host_contract_ids": [
-        "host.client-handle-lifecycle-adapters"
-      ],
-      "reason": "`ApprovalRequiredError` is a generated TypeScript Error subclass for the Rust error-code catalogue (crates/ish-core/schemas/error-codes.json); its construction, `cause`, and typed accessors over the Rust envelope's code/details are host language behaviour.",
-      "side_effects": "Constructs or reads host exception state; no Rust operation is performed."
     },
     "a1b354df565fe16f12000f41db73de0451dc11a58fe61942e2c62aa8ea601db1": {
       "classification": "host-specific",
@@ -63512,16 +63382,6 @@
       "reason": "`AmbiguityError` is a generated Python exception for the Rust error-code catalogue (crates/ish-core/schemas/error-codes.json); its construction, `cause`, and typed accessors over the Rust envelope's code/details are host language behaviour.",
       "side_effects": "Constructs or reads host exception state; no Rust operation is performed."
     },
-    "2078e34d94be4d697fff611391546a7ac6902297e27c02783bc11dcd2a229472": {
-      "classification": "host-specific",
-      "contract_ids": [],
-      "error_behavior": "Reads fields of a failed Rust envelope; accessors return undefined when Rust did not report the member.",
-      "host_contract_ids": [
-        "host.client-handle-lifecycle-adapters"
-      ],
-      "reason": "`AsyncHandlerInSyncCallError` is a generated TypeScript Error subclass for the Rust error-code catalogue (crates/ish-core/schemas/error-codes.json); its prototype, `cause`, and typed accessors over the Rust envelope's code/details are host language behaviour.",
-      "side_effects": "Constructs or reads JavaScript Error state; no Rust operation is performed."
-    },
     "212ae2f1a9a09e8897814657b2aca032b8705ae767cc4959e1625700930a1994": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -63680,16 +63540,6 @@
         "host.client-handle-lifecycle-adapters"
       ],
       "reason": "`CostConfigurationError` is a generated Python exception for the Rust error-code catalogue (crates/ish-core/schemas/error-codes.json); its construction, `cause`, and typed accessors over the Rust envelope's code/details are host language behaviour.",
-      "side_effects": "Constructs or reads host exception state; no Rust operation is performed."
-    },
-    "3c544809956159f31b3f7662236ecd94186ca2651bbb0f86766af3e10e305ab4": {
-      "classification": "host-specific",
-      "contract_ids": [],
-      "error_behavior": "Reads fields of a failed Rust envelope; accessors return None/undefined when Rust did not report the member.",
-      "host_contract_ids": [
-        "host.client-handle-lifecycle-adapters"
-      ],
-      "reason": "`AsyncHandlerInSyncCallError` is a generated Python exception for the Rust error-code catalogue (crates/ish-core/schemas/error-codes.json); its construction, `cause`, and typed accessors over the Rust envelope's code/details are host language behaviour.",
       "side_effects": "Constructs or reads host exception state; no Rust operation is performed."
     },
     "3f774dd8f5e5c12b61dca2c0d78ec1e98a7c29bd93ddb33508782503a23a0ac8": {
@@ -67121,16 +66971,6 @@
       "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
       "host_contract_ids": [],
       "rust_capability": "a2a.create",
-      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
-    },
-    "b289c1ad856f2a70d37a1af15caac37d91e98e5a614a72dc6d76f2fcea644384": {
-      "classification": "portable",
-      "contract_ids": [
-        "abi.generic-operation-invoke"
-      ],
-      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
-      "host_contract_ids": [],
-      "rust_capability": "a2a.endpoint.register",
       "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
     },
     "e72e7841561ab0b69b8d647dc2e20af464cb0b797d7bd81aa5c0491108771370": {
@@ -73161,16 +73001,6 @@
       "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
       "host_contract_ids": [],
       "rust_capability": "handle.close",
-      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
-    },
-    "944d7083066a7a1cbebb8b186f36a636b02d8957d2369dfd179a66a69399d68b": {
-      "classification": "portable",
-      "contract_ids": [
-        "abi.generic-operation-invoke"
-      ],
-      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
-      "host_contract_ids": [],
-      "rust_capability": "host.blocking_call_in_async_context",
       "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
     },
     "2a0661aa6a19e8aac6f032a4d06916d197f6fc1b50f3bd600bbbdaf755cd26b4": {
@@ -79762,16 +79592,6 @@
       "host_contract_ids": [],
       "rust_capability": "mcp.transport.read_resource",
       "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
-    },
-    "82e82849054c2e8e3f291f0d0bcf54d33c382d0ce0a0d1dc31c72a8e31f47d38": {
-      "classification": "portable",
-      "contract_ids": [
-        "abi.generic-operation-invoke"
-      ],
-      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
-      "host_contract_ids": [],
-      "rust_capability": "host.blocking_call_in_async_context",
-      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
     },
     "ccb094c1696fe227a91ae107ea1f1da1d7df794b99f8c1a549e1c0a532ffd23f": {
       "classification": "portable",
@@ -87371,26 +87191,6 @@
       "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
       "host_contract_ids": [],
       "rust_capability": "guardrail.create",
-      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
-    },
-    "74a3f9da42686d05983d88378e983579c99db04d3e145586d0955739cf7929de": {
-      "classification": "portable",
-      "contract_ids": [
-        "abi.generic-operation-invoke"
-      ],
-      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
-      "host_contract_ids": [],
-      "rust_capability": "host.blocking_call_in_async_context",
-      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
-    },
-    "2be3cc600339a3ee19cc5e4c130de8d2d4f813dbab81960bfb2a301ab96adc2a": {
-      "classification": "portable",
-      "contract_ids": [
-        "abi.generic-operation-invoke"
-      ],
-      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
-      "host_contract_ids": [],
-      "rust_capability": "host.blocking_call_in_async_context",
       "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
     },
     "ac6169bad193c94478e2187ed93ca7dfc7dba3140aef3ffc45b74a4cdd473b3b": {
@@ -97399,16 +97199,6 @@
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Delegates to Rust ABI operation `agent.run`; portable behavior is governed by contract `abi.schema-catalog`."
-    },
-    "8d64b0909dc4ca4a2f6a01554c531ff04fb56c7082b93810d8a8bce7ed2c8404": {
-      "classification": "portable",
-      "contract_ids": [
-        "abi.generic-operation-invoke"
-      ],
-      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
-      "host_contract_ids": [],
-      "rust_capability": "host.blocking_call_in_async_context",
-      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
     },
     "880ea153acf3d3c8d893931521820d93eec6af4b12cbc39aeb871dcd4d5a1996": {
       "classification": "portable",
@@ -110558,6 +110348,968 @@
       "host_contract_ids": [],
       "rust_capability": "server.stream_plan",
       "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "eda754aa2b1576306a20f27d1f1678996fb1f5481c910f75867271aa3a662e4d": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
+      "host_contract_ids": [],
+      "rust_capability": "stream.demand.validate",
+      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
+    },
+    "451b82c6f277be3cdb61bffa40ff17eee2e8dc62be4186d281429b7af36ba297": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
+      "host_contract_ids": [],
+      "rust_capability": "stream.demand.validate",
+      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
+    },
+    "10af64d9a8750005ccbb2d4117241b67ba63d34ae92c97c82d926ffd3be15414": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "stream.demand.validate",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "daf3c9bb4b3ade3bf2e0aa4ddc61c66aba1ac515b7fdb1bf5fa8b124d4c0b064": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "stream.demand.validate",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "94c09a55fab750cdd92917f7412dc9705e85e9ff4045a23ff381acec6575011f": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "stream.demand.validate",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "a961fbe94cf36299c735d1a21d0538e553561abd2ccaeec55fbf6b09b4d652a4": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "stream.demand.validate",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "c245a1a33b42fad0c9dd28f1da41a1a7648055c8cb889351b16a4a95ecbbf964": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "stream.demand.validate",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "721e417a4d9e3931ad76f36f404f3b1a69f6771992e7cc1b3ddbce3731ff8df9": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "stream.demand.validate",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "7ff82031b7c742b5ac5bd475d87721c3714852a9215eb25e0f4ae36ff3407940": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
+      "host_contract_ids": [],
+      "rust_capability": "stream.demand.validate",
+      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
+    },
+    "e53d2e99f5f35de7929d5a7956ac939b67bc135bbf0793f728002190d47a4c02": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
+      "host_contract_ids": [],
+      "rust_capability": "stream.demand.validate",
+      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
+    },
+    "cea78a8241aeb373eb953d9fb2ef320ace41ea8199637a84d51b49125c9be015": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
+      "host_contract_ids": [],
+      "rust_capability": "agent.subagent.require_executor",
+      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
+    },
+    "770727db636716aedfe5cf676fa364c23c2bfcb60a2f188a02d36fe6d4aa86a5": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
+      "host_contract_ids": [],
+      "rust_capability": "agent.subagent.require_executor",
+      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
+    },
+    "837a9615bf79fd3c73e49b663081b2441ee1f790bf3e9746beea3602aafb814e": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "agent.subagent.require_executor",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "4181ca6b6f35e38ccf698f9b3b8db60cc6161a61f71d1545fb01e98c22f88422": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "agent.subagent.require_executor",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "b7e106eab3ee267bf1802b2eaeb5eaf3e7b6e4486f9bdc4dc424eb6dd04706ea": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "agent.subagent.require_executor",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "5bf64c61bb74b6283acf59637ae4014692f5d52849ac1d0def674fff7c77321d": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "agent.subagent.require_executor",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "16ce846b585ec692ea4b11d45b39c5a3ba510a7f81664d4c75c2518233225d6c": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "agent.subagent.require_executor",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "0141496d1d3e778f0685da9ce90e70fe4d4bb7a1e092c37342bdd4f8464e4d6a": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "agent.subagent.require_executor",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "de1e8b700223ab6a16b7b8fdbf2501d6fcb6209ca43b27447eaaebedc8c16148": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "agent.subagent.require_executor",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "0783c1d60a553316964faac315ff69bdceb7cc70ef3d0c88e192387131212354": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "agent.subagent.require_executor",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "2134764f264f144975edb69b319f1e27e26acaf7f3d27b21979902540d7e1b07": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
+      "host_contract_ids": [],
+      "rust_capability": "agent.subagent.require_executor",
+      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
+    },
+    "65d8989a8659ef0147bbe8ab8cf97aa39e0847a1b0988ed97a7036a805286c6d": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
+      "host_contract_ids": [],
+      "rust_capability": "agent.subagent.require_executor",
+      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
+    },
+    "2e5281a8d1224d1da37c5f9caaa9905488ba9a495706d2286a10081b6571f9e1": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
+      "host_contract_ids": [],
+      "rust_capability": "a2a.endpoint.register",
+      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
+    },
+    "9b9dd944f0a8c7a5e7d242bb807a6df0eded339230fd93d8cba37ba410e4e00a": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
+      "host_contract_ids": [],
+      "rust_capability": "a2a.endpoint.register",
+      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
+    },
+    "9bf1c419d78c3b3ef1369bccf9a1aca35984412e1bc04af035ca6b5717854c04": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
+      "host_contract_ids": [],
+      "rust_capability": "host.options.validate",
+      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
+    },
+    "2527d3ecc14e6509588631a6240e1df98aaf28f43ca84bf44ef47d2934227d0f": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
+      "host_contract_ids": [],
+      "rust_capability": "host.options.validate",
+      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
+    },
+    "fec40b5767c2d966ded911952a4141abef70e2ecb1cc4de9a766df15d02fb10f": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
+      "host_contract_ids": [],
+      "rust_capability": "host.value.require",
+      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
+    },
+    "f0a8bab3a5fc15036cb21a98e2dbc6fb1017e8a69399d6bcf8ed332a42e987b9": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
+      "host_contract_ids": [],
+      "rust_capability": "host.value.require",
+      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
+    },
+    "4c127f3b8baec27ea6631c701b7794107397f73b3315a7f72e87ac87c5375dc0": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
+      "host_contract_ids": [],
+      "rust_capability": "mcp.server.register",
+      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
+    },
+    "4d439580196bdc8a69ba32e60878c000355de13d55c407186e923a0728486c82": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
+      "host_contract_ids": [],
+      "rust_capability": "mcp.server.register",
+      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
+    },
+    "20f0d686f6298aaf078fd63aba1c54a4d23394e64dd768f2d06db3053b433234": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
+      "host_contract_ids": [],
+      "rust_capability": "model.argument.check",
+      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
+    },
+    "4f769200d19102a38c2a71cfd29c83f3752f1ce9209b90abba1b1a76efa840d9": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
+      "host_contract_ids": [],
+      "rust_capability": "model.argument.check",
+      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
+    },
+    "a9afbcf8ab5c4f4351649afbfe9a9d3123fc8d7040dd856f7ce8c8714f24f26f": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
+      "host_contract_ids": [],
+      "rust_capability": "persistence.argument.check",
+      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
+    },
+    "7f7fbd3bcc4e5b4aa395b63d3afdb0817a9ed79a8018db4932af653ef4e6c8ab": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
+      "host_contract_ids": [],
+      "rust_capability": "persistence.argument.check",
+      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
+    },
+    "163dd336f147ebefc8572ae1bb35dcf7d872ed5b8aa3536295ae6f8eb32189d3": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "a2a.endpoint.register",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "1727883b96a152db326febc1e0eb170b7a72eb71aed7d8a36df2e7661308d837": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "host.options.validate",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "86a79bc75a07f171c195497d26a8d9604e41088bceb1728be64ae873dc16e42a": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "host.options.validate",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "e183a6878d8664bf1a26b095aa3bd51c53c003268a3c884da71e2c346d0d32b2": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "host.options.validate",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "525d058d38fd70d2e83084f0eca2958cd58511a7ef3384d8652bd485321cf7aa": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "host.options.validate",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "e6d8208053051612646e4b1cc4666962eb9f2cd40f968e315d7b82f6e039b956": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "host.options.validate",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "775e338d6f40f725672fe927e20a604ee4140a0c09438f3b22fc4722a6293253": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "host.options.validate",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "ad2f0689d1849c851d136ca6840d8d1e493220bf91832fa35a71a3c0a4f2348a": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "host.options.validate",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "a2bdb8dab9985f46585e913c104ba7913be5b3d815247260b6d8be4ac808a996": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "host.options.validate",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "e6da014473425fc6fb141684b26c9839c3e6b61427b18988abef4e04aafce3e9": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "host.options.validate",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "b3de85d6b628de80ba36237dcd701b6ad28e510905d0267635c84c23c4f04e93": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "host.value.require",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "e099ceaf824bf2cfbc57ac9617c3a61898bb99dedaafe8c57b08c59acbfdcb6f": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "host.value.require",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "56deb546029ff9fca8be039f1b71599affeccec041c39ff9fa3849ea0ee6d429": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "host.value.require",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "a2fdbee79accc2eee2c3278ab3de3dd1214eb331fcd22f9ccc713254b5e73742": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "host.value.require",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "548f97de0de38eba1b8238586465ecfad236ea395bdd81515011b60bd78418b5": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "host.value.require",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "f886618bf72185c6ff70418df6d78142b855a08520bc32970f2acfd86ae0e199": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "host.value.require",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "1953b10c0fd9bc1ba98c8fce4acca2831171ecf45404c09f514814f00d2b5915": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "host.value.require",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "a05ecb257e297b03020abadb995a97643608c7fb11a3c5c76422c1c11dad3030": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "host.value.require",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "005035357918a4d9d78bdd9f36519344b7f6812712f3cf7db1aad170258f2a2d": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "host.value.require",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "2c72e406381d60b7d39782033d086ad5ba283809898cf6a8085c1b5ebebd2b88": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "host.value.require",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "b76fdd0b8924f87dca35842ca9bdc93d2a4390ff59a41ade99b69e43f725566e": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "mcp.server.register",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "c3a09a0b783a504c851329939de3147df5f6396d5e43c20b866753ccea724635": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "mcp.server.register",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "aeb946fd4706e79c8b2f6f80d18263d493db281404b2b9cb0e3322408d95cc7c": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "mcp.server.register",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "0fc3209ebefc3a8a5ba965c201a1eed14a525e03b646538fbbbf5a5ddb5beea4": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "mcp.server.register",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "7b59fbcce6ac823a7f343181bd7ee3dc95ac305c9bd339d19650c23b655a3a9b": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "mcp.server.register",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "c992ccb06a79a8aafaaa6f02d2c10f08b60479ed6d9cd30c36c496aa776de44d": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "mcp.server.register",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "3119a0236441af469de0cf08254af32aaa80c2fa627593b0cc9d2234df0104c8": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "mcp.server.register",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "a6e7d68c97aa5f0547e80f680476315bb4166211f0780b71b760465e711887d0": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "mcp.server.register",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "aeaced7202f839cffc6843f3192aec6f8ea0f8f55f09f74da67e84c9ca0eee02": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "mcp.server.register",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "72354095702756612f05bc4f9ee3af6254554c13cf5722578d086477bcfe4aef": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "model.argument.check",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "3a4581b22ede0ad8f2a77ddbb13707bd21a724d1de4a97432a824765a4d7f166": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "model.argument.check",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "8365ad532e28a88b207d164f1e963c67f09039b0d3adac27c3a55a6ea52e5d49": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "model.argument.check",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "f6cba2c2eb4be1a33ca4bc0b97516380e839fb9e664f7e69726d458b2e96bc7b": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "model.argument.check",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "68f197ee3f39079361c7c5ff9be1fff390d9d3fa22383e08f8b733895ae72c9d": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "model.argument.check",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "e2067a1fb53c14220e897665642e676ac3a7eb79fbfbaf750589bf16848d8a23": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "model.argument.check",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "40bf26971607b7d704a27a34c6735103143a1d8dc65f1b1a2820441efad9db80": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "model.argument.check",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "3fce6c50024595e91154538b3d1f9c09b9ebc5583f56b47ffa233ff698711265": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "model.argument.check",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "94e34e4848edd52ff5856c6a31010838ec67765e858c20995bdf466ce4a5924f": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "model.argument.check",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "2e0b917aa908558f6127ebd335b33b8a4f64ac0c17c0268c0d214978cb3c54bd": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "model.argument.check",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "03393c9f1d9b67ad1a083e930e1a2c570bfa83cb25d7da18ced68d7be7c4e757": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "persistence.argument.check",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "de9ff9514ca9847f95c326d536fc5a7fb004ea823e5239bec6dc615b192794f6": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "persistence.argument.check",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "314eac2f97eecc24d5a787d3fb4308a69e059bb36aa9be1a270d4d194cb9c200": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "persistence.argument.check",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "c136bd58f804bd54eba549ebd6b35d8be9220398500b446f3c93393e6173d4cf": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "persistence.argument.check",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "c89a5d104c7e05dc47c037bea9b7445e8bcdff685c6e44c34aea567bc7567808": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "persistence.argument.check",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "4994b9c66bb1e1e04109f3529530b2c6b5690c4a83b73f9693a2eae3b1f23fda": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "persistence.argument.check",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "1c22e93918538a3c8c02e534f7de219358d2afac5d4350a86c576e8a3639ee94": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "persistence.argument.check",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "a9da9b6adefa72f3d3bc811a7cdcd7681a389f17c949c9a3ee4098dc521995ee": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "persistence.argument.check",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "9b053a9a2c181478b0629330d2fa80fac7a0dc10cd933a8213ecc13153d64fc4": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "persistence.argument.check",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "53b0727197dd0e4d6a796b20be65cf2e467f042b0e23b01d8c13d0185ba168b9": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "persistence.argument.check",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "10fdfcac954a059bf60d194f4b5729bf312d1347d14b4edf7588a9d1ae8a03c5": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error.",
+      "host_contract_ids": [],
+      "rust_capability": "persistence.argument.check",
+      "side_effects": "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+    },
+    "c297bd96ecb8ba6395c39b9f1da7644caa39ab15b0b6090de811f5248fa0f385": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
+      "host_contract_ids": [],
+      "rust_capability": "host.options.validate",
+      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
+    },
+    "352e8034e345359f112a60d321c2bbbaa29265287f2c6b12e9cb6ff0f4df1852": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
+      "host_contract_ids": [],
+      "rust_capability": "host.options.validate",
+      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
+    },
+    "44ba80733afa91c878f15e160b7f079bdd5f6fc61857e652c40fba96b9f6c46f": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
+      "host_contract_ids": [],
+      "rust_capability": "host.value.require",
+      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
+    },
+    "a3f57ba5c5363b6d79c2bb0d9ace8c34dee50c77c1ef689d1dd808b4aa9e75dc": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
+      "host_contract_ids": [],
+      "rust_capability": "host.value.require",
+      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
+    },
+    "d30e4a7cf5032a0cc3f2e31b52005cb60661e4f3dba65ca4677b9668b19f52ae": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
+      "host_contract_ids": [],
+      "rust_capability": "mcp.server.register",
+      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
+    },
+    "77a0786b9bf8ee2c3d500db23a59cba2db68858c1b92d1799443c0b49c3e4ae2": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
+      "host_contract_ids": [],
+      "rust_capability": "mcp.server.register",
+      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
+    },
+    "c46bc094d9c4fa519f1cf1b762be53a58c9e6a5852bafa8bacce2502deceab9d": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
+      "host_contract_ids": [],
+      "rust_capability": "model.argument.check",
+      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
+    },
+    "f828bd45ff1207c6cdae1773c03931112c5b1eceaa285daec13e0c23b41217c2": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
+      "host_contract_ids": [],
+      "rust_capability": "model.argument.check",
+      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
+    },
+    "b5183fb85b7378010f2b834f5b011dd4cc6ab139e2c068858ca147ac2e321f48": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
+      "host_contract_ids": [],
+      "rust_capability": "persistence.argument.check",
+      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
+    },
+    "8222cd267b46c90baccb7fe4043d23ce46a1d40683caaa7ce949cea8d3443c27": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error.",
+      "host_contract_ids": [],
+      "rust_capability": "persistence.argument.check",
+      "side_effects": "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
+    },
+    "d89ca68a11162807dba8d023e1f9cc436c5763a7ef5ee4f9436cfa7b97c2909b": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Uses the host language DTO and builder semantics; Rust validates or executes the serialized descriptor when the SDK submits it.",
+      "host_contract_ids": [
+        "host.dto-and-builder-bindings"
+      ],
+      "reason": "This declaration constructs, stores, or serializes a language-level DTO/builder. It does not itself implement the shared policy or state transition; Rust owns that behavior when the descriptor is consumed.",
+      "rust_capability": null,
+      "side_effects": "No Rust state transition; creates or converts host-language data for a later Rust call."
+    },
+    "54e05d063725036da11716bcc72811fc7bb3bbc723a1c45a7afa4eb60bc6ee93": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Uses the host language DTO and builder semantics; Rust validates or executes the serialized descriptor when the SDK submits it.",
+      "host_contract_ids": [
+        "host.dto-and-builder-bindings"
+      ],
+      "reason": "This declaration constructs, stores, or serializes a language-level DTO/builder. It does not itself implement the shared policy or state transition; Rust owns that behavior when the descriptor is consumed.",
+      "rust_capability": null,
+      "side_effects": "No Rust state transition; creates or converts host-language data for a later Rust call."
     }
   }
 }

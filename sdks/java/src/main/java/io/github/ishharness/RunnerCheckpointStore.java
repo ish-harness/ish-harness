@@ -13,7 +13,7 @@ public final class RunnerCheckpointStore implements AutoCloseable, RustHandle {
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
   private RunnerCheckpointStore(boolean ownsHandle, IshClient client, String handle) {
-    this.client = Objects.requireNonNull(client, "client");
+    this.client = Functions.requireClient(client);
     this.handle = handle;
     this.ownsHandle = ownsHandle;
   }
@@ -35,12 +35,12 @@ public final class RunnerCheckpointStore implements AutoCloseable, RustHandle {
 
   /** Borrows the persistence handle of persistence; close leaves it open. */
   public RunnerCheckpointStore(IshClient client, PersistenceStore persistence) {
-    this(false, client, Objects.requireNonNull(persistence, "persistence").handle());
+    this(false, client, IshClient.AgentRules.required("persistence", persistence).handle());
   }
 
   /** Borrows the persistence handle of persistence and calls through its client; close leaves the handle open. */
   public RunnerCheckpointStore(PersistenceStore persistence) {
-    this(false, Objects.requireNonNull(persistence, "persistence").ops(), persistence.handle());
+    this(false, IshClient.AgentRules.required("persistence", persistence).ops(), persistence.handle());
   }
 
   /** Wraps a persistence handle Rust already issued; close releases it. */

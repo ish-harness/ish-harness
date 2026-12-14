@@ -5,19 +5,28 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum OtelExporterObserverRequestEventsItem {
-  BEFORE_MODEL("before_model"),
-  AFTER_MODEL("after_model"),
-  MODEL_ERROR("model_error"),
-  MODEL_CHUNK("model_chunk"),
-  BEFORE_TOOL("before_tool"),
-  AFTER_TOOL("after_tool"),
-  TOOL_ERROR("tool_error");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class OtelExporterObserverRequestEventsItem {
+  /** The schema string "before_model". */
+  public static final OtelExporterObserverRequestEventsItem BEFORE_MODEL = new OtelExporterObserverRequestEventsItem("before_model");
+  /** The schema string "after_model". */
+  public static final OtelExporterObserverRequestEventsItem AFTER_MODEL = new OtelExporterObserverRequestEventsItem("after_model");
+  /** The schema string "model_error". */
+  public static final OtelExporterObserverRequestEventsItem MODEL_ERROR = new OtelExporterObserverRequestEventsItem("model_error");
+  /** The schema string "model_chunk". */
+  public static final OtelExporterObserverRequestEventsItem MODEL_CHUNK = new OtelExporterObserverRequestEventsItem("model_chunk");
+  /** The schema string "before_tool". */
+  public static final OtelExporterObserverRequestEventsItem BEFORE_TOOL = new OtelExporterObserverRequestEventsItem("before_tool");
+  /** The schema string "after_tool". */
+  public static final OtelExporterObserverRequestEventsItem AFTER_TOOL = new OtelExporterObserverRequestEventsItem("after_tool");
+  /** The schema string "tool_error". */
+  public static final OtelExporterObserverRequestEventsItem TOOL_ERROR = new OtelExporterObserverRequestEventsItem("tool_error");
+
+  private static final List<OtelExporterObserverRequestEventsItem> VALUES = List.of(BEFORE_MODEL, AFTER_MODEL, MODEL_ERROR, MODEL_CHUNK, BEFORE_TOOL, AFTER_TOOL, TOOL_ERROR);
 
   private final String value;
 
-  OtelExporterObserverRequestEventsItem(String value) {
+  private OtelExporterObserverRequestEventsItem(String value) {
     this.value = value;
   }
 
@@ -27,10 +36,30 @@ public enum OtelExporterObserverRequestEventsItem {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static OtelExporterObserverRequestEventsItem[] values() {
+    return VALUES.toArray(new OtelExporterObserverRequestEventsItem[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static OtelExporterObserverRequestEventsItem fromValue(String value) {
-    for (OtelExporterObserverRequestEventsItem candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown OtelExporterObserverRequestEventsItem value: " + value);
+    for (OtelExporterObserverRequestEventsItem candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new OtelExporterObserverRequestEventsItem(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof OtelExporterObserverRequestEventsItem that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

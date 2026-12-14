@@ -36,6 +36,7 @@ final class OpNames {
   public static final String AGENT_STREAM_EVENT = "agent.stream.event";
   public static final String AGENT_STREAM_OPEN = "agent.stream.open";
   public static final String AGENT_STREAM_RESULT = "agent.stream.result";
+  public static final String AGENT_SUBAGENT_REQUIRE_EXECUTOR = "agent.subagent.require_executor";
   public static final String AGENTS_MD_APPEND = "agents_md.append";
   public static final String AGENTS_MD_APPEND_PITFALL = "agents_md.append_pitfall";
   public static final String AGENTS_MD_CREATE = "agents_md.create";
@@ -238,8 +239,9 @@ final class OpNames {
   public static final String GUARDRAIL_CHECK_ALL = "guardrail.check_all";
   public static final String GUARDRAIL_CREATE = "guardrail.create";
   public static final String HANDLE_CLOSE = "handle.close";
-  public static final String HOST_BLOCKING_CALL_IN_ASYNC_CONTEXT = "host.blocking_call_in_async_context";
   public static final String HOST_HANDLERS_ADD = "host.handlers.add";
+  public static final String HOST_OPTIONS_VALIDATE = "host.options.validate";
+  public static final String HOST_VALUE_REQUIRE = "host.value.require";
   public static final String HTTP_SERVER_ADDRESS = "http_server.address";
   public static final String HTTP_SERVER_START = "http_server.start";
   public static final String HTTP_SERVER_STOP = "http_server.stop";
@@ -258,6 +260,7 @@ final class OpNames {
   public static final String MCP_SERVER_DISPATCH = "mcp.server.dispatch";
   public static final String MCP_SERVER_ERROR = "mcp.server.error";
   public static final String MCP_SERVER_HANDLE = "mcp.server.handle";
+  public static final String MCP_SERVER_REGISTER = "mcp.server.register";
   public static final String MCP_SERVER_SERVE_STDIO = "mcp.server.serve_stdio";
   public static final String MCP_TRANSPORT_AGENT_TOOLS = "mcp.transport.agent_tools";
   public static final String MCP_TRANSPORT_CALL = "mcp.transport.call";
@@ -287,6 +290,7 @@ final class OpNames {
   public static final String METRICS_RECORD_CALL = "metrics.record_call";
   public static final String METRICS_RECORD_ERROR = "metrics.record_error";
   public static final String METRICS_SNAPSHOT = "metrics.snapshot";
+  public static final String MODEL_ARGUMENT_CHECK = "model.argument.check";
   public static final String MODEL_CACHEABLE_TEXT = "model.cacheable_text";
   public static final String MODEL_CASCADE_NORMALIZE = "model.cascade.normalize";
   public static final String MODEL_CONFIG = "model.config";
@@ -314,6 +318,7 @@ final class OpNames {
   public static final String PERMISSIONS_DESCRIBE = "permissions.describe";
   public static final String PERMISSIONS_EXPLAIN_FILE_TOOL = "permissions.explain_file_tool";
   public static final String PERMISSIONS_REMOVE = "permissions.remove";
+  public static final String PERSISTENCE_ARGUMENT_CHECK = "persistence.argument.check";
   public static final String PERSISTENCE_AWAIT_DURABLE_ACK = "persistence.await_durable_ack";
   public static final String PERSISTENCE_CREATE = "persistence.create";
   public static final String PERSISTENCE_FLUSH = "persistence.flush";
@@ -438,6 +443,7 @@ final class OpNames {
   public static final String SQLITE_DSN_PARSE = "sqlite.dsn.parse";
   public static final String SQLITE_PATH_IS_MEMORY = "sqlite.path_is_memory";
   public static final String STATISTICS_PERCENTILES = "statistics.percentiles";
+  public static final String STREAM_DEMAND_VALIDATE = "stream.demand.validate";
   public static final String SUBAGENT_DEFINITION_NORMALIZE = "subagent.definition.normalize";
   public static final String SUBAGENT_GUARD_CHECK = "subagent.guard.check";
   public static final String SUBAGENT_TASK_FORMAT_REPORT = "subagent.task.format_report";
@@ -506,6 +512,7 @@ final class OpNames {
       AGENT_STREAM_EVENT,
       AGENT_STREAM_OPEN,
       AGENT_STREAM_RESULT,
+      AGENT_SUBAGENT_REQUIRE_EXECUTOR,
       AGENTS_MD_APPEND,
       AGENTS_MD_APPEND_PITFALL,
       AGENTS_MD_CREATE,
@@ -708,8 +715,9 @@ final class OpNames {
       GUARDRAIL_CHECK_ALL,
       GUARDRAIL_CREATE,
       HANDLE_CLOSE,
-      HOST_BLOCKING_CALL_IN_ASYNC_CONTEXT,
       HOST_HANDLERS_ADD,
+      HOST_OPTIONS_VALIDATE,
+      HOST_VALUE_REQUIRE,
       HTTP_SERVER_ADDRESS,
       HTTP_SERVER_START,
       HTTP_SERVER_STOP,
@@ -728,6 +736,7 @@ final class OpNames {
       MCP_SERVER_DISPATCH,
       MCP_SERVER_ERROR,
       MCP_SERVER_HANDLE,
+      MCP_SERVER_REGISTER,
       MCP_SERVER_SERVE_STDIO,
       MCP_TRANSPORT_AGENT_TOOLS,
       MCP_TRANSPORT_CALL,
@@ -757,6 +766,7 @@ final class OpNames {
       METRICS_RECORD_CALL,
       METRICS_RECORD_ERROR,
       METRICS_SNAPSHOT,
+      MODEL_ARGUMENT_CHECK,
       MODEL_CACHEABLE_TEXT,
       MODEL_CASCADE_NORMALIZE,
       MODEL_CONFIG,
@@ -784,6 +794,7 @@ final class OpNames {
       PERMISSIONS_DESCRIBE,
       PERMISSIONS_EXPLAIN_FILE_TOOL,
       PERMISSIONS_REMOVE,
+      PERSISTENCE_ARGUMENT_CHECK,
       PERSISTENCE_AWAIT_DURABLE_ACK,
       PERSISTENCE_CREATE,
       PERSISTENCE_FLUSH,
@@ -908,6 +919,7 @@ final class OpNames {
       SQLITE_DSN_PARSE,
       SQLITE_PATH_IS_MEMORY,
       STATISTICS_PERCENTILES,
+      STREAM_DEMAND_VALIDATE,
       SUBAGENT_DEFINITION_NORMALIZE,
       SUBAGENT_GUARD_CHECK,
       SUBAGENT_TASK_FORMAT_REPORT,

@@ -171,6 +171,14 @@ fn pure_helpers_match_the_functions_they_wrap() {
         json!({"trace_context": {"traceparent": tp, "x": 1}})
     )
     .is_err());
+    assert_eq!(
+        call("stream.demand.validate", json!({"demand": 3})).unwrap()["demand"],
+        3
+    );
+    for demand in [json!(0), json!(-1), json!("2")] {
+        let error = call("stream.demand.validate", json!({"demand": demand})).unwrap_err();
+        assert!(error.contains("request must be positive"), "{error}");
+    }
     let key = call(
         "workflow.step_cache_key",
         json!({"name": "n", "step_key": "k", "input_json": "{\"a\":1}"}),

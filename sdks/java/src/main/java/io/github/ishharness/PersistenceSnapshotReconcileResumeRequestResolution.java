@@ -5,14 +5,18 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum PersistenceSnapshotReconcileResumeRequestResolution {
-  RETRY("retry"),
-  COMPLETED("completed");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class PersistenceSnapshotReconcileResumeRequestResolution {
+  /** The schema string "retry". */
+  public static final PersistenceSnapshotReconcileResumeRequestResolution RETRY = new PersistenceSnapshotReconcileResumeRequestResolution("retry");
+  /** The schema string "completed". */
+  public static final PersistenceSnapshotReconcileResumeRequestResolution COMPLETED = new PersistenceSnapshotReconcileResumeRequestResolution("completed");
+
+  private static final List<PersistenceSnapshotReconcileResumeRequestResolution> VALUES = List.of(RETRY, COMPLETED);
 
   private final String value;
 
-  PersistenceSnapshotReconcileResumeRequestResolution(String value) {
+  private PersistenceSnapshotReconcileResumeRequestResolution(String value) {
     this.value = value;
   }
 
@@ -22,10 +26,30 @@ public enum PersistenceSnapshotReconcileResumeRequestResolution {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static PersistenceSnapshotReconcileResumeRequestResolution[] values() {
+    return VALUES.toArray(new PersistenceSnapshotReconcileResumeRequestResolution[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static PersistenceSnapshotReconcileResumeRequestResolution fromValue(String value) {
-    for (PersistenceSnapshotReconcileResumeRequestResolution candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown PersistenceSnapshotReconcileResumeRequestResolution value: " + value);
+    for (PersistenceSnapshotReconcileResumeRequestResolution candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new PersistenceSnapshotReconcileResumeRequestResolution(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof PersistenceSnapshotReconcileResumeRequestResolution that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

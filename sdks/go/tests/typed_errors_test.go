@@ -47,7 +47,6 @@ var typedErrors = map[string]struct {
 	"Cancelled":                     {ish.ErrCancelled, (*ish.CancelledError)(nil)},
 	"HandlerTimeout":                {ish.ErrHandlerTimeout, (*ish.HandlerTimeoutError)(nil)},
 	"AsyncHandlerInSyncCall":        {ish.ErrAsyncHandlerInSyncCall, (*ish.AsyncHandlerInSyncCallError)(nil)},
-	"BlockingCallInAsyncContext":    {ish.ErrBlockingCallInAsyncContext, (*ish.BlockingCallInAsyncContextError)(nil)},
 	"StreamHandlerFailed":           {ish.ErrStreamHandlerFailed, (*ish.StreamHandlerFailedError)(nil)},
 	"HostCallbackFailed":            {ish.ErrHostCallbackFailed, (*ish.HostCallbackFailedError)(nil)},
 	"HostCallbackNotRegistered":     {ish.ErrHostCallbackNotRegistered, (*ish.HostCallbackNotRegisteredError)(nil)},

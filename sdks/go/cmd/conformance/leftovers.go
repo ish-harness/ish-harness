@@ -533,7 +533,8 @@ func leftoverResults(client *IshClient, kind string) map[string]any {
 		"agent_stream_policy": agentStreamPolicy, "agent_sse": agentSSE, "agent_sse_forms": agentSSEForms,
 		"agent_history": agentHistory, "agent_call_forms": agentCallForms, "agent_registration_forms": agentRegistrationForms,
 		"agent_stream_forms": agentStreamForms, "agent_policy_forms": agentPolicyForms,
-		"host_handler_forms": hostHandlerForms, "blocking_call_in_async_context": blockingCallInAsyncContext,
+		"host_handler_forms": hostHandlerForms, "callable_requirements": callableRequirements,
+		"host_argument_checks": hostArgumentChecks,
 	}
 	out := map[string]any{}
 	for name := range probes {

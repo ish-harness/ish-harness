@@ -5,30 +5,53 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. A value a newer Rust adds decodes as UNKNOWN_VALUE. */
-public enum PersistenceIntentGetResponseIntentCapabilityTier {
-  STABLEIDEMPOTENCY("StableIdempotency"),
-  STATUSLOOKUP("StatusLookup"),
-  NEITHER("Neither"),
-  /** A value this SDK does not know, sent by a newer Rust; it has no schema string. */
-  UNKNOWN_VALUE(null);
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class PersistenceIntentGetResponseIntentCapabilityTier {
+  /** The schema string "StableIdempotency". */
+  public static final PersistenceIntentGetResponseIntentCapabilityTier STABLEIDEMPOTENCY = new PersistenceIntentGetResponseIntentCapabilityTier("StableIdempotency");
+  /** The schema string "StatusLookup". */
+  public static final PersistenceIntentGetResponseIntentCapabilityTier STATUSLOOKUP = new PersistenceIntentGetResponseIntentCapabilityTier("StatusLookup");
+  /** The schema string "Neither". */
+  public static final PersistenceIntentGetResponseIntentCapabilityTier NEITHER = new PersistenceIntentGetResponseIntentCapabilityTier("Neither");
+
+  private static final List<PersistenceIntentGetResponseIntentCapabilityTier> VALUES = List.of(STABLEIDEMPOTENCY, STATUSLOOKUP, NEITHER);
 
   private final String value;
 
-  PersistenceIntentGetResponseIntentCapabilityTier(String value) {
+  private PersistenceIntentGetResponseIntentCapabilityTier(String value) {
     this.value = value;
   }
 
-  /** The schema string (null for UNKNOWN_VALUE). */
+  /** The schema string. */
   @JsonValue
   public String value() {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is UNKNOWN_VALUE. */
+  /** The known values, in schema order. */
+  public static PersistenceIntentGetResponseIntentCapabilityTier[] values() {
+    return VALUES.toArray(new PersistenceIntentGetResponseIntentCapabilityTier[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static PersistenceIntentGetResponseIntentCapabilityTier fromValue(String value) {
-    for (PersistenceIntentGetResponseIntentCapabilityTier candidate : values()) if (candidate.value != null && candidate.value.equals(value)) return candidate;
-    return UNKNOWN_VALUE;
+    for (PersistenceIntentGetResponseIntentCapabilityTier candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new PersistenceIntentGetResponseIntentCapabilityTier(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof PersistenceIntentGetResponseIntentCapabilityTier that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

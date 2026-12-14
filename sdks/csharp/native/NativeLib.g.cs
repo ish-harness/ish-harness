@@ -10,7 +10,7 @@ namespace Ish.Harness.Native;
 public sealed unsafe class NativeLib : IDisposable
 {
     /// <summary>The ABI major version recorded in sdks/c/abi/operations.json.</summary>
-    public const uint AbiMajor = 2;
+    public const uint AbiMajor = 3;
 
     /// <summary>The first ABI minor that has every operation and host-callback behaviour this SDK uses.</summary>
     public const uint AbiMinor = 0;

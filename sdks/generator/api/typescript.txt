@@ -21,6 +21,7 @@ index: A2aCreateRequest.max_messages?: number | null
 index: A2aCreateResponse.handle: string
 index: A2aEndpointRegisterRequest.[key: string]: unknown
 index: A2aEndpointRegisterRequest.handle: string
+index: A2aEndpointRegisterRequest.has_handler?: boolean
 index: A2aEndpointRegisterRequest.name: string
 index: A2aEndpointRegisterResponse.[key: string]: unknown
 index: A2aEndpointRegisterResponse.registered?: boolean
@@ -485,6 +486,10 @@ index: AgentStreamEventResponse.event: { [key: string]: JsonValue; }
 index: AgentStreamOpenResponse.stream: string
 index: AgentStreamResultRequest.stream: string
 index: AgentStreamResultResponse.result: { [key: string]: JsonValue; } | null
+index: AgentSubagentRequireExecutorRequest.agent: boolean
+index: AgentSubagentRequireExecutorRequest.execute: boolean
+index: AgentSubagentRequireExecutorResponse.agent: boolean
+index: AgentSubagentRequireExecutorResponse.execute: boolean
 index: AgentsMdAppendPitfallRequest.context?: string
 index: AgentsMdAppendPitfallRequest.handle: string
 index: AgentsMdAppendPitfallRequest.pitfall?: string
@@ -1133,9 +1138,6 @@ index: BlobTable.metadata(req: { reference: string; }): JsonObject | null
 index: BlobTable.purge(): void
 index: BlobTable.static fromHandle(client: IshClient, handle: string): BlobTable
 index: BlobTable.store(req?: { bytes?: number[]; text?: string; mimeType?: string | null; filename?: string | null; }): JsonObject
-index: BlockingCallInAsyncContextError.constructor(message: string, details?: JsonObject, cause?: unknown)
-index: BlockingCallInAsyncContextError.get call(): string | undefined
-index: BlockingCallInAsyncContextError.readonly code: "blocking_call_in_async_context"
 index: Bm25AddRequest.handle: string
 index: Bm25AddRequest.metadata?: JsonValue
 index: Bm25AddRequest.text: string
@@ -2526,7 +2528,6 @@ index: HandleCloseRequest.handle: string
 index: HandleCloseResponse.closed: boolean
 index: HandlerTimeoutError.constructor(message: string, details?: JsonObject, cause?: unknown)
 index: HandlerTimeoutError.readonly code: "handler_timeout"
-index: HostBlockingCallInAsyncContextRequest.call: string
 index: HostCallbackFailedError.constructor(message: string, details?: JsonObject, cause?: unknown)
 index: HostCallbackFailedError.get detailMessage(): string | undefined
 index: HostCallbackFailedError.readonly code: "host_callback_failed"
@@ -2555,6 +2556,14 @@ index: HostModelRequest.messages: ChatMessage[]
 index: HostModelRequest.options: { [key: string]: JsonValue; }
 index: HostModelRequest.output_schema?: { [key: string]: JsonValue; }
 index: HostModelRequest.tools: { [key: string]: JsonValue; }[]
+index: HostOptionsValidateRequest.kind: HostOptionsValidateRequestKind
+index: HostOptionsValidateRequest.options: string[]
+index: HostOptionsValidateRequestKind.readonly HostSubagent: "host_subagent"
+index: HostOptionsValidateRequestKind.readonly Primitive: "primitive"
+index: HostOptionsValidateRequestKind.readonly Subagent: "subagent"
+index: HostOptionsValidateRequestKind.readonly SubagentDefinition: "subagent_definition"
+index: HostOptionsValidateRequestKind.readonly Workflow: "workflow"
+index: HostOptionsValidateResponse.kind: string
 index: HostPersistence.endTrace?: (request: ops.HostPersistenceRequest) => void | Promise<void>
 index: HostPersistence.getSessionHistory?: (request: ops.HostPersistenceRequest) => JsonObject[] | null | Promise<JsonObject[] | null>
 index: HostPersistence.logSpan?: (request: ops.HostPersistenceRequest) => void | Promise<void>
@@ -2596,6 +2605,12 @@ index: HostSubagent.readonly name: string
 index: HostSubagent.readonly requiresApproval: boolean | undefined
 index: HostSubagent.readonly returnDirect: boolean | undefined
 index: HostSubagent.toTool(): Tool
+index: HostValueRequireRequest.kind: string
+index: HostValueRequireRequest.matches?: boolean
+index: HostValueRequireRequest.name?: string
+index: HostValueRequireRequest.rule: string
+index: HostValueRequireResponse.kind: string
+index: HostValueRequireResponse.rule: string
 index: HttpAgentAdapter.events?: (topic: string, signal: AbortSignal) => Iterable<JsonValue>
 index: HttpAgentAdapter.eventsAsync?: (topic: string, signal: AbortSignal) => AsyncIterable<JsonValue>
 index: HttpAgentAdapter.lookupApproval?: (snapshotId: string, signal: AbortSignal) => JsonValue
@@ -2755,6 +2770,8 @@ index: IshClient.agentStreamOpen(request?: ops.AgentStreamOpenRequest): ops.Agen
 index: IshClient.agentStreamOpenAsync(request?: ops.AgentStreamOpenRequest): Promise<ops.AgentStreamOpenResponse>
 index: IshClient.agentStreamResult(request: ops.AgentStreamResultRequest): ops.AgentStreamResultResponse
 index: IshClient.agentStreamResultAsync(request: ops.AgentStreamResultRequest): Promise<ops.AgentStreamResultResponse>
+index: IshClient.agentSubagentRequireExecutor(request: ops.AgentSubagentRequireExecutorRequest): ops.AgentSubagentRequireExecutorResponse
+index: IshClient.agentSubagentRequireExecutorAsync(request: ops.AgentSubagentRequireExecutorRequest): Promise<ops.AgentSubagentRequireExecutorResponse>
 index: IshClient.agentsMdAppend(request: ops.AgentsMdAppendRequest): ops.AgentsMdAppendResponse
 index: IshClient.agentsMdAppendAsync(request: ops.AgentsMdAppendRequest): Promise<ops.AgentsMdAppendResponse>
 index: IshClient.agentsMdAppendPitfall(request: ops.AgentsMdAppendPitfallRequest): ops.AgentsMdAppendPitfallResponse
@@ -3153,10 +3170,12 @@ index: IshClient.guardrailCreate(request?: ops.GuardrailCreateRequest): ops.Guar
 index: IshClient.guardrailCreateAsync(request?: ops.GuardrailCreateRequest): Promise<ops.GuardrailCreateResponse>
 index: IshClient.handleClose(request: ops.HandleCloseRequest): ops.HandleCloseResponse
 index: IshClient.handleCloseAsync(request: ops.HandleCloseRequest): Promise<ops.HandleCloseResponse>
-index: IshClient.hostBlockingCallInAsyncContext(request: ops.HostBlockingCallInAsyncContextRequest): ops.HostBlockingCallInAsyncContextResponse
-index: IshClient.hostBlockingCallInAsyncContextAsync(request: ops.HostBlockingCallInAsyncContextRequest): Promise<ops.HostBlockingCallInAsyncContextResponse>
 index: IshClient.hostHandlersAdd(request: ops.HostHandlersAddRequest): ops.HostHandlersAddResponse
 index: IshClient.hostHandlersAddAsync(request: ops.HostHandlersAddRequest): Promise<ops.HostHandlersAddResponse>
+index: IshClient.hostOptionsValidate(request: ops.HostOptionsValidateRequest): ops.HostOptionsValidateResponse
+index: IshClient.hostOptionsValidateAsync(request: ops.HostOptionsValidateRequest): Promise<ops.HostOptionsValidateResponse>
+index: IshClient.hostValueRequire(request: ops.HostValueRequireRequest): ops.HostValueRequireResponse
+index: IshClient.hostValueRequireAsync(request: ops.HostValueRequireRequest): Promise<ops.HostValueRequireResponse>
 index: IshClient.httpServerAddress(request: ops.HttpServerAddressRequest): ops.HttpServerAddressResponse
 index: IshClient.httpServerAddressAsync(request: ops.HttpServerAddressRequest): Promise<ops.HttpServerAddressResponse>
 index: IshClient.httpServerStart(request: ops.HttpServerStartRequest): ops.HttpServerStartResponse
@@ -3195,6 +3214,8 @@ index: IshClient.mcpServerError(request: ops.McpServerErrorRequest): ops.McpServ
 index: IshClient.mcpServerErrorAsync(request: ops.McpServerErrorRequest): Promise<ops.McpServerErrorResponse>
 index: IshClient.mcpServerHandle(request: ops.McpServerHandleRequest, handlers: HostHandlers, token?: bigint): ops.McpServerHandleResponse
 index: IshClient.mcpServerHandleAsync(request: ops.McpServerHandleRequest, handlers: HostHandlers, signal?: AbortSignal): Promise<ops.McpServerHandleResponse>
+index: IshClient.mcpServerRegister(request: ops.McpServerRegisterRequest): ops.McpServerRegisterResponse
+index: IshClient.mcpServerRegisterAsync(request: ops.McpServerRegisterRequest): Promise<ops.McpServerRegisterResponse>
 index: IshClient.mcpServerServeStdio(request: ops.McpServerServeStdioRequest, handlers: HostHandlers, token?: bigint): ops.McpServerServeStdioResponse
 index: IshClient.mcpServerServeStdioAsync(request: ops.McpServerServeStdioRequest, handlers: HostHandlers, signal?: AbortSignal): Promise<ops.McpServerServeStdioResponse>
 index: IshClient.mcpTransportAgentTools(request: ops.McpTransportAgentToolsRequest): ops.McpTransportAgentToolsResponse
@@ -3253,6 +3274,8 @@ index: IshClient.metricsRecordError(request: ops.MetricsRecordErrorRequest): ops
 index: IshClient.metricsRecordErrorAsync(request: ops.MetricsRecordErrorRequest): Promise<ops.MetricsRecordErrorResponse>
 index: IshClient.metricsSnapshot(request: ops.MetricsSnapshotRequest): ops.MetricsSnapshotResponse
 index: IshClient.metricsSnapshotAsync(request: ops.MetricsSnapshotRequest): Promise<ops.MetricsSnapshotResponse>
+index: IshClient.modelArgumentCheck(request: ops.ModelArgumentCheckRequest): ops.ModelArgumentCheckResponse
+index: IshClient.modelArgumentCheckAsync(request: ops.ModelArgumentCheckRequest): Promise<ops.ModelArgumentCheckResponse>
 index: IshClient.modelCacheableText(request: ops.ModelCacheableTextRequest): ops.ModelCacheableTextResponse
 index: IshClient.modelCacheableTextAsync(request: ops.ModelCacheableTextRequest): Promise<ops.ModelCacheableTextResponse>
 index: IshClient.modelCascadeNormalize(request: ops.ModelCascadeNormalizeRequest): ops.ModelCascadeNormalizeResponse
@@ -3303,6 +3326,8 @@ index: IshClient.permissionsExplainFileTool(request: ops.PermissionsExplainFileT
 index: IshClient.permissionsExplainFileToolAsync(request: ops.PermissionsExplainFileToolRequest): Promise<ops.PermissionsExplainFileToolResponse>
 index: IshClient.permissionsRemove(request: ops.PermissionsRemoveRequest): ops.PermissionsRemoveResponse
 index: IshClient.permissionsRemoveAsync(request: ops.PermissionsRemoveRequest): Promise<ops.PermissionsRemoveResponse>
+index: IshClient.persistenceArgumentCheck(request: ops.PersistenceArgumentCheckRequest): ops.PersistenceArgumentCheckResponse
+index: IshClient.persistenceArgumentCheckAsync(request: ops.PersistenceArgumentCheckRequest): Promise<ops.PersistenceArgumentCheckResponse>
 index: IshClient.persistenceAwaitDurableAck(request: ops.PersistenceAwaitDurableAckRequest): ops.PersistenceAwaitDurableAckResponse
 index: IshClient.persistenceAwaitDurableAckAsync(request: ops.PersistenceAwaitDurableAckRequest): Promise<ops.PersistenceAwaitDurableAckResponse>
 index: IshClient.persistenceCreate(request?: ops.PersistenceCreateRequest): ops.PersistenceCreateResponse
@@ -3547,6 +3572,8 @@ index: IshClient.sqlitePathIsMemory(request?: ops.SqlitePathIsMemoryRequest): op
 index: IshClient.sqlitePathIsMemoryAsync(request?: ops.SqlitePathIsMemoryRequest): Promise<ops.SqlitePathIsMemoryResponse>
 index: IshClient.stream(request: Partial<AgentRequest>, token?: bigint): AgentStream
 index: IshClient.streamAsync(request: Partial<AgentRequest>, signal?: AbortSignal): AsyncAgentStream
+index: IshClient.streamDemandValidate(request: ops.StreamDemandValidateRequest): ops.StreamDemandValidateResponse
+index: IshClient.streamDemandValidateAsync(request: ops.StreamDemandValidateRequest): Promise<ops.StreamDemandValidateResponse>
 index: IshClient.streamSse(request: Partial<AgentRequest>, token?: bigint): SseStream
 index: IshClient.streamSseAsync(request: Partial<AgentRequest>, signal?: AbortSignal): AsyncSseStream
 index: IshClient.streamSseTo(request: Partial<AgentRequest>, onFrame: (frame: string) => void | Promise<void>, token?: bigint): JsonObject
@@ -3863,6 +3890,11 @@ index: McpServerHandleRequest.server_name?: string
 index: McpServerHandleRequest.server_version?: string
 index: McpServerHandleRequest.tools?: { [key: string]: JsonValue; }[]
 index: McpServerHandleResponse.response: { [key: string]: JsonValue; } | null
+index: McpServerRegisterRequest.descriptor: JsonValue
+index: McpServerRegisterRequest.has_handler: boolean
+index: McpServerRegisterRequest.kind: string
+index: McpServerRegisterResponse.[key: string]: unknown
+index: McpServerRegisterResponse.handler: string
 index: McpServerServeStdioRequest.catalog_page_size?: number | null
 index: McpServerServeStdioRequest.instructions?: string | null
 index: McpServerServeStdioRequest.max_line_bytes?: number
@@ -4068,6 +4100,14 @@ index: MissingHandleError.get reference(): string | undefined
 index: MissingHandleError.get resolution(): string | undefined
 index: MissingHandleError.get targetTool(): string | undefined
 index: MissingHandleError.readonly code: "source_register_missing" | "missing_handle"
+index: ModelArgumentCheckRequest.config: boolean
+index: ModelArgumentCheckRequest.field: ModelArgumentCheckRequestField
+index: ModelArgumentCheckRequest.host_provider: boolean
+index: ModelArgumentCheckRequestField.readonly DraftModelProvider: "draft_model_provider"
+index: ModelArgumentCheckRequestField.readonly Model: "model"
+index: ModelArgumentCheckRequestField.readonly ModelProvider: "model_provider"
+index: ModelArgumentCheckRequestField.readonly SpeculativeDraftModel: "speculative_draft_model"
+index: ModelArgumentCheckResponse.field: string
 index: ModelCacheableTextRequest.content: string
 index: ModelCacheableTextResponse.block: ModelCacheableTextResponseBlock
 index: ModelCacheableTextResponseBlock.cache_control: ModelCacheableTextResponseBlockCacheControl
@@ -4468,6 +4508,18 @@ index: PermissionsManager.handle: string
 index: PermissionsManager.static fromHandle(client: IshClient, handle: string): PermissionsManager
 index: PermissionsRemoveRequest.handle: string
 index: PermissionsRemoveResponse.removed: boolean
+index: PersistenceArgumentCheckRequest.argument: PersistenceArgumentCheckRequestArgument
+index: PersistenceArgumentCheckRequest.kind: PersistenceArgumentCheckRequestKind
+index: PersistenceArgumentCheckRequestArgument.readonly HostPersistence: "host_persistence"
+index: PersistenceArgumentCheckRequestArgument.readonly PersistenceHandle: "persistence_handle"
+index: PersistenceArgumentCheckRequestArgument.readonly Resolve: "resolve"
+index: PersistenceArgumentCheckRequestArgument.readonly Store: "store"
+index: PersistenceArgumentCheckRequestKind.readonly HostObject: "host_object"
+index: PersistenceArgumentCheckRequestKind.readonly None: "none"
+index: PersistenceArgumentCheckRequestKind.readonly Other: "other"
+index: PersistenceArgumentCheckRequestKind.readonly RustStore: "rust_store"
+index: PersistenceArgumentCheckRequestKind.readonly String: "string"
+index: PersistenceArgumentCheckResponse.argument: string
 index: PersistenceAwaitDurableAckRequest.handle: string
 index: PersistenceAwaitDurableAckRequest.seq: number
 index: PersistenceAwaitDurableAckRequest.timeout_ms?: number
@@ -4587,6 +4639,8 @@ index: PersistenceIntentUpdateResponse.sequence: number
 index: PersistenceLatencySamplesRequest.handle: string
 index: PersistenceLatencySamplesResponse.samples: number[]
 index: PersistenceOpenConnectorRequest.capacity?: number
+index: PersistenceOpenConnectorRequest.connector_query?: boolean
+index: PersistenceOpenConnectorRequest.connector_scan?: boolean
 index: PersistenceOpenConnectorRequest.mode?: PersistenceOpenConnectorRequestMode
 index: PersistenceOpenConnectorRequest.overflow_policy?: PersistenceOpenConnectorRequestOverflowPolicy
 index: PersistenceOpenConnectorRequest.scan_mode?: boolean
@@ -5761,6 +5815,8 @@ index: StorageConnector.put(collection: string, key: string, record: StorageJson
 index: StorageConnector.putIf(collection: string, key: string, record: StorageJsonObject, expectedRevision?: StorageInteger): boolean
 index: StorageConnector.scan(collection: string): StorageJsonObject[]
 index: StorageQuerier.query(collection: string, filters: StorageJsonObject, orderBy?: string, descending?: boolean, limit?: StorageInteger): StorageJsonObject[]
+index: StreamDemandValidateRequest.demand: number
+index: StreamDemandValidateResponse.demand: number
 index: StreamEvent.data: JsonValue
 index: StreamEvent.event_id?: string
 index: StreamEvent.event_type: string
@@ -6219,7 +6275,6 @@ index: export declare class BM25Index
 index: export declare class BasePrimitive
 index: export declare class BlobNotFoundError extends IshError
 index: export declare class BlobTable
-index: export declare class BlockingCallInAsyncContextError extends IshError
 index: export declare class BoundedMailbox
 index: export declare class BudgetExceededError extends IshError
 index: export declare class CancelledError extends IshError
@@ -6449,6 +6504,8 @@ index: export interface AgentStreamOpenRequest
 index: export interface AgentStreamOpenResponse
 index: export interface AgentStreamResultRequest
 index: export interface AgentStreamResultResponse
+index: export interface AgentSubagentRequireExecutorRequest
+index: export interface AgentSubagentRequireExecutorResponse
 index: export interface AgentsMdAppendPitfallRequest
 index: export interface AgentsMdAppendPitfallResponse
 index: export interface AgentsMdAppendRequest
@@ -6929,16 +6986,18 @@ index: export interface GuardrailCreateRequest
 index: export interface GuardrailCreateResponse
 index: export interface HandleCloseRequest
 index: export interface HandleCloseResponse
-index: export interface HostBlockingCallInAsyncContextRequest
-index: export interface HostBlockingCallInAsyncContextResponse
 index: export interface HostCallbackOpenRequest
 index: export interface HostCallbackOpenResponse
 index: export interface HostDurableStepOptions
 index: export interface HostHandlersAddRequest
 index: export interface HostHandlersAddResponse
 index: export interface HostModelRequest
+index: export interface HostOptionsValidateRequest
+index: export interface HostOptionsValidateResponse
 index: export interface HostPersistence
 index: export interface HostPersistenceRequest
+index: export interface HostValueRequireRequest
+index: export interface HostValueRequireResponse
 index: export interface HttpAgentAdapter
 index: export interface HttpRoutePlan
 index: export interface HttpServerAddressRequest
@@ -6984,6 +7043,8 @@ index: export interface McpServerErrorRequest
 index: export interface McpServerErrorResponse
 index: export interface McpServerHandleRequest
 index: export interface McpServerHandleResponse
+index: export interface McpServerRegisterRequest
+index: export interface McpServerRegisterResponse
 index: export interface McpServerServeStdioRequest
 index: export interface McpServerServeStdioResponse
 index: export interface McpTransportAgentToolsRequest
@@ -7045,6 +7106,8 @@ index: export interface MetricsRecordErrorRequest
 index: export interface MetricsRecordErrorResponse
 index: export interface MetricsSnapshotRequest
 index: export interface MetricsSnapshotResponse
+index: export interface ModelArgumentCheckRequest
+index: export interface ModelArgumentCheckResponse
 index: export interface ModelCacheableTextRequest
 index: export interface ModelCacheableTextResponse
 index: export interface ModelCacheableTextResponseBlock
@@ -7113,6 +7176,8 @@ index: export interface PermissionsExplainFileToolRequest
 index: export interface PermissionsExplainFileToolResponse
 index: export interface PermissionsRemoveRequest
 index: export interface PermissionsRemoveResponse
+index: export interface PersistenceArgumentCheckRequest
+index: export interface PersistenceArgumentCheckResponse
 index: export interface PersistenceAwaitDurableAckRequest
 index: export interface PersistenceAwaitDurableAckResponse
 index: export interface PersistenceCreateRequest
@@ -7394,6 +7459,8 @@ index: export interface StatisticsPercentilesRequest
 index: export interface StatisticsPercentilesResponse
 index: export interface StorageConnector
 index: export interface StorageQuerier
+index: export interface StreamDemandValidateRequest
+index: export interface StreamDemandValidateResponse
 index: export interface SubagentDefinitionNormalizeRequest
 index: export interface SubagentDefinitionNormalizeResponse
 index: export interface SubagentGuardCheckRequest
@@ -7532,6 +7599,7 @@ index: export type GuardrailCheckAllRequestStage = (typeof GuardrailCheckAllRequ
 index: export type GuardrailCheckResponseViolationType = (typeof GuardrailCheckResponseViolationType)[keyof typeof GuardrailCheckResponseViolationType]
 index: export type HostHandler = (args: JsonObject, signal?: AbortSignal) => unknown | Promise<unknown>
 index: export type HostModelHandler = (request: ops.HostModelRequest, signal?: AbortSignal) => ops.ModelResponse | Promise<ops.ModelResponse>
+index: export type HostOptionsValidateRequestKind = (typeof HostOptionsValidateRequestKind)[keyof typeof HostOptionsValidateRequestKind]
 index: export type HostPersistenceRequestEntityType = (typeof HostPersistenceRequestEntityType)[keyof typeof HostPersistenceRequestEntityType]
 index: export type HostPersistenceRequestHook = (typeof HostPersistenceRequestHook)[keyof typeof HostPersistenceRequestHook]
 index: export type HostSubagentHandler = (task: string, context?: string, signal?: AbortSignal) => unknown | Promise<unknown>
@@ -7554,12 +7622,15 @@ index: export type McpTransportStartResponseTransport = (typeof McpTransportStar
 index: export type MessageClass = (typeof MessageClass)[keyof typeof MessageClass]
 index: export type MetricsObserverRequestEntityTypesItem = (typeof MetricsObserverRequestEntityTypesItem)[keyof typeof MetricsObserverRequestEntityTypesItem]
 index: export type MetricsObserverRequestEventsItem = (typeof MetricsObserverRequestEventsItem)[keyof typeof MetricsObserverRequestEventsItem]
+index: export type ModelArgumentCheckRequestField = (typeof ModelArgumentCheckRequestField)[keyof typeof ModelArgumentCheckRequestField]
 index: export type ModelConfigProvider = (typeof ModelConfigProvider)[keyof typeof ModelConfigProvider]
 index: export type ModelConfigProvidersItemProvider = (typeof ModelConfigProvidersItemProvider)[keyof typeof ModelConfigProvidersItemProvider]
 index: export type ModelConfigRequestProvider = (typeof ModelConfigRequestProvider)[keyof typeof ModelConfigRequestProvider]
 index: export type ModelDecideRequestQuestionsItemType = (typeof ModelDecideRequestQuestionsItemType)[keyof typeof ModelDecideRequestQuestionsItemType]
 index: export type OtelExporterObserverRequestEntityTypesItem = (typeof OtelExporterObserverRequestEntityTypesItem)[keyof typeof OtelExporterObserverRequestEntityTypesItem]
 index: export type OtelExporterObserverRequestEventsItem = (typeof OtelExporterObserverRequestEventsItem)[keyof typeof OtelExporterObserverRequestEventsItem]
+index: export type PersistenceArgumentCheckRequestArgument = (typeof PersistenceArgumentCheckRequestArgument)[keyof typeof PersistenceArgumentCheckRequestArgument]
+index: export type PersistenceArgumentCheckRequestKind = (typeof PersistenceArgumentCheckRequestKind)[keyof typeof PersistenceArgumentCheckRequestKind]
 index: export type PersistenceCreateRequestMode = (typeof PersistenceCreateRequestMode)[keyof typeof PersistenceCreateRequestMode]
 index: export type PersistenceCreateRequestOverflowPolicy = (typeof PersistenceCreateRequestOverflowPolicy)[keyof typeof PersistenceCreateRequestOverflowPolicy]
 index: export type PersistenceCreateResponseWalMode = (typeof PersistenceCreateResponseWalMode)[keyof typeof PersistenceCreateResponseWalMode]

@@ -15,8 +15,8 @@ final class IshJson {
   private IshJson() {}
 
   /** Unset optional members are omitted per property, enums travel as their schema strings and closed request schemas
-   * refuse unknown members and values. Responses are forward compatible: a member a newer Rust adds is ignored and a new
-   * enum value decodes as UNKNOWN_VALUE. Integers keep every digit (BigInteger beyond long); a non-finite double is written
+   * refuse unknown members. Responses are forward compatible: a member a newer Rust adds is ignored and a new
+   * enum value is carried as its string. Integers keep every digit (BigInteger beyond long); a non-finite double is written
    * as the bare token NaN, Infinity or -Infinity, which Rust rejects with invalid_argument. */
   public static final ObjectMapper MAPPER = new ObjectMapper(JsonFactory.builder().disable(JsonWriteFeature.WRITE_NAN_AS_STRINGS).build())
       .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true)

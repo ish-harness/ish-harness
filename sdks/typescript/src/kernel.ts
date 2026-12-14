@@ -162,7 +162,7 @@ export class Kernel {
     finally { if (token === undefined) this.freeToken(tok); }
   }
   /** `ish_ffi_call` for an operation that reaches a storage connector: its requests for `handle` are answered by `cb`. */
-  callWithStorage(operation: string, payloadJson: string, handle: string, cb: (json: string) => string): string {
+  callWithStorage(operation: string, payloadJson: string, handle: string, cb: (json: string) => Text): string {
     return this.pump("ish_ffi_call", request(operation, payloadJson), { storage: cb }, 0n, handle);
   }
   /** Run `name` on a Rust thread and serve its callbacks (and the requests of connector `handle`) here until it ends. */

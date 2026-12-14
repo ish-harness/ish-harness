@@ -106,7 +106,7 @@ public static class PortAsyncHandlerTests
         });
         var read = (await server.HandleRequestAsync(Raw(new { jsonrpc = "2.0", id = 1, method = "resources/read", @params = new { uri = "mem://a" } })))!;
         Check.That(Raw(read).Contains("resource-body", StringComparison.Ordinal), $"resource: {Raw(read)}");
-        Check.Throws<ArgumentNullException>(() => server.AddTool(Tool("x"), (Func<JsonElement, CancellationToken, ValueTask<object?>>)null!), "null async handler");
+        Check.Equal("handler is required", Check.Throws<InvalidArgumentException>(() => server.AddTool(Tool("x"), (Func<JsonElement, CancellationToken, ValueTask<object?>>)null!), "null async handler").Message, "Rust's message");
     }
 
     [Test]
@@ -142,7 +142,7 @@ public static class PortAsyncHandlerTests
         var reply = acp.HandleRPC(Raw(new { jsonrpc = "2.0", id = 5, method = "session/prompt", @params = new { sessionId, prompt = "go" } }), source.Token)!.Value;
         Check.That(reply.GetRawText().Contains("async:go", StringComparison.Ordinal), $"reply: {reply}");
         Check.That(seen.CanBeCanceled, "runner token is cancellable");
-        Check.Throws<ArgumentNullException>(() => acp.SetRunner((Func<string, string, CancellationToken, ValueTask<string>>)null!), "runner is required");
+        Check.Throws<InvalidArgumentException>(() => acp.SetRunner((Func<string, string, CancellationToken, ValueTask<string>>)null!), "runner is required");
     }
 
     [Test]

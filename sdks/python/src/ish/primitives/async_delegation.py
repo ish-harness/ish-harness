@@ -12,8 +12,7 @@ from .types import _BaseTypeMixin
 # glue:begin _job_handler
 def _job_handler(callback: Callable[[str], Any]) -> Callable[[str, str], Any]:
     """A subagent callback as the fleet's completion handler: the job's prompt in, its result as JSON text out."""
-    if not callable(callback):
-        raise TypeError("subagent callback must be callable")
+    _ish_core._require_value("callable", callback, "subagent callback")
 
     async def run(_name: str, args: str) -> str:
         result = await _ish_core._awaited(callback(json.loads(args)["prompt"]))

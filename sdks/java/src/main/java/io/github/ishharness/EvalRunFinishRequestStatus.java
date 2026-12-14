@@ -5,15 +5,20 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum EvalRunFinishRequestStatus {
-  COMPLETED("completed"),
-  FAILED("failed"),
-  CANCELLED("cancelled");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class EvalRunFinishRequestStatus {
+  /** The schema string "completed". */
+  public static final EvalRunFinishRequestStatus COMPLETED = new EvalRunFinishRequestStatus("completed");
+  /** The schema string "failed". */
+  public static final EvalRunFinishRequestStatus FAILED = new EvalRunFinishRequestStatus("failed");
+  /** The schema string "cancelled". */
+  public static final EvalRunFinishRequestStatus CANCELLED = new EvalRunFinishRequestStatus("cancelled");
+
+  private static final List<EvalRunFinishRequestStatus> VALUES = List.of(COMPLETED, FAILED, CANCELLED);
 
   private final String value;
 
-  EvalRunFinishRequestStatus(String value) {
+  private EvalRunFinishRequestStatus(String value) {
     this.value = value;
   }
 
@@ -23,10 +28,30 @@ public enum EvalRunFinishRequestStatus {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static EvalRunFinishRequestStatus[] values() {
+    return VALUES.toArray(new EvalRunFinishRequestStatus[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static EvalRunFinishRequestStatus fromValue(String value) {
-    for (EvalRunFinishRequestStatus candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown EvalRunFinishRequestStatus value: " + value);
+    for (EvalRunFinishRequestStatus candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new EvalRunFinishRequestStatus(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof EvalRunFinishRequestStatus that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

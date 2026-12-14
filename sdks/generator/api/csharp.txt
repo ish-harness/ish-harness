@@ -326,8 +326,6 @@ Errors.g/ApprovalRequiredException: public string? SnapshotId
 Errors.g/ApprovalRequiredException: public string? StepName
 Errors.g/AsyncHandlerInSyncCallException: public AsyncHandlerInSyncCallException(string message, object? details = default, Exception? cause = default)
 Errors.g/BlobNotFoundException: public BlobNotFoundException(string message, object? details = default, Exception? cause = default)
-Errors.g/BlockingCallInAsyncContextException: public BlockingCallInAsyncContextException(string message, object? details = default, Exception? cause = default)
-Errors.g/BlockingCallInAsyncContextException: public string? Call
 Errors.g/BudgetExceededException: public BudgetExceededException(string message, object? details = default, Exception? cause = default)
 Errors.g/BudgetExceededException: public double? TotalCostUsd
 Errors.g/BudgetExceededException: public long? TotalTokens
@@ -442,7 +440,6 @@ Errors.g: public sealed class AmbiguityException : IshException
 Errors.g: public sealed class ApprovalRequiredException : IshException
 Errors.g: public sealed class AsyncHandlerInSyncCallException : IshException
 Errors.g: public sealed class BlobNotFoundException : IshException
-Errors.g: public sealed class BlockingCallInAsyncContextException : IshException
 Errors.g: public sealed class BudgetExceededException : IshException
 Errors.g: public sealed class CancelledException : IshException
 Errors.g: public sealed class CheckpointException : IshException
@@ -1314,6 +1311,7 @@ Ops.g/IshClient: public AgentStreamCloseResponse AgentStreamClose(AgentStreamClo
 Ops.g/IshClient: public AgentStreamEventResponse AgentStreamEvent(AgentStreamEventRequest request)
 Ops.g/IshClient: public AgentStreamOpenResponse AgentStreamOpen(AgentStreamOpenRequest? request = default)
 Ops.g/IshClient: public AgentStreamResultResponse AgentStreamResult(AgentStreamResultRequest request)
+Ops.g/IshClient: public AgentSubagentRequireExecutorResponse AgentSubagentRequireExecutor(AgentSubagentRequireExecutorRequest request)
 Ops.g/IshClient: public AgentsMdAppendPitfallResponse AgentsMdAppendPitfall(AgentsMdAppendPitfallRequest request)
 Ops.g/IshClient: public AgentsMdAppendResponse AgentsMdAppend(AgentsMdAppendRequest request)
 Ops.g/IshClient: public AgentsMdCreateResponse AgentsMdCreate(AgentsMdCreateRequest? request = default)
@@ -1504,8 +1502,9 @@ Ops.g/IshClient: public GuardrailCheckAllResponse GuardrailCheckAll(GuardrailChe
 Ops.g/IshClient: public GuardrailCheckResponse GuardrailCheck(GuardrailCheckRequest request)
 Ops.g/IshClient: public GuardrailCreateResponse GuardrailCreate(GuardrailCreateRequest? request = default)
 Ops.g/IshClient: public HandleCloseResponse HandleClose(HandleCloseRequest request)
-Ops.g/IshClient: public HostBlockingCallInAsyncContextResponse HostBlockingCallInAsyncContext(HostBlockingCallInAsyncContextRequest request)
 Ops.g/IshClient: public HostHandlersAddResponse HostHandlersAdd(HostHandlersAddRequest request)
+Ops.g/IshClient: public HostOptionsValidateResponse HostOptionsValidate(HostOptionsValidateRequest request)
+Ops.g/IshClient: public HostValueRequireResponse HostValueRequire(HostValueRequireRequest request)
 Ops.g/IshClient: public HttpRoutePlan ServerRoute(ServerRouteRequest request)
 Ops.g/IshClient: public HttpServerAddressResponse HttpServerAddress(HttpServerAddressRequest request)
 Ops.g/IshClient: public HttpServerStartResponse HttpServerStart(HttpServerStartRequest request)
@@ -1526,6 +1525,7 @@ Ops.g/IshClient: public McpServerCompleteResultResponse McpServerCompleteResult(
 Ops.g/IshClient: public McpServerCompleteToolResponse McpServerCompleteTool(McpServerCompleteToolRequest request)
 Ops.g/IshClient: public McpServerDispatchResponse McpServerDispatch(McpServerDispatchRequest request)
 Ops.g/IshClient: public McpServerErrorResponse McpServerError(McpServerErrorRequest request)
+Ops.g/IshClient: public McpServerRegisterResponse McpServerRegister(McpServerRegisterRequest request)
 Ops.g/IshClient: public McpTransportAgentToolsResponse McpTransportAgentTools(McpTransportAgentToolsRequest request)
 Ops.g/IshClient: public McpTransportCallResponse McpTransportCall(McpTransportCallRequest request)
 Ops.g/IshClient: public McpTransportCallToolResponse McpTransportCallTool(McpTransportCallToolRequest request)
@@ -1554,6 +1554,7 @@ Ops.g/IshClient: public MetricsOnLifecycleResponse MetricsOnLifecycle(MetricsOnL
 Ops.g/IshClient: public MetricsRecordCallResponse MetricsRecordCall(MetricsRecordCallRequest request)
 Ops.g/IshClient: public MetricsRecordErrorResponse MetricsRecordError(MetricsRecordErrorRequest request)
 Ops.g/IshClient: public MetricsSnapshotResponse MetricsSnapshot(MetricsSnapshotRequest request)
+Ops.g/IshClient: public ModelArgumentCheckResponse ModelArgumentCheck(ModelArgumentCheckRequest request)
 Ops.g/IshClient: public ModelCacheableTextResponse ModelCacheableText(ModelCacheableTextRequest request)
 Ops.g/IshClient: public ModelCascadeNormalizeResponse ModelCascadeNormalize(ModelCascadeNormalizeRequest request)
 Ops.g/IshClient: public ModelConfigResponse ModelConfig(ModelConfigRequest? request = default)
@@ -1578,6 +1579,7 @@ Ops.g/IshClient: public PermissionsCreateResponse PermissionsCreate(PermissionsC
 Ops.g/IshClient: public PermissionsDescribeResponse PermissionsDescribe(PermissionsDescribeRequest request)
 Ops.g/IshClient: public PermissionsExplainFileToolResponse PermissionsExplainFileTool(PermissionsExplainFileToolRequest request)
 Ops.g/IshClient: public PermissionsRemoveResponse PermissionsRemove(PermissionsRemoveRequest request)
+Ops.g/IshClient: public PersistenceArgumentCheckResponse PersistenceArgumentCheck(PersistenceArgumentCheckRequest request)
 Ops.g/IshClient: public PersistenceAwaitDurableAckResponse PersistenceAwaitDurableAck(PersistenceAwaitDurableAckRequest request)
 Ops.g/IshClient: public PersistenceCreateResponse PersistenceCreate(PersistenceCreateRequest? request = default)
 Ops.g/IshClient: public PersistenceFlushResponse PersistenceFlush(PersistenceFlushRequest request)
@@ -1696,6 +1698,7 @@ Ops.g/IshClient: public SkillsRemoveResponse SkillsRemove(SkillsRemoveRequest re
 Ops.g/IshClient: public SkillsSearchResponse SkillsSearch(SkillsSearchRequest request)
 Ops.g/IshClient: public SqliteDsnParseResponse SqliteDsnParse(SqliteDsnParseRequest request)
 Ops.g/IshClient: public SqlitePathIsMemoryResponse SqlitePathIsMemory(SqlitePathIsMemoryRequest? request = default)
+Ops.g/IshClient: public StreamDemandValidateResponse StreamDemandValidate(StreamDemandValidateRequest request)
 Ops.g/IshClient: public SubagentDefinitionNormalizeResponse SubagentDefinitionNormalize(SubagentDefinitionNormalizeRequest request)
 Ops.g/IshClient: public SubagentGuardCheckResponse SubagentGuardCheck(SubagentGuardCheckRequest request)
 Ops.g/IshClient: public SubagentTaskNormalizeResponse SubagentTaskNormalize(SubagentTaskNormalizeRequest request)
@@ -1728,6 +1731,7 @@ Ops.g/IshClient: public Task<AgentStreamCloseResponse> AgentStreamCloseAsync(Age
 Ops.g/IshClient: public Task<AgentStreamEventResponse> AgentStreamEventAsync(AgentStreamEventRequest request)
 Ops.g/IshClient: public Task<AgentStreamOpenResponse> AgentStreamOpenAsync(AgentStreamOpenRequest? request = default)
 Ops.g/IshClient: public Task<AgentStreamResultResponse> AgentStreamResultAsync(AgentStreamResultRequest request)
+Ops.g/IshClient: public Task<AgentSubagentRequireExecutorResponse> AgentSubagentRequireExecutorAsync(AgentSubagentRequireExecutorRequest request)
 Ops.g/IshClient: public Task<AgentsMdAppendPitfallResponse> AgentsMdAppendPitfallAsync(AgentsMdAppendPitfallRequest request)
 Ops.g/IshClient: public Task<AgentsMdAppendResponse> AgentsMdAppendAsync(AgentsMdAppendRequest request)
 Ops.g/IshClient: public Task<AgentsMdCreateResponse> AgentsMdCreateAsync(AgentsMdCreateRequest? request = default)
@@ -1918,8 +1922,9 @@ Ops.g/IshClient: public Task<GuardrailCheckAllResponse> GuardrailCheckAllAsync(G
 Ops.g/IshClient: public Task<GuardrailCheckResponse> GuardrailCheckAsync(GuardrailCheckRequest request)
 Ops.g/IshClient: public Task<GuardrailCreateResponse> GuardrailCreateAsync(GuardrailCreateRequest? request = default)
 Ops.g/IshClient: public Task<HandleCloseResponse> HandleCloseAsync(HandleCloseRequest request)
-Ops.g/IshClient: public Task<HostBlockingCallInAsyncContextResponse> HostBlockingCallInAsyncContextAsync(HostBlockingCallInAsyncContextRequest request)
 Ops.g/IshClient: public Task<HostHandlersAddResponse> HostHandlersAddAsync(HostHandlersAddRequest request)
+Ops.g/IshClient: public Task<HostOptionsValidateResponse> HostOptionsValidateAsync(HostOptionsValidateRequest request)
+Ops.g/IshClient: public Task<HostValueRequireResponse> HostValueRequireAsync(HostValueRequireRequest request)
 Ops.g/IshClient: public Task<HttpRoutePlan> ServerRouteAsync(ServerRouteRequest request)
 Ops.g/IshClient: public Task<HttpServerAddressResponse> HttpServerAddressAsync(HttpServerAddressRequest request)
 Ops.g/IshClient: public Task<HttpServerStartResponse> HttpServerStartAsync(HttpServerStartRequest request)
@@ -1940,6 +1945,7 @@ Ops.g/IshClient: public Task<McpServerCompleteResultResponse> McpServerCompleteR
 Ops.g/IshClient: public Task<McpServerCompleteToolResponse> McpServerCompleteToolAsync(McpServerCompleteToolRequest request)
 Ops.g/IshClient: public Task<McpServerDispatchResponse> McpServerDispatchAsync(McpServerDispatchRequest request)
 Ops.g/IshClient: public Task<McpServerErrorResponse> McpServerErrorAsync(McpServerErrorRequest request)
+Ops.g/IshClient: public Task<McpServerRegisterResponse> McpServerRegisterAsync(McpServerRegisterRequest request)
 Ops.g/IshClient: public Task<McpTransportAgentToolsResponse> McpTransportAgentToolsAsync(McpTransportAgentToolsRequest request)
 Ops.g/IshClient: public Task<McpTransportCallResponse> McpTransportCallAsync(McpTransportCallRequest request)
 Ops.g/IshClient: public Task<McpTransportCallToolResponse> McpTransportCallToolAsync(McpTransportCallToolRequest request)
@@ -1968,6 +1974,7 @@ Ops.g/IshClient: public Task<MetricsOnLifecycleResponse> MetricsOnLifecycleAsync
 Ops.g/IshClient: public Task<MetricsRecordCallResponse> MetricsRecordCallAsync(MetricsRecordCallRequest request)
 Ops.g/IshClient: public Task<MetricsRecordErrorResponse> MetricsRecordErrorAsync(MetricsRecordErrorRequest request)
 Ops.g/IshClient: public Task<MetricsSnapshotResponse> MetricsSnapshotAsync(MetricsSnapshotRequest request)
+Ops.g/IshClient: public Task<ModelArgumentCheckResponse> ModelArgumentCheckAsync(ModelArgumentCheckRequest request)
 Ops.g/IshClient: public Task<ModelCacheableTextResponse> ModelCacheableTextAsync(ModelCacheableTextRequest request)
 Ops.g/IshClient: public Task<ModelCascadeNormalizeResponse> ModelCascadeNormalizeAsync(ModelCascadeNormalizeRequest request)
 Ops.g/IshClient: public Task<ModelConfigResponse> ModelConfigAsync(ModelConfigRequest? request = default)
@@ -1992,6 +1999,7 @@ Ops.g/IshClient: public Task<PermissionsCreateResponse> PermissionsCreateAsync(P
 Ops.g/IshClient: public Task<PermissionsDescribeResponse> PermissionsDescribeAsync(PermissionsDescribeRequest request)
 Ops.g/IshClient: public Task<PermissionsExplainFileToolResponse> PermissionsExplainFileToolAsync(PermissionsExplainFileToolRequest request)
 Ops.g/IshClient: public Task<PermissionsRemoveResponse> PermissionsRemoveAsync(PermissionsRemoveRequest request)
+Ops.g/IshClient: public Task<PersistenceArgumentCheckResponse> PersistenceArgumentCheckAsync(PersistenceArgumentCheckRequest request)
 Ops.g/IshClient: public Task<PersistenceAwaitDurableAckResponse> PersistenceAwaitDurableAckAsync(PersistenceAwaitDurableAckRequest request)
 Ops.g/IshClient: public Task<PersistenceCreateResponse> PersistenceCreateAsync(PersistenceCreateRequest? request = default)
 Ops.g/IshClient: public Task<PersistenceFlushResponse> PersistenceFlushAsync(PersistenceFlushRequest request)
@@ -2110,6 +2118,7 @@ Ops.g/IshClient: public Task<SkillsRemoveResponse> SkillsRemoveAsync(SkillsRemov
 Ops.g/IshClient: public Task<SkillsSearchResponse> SkillsSearchAsync(SkillsSearchRequest request)
 Ops.g/IshClient: public Task<SqliteDsnParseResponse> SqliteDsnParseAsync(SqliteDsnParseRequest request)
 Ops.g/IshClient: public Task<SqlitePathIsMemoryResponse> SqlitePathIsMemoryAsync(SqlitePathIsMemoryRequest? request = default)
+Ops.g/IshClient: public Task<StreamDemandValidateResponse> StreamDemandValidateAsync(StreamDemandValidateRequest request)
 Ops.g/IshClient: public Task<SubagentDefinitionNormalizeResponse> SubagentDefinitionNormalizeAsync(SubagentDefinitionNormalizeRequest request)
 Ops.g/IshClient: public Task<SubagentGuardCheckResponse> SubagentGuardCheckAsync(SubagentGuardCheckRequest request)
 Ops.g/IshClient: public Task<SubagentTaskNormalizeResponse> SubagentTaskNormalizeAsync(SubagentTaskNormalizeRequest request)
@@ -2392,6 +2401,7 @@ Types.g/A2aCreateRequest: public long? MaxBytes { get; init; }
 Types.g/A2aCreateRequest: public long? MaxMessages { get; init; }
 Types.g/A2aCreateResponse: public string Handle { get; init; } = ""
 Types.g/A2aEndpointRegisterRequest: public Dictionary<string, object?>? Extra { get; init; }
+Types.g/A2aEndpointRegisterRequest: public bool? HasHandler { get; init; }
 Types.g/A2aEndpointRegisterRequest: public string Handle { get; init; } = ""
 Types.g/A2aEndpointRegisterRequest: public string Name { get; init; } = ""
 Types.g/A2aEndpointRegisterResponse: public Dictionary<string, object?>? Extra { get; init; }
@@ -2766,6 +2776,10 @@ Types.g/AgentStreamEventResponse: public IReadOnlyDictionary<string, object?> Ev
 Types.g/AgentStreamOpenResponse: public string Stream { get; init; } = ""
 Types.g/AgentStreamResultRequest: public string Stream { get; init; } = ""
 Types.g/AgentStreamResultResponse: public IReadOnlyDictionary<string, object?>? Result { get; init; }
+Types.g/AgentSubagentRequireExecutorRequest: public bool Agent { get; init; }
+Types.g/AgentSubagentRequireExecutorRequest: public bool Execute { get; init; }
+Types.g/AgentSubagentRequireExecutorResponse: public bool Agent { get; init; }
+Types.g/AgentSubagentRequireExecutorResponse: public bool Execute { get; init; }
 Types.g/AgentsMdAppendPitfallRequest: public string Handle { get; init; } = ""
 Types.g/AgentsMdAppendPitfallRequest: public string? Context { get; init; }
 Types.g/AgentsMdAppendPitfallRequest: public string? Pitfall { get; init; }
@@ -4400,7 +4414,6 @@ Types.g/GuardrailCreateResponse: public Dictionary<string, object?>? Extra { get
 Types.g/GuardrailCreateResponse: public string Handle { get; init; } = ""
 Types.g/HandleCloseRequest: public string Handle { get; init; } = ""
 Types.g/HandleCloseResponse: public bool Closed { get; init; }
-Types.g/HostBlockingCallInAsyncContextRequest: public string Call { get; init; } = ""
 Types.g/HostCallbackOpenRequest: public string Handler { get; init; } = ""
 Types.g/HostCallbackOpenRequest: public string Owner { get; init; } = ""
 Types.g/HostCallbackOpenResponse: public string Handler { get; init; } = ""
@@ -4418,6 +4431,20 @@ Types.g/HostModelRequest: public IReadOnlyDictionary<string, object?> Options { 
 Types.g/HostModelRequest: public IReadOnlyDictionary<string, object?>? OutputSchema { get; init; }
 Types.g/HostModelRequest: public IReadOnlyList<ChatMessage> Messages { get; init; } = []
 Types.g/HostModelRequest: public IReadOnlyList<IReadOnlyDictionary<string, object?>> Tools { get; init; } = []
+Types.g/HostOptionsValidateRequest: public HostOptionsValidateRequestKind Kind { get; init; }
+Types.g/HostOptionsValidateRequest: public IReadOnlyList<string> Options { get; init; } = []
+Types.g/HostOptionsValidateRequestKind: enum-member HostSubagent
+Types.g/HostOptionsValidateRequestKind: enum-member Primitive
+Types.g/HostOptionsValidateRequestKind: enum-member Subagent
+Types.g/HostOptionsValidateRequestKind: enum-member SubagentDefinition
+Types.g/HostOptionsValidateRequestKind: enum-member Workflow
+Types.g/HostOptionsValidateResponse: public string Kind { get; init; } = ""
+Types.g/HostValueRequireRequest: public bool? Matches { get; init; }
+Types.g/HostValueRequireRequest: public string Kind { get; init; } = ""
+Types.g/HostValueRequireRequest: public string Rule { get; init; } = ""
+Types.g/HostValueRequireRequest: public string? Name { get; init; }
+Types.g/HostValueRequireResponse: public string Kind { get; init; } = ""
+Types.g/HostValueRequireResponse: public string Rule { get; init; } = ""
 Types.g/HttpRoutePlan: public ServerRouteResponseAction Action { get; init; }
 Types.g/HttpRoutePlan: public bool? Approved { get; init; }
 Types.g/HttpRoutePlan: public bool? Ndjson { get; init; }
@@ -4633,6 +4660,11 @@ Types.g/McpServerHandleRequest: public string? Instructions { get; init; }
 Types.g/McpServerHandleRequest: public string? ServerName { get; init; }
 Types.g/McpServerHandleRequest: public string? ServerVersion { get; init; }
 Types.g/McpServerHandleResponse: public IReadOnlyDictionary<string, object?>? Response { get; init; }
+Types.g/McpServerRegisterRequest: public bool HasHandler { get; init; }
+Types.g/McpServerRegisterRequest: public object? Descriptor { get; init; }
+Types.g/McpServerRegisterRequest: public string Kind { get; init; } = ""
+Types.g/McpServerRegisterResponse: public Dictionary<string, object?>? Extra { get; init; }
+Types.g/McpServerRegisterResponse: public string Handler { get; init; } = ""
 Types.g/McpServerServeStdioRequest: public IReadOnlyList<IReadOnlyDictionary<string, object?>>? Prompts { get; init; }
 Types.g/McpServerServeStdioRequest: public IReadOnlyList<IReadOnlyDictionary<string, object?>>? ResourceTemplates { get; init; }
 Types.g/McpServerServeStdioRequest: public IReadOnlyList<IReadOnlyDictionary<string, object?>>? Resources { get; init; }
@@ -4801,6 +4833,14 @@ Types.g/MetricsSnapshotResponse: public Dictionary<string, object?>? Extra { get
 Types.g/MetricsSnapshotResponse: public IReadOnlyDictionary<string, object?> Calls { get; init; } = default, object?>()
 Types.g/MetricsSnapshotResponse: public double TotalDurationMs { get; init; }
 Types.g/MetricsSnapshotResponse: public long Errors { get; init; }
+Types.g/ModelArgumentCheckRequest: public ModelArgumentCheckRequestField Field { get; init; }
+Types.g/ModelArgumentCheckRequest: public bool Config { get; init; }
+Types.g/ModelArgumentCheckRequest: public bool HostProvider { get; init; }
+Types.g/ModelArgumentCheckRequestField: enum-member DraftModelProvider
+Types.g/ModelArgumentCheckRequestField: enum-member Model
+Types.g/ModelArgumentCheckRequestField: enum-member ModelProvider
+Types.g/ModelArgumentCheckRequestField: enum-member SpeculativeDraftModel
+Types.g/ModelArgumentCheckResponse: public string Field { get; init; } = ""
 Types.g/ModelCacheableTextRequest: public string Content { get; init; } = ""
 Types.g/ModelCacheableTextResponse: public ModelCacheableTextResponseBlock Block { get; init; } = new()
 Types.g/ModelCacheableTextResponseBlock: public ModelCacheableTextResponseBlockCacheControl CacheControl { get; init; } = new()
@@ -5141,6 +5181,18 @@ Types.g/PermissionsExplainFileToolRequest: public string ToolName { get; init; }
 Types.g/PermissionsExplainFileToolResponse: public IReadOnlyDictionary<string, object?>? Decision { get; init; }
 Types.g/PermissionsRemoveRequest: public string Handle { get; init; } = ""
 Types.g/PermissionsRemoveResponse: public bool Removed { get; init; }
+Types.g/PersistenceArgumentCheckRequest: public PersistenceArgumentCheckRequestArgument Argument { get; init; }
+Types.g/PersistenceArgumentCheckRequest: public PersistenceArgumentCheckRequestKind Kind { get; init; }
+Types.g/PersistenceArgumentCheckRequestArgument: enum-member HostPersistence
+Types.g/PersistenceArgumentCheckRequestArgument: enum-member PersistenceHandle
+Types.g/PersistenceArgumentCheckRequestArgument: enum-member Resolve
+Types.g/PersistenceArgumentCheckRequestArgument: enum-member Store
+Types.g/PersistenceArgumentCheckRequestKind: enum-member HostObject
+Types.g/PersistenceArgumentCheckRequestKind: enum-member None
+Types.g/PersistenceArgumentCheckRequestKind: enum-member Other
+Types.g/PersistenceArgumentCheckRequestKind: enum-member RustStore
+Types.g/PersistenceArgumentCheckRequestKind: enum-member String
+Types.g/PersistenceArgumentCheckResponse: public string Argument { get; init; } = ""
 Types.g/PersistenceAwaitDurableAckRequest: public double? TimeoutMs { get; init; }
 Types.g/PersistenceAwaitDurableAckRequest: public long Seq { get; init; }
 Types.g/PersistenceAwaitDurableAckRequest: public string Handle { get; init; } = ""
@@ -5261,6 +5313,8 @@ Types.g/PersistenceLatencySamplesRequest: public string Handle { get; init; } = 
 Types.g/PersistenceLatencySamplesResponse: public IReadOnlyList<double> Samples { get; init; } = []
 Types.g/PersistenceOpenConnectorRequest: public PersistenceOpenConnectorRequestMode? Mode { get; init; }
 Types.g/PersistenceOpenConnectorRequest: public PersistenceOpenConnectorRequestOverflowPolicy? OverflowPolicy { get; init; }
+Types.g/PersistenceOpenConnectorRequest: public bool? ConnectorQuery { get; init; }
+Types.g/PersistenceOpenConnectorRequest: public bool? ConnectorScan { get; init; }
 Types.g/PersistenceOpenConnectorRequest: public bool? ScanMode { get; init; }
 Types.g/PersistenceOpenConnectorRequest: public bool? WorkflowAdapter { get; init; }
 Types.g/PersistenceOpenConnectorRequest: public long? Capacity { get; init; }
@@ -6152,6 +6206,8 @@ Types.g/StatisticsPercentilesResponse: public double P50 { get; init; }
 Types.g/StatisticsPercentilesResponse: public double P95 { get; init; }
 Types.g/StatisticsPercentilesResponse: public double P99 { get; init; }
 Types.g/StatisticsPercentilesResponse: public long Count { get; init; }
+Types.g/StreamDemandValidateRequest: public long Demand { get; init; }
+Types.g/StreamDemandValidateResponse: public long Demand { get; init; }
 Types.g/SubagentDefinitionNormalizeRequest: public IReadOnlyDictionary<string, object?> Definition { get; init; } = default, object?>()
 Types.g/SubagentDefinitionNormalizeResponse: public IReadOnlyDictionary<string, object?> Definition { get; init; } = default, object?>()
 Types.g/SubagentGuardCheckRequest: public IReadOnlyList<string> Chain { get; init; } = []
@@ -6516,6 +6572,7 @@ Types.g: public enum EventsMailboxStatsResponseOverflowPolicy
 Types.g: public enum GraphNodeKind
 Types.g: public enum GuardrailCheckAllRequestStage
 Types.g: public enum GuardrailCheckResponseViolationType
+Types.g: public enum HostOptionsValidateRequestKind
 Types.g: public enum HttpServerOpenRequestHandlersItem
 Types.g: public enum LifecycleEvent
 Types.g: public enum LifecycleObserverEntityTypesItem
@@ -6531,12 +6588,15 @@ Types.g: public enum McpTransportStartResponseTransport
 Types.g: public enum MessageClass
 Types.g: public enum MetricsObserverRequestEntityTypesItem
 Types.g: public enum MetricsObserverRequestEventsItem
+Types.g: public enum ModelArgumentCheckRequestField
 Types.g: public enum ModelConfigProvider
 Types.g: public enum ModelConfigProvidersItemProvider
 Types.g: public enum ModelConfigRequestProvider
 Types.g: public enum ModelDecideRequestQuestionsItemType
 Types.g: public enum OtelExporterObserverRequestEntityTypesItem
 Types.g: public enum OtelExporterObserverRequestEventsItem
+Types.g: public enum PersistenceArgumentCheckRequestArgument
+Types.g: public enum PersistenceArgumentCheckRequestKind
 Types.g: public enum PersistenceCreateRequestMode
 Types.g: public enum PersistenceCreateRequestOverflowPolicy
 Types.g: public enum PersistenceCreateResponseWalMode
@@ -6657,6 +6717,8 @@ Types.g: public sealed record AgentStreamOpenRequest
 Types.g: public sealed record AgentStreamOpenResponse
 Types.g: public sealed record AgentStreamResultRequest
 Types.g: public sealed record AgentStreamResultResponse
+Types.g: public sealed record AgentSubagentRequireExecutorRequest
+Types.g: public sealed record AgentSubagentRequireExecutorResponse
 Types.g: public sealed record AgentsMdAppendPitfallRequest
 Types.g: public sealed record AgentsMdAppendPitfallResponse
 Types.g: public sealed record AgentsMdAppendRequest
@@ -7131,14 +7193,16 @@ Types.g: public sealed record GuardrailCreateRequest
 Types.g: public sealed record GuardrailCreateResponse
 Types.g: public sealed record HandleCloseRequest
 Types.g: public sealed record HandleCloseResponse
-Types.g: public sealed record HostBlockingCallInAsyncContextRequest
-Types.g: public sealed record HostBlockingCallInAsyncContextResponse
 Types.g: public sealed record HostCallbackOpenRequest
 Types.g: public sealed record HostCallbackOpenResponse
 Types.g: public sealed record HostDurableStepOptions
 Types.g: public sealed record HostHandlersAddRequest
 Types.g: public sealed record HostHandlersAddResponse
 Types.g: public sealed record HostModelRequest
+Types.g: public sealed record HostOptionsValidateRequest
+Types.g: public sealed record HostOptionsValidateResponse
+Types.g: public sealed record HostValueRequireRequest
+Types.g: public sealed record HostValueRequireResponse
 Types.g: public sealed record HttpRoutePlan
 Types.g: public sealed record HttpServerAddressRequest
 Types.g: public sealed record HttpServerAddressResponse
@@ -7183,6 +7247,8 @@ Types.g: public sealed record McpServerErrorRequest
 Types.g: public sealed record McpServerErrorResponse
 Types.g: public sealed record McpServerHandleRequest
 Types.g: public sealed record McpServerHandleResponse
+Types.g: public sealed record McpServerRegisterRequest
+Types.g: public sealed record McpServerRegisterResponse
 Types.g: public sealed record McpServerServeStdioRequest
 Types.g: public sealed record McpServerServeStdioResponse
 Types.g: public sealed record McpTransportAgentToolsRequest
@@ -7244,6 +7310,8 @@ Types.g: public sealed record MetricsRecordErrorRequest
 Types.g: public sealed record MetricsRecordErrorResponse
 Types.g: public sealed record MetricsSnapshotRequest
 Types.g: public sealed record MetricsSnapshotResponse
+Types.g: public sealed record ModelArgumentCheckRequest
+Types.g: public sealed record ModelArgumentCheckResponse
 Types.g: public sealed record ModelCacheableTextRequest
 Types.g: public sealed record ModelCacheableTextResponse
 Types.g: public sealed record ModelCacheableTextResponseBlock
@@ -7311,6 +7379,8 @@ Types.g: public sealed record PermissionsExplainFileToolRequest
 Types.g: public sealed record PermissionsExplainFileToolResponse
 Types.g: public sealed record PermissionsRemoveRequest
 Types.g: public sealed record PermissionsRemoveResponse
+Types.g: public sealed record PersistenceArgumentCheckRequest
+Types.g: public sealed record PersistenceArgumentCheckResponse
 Types.g: public sealed record PersistenceAwaitDurableAckRequest
 Types.g: public sealed record PersistenceAwaitDurableAckResponse
 Types.g: public sealed record PersistenceCreateRequest
@@ -7588,6 +7658,8 @@ Types.g: public sealed record SqlitePathIsMemoryRequest
 Types.g: public sealed record SqlitePathIsMemoryResponse
 Types.g: public sealed record StatisticsPercentilesRequest
 Types.g: public sealed record StatisticsPercentilesResponse
+Types.g: public sealed record StreamDemandValidateRequest
+Types.g: public sealed record StreamDemandValidateResponse
 Types.g: public sealed record SubagentDefinitionNormalizeRequest
 Types.g: public sealed record SubagentDefinitionNormalizeResponse
 Types.g: public sealed record SubagentGuardCheckRequest

@@ -366,7 +366,7 @@ def test_native_runner_return_direct_skips_follow_up_model_call():
 
 
 @pytest.mark.asyncio
-async def test_native_runner_async_tool_uses_captured_loop_and_rejects_direct_blocking():
+async def test_native_runner_async_tool_uses_captured_loop():
     caller_loop = asyncio.get_running_loop()
 
     class LocalMockModel:
@@ -412,11 +412,6 @@ async def test_native_runner_async_tool_uses_captured_loop_and_rejects_direct_bl
         max_turns=3,
         artifact_barrier=False,
     )
-
-    from ish.errors import BlockingCallInAsyncContextError
-
-    with pytest.raises(BlockingCallInAsyncContextError, match="use the asynchronous form of the call"):
-        runner.run_sync({"trace_id": "tr_loop_guard", "system_prompt": "", "user_prompt": "go"})
 
     result = await asyncio.to_thread(runner.run_sync, {"trace_id": "tr_loop_safe", "system_prompt": "", "user_prompt": "go"})
     assert result.get("content") == "done"

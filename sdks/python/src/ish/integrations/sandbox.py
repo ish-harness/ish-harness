@@ -109,6 +109,8 @@ def filesystem_tools(sandbox_or_path: Union[LocalSandbox, str, Path, None]=None,
     """Calls Rust operation sandbox.tools and returns Rust's filesystem tool set bound to a sandbox: sandbox_or_path is a
     LocalSandbox (ProcessSandbox, KernelSandbox), or the root directory of a new LocalSandbox (root_dir when None), which
     the returned tool set owns."""
+    # The host fact (is it a sandbox or a path) goes to Rust, which refuses a value that is neither.
+    _ish_core._require_value('sandbox_or_path', sandbox_or_path, matches=isinstance(sandbox_or_path, (LocalSandbox, str, Path, type(None))))
     owned = None if isinstance(sandbox_or_path, LocalSandbox) else LocalSandbox(sandbox_or_path if sandbox_or_path is not None else root_dir)
     sandbox = sandbox_or_path if owned is None else owned
     try:

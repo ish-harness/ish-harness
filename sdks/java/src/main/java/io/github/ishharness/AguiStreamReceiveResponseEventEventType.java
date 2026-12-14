@@ -5,37 +5,67 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. A value a newer Rust adds decodes as UNKNOWN_VALUE. */
-public enum AguiStreamReceiveResponseEventEventType {
-  THOUGHT("thought"),
-  TOKEN("token"),
-  TOOL_CALL("tool_call"),
-  TOOL_RESULT("tool_result"),
-  TODOS_UPDATED("todos_updated"),
-  SUBAGENT_EVENT("subagent_event"),
-  APPROVAL_REQUIRED("approval_required"),
-  WIDGET("widget"),
-  STATUS("status"),
-  DONE("done"),
-  /** A value this SDK does not know, sent by a newer Rust; it has no schema string. */
-  UNKNOWN_VALUE(null);
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class AguiStreamReceiveResponseEventEventType {
+  /** The schema string "thought". */
+  public static final AguiStreamReceiveResponseEventEventType THOUGHT = new AguiStreamReceiveResponseEventEventType("thought");
+  /** The schema string "token". */
+  public static final AguiStreamReceiveResponseEventEventType TOKEN = new AguiStreamReceiveResponseEventEventType("token");
+  /** The schema string "tool_call". */
+  public static final AguiStreamReceiveResponseEventEventType TOOL_CALL = new AguiStreamReceiveResponseEventEventType("tool_call");
+  /** The schema string "tool_result". */
+  public static final AguiStreamReceiveResponseEventEventType TOOL_RESULT = new AguiStreamReceiveResponseEventEventType("tool_result");
+  /** The schema string "todos_updated". */
+  public static final AguiStreamReceiveResponseEventEventType TODOS_UPDATED = new AguiStreamReceiveResponseEventEventType("todos_updated");
+  /** The schema string "subagent_event". */
+  public static final AguiStreamReceiveResponseEventEventType SUBAGENT_EVENT = new AguiStreamReceiveResponseEventEventType("subagent_event");
+  /** The schema string "approval_required". */
+  public static final AguiStreamReceiveResponseEventEventType APPROVAL_REQUIRED = new AguiStreamReceiveResponseEventEventType("approval_required");
+  /** The schema string "widget". */
+  public static final AguiStreamReceiveResponseEventEventType WIDGET = new AguiStreamReceiveResponseEventEventType("widget");
+  /** The schema string "status". */
+  public static final AguiStreamReceiveResponseEventEventType STATUS = new AguiStreamReceiveResponseEventEventType("status");
+  /** The schema string "done". */
+  public static final AguiStreamReceiveResponseEventEventType DONE = new AguiStreamReceiveResponseEventEventType("done");
+
+  private static final List<AguiStreamReceiveResponseEventEventType> VALUES = List.of(THOUGHT, TOKEN, TOOL_CALL, TOOL_RESULT, TODOS_UPDATED, SUBAGENT_EVENT, APPROVAL_REQUIRED, WIDGET, STATUS, DONE);
 
   private final String value;
 
-  AguiStreamReceiveResponseEventEventType(String value) {
+  private AguiStreamReceiveResponseEventEventType(String value) {
     this.value = value;
   }
 
-  /** The schema string (null for UNKNOWN_VALUE). */
+  /** The schema string. */
   @JsonValue
   public String value() {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is UNKNOWN_VALUE. */
+  /** The known values, in schema order. */
+  public static AguiStreamReceiveResponseEventEventType[] values() {
+    return VALUES.toArray(new AguiStreamReceiveResponseEventEventType[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static AguiStreamReceiveResponseEventEventType fromValue(String value) {
-    for (AguiStreamReceiveResponseEventEventType candidate : values()) if (candidate.value != null && candidate.value.equals(value)) return candidate;
-    return UNKNOWN_VALUE;
+    for (AguiStreamReceiveResponseEventEventType candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new AguiStreamReceiveResponseEventEventType(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof AguiStreamReceiveResponseEventEventType that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

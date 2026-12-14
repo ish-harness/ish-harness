@@ -9,11 +9,13 @@ import java.util.*;
  * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
  *
  * @param handle the handle member
+ * @param hasHandler the has_handler member (optional)
  * @param name the name member
  * @param extra members the schema does not name
  */
 public record A2aEndpointRegisterRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
+    @JsonProperty("has_handler") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean hasHandler,
     @JsonProperty("name") @JsonInclude(JsonInclude.Include.ALWAYS) String name,
     @JsonAnySetter Map<String, Object> extra
 ) {
@@ -44,6 +46,7 @@ public record A2aEndpointRegisterRequest(
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
+    $b.hasHandler = hasHandler;
     $b.name = name;
     $b.extra = extra;
     return $b;
@@ -52,6 +55,7 @@ public record A2aEndpointRegisterRequest(
   /** Builder of {@link A2aEndpointRegisterRequest}. */
   public static final class Builder {
     private String handle = "";
+    private Boolean hasHandler;
     private String name = "";
     private Map<String, Object> extra;
 
@@ -65,6 +69,17 @@ public record A2aEndpointRegisterRequest(
      */
     public Builder handle(String value) {
       this.handle = value;
+      return this;
+    }
+
+    /**
+     * Sets hasHandler.
+     *
+     * @param value the has_handler member (optional)
+     * @return this builder
+     */
+    public Builder hasHandler(Boolean value) {
+      this.hasHandler = value;
       return this;
     }
 
@@ -96,7 +111,7 @@ public record A2aEndpointRegisterRequest(
      * @return the value
      */
     public A2aEndpointRegisterRequest build() {
-      return new A2aEndpointRegisterRequest(handle, name, extra);
+      return new A2aEndpointRegisterRequest(handle, hasHandler, name, extra);
     }
   }
 }

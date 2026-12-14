@@ -35,7 +35,7 @@ public sealed partial class IshClient
     /// response data; Rust validates the operation name and the payload.</summary>
     public JsonElement CallWithHandlers(string operation, object payload, HostHandlers handlers, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(operation); ArgumentNullException.ThrowIfNull(handlers);
+        AgentRules.Required(nameof(operation), operation); AgentRules.Required(nameof(handlers), handlers);
         return Decode<JsonElement>(CallHostRaw(JsonSerializer.SerializeToElement(operation, IshJson.Options), payload, handlers, cancellationToken));
     }
 
@@ -130,7 +130,7 @@ def host_table_entries(T, hc):
         dec = (lambda e: f"Decode<{resp}>({e})") if info else (lambda e: e)
         L += [_summary(f"Runs {name} (the completion entry point) and serves its requests from handlers by handler name; cancelling cancellationToken cancels the call in Rust.", "    "),
               f"    public {resp} {name}({req} req, HostHandlers handlers, CancellationToken cancellationToken = default)", "    {",
-              "        ArgumentNullException.ThrowIfNull(handlers);",
+              "        AgentRules.Required(nameof(handlers), handlers);",
               *([f"        {pre.strip()}"] if pre else []),
               "        var payload = IshJson.Bytes(req);",
               f"        return {dec(f'Complete(Table(handlers), cancellationToken, (user, token) => {run})')};", "    }", "",
@@ -153,7 +153,7 @@ def render(spec, T, typed, hc):
     L += HELPERS.replace("@@HOST_HANDLERS@@", callbacks.csharp_host_handlers().rstrip("\n")).replace("@@FIELD@@", field).replace("@@METHODS@@", "\n" + "\n".join(methods).rstrip("\n") + "\n").rstrip("\n").splitlines() + [""]
 
     # ---- McpServer ----
-    tmpl = mcp["name_template"]
+    rgq, rgs = typed["mcp.server.register"]
     descriptors = "IReadOnlyDictionary<string, object?>"
     L += ["/// <summary>Serves MCP over JSON-RPC. Rust parses, dispatches and completes every message; the host supplies the tool,",
           "/// resource, template, prompt and completion handlers it registers here. Rust passes a tool, template or prompt",
@@ -166,27 +166,24 @@ def render(spec, T, typed, hc):
         L.append(f"    private readonly List<{descriptors}> {fld} = [];")
     L += ["", "    /// <summary>Creates a server. name and version are reported by initialize; null leaves Rust's defaults.</summary>",
           "    public McpServer(IshClient client, string? name = null, string? version = null)", "    {",
-          "        this.client = client ?? throw new ArgumentNullException(nameof(client));", "        this.name = name;", "        this.version = version;", "    }", "",
+          "        this.client = Functions.RequireClient(client);", "        this.name = name;", "        this.version = version;", "    }", "",
           "    /// <summary>Sets the instructions text returned by initialize.</summary>",
           "    public void SetInstructions(string text)", "    {", "        lock (gate) instructions = text;", "    }", "",
           "    /// <summary>Sets the items per tools/resources/prompts list page (Rust's default when never set).</summary>",
           "    public void SetCatalogPageSize(long size)", "    {", "        lock (gate) catalogPageSize = size;", "    }", ""]
     for kind, fld, key in mcp["kinds"]:
         m = pascal(kind)
-        handler_name = '$"' + tmpl.replace("{kind}", kind).replace("{key}", "{key}") + '"'
         L += [f"    /// <summary>Lists a {kind} descriptor ({key} is required) and serves it with handler. The first descriptor of a {key} wins.</summary>",
               f"    public void Add{m}({descriptors} descriptor, HostHandler handler)", "    {",
-              "        ArgumentNullException.ThrowIfNull(descriptor);", "        ArgumentNullException.ThrowIfNull(handler);",
-              f'        if (Text(descriptor, "{key}") is not {{ }} key)',
-              f'            throw new ArgumentException("{kind} needs a string {key}", nameof(descriptor));',
+              f'        var registered = client.McpServerRegister(new {rgq} {{ {f(rgq, "kind")} = "{kind}", {f(rgq, "descriptor")} = descriptor, {f(rgq, "has_handler")} = handler is not null }}).{f(rgs, "handler")};',
               "        lock (gate)", "        {", f"            {fld}.Add(descriptor);",
-              f"            handlers.TryAdd({handler_name}, " + ('Binary(handler, Text(descriptor, "mimeType"))' if kind in MCP_BINARY_KINDS else "handler") + ");",
+              f"            handlers.TryAdd(registered, " + ('Binary(handler!, Text(descriptor, "mimeType"))' if kind in MCP_BINARY_KINDS else "handler!") + ");",
               "        }", "    }", "",
               f"    /// <summary>{m} with an asynchronous handler; HandleRequestAsync awaits it (a blocking HandleRequest refuses a pending task: async_handler_in_sync_call); it gets its request's CancellationToken.</summary>",
               f"    public void Add{m}({descriptors} descriptor, Func<JsonElement, CancellationToken, ValueTask<object?>> handler) => Add{m}(descriptor, HostHandlers.Bridge(handler));", ""]
     for fixed in mcp["fixed"]:
         L += [f"    /// <summary>Serves the {fixed} handler.</summary>", f"    public void Set{pascal(fixed)}(HostHandler handler)", "    {",
-              "        ArgumentNullException.ThrowIfNull(handler);", f'        lock (gate) handlers["{fixed}"] = handler;', "    }", "",
+              "        AgentRules.Required(nameof(handler), handler);", f'        lock (gate) handlers["{fixed}"] = handler;', "    }", "",
               f"    /// <summary>Set{pascal(fixed)} with an asynchronous handler (see HostHandlers.Bridge).</summary>",
               f"    public void Set{pascal(fixed)}(Func<JsonElement, CancellationToken, ValueTask<object?>> handler) => Set{pascal(fixed)}(HostHandlers.Bridge(handler));", ""]
     L += ["    private static string? Text(IReadOnlyDictionary<string, object?> descriptor, string key) =>",
@@ -224,14 +221,14 @@ def render(spec, T, typed, hc):
           "public sealed class A2ARouter : IDisposable", "{", "    private readonly IshClient client;", "    private readonly object gate = new();", "    private readonly Dictionary<string, HostHandler> endpoints = new();", "",
           "    /// <summary>Creates the Rust message log; null limits leave Rust's defaults.</summary>",
           "    public A2ARouter(IshClient client, long? maxMessages = null, long? maxBytes = null)", "    {",
-          "        this.client = client ?? throw new ArgumentNullException(nameof(client));",
+          "        this.client = Functions.RequireClient(client);",
           f"        Handle = client.A2aCreate(new {t('a2a.create')} {{ {f(t('a2a.create'), 'max_messages')} = maxMessages, {f(t('a2a.create'), 'max_bytes')} = maxBytes }}).{f(typed['a2a.create'][1], 'handle')};",
           "    }", "",
           "    /// <summary>The Rust a2a handle id.</summary>", "    public string Handle { get; }", "",
           "    /// <summary>Registers the endpoint in Rust and serves it with handler; args is the message.</summary>",
-          "    public void RegisterEndpoint(string name, HostHandler handler)", "    {", "        ArgumentNullException.ThrowIfNull(handler);",
-          f"        client.A2aEndpointRegister(new {t('a2a.endpoint.register')} {{ {h('a2a.endpoint.register')}, {f(t('a2a.endpoint.register'), 'name')} = name }});",
-          "        lock (gate) endpoints[name] = handler;", "    }", "",
+          "    public void RegisterEndpoint(string name, HostHandler handler)", "    {",
+          f"        client.A2aEndpointRegister(new {t('a2a.endpoint.register')} {{ {h('a2a.endpoint.register')}, {f(t('a2a.endpoint.register'), 'name')} = name, {f(t('a2a.endpoint.register'), 'has_handler')} = handler is not null }});",
+          "        lock (gate) endpoints[name] = handler!;", "    }", "",
           "    /// <summary>RegisterEndpoint with an asynchronous handler (see HostHandlers.Bridge).</summary>",
           "    public void RegisterEndpoint(string name, Func<JsonElement, CancellationToken, ValueTask<object?>> handler) => RegisterEndpoint(name, HostHandlers.Bridge(handler));", "",
           "    /// <summary>Removes the endpoint in Rust and drops its handler; reports whether Rust knew the endpoint.</summary>",
@@ -255,9 +252,9 @@ def render(spec, T, typed, hc):
           "        IshClient.OnPool(() => Request(sender, recipient, action, payload, cancellationToken));", "",
           "    /// <summary>Records and routes a message in Rust without running a handler; returns Rust's routing answer.</summary>",
           f"    public {typed['a2a.message.route'][1]} Route(object message) => client.A2aMessageRoute(new {t('a2a.message.route')} {{ {h('a2a.message.route')}, {f(t('a2a.message.route'), 'message')} = Fields(message) }});", "",
+          "    // A message that is not a JSON object has no fields to send: Rust refuses the missing message.",
           "    private static Dictionary<string, object?> Fields(object message) =>",
-          "        JsonSerializer.SerializeToElement(message, IshJson.Options).Deserialize<Dictionary<string, object?>>(IshJson.Options)",
-          '            ?? throw new ArgumentException("message must be a JSON object", nameof(message));', "",
+          "        JsonSerializer.SerializeToElement(message, IshJson.Options).Deserialize<Dictionary<string, object?>>(IshJson.Options)!;", "",
           "    /// <summary>Rust's message log statistics.</summary>",
           f"    public {typed['a2a.stats'][1]} Stats() => client.A2aStats(new {t('a2a.stats')} {{ {h('a2a.stats')} }});", "",
           "    /// <summary>Asks Rust to build a message (identity and timestamp are Rust's) and returns it for Send.</summary>",
@@ -282,14 +279,14 @@ def render(spec, T, typed, hc):
           "public sealed class ACPServer : IDisposable", "{", "    private readonly IshClient client;", "    private readonly object gate = new();", "    private readonly Dictionary<string, HostHandler> handlers = new();", "",
           "    /// <summary>Creates the Rust ACP manager.</summary>",
           "    public ACPServer(IshClient client)", "    {",
-          "        this.client = client ?? throw new ArgumentNullException(nameof(client));",
+          "        this.client = Functions.RequireClient(client);",
           f"        Handle = client.AcpCreate(new {typed['acp.create'][0]}()).{f(typed['acp.create'][1], 'handle')};", "    }", "",
           "    /// <summary>The Rust acp handle id.</summary>", "    public string Handle { get; }", "",
           "    /// <summary>Serves the agent turns Rust asks for with runner.</summary>",
-          "    public void SetRunner(ACPAgentRunner runner)", "    {", "        ArgumentNullException.ThrowIfNull(runner);",
+          "    public void SetRunner(ACPAgentRunner runner)", "    {", "        AgentRules.Required(nameof(runner), runner);",
           "        SetRunner((prompt, session, token) => ValueTask.FromResult(runner(prompt, session, token)));", "    }", "",
           "    /// <summary>SetRunner with an asynchronous runner; the native callback waits for it and the runner gets the call's CancellationToken.</summary>",
-          "    public void SetRunner(Func<string, string, CancellationToken, ValueTask<string>> runner)", "    {", "        ArgumentNullException.ThrowIfNull(runner);",
+          "    public void SetRunner(Func<string, string, CancellationToken, ValueTask<string>> runner)", "    {", "        AgentRules.Required(nameof(runner), runner);",
           f'        lock (gate) handlers["{fixed_acp}"] = (args, token) => runner(args.TryGetProperty("prompt", out var prompt) && prompt.ValueKind == JsonValueKind.String ? prompt.GetString()! : "", '
           'args.TryGetProperty("session_id", out var session) && session.ValueKind == JsonValueKind.String ? session.GetString()! : "", token).AsTask().GetAwaiter().GetResult();',
           "    }", "",

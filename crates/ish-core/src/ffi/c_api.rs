@@ -13,7 +13,7 @@ pub extern "C" fn ish_ffi_abi_version() -> u32 {
     // Every host calls this first. From here on Rust threads may run at any time, so the library
     // stays mapped even if the host unloads it (see `pin`).
     super::pin::pin_library();
-    0x0002_0000
+    0x0003_0000
 }
 
 /// Pass operation and payload as UTF-8, NUL-terminated strings. The return
@@ -1125,10 +1125,7 @@ pub unsafe extern "C" fn ish_ffi_persistence_open_connector(
                 .and_then(serde_json::Value::as_str),
         )
         .map_err(super::invalid_argument)?;
-        let scan_mode = match options.get("scan_mode") {
-            None | Some(serde_json::Value::Null) => false,
-            Some(value) => value.as_bool().ok_or("scan_mode must be a boolean")?,
-        };
+        let scan_mode = super::storage_rules::connector_scan_mode(&options)?;
         let connector: SharedStorageConnector = Arc::new(CStorageConnector {
             callback: on_storage,
             release_result,
@@ -5682,7 +5679,7 @@ mod c_host_handler_tests {
 
     #[test]
     fn abi_minor_version_is_116() {
-        assert_eq!(ish_ffi_abi_version(), 0x0002_0000);
+        assert_eq!(ish_ffi_abi_version(), 0x0003_0000);
         // The standalone ish-server binary reports the same version without linking ish-core.
         assert_eq!(ish_ffi_abi_version(), ish_data_plane::abi::C_ABI_VERSION);
     }

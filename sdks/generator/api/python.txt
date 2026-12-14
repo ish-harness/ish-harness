@@ -6,7 +6,7 @@ ish.client: __all__ CancellationToken
 ish.client: __all__ IshClient
 ish.client: async def IshClient.a2a_clear_async(self, _request: dto.A2aClearRequest | Mapping[str, Any] | None=None, /, *, handle: str) -> dto.A2aClearResponse
 ish.client: async def IshClient.a2a_create_async(self, _request: dto.A2aCreateRequest | Mapping[str, Any] | None=None, /, *, max_messages: int | None=None, max_bytes: int | None=None) -> dto.A2aCreateResponse
-ish.client: async def IshClient.a2a_endpoint_register_async(self, _request: dto.A2aEndpointRegisterRequest | Mapping[str, Any] | None=None, /, *, handle: str, name: str, **extra: Any) -> dto.A2aEndpointRegisterResponse
+ish.client: async def IshClient.a2a_endpoint_register_async(self, _request: dto.A2aEndpointRegisterRequest | Mapping[str, Any] | None=None, /, *, handle: str, has_handler: bool | None=None, name: str, **extra: Any) -> dto.A2aEndpointRegisterResponse
 ish.client: async def IshClient.a2a_endpoint_unregister_async(self, _request: dto.A2aEndpointUnregisterRequest | Mapping[str, Any] | None=None, /, *, handle: str, name: str, **extra: Any) -> dto.A2aEndpointUnregisterResponse
 ish.client: async def IshClient.a2a_history_async(self, _request: dto.A2aHistoryRequest | Mapping[str, Any] | None=None, /, *, handle: str, correlation_id: str | None=None, limit: int | None=None) -> dto.A2aHistoryResponse
 ish.client: async def IshClient.a2a_limits_async(self, _request: dto.A2aLimitsRequest | Mapping[str, Any] | None=None, /) -> dto.A2aLimitsResponse
@@ -33,6 +33,7 @@ ish.client: async def IshClient.agent_stream_close_async(self, _request: dto.Age
 ish.client: async def IshClient.agent_stream_event_async(self, _request: dto.AgentStreamEventRequest | Mapping[str, Any] | None=None, /, *, stream: str) -> dto.AgentStreamEventResponse
 ish.client: async def IshClient.agent_stream_open_async(self, _request: dto.AgentStreamOpenRequest | Mapping[str, Any] | None=None, /) -> dto.AgentStreamOpenResponse
 ish.client: async def IshClient.agent_stream_result_async(self, _request: dto.AgentStreamResultRequest | Mapping[str, Any] | None=None, /, *, stream: str) -> dto.AgentStreamResultResponse
+ish.client: async def IshClient.agent_subagent_require_executor_async(self, _request: dto.AgentSubagentRequireExecutorRequest | Mapping[str, Any] | None=None, /, *, execute: bool, agent: bool) -> dto.AgentSubagentRequireExecutorResponse
 ish.client: async def IshClient.agents_md_append_async(self, _request: dto.AgentsMdAppendRequest | Mapping[str, Any] | None=None, /, *, handle: str, content: str | None=None) -> dto.AgentsMdAppendResponse
 ish.client: async def IshClient.agents_md_append_pitfall_async(self, _request: dto.AgentsMdAppendPitfallRequest | Mapping[str, Any] | None=None, /, *, handle: str, pitfall: str | None=None, context: str | None=None) -> dto.AgentsMdAppendPitfallResponse
 ish.client: async def IshClient.agents_md_create_async(self, _request: dto.AgentsMdCreateRequest | Mapping[str, Any] | None=None, /, *, path: str | None=None, file_path: str | None=None) -> dto.AgentsMdCreateResponse
@@ -229,8 +230,9 @@ ish.client: async def IshClient.guardrail_check_all_async(self, _request: dto.Gu
 ish.client: async def IshClient.guardrail_check_async(self, _request: dto.GuardrailCheckRequest | Mapping[str, Any] | None=None, /, *, handle: str, payload: str) -> dto.GuardrailCheckResponse
 ish.client: async def IshClient.guardrail_create_async(self, _request: dto.GuardrailCreateRequest | Mapping[str, Any] | None=None, /, *, denied_commands: list[Any] | None=None, blocked_keywords: list[Any] | None=None) -> dto.GuardrailCreateResponse
 ish.client: async def IshClient.handle_close_async(self, _request: dto.HandleCloseRequest | Mapping[str, Any] | None=None, /, *, handle: str) -> dto.HandleCloseResponse
-ish.client: async def IshClient.host_blocking_call_in_async_context_async(self, _request: dto.HostBlockingCallInAsyncContextRequest | Mapping[str, Any] | None=None, /, *, call: str) -> dto.HostBlockingCallInAsyncContextResponse
 ish.client: async def IshClient.host_handlers_add_async(self, _request: dto.HostHandlersAddRequest | Mapping[str, Any] | None=None, /, *, table: list[Any] | None=None, names: list[Any]) -> dto.HostHandlersAddResponse
+ish.client: async def IshClient.host_options_validate_async(self, _request: dto.HostOptionsValidateRequest | Mapping[str, Any] | None=None, /, *, kind: str, options: list[Any]) -> dto.HostOptionsValidateResponse
+ish.client: async def IshClient.host_value_require_async(self, _request: dto.HostValueRequireRequest | Mapping[str, Any] | None=None, /, *, rule: str, kind: str, name: str | None=None, matches: bool | None=None) -> dto.HostValueRequireResponse
 ish.client: async def IshClient.http_server_address_async(self, _request: dto.HttpServerAddressRequest | Mapping[str, Any] | None=None, /, *, handle: str) -> dto.HttpServerAddressResponse
 ish.client: async def IshClient.http_server_start_async(self, _request: dto.HttpServerStartRequest | Mapping[str, Any] | None=None, /, *, handle: str) -> dto.HttpServerStartResponse
 ish.client: async def IshClient.http_server_stop_async(self, _request: dto.HttpServerStopRequest | Mapping[str, Any] | None=None, /, *, handle: str, timeout_ms: int | None=None) -> dto.HttpServerStopResponse
@@ -250,6 +252,7 @@ ish.client: async def IshClient.mcp_server_complete_tool_async(self, _request: d
 ish.client: async def IshClient.mcp_server_dispatch_async(self, _request: dto.McpServerDispatchRequest | Mapping[str, Any] | None=None, /, *, catalog_page_size: int | None=None, request: Any, server_name: str | None=None, server_version: str | None=None, tools: list[Any] | None=None, resources: list[Any] | None=None, resource_templates: list[Any] | None=None, prompts: list[Any] | None=None, instructions: str | None=None) -> dto.McpServerDispatchResponse
 ish.client: async def IshClient.mcp_server_error_async(self, _request: dto.McpServerErrorRequest | Mapping[str, Any] | None=None, /, *, id: Any, code: int | None=None, message: str | None=None, failure_kind: str | None=None) -> dto.McpServerErrorResponse
 ish.client: async def IshClient.mcp_server_handle_async(self, _request: dto.McpServerHandleRequest | Mapping[str, Any] | None=None, /, *, request: Any, server_name: str | None=None, server_version: str | None=None, tools: list[Any] | None=None, resources: list[Any] | None=None, resource_templates: list[Any] | None=None, prompts: list[Any] | None=None, instructions: str | None=None, catalog_page_size: int | None=None, handlers: HostHandlers, cancellation: CancellationToken | None=None) -> dto.McpServerHandleResponse
+ish.client: async def IshClient.mcp_server_register_async(self, _request: dto.McpServerRegisterRequest | Mapping[str, Any] | None=None, /, *, kind: str, descriptor: Any, has_handler: bool) -> dto.McpServerRegisterResponse
 ish.client: async def IshClient.mcp_server_serve_stdio_async(self, _request: dto.McpServerServeStdioRequest | Mapping[str, Any] | None=None, /, *, server_name: str | None=None, server_version: str | None=None, tools: list[Any] | None=None, resources: list[Any] | None=None, resource_templates: list[Any] | None=None, prompts: list[Any] | None=None, instructions: str | None=None, max_line_bytes: int | None=None, catalog_page_size: int | None=None, handlers: HostHandlers, cancellation: CancellationToken | None=None) -> dto.McpServerServeStdioResponse
 ish.client: async def IshClient.mcp_transport_agent_tools_async(self, _request: dto.McpTransportAgentToolsRequest | Mapping[str, Any] | None=None, /, *, handle: str) -> dto.McpTransportAgentToolsResponse
 ish.client: async def IshClient.mcp_transport_call_async(self, _request: dto.McpTransportCallRequest | Mapping[str, Any] | None=None, /, *, handle: str, action: str, params: dict[str, Any] | None=None) -> dto.McpTransportCallResponse
@@ -279,6 +282,7 @@ ish.client: async def IshClient.metrics_on_lifecycle_async(self, _request: dto.M
 ish.client: async def IshClient.metrics_record_call_async(self, _request: dto.MetricsRecordCallRequest | Mapping[str, Any] | None=None, /, *, handle: str, entity_type: str | None=None, duration_ms: float | None=None) -> dto.MetricsRecordCallResponse
 ish.client: async def IshClient.metrics_record_error_async(self, _request: dto.MetricsRecordErrorRequest | Mapping[str, Any] | None=None, /, *, handle: str) -> dto.MetricsRecordErrorResponse
 ish.client: async def IshClient.metrics_snapshot_async(self, _request: dto.MetricsSnapshotRequest | Mapping[str, Any] | None=None, /, *, handle: str) -> dto.MetricsSnapshotResponse
+ish.client: async def IshClient.model_argument_check_async(self, _request: dto.ModelArgumentCheckRequest | Mapping[str, Any] | None=None, /, *, field: str, host_provider: bool, config: bool) -> dto.ModelArgumentCheckResponse
 ish.client: async def IshClient.model_cacheable_text_async(self, _request: dto.ModelCacheableTextRequest | Mapping[str, Any] | None=None, /, *, content: str) -> dto.ModelCacheableTextResponse
 ish.client: async def IshClient.model_cascade_normalize_async(self, _request: dto.ModelCascadeNormalizeRequest | Mapping[str, Any] | None=None, /, *, providers: list[Any]) -> dto.ModelCascadeNormalizeResponse
 ish.client: async def IshClient.model_config_async(self, _request: dto.ModelConfigRequest | Mapping[str, Any] | None=None, /, *, provider: str | None=None, model: str | None=None, base_url: str | None=None, api_key: str | None=None, temperature: float | None=None, retry_attempts: int | None=None, max_output_tokens: int | None=None, timeout: float | None=None, reasoning_effort: str | None=None, store: bool | None=None, anthropic_prompt_caching: bool | None=None, stream_options_include_usage: bool | None=None, prompt_cost_per_million_tokens: float | None=None, completion_cost_per_million_tokens: float | None=None, cached_prompt_cost_per_million_tokens: float | None=None, cache_write_cost_per_million_tokens: float | None=None, extra_headers: dict[str, Any] | None=None, extra_body: dict[str, Any] | None=None, connect_timeout: float | None=None, retry_backoff_base: float | None=None, retry_backoff_max: float | None=None, sse_max_line_bytes: int | None=None) -> dto.ModelConfigResponse
@@ -303,6 +307,7 @@ ish.client: async def IshClient.permissions_create_async(self, _request: dto.Per
 ish.client: async def IshClient.permissions_describe_async(self, _request: dto.PermissionsDescribeRequest | Mapping[str, Any] | None=None, /, *, handle: str) -> dto.PermissionsDescribeResponse
 ish.client: async def IshClient.permissions_explain_file_tool_async(self, _request: dto.PermissionsExplainFileToolRequest | Mapping[str, Any] | None=None, /, *, handle: str, tool_name: str, path: str) -> dto.PermissionsExplainFileToolResponse
 ish.client: async def IshClient.permissions_remove_async(self, _request: dto.PermissionsRemoveRequest | Mapping[str, Any] | None=None, /, *, handle: str) -> dto.PermissionsRemoveResponse
+ish.client: async def IshClient.persistence_argument_check_async(self, _request: dto.PersistenceArgumentCheckRequest | Mapping[str, Any] | None=None, /, *, argument: str, kind: str) -> dto.PersistenceArgumentCheckResponse
 ish.client: async def IshClient.persistence_await_durable_ack_async(self, _request: dto.PersistenceAwaitDurableAckRequest | Mapping[str, Any] | None=None, /, *, handle: str, seq: int, timeout_ms: float | None=None) -> dto.PersistenceAwaitDurableAckResponse
 ish.client: async def IshClient.persistence_create_async(self, _request: dto.PersistenceCreateRequest | Mapping[str, Any] | None=None, /, *, sqlite_synchronous: str | None=None, sqlite_busy_timeout_ms: int | None=None, path: str | None=None, mode: str | None=None, overflow_policy: str | None=None, capacity: int | None=None) -> dto.PersistenceCreateResponse
 ish.client: async def IshClient.persistence_flush_async(self, _request: dto.PersistenceFlushRequest | Mapping[str, Any] | None=None, /, *, handle: str) -> dto.PersistenceFlushResponse
@@ -424,6 +429,7 @@ ish.client: async def IshClient.skills_remove_async(self, _request: dto.SkillsRe
 ish.client: async def IshClient.skills_search_async(self, _request: dto.SkillsSearchRequest | Mapping[str, Any] | None=None, /, *, handle: str, query: str | None=None, limit: int | None=None, records: bool | None=None) -> dto.SkillsSearchResponse
 ish.client: async def IshClient.sqlite_dsn_parse_async(self, _request: dto.SqliteDsnParseRequest | Mapping[str, Any] | None=None, /, *, dsn: str) -> dto.SqliteDsnParseResponse
 ish.client: async def IshClient.sqlite_path_is_memory_async(self, _request: dto.SqlitePathIsMemoryRequest | Mapping[str, Any] | None=None, /, *, path: str | None=None) -> dto.SqlitePathIsMemoryResponse
+ish.client: async def IshClient.stream_demand_validate_async(self, _request: dto.StreamDemandValidateRequest | Mapping[str, Any] | None=None, /, *, demand: int) -> dto.StreamDemandValidateResponse
 ish.client: async def IshClient.stream_sse_to_async(self, request: AgentRequest | Mapping[str, Any], on_frame: Callable[[str], Any], cancellation: CancellationToken | None=None) -> AgentResult
 ish.client: async def IshClient.stream_to_async(self, request: AgentRequest | Mapping[str, Any], on_event: Callable[[StreamEvent], Any], cancellation: CancellationToken | None=None) -> AgentResult
 ish.client: async def IshClient.stream_with_policy_async(self, request: AgentRequest | Mapping[str, Any], on_event: Callable[[StreamEvent], Any], policy: Callable[[dict[str, Any]], Any], cancellation: CancellationToken | None=None) -> AgentResult
@@ -489,7 +495,7 @@ ish.client: def IshClient.__exit__(self, *exc: object) -> None
 ish.client: def IshClient.__init__(self, library_path: str | None=None) -> None
 ish.client: def IshClient.a2a_clear(self, _request: dto.A2aClearRequest | Mapping[str, Any] | None=None, /, *, handle: str) -> dto.A2aClearResponse
 ish.client: def IshClient.a2a_create(self, _request: dto.A2aCreateRequest | Mapping[str, Any] | None=None, /, *, max_messages: int | None=None, max_bytes: int | None=None) -> dto.A2aCreateResponse
-ish.client: def IshClient.a2a_endpoint_register(self, _request: dto.A2aEndpointRegisterRequest | Mapping[str, Any] | None=None, /, *, handle: str, name: str, **extra: Any) -> dto.A2aEndpointRegisterResponse
+ish.client: def IshClient.a2a_endpoint_register(self, _request: dto.A2aEndpointRegisterRequest | Mapping[str, Any] | None=None, /, *, handle: str, has_handler: bool | None=None, name: str, **extra: Any) -> dto.A2aEndpointRegisterResponse
 ish.client: def IshClient.a2a_endpoint_unregister(self, _request: dto.A2aEndpointUnregisterRequest | Mapping[str, Any] | None=None, /, *, handle: str, name: str, **extra: Any) -> dto.A2aEndpointUnregisterResponse
 ish.client: def IshClient.a2a_history(self, _request: dto.A2aHistoryRequest | Mapping[str, Any] | None=None, /, *, handle: str, correlation_id: str | None=None, limit: int | None=None) -> dto.A2aHistoryResponse
 ish.client: def IshClient.a2a_limits(self, _request: dto.A2aLimitsRequest | Mapping[str, Any] | None=None, /) -> dto.A2aLimitsResponse
@@ -516,6 +522,7 @@ ish.client: def IshClient.agent_stream_close(self, _request: dto.AgentStreamClos
 ish.client: def IshClient.agent_stream_event(self, _request: dto.AgentStreamEventRequest | Mapping[str, Any] | None=None, /, *, stream: str) -> dto.AgentStreamEventResponse
 ish.client: def IshClient.agent_stream_open(self, _request: dto.AgentStreamOpenRequest | Mapping[str, Any] | None=None, /) -> dto.AgentStreamOpenResponse
 ish.client: def IshClient.agent_stream_result(self, _request: dto.AgentStreamResultRequest | Mapping[str, Any] | None=None, /, *, stream: str) -> dto.AgentStreamResultResponse
+ish.client: def IshClient.agent_subagent_require_executor(self, _request: dto.AgentSubagentRequireExecutorRequest | Mapping[str, Any] | None=None, /, *, execute: bool, agent: bool) -> dto.AgentSubagentRequireExecutorResponse
 ish.client: def IshClient.agents_md_append(self, _request: dto.AgentsMdAppendRequest | Mapping[str, Any] | None=None, /, *, handle: str, content: str | None=None) -> dto.AgentsMdAppendResponse
 ish.client: def IshClient.agents_md_append_pitfall(self, _request: dto.AgentsMdAppendPitfallRequest | Mapping[str, Any] | None=None, /, *, handle: str, pitfall: str | None=None, context: str | None=None) -> dto.AgentsMdAppendPitfallResponse
 ish.client: def IshClient.agents_md_create(self, _request: dto.AgentsMdCreateRequest | Mapping[str, Any] | None=None, /, *, path: str | None=None, file_path: str | None=None) -> dto.AgentsMdCreateResponse
@@ -713,8 +720,9 @@ ish.client: def IshClient.guardrail_check(self, _request: dto.GuardrailCheckRequ
 ish.client: def IshClient.guardrail_check_all(self, _request: dto.GuardrailCheckAllRequest | Mapping[str, Any] | None=None, /, *, handles: list[Any], stage: str, payload: str) -> dto.GuardrailCheckAllResponse
 ish.client: def IshClient.guardrail_create(self, _request: dto.GuardrailCreateRequest | Mapping[str, Any] | None=None, /, *, denied_commands: list[Any] | None=None, blocked_keywords: list[Any] | None=None) -> dto.GuardrailCreateResponse
 ish.client: def IshClient.handle_close(self, _request: dto.HandleCloseRequest | Mapping[str, Any] | None=None, /, *, handle: str) -> dto.HandleCloseResponse
-ish.client: def IshClient.host_blocking_call_in_async_context(self, _request: dto.HostBlockingCallInAsyncContextRequest | Mapping[str, Any] | None=None, /, *, call: str) -> dto.HostBlockingCallInAsyncContextResponse
 ish.client: def IshClient.host_handlers_add(self, _request: dto.HostHandlersAddRequest | Mapping[str, Any] | None=None, /, *, table: list[Any] | None=None, names: list[Any]) -> dto.HostHandlersAddResponse
+ish.client: def IshClient.host_options_validate(self, _request: dto.HostOptionsValidateRequest | Mapping[str, Any] | None=None, /, *, kind: str, options: list[Any]) -> dto.HostOptionsValidateResponse
+ish.client: def IshClient.host_value_require(self, _request: dto.HostValueRequireRequest | Mapping[str, Any] | None=None, /, *, rule: str, kind: str, name: str | None=None, matches: bool | None=None) -> dto.HostValueRequireResponse
 ish.client: def IshClient.http_server_address(self, _request: dto.HttpServerAddressRequest | Mapping[str, Any] | None=None, /, *, handle: str) -> dto.HttpServerAddressResponse
 ish.client: def IshClient.http_server_start(self, _request: dto.HttpServerStartRequest | Mapping[str, Any] | None=None, /, *, handle: str) -> dto.HttpServerStartResponse
 ish.client: def IshClient.http_server_stop(self, _request: dto.HttpServerStopRequest | Mapping[str, Any] | None=None, /, *, handle: str, timeout_ms: int | None=None) -> dto.HttpServerStopResponse
@@ -734,6 +742,7 @@ ish.client: def IshClient.mcp_server_complete_tool(self, _request: dto.McpServer
 ish.client: def IshClient.mcp_server_dispatch(self, _request: dto.McpServerDispatchRequest | Mapping[str, Any] | None=None, /, *, catalog_page_size: int | None=None, request: Any, server_name: str | None=None, server_version: str | None=None, tools: list[Any] | None=None, resources: list[Any] | None=None, resource_templates: list[Any] | None=None, prompts: list[Any] | None=None, instructions: str | None=None) -> dto.McpServerDispatchResponse
 ish.client: def IshClient.mcp_server_error(self, _request: dto.McpServerErrorRequest | Mapping[str, Any] | None=None, /, *, id: Any, code: int | None=None, message: str | None=None, failure_kind: str | None=None) -> dto.McpServerErrorResponse
 ish.client: def IshClient.mcp_server_handle(self, _request: dto.McpServerHandleRequest | Mapping[str, Any] | None=None, /, *, request: Any, server_name: str | None=None, server_version: str | None=None, tools: list[Any] | None=None, resources: list[Any] | None=None, resource_templates: list[Any] | None=None, prompts: list[Any] | None=None, instructions: str | None=None, catalog_page_size: int | None=None, handlers: HostHandlers, cancellation: CancellationToken | None=None) -> dto.McpServerHandleResponse
+ish.client: def IshClient.mcp_server_register(self, _request: dto.McpServerRegisterRequest | Mapping[str, Any] | None=None, /, *, kind: str, descriptor: Any, has_handler: bool) -> dto.McpServerRegisterResponse
 ish.client: def IshClient.mcp_server_serve_stdio(self, _request: dto.McpServerServeStdioRequest | Mapping[str, Any] | None=None, /, *, server_name: str | None=None, server_version: str | None=None, tools: list[Any] | None=None, resources: list[Any] | None=None, resource_templates: list[Any] | None=None, prompts: list[Any] | None=None, instructions: str | None=None, max_line_bytes: int | None=None, catalog_page_size: int | None=None, handlers: HostHandlers, cancellation: CancellationToken | None=None) -> dto.McpServerServeStdioResponse
 ish.client: def IshClient.mcp_transport_agent_tools(self, _request: dto.McpTransportAgentToolsRequest | Mapping[str, Any] | None=None, /, *, handle: str) -> dto.McpTransportAgentToolsResponse
 ish.client: def IshClient.mcp_transport_call(self, _request: dto.McpTransportCallRequest | Mapping[str, Any] | None=None, /, *, handle: str, action: str, params: dict[str, Any] | None=None) -> dto.McpTransportCallResponse
@@ -763,6 +772,7 @@ ish.client: def IshClient.metrics_on_lifecycle(self, _request: dto.MetricsOnLife
 ish.client: def IshClient.metrics_record_call(self, _request: dto.MetricsRecordCallRequest | Mapping[str, Any] | None=None, /, *, handle: str, entity_type: str | None=None, duration_ms: float | None=None) -> dto.MetricsRecordCallResponse
 ish.client: def IshClient.metrics_record_error(self, _request: dto.MetricsRecordErrorRequest | Mapping[str, Any] | None=None, /, *, handle: str) -> dto.MetricsRecordErrorResponse
 ish.client: def IshClient.metrics_snapshot(self, _request: dto.MetricsSnapshotRequest | Mapping[str, Any] | None=None, /, *, handle: str) -> dto.MetricsSnapshotResponse
+ish.client: def IshClient.model_argument_check(self, _request: dto.ModelArgumentCheckRequest | Mapping[str, Any] | None=None, /, *, field: str, host_provider: bool, config: bool) -> dto.ModelArgumentCheckResponse
 ish.client: def IshClient.model_cacheable_text(self, _request: dto.ModelCacheableTextRequest | Mapping[str, Any] | None=None, /, *, content: str) -> dto.ModelCacheableTextResponse
 ish.client: def IshClient.model_cascade_normalize(self, _request: dto.ModelCascadeNormalizeRequest | Mapping[str, Any] | None=None, /, *, providers: list[Any]) -> dto.ModelCascadeNormalizeResponse
 ish.client: def IshClient.model_config(self, _request: dto.ModelConfigRequest | Mapping[str, Any] | None=None, /, *, provider: str | None=None, model: str | None=None, base_url: str | None=None, api_key: str | None=None, temperature: float | None=None, retry_attempts: int | None=None, max_output_tokens: int | None=None, timeout: float | None=None, reasoning_effort: str | None=None, store: bool | None=None, anthropic_prompt_caching: bool | None=None, stream_options_include_usage: bool | None=None, prompt_cost_per_million_tokens: float | None=None, completion_cost_per_million_tokens: float | None=None, cached_prompt_cost_per_million_tokens: float | None=None, cache_write_cost_per_million_tokens: float | None=None, extra_headers: dict[str, Any] | None=None, extra_body: dict[str, Any] | None=None, connect_timeout: float | None=None, retry_backoff_base: float | None=None, retry_backoff_max: float | None=None, sse_max_line_bytes: int | None=None) -> dto.ModelConfigResponse
@@ -789,6 +799,7 @@ ish.client: def IshClient.permissions_create(self, _request: dto.PermissionsCrea
 ish.client: def IshClient.permissions_describe(self, _request: dto.PermissionsDescribeRequest | Mapping[str, Any] | None=None, /, *, handle: str) -> dto.PermissionsDescribeResponse
 ish.client: def IshClient.permissions_explain_file_tool(self, _request: dto.PermissionsExplainFileToolRequest | Mapping[str, Any] | None=None, /, *, handle: str, tool_name: str, path: str) -> dto.PermissionsExplainFileToolResponse
 ish.client: def IshClient.permissions_remove(self, _request: dto.PermissionsRemoveRequest | Mapping[str, Any] | None=None, /, *, handle: str) -> dto.PermissionsRemoveResponse
+ish.client: def IshClient.persistence_argument_check(self, _request: dto.PersistenceArgumentCheckRequest | Mapping[str, Any] | None=None, /, *, argument: str, kind: str) -> dto.PersistenceArgumentCheckResponse
 ish.client: def IshClient.persistence_await_durable_ack(self, _request: dto.PersistenceAwaitDurableAckRequest | Mapping[str, Any] | None=None, /, *, handle: str, seq: int, timeout_ms: float | None=None) -> dto.PersistenceAwaitDurableAckResponse
 ish.client: def IshClient.persistence_create(self, _request: dto.PersistenceCreateRequest | Mapping[str, Any] | None=None, /, *, sqlite_synchronous: str | None=None, sqlite_busy_timeout_ms: int | None=None, path: str | None=None, mode: str | None=None, overflow_policy: str | None=None, capacity: int | None=None) -> dto.PersistenceCreateResponse
 ish.client: def IshClient.persistence_flush(self, _request: dto.PersistenceFlushRequest | Mapping[str, Any] | None=None, /, *, handle: str) -> dto.PersistenceFlushResponse
@@ -912,6 +923,7 @@ ish.client: def IshClient.sqlite_dsn_parse(self, _request: dto.SqliteDsnParseReq
 ish.client: def IshClient.sqlite_path_is_memory(self, _request: dto.SqlitePathIsMemoryRequest | Mapping[str, Any] | None=None, /, *, path: str | None=None) -> dto.SqlitePathIsMemoryResponse
 ish.client: def IshClient.stream(self, request: AgentRequest | Mapping[str, Any], cancellation: CancellationToken | None=None) -> AgentStream
 ish.client: def IshClient.stream_async(self, request: AgentRequest | Mapping[str, Any], cancellation: CancellationToken | None=None) -> AsyncAgentStream
+ish.client: def IshClient.stream_demand_validate(self, _request: dto.StreamDemandValidateRequest | Mapping[str, Any] | None=None, /, *, demand: int) -> dto.StreamDemandValidateResponse
 ish.client: def IshClient.stream_sse(self, request: AgentRequest | Mapping[str, Any], cancellation: CancellationToken | None=None) -> SseStream
 ish.client: def IshClient.stream_sse_async(self, request: AgentRequest | Mapping[str, Any], cancellation: CancellationToken | None=None) -> AsyncSseStream
 ish.client: def IshClient.stream_sse_to(self, request: AgentRequest | Mapping[str, Any], on_frame: Callable[[str], Any], cancellation: CancellationToken | None=None) -> AgentResult
@@ -1065,6 +1077,8 @@ ish.dto: __all__ AgentStreamOpenRequest
 ish.dto: __all__ AgentStreamOpenResponse
 ish.dto: __all__ AgentStreamResultRequest
 ish.dto: __all__ AgentStreamResultResponse
+ish.dto: __all__ AgentSubagentRequireExecutorRequest
+ish.dto: __all__ AgentSubagentRequireExecutorResponse
 ish.dto: __all__ AgentsMdAppendPitfallRequest
 ish.dto: __all__ AgentsMdAppendPitfallResponse
 ish.dto: __all__ AgentsMdAppendRequest
@@ -1569,17 +1583,20 @@ ish.dto: __all__ GuardrailCreateRequest
 ish.dto: __all__ GuardrailCreateResponse
 ish.dto: __all__ HandleCloseRequest
 ish.dto: __all__ HandleCloseResponse
-ish.dto: __all__ HostBlockingCallInAsyncContextRequest
-ish.dto: __all__ HostBlockingCallInAsyncContextResponse
 ish.dto: __all__ HostCallbackOpenRequest
 ish.dto: __all__ HostCallbackOpenResponse
 ish.dto: __all__ HostDurableStepOptions
 ish.dto: __all__ HostHandlersAddRequest
 ish.dto: __all__ HostHandlersAddResponse
 ish.dto: __all__ HostModelRequest
+ish.dto: __all__ HostOptionsValidateRequest
+ish.dto: __all__ HostOptionsValidateRequestKind
+ish.dto: __all__ HostOptionsValidateResponse
 ish.dto: __all__ HostPersistenceRequest
 ish.dto: __all__ HostPersistenceRequestEntityType
 ish.dto: __all__ HostPersistenceRequestHook
+ish.dto: __all__ HostValueRequireRequest
+ish.dto: __all__ HostValueRequireResponse
 ish.dto: __all__ HttpRoutePlan
 ish.dto: __all__ HttpServerAddressRequest
 ish.dto: __all__ HttpServerAddressResponse
@@ -1634,6 +1651,8 @@ ish.dto: __all__ McpServerErrorRequestFailureKind
 ish.dto: __all__ McpServerErrorResponse
 ish.dto: __all__ McpServerHandleRequest
 ish.dto: __all__ McpServerHandleResponse
+ish.dto: __all__ McpServerRegisterRequest
+ish.dto: __all__ McpServerRegisterResponse
 ish.dto: __all__ McpServerServeStdioRequest
 ish.dto: __all__ McpServerServeStdioResponse
 ish.dto: __all__ McpTransportAgentToolsRequest
@@ -1700,6 +1719,9 @@ ish.dto: __all__ MetricsRecordErrorRequest
 ish.dto: __all__ MetricsRecordErrorResponse
 ish.dto: __all__ MetricsSnapshotRequest
 ish.dto: __all__ MetricsSnapshotResponse
+ish.dto: __all__ ModelArgumentCheckRequest
+ish.dto: __all__ ModelArgumentCheckRequestField
+ish.dto: __all__ ModelArgumentCheckResponse
 ish.dto: __all__ ModelCacheableTextRequest
 ish.dto: __all__ ModelCacheableTextResponse
 ish.dto: __all__ ModelCacheableTextResponseBlock
@@ -1773,6 +1795,10 @@ ish.dto: __all__ PermissionsExplainFileToolRequest
 ish.dto: __all__ PermissionsExplainFileToolResponse
 ish.dto: __all__ PermissionsRemoveRequest
 ish.dto: __all__ PermissionsRemoveResponse
+ish.dto: __all__ PersistenceArgumentCheckRequest
+ish.dto: __all__ PersistenceArgumentCheckRequestArgument
+ish.dto: __all__ PersistenceArgumentCheckRequestKind
+ish.dto: __all__ PersistenceArgumentCheckResponse
 ish.dto: __all__ PersistenceAwaitDurableAckRequest
 ish.dto: __all__ PersistenceAwaitDurableAckResponse
 ish.dto: __all__ PersistenceCreateRequest
@@ -2087,6 +2113,8 @@ ish.dto: __all__ SqlitePathIsMemoryResponse
 ish.dto: __all__ StateReducer
 ish.dto: __all__ StatisticsPercentilesRequest
 ish.dto: __all__ StatisticsPercentilesResponse
+ish.dto: __all__ StreamDemandValidateRequest
+ish.dto: __all__ StreamDemandValidateResponse
 ish.dto: __all__ SubagentDefinitionNormalizeRequest
 ish.dto: __all__ SubagentDefinitionNormalizeResponse
 ish.dto: __all__ SubagentGuardCheckRequest
@@ -2281,6 +2309,8 @@ ish.dto: attribute AgentStreamOpenRequest.__slots__
 ish.dto: attribute AgentStreamOpenResponse.__slots__
 ish.dto: attribute AgentStreamResultRequest.__slots__
 ish.dto: attribute AgentStreamResultResponse.__slots__
+ish.dto: attribute AgentSubagentRequireExecutorRequest.__slots__
+ish.dto: attribute AgentSubagentRequireExecutorResponse.__slots__
 ish.dto: attribute AgentsMdAppendPitfallRequest.__slots__
 ish.dto: attribute AgentsMdAppendPitfallResponse.__slots__
 ish.dto: attribute AgentsMdAppendRequest.__slots__
@@ -2898,14 +2928,19 @@ ish.dto: attribute GuardrailCreateRequest.__slots__
 ish.dto: attribute GuardrailCreateResponse.__slots__
 ish.dto: attribute HandleCloseRequest.__slots__
 ish.dto: attribute HandleCloseResponse.__slots__
-ish.dto: attribute HostBlockingCallInAsyncContextRequest.__slots__
-ish.dto: attribute HostBlockingCallInAsyncContextResponse.__slots__
 ish.dto: attribute HostCallbackOpenRequest.__slots__
 ish.dto: attribute HostCallbackOpenResponse.__slots__
 ish.dto: attribute HostDurableStepOptions.__slots__
 ish.dto: attribute HostHandlersAddRequest.__slots__
 ish.dto: attribute HostHandlersAddResponse.__slots__
 ish.dto: attribute HostModelRequest.__slots__
+ish.dto: attribute HostOptionsValidateRequest.__slots__
+ish.dto: attribute HostOptionsValidateRequestKind.HOST_SUBAGENT
+ish.dto: attribute HostOptionsValidateRequestKind.PRIMITIVE
+ish.dto: attribute HostOptionsValidateRequestKind.SUBAGENT
+ish.dto: attribute HostOptionsValidateRequestKind.SUBAGENT_DEFINITION
+ish.dto: attribute HostOptionsValidateRequestKind.WORKFLOW
+ish.dto: attribute HostOptionsValidateResponse.__slots__
 ish.dto: attribute HostPersistenceRequest.__slots__
 ish.dto: attribute HostPersistenceRequestEntityType.MODEL
 ish.dto: attribute HostPersistenceRequestEntityType.TOOL
@@ -2914,6 +2949,8 @@ ish.dto: attribute HostPersistenceRequestHook.GET_SESSION_HISTORY
 ish.dto: attribute HostPersistenceRequestHook.LOG_SPAN
 ish.dto: attribute HostPersistenceRequestHook.SAVE_SESSION_MESSAGE
 ish.dto: attribute HostPersistenceRequestHook.START_TRACE
+ish.dto: attribute HostValueRequireRequest.__slots__
+ish.dto: attribute HostValueRequireResponse.__slots__
 ish.dto: attribute HttpRoutePlan.__slots__
 ish.dto: attribute HttpServerAddressRequest.__slots__
 ish.dto: attribute HttpServerAddressResponse.__slots__
@@ -3002,6 +3039,8 @@ ish.dto: attribute McpServerErrorRequestFailureKind.RESOURCE
 ish.dto: attribute McpServerErrorResponse.__slots__
 ish.dto: attribute McpServerHandleRequest.__slots__
 ish.dto: attribute McpServerHandleResponse.__slots__
+ish.dto: attribute McpServerRegisterRequest.__slots__
+ish.dto: attribute McpServerRegisterResponse.__slots__
 ish.dto: attribute McpServerServeStdioRequest.__slots__
 ish.dto: attribute McpServerServeStdioResponse.__slots__
 ish.dto: attribute McpTransportAgentToolsRequest.__slots__
@@ -3088,6 +3127,12 @@ ish.dto: attribute MetricsRecordErrorRequest.__slots__
 ish.dto: attribute MetricsRecordErrorResponse.__slots__
 ish.dto: attribute MetricsSnapshotRequest.__slots__
 ish.dto: attribute MetricsSnapshotResponse.__slots__
+ish.dto: attribute ModelArgumentCheckRequest.__slots__
+ish.dto: attribute ModelArgumentCheckRequestField.DRAFT_MODEL_PROVIDER
+ish.dto: attribute ModelArgumentCheckRequestField.MODEL
+ish.dto: attribute ModelArgumentCheckRequestField.MODEL_PROVIDER
+ish.dto: attribute ModelArgumentCheckRequestField.SPECULATIVE_DRAFT_MODEL
+ish.dto: attribute ModelArgumentCheckResponse.__slots__
 ish.dto: attribute ModelCacheableTextRequest.__slots__
 ish.dto: attribute ModelCacheableTextResponse.__slots__
 ish.dto: attribute ModelCacheableTextResponseBlock.__slots__
@@ -3183,6 +3228,17 @@ ish.dto: attribute PermissionsExplainFileToolRequest.__slots__
 ish.dto: attribute PermissionsExplainFileToolResponse.__slots__
 ish.dto: attribute PermissionsRemoveRequest.__slots__
 ish.dto: attribute PermissionsRemoveResponse.__slots__
+ish.dto: attribute PersistenceArgumentCheckRequest.__slots__
+ish.dto: attribute PersistenceArgumentCheckRequestArgument.HOST_PERSISTENCE
+ish.dto: attribute PersistenceArgumentCheckRequestArgument.PERSISTENCE_HANDLE
+ish.dto: attribute PersistenceArgumentCheckRequestArgument.RESOLVE
+ish.dto: attribute PersistenceArgumentCheckRequestArgument.STORE
+ish.dto: attribute PersistenceArgumentCheckRequestKind.HOST_OBJECT
+ish.dto: attribute PersistenceArgumentCheckRequestKind.NONE
+ish.dto: attribute PersistenceArgumentCheckRequestKind.OTHER
+ish.dto: attribute PersistenceArgumentCheckRequestKind.RUST_STORE
+ish.dto: attribute PersistenceArgumentCheckRequestKind.STRING
+ish.dto: attribute PersistenceArgumentCheckResponse.__slots__
 ish.dto: attribute PersistenceAwaitDurableAckRequest.__slots__
 ish.dto: attribute PersistenceAwaitDurableAckResponse.__slots__
 ish.dto: attribute PersistenceCreateRequest.__slots__
@@ -3586,6 +3642,8 @@ ish.dto: attribute StateReducer.REPLACE
 ish.dto: attribute StateReducer.SUM
 ish.dto: attribute StatisticsPercentilesRequest.__slots__
 ish.dto: attribute StatisticsPercentilesResponse.__slots__
+ish.dto: attribute StreamDemandValidateRequest.__slots__
+ish.dto: attribute StreamDemandValidateResponse.__slots__
 ish.dto: attribute SubagentDefinitionNormalizeRequest.__slots__
 ish.dto: attribute SubagentDefinitionNormalizeResponse.__slots__
 ish.dto: attribute SubagentGuardCheckRequest.__slots__
@@ -3781,6 +3839,8 @@ ish.dto: class AgentStreamOpenRequest(_Dto)
 ish.dto: class AgentStreamOpenResponse(_Dto)
 ish.dto: class AgentStreamResultRequest(_Dto)
 ish.dto: class AgentStreamResultResponse(_Dto)
+ish.dto: class AgentSubagentRequireExecutorRequest(_Dto)
+ish.dto: class AgentSubagentRequireExecutorResponse(_Dto)
 ish.dto: class AgentsMdAppendPitfallRequest(_Dto)
 ish.dto: class AgentsMdAppendPitfallResponse(_Dto)
 ish.dto: class AgentsMdAppendRequest(_Dto)
@@ -4285,17 +4345,20 @@ ish.dto: class GuardrailCreateRequest(_Dto)
 ish.dto: class GuardrailCreateResponse(_Dto)
 ish.dto: class HandleCloseRequest(_Dto)
 ish.dto: class HandleCloseResponse(_Dto)
-ish.dto: class HostBlockingCallInAsyncContextRequest(_Dto)
-ish.dto: class HostBlockingCallInAsyncContextResponse(_Dto)
 ish.dto: class HostCallbackOpenRequest(_Dto)
 ish.dto: class HostCallbackOpenResponse(_Dto)
 ish.dto: class HostDurableStepOptions(_Dto)
 ish.dto: class HostHandlersAddRequest(_Dto)
 ish.dto: class HostHandlersAddResponse(_Dto)
 ish.dto: class HostModelRequest(_Dto)
+ish.dto: class HostOptionsValidateRequest(_Dto)
+ish.dto: class HostOptionsValidateRequestKind(StrEnum)
+ish.dto: class HostOptionsValidateResponse(_Dto)
 ish.dto: class HostPersistenceRequest(_Dto)
 ish.dto: class HostPersistenceRequestEntityType(StrEnum)
 ish.dto: class HostPersistenceRequestHook(StrEnum)
+ish.dto: class HostValueRequireRequest(_Dto)
+ish.dto: class HostValueRequireResponse(_Dto)
 ish.dto: class HttpRoutePlan(_Dto)
 ish.dto: class HttpServerAddressRequest(_Dto)
 ish.dto: class HttpServerAddressResponse(_Dto)
@@ -4350,6 +4413,8 @@ ish.dto: class McpServerErrorRequestFailureKind(StrEnum)
 ish.dto: class McpServerErrorResponse(_Dto)
 ish.dto: class McpServerHandleRequest(_Dto)
 ish.dto: class McpServerHandleResponse(_Dto)
+ish.dto: class McpServerRegisterRequest(_Dto)
+ish.dto: class McpServerRegisterResponse(_Dto)
 ish.dto: class McpServerServeStdioRequest(_Dto)
 ish.dto: class McpServerServeStdioResponse(_Dto)
 ish.dto: class McpTransportAgentToolsRequest(_Dto)
@@ -4416,6 +4481,9 @@ ish.dto: class MetricsRecordErrorRequest(_Dto)
 ish.dto: class MetricsRecordErrorResponse(_Dto)
 ish.dto: class MetricsSnapshotRequest(_Dto)
 ish.dto: class MetricsSnapshotResponse(_Dto)
+ish.dto: class ModelArgumentCheckRequest(_Dto)
+ish.dto: class ModelArgumentCheckRequestField(StrEnum)
+ish.dto: class ModelArgumentCheckResponse(_Dto)
 ish.dto: class ModelCacheableTextRequest(_Dto)
 ish.dto: class ModelCacheableTextResponse(_Dto)
 ish.dto: class ModelCacheableTextResponseBlock(_Dto)
@@ -4489,6 +4557,10 @@ ish.dto: class PermissionsExplainFileToolRequest(_Dto)
 ish.dto: class PermissionsExplainFileToolResponse(_Dto)
 ish.dto: class PermissionsRemoveRequest(_Dto)
 ish.dto: class PermissionsRemoveResponse(_Dto)
+ish.dto: class PersistenceArgumentCheckRequest(_Dto)
+ish.dto: class PersistenceArgumentCheckRequestArgument(StrEnum)
+ish.dto: class PersistenceArgumentCheckRequestKind(StrEnum)
+ish.dto: class PersistenceArgumentCheckResponse(_Dto)
 ish.dto: class PersistenceAwaitDurableAckRequest(_Dto)
 ish.dto: class PersistenceAwaitDurableAckResponse(_Dto)
 ish.dto: class PersistenceCreateRequest(_Dto)
@@ -4801,6 +4873,8 @@ ish.dto: class SqlitePathIsMemoryResponse(_Dto)
 ish.dto: class StateReducer(StrEnum)
 ish.dto: class StatisticsPercentilesRequest(_Dto)
 ish.dto: class StatisticsPercentilesResponse(_Dto)
+ish.dto: class StreamDemandValidateRequest(_Dto)
+ish.dto: class StreamDemandValidateResponse(_Dto)
 ish.dto: class SubagentDefinitionNormalizeRequest(_Dto)
 ish.dto: class SubagentDefinitionNormalizeResponse(_Dto)
 ish.dto: class SubagentGuardCheckRequest(_Dto)
@@ -4910,6 +4984,7 @@ ish.dto: field A2aCreateRequest.max_messages: int | None
 ish.dto: field A2aCreateResponse.handle: str | None
 ish.dto: field A2aEndpointRegisterRequest.extra: dict[str, Any]
 ish.dto: field A2aEndpointRegisterRequest.handle: str | None
+ish.dto: field A2aEndpointRegisterRequest.has_handler: bool | None
 ish.dto: field A2aEndpointRegisterRequest.name: str | None
 ish.dto: field A2aEndpointRegisterResponse.extra: dict[str, Any]
 ish.dto: field A2aEndpointRegisterResponse.registered: bool | None
@@ -5269,6 +5344,10 @@ ish.dto: field AgentStreamEventResponse.event: dict[str, Any] | None
 ish.dto: field AgentStreamOpenResponse.stream: str | None
 ish.dto: field AgentStreamResultRequest.stream: str | None
 ish.dto: field AgentStreamResultResponse.result: dict[str, Any] | None
+ish.dto: field AgentSubagentRequireExecutorRequest.agent: bool | None
+ish.dto: field AgentSubagentRequireExecutorRequest.execute: bool | None
+ish.dto: field AgentSubagentRequireExecutorResponse.agent: bool | None
+ish.dto: field AgentSubagentRequireExecutorResponse.execute: bool | None
 ish.dto: field AgentsMdAppendPitfallRequest.context: str | None
 ish.dto: field AgentsMdAppendPitfallRequest.handle: str | None
 ish.dto: field AgentsMdAppendPitfallRequest.pitfall: str | None
@@ -6760,7 +6839,6 @@ ish.dto: field GuardrailCreateResponse.extra: dict[str, Any]
 ish.dto: field GuardrailCreateResponse.handle: str | None
 ish.dto: field HandleCloseRequest.handle: str | None
 ish.dto: field HandleCloseResponse.closed: bool | None
-ish.dto: field HostBlockingCallInAsyncContextRequest.call: str | None
 ish.dto: field HostCallbackOpenRequest.handler: str | None
 ish.dto: field HostCallbackOpenRequest.owner: str | None
 ish.dto: field HostCallbackOpenResponse.handler: str | None
@@ -6778,6 +6856,9 @@ ish.dto: field HostModelRequest.messages: list[ChatMessage] | None
 ish.dto: field HostModelRequest.options: dict[str, Any] | None
 ish.dto: field HostModelRequest.output_schema: dict[str, Any] | None
 ish.dto: field HostModelRequest.tools: list[dict[str, Any]] | None
+ish.dto: field HostOptionsValidateRequest.kind: HostOptionsValidateRequestKind | None
+ish.dto: field HostOptionsValidateRequest.options: list[str] | None
+ish.dto: field HostOptionsValidateResponse.kind: str | None
 ish.dto: field HostPersistenceRequest.agent_name: str | None
 ish.dto: field HostPersistenceRequest.content: str | None
 ish.dto: field HostPersistenceRequest.duration_ms: float | None
@@ -6800,6 +6881,12 @@ ish.dto: field HostPersistenceRequest.status: str | None
 ish.dto: field HostPersistenceRequest.tool_call_id: str | None
 ish.dto: field HostPersistenceRequest.tool_calls: list[dict[str, Any]] | None
 ish.dto: field HostPersistenceRequest.trace_id: str | None
+ish.dto: field HostValueRequireRequest.kind: str | None
+ish.dto: field HostValueRequireRequest.matches: bool | None
+ish.dto: field HostValueRequireRequest.name: str | None
+ish.dto: field HostValueRequireRequest.rule: str | None
+ish.dto: field HostValueRequireResponse.kind: str | None
+ish.dto: field HostValueRequireResponse.rule: str | None
 ish.dto: field HttpRoutePlan.action: ServerRouteResponseAction | None
 ish.dto: field HttpRoutePlan.approved: bool | None
 ish.dto: field HttpRoutePlan.feedback: Any | None
@@ -6971,6 +7058,11 @@ ish.dto: field McpServerHandleRequest.server_name: str | None
 ish.dto: field McpServerHandleRequest.server_version: str | None
 ish.dto: field McpServerHandleRequest.tools: list[dict[str, Any]] | None
 ish.dto: field McpServerHandleResponse.response: dict[str, Any] | None
+ish.dto: field McpServerRegisterRequest.descriptor: Any | None
+ish.dto: field McpServerRegisterRequest.has_handler: bool | None
+ish.dto: field McpServerRegisterRequest.kind: str | None
+ish.dto: field McpServerRegisterResponse.extra: dict[str, Any]
+ish.dto: field McpServerRegisterResponse.handler: str | None
 ish.dto: field McpServerServeStdioRequest.catalog_page_size: int | None
 ish.dto: field McpServerServeStdioRequest.instructions: str | None
 ish.dto: field McpServerServeStdioRequest.max_line_bytes: int | None
@@ -7114,6 +7206,10 @@ ish.dto: field MetricsSnapshotResponse.calls: dict[str, Any] | None
 ish.dto: field MetricsSnapshotResponse.errors: int | None
 ish.dto: field MetricsSnapshotResponse.extra: dict[str, Any]
 ish.dto: field MetricsSnapshotResponse.total_duration_ms: float | None
+ish.dto: field ModelArgumentCheckRequest.config: bool | None
+ish.dto: field ModelArgumentCheckRequest.field: ModelArgumentCheckRequestField | None
+ish.dto: field ModelArgumentCheckRequest.host_provider: bool | None
+ish.dto: field ModelArgumentCheckResponse.field: str | None
 ish.dto: field ModelCacheableTextRequest.content: str | None
 ish.dto: field ModelCacheableTextResponse.block: ModelCacheableTextResponseBlock | None
 ish.dto: field ModelCacheableTextResponseBlock.cache_control: ModelCacheableTextResponseBlockCacheControl | None
@@ -7424,6 +7520,9 @@ ish.dto: field PermissionsExplainFileToolRequest.tool_name: str | None
 ish.dto: field PermissionsExplainFileToolResponse.decision: dict[str, Any] | None
 ish.dto: field PermissionsRemoveRequest.handle: str | None
 ish.dto: field PermissionsRemoveResponse.removed: bool | None
+ish.dto: field PersistenceArgumentCheckRequest.argument: PersistenceArgumentCheckRequestArgument | None
+ish.dto: field PersistenceArgumentCheckRequest.kind: PersistenceArgumentCheckRequestKind | None
+ish.dto: field PersistenceArgumentCheckResponse.argument: str | None
 ish.dto: field PersistenceAwaitDurableAckRequest.handle: str | None
 ish.dto: field PersistenceAwaitDurableAckRequest.seq: int | None
 ish.dto: field PersistenceAwaitDurableAckRequest.timeout_ms: float | None
@@ -7506,6 +7605,8 @@ ish.dto: field PersistenceIntentUpdateResponse.sequence: int | None
 ish.dto: field PersistenceLatencySamplesRequest.handle: str | None
 ish.dto: field PersistenceLatencySamplesResponse.samples: list[float] | None
 ish.dto: field PersistenceOpenConnectorRequest.capacity: int | None
+ish.dto: field PersistenceOpenConnectorRequest.connector_query: bool | None
+ish.dto: field PersistenceOpenConnectorRequest.connector_scan: bool | None
 ish.dto: field PersistenceOpenConnectorRequest.mode: PersistenceOpenConnectorRequestMode | None
 ish.dto: field PersistenceOpenConnectorRequest.overflow_policy: PersistenceOpenConnectorRequestOverflowPolicy | None
 ish.dto: field PersistenceOpenConnectorRequest.scan_mode: bool | None
@@ -8309,6 +8410,8 @@ ish.dto: field StatisticsPercentilesResponse.extra: dict[str, Any]
 ish.dto: field StatisticsPercentilesResponse.p50: float | None
 ish.dto: field StatisticsPercentilesResponse.p95: float | None
 ish.dto: field StatisticsPercentilesResponse.p99: float | None
+ish.dto: field StreamDemandValidateRequest.demand: int | None
+ish.dto: field StreamDemandValidateResponse.demand: int | None
 ish.dto: field SubagentDefinitionNormalizeRequest.definition: dict[str, Any] | None
 ish.dto: field SubagentDefinitionNormalizeResponse.definition: dict[str, Any] | None
 ish.dto: field SubagentGuardCheckRequest.chain: list[str] | None
@@ -8639,7 +8742,6 @@ ish.errors: @property def ApprovalRequiredError.snapshot_id(self) -> str | None
 ish.errors: @property def ApprovalRequiredError.source_data(self) -> dict[str, Any] | None
 ish.errors: @property def ApprovalRequiredError.state(self) -> Any
 ish.errors: @property def ApprovalRequiredError.step_name(self) -> str | None
-ish.errors: @property def BlockingCallInAsyncContextError.call(self) -> str | None
 ish.errors: @property def BudgetExceededError.kind(self) -> str | None
 ish.errors: @property def BudgetExceededError.reason(self) -> str | None
 ish.errors: @property def BudgetExceededError.total_cost_usd(self) -> float | None
@@ -8720,7 +8822,6 @@ ish.errors: __all__ AmbiguityError
 ish.errors: __all__ ApprovalRequiredError
 ish.errors: __all__ AsyncHandlerInSyncCallError
 ish.errors: __all__ BlobNotFoundError
-ish.errors: __all__ BlockingCallInAsyncContextError
 ish.errors: __all__ BudgetExceededError
 ish.errors: __all__ CancelledError
 ish.errors: __all__ CheckpointError
@@ -8763,7 +8864,6 @@ ish.errors: class AmbiguityError(IshError)
 ish.errors: class ApprovalRequiredError(IshError)
 ish.errors: class AsyncHandlerInSyncCallError(IshError)
 ish.errors: class BlobNotFoundError(IshError)
-ish.errors: class BlockingCallInAsyncContextError(IshError)
 ish.errors: class BudgetExceededError(IshError)
 ish.errors: class CancelledError(IshError)
 ish.errors: class CheckpointError(IshError)
@@ -8805,7 +8905,6 @@ ish.errors: def AmbiguityError.__init__(self, message: str, details: dict[str, A
 ish.errors: def ApprovalRequiredError.__init__(self, message: str, details: dict[str, Any] | None=None, cause: BaseException | None=None) -> None
 ish.errors: def AsyncHandlerInSyncCallError.__init__(self, message: str, details: dict[str, Any] | None=None, cause: BaseException | None=None) -> None
 ish.errors: def BlobNotFoundError.__init__(self, message: str, details: dict[str, Any] | None=None, cause: BaseException | None=None) -> None
-ish.errors: def BlockingCallInAsyncContextError.__init__(self, message: str, details: dict[str, Any] | None=None, cause: BaseException | None=None) -> None
 ish.errors: def BudgetExceededError.__init__(self, message: str, details: dict[str, Any] | None=None, cause: BaseException | None=None) -> None
 ish.errors: def CancelledError.__init__(self, message: str, details: dict[str, Any] | None=None, cause: BaseException | None=None) -> None
 ish.errors: def CheckpointError.__init__(self, message: str, details: dict[str, Any] | None=None, cause: BaseException | None=None) -> None

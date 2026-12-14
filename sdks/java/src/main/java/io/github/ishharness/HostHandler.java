@@ -20,7 +20,7 @@ public interface HostHandler {
   /** Adapts an asynchronous handler: an asynchronous call awaits the stage (a failed stage is the handler's failure, its
    * cause unwrapped); a blocking call refuses one still pending with async_handler_in_sync_call (IshClient.awaitStage). */
   static HostHandler async(Async handler) {
-    java.util.Objects.requireNonNull(handler, "handler");
+    IshClient.AgentRules.required("handler", handler);
     return args -> IshClient.awaitStage(handler.handle(args), null);
   }
 }

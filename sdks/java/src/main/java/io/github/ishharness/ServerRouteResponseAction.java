@@ -5,34 +5,61 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. A value a newer Rust adds decodes as UNKNOWN_VALUE. */
-public enum ServerRouteResponseAction {
-  HEALTH("health"),
-  RUN("run"),
-  STREAM("stream"),
-  EVENTS("events"),
-  APPROVAL_LOOKUP("approval_lookup"),
-  APPROVAL_RESUME("approval_resume"),
-  NOT_FOUND("not_found"),
-  /** A value this SDK does not know, sent by a newer Rust; it has no schema string. */
-  UNKNOWN_VALUE(null);
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class ServerRouteResponseAction {
+  /** The schema string "health". */
+  public static final ServerRouteResponseAction HEALTH = new ServerRouteResponseAction("health");
+  /** The schema string "run". */
+  public static final ServerRouteResponseAction RUN = new ServerRouteResponseAction("run");
+  /** The schema string "stream". */
+  public static final ServerRouteResponseAction STREAM = new ServerRouteResponseAction("stream");
+  /** The schema string "events". */
+  public static final ServerRouteResponseAction EVENTS = new ServerRouteResponseAction("events");
+  /** The schema string "approval_lookup". */
+  public static final ServerRouteResponseAction APPROVAL_LOOKUP = new ServerRouteResponseAction("approval_lookup");
+  /** The schema string "approval_resume". */
+  public static final ServerRouteResponseAction APPROVAL_RESUME = new ServerRouteResponseAction("approval_resume");
+  /** The schema string "not_found". */
+  public static final ServerRouteResponseAction NOT_FOUND = new ServerRouteResponseAction("not_found");
+
+  private static final List<ServerRouteResponseAction> VALUES = List.of(HEALTH, RUN, STREAM, EVENTS, APPROVAL_LOOKUP, APPROVAL_RESUME, NOT_FOUND);
 
   private final String value;
 
-  ServerRouteResponseAction(String value) {
+  private ServerRouteResponseAction(String value) {
     this.value = value;
   }
 
-  /** The schema string (null for UNKNOWN_VALUE). */
+  /** The schema string. */
   @JsonValue
   public String value() {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is UNKNOWN_VALUE. */
+  /** The known values, in schema order. */
+  public static ServerRouteResponseAction[] values() {
+    return VALUES.toArray(new ServerRouteResponseAction[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static ServerRouteResponseAction fromValue(String value) {
-    for (ServerRouteResponseAction candidate : values()) if (candidate.value != null && candidate.value.equals(value)) return candidate;
-    return UNKNOWN_VALUE;
+    for (ServerRouteResponseAction candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new ServerRouteResponseAction(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof ServerRouteResponseAction that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

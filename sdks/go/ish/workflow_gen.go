@@ -18,10 +18,8 @@ func ref[T any](v T) *T { return &v }
 // constructors below; Rust validates and evaluates it.
 type Condition struct{ v map[string]any }
 
+// MarshalJSON encodes the value; an empty Condition (not built by a constructor) encodes as null, which Rust refuses.
 func (c Condition) MarshalJSON() ([]byte, error) {
-	if c.v == nil {
-		return nil, errors.New("Condition is empty; build it with a Condition constructor")
-	}
 	return encodeJSON(c.v)
 }
 
@@ -316,9 +314,9 @@ func stepHandlers(handlers map[string]StepHandler, fallback StepHandler) kernelH
 
 // checkSteps rejects a step handler or fallback that is a nil func held in StepHandler: it is no handler.
 func checkSteps(handlers map[string]StepHandler, fallback StepHandler) error {
-	for name, handler := range handlers {
+	for _, handler := range handlers {
 		if absent(handler) {
-			return nilHandler("the step handler " + name)
+			return nilHandler("handler")
 		}
 	}
 	if wrappedNil(fallback) {
@@ -359,7 +357,7 @@ func (c *Client) WorkflowSequenceRunHandlers(ctx context.Context, request any, h
 // fails the step, the returned *Error carries it as Cause (errors.Is / errors.As).
 func (c *Client) WorkflowCallbackStepRunHandler(ctx context.Context, req WorkflowCallbackStepRunRequest, execute ExecutorHandler) (*WorkflowCallbackStepRunResponse, error) {
 	if absent(execute) {
-		return nil, requiredHandler("execute callback is required")
+		return nil, requiredHandler("execute handler")
 	}
 	return c.workflowCallbackStepRunRaw(ctx, req, stepHandlers(nil, stepOf(execute)))
 }
@@ -549,13 +547,12 @@ func storageUint(request map[string]any, name string) *uint64 {
 // OpenStorageConnector opens a Rust persistence handle backed by a host connector (ish_ffi_persistence_open_connector).
 // A connector that implements only StorageConnector (or a request with ScanMode true) is opened in scan mode: Rust
 // applies filters, ordering and limits to what Scan returns. A connector that also implements StorageQuerier gets
-// the filters, ordering and limit pushed down. Closing the returned store releases the connector.
+// the filters, ordering and limit pushed down. Closing the returned store releases the connector. The methods the
+// connector implements are host facts; Rust decides between pushdown and scan mode.
 func (c *Client) OpenStorageConnector(ctx context.Context, req PersistenceOpenConnectorRequest, connector StorageConnector) (*PersistenceStore, error) {
-	if connector == nil {
-		return nil, &Error{message: "StorageConnector is required"}
-	}
 	_, isStorageQuerier := connector.(StorageQuerier)
-	req.ScanMode = ref((req.ScanMode != nil && *req.ScanMode) || !isStorageQuerier)
+	req.ConnectorQuery = ref(isStorageQuerier)
+	req.ConnectorScan = ref(connector != nil)
 	out, err := c.persistenceOpenConnector(req, storageHandlers(connector, nil))
 	if err != nil {
 		return nil, err

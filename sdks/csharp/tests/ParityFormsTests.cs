@@ -142,7 +142,7 @@ public static class ParityFormsTests
         Check.Equal(expected, Names(r => new Agent(client, r).AddTools([Echo(), Echo("lookup")]).AddWorkflows([Echo("publish")]).AddSubagents([helper]).Run()), "agent lists");
         Check.Equal(expected, Names(r => client.Run(r.AddTool(Echo()).AddTool(Echo("lookup")).AddWorkflow(Echo("publish")).AddSubagent(helper))), "request single");
         Check.Equal(expected, Names(r => client.Run(r.AddTools([Echo(), Echo("lookup")]).AddWorkflows([Echo("publish")]).AddSubagents([helper]))), "request lists");
-        Check.Throws<ArgumentNullException>(() => new AgentRequest().AddTools([null!]), "a null item");
+        Check.Throws<InvalidArgumentException>(() => new AgentRequest().AddTools([null!]), "a null item (Rust: tools is required)");
     }
 
     private static async ValueTask<object?> Later(object? value)
@@ -345,15 +345,5 @@ public static class ParityFormsTests
         var payload = new Dictionary<string, object?> { ["handle"] = policy.Handle, ["payload"] = "x" };
         Check.Equal("generic:x", client.CallWithHandlers("data_policy.engine.sanitize", payload, handlers).GetProperty("sanitized").GetString(), "CallWithHandlers");
         Check.Equal("generic:x", (await client.CallWithHandlersAsync("data_policy.engine.sanitize", payload, handlers)).GetProperty("sanitized").GetString(), "CallWithHandlersAsync");
-    }
-
-    [Test]
-    public static void TheBlockingCallInAsyncContextErrorIsTyped()
-    {
-        using var client = new IshClient();
-        var error = Check.Throws<BlockingCallInAsyncContextException>(
-            () => client.HostBlockingCallInAsyncContext(new HostBlockingCallInAsyncContextRequest { Call = "Agent.run" }), "Rust's error");
-        Check.Equal("blocking_call_in_async_context", error.Code, "code");
-        Check.Equal("Agent.run is a blocking call and was made on a thread running an asynchronous event loop; use the asynchronous form of the call", error.Message, "message");
     }
 }

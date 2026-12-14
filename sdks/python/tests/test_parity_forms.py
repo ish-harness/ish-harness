@@ -1,6 +1,6 @@
 """The surface every SDK has: the Agent's and the client's calls in every form (run, four stream forms, four SSE forms,
 the policy forms), registration on the Agent and on AgentRequest, a sync and an async handler of every kind, the blocking
-and `_async` forms of every call that runs host handlers, and Rust's blocking_call_in_async_context error."""
+and `_async` forms of every call that runs host handlers, and a blocking call made on a thread running an event loop."""
 
 from mock_model import host_model
 import asyncio
@@ -13,7 +13,7 @@ from ish import (A2ARouter, ACPServer, Agent, AgentRequest, DurableWorkflow, Hos
                  ModelResponse, PersistenceStore, PolicyDecision, Subagent, SubagentDefinition, ToolCall,
                  TransactionalSideEffect, tool, workflow)
 from ish.client import HostHandlers
-from ish.errors import AsyncHandlerInSyncCallError, BlockingCallInAsyncContextError
+from ish.errors import AsyncHandlerInSyncCallError
 
 VALUE = {"type": "object", "properties": {"value": {"type": "string"}}}
 EVENTS = ["tool_start", "tool_end", "token", "done"]
@@ -204,19 +204,13 @@ def test_every_handler_kind_is_sync_or_async_and_a_blocking_call_refuses_an_awai
     ("Agent.run_with_policy", lambda: target("agent")[0].run_with_policy("go", bool)),
     ("IshClient.run", lambda: IshClient().run(target("client")[1])),
     ("IshClient.stream_with_policy", lambda: IshClient().stream_with_policy(target("client")[1], print, bool)),
-    ("IshClient.call_with_handlers", lambda: IshClient().call_with_handlers("a2a.message.send", {}, HostHandlers())),
     ("McpServer.handle_request", lambda: McpServer().handle_request({"jsonrpc": "2.0", "id": 1, "method": "ping"})),
-    ("DurableWorkflow.run", lambda: DurableWorkflow("w", persistence=PersistenceStore(mode="Memory")).entry("s").run({})),
+    ("DurableWorkflow.run", lambda: DurableWorkflow("w", persistence=PersistenceStore(mode="Memory")).entry("s").add_step("s", lambda state: {}).add_edge("s", "END").run({})),
 ])
-def test_a_blocking_call_on_an_event_loop_thread_raises_rusts_coded_error(name, blocking):
+def test_a_blocking_call_on_an_event_loop_thread_runs_like_everywhere(name, blocking):
     async def on_the_loop():
-        with pytest.raises(BlockingCallInAsyncContextError) as raised:
-            blocking()
-        return raised.value
-    error = asyncio.run(on_the_loop())
-    assert error.code == "blocking_call_in_async_context"
-    assert error.details == {"call": name}
-    assert str(error) == f"{name} is a blocking call and was made on a thread running an asynchronous event loop; use the asynchronous form of the call"
+        return blocking()  # blocks the loop; Rust refuses nothing (only an async handler, async_handler_in_sync_call)
+    asyncio.run(on_the_loop())
 
 
 def test_durable_workflow_run_blocking_and_async_agree():

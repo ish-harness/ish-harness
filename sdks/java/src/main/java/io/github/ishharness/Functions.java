@@ -18,6 +18,12 @@ public final class Functions {
     return Process.CLIENT;
   }
 
+  /** A host object that is no client has no native library to ask Rust: the SDK's one error type reports it (plumbing, not a portable rule). */
+  static IshClient requireClient(IshClient client) {
+    if (client == null) throw new IshException("client is required");
+    return client;
+  }
+
   /** Calls any Rust operation by name on the process-wide native library and returns its data. */
   public static JsonNode abiInvoke(String operation, Object payload) {
     return Process.CLIENT.invoke(operation, payload);
@@ -317,7 +323,7 @@ public final class Functions {
   public static final boolean HAS_RUST_CORE = true;
 
   /** Module constant 'version' (sdks/generator/surface/functions.json). */
-  public static final String VERSION = "0.1.4";
+  public static final String VERSION = "0.1.5";
 
   /** Builds a Tool from a host function: the module form of its constructor (Python's tool decorator); options are the constructor's. */
   public static IshClient.Tool tool(String name, IshClient.ToolHandler execute, java.util.Map<String, ?> options) {
@@ -382,7 +388,7 @@ public final class Functions {
     else if (sandboxOrPath instanceof LocalSandbox s) handle = s.sandboxHandle();
     else if (sandboxOrPath instanceof ProcessSandbox s) handle = s.sandboxHandle();
     else if (sandboxOrPath instanceof KernelSandbox s) handle = s.sandboxHandle();
-    else throw new IllegalArgumentException("sandboxOrPath is a LocalSandbox, ProcessSandbox, KernelSandbox or a path, not " + sandboxOrPath.getClass());
+    else handle = Process.CLIENT.hostValueRequire(HostValueRequireRequest.builder().rule("sandbox_or_path").kind(IshClient.AgentRules.kindOf(sandboxOrPath)).matches(false).build()).rule(); // Rust refuses a value that is neither
     try {
       return new SandboxToolSet(Process.CLIENT.sandboxTools(SandboxToolsRequest.builder().handle(handle).build()).tools(), owned);
     } catch (RuntimeException | Error e) {
@@ -404,9 +410,16 @@ public final class Functions {
   public static PersistenceStore resolvePersistence(Object persistence, String sqliteSynchronous, Long sqliteBusyTimeoutMs, PersistenceResolveRequestMode mode, PersistenceResolveRequestOverflowPolicy overflowPolicy, Long capacity) {
     PersistenceResolveRequest.Builder req = PersistenceResolveRequest.builder().sqliteSynchronous(sqliteSynchronous).sqliteBusyTimeoutMs(sqliteBusyTimeoutMs).mode(mode).overflowPolicy(overflowPolicy).capacity(capacity);
     PersistenceStore existing = null;
-    if (persistence instanceof String path) req.path(path);
-    else if (persistence instanceof PersistenceStore store) req.handle((existing = store).handle());
-    else if (persistence != null) throw new IllegalArgumentException("persistence is null, a path or a PersistenceStore, not " + persistence.getClass());
+    PersistenceArgumentCheckRequestKind kind = PersistenceArgumentCheckRequestKind.OTHER; // the host fact Rust judges: what the argument is
+    if (persistence == null) kind = PersistenceArgumentCheckRequestKind.NONE;
+    else if (persistence instanceof String path) {
+      kind = PersistenceArgumentCheckRequestKind.STRING;
+      req.path(path);
+    } else if (persistence instanceof PersistenceStore store) {
+      kind = PersistenceArgumentCheckRequestKind.RUST_STORE;
+      req.handle((existing = store).handle());
+    }
+    Process.CLIENT.persistenceArgumentCheck(PersistenceArgumentCheckRequest.builder().argument(PersistenceArgumentCheckRequestArgument.RESOLVE).kind(kind).build());
     PersistenceResolveResponse resolved = Process.CLIENT.persistenceResolve(req.build());
     return resolved.created() ? PersistenceStore.fromHandle(Process.CLIENT, resolved.handle()) : existing;
   }

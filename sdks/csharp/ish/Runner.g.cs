@@ -333,7 +333,7 @@ public sealed class Runner : IDisposable
             null => request,
             PersistenceStore => request,
             HostPersistence host => request with { HostPersistence = host },
-            var other => throw new ArgumentException($"runner persistence is a PersistenceStore or HostPersistence, not {other.GetType().Name}"),
+            var other => AgentRules.Reject<AgentRequest>("runner_persistence", other) ?? request,
         };
         var tools = new List<Tool>();
         var subagents = new List<object>();
@@ -343,15 +343,15 @@ public sealed class Runner : IDisposable
             {
                 case Tool tool: tools.Add(tool); break;
                 case SubagentDefinition or HostSubagent or Subagent: subagents.Add(primitive); break;
-                default: throw new ArgumentException($"primitive '{name}' is a Tool, SubagentDefinition, HostSubagent or Subagent, not {primitive.GetType().Name}");
+                default: AgentRules.Reject<object>("runner_primitive", primitive, name); break;
             }
         }
         subagents.AddRange(options.HostSubagents ?? []);
         defaults = request with
         {
-            Tools = tools.Count > 0 ? tools : null,
-            Workflows = options.Workflows is { Count: > 0 } ? options.Workflows.OrderBy(item => item.Key, StringComparer.Ordinal).Select(item => item.Value).ToList() : null,
-            Subagents = subagents.Count > 0 ? subagents : null,
+            Tools = Present(tools),
+            Workflows = Present(options.Workflows?.OrderBy(item => item.Key, StringComparer.Ordinal).Select(item => item.Value).ToList()),
+            Subagents = Present(subagents),
         };
         AgentName = options.AgentName;
     }
@@ -386,6 +386,9 @@ public sealed class Runner : IDisposable
         if (InheritedSourceData.Count > 0) request = request with { InheritedSourceData = JsonSerializer.SerializeToElement(InheritedSourceData) };
         return request;
     }
+
+    // An empty list is left out of the request, so Rust applies its default.
+    private static List<T>? Present<T>(List<T>? items) => items is { Count: > 0 } ? items : null;
 
     private void Begin()
     {

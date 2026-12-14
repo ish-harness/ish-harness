@@ -22,7 +22,7 @@ public final class BoundedMailbox implements AutoCloseable, RustHandle {
   }
 
   private BoundedMailbox(IshClient client, String handle) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.handle = handle;
   }
 

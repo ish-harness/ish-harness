@@ -5,18 +5,26 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum HttpServerOpenRequestHandlersItem {
-  RUN("run"),
-  STREAM("stream"),
-  EVENTS("events"),
-  APPROVAL_LOOKUP("approval_lookup"),
-  APPROVAL_RESUME("approval_resume"),
-  ON_APPROVAL_REQUIRED("on_approval_required");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class HttpServerOpenRequestHandlersItem {
+  /** The schema string "run". */
+  public static final HttpServerOpenRequestHandlersItem RUN = new HttpServerOpenRequestHandlersItem("run");
+  /** The schema string "stream". */
+  public static final HttpServerOpenRequestHandlersItem STREAM = new HttpServerOpenRequestHandlersItem("stream");
+  /** The schema string "events". */
+  public static final HttpServerOpenRequestHandlersItem EVENTS = new HttpServerOpenRequestHandlersItem("events");
+  /** The schema string "approval_lookup". */
+  public static final HttpServerOpenRequestHandlersItem APPROVAL_LOOKUP = new HttpServerOpenRequestHandlersItem("approval_lookup");
+  /** The schema string "approval_resume". */
+  public static final HttpServerOpenRequestHandlersItem APPROVAL_RESUME = new HttpServerOpenRequestHandlersItem("approval_resume");
+  /** The schema string "on_approval_required". */
+  public static final HttpServerOpenRequestHandlersItem ON_APPROVAL_REQUIRED = new HttpServerOpenRequestHandlersItem("on_approval_required");
+
+  private static final List<HttpServerOpenRequestHandlersItem> VALUES = List.of(RUN, STREAM, EVENTS, APPROVAL_LOOKUP, APPROVAL_RESUME, ON_APPROVAL_REQUIRED);
 
   private final String value;
 
-  HttpServerOpenRequestHandlersItem(String value) {
+  private HttpServerOpenRequestHandlersItem(String value) {
     this.value = value;
   }
 
@@ -26,10 +34,30 @@ public enum HttpServerOpenRequestHandlersItem {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static HttpServerOpenRequestHandlersItem[] values() {
+    return VALUES.toArray(new HttpServerOpenRequestHandlersItem[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static HttpServerOpenRequestHandlersItem fromValue(String value) {
-    for (HttpServerOpenRequestHandlersItem candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown HttpServerOpenRequestHandlersItem value: " + value);
+    for (HttpServerOpenRequestHandlersItem candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new HttpServerOpenRequestHandlersItem(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof HttpServerOpenRequestHandlersItem that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

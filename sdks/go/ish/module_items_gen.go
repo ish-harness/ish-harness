@@ -3,7 +3,6 @@
 package ish
 
 import (
-	"fmt"
 	"sync"
 )
 
@@ -32,7 +31,13 @@ func FilesystemTools(sandboxOrPath any, rootDir *string) (*SandboxToolSet, error
 		}
 		sandbox, owned = local, local
 	default:
-		return nil, fmt.Errorf("sandboxOrPath is a *LocalSandbox, *ProcessSandbox, *KernelSandbox or a path string, not %T", sandboxOrPath)
+		c, err := processClient()
+		if err != nil {
+			return nil, err
+		}
+		matches := false
+		_, err = c.HostValueRequire(HostValueRequireRequest{Rule: "sandbox_or_path", Kind: hostKind(sandboxOrPath), Matches: &matches}) // Rust refuses a value that is neither
+		return nil, err
 	}
 	c, err := processClient()
 	if err != nil {
@@ -76,18 +81,23 @@ func (s *SandboxToolSet) Close() error {
 func ResolvePersistence(persistence any, sqliteSynchronous *string, sqliteBusyTimeoutMs *int64, mode *PersistenceResolveRequestMode, overflowPolicy *PersistenceResolveRequestOverflowPolicy, capacity *int64) (*PersistenceStore, error) {
 	req := PersistenceResolveRequest{SqliteSynchronous: sqliteSynchronous, SqliteBusyTimeoutMs: sqliteBusyTimeoutMs, Mode: mode, OverflowPolicy: overflowPolicy, Capacity: capacity}
 	var existing *PersistenceStore
+	kind := PersistenceArgumentCheckRequestKindOther // the host fact Rust judges: what the argument is
 	switch v := persistence.(type) {
 	case nil:
+		kind = PersistenceArgumentCheckRequestKindNone
 	case string:
+		kind = PersistenceArgumentCheckRequestKindString
 		req.Path = &v
 	case *PersistenceStore:
+		kind = PersistenceArgumentCheckRequestKindRustStore
 		existing = v
 		req.Handle = &v.Handle
-	default:
-		return nil, fmt.Errorf("persistence is nil, a path string or a *PersistenceStore, not %T", persistence)
 	}
 	c, err := processClient()
 	if err != nil {
+		return nil, err
+	}
+	if _, err := c.PersistenceArgumentCheck(PersistenceArgumentCheckRequest{Argument: PersistenceArgumentCheckRequestArgumentResolve, Kind: kind}); err != nil {
 		return nil, err
 	}
 	out, err := c.PersistenceResolve(req)

@@ -557,18 +557,6 @@ class AsyncHandlerInSyncCallError(IshError):
         super().__init__(message, 'async_handler_in_sync_call', details, cause)
 
 
-class BlockingCallInAsyncContextError(IshError):
-    """A blocking call was made on a thread that is running an asynchronous event loop (for example a running asyncio loop), where it would block the loop that serves its own asynchronous work. The SDK refuses it through operation host.blocking_call_in_async_context before the call starts; use the asynchronous form of the call. details: call (the refused call's name)."""
-
-    def __init__(self, message: str, details: dict[str, Any] | None = None,
-                 cause: BaseException | None = None) -> None:
-        super().__init__(message, 'blocking_call_in_async_context', details, cause)
-
-    @property
-    def call(self) -> str | None:
-        return self.details.get('call')
-
-
 class StreamHandlerFailedError(IshError):
     """The host reported through ish_ffi_cancellation_token_fail that a stream or event handler failed. The error text is 'StreamHandlerFailed: <message>'; the run was cancelled because of it."""
 
@@ -754,7 +742,6 @@ _ERRORS.update({
     'stream_cancelled': CancelledError,
     'handler_timeout': HandlerTimeoutError,
     'async_handler_in_sync_call': AsyncHandlerInSyncCallError,
-    'blocking_call_in_async_context': BlockingCallInAsyncContextError,
     'stream_handler_failed': StreamHandlerFailedError,
     'host_callback_failed': HostCallbackFailedError,
     'host_callback_not_registered': HostCallbackNotRegisteredError,
@@ -779,7 +766,6 @@ __all__ = [
     'ApprovalRequiredError',
     'AsyncHandlerInSyncCallError',
     'BlobNotFoundError',
-    'BlockingCallInAsyncContextError',
     'BudgetExceededError',
     'CancelledError',
     'CheckpointError',

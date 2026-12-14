@@ -5,18 +5,26 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum PersistenceTelemetryRequestAction {
-  CONFIGURE("configure"),
-  DIAGNOSTICS("diagnostics"),
-  CLEAR_DIAGNOSTICS("clear_diagnostics"),
-  RECORD_DIAGNOSTIC("record_diagnostic"),
-  RECORD_LATENCY("record_latency"),
-  LATENCY_PERCENTILES("latency_percentiles");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class PersistenceTelemetryRequestAction {
+  /** The schema string "configure". */
+  public static final PersistenceTelemetryRequestAction CONFIGURE = new PersistenceTelemetryRequestAction("configure");
+  /** The schema string "diagnostics". */
+  public static final PersistenceTelemetryRequestAction DIAGNOSTICS = new PersistenceTelemetryRequestAction("diagnostics");
+  /** The schema string "clear_diagnostics". */
+  public static final PersistenceTelemetryRequestAction CLEAR_DIAGNOSTICS = new PersistenceTelemetryRequestAction("clear_diagnostics");
+  /** The schema string "record_diagnostic". */
+  public static final PersistenceTelemetryRequestAction RECORD_DIAGNOSTIC = new PersistenceTelemetryRequestAction("record_diagnostic");
+  /** The schema string "record_latency". */
+  public static final PersistenceTelemetryRequestAction RECORD_LATENCY = new PersistenceTelemetryRequestAction("record_latency");
+  /** The schema string "latency_percentiles". */
+  public static final PersistenceTelemetryRequestAction LATENCY_PERCENTILES = new PersistenceTelemetryRequestAction("latency_percentiles");
+
+  private static final List<PersistenceTelemetryRequestAction> VALUES = List.of(CONFIGURE, DIAGNOSTICS, CLEAR_DIAGNOSTICS, RECORD_DIAGNOSTIC, RECORD_LATENCY, LATENCY_PERCENTILES);
 
   private final String value;
 
-  PersistenceTelemetryRequestAction(String value) {
+  private PersistenceTelemetryRequestAction(String value) {
     this.value = value;
   }
 
@@ -26,10 +34,30 @@ public enum PersistenceTelemetryRequestAction {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static PersistenceTelemetryRequestAction[] values() {
+    return VALUES.toArray(new PersistenceTelemetryRequestAction[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static PersistenceTelemetryRequestAction fromValue(String value) {
-    for (PersistenceTelemetryRequestAction candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown PersistenceTelemetryRequestAction value: " + value);
+    for (PersistenceTelemetryRequestAction candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new PersistenceTelemetryRequestAction(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof PersistenceTelemetryRequestAction that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

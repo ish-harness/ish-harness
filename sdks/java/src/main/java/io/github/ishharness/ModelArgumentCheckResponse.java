@@ -5,9 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param field the field member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
-public record HostBlockingCallInAsyncContextResponse() {
+public record ModelArgumentCheckResponse(
+    @JsonProperty("field") @JsonInclude(JsonInclude.Include.ALWAYS) String field
+) {
   /**
    * A mutable builder; every unset optional member stays unset (and is not sent).
    *
@@ -24,21 +30,34 @@ public record HostBlockingCallInAsyncContextResponse() {
    */
   public Builder toBuilder() {
     Builder $b = new Builder();
+    $b.field = field;
     return $b;
   }
 
-  /** Builder of {@link HostBlockingCallInAsyncContextResponse}. */
+  /** Builder of {@link ModelArgumentCheckResponse}. */
   public static final class Builder {
+    private String field = "";
 
     private Builder() {}
 
     /**
-     * Builds the HostBlockingCallInAsyncContextResponse.
+     * Sets field.
+     *
+     * @param value the field member
+     * @return this builder
+     */
+    public Builder field(String value) {
+      this.field = value;
+      return this;
+    }
+
+    /**
+     * Builds the ModelArgumentCheckResponse.
      *
      * @return the value
      */
-    public HostBlockingCallInAsyncContextResponse build() {
-      return new HostBlockingCallInAsyncContextResponse();
+    public ModelArgumentCheckResponse build() {
+      return new ModelArgumentCheckResponse(field);
     }
   }
 }

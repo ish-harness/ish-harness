@@ -14,7 +14,7 @@ public final class ProgressiveContext implements AutoCloseable, RustHandle {
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
   private ProgressiveContext(boolean ownsHandle, IshClient client, String handle, String defaultKey) {
-    this.client = Objects.requireNonNull(client, "client");
+    this.client = Functions.requireClient(client);
     this.handle = handle;
     this.ownsHandle = ownsHandle;
     this.defaultKey = defaultKey;
@@ -22,7 +22,7 @@ public final class ProgressiveContext implements AutoCloseable, RustHandle {
 
   /** Borrows the context handle of context and calls through its client; close leaves the handle open. */
   public ProgressiveContext(ContextStore context, String defaultKey) {
-    this(false, Objects.requireNonNull(context, "context").ops(), context.handle(), defaultKey);
+    this(false, IshClient.AgentRules.required("context", context).ops(), context.handle(), defaultKey);
   }
 
   /** Wraps a context handle Rust already issued; close releases it. */
@@ -32,7 +32,7 @@ public final class ProgressiveContext implements AutoCloseable, RustHandle {
 
   /** Borrows the context handle of context and calls through its client; close leaves the handle open. */
   public ProgressiveContext(ContextStore context) {
-    this(false, Objects.requireNonNull(context, "context").ops(), context.handle(), (String) null);
+    this(false, IshClient.AgentRules.required("context", context).ops(), context.handle(), (String) null);
   }
 
   /** Wraps a context handle Rust already issued; close releases it. */

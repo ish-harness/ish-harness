@@ -1475,7 +1475,7 @@ func (s *DataPlanePolicy) Describe() (*DataPolicyDescribeResponse, error) {
 func (s *DataPlanePolicy) CheckWithEngine(ctx context.Context, req DataPolicyEngineCheckRequest, policyEngine HostHandler) (*DataPolicyEngineCheckResponse, error) {
 	req.Handle = s.Handle
 	if wrappedNil(policyEngine) {
-		return nil, nilHandler("policyEngine")
+		return nil, nilHandler("policy engine")
 	}
 	handlers := HostHandlers{}
 	if policyEngine != nil {
@@ -1495,7 +1495,7 @@ func (s *DataPlanePolicy) SanitizeWithEngine(ctx context.Context, req DataPolicy
 	req.Handle = s.Handle
 	if wrappedNil(policyEngine) {
 		var zero string
-		return zero, nilHandler("policyEngine")
+		return zero, nilHandler("policy engine")
 	}
 	handlers := HostHandlers{}
 	if policyEngine != nil {
@@ -1517,7 +1517,7 @@ func (s *DataPlanePolicy) UnmaskWithEngine(ctx context.Context, req DataPolicyEn
 	req.Handle = s.Handle
 	if wrappedNil(policyEngine) {
 		var zero any
-		return zero, nilHandler("policyEngine")
+		return zero, nilHandler("policy engine")
 	}
 	handlers := HostHandlers{}
 	if policyEngine != nil {
@@ -1933,8 +1933,8 @@ func (s *DurableWorkflow) RaiseOnPendingApproval(enabled bool) *DurableWorkflow 
 
 // node registers the node's callback under the node id and appends the node.
 func (s *DurableWorkflow) node(id string, kind GraphNodeKind, step StepHandler, options *WorkflowStepOptions, set func(*GraphNode)) *DurableWorkflow {
-	if absent(step) {
-		panic(requiredHandler("ish: a workflow step needs a handler"))
+	if err := requireCallable("handler", !absent(step)); err != nil {
+		panic(err)
 	}
 	s.steps[id] = step
 	n := GraphNode{Id: id, Kind: &kind, Handler: id}
@@ -4691,7 +4691,7 @@ func (s *TransactionalSideEffect) Close() error {
 func (s *TransactionalSideEffect) Execute(ctx context.Context, req TransactionalSideEffectRunRequest, execute ExecutorHandler, statusLookup ExecutorHandler) (*json.RawMessage, error) {
 	req.Handle = s.Handle
 	if absent(execute) {
-		return nil, requiredHandler("execute callback is required")
+		return nil, requiredHandler("execute handler")
 	}
 	if wrappedNil(statusLookup) {
 		return nil, nilHandler("statusLookup")

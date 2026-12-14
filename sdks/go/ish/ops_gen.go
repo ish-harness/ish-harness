@@ -457,6 +457,22 @@ func (c *Client) AgentStreamResultAsync(request AgentStreamResultRequest) *Futur
 	})
 }
 
+// AgentSubagentRequireExecutor calls Rust operation 'agent.subagent.require_executor'.
+func (c *Client) AgentSubagentRequireExecutor(request AgentSubagentRequireExecutorRequest) (*AgentSubagentRequireExecutorResponse, error) {
+	var out AgentSubagentRequireExecutorResponse
+	if err := c.call(opAgentSubagentRequireExecutor, request, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// AgentSubagentRequireExecutorAsync is the asynchronous form of AgentSubagentRequireExecutor: it returns at once with the future of its result.
+func (c *Client) AgentSubagentRequireExecutorAsync(request AgentSubagentRequireExecutorRequest) *Future[*AgentSubagentRequireExecutorResponse] {
+	return Go(func() (*AgentSubagentRequireExecutorResponse, error) {
+		return c.AgentSubagentRequireExecutor(request)
+	})
+}
+
 // AgentsMdAppend calls Rust operation 'agents_md.append'.
 func (c *Client) AgentsMdAppend(request AgentsMdAppendRequest) (*AgentsMdAppendResponse, error) {
 	var out AgentsMdAppendResponse
@@ -3549,22 +3565,6 @@ func (c *Client) HandleCloseAsync(request HandleCloseRequest) *Future[*HandleClo
 	})
 }
 
-// HostBlockingCallInAsyncContext calls Rust operation 'host.blocking_call_in_async_context'.
-func (c *Client) HostBlockingCallInAsyncContext(request HostBlockingCallInAsyncContextRequest) (*HostBlockingCallInAsyncContextResponse, error) {
-	var out HostBlockingCallInAsyncContextResponse
-	if err := c.call(opHostBlockingCallInAsyncContext, request, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// HostBlockingCallInAsyncContextAsync is the asynchronous form of HostBlockingCallInAsyncContext: it returns at once with the future of its result.
-func (c *Client) HostBlockingCallInAsyncContextAsync(request HostBlockingCallInAsyncContextRequest) *Future[*HostBlockingCallInAsyncContextResponse] {
-	return Go(func() (*HostBlockingCallInAsyncContextResponse, error) {
-		return c.HostBlockingCallInAsyncContext(request)
-	})
-}
-
 // HostHandlersAdd calls Rust operation 'host.handlers.add'.
 func (c *Client) HostHandlersAdd(request HostHandlersAddRequest) (*HostHandlersAddResponse, error) {
 	var out HostHandlersAddResponse
@@ -3578,6 +3578,38 @@ func (c *Client) HostHandlersAdd(request HostHandlersAddRequest) (*HostHandlersA
 func (c *Client) HostHandlersAddAsync(request HostHandlersAddRequest) *Future[*HostHandlersAddResponse] {
 	return Go(func() (*HostHandlersAddResponse, error) {
 		return c.HostHandlersAdd(request)
+	})
+}
+
+// HostOptionsValidate calls Rust operation 'host.options.validate'.
+func (c *Client) HostOptionsValidate(request HostOptionsValidateRequest) (*HostOptionsValidateResponse, error) {
+	var out HostOptionsValidateResponse
+	if err := c.call(opHostOptionsValidate, request, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// HostOptionsValidateAsync is the asynchronous form of HostOptionsValidate: it returns at once with the future of its result.
+func (c *Client) HostOptionsValidateAsync(request HostOptionsValidateRequest) *Future[*HostOptionsValidateResponse] {
+	return Go(func() (*HostOptionsValidateResponse, error) {
+		return c.HostOptionsValidate(request)
+	})
+}
+
+// HostValueRequire calls Rust operation 'host.value.require'.
+func (c *Client) HostValueRequire(request HostValueRequireRequest) (*HostValueRequireResponse, error) {
+	var out HostValueRequireResponse
+	if err := c.call(opHostValueRequire, request, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// HostValueRequireAsync is the asynchronous form of HostValueRequire: it returns at once with the future of its result.
+func (c *Client) HostValueRequireAsync(request HostValueRequireRequest) *Future[*HostValueRequireResponse] {
+	return Go(func() (*HostValueRequireResponse, error) {
+		return c.HostValueRequire(request)
 	})
 }
 
@@ -3860,6 +3892,22 @@ func (c *Client) McpServerHandle(ctx context.Context, request McpServerHandleReq
 		return nil, err
 	}
 	return &out, nil
+}
+
+// McpServerRegister calls Rust operation 'mcp.server.register'.
+func (c *Client) McpServerRegister(request McpServerRegisterRequest) (*McpServerRegisterResponse, error) {
+	var out McpServerRegisterResponse
+	if err := c.call(opMcpServerRegister, request, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// McpServerRegisterAsync is the asynchronous form of McpServerRegister: it returns at once with the future of its result.
+func (c *Client) McpServerRegisterAsync(request McpServerRegisterRequest) *Future[*McpServerRegisterResponse] {
+	return Go(func() (*McpServerRegisterResponse, error) {
+		return c.McpServerRegister(request)
+	})
 }
 
 // McpServerServeStdio calls Rust operation 'mcp.server.serve_stdio'; handlers serves the host handlers Rust dispatches to (ish_ffi_call_with_completion_handlers).
@@ -4319,6 +4367,22 @@ func (c *Client) MetricsSnapshotAsync(request MetricsSnapshotRequest) *Future[*M
 	})
 }
 
+// ModelArgumentCheck calls Rust operation 'model.argument.check'.
+func (c *Client) ModelArgumentCheck(request ModelArgumentCheckRequest) (*ModelArgumentCheckResponse, error) {
+	var out ModelArgumentCheckResponse
+	if err := c.call(opModelArgumentCheck, request, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ModelArgumentCheckAsync is the asynchronous form of ModelArgumentCheck: it returns at once with the future of its result.
+func (c *Client) ModelArgumentCheckAsync(request ModelArgumentCheckRequest) *Future[*ModelArgumentCheckResponse] {
+	return Go(func() (*ModelArgumentCheckResponse, error) {
+		return c.ModelArgumentCheck(request)
+	})
+}
+
 // ModelCacheableText calls Rust operation 'model.cacheable_text'.
 func (c *Client) ModelCacheableText(request ModelCacheableTextRequest) (*ModelCacheableTextResponse, error) {
 	var out ModelCacheableTextResponse
@@ -4700,6 +4764,22 @@ func (c *Client) PermissionsRemove(request PermissionsRemoveRequest) (*Permissio
 func (c *Client) PermissionsRemoveAsync(request PermissionsRemoveRequest) *Future[*PermissionsRemoveResponse] {
 	return Go(func() (*PermissionsRemoveResponse, error) {
 		return c.PermissionsRemove(request)
+	})
+}
+
+// PersistenceArgumentCheck calls Rust operation 'persistence.argument.check'.
+func (c *Client) PersistenceArgumentCheck(request PersistenceArgumentCheckRequest) (*PersistenceArgumentCheckResponse, error) {
+	var out PersistenceArgumentCheckResponse
+	if err := c.call(opPersistenceArgumentCheck, request, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// PersistenceArgumentCheckAsync is the asynchronous form of PersistenceArgumentCheck: it returns at once with the future of its result.
+func (c *Client) PersistenceArgumentCheckAsync(request PersistenceArgumentCheckRequest) *Future[*PersistenceArgumentCheckResponse] {
+	return Go(func() (*PersistenceArgumentCheckResponse, error) {
+		return c.PersistenceArgumentCheck(request)
 	})
 }
 
@@ -6604,6 +6684,22 @@ func (c *Client) SqlitePathIsMemory(request SqlitePathIsMemoryRequest) (*SqliteP
 func (c *Client) SqlitePathIsMemoryAsync(request SqlitePathIsMemoryRequest) *Future[*SqlitePathIsMemoryResponse] {
 	return Go(func() (*SqlitePathIsMemoryResponse, error) {
 		return c.SqlitePathIsMemory(request)
+	})
+}
+
+// StreamDemandValidate calls Rust operation 'stream.demand.validate'.
+func (c *Client) StreamDemandValidate(request StreamDemandValidateRequest) (*StreamDemandValidateResponse, error) {
+	var out StreamDemandValidateResponse
+	if err := c.call(opStreamDemandValidate, request, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// StreamDemandValidateAsync is the asynchronous form of StreamDemandValidate: it returns at once with the future of its result.
+func (c *Client) StreamDemandValidateAsync(request StreamDemandValidateRequest) *Future[*StreamDemandValidateResponse] {
+	return Go(func() (*StreamDemandValidateResponse, error) {
+		return c.StreamDemandValidate(request)
 	})
 }
 

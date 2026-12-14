@@ -23,7 +23,7 @@ class ModuleItemsTest {
       try (var fromRoot = Functions.filesystemTools(null, dir.toString())) {
         assertEquals(toolSet.tools().size(), fromRoot.tools().size());
       }
-      assertThrows(IllegalArgumentException.class, () -> Functions.filesystemTools(42));
+      assertEquals("sandboxOrPath must be a sandbox or a path string, not number", assertThrows(InvalidArgumentException.class, () -> Functions.filesystemTools(42)).getMessage());
     }
   }
 
@@ -51,6 +51,12 @@ class ModuleItemsTest {
     assertThrows(RuntimeException.class, () -> Functions.resolvePersistence("postgres://db/x"));
     file.close();
     opened.close();
+  }
+
+  @Test
+  void resolvePersistenceLeavesTheKindOfTheArgumentToRust() {
+    var refused = assertThrows(RuntimeException.class, () -> Functions.resolvePersistence(42));
+    assertTrue(refused.getMessage().contains("persistence must be null, a path string or a PersistenceStore"), refused.getMessage());
   }
 
   @Test

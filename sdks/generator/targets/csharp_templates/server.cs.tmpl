@@ -88,9 +88,8 @@ public sealed class AgentHttpServer : IDisposable
     /// default: 127.0.0.1, port 8000, ...); the handlers Rust may call are the adapter's. Nothing listens until Start.</summary>
     public AgentHttpServer(IshClient client, HttpAgentAdapter agent, HttpServerOptions? options = null)
     {
-        ArgumentNullException.ThrowIfNull(client);
-        ArgumentNullException.ThrowIfNull(agent);
-        this.client = client;
+        AgentRules.Required(nameof(agent), agent);
+        this.client = Functions.RequireClient(client);
         Register(agent);
         var names = new[] { "@@RUN@@", "@@STREAM@@", "@@EVENTS@@", "@@LOOKUP@@", "@@RESUME@@", "@@NOTIFY@@" }.Where(handlers.ContainsKey);
         var request = new HttpServerOpenRequest

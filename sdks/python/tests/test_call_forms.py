@@ -9,7 +9,7 @@ import asyncio
 import pytest
 
 from ish import Agent, HostModelProvider, IshClient, ModelResponse, SubagentDefinition, ToolCall, tool, workflow
-from ish.errors import AsyncHandlerInSyncCallError, IshError
+from ish.errors import AsyncHandlerInSyncCallError, InvalidArgumentError, IshError
 
 VALUE = {"type": "object", "properties": {"value": {"type": "string"}}}
 
@@ -154,16 +154,17 @@ def test_tools_workflows_and_subagents_register_as_lists_or_one_at_a_time():
 
 def test_host_objects_are_rejected_on_wire_model_and_handle_fields():
     from ish import PersistenceStore
+    from ish.errors import InvalidArgumentError
 
-    with pytest.raises(TypeError, match="model_provider"):
+    with pytest.raises(InvalidArgumentError, match="model_provider"):
         Agent(request=AgentRequest(model=scripted([]))).run("go")
-    with pytest.raises(TypeError, match="draft_model_provider"):
+    with pytest.raises(InvalidArgumentError, match="draft_model_provider"):
         Agent(request=AgentRequest(model_provider=host_model(scripted([])), speculative_draft_model=scripted([]))).run("go")
-    with pytest.raises(TypeError, match="host_persistence"):
+    with pytest.raises(InvalidArgumentError, match="host_persistence"):
         Agent(request=AgentRequest(model_provider=host_model(scripted([])), persistence_handle=object())).run("go")
     store = PersistenceStore(path=":memory:")
     try:
-        with pytest.raises(TypeError, match="persistence_handle"):
+        with pytest.raises(InvalidArgumentError, match="persistence_handle"):
             Agent(request=AgentRequest(model_provider=host_model(scripted([])), host_persistence=store)).run("go")
     finally:
         store.close()

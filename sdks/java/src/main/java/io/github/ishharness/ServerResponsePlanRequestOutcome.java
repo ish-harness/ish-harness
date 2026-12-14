@@ -5,27 +5,44 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum ServerResponsePlanRequestOutcome {
-  OK("ok"),
-  HEALTH("health"),
-  APPROVAL_REQUIRED("approval_required"),
-  UNAUTHORIZED("unauthorized"),
-  BAD_REQUEST("bad_request"),
-  TIMEOUT("timeout"),
-  REQUEST_TOO_LARGE("request_too_large"),
-  NOT_FOUND("not_found"),
-  LOOKUP_ERROR("lookup_error"),
-  NOT_CONFIGURED("not_configured"),
-  SERVER_ERROR("server_error"),
-  RESUME_ERROR("resume_error"),
-  INTERNAL_ERROR("internal_error"),
-  CANCELLED("cancelled"),
-  HANDLER_TIMEOUT("handler_timeout");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class ServerResponsePlanRequestOutcome {
+  /** The schema string "ok". */
+  public static final ServerResponsePlanRequestOutcome OK = new ServerResponsePlanRequestOutcome("ok");
+  /** The schema string "health". */
+  public static final ServerResponsePlanRequestOutcome HEALTH = new ServerResponsePlanRequestOutcome("health");
+  /** The schema string "approval_required". */
+  public static final ServerResponsePlanRequestOutcome APPROVAL_REQUIRED = new ServerResponsePlanRequestOutcome("approval_required");
+  /** The schema string "unauthorized". */
+  public static final ServerResponsePlanRequestOutcome UNAUTHORIZED = new ServerResponsePlanRequestOutcome("unauthorized");
+  /** The schema string "bad_request". */
+  public static final ServerResponsePlanRequestOutcome BAD_REQUEST = new ServerResponsePlanRequestOutcome("bad_request");
+  /** The schema string "timeout". */
+  public static final ServerResponsePlanRequestOutcome TIMEOUT = new ServerResponsePlanRequestOutcome("timeout");
+  /** The schema string "request_too_large". */
+  public static final ServerResponsePlanRequestOutcome REQUEST_TOO_LARGE = new ServerResponsePlanRequestOutcome("request_too_large");
+  /** The schema string "not_found". */
+  public static final ServerResponsePlanRequestOutcome NOT_FOUND = new ServerResponsePlanRequestOutcome("not_found");
+  /** The schema string "lookup_error". */
+  public static final ServerResponsePlanRequestOutcome LOOKUP_ERROR = new ServerResponsePlanRequestOutcome("lookup_error");
+  /** The schema string "not_configured". */
+  public static final ServerResponsePlanRequestOutcome NOT_CONFIGURED = new ServerResponsePlanRequestOutcome("not_configured");
+  /** The schema string "server_error". */
+  public static final ServerResponsePlanRequestOutcome SERVER_ERROR = new ServerResponsePlanRequestOutcome("server_error");
+  /** The schema string "resume_error". */
+  public static final ServerResponsePlanRequestOutcome RESUME_ERROR = new ServerResponsePlanRequestOutcome("resume_error");
+  /** The schema string "internal_error". */
+  public static final ServerResponsePlanRequestOutcome INTERNAL_ERROR = new ServerResponsePlanRequestOutcome("internal_error");
+  /** The schema string "cancelled". */
+  public static final ServerResponsePlanRequestOutcome CANCELLED = new ServerResponsePlanRequestOutcome("cancelled");
+  /** The schema string "handler_timeout". */
+  public static final ServerResponsePlanRequestOutcome HANDLER_TIMEOUT = new ServerResponsePlanRequestOutcome("handler_timeout");
+
+  private static final List<ServerResponsePlanRequestOutcome> VALUES = List.of(OK, HEALTH, APPROVAL_REQUIRED, UNAUTHORIZED, BAD_REQUEST, TIMEOUT, REQUEST_TOO_LARGE, NOT_FOUND, LOOKUP_ERROR, NOT_CONFIGURED, SERVER_ERROR, RESUME_ERROR, INTERNAL_ERROR, CANCELLED, HANDLER_TIMEOUT);
 
   private final String value;
 
-  ServerResponsePlanRequestOutcome(String value) {
+  private ServerResponsePlanRequestOutcome(String value) {
     this.value = value;
   }
 
@@ -35,10 +52,30 @@ public enum ServerResponsePlanRequestOutcome {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static ServerResponsePlanRequestOutcome[] values() {
+    return VALUES.toArray(new ServerResponsePlanRequestOutcome[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static ServerResponsePlanRequestOutcome fromValue(String value) {
-    for (ServerResponsePlanRequestOutcome candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown ServerResponsePlanRequestOutcome value: " + value);
+    for (ServerResponsePlanRequestOutcome candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new ServerResponsePlanRequestOutcome(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof ServerResponsePlanRequestOutcome that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

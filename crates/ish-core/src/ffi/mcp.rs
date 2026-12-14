@@ -8,6 +8,37 @@ fn server_text<'a>(args: &'a Value, field: &str, default: &'a str) -> &'a str {
     args.get(field).and_then(Value::as_str).unwrap_or(default)
 }
 
+/// The descriptor member that identifies each kind of entry a host registers on an MCP server.
+const REGISTRATION_KINDS: [(&str, &str); 4] = [
+    ("tool", "name"),
+    ("resource", "uri"),
+    ("template", "uriTemplate"),
+    ("prompt", "name"),
+];
+
+/// `mcp.server.register`: a host adds a tool, resource, template or prompt. Rust decides that the
+/// descriptor names itself with a string and that a handler was given (`has_handler` is the host
+/// fact), and names the host handler (`<kind>:<key>`) that serves the entry.
+fn register_entry(args: &Value) -> Result<Value, String> {
+    let kind = args.get("kind").and_then(Value::as_str).unwrap_or("");
+    let Some((_, member)) = REGISTRATION_KINDS.iter().find(|(known, _)| *known == kind) else {
+        return Err(super::invalid_argument(
+            "mcp.server.register kind must be tool, resource, template, or prompt",
+        ));
+    };
+    let key = args
+        .get("descriptor")
+        .and_then(|descriptor| descriptor.get(*member))
+        .and_then(Value::as_str);
+    let has_handler = args.get("has_handler").and_then(Value::as_bool) == Some(true);
+    match key {
+        Some(key) if has_handler => Ok(json!({"handler": format!("{kind}:{key}")})),
+        _ => Err(super::invalid_argument(format!(
+            "{kind} needs a string {member} and a handler"
+        ))),
+    }
+}
+
 pub(super) fn dispatch(
     op: &str,
     args: &Value,
@@ -28,6 +59,7 @@ pub(super) fn dispatch(
             | "mcp.server.complete_tool"
             | "mcp.server.complete_result"
             | "mcp.server.error"
+            | "mcp.server.register"
             | "mcp.transport.start_stdio"
             | "mcp.transport.start_http"
             | "mcp.transport.call"
@@ -341,6 +373,7 @@ pub(super) fn dispatch(
                 server_text(args, "server_version", env!("CARGO_PKG_VERSION")),
             )
         }
+        "mcp.server.register" => register_entry(args),
         "mcp.server.error" => {
             let id = args
                 .get("id")
@@ -767,6 +800,35 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(unknown["ok"], false);
+    }
+
+    #[test]
+    fn register_names_the_handler_and_refuses_a_nameless_or_handlerless_entry() {
+        let invoke = |payload: Value| {
+            serde_json::from_str::<Value>(&crate::ffi::ish_invoke_json(
+                "mcp.server.register",
+                &payload.to_string(),
+            ))
+            .unwrap()
+        };
+        let ok = invoke(
+            json!({"kind":"template","descriptor":{"uriTemplate":"file:///{id}"},"has_handler":true}),
+        );
+        assert_eq!(ok["data"]["handler"], "template:file:///{id}", "{ok}");
+        for (kind, member) in [("tool", "name"), ("resource", "uri"), ("prompt", "name")] {
+            let nameless =
+                invoke(json!({"kind":kind,"descriptor":{"name":1,"uri":null},"has_handler":true}));
+            assert_eq!(nameless["code"], "invalid_argument", "{nameless}");
+            assert_eq!(
+                nameless["error"],
+                format!("{kind} needs a string {member} and a handler")
+            );
+            let handlerless =
+                invoke(json!({"kind":kind,"descriptor":{member:"x"},"has_handler":false}));
+            assert_eq!(handlerless["code"], "invalid_argument", "{handlerless}");
+        }
+        let bad_kind = invoke(json!({"kind":"other","descriptor":{},"has_handler":true}));
+        assert_eq!(bad_kind["code"], "invalid_argument", "{bad_kind}");
     }
 
     #[test]

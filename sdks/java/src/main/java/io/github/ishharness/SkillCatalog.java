@@ -22,7 +22,7 @@ public final class SkillCatalog implements AutoCloseable, RustHandle {
   }
 
   private SkillCatalog(IshClient client, String handle) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.handle = handle;
   }
 

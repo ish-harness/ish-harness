@@ -14,6 +14,7 @@ public static class ConveniencesTests
         Check.That(memory.AgentTools().Count > 0, "memory tools empty");
         using var catalog = new SkillCatalog(client);
         Check.That(catalog.AgentTools().Count > 0, "skill tools empty");
+        Check.That(catalog.Get(new SkillsGetRequest { Name = "missing", FilePath = "references/a.md" }) is null, "a reference of an unknown skill is the null Rust answers");
         using var temp = Check.Temp();
         using var sandbox = new Sandbox(client, new SandboxCreateRequest { RootDir = temp.Path });
         var names = string.Join(",", sandbox.AgentTools().Select(tool => tool["name"]?.ToString()));

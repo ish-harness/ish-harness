@@ -160,7 +160,7 @@ def test_native_runner_async_tool_failure_and_non_string_result_are_recoverable(
     result = NativeRunner(host_model(_OneToolCallModel()), [_CallableTool(fails)]).run_sync({"trace_id": "tr", "system_prompt": "sys", "user_prompt": "hi"})
     assert result["content"] == "final:Error executing tool 't': boom"
     result = NativeRunner(host_model(_OneToolCallModel()), [_CallableTool(lambda: 42)]).run_sync({"trace_id": "tr", "system_prompt": "sys", "user_prompt": "hi"})
-    assert result["content"] == "final:Error executing tool 't': 'int' object is not an instance of 'str'"
+    assert result["content"] == "final:Error executing tool 't': tool result must be a string, not number"
 
     def raises():
         raise KeyError("k")
@@ -170,19 +170,19 @@ def test_native_runner_async_tool_failure_and_non_string_result_are_recoverable(
     assert result["content"] == "final:Error executing tool 't': 'k'"
 
 
-async def test_native_runner_sync_run_on_the_loop_is_refused_with_rusts_coded_error():
+async def test_native_runner_sync_run_on_the_loop_refuses_an_async_tool_with_rusts_coded_error():
     import pytest
 
-    from ish._ish_core import NativeRunner
-    from ish.errors import BlockingCallInAsyncContextError
+    from ish._ish_core import NativeRunner, _call_context
+    from ish.errors import AsyncHandlerInSyncCallError
 
     async def inner():
         return "x"
 
     runner = NativeRunner(host_model(_OneToolCallModel()), [_CallableTool(lambda: inner())])
-    with pytest.raises(BlockingCallInAsyncContextError) as raised:  # on the event-loop thread: refused, never a deadlock
-        runner.run_sync({"trace_id": "tr", "system_prompt": "sys", "user_prompt": "hi"})
-    assert raised.value.code == "blocking_call_in_async_context" and raised.value.details == {"call": "NativeRunner.run_sync"}
+    with pytest.raises(AsyncHandlerInSyncCallError) as raised:  # on the event-loop thread: the async tool is refused, never a deadlock
+        _call_context(True).run(runner.run_sync, {"trace_id": "tr", "system_prompt": "sys", "user_prompt": "hi"})  # as Runner.run
+    assert raised.value.code == "async_handler_in_sync_call"
 
 
 def test_event_bus_and_wal_logger_accept_payload_text_verbatim():

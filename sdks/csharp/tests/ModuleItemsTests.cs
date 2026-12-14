@@ -18,7 +18,7 @@ public static class ModuleItemsTests
         Check.That(sandbox.Ls() is not null, "a sandbox the caller passed stays open");
         using (var fromRoot = Functions.FilesystemTools(rootDir: temp.Path))
             Check.Equal(toolSet.Tools.Count, fromRoot.Tools.Count, "tools of rootDir");
-        Check.Throws<ArgumentException>(() => Functions.FilesystemTools(42), "an int is not a sandbox");
+        Check.Equal("sandboxOrPath must be a sandbox or a path string, not number", Check.Throws<InvalidArgumentException>(() => Functions.FilesystemTools(42), "an int is not a sandbox").Message, "Rust's message");
     }
 
     [Test]
@@ -45,6 +45,15 @@ public static class ModuleItemsTests
         using var file = Functions.ResolvePersistence(path)!;
         Check.That(File.Exists(path), "store file");
         Check.Throws<Exception>(() => Functions.ResolvePersistence("postgres://db/x"), "Rust refuses other backends");
+    }
+
+    [Test]
+    public static void ModuleResolvePersistenceLeavesTheKindOfTheArgumentToRust()
+    {
+        var refused = Check.Throws<IshException>(() => Functions.ResolvePersistence(42), "Rust refuses an argument that is neither a path nor a store");
+        Check.That(refused.Message.Contains("persistence must be null, a path string or a PersistenceStore"), "Rust's message");
+        var missing = Check.Throws<IshException>(() => new DurableWorkflow(Functions.ProcessClient, "wf", (PersistenceStore)null!), "Rust requires a store");
+        Check.That(missing.Message.Contains("persistence is required"), "Rust's message");
     }
 
     [Test]

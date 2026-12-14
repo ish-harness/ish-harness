@@ -22,7 +22,7 @@ public final class AGUIStream implements AutoCloseable, RustHandle {
   }
 
   private AGUIStream(IshClient client, String handle) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.handle = handle;
   }
 

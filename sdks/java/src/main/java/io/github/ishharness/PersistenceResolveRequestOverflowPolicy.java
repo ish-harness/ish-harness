@@ -5,15 +5,20 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum PersistenceResolveRequestOverflowPolicy {
-  REJECT("Reject"),
-  FORCEFLUSH("ForceFlush"),
-  BLOCK("Block");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class PersistenceResolveRequestOverflowPolicy {
+  /** The schema string "Reject". */
+  public static final PersistenceResolveRequestOverflowPolicy REJECT = new PersistenceResolveRequestOverflowPolicy("Reject");
+  /** The schema string "ForceFlush". */
+  public static final PersistenceResolveRequestOverflowPolicy FORCEFLUSH = new PersistenceResolveRequestOverflowPolicy("ForceFlush");
+  /** The schema string "Block". */
+  public static final PersistenceResolveRequestOverflowPolicy BLOCK = new PersistenceResolveRequestOverflowPolicy("Block");
+
+  private static final List<PersistenceResolveRequestOverflowPolicy> VALUES = List.of(REJECT, FORCEFLUSH, BLOCK);
 
   private final String value;
 
-  PersistenceResolveRequestOverflowPolicy(String value) {
+  private PersistenceResolveRequestOverflowPolicy(String value) {
     this.value = value;
   }
 
@@ -23,10 +28,30 @@ public enum PersistenceResolveRequestOverflowPolicy {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static PersistenceResolveRequestOverflowPolicy[] values() {
+    return VALUES.toArray(new PersistenceResolveRequestOverflowPolicy[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static PersistenceResolveRequestOverflowPolicy fromValue(String value) {
-    for (PersistenceResolveRequestOverflowPolicy candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown PersistenceResolveRequestOverflowPolicy value: " + value);
+    for (PersistenceResolveRequestOverflowPolicy candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new PersistenceResolveRequestOverflowPolicy(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof PersistenceResolveRequestOverflowPolicy that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

@@ -22,7 +22,7 @@ public final class BlobTable implements AutoCloseable, RustHandle {
   }
 
   private BlobTable(IshClient client, String handle) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.handle = handle;
   }
 

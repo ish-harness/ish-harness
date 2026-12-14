@@ -5,15 +5,20 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum McpClientCatalogRequestKind {
-  TOOLS("tools"),
-  RESOURCES("resources"),
-  PROMPTS("prompts");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class McpClientCatalogRequestKind {
+  /** The schema string "tools". */
+  public static final McpClientCatalogRequestKind TOOLS = new McpClientCatalogRequestKind("tools");
+  /** The schema string "resources". */
+  public static final McpClientCatalogRequestKind RESOURCES = new McpClientCatalogRequestKind("resources");
+  /** The schema string "prompts". */
+  public static final McpClientCatalogRequestKind PROMPTS = new McpClientCatalogRequestKind("prompts");
+
+  private static final List<McpClientCatalogRequestKind> VALUES = List.of(TOOLS, RESOURCES, PROMPTS);
 
   private final String value;
 
-  McpClientCatalogRequestKind(String value) {
+  private McpClientCatalogRequestKind(String value) {
     this.value = value;
   }
 
@@ -23,10 +28,30 @@ public enum McpClientCatalogRequestKind {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static McpClientCatalogRequestKind[] values() {
+    return VALUES.toArray(new McpClientCatalogRequestKind[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static McpClientCatalogRequestKind fromValue(String value) {
-    for (McpClientCatalogRequestKind candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown McpClientCatalogRequestKind value: " + value);
+    for (McpClientCatalogRequestKind candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new McpClientCatalogRequestKind(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof McpClientCatalogRequestKind that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

@@ -682,27 +682,6 @@ public sealed class AsyncHandlerInSyncCallException : IshException
     }
 }
 
-/// <summary>A blocking call was made on a thread that is running an asynchronous event loop (for example a running asyncio loop), where it would block the loop that serves its own asynchronous work. The SDK refuses it through operation host.blocking_call_in_async_context before the call starts; use the asynchronous form of the call. details: call (the refused call's name).</summary>
-public sealed class BlockingCallInAsyncContextException : IshException
-{
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["blocking_call_in_async_context"];
-
-    internal BlockingCallInAsyncContextException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
-    {
-    }
-
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code blocking_call_in_async_context, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public BlockingCallInAsyncContextException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
-    {
-    }
-
-    /// <summary>The error's details.call member (absent: null).</summary>
-    public string? Call => DetailText("call");
-}
-
 /// <summary>The host reported through ish_ffi_cancellation_token_fail that a stream or event handler failed. The error text is 'StreamHandlerFailed: &lt;message&gt;'; the run was cancelled because of it.</summary>
 public sealed class StreamHandlerFailedException : IshException
 {
@@ -1044,7 +1023,6 @@ public partial class IshException
             "stream_cancelled" => new CancelledException(message, responseJson, innerException, envelope),
             "handler_timeout" => new HandlerTimeoutException(message, responseJson, innerException, envelope),
             "async_handler_in_sync_call" => new AsyncHandlerInSyncCallException(message, responseJson, innerException, envelope),
-            "blocking_call_in_async_context" => new BlockingCallInAsyncContextException(message, responseJson, innerException, envelope),
             "stream_handler_failed" => new StreamHandlerFailedException(message, responseJson, innerException, envelope),
             "host_callback_failed" => new HostCallbackFailedException(message, responseJson, innerException, envelope),
             "host_callback_not_registered" => new HostCallbackNotRegisteredException(message, responseJson, innerException, envelope),

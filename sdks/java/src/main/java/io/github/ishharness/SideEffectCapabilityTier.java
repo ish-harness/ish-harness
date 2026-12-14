@@ -5,15 +5,20 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum SideEffectCapabilityTier {
-  STABLEIDEMPOTENCY("StableIdempotency"),
-  STATUSLOOKUP("StatusLookup"),
-  NEITHER("Neither");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class SideEffectCapabilityTier {
+  /** The schema string "StableIdempotency". */
+  public static final SideEffectCapabilityTier STABLEIDEMPOTENCY = new SideEffectCapabilityTier("StableIdempotency");
+  /** The schema string "StatusLookup". */
+  public static final SideEffectCapabilityTier STATUSLOOKUP = new SideEffectCapabilityTier("StatusLookup");
+  /** The schema string "Neither". */
+  public static final SideEffectCapabilityTier NEITHER = new SideEffectCapabilityTier("Neither");
+
+  private static final List<SideEffectCapabilityTier> VALUES = List.of(STABLEIDEMPOTENCY, STATUSLOOKUP, NEITHER);
 
   private final String value;
 
-  SideEffectCapabilityTier(String value) {
+  private SideEffectCapabilityTier(String value) {
     this.value = value;
   }
 
@@ -23,10 +28,30 @@ public enum SideEffectCapabilityTier {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static SideEffectCapabilityTier[] values() {
+    return VALUES.toArray(new SideEffectCapabilityTier[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static SideEffectCapabilityTier fromValue(String value) {
-    for (SideEffectCapabilityTier candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown SideEffectCapabilityTier value: " + value);
+    for (SideEffectCapabilityTier candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new SideEffectCapabilityTier(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof SideEffectCapabilityTier that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

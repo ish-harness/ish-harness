@@ -13,7 +13,7 @@ public sealed partial class AGUIEvent
     /// <summary>The facade over the client.</summary>
     public AGUIEvent(IshClient client, AguiEventValidateRequestEventType eventType, object? data = null, double? timestamp = null)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
         EventType = eventType;
         Data = data;
         Timestamp = timestamp;
@@ -57,7 +57,7 @@ public sealed partial class AGUIStream : IDisposable
 
     private AGUIStream(IshClient client, string handle)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
         Handle = handle;
     }
 
@@ -104,7 +104,7 @@ public sealed partial class AgentsMdMemory : IDisposable
 
     private AgentsMdMemory(IshClient client, string handle)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
         Handle = handle;
     }
 
@@ -149,7 +149,7 @@ public sealed partial class ApprovalResumeSession : IDisposable
 
     private ApprovalResumeSession(IshClient client, string handle)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
         Handle = handle;
     }
 
@@ -200,7 +200,7 @@ public sealed partial class AsyncJobStore : IDisposable
 
     private AsyncJobStore(IshClient client, string handle)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
         Handle = handle;
     }
 
@@ -284,7 +284,7 @@ public sealed partial class BM25Index : IDisposable
 
     private BM25Index(IshClient client, string handle)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
         Handle = handle;
     }
 
@@ -329,7 +329,7 @@ public sealed partial class BlobTable : IDisposable
 
     private BlobTable(IshClient client, string handle)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
         Handle = handle;
     }
 
@@ -404,7 +404,7 @@ public sealed partial class BoundedMailbox : IDisposable
 
     private BoundedMailbox(IshClient client, string handle)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
         Handle = handle;
     }
 
@@ -462,7 +462,7 @@ public sealed partial class CodeEvaluator
     /// <summary>The facade over the client.</summary>
     public CodeEvaluator(IshClient client)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
     }
 
 
@@ -481,7 +481,7 @@ public sealed partial class ContextCompactor
     /// <summary>The facade over the client.</summary>
     public ContextCompactor(IshClient client)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
     }
 
 
@@ -497,7 +497,7 @@ public sealed partial class ContextOffloader
     /// <summary>The facade over the client.</summary>
     public ContextOffloader(IshClient client)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
     }
 
 
@@ -523,7 +523,7 @@ public sealed partial class ContextStore : IDisposable
 
     private ContextStore(IshClient client, string handle)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
         Handle = handle;
     }
 
@@ -660,7 +660,7 @@ public sealed partial class ControlPlaneServer : IDisposable
 
     private ControlPlaneServer(IshClient client, string handle)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
         Handle = handle;
     }
 
@@ -720,7 +720,7 @@ public sealed partial class CycleDetector : IDisposable
 
     private CycleDetector(IshClient client, string handle)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
         Handle = handle;
     }
 
@@ -765,7 +765,7 @@ public sealed partial class DataPlanePolicy : IDisposable
 
     private DataPlanePolicy(IshClient client, string handle)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
         Handle = handle;
     }
 
@@ -887,7 +887,7 @@ public sealed partial class DecisionsClient
     /// <summary>The facade over the client; defaults are request fields it fills in when a request leaves them unset.</summary>
     public DecisionsClient(IshClient client, DecisionsClientDefaults? defaults = null)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
         this.defaults = defaults;
     }
 
@@ -909,7 +909,7 @@ public sealed partial class DocumentIndex : IDisposable
 
     private DocumentIndex(IshClient client, string handle)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
         Handle = handle;
     }
 
@@ -957,7 +957,7 @@ public sealed partial class DurableMailbox : IDisposable
 
     private DurableMailbox(IshClient client, string handle)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
         Handle = handle;
     }
 
@@ -1018,13 +1018,13 @@ public sealed partial class DurableWorkflow : IDisposable
 
     /// <summary>Uses the handle persistence owns; Dispose leaves it open.</summary>
     public DurableWorkflow(IshClient client, string workflowId, PersistenceStore persistence)
-        : this(client, (persistence ?? throw new ArgumentNullException(nameof(persistence))).Handle, false, workflowId)
+        : this(client, Functions.RequirePersistence(persistence).Handle, false, workflowId)
     {
     }
 
     private DurableWorkflow(IshClient client, string handle, bool owned, string workflowId)
     {
-        this.client = client ?? throw new ArgumentNullException(nameof(client));
+        this.client = Functions.RequireClient(client);
         Handle = handle;
         _owned = owned;
         WorkflowId = workflowId;
@@ -1108,7 +1108,7 @@ public sealed partial class DurableWorkflow : IDisposable
 
     private DurableWorkflow Node(string id, GraphNodeKind kind, AsyncStepHandler handler, WorkflowStepOptions? options, Func<GraphNode, GraphNode> fields)
     {
-        ArgumentNullException.ThrowIfNull(handler);
+        HostHandlers.Callable("handler", handler);
         lock (_steps) _steps[id] = handler;
         var node = new GraphNode { Id = id, Kind = kind, Handler = id, MaxVisits = options?.MaxVisits,
             RequiresApproval = options?.RequiresApproval, Compensate = options?.Compensate, OutputKey = options?.OutputKey };
@@ -1202,7 +1202,7 @@ public sealed partial class EvaluationClient
     /// <summary>The facade over the client.</summary>
     public EvaluationClient(IshClient client)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
     }
 
 
@@ -1291,7 +1291,7 @@ public sealed partial class EventBus : IDisposable
 
     private EventBus(IshClient client, string handle)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
         Handle = handle;
     }
 
@@ -1369,7 +1369,7 @@ public sealed partial class GuardrailChecker : IDisposable
 
     private GuardrailChecker(IshClient client, string handle)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
         Handle = handle;
     }
 
@@ -1403,7 +1403,7 @@ public sealed partial class HttpServerPolicy
     /// <summary>The facade over the client.</summary>
     public HttpServerPolicy(IshClient client)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
     }
 
 
@@ -1456,7 +1456,7 @@ public sealed partial class McpClient : IDisposable
 
     private McpClient(IshClient client, string handle)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
         Handle = handle;
     }
 
@@ -1520,13 +1520,13 @@ public sealed partial class McpToolSet : IDisposable
 
     /// <summary>Uses the handle mcpTransport owns; Dispose leaves it open.</summary>
     public McpToolSet(IshClient client, McpClient mcpTransport)
-        : this(client, (mcpTransport ?? throw new ArgumentNullException(nameof(mcpTransport))).Handle, false)
+        : this(client, mcpTransport?.Handle ?? "", false)
     {
     }
 
     private McpToolSet(IshClient client, string handle, bool owned)
     {
-        this.client = client ?? throw new ArgumentNullException(nameof(client));
+        this.client = Functions.RequireClient(client);
         Handle = handle;
         _owned = owned;
     }
@@ -1560,7 +1560,7 @@ public sealed partial class MemoryStore : IDisposable
 
     private MemoryStore(IshClient client, string handle)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
         Handle = handle;
     }
 
@@ -1614,7 +1614,7 @@ public sealed partial class MetricsInterceptor : IDisposable
 
     private MetricsInterceptor(IshClient client, string handle)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
         Handle = handle;
     }
 
@@ -1669,7 +1669,7 @@ public sealed partial class ModelProviders
     /// <summary>The facade over the client.</summary>
     public ModelProviders(IshClient client)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
     }
 
 
@@ -1716,7 +1716,7 @@ public sealed partial class OTelInterceptor : IDisposable
 
     private OTelInterceptor(IshClient client, string handle)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
         Handle = handle;
     }
 
@@ -1785,7 +1785,7 @@ public sealed partial class ObjectTable : IDisposable
 
     private ObjectTable(IshClient client, string handle)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
         Handle = handle;
     }
 
@@ -1839,7 +1839,7 @@ public sealed partial class PermissionsManager : IDisposable
 
     private PermissionsManager(IshClient client, string handle)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
         Handle = handle;
     }
 
@@ -1895,7 +1895,7 @@ public sealed partial class PersistenceStore : IDisposable
 
     private PersistenceStore(IshClient client, string handle)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
         Handle = handle;
     }
 
@@ -2042,7 +2042,7 @@ public sealed partial class Plan : IDisposable
 
     private Plan(IshClient client, string handle)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
         Handle = handle;
     }
 
@@ -2083,13 +2083,13 @@ public sealed partial class ProgressiveContext : IDisposable
 
     /// <summary>Uses the handle owner owns; Dispose leaves it open.</summary>
     public ProgressiveContext(ContextStore context, string? defaultKey = null)
-        : this((context ?? throw new ArgumentNullException(nameof(context))).Client, context.Handle, false, defaultKey)
+        : this(AgentRules.Required(nameof(context), context).Client, context.Handle, false, defaultKey)
     {
     }
 
     private ProgressiveContext(IshClient client, string handle, bool owned, string? defaultKey)
     {
-        this.client = client ?? throw new ArgumentNullException(nameof(client));
+        this.client = Functions.RequireClient(client);
         Handle = handle;
         _owned = owned;
         DefaultKey = defaultKey;
@@ -2133,7 +2133,7 @@ public sealed partial class PromptAssembler
     /// <summary>The facade over the client.</summary>
     public PromptAssembler(IshClient client)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
     }
 
 
@@ -2149,7 +2149,7 @@ public sealed partial class PromptCache
     /// <summary>The facade over the client.</summary>
     public PromptCache(IshClient client)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
     }
 
 
@@ -2168,7 +2168,7 @@ public sealed partial class RemoteAgent
     /// <summary>The facade over the client.</summary>
     public RemoteAgent(IshClient client, string url, string? apiKey = null, double? timeout = null)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
         Url = url;
         ApiKey = apiKey;
         Timeout = timeout;
@@ -2206,13 +2206,13 @@ public sealed partial class RunnerCheckpointStore : IDisposable
 
     /// <summary>Uses the handle persistence owns; Dispose leaves it open.</summary>
     public RunnerCheckpointStore(IshClient client, PersistenceStore persistence)
-        : this(client, (persistence ?? throw new ArgumentNullException(nameof(persistence))).Handle, false)
+        : this(client, Functions.RequirePersistence(persistence).Handle, false)
     {
     }
 
     private RunnerCheckpointStore(IshClient client, string handle, bool owned)
     {
-        this.client = client ?? throw new ArgumentNullException(nameof(client));
+        this.client = Functions.RequireClient(client);
         Handle = handle;
         _owned = owned;
     }
@@ -2258,7 +2258,7 @@ public sealed partial class Sandbox : IDisposable
 
     private Sandbox(IshClient client, string handle)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
         Handle = handle;
     }
 
@@ -2350,7 +2350,7 @@ public sealed partial class Scratchpad : IDisposable
 
     private Scratchpad(IshClient client, string handle)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
         Handle = handle;
     }
 
@@ -2398,7 +2398,7 @@ public sealed partial class SecretMasker : IDisposable
 
     private SecretMasker(IshClient client, string handle)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
         Handle = handle;
     }
 
@@ -2468,7 +2468,7 @@ public sealed partial class SecurityClient
     /// <summary>The facade over the client.</summary>
     public SecurityClient(IshClient client)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
     }
 
 
@@ -2495,7 +2495,7 @@ public sealed partial class SkillCatalog : IDisposable
 
     private SkillCatalog(IshClient client, string handle)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
         Handle = handle;
     }
 
@@ -2580,7 +2580,7 @@ public sealed partial class SubagentSupport
     /// <summary>The facade over the client.</summary>
     public SubagentSupport(IshClient client)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
     }
 
 
@@ -2605,7 +2605,7 @@ public sealed partial class ToolDefinitions
     /// <summary>The facade over the client.</summary>
     public ToolDefinitions(IshClient client)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
     }
 
 
@@ -2622,13 +2622,13 @@ public sealed partial class TransactionalSideEffect : IDisposable
 
     /// <summary>Uses the handle owner owns; Dispose leaves it open.</summary>
     public TransactionalSideEffect(PersistenceStore persistence)
-        : this((persistence ?? throw new ArgumentNullException(nameof(persistence))).Client, persistence.Handle, false)
+        : this(Functions.RequirePersistence(persistence).Client, persistence.Handle, false)
     {
     }
 
     private TransactionalSideEffect(IshClient client, string handle, bool owned)
     {
-        this.client = client ?? throw new ArgumentNullException(nameof(client));
+        this.client = Functions.RequireClient(client);
         Handle = handle;
         _owned = owned;
     }
@@ -2652,7 +2652,7 @@ public sealed partial class TransactionalSideEffect : IDisposable
     /// <summary>Execute with asynchronous callbacks; cancellationToken cancels the run in Rust and the token of every callback in flight.</summary>
     public JsonElement Execute(TransactionalSideEffectRunRequest req, Func<JsonElement, CancellationToken, ValueTask<object?>> execute, Func<JsonElement, CancellationToken, ValueTask<object?>>? statusLookup = null, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(execute);
+        AgentRules.Required(nameof(execute), execute);
         var handlers = new Dictionary<string, AsyncStepHandler>();
         var listed = req.RegisteredHandlers is not null;
         var registered = listed ? new List<string>(req.RegisteredHandlers!) : new List<string> { req.ToolName };
@@ -2683,7 +2683,7 @@ public sealed partial class WebTools
     /// <summary>The facade over the client.</summary>
     public WebTools(IshClient client)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
     }
 
 

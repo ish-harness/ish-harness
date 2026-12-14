@@ -27,21 +27,20 @@ public sealed class HostHandlers
     /// <summary>A table of the given handlers.</summary>
     public HostHandlers(IReadOnlyDictionary<string, HostHandler> other)
     {
-        ArgumentNullException.ThrowIfNull(other);
-        foreach (var (name, handler) in other) handlers[name] = handler ?? throw new ArgumentNullException(nameof(other), "null host handler " + name);
+        foreach (var (name, handler) in other) handlers[name] = Callable("handler " + name, handler);
         names = Register([], [.. handlers.Keys]);
         Table = new System.Collections.ObjectModel.ReadOnlyDictionary<string, HostHandler>(handlers);
     }
 
     /// <summary>A table of the given asynchronous handlers (see Bridge).</summary>
     public HostHandlers(IReadOnlyDictionary<string, AsyncHostHandler> other)
-        : this((other ?? throw new ArgumentNullException(nameof(other))).ToDictionary(entry => entry.Key, entry => Bridge(entry.Value.Invoke))) { }
+        : this(other.ToDictionary(entry => entry.Key, entry => Bridge(entry.Value.Invoke))) { }
 
     /// <summary>Adapts an asynchronous handler to a HostHandler. A call serving it awaits its task in an asynchronous form;
     /// a blocking form refuses a task still pending (async_handler_in_sync_call, as in every SDK). Invoked directly, it
     /// waits for the task. The token is the request's own: cancelling the call, or Rust abandoning the request, reaches it.</summary>
     internal static HostHandler Bridge(Func<JsonElement, CancellationToken, ValueTask<object?>> handler) =>
-        new Asynchronous(handler ?? throw new ArgumentNullException(nameof(handler))).Wait;
+        new Asynchronous(Callable("handler", handler)).Wait;
 
     /// <summary>The asynchronous handler behind a Bridge HostHandler (its delegate target).</summary>
     internal sealed class Asynchronous(Func<JsonElement, CancellationToken, ValueTask<object?>> handler)
@@ -53,9 +52,9 @@ public sealed class HostHandlers
     /// <summary>Registers a blocking handler under name; Rust checks the name (host.handlers.add).</summary>
     public void Add(string name, HostHandler handler)
     {
-        ArgumentNullException.ThrowIfNull(handler);
+        var served = Callable("handler", handler);
         names = Register(names, [name]);
-        handlers[name] = handler;
+        handlers[name] = served;
     }
 
     /// <summary>Registers an asynchronous handler (see Bridge).</summary>
@@ -69,6 +68,13 @@ public sealed class HostHandlers
 
     private static IReadOnlyList<string> Register(IReadOnlyList<string> table, IReadOnlyList<string> names) =>
         Functions.ProcessClient.HostHandlersAdd(new HostHandlersAddRequest { Table = table, Names = names }).Table;
+
+    /// <summary>The value, after reporting its kind to Rust (host.value.require, rule callable): Rust decides and words the error.</summary>
+    internal static T Callable<T>(string role, T? value) where T : class
+    {
+        Functions.ProcessClient.HostValueRequire(new HostValueRequireRequest { Rule = "callable", Name = role, Kind = value is null ? "null" : "callable" });
+        return value!;
+    }
 }
 // schema-derived:end
 
@@ -84,7 +90,7 @@ public sealed partial class IshClient
     /// response data; Rust validates the operation name and the payload.</summary>
     public JsonElement CallWithHandlers(string operation, object payload, HostHandlers handlers, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(operation); ArgumentNullException.ThrowIfNull(handlers);
+        AgentRules.Required(nameof(operation), operation); AgentRules.Required(nameof(handlers), handlers);
         return Decode<JsonElement>(CallHostRaw(JsonSerializer.SerializeToElement(operation, IshJson.Options), payload, handlers, cancellationToken));
     }
 
@@ -178,7 +184,7 @@ public sealed class McpServer
     /// <summary>Creates a server. name and version are reported by initialize; null leaves Rust's defaults.</summary>
     public McpServer(IshClient client, string? name = null, string? version = null)
     {
-        this.client = client ?? throw new ArgumentNullException(nameof(client));
+        this.client = Functions.RequireClient(client);
         this.name = name;
         this.version = version;
     }
@@ -198,14 +204,11 @@ public sealed class McpServer
     /// <summary>Lists a tool descriptor (name is required) and serves it with handler. The first descriptor of a name wins.</summary>
     public void AddTool(IReadOnlyDictionary<string, object?> descriptor, HostHandler handler)
     {
-        ArgumentNullException.ThrowIfNull(descriptor);
-        ArgumentNullException.ThrowIfNull(handler);
-        if (Text(descriptor, "name") is not { } key)
-            throw new ArgumentException("tool needs a string name", nameof(descriptor));
+        var registered = client.McpServerRegister(new McpServerRegisterRequest { Kind = "tool", Descriptor = descriptor, HasHandler = handler is not null }).Handler;
         lock (gate)
         {
             tools.Add(descriptor);
-            handlers.TryAdd($"tool:{key}", handler);
+            handlers.TryAdd(registered, handler!);
         }
     }
 
@@ -215,14 +218,11 @@ public sealed class McpServer
     /// <summary>Lists a resource descriptor (uri is required) and serves it with handler. The first descriptor of a uri wins.</summary>
     public void AddResource(IReadOnlyDictionary<string, object?> descriptor, HostHandler handler)
     {
-        ArgumentNullException.ThrowIfNull(descriptor);
-        ArgumentNullException.ThrowIfNull(handler);
-        if (Text(descriptor, "uri") is not { } key)
-            throw new ArgumentException("resource needs a string uri", nameof(descriptor));
+        var registered = client.McpServerRegister(new McpServerRegisterRequest { Kind = "resource", Descriptor = descriptor, HasHandler = handler is not null }).Handler;
         lock (gate)
         {
             resources.Add(descriptor);
-            handlers.TryAdd($"resource:{key}", Binary(handler, Text(descriptor, "mimeType")));
+            handlers.TryAdd(registered, Binary(handler!, Text(descriptor, "mimeType")));
         }
     }
 
@@ -232,14 +232,11 @@ public sealed class McpServer
     /// <summary>Lists a template descriptor (uriTemplate is required) and serves it with handler. The first descriptor of a uriTemplate wins.</summary>
     public void AddTemplate(IReadOnlyDictionary<string, object?> descriptor, HostHandler handler)
     {
-        ArgumentNullException.ThrowIfNull(descriptor);
-        ArgumentNullException.ThrowIfNull(handler);
-        if (Text(descriptor, "uriTemplate") is not { } key)
-            throw new ArgumentException("template needs a string uriTemplate", nameof(descriptor));
+        var registered = client.McpServerRegister(new McpServerRegisterRequest { Kind = "template", Descriptor = descriptor, HasHandler = handler is not null }).Handler;
         lock (gate)
         {
             resource_templates.Add(descriptor);
-            handlers.TryAdd($"template:{key}", Binary(handler, Text(descriptor, "mimeType")));
+            handlers.TryAdd(registered, Binary(handler!, Text(descriptor, "mimeType")));
         }
     }
 
@@ -249,14 +246,11 @@ public sealed class McpServer
     /// <summary>Lists a prompt descriptor (name is required) and serves it with handler. The first descriptor of a name wins.</summary>
     public void AddPrompt(IReadOnlyDictionary<string, object?> descriptor, HostHandler handler)
     {
-        ArgumentNullException.ThrowIfNull(descriptor);
-        ArgumentNullException.ThrowIfNull(handler);
-        if (Text(descriptor, "name") is not { } key)
-            throw new ArgumentException("prompt needs a string name", nameof(descriptor));
+        var registered = client.McpServerRegister(new McpServerRegisterRequest { Kind = "prompt", Descriptor = descriptor, HasHandler = handler is not null }).Handler;
         lock (gate)
         {
             prompts.Add(descriptor);
-            handlers.TryAdd($"prompt:{key}", handler);
+            handlers.TryAdd(registered, handler!);
         }
     }
 
@@ -266,7 +260,7 @@ public sealed class McpServer
     /// <summary>Serves the completion handler.</summary>
     public void SetCompletion(HostHandler handler)
     {
-        ArgumentNullException.ThrowIfNull(handler);
+        AgentRules.Required(nameof(handler), handler);
         lock (gate) handlers["completion"] = handler;
     }
 
@@ -390,7 +384,7 @@ public sealed class A2ARouter : IDisposable
     /// <summary>Creates the Rust message log; null limits leave Rust's defaults.</summary>
     public A2ARouter(IshClient client, long? maxMessages = null, long? maxBytes = null)
     {
-        this.client = client ?? throw new ArgumentNullException(nameof(client));
+        this.client = Functions.RequireClient(client);
         Handle = client.A2aCreate(new A2aCreateRequest { MaxMessages = maxMessages, MaxBytes = maxBytes }).Handle;
     }
 
@@ -400,9 +394,8 @@ public sealed class A2ARouter : IDisposable
     /// <summary>Registers the endpoint in Rust and serves it with handler; args is the message.</summary>
     public void RegisterEndpoint(string name, HostHandler handler)
     {
-        ArgumentNullException.ThrowIfNull(handler);
-        client.A2aEndpointRegister(new A2aEndpointRegisterRequest { Handle = Handle, Name = name });
-        lock (gate) endpoints[name] = handler;
+        client.A2aEndpointRegister(new A2aEndpointRegisterRequest { Handle = Handle, Name = name, HasHandler = handler is not null });
+        lock (gate) endpoints[name] = handler!;
     }
 
     /// <summary>RegisterEndpoint with an asynchronous handler (see HostHandlers.Bridge).</summary>
@@ -441,9 +434,9 @@ public sealed class A2ARouter : IDisposable
     /// <summary>Records and routes a message in Rust without running a handler; returns Rust's routing answer.</summary>
     public A2aMessageRouteResponse Route(object message) => client.A2aMessageRoute(new A2aMessageRouteRequest { Handle = Handle, Message = Fields(message) });
 
+    // A message that is not a JSON object has no fields to send: Rust refuses the missing message.
     private static Dictionary<string, object?> Fields(object message) =>
-        JsonSerializer.SerializeToElement(message, IshJson.Options).Deserialize<Dictionary<string, object?>>(IshJson.Options)
-            ?? throw new ArgumentException("message must be a JSON object", nameof(message));
+        JsonSerializer.SerializeToElement(message, IshJson.Options).Deserialize<Dictionary<string, object?>>(IshJson.Options)!;
 
     /// <summary>Rust's message log statistics.</summary>
     public A2aStatsResponse Stats() => client.A2aStats(new A2aStatsRequest { Handle = Handle });
@@ -484,7 +477,7 @@ public sealed class ACPServer : IDisposable
     /// <summary>Creates the Rust ACP manager.</summary>
     public ACPServer(IshClient client)
     {
-        this.client = client ?? throw new ArgumentNullException(nameof(client));
+        this.client = Functions.RequireClient(client);
         Handle = client.AcpCreate(new AcpCreateRequest()).Handle;
     }
 
@@ -494,14 +487,14 @@ public sealed class ACPServer : IDisposable
     /// <summary>Serves the agent turns Rust asks for with runner.</summary>
     public void SetRunner(ACPAgentRunner runner)
     {
-        ArgumentNullException.ThrowIfNull(runner);
+        AgentRules.Required(nameof(runner), runner);
         SetRunner((prompt, session, token) => ValueTask.FromResult(runner(prompt, session, token)));
     }
 
     /// <summary>SetRunner with an asynchronous runner; the native callback waits for it and the runner gets the call's CancellationToken.</summary>
     public void SetRunner(Func<string, string, CancellationToken, ValueTask<string>> runner)
     {
-        ArgumentNullException.ThrowIfNull(runner);
+        AgentRules.Required(nameof(runner), runner);
         lock (gate) handlers["agent_prompt"] = (args, token) => runner(args.TryGetProperty("prompt", out var prompt) && prompt.ValueKind == JsonValueKind.String ? prompt.GetString()! : "", args.TryGetProperty("session_id", out var session) && session.ValueKind == JsonValueKind.String ? session.GetString()! : "", token).AsTask().GetAwaiter().GetResult();
     }
 

@@ -18,9 +18,9 @@ HELPERS = '''\
 // check rejects a handler that is a nil func held in HostHandler (HostFunc(nil), AsyncHostFunc(nil)): it is no handler,
 // as a missing handler is in every SDK, and the call that is given it fails with the invalid-argument error.
 func (handlers HostHandlers) check() error {
-	for name, handler := range handlers.handlers {
+	for _, handler := range handlers.handlers {
 		if absent(handler) {
-			return nilHandler("the host handler " + name)
+			return nilHandler("handler")
 		}
 	}
 	return nil
@@ -100,7 +100,7 @@ def render(spec, T, typed):
     L += HELPERS.replace("@@HOST_HANDLERS@@", callbacks.go_host_handlers().rstrip("\n")).replace("@@FIELD@@", field).rstrip("\n").splitlines() + [""]
 
     # ---- McpServer ----
-    tmpl = mcp["name_template"]
+    rgq, rgs = typed["mcp.server.register"]
     stdio_read, stdio_write = ops["mcp.server.serve_stdio"]["reserved"]
     srq, _ = typed["mcp.server.serve_stdio"]
     L += ["// McpServer serves MCP over JSON-RPC. Rust parses, dispatches and completes every message; the host supplies the",
@@ -117,14 +117,13 @@ def render(spec, T, typed):
           "func (s *McpServer) SetCatalogPageSize(size int64) {", "\ts.mu.Lock()", "\tdefer s.mu.Unlock()", f"\ts.req.{f(mrq, 'catalog_page_size')} = &size", "}", ""]
     for kind, fld, key in mcp["kinds"]:
         m = pascal(kind)
-        name_expr = '"' + tmpl.replace("{kind}", kind).replace("{key}", '"+key')
         served = "mcpBinaryHandler(handler)" if kind in MCP_BINARY_KINDS else "handler"
         L += [f"// Add{m} lists a {kind} descriptor ({key} is required) and serves it with handler. The first descriptor of a {key} wins.",
               f"func (s *McpServer) Add{m}(descriptor map[string]any, handler HostHandler) error {{",
-              f'\tkey, ok := descriptor["{key}"].(string)',
-              "\tif !ok || absent(handler) {", f'\t\treturn requiredHandler("{kind} needs a string {key} and a handler")', "\t}",
+              f'\tout, err := s.c.McpServerRegister({rgq}{{{f(rgq, "kind")}: "{kind}", {f(rgq, "descriptor")}: descriptor, {f(rgq, "has_handler")}: !absent(handler)}})',
+              "\tif err != nil {", "\t\treturn err", "\t}",
               "\ts.mu.Lock()", "\tdefer s.mu.Unlock()", f"\ts.req.{f(mrq, fld)} = append(s.req.{f(mrq, fld)}, descriptor)",
-              f"\tif _, dup := s.handlers[{name_expr}]; !dup {{", f"\t\ts.handlers[{name_expr}] = {served}", "\t}", "\treturn nil", "}", "",
+              f"\tif _, dup := s.handlers[out.{f(rgs, 'handler')}]; !dup {{", f"\t\ts.handlers[out.{f(rgs, 'handler')}] = {served}", "\t}", "\treturn nil", "}", "",
               ]
     for name in mcp["fixed"]:
         m = pascal(name)
@@ -186,8 +185,8 @@ def render(spec, T, typed):
           "func NewA2ARouter(c *Client, req A2aCreateRequest) (*A2ARouter, error) {", "\tout, err := c.A2aCreate(req)", "\tif err != nil {", "\t\treturn nil, err", "\t}",
           "\treturn &A2ARouter{c: c, Handle: out.Handle, endpoints: map[string]HostHandler{}}, nil", "}", "",
           "// RegisterEndpoint registers the endpoint in Rust and serves it with handler.",
-          "func (r *A2ARouter) RegisterEndpoint(name string, handler HostHandler) error {", "\tif absent(handler) {", '\t\treturn requiredHandler("endpoint handler is required")', "\t}",
-          "\tif _, err := r.c.A2aEndpointRegister(A2aEndpointRegisterRequest{Handle: r.Handle, Name: name}); err != nil {", "\t\treturn err", "\t}",
+          "func (r *A2ARouter) RegisterEndpoint(name string, handler HostHandler) error {", "\tgiven := !absent(handler)",
+          "\tif _, err := r.c.A2aEndpointRegister(A2aEndpointRegisterRequest{Handle: r.Handle, Name: name, HasHandler: &given}); err != nil {", "\t\treturn err", "\t}",
           "\tr.mu.Lock()", "\tr.endpoints[name] = handler", "\tr.mu.Unlock()", "\treturn nil", "}", "",
           "// UnregisterEndpoint removes the endpoint in Rust and drops its handler; it reports whether Rust knew the endpoint.",
           "func (r *A2ARouter) UnregisterEndpoint(name string) (bool, error) {", "\tout, err := r.c.A2aEndpointUnregister(A2aEndpointUnregisterRequest{Handle: r.Handle, Name: name})", "\tif err != nil {", "\t\treturn false, err", "\t}",

@@ -106,7 +106,11 @@ pub(super) fn dispatch(
             let path = match args.get("path") {
                 None | Some(Value::Null) => None,
                 Some(Value::String(path)) => Some(path.as_str()),
-                Some(_) => return Err(super::invalid_argument("path must be a string or null")),
+                Some(_) => {
+                    return Err(super::invalid_argument(
+                        super::storage_rules::RESOLVE_ARGUMENT,
+                    ))
+                }
             };
             if let Some(handle) = handle {
                 if path.is_some() {

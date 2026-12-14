@@ -20,14 +20,14 @@ public final class HostHandlers {
 
   /** A table of the handlers of other. */
   public HostHandlers(Map<String, ? extends HostHandler> other) {
-    other.forEach((name, handler) -> handlers.put(Objects.requireNonNull(name, "name"), Objects.requireNonNull(handler, "handler")));
+    other.forEach((name, handler) -> handlers.put(IshClient.AgentRules.required("name", name), callable("handler", handler)));
     names = register(List.of(), List.copyOf(handlers.keySet()));
   }
 
   /** Registers a blocking handler under name; Rust checks the name (host.handlers.add). */
   public HostHandlers add(String name, HostHandler handler) {
-    Objects.requireNonNull(handler, "handler");
-    names = register(names, List.of(Objects.requireNonNull(name, "name")));
+    callable("handler", handler);
+    names = register(names, List.of(IshClient.AgentRules.required("name", name)));
     handlers.put(name, handler);
     return this;
   }
@@ -54,5 +54,11 @@ public final class HostHandlers {
 
   private static List<String> register(List<String> table, List<String> names) {
     return Functions.processClient().hostHandlersAdd(HostHandlersAddRequest.builder().table(table).names(names).build()).table();
+  }
+
+  /** `value`, after reporting its kind to Rust for `role` (host.value.require, rule callable): Rust decides and words the error. */
+  static <T> T callable(String role, T value) {
+    Functions.processClient().hostValueRequire(HostValueRequireRequest.builder().rule("callable").name(role).kind(value == null ? "null" : "callable").build());
+    return value;
   }
 }

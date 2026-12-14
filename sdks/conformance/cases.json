@@ -856,6 +856,13 @@
             "max_messages": "max_messages must be a non-negative integer in range",
             "max_bytes": "max_bytes must be a non-negative integer in range",
             "history_limit": "limit must be a non-negative integer in range"
+          },
+          "protocol_registration_errors": {
+            "mcp_tool_without_name": "tool needs a string name and a handler",
+            "mcp_resource_with_numeric_uri": "resource needs a string uri and a handler",
+            "mcp_template_without_handler": "template needs a string uriTemplate and a handler",
+            "mcp_prompt_without_handler": "prompt needs a string name and a handler",
+            "a2a_endpoint_without_handler": "endpoint handler is required"
           }
         }
       }
@@ -6334,6 +6341,7 @@
             "feedback": null,
             "path": "/missing"
           },
+          "invalid_enum_error": "Unsupported stream format 'bogus'",
           "invalid_route_body_rejected": true,
           "response_outcome_statuses": [
             200,
@@ -12274,7 +12282,7 @@
       }
     },
     {
-      "id": "host_handlers_have_sync_and_async_forms_of_every_kind",
+      "id": "blocking_calls_from_async_code_run_and_refuse_only_async_handlers_in_every_sdk",
       "kind": "host_handler_forms",
       "temperature": null,
       "expected": {
@@ -12399,24 +12407,6 @@
       }
     },
     {
-      "id": "a_blocking_call_in_an_async_context_is_refused_with_rusts_code",
-      "kind": "blocking_call_in_async_context",
-      "temperature": null,
-      "expected": {
-        "request_temperature": 0.7,
-        "content": "ok",
-        "model_calls": 1,
-        "blocking_call_in_async_context_results": {
-          "code": "blocking_call_in_async_context",
-          "type": "BlockingCallInAsyncContext",
-          "message": "Agent.run is a blocking call and was made on a thread running an asynchronous event loop; use the asynchronous form of the call",
-          "details": {
-            "call": "Agent.run"
-          }
-        }
-      }
-    },
-    {
       "id": "host_handler_table_names_are_checked_and_ordered_by_rust",
       "kind": "basic",
       "temperature": null,
@@ -12482,6 +12472,440 @@
             "error": "every names entry must be a non-empty host handler name",
             "code": "invalid_argument",
             "error_type": "InvalidArgument"
+          }
+        }
+      }
+    },
+    {
+      "id": "rust_decides_what_hosts_only_report",
+      "kind": "basic",
+      "temperature": null,
+      "operation_sequence": [
+        {
+          "key": "trace_context_not_an_object",
+          "operation": "trace.context.parse_headers",
+          "payload": {
+            "trace_context": "traceparent"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "trace_context_unknown_member",
+          "operation": "trace.context.parse_headers",
+          "payload": {
+            "trace_context": {
+              "traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+              "baggage": "x"
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "stream_demand_positive",
+          "operation": "stream.demand.validate",
+          "payload": {
+            "demand": 3
+          }
+        },
+        {
+          "key": "stream_demand_zero",
+          "operation": "stream.demand.validate",
+          "payload": {
+            "demand": 0
+          },
+          "expect_error": true
+        },
+        {
+          "key": "stream_demand_negative",
+          "operation": "stream.demand.validate",
+          "payload": {
+            "demand": -5
+          },
+          "expect_error": true
+        },
+        {
+          "key": "handler_is_callable",
+          "operation": "host.value.require",
+          "payload": {
+            "rule": "callable",
+            "name": "handler",
+            "kind": "callable"
+          }
+        },
+        {
+          "key": "handler_is_not_callable",
+          "operation": "host.value.require",
+          "payload": {
+            "rule": "callable",
+            "name": "handler",
+            "kind": "string"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "generate_is_not_callable",
+          "operation": "host.value.require",
+          "payload": {
+            "rule": "callable",
+            "name": "generate",
+            "kind": "null"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "persistence_argument_resolve_other",
+          "operation": "persistence.argument.check",
+          "payload": {
+            "argument": "resolve",
+            "kind": "other"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "persistence_argument_resolve_host_object",
+          "operation": "persistence.argument.check",
+          "payload": {
+            "argument": "resolve",
+            "kind": "host_object"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "persistence_argument_store_none",
+          "operation": "persistence.argument.check",
+          "payload": {
+            "argument": "store",
+            "kind": "none"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "persistence_argument_persistence_handle_host_object",
+          "operation": "persistence.argument.check",
+          "payload": {
+            "argument": "persistence_handle",
+            "kind": "host_object"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "persistence_argument_host_persistence_rust_store",
+          "operation": "persistence.argument.check",
+          "payload": {
+            "argument": "host_persistence",
+            "kind": "rust_store"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "persistence_argument_resolve_string",
+          "operation": "persistence.argument.check",
+          "payload": {
+            "argument": "resolve",
+            "kind": "string"
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "generate_is_not_callable": {
+            "code": "invalid_argument",
+            "error": "generate is required",
+            "error_type": "InvalidArgument"
+          },
+          "handler_is_callable": {
+            "rule": "callable",
+            "kind": "callable"
+          },
+          "handler_is_not_callable": {
+            "code": "invalid_argument",
+            "error": "handler must be callable, not string",
+            "error_type": "InvalidArgument"
+          },
+          "persistence_argument_host_persistence_rust_store": {
+            "code": "invalid_argument",
+            "error": "host_persistence accepts a host persistence object; pass Rust handles via persistence_handle",
+            "error_type": "InvalidArgument"
+          },
+          "persistence_argument_persistence_handle_host_object": {
+            "code": "invalid_argument",
+            "error": "persistence_handle accepts a Rust persistence handle; pass host persistence via host_persistence",
+            "error_type": "InvalidArgument"
+          },
+          "persistence_argument_resolve_host_object": {
+            "code": "invalid_argument",
+            "error": "persistence must be null, a path string or a PersistenceStore",
+            "error_type": "InvalidArgument"
+          },
+          "persistence_argument_resolve_other": {
+            "code": "invalid_argument",
+            "error": "persistence must be null, a path string or a PersistenceStore",
+            "error_type": "InvalidArgument"
+          },
+          "persistence_argument_resolve_string": {
+            "argument": "resolve"
+          },
+          "persistence_argument_store_none": {
+            "code": "invalid_argument",
+            "error": "persistence is required",
+            "error_type": "InvalidArgument"
+          },
+          "stream_demand_negative": {
+            "code": "invalid_argument",
+            "error": "request must be positive",
+            "error_type": "InvalidArgument"
+          },
+          "stream_demand_positive": {
+            "demand": 3
+          },
+          "stream_demand_zero": {
+            "code": "invalid_argument",
+            "error": "request must be positive",
+            "error_type": "InvalidArgument"
+          },
+          "trace_context_not_an_object": {
+            "code": "invalid_argument",
+            "error": "trace_context must be an object with traceparent and optional tracestate",
+            "error_type": "InvalidArgument"
+          },
+          "trace_context_unknown_member": {
+            "code": "invalid_argument",
+            "error": "trace_context only accepts traceparent and tracestate",
+            "error_type": "InvalidArgument"
+          }
+        }
+      }
+    },
+    {
+      "id": "rust_decides_agent_runner_rules",
+      "kind": "basic",
+      "temperature": null,
+      "operation_sequence": [
+        {
+          "key": "argument_supplied",
+          "operation": "host.value.require",
+          "payload": {
+            "rule": "present",
+            "name": "tool",
+            "kind": "string"
+          }
+        },
+        {
+          "key": "argument_missing",
+          "operation": "host.value.require",
+          "payload": {
+            "rule": "present",
+            "name": "tool",
+            "kind": "null"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "subagents_missing",
+          "operation": "host.value.require",
+          "payload": {
+            "rule": "present",
+            "name": "subagents",
+            "kind": "null"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "subagent_kind_known",
+          "operation": "host.value.require",
+          "payload": {
+            "rule": "subagent",
+            "kind": "object",
+            "matches": true
+          }
+        },
+        {
+          "key": "subagent_kind_unknown",
+          "operation": "host.value.require",
+          "payload": {
+            "rule": "subagent",
+            "kind": "string",
+            "matches": false
+          },
+          "expect_error": true
+        },
+        {
+          "key": "primitive_kind_unknown",
+          "operation": "host.value.require",
+          "payload": {
+            "rule": "runner_primitive",
+            "name": "helper",
+            "kind": "number",
+            "matches": false
+          },
+          "expect_error": true
+        },
+        {
+          "key": "persistence_kind_unknown",
+          "operation": "host.value.require",
+          "payload": {
+            "rule": "runner_persistence",
+            "kind": "other",
+            "matches": false
+          },
+          "expect_error": true
+        },
+        {
+          "key": "object_table_kind_unknown",
+          "operation": "host.value.require",
+          "payload": {
+            "rule": "object_table",
+            "kind": "object",
+            "matches": false
+          },
+          "expect_error": true
+        },
+        {
+          "key": "blob_table_kind_unknown",
+          "operation": "host.value.require",
+          "payload": {
+            "rule": "blob_table",
+            "kind": "array",
+            "matches": false
+          },
+          "expect_error": true
+        },
+        {
+          "key": "subagent_with_agent",
+          "operation": "agent.subagent.require_executor",
+          "payload": {
+            "execute": false,
+            "agent": true
+          }
+        },
+        {
+          "key": "subagent_without_executor",
+          "operation": "agent.subagent.require_executor",
+          "payload": {
+            "execute": false,
+            "agent": false
+          },
+          "expect_error": true
+        },
+        {
+          "key": "subagent_callback_not_callable",
+          "operation": "host.value.require",
+          "payload": {
+            "rule": "callable",
+            "name": "subagent callback",
+            "kind": "null"
+          },
+          "expect_error": true
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "argument_missing": {
+            "code": "invalid_argument",
+            "error": "tool is required",
+            "error_type": "InvalidArgument"
+          },
+          "argument_supplied": {
+            "rule": "present",
+            "kind": "string"
+          },
+          "blob_table_kind_unknown": {
+            "code": "invalid_argument",
+            "error": "blob_table must be a BlobTable, not array",
+            "error_type": "InvalidArgument"
+          },
+          "object_table_kind_unknown": {
+            "code": "invalid_argument",
+            "error": "object_table must be an ObjectTable, not object",
+            "error_type": "InvalidArgument"
+          },
+          "persistence_kind_unknown": {
+            "code": "invalid_argument",
+            "error": "runner persistence must be a PersistenceStore or HostPersistence, not other",
+            "error_type": "InvalidArgument"
+          },
+          "primitive_kind_unknown": {
+            "code": "invalid_argument",
+            "error": "primitive 'helper' must be a Tool, SubagentDefinition, HostSubagent or Subagent, not number",
+            "error_type": "InvalidArgument"
+          },
+          "subagent_callback_not_callable": {
+            "code": "invalid_argument",
+            "error": "subagent callback is required",
+            "error_type": "InvalidArgument"
+          },
+          "subagent_kind_known": {
+            "rule": "subagent",
+            "kind": "object"
+          },
+          "subagent_kind_unknown": {
+            "code": "invalid_argument",
+            "error": "a subagent must be a SubagentDefinition, HostSubagent or Subagent, not string",
+            "error_type": "InvalidArgument"
+          },
+          "subagent_with_agent": {
+            "execute": false,
+            "agent": true
+          },
+          "subagent_without_executor": {
+            "code": "invalid_argument",
+            "error": "a subagent needs an execute handler or an agent instance",
+            "error_type": "InvalidArgument"
+          },
+          "subagents_missing": {
+            "code": "invalid_argument",
+            "error": "subagents is required",
+            "error_type": "InvalidArgument"
+          }
+        }
+      }
+    },
+    {
+      "id": "a_missing_handler_or_generate_function_is_refused_by_rust_in_every_sdk",
+      "kind": "callable_requirements",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "callable_requirements_results": {
+          "handler": {
+            "code": "invalid_argument",
+            "message": "handler is required"
+          },
+          "generate": {
+            "code": "invalid_argument",
+            "message": "generate is required"
+          }
+        }
+      }
+    },
+    {
+      "id": "a_value_the_host_cannot_hand_rust_is_refused_by_rust_in_every_sdk",
+      "kind": "host_argument_checks",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "host_argument_checks_results": {
+          "sandbox_or_path": {
+            "code": "invalid_argument",
+            "message": "sandboxOrPath must be a sandbox or a path string, not number"
+          },
+          "model_argument": {
+            "code": "invalid_argument",
+            "message": "model accepts a model config or name; pass host model providers via model_provider"
+          },
+          "options": {
+            "code": "invalid_argument",
+            "message": "unknown option 'bogus'; options are [requires_approval, return_direct]"
           }
         }
       }

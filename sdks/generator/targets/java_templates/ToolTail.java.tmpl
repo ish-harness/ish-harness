@@ -40,26 +40,26 @@
 
     /** The host function that runs the tool: arguments to result. */
     public Tool execute(ToolHandler execute) {
-      Objects.requireNonNull(execute, "execute");
+      IshClient.AgentRules.required("execute", execute);
       handler = (arguments, token) -> execute.invoke(arguments);
       return this;
     }
 
     /** The host function that runs the tool, with the cancellation token of the call. */
     public Tool execute(CancellableToolHandler execute) {
-      handler = Objects.requireNonNull(execute, "execute");
+      handler = IshClient.AgentRules.required("execute", execute);
       return this;
     }
 
     /** A CompletionStage-returning executor (see {@link IshClient#awaitStage}). */
     public Tool executeAsync(AsyncToolHandler callback) {
-      Objects.requireNonNull(callback, "callback");
+      IshClient.AgentRules.required("callback", callback);
       handler = (arguments, token) -> awaitStage(callback.invoke(arguments), token);
       return this;
     }
 
     public Tool executeAsync(CancellableAsyncToolHandler callback) {
-      Objects.requireNonNull(callback, "callback");
+      IshClient.AgentRules.required("callback", callback);
       handler = (arguments, token) -> awaitStage(callback.invoke(arguments, token), token);
       return this;
     }
@@ -78,7 +78,7 @@
     public static List<Tool> fromDescriptors(JsonNode descriptors) {
       List<Tool> tools = new ArrayList<>();
       ToolFromDescriptorsRequest request = JSON.convertValue(
-          JSON.createObjectNode().set("descriptors", Objects.requireNonNull(descriptors, "descriptors")), ToolFromDescriptorsRequest.class);
+          JSON.createObjectNode().set("descriptors", IshClient.AgentRules.required("descriptors", descriptors)), ToolFromDescriptorsRequest.class);
       for (ToolFromDescriptorsResponseToolsItem item : Functions.readToolDescriptors(request)) {
         ObjectNode descriptor = JSON.valueToTree(item);
         Tool tool = new Tool(descriptor.get("name").asText());
@@ -98,7 +98,7 @@
 
     /** Whether the tool accepts a secret at the argument path (Rust tool.accepts_secret_path). */
     public boolean acceptsSecretAtPath(String path) {
-      ToolAcceptsSecretPathRequest.Builder request = ToolAcceptsSecretPathRequest.builder().path(Objects.requireNonNull(path, "path"));
+      ToolAcceptsSecretPathRequest.Builder request = ToolAcceptsSecretPathRequest.builder().path(IshClient.AgentRules.required("path", path));
       if (parameters() != null) request.schema(JSON.convertValue(parameters(), Object.class));
       if (secretInputs() != null) request.secretInputPaths(secretInputs());
       return Functions.acceptsSecretPath(request.build());

@@ -201,7 +201,7 @@ class Emitter:
         cnames = [key(p) for p, _ in cfields]
         setup_args = ["client: IshClient"] + (["handle: string", "owned: boolean"] if (k or uk) else []) + \
             [f"{key(p)}: {ctypes[p]}{'' if r else ' | undefined'}" for p, r in cfields]
-        body = ["this.client = client;"] + (["this.handle = handle;", "this.owned = owned;", "this.closed = false;"] if (k or uk) else []) + \
+        body = ["this.client = requireClient(client);"] + (["this.handle = handle;", "this.owned = owned;", "this.closed = false;"] if (k or uk) else []) + \
             [f"this.cf_{p} = {key(p)};" for p, _ in cfields] + (["this.defaults = {};"] if defaults else []) + \
             ([f"this.{key(prop)} = undefined;" for prop in out]) + \
             (["this.graphDefinition = { nodes: [], edges: {}, parallel_edges: {}, conditional_edges: {}, reducers: {} };",
@@ -422,7 +422,7 @@ class Emitter:
             " * approval_required (ApprovalRequiredError); false returns the paused response. Unset: not sent (Rust's default). */",
             "raiseOnPendingApproval(enabled: boolean): this { this.raisesOnPendingApproval = enabled; return this; }",
             f"private node(id: string, kind: string, handler: {H}, options: WorkflowStepOptions | undefined, fields: JsonObject): this {{",
-            "  if (typeof handler !== \"function\") throw new TypeError(\"handler must be a function of the step input\");",
+            "  requireValue(\"callable\", handler, \"handler\");",
             "  this.stepHandlers.set(id, handler);",
             "  const { maxVisits, requiresApproval, compensate, outputKey } = options ?? {};",
             "  // JSON drops the options left undefined: an unset option is not sent (Rust's default).",

@@ -26,7 +26,7 @@ public final class ACPServer implements AutoCloseable {
 
   /** Creates the Rust ACP manager; setRunner (or setRunnerAsync) supplies the agent turns. */
   public ACPServer(IshClient client) {
-    this.client = Objects.requireNonNull(client, "client");
+    this.client = Functions.requireClient(client);
     handle = client.acpCreate().handle();
   }
 
@@ -37,7 +37,7 @@ public final class ACPServer implements AutoCloseable {
 
   /** Serves the agent turns Rust asks for with runner. */
   public void setRunner(TurnRunner runner) {
-    if (runner == null) throw new IshException("agent runner is required");
+    HostHandlers.callable("runner", runner);
     handlers.put("agent_prompt", args -> {
       Object prompt = args.get("prompt");
       Object session = args.get("session_id");
@@ -47,7 +47,7 @@ public final class ACPServer implements AutoCloseable {
 
   /** setRunner with an asynchronous runner: the handler thread waits for the stage. */
   public void setRunnerAsync(AsyncTurnRunner runner) {
-    if (runner == null) throw new IshException("agent runner is required");
+    HostHandlers.callable("runner", runner);
     setRunner((prompt, sessionId) -> {
       try {
         return runner.run(prompt, sessionId).toCompletableFuture().get();

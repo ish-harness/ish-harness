@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
@@ -94,6 +95,13 @@ func TestModuleResolvePersistenceOpensOrReturnsAStore(t *testing.T) {
 	}
 	if _, err := ish.ResolvePersistence("postgres://db/x", nil, nil, nil, nil, nil); err == nil {
 		t.Fatal("Rust refuses other backends")
+	}
+}
+
+func TestModuleResolvePersistenceLeavesTheKindOfTheArgumentToRust(t *testing.T) {
+	_, err := ish.ResolvePersistence(42, nil, nil, nil, nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "persistence must be null, a path string or a PersistenceStore") {
+		t.Fatalf("Rust's refusal expected, got %v", err)
 	}
 }
 

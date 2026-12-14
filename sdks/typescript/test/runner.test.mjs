@@ -23,7 +23,7 @@ test("a Runner runs, streams and closes", async () => {
 });
 
 test("a Runner refuses a primitive it cannot serve", () => {
-  assert.throws(() => new Runner({ primitives: { x: 1 } }), TypeError);
+  assert.throws(() => new Runner({ primitives: { x: 1 } }), { code: "invalid_argument", message: /primitive 'x' must be a Tool, SubagentDefinition, HostSubagent or Subagent, not number/ });
 });
 
 test("a Runner calls the lifecycle hook of its options", async () => {

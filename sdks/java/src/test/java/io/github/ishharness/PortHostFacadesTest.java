@@ -411,7 +411,7 @@ class PortHostFacadesTest {
         assertNull(failed.get("result"));
         assertNotNull(acp.handleRPC(prompt).get("error"));
       }
-      assertTrue(assertThrows(IshException.class, () -> new ACPServer(ish).setRunner(null)).getMessage().contains("agent runner is required"));
+      assertTrue(assertThrows(IshException.class, () -> new ACPServer(ish).setRunner(null)).getMessage().contains("runner is required"));
     }
   }
 

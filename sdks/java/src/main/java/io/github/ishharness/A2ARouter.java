@@ -14,7 +14,7 @@ public final class A2ARouter implements AutoCloseable {
 
   /** Creates the Rust message log; null limits leave Rust's defaults. */
   public A2ARouter(IshClient client, Long maxMessages, Long maxBytes) {
-    this.client = Objects.requireNonNull(client, "client");
+    this.client = Functions.requireClient(client);
     A2aCreateRequest.Builder builder = A2aCreateRequest.builder();
     if (maxMessages != null) builder.maxMessages(maxMessages);
     if (maxBytes != null) builder.maxBytes(maxBytes);
@@ -33,8 +33,7 @@ public final class A2ARouter implements AutoCloseable {
 
   /** Registers the endpoint in Rust and serves it with handler (called with the message Rust dispatches). */
   public void registerEndpoint(String name, HostHandler handler) {
-    if (handler == null) throw new IshException("endpoint handler is required");
-    client.a2aEndpointRegister(A2aEndpointRegisterRequest.builder().handle(handle).name(name).build());
+    client.a2aEndpointRegister(A2aEndpointRegisterRequest.builder().handle(handle).name(name).hasHandler(handler != null).build());
     endpoints.put(name, handler);
   }
 

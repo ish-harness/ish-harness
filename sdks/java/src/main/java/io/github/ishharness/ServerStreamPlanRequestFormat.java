@@ -5,14 +5,18 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum ServerStreamPlanRequestFormat {
-  SSE("sse"),
-  NDJSON("ndjson");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class ServerStreamPlanRequestFormat {
+  /** The schema string "sse". */
+  public static final ServerStreamPlanRequestFormat SSE = new ServerStreamPlanRequestFormat("sse");
+  /** The schema string "ndjson". */
+  public static final ServerStreamPlanRequestFormat NDJSON = new ServerStreamPlanRequestFormat("ndjson");
+
+  private static final List<ServerStreamPlanRequestFormat> VALUES = List.of(SSE, NDJSON);
 
   private final String value;
 
-  ServerStreamPlanRequestFormat(String value) {
+  private ServerStreamPlanRequestFormat(String value) {
     this.value = value;
   }
 
@@ -22,10 +26,30 @@ public enum ServerStreamPlanRequestFormat {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static ServerStreamPlanRequestFormat[] values() {
+    return VALUES.toArray(new ServerStreamPlanRequestFormat[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static ServerStreamPlanRequestFormat fromValue(String value) {
-    for (ServerStreamPlanRequestFormat candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown ServerStreamPlanRequestFormat value: " + value);
+    for (ServerStreamPlanRequestFormat candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new ServerStreamPlanRequestFormat(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof ServerStreamPlanRequestFormat that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

@@ -840,25 +840,3 @@ fn a_handler_rejected_as_async_in_a_blocking_call_ends_the_run_with_its_code() {
         REJECT_KIND_CANCELS.lock()
     );
 }
-
-#[test]
-fn a_blocking_call_in_an_async_context_is_refused_with_rusts_code_and_message() {
-    let refused = invoke(
-        "host.blocking_call_in_async_context",
-        json!({"call": "Agent.run"}),
-    );
-    assert_eq!(refused["ok"], false, "{refused}");
-    assert_eq!(
-        refused["code"], "blocking_call_in_async_context",
-        "{refused}"
-    );
-    assert!(
-        refused["error"]
-            .as_str()
-            .unwrap()
-            .starts_with("Agent.run is a blocking call"),
-        "{refused}"
-    );
-    let missing = invoke("host.blocking_call_in_async_context", json!({}));
-    assert_eq!(missing["code"], "invalid_argument", "{missing}");
-}

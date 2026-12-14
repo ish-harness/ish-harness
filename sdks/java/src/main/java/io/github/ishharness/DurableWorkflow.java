@@ -14,7 +14,7 @@ public final class DurableWorkflow implements AutoCloseable, RustHandle {
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
   private DurableWorkflow(boolean ownsHandle, IshClient client, String handle, String workflowId) {
-    this.client = Objects.requireNonNull(client, "client");
+    this.client = Functions.requireClient(client);
     this.handle = handle;
     this.ownsHandle = ownsHandle;
     this.workflowId = workflowId;
@@ -37,12 +37,12 @@ public final class DurableWorkflow implements AutoCloseable, RustHandle {
 
   /** Borrows the persistence handle of persistence; close leaves it open. */
   public DurableWorkflow(IshClient client, String workflowId, PersistenceStore persistence) {
-    this(false, client, Objects.requireNonNull(persistence, "persistence").handle(), workflowId);
+    this(false, client, IshClient.AgentRules.required("persistence", persistence).handle(), workflowId);
   }
 
   /** Borrows the persistence handle of persistence and calls through its client; close leaves the handle open. */
   public DurableWorkflow(PersistenceStore persistence, String workflowId) {
-    this(false, Objects.requireNonNull(persistence, "persistence").ops(), persistence.handle(), workflowId);
+    this(false, IshClient.AgentRules.required("persistence", persistence).ops(), persistence.handle(), workflowId);
   }
 
   /** Wraps a persistence handle Rust already issued; close releases it. */
@@ -145,7 +145,7 @@ public final class DurableWorkflow implements AutoCloseable, RustHandle {
 
   /** Runs Rust entry point WorkflowCallbackStepRun, blocking; execute's stage is awaited on the step's handler thread under a token of that request (cancelled with the given token or when Rust abandons the request); a stage still pending in a blocking call is refused by Rust (async_handler_in_sync_call). Cancelling the token (may be null) cancels the step in Rust and execute's stage. */
   public WorkflowCallbackStepRunResponse runHostStep(WorkflowCallbackStepRunRequest req, IshClient.HostStepExecutor execute, IshClient.CancellationToken cancellation) {
-    Objects.requireNonNull(execute, "execute");
+    IshClient.AgentRules.required("execute", execute);
     IshClient.CancellationToken token = cancellation == null ? new IshClient.CancellationToken() : cancellation;
     return runHostStepNative(req, (step, args, request) -> {
       IshClient.CancellationToken attempt = new IshClient.CancellationToken();
@@ -167,7 +167,7 @@ public final class DurableWorkflow implements AutoCloseable, RustHandle {
 
   /** Runs the step on this thread; execute receives the step input. Cancelling the token (may be null) cancels the Rust step. */
   public WorkflowCallbackStepRunResponse runHostStep(WorkflowCallbackStepRunRequest req, Callbacks.JsonHandler execute, IshClient.CancellationToken cancellation) {
-    Objects.requireNonNull(execute, "execute");
+    IshClient.AgentRules.required("execute", execute);
     return runHostStepNative(req, IshJson.handler(execute), cancellation);
   }
 
@@ -203,7 +203,7 @@ public final class DurableWorkflow implements AutoCloseable, RustHandle {
   private volatile Boolean raiseOnPendingApproval;
 
   private DurableWorkflow node(String id, GraphNodeKind kind, StepHandler handler, WorkflowStepOptions options, java.util.function.UnaryOperator<GraphNode.Builder> fields) {
-    Objects.requireNonNull(handler, "handler");
+    HostHandlers.callable("handler", handler);
     stepHandlers.put(id, handler);
     GraphNode.Builder node = GraphNode.builder().id(id).kind(kind).handler(id);
     if (options != null) node = node.maxVisits(options.maxVisits()).requiresApproval(options.requiresApproval()).compensate(options.compensate()).outputKey(options.outputKey());
@@ -212,12 +212,12 @@ public final class DurableWorkflow implements AutoCloseable, RustHandle {
   }
 
   private static StepHandler blocking(Callbacks.JsonHandler handler) {
-    Objects.requireNonNull(handler, "handler");
+    IshClient.AgentRules.required("handler", handler);
     return (name, input) -> IshClient.settle(handler.handle(input), null);
   }
 
   private static StepHandler async(Callbacks.AsyncJsonHandler handler) {
-    Objects.requireNonNull(handler, "handler");
+    IshClient.AgentRules.required("handler", handler);
     return (name, input) -> IshClient.settle(handler.handle(input), null);
   }
 

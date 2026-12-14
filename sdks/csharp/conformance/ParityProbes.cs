@@ -4,8 +4,8 @@ using Ish.Harness;
 namespace Ish.Conformance.Probes;
 
 /// <summary>The C# runner's probes of the call-form parity contract: every stream form and every policy form on the Agent
-/// and on the client, the four registration forms, every host handler kind synchronous and asynchronous in blocking and
-/// asynchronous calls, and Rust's blocking_call_in_async_context error. Each returns the `&lt;kind&gt;_results` value of its
+/// and on the client, the four registration forms, and every host handler kind synchronous and asynchronous in blocking and
+/// asynchronous calls (the blocking forms are made from asynchronous code). Each returns the `&lt;kind&gt;_results` value of its
 /// case kind; they go through the public SDK surface with a scripted host model, so they need no mock server.</summary>
 internal static class ParityProbes
 {
@@ -237,18 +237,35 @@ internal static class ParityProbes
         return results;
     }
 
-    /// <summary>blocking_call_in_async_context: Rust's error for a blocking call made where it would block an asynchronous
-    /// context, through the generated typed operation and its typed exception.</summary>
-    public static object BlockingCallInAsyncContext(IshClient client)
+    /// <summary>callable_requirements: a null handler or generate function is reported to Rust, whose error is raised.</summary>
+    public static object CallableRequirements()
     {
-        try
+        object Refused(Action action)
         {
-            client.HostBlockingCallInAsyncContext(new HostBlockingCallInAsyncContextRequest { Call = "Agent.run" });
-            return new { code = (string?)null };
+            try { action(); return new { code = (string?)null, message = (string?)null }; }
+            catch (IshException error) { return new { code = (string?)error.Code, message = (string?)error.Message }; }
         }
-        catch (BlockingCallInAsyncContextException error)
+        return new
         {
-            return new { code = error.Code, type = error.GetType().Name.Replace("Exception", ""), message = error.Message, details = error.Details };
+            handler = Refused(() => new HostHandlers().Add("x", (HostHandler)null!)),
+            generate = Refused(() => _ = new HostModelProvider((HostModelHandler)null!)),
+        };
+    }
+
+    /// <summary>host_argument_checks: a value the host cannot hand Rust (a wrong sandbox, a host provider given as a model, an option no primitive takes) is reported to Rust, whose error is raised.</summary>
+    public static object HostArgumentChecks()
+    {
+        object Refused(Action action)
+        {
+            try { action(); return new { code = (string?)null, message = (string?)null }; }
+            catch (IshException error) { return new { code = (string?)error.Code, message = (string?)error.Message }; }
         }
+        using var client = new IshClient(Environment.GetEnvironmentVariable("ISH_NATIVE_LIBRARY"));
+        return new
+        {
+            sandbox_or_path = Refused(() => _ = Functions.FilesystemTools(42)),
+            model_argument = Refused(() => _ = client.ModelArgumentCheck(new ModelArgumentCheckRequest { Field = ModelArgumentCheckRequestField.Model, HostProvider = true, Config = false })),
+            options = Refused(() => _ = client.HostOptionsValidate(new HostOptionsValidateRequest { Kind = HostOptionsValidateRequestKind.HostSubagent, Options = ["bogus"] })),
+        };
     }
 }

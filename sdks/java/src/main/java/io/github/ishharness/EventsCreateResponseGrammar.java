@@ -5,29 +5,51 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. A value a newer Rust adds decodes as UNKNOWN_VALUE. */
-public enum EventsCreateResponseGrammar {
-  FNMATCH("fnmatch"),
-  MQTT("mqtt"),
-  /** A value this SDK does not know, sent by a newer Rust; it has no schema string. */
-  UNKNOWN_VALUE(null);
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class EventsCreateResponseGrammar {
+  /** The schema string "fnmatch". */
+  public static final EventsCreateResponseGrammar FNMATCH = new EventsCreateResponseGrammar("fnmatch");
+  /** The schema string "mqtt". */
+  public static final EventsCreateResponseGrammar MQTT = new EventsCreateResponseGrammar("mqtt");
+
+  private static final List<EventsCreateResponseGrammar> VALUES = List.of(FNMATCH, MQTT);
 
   private final String value;
 
-  EventsCreateResponseGrammar(String value) {
+  private EventsCreateResponseGrammar(String value) {
     this.value = value;
   }
 
-  /** The schema string (null for UNKNOWN_VALUE). */
+  /** The schema string. */
   @JsonValue
   public String value() {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is UNKNOWN_VALUE. */
+  /** The known values, in schema order. */
+  public static EventsCreateResponseGrammar[] values() {
+    return VALUES.toArray(new EventsCreateResponseGrammar[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static EventsCreateResponseGrammar fromValue(String value) {
-    for (EventsCreateResponseGrammar candidate : values()) if (candidate.value != null && candidate.value.equals(value)) return candidate;
-    return UNKNOWN_VALUE;
+    for (EventsCreateResponseGrammar candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new EventsCreateResponseGrammar(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof EventsCreateResponseGrammar that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

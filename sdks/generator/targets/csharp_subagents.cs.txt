@@ -1,5 +1,4 @@
-/// <summary>Options of the primitive constructors, by wire name; an option that is not listed is refused.</summary>
-[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+/// <summary>Options of the primitive constructors, by wire name; the host reads the options it knows and Rust decides the rest.</summary>
 internal sealed record PrimitiveOptions
 {
     [JsonPropertyName("name")] public string? Name { get; init; }
@@ -62,8 +61,7 @@ public sealed record SubagentDefinition
     public SubagentDefinition(string name, IReadOnlyDictionary<string, object?>? options = null)
     {
         var fields = new Dictionary<string, object?>(options ?? new Dictionary<string, object?>()) { ["name"] = name };
-        var read = JsonSerializer.SerializeToElement(fields, IshJson.Options).Deserialize<SubagentDefinition>(IshJson.Options)
-            ?? throw new IshException("invalid subagent definition");
+        var read = JsonSerializer.SerializeToElement(fields, IshJson.Options).Deserialize<SubagentDefinition>(IshJson.Options)!;
         Description = read.Description;
         Instructions = read.Instructions;
         MaxDepth = read.MaxDepth;
@@ -137,18 +135,16 @@ public sealed class HostSubagent
         IReadOnlyDictionary<string, object?>? options = null)
     {
         var read = PrimitiveOptions.Read(options);
-        if (read.Name is not null || read.Description is not null || read.EntityType is not null || read.Parameters is not null)
-            throw new ArgumentException("a host subagent takes the options return_direct and requires_approval", nameof(options));
-        Name = name ?? throw new ArgumentNullException(nameof(name));
+        Name = AgentRules.Required("name", name);
         Description = description ?? "";
-        _execute = executeAsync ?? throw new ArgumentNullException(nameof(executeAsync));
+        _execute = AgentRules.Callable("execute handler", executeAsync);
         ReturnDirect = read.ReturnDirect;
         RequiresApproval = read.RequiresApproval;
     }
 
     private static Func<string, string?, CancellationToken, ValueTask<object?>> Lift(Func<string, string?, CancellationToken, object?> execute)
     {
-        ArgumentNullException.ThrowIfNull(execute);
+        AgentRules.Callable("execute handler", execute);
         return (task, context, token) => ValueTask.FromResult(execute(task, context, token));
     }
 
@@ -226,12 +222,11 @@ public sealed class Subagent
     private Subagent(Func<string, string?, CancellationToken, ValueTask<object?>>? execute, Agent? agentInstance, IReadOnlyDictionary<string, object?>? options, bool _)
     {
         var read = PrimitiveOptions.Read(options);
-        if (read.EntityType is not null) throw new ArgumentException("a subagent takes the options name, description, requires_approval, return_direct and parameters", nameof(options));
         Name = read.Name ?? agentInstance?.AgentName ?? "subagent";
         Description = read.Description ?? "";
         Parameters = read.Parameters;
-        execute ??= agentInstance is null ? throw new ArgumentException("a subagent needs an execute handler or an agent instance", nameof(agentInstance))
-            : async (task, _, token) => (await agentInstance.RunAsync(task, token).ConfigureAwait(false)).GetProperty("content").GetString();
+        AgentRules.RequireExecutor(execute is not null, agentInstance is not null);
+        execute ??= async (task, _, token) => (await agentInstance!.RunAsync(task, token).ConfigureAwait(false)).GetProperty("content").GetString();
         var hostOptions = new Dictionary<string, object?>();
         if (read.ReturnDirect.HasValue) hostOptions["return_direct"] = read.ReturnDirect.Value;
         if (read.RequiresApproval.HasValue) hostOptions["requires_approval"] = read.RequiresApproval.Value;
@@ -259,11 +254,11 @@ public sealed class Workflow : BasePrimitive
     /// <summary>A workflow served by a synchronous handler (arguments, cancellation) to result; options are name, description,
     /// requires_approval, return_direct and parameters.</summary>
     public Workflow(Func<JsonElement, CancellationToken, object?> execute, IReadOnlyDictionary<string, object?>? options = null)
-        : this(execute ?? throw new ArgumentNullException(nameof(execute)), null, options, true) { }
+        : this(AgentRules.Callable("execute handler", execute), null, options, true) { }
 
     /// <summary>A workflow served by an asynchronous handler (arguments, cancellation) to result.</summary>
     public Workflow(Func<JsonElement, CancellationToken, ValueTask<object?>> executeAsync, IReadOnlyDictionary<string, object?>? options = null)
-        : this(null, executeAsync ?? throw new ArgumentNullException(nameof(executeAsync)), options, true) { }
+        : this(null, AgentRules.Callable("execute handler", executeAsync), options, true) { }
 
     private Workflow(Func<JsonElement, CancellationToken, object?>? execute, Func<JsonElement, CancellationToken, ValueTask<object?>>? executeAsync,
         IReadOnlyDictionary<string, object?>? options, bool _)
@@ -274,7 +269,6 @@ public sealed class Workflow : BasePrimitive
 
     private static Dictionary<string, object?> Described(IReadOnlyDictionary<string, object?>? options)
     {
-        if (options is not null && options.ContainsKey("entity_type")) throw new ArgumentException("a workflow takes the options name, description, requires_approval, return_direct and parameters", nameof(options));
         return new Dictionary<string, object?>(options ?? new Dictionary<string, object?>()) { ["entity_type"] = "workflow" };
     }
 
@@ -290,6 +284,46 @@ internal static class SubagentKinds
         SubagentDefinition => null,
         HostSubagent host => host,
         Subagent served => served.Host,
-        _ => throw new ArgumentException($"a subagent is a SubagentDefinition, HostSubagent or Subagent, not {subagent?.GetType().Name ?? "null"}", nameof(subagent)),
+        _ => AgentRules.Reject<HostSubagent>("subagent", subagent),
     };
+}
+
+/// <summary>Reports host facts about the agent runner's arguments to Rust (host.value.require, agent.subagent.require_executor);
+/// Rust decides each rule and words its error, the same in every SDK.</summary>
+internal static class AgentRules
+{
+    /// <summary>The neutral kind of a host value (null, bool, number, string, array, object, callable or other) that Rust's
+    /// host.value.require is told, never a .NET type name.</summary>
+    public static string KindOf(object? value) => value switch
+    {
+        null => "null",
+        bool => "bool",
+        sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal => "number",
+        string => "string",
+        System.Collections.IDictionary => "object",
+        System.Collections.IEnumerable => "array",
+        Delegate => "callable",
+        _ => "other",
+    };
+
+    /// <summary>The argument, after reporting its kind to Rust (rule present).</summary>
+    public static T Required<T>(string name, T? value) where T : class
+    {
+        Functions.ProcessClient.HostValueRequire(new HostValueRequireRequest { Rule = "present", Name = name, Kind = KindOf(value) });
+        return value!;
+    }
+
+    /// <summary>The callable, after reporting to Rust whether the host supplied one.</summary>
+    public static T Callable<T>(string role, T? value) where T : class => HostHandlers.Callable(role, value);
+
+    /// <summary>Reports the kind of a value no accepted class matched; Rust raises the typed error for rule.</summary>
+    public static T? Reject<T>(string rule, object? value, string? name = null) where T : class
+    {
+        Functions.ProcessClient.HostValueRequire(new HostValueRequireRequest { Rule = rule, Name = name, Kind = KindOf(value), Matches = false });
+        return null;
+    }
+
+    /// <summary>Reports whether a host subagent has an execute handler and an agent instance.</summary>
+    public static void RequireExecutor(bool execute, bool agent) =>
+        Functions.ProcessClient.AgentSubagentRequireExecutor(new AgentSubagentRequireExecutorRequest { Execute = execute, Agent = agent });
 }

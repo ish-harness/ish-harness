@@ -5,16 +5,22 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum ServerStreamRecordRequestEventSource {
-  AGENT("agent"),
-  BUS("bus"),
-  ERROR("error"),
-  STREAM_EVENT("stream_event");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class ServerStreamRecordRequestEventSource {
+  /** The schema string "agent". */
+  public static final ServerStreamRecordRequestEventSource AGENT = new ServerStreamRecordRequestEventSource("agent");
+  /** The schema string "bus". */
+  public static final ServerStreamRecordRequestEventSource BUS = new ServerStreamRecordRequestEventSource("bus");
+  /** The schema string "error". */
+  public static final ServerStreamRecordRequestEventSource ERROR = new ServerStreamRecordRequestEventSource("error");
+  /** The schema string "stream_event". */
+  public static final ServerStreamRecordRequestEventSource STREAM_EVENT = new ServerStreamRecordRequestEventSource("stream_event");
+
+  private static final List<ServerStreamRecordRequestEventSource> VALUES = List.of(AGENT, BUS, ERROR, STREAM_EVENT);
 
   private final String value;
 
-  ServerStreamRecordRequestEventSource(String value) {
+  private ServerStreamRecordRequestEventSource(String value) {
     this.value = value;
   }
 
@@ -24,10 +30,30 @@ public enum ServerStreamRecordRequestEventSource {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static ServerStreamRecordRequestEventSource[] values() {
+    return VALUES.toArray(new ServerStreamRecordRequestEventSource[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static ServerStreamRecordRequestEventSource fromValue(String value) {
-    for (ServerStreamRecordRequestEventSource candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown ServerStreamRecordRequestEventSource value: " + value);
+    for (ServerStreamRecordRequestEventSource candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new ServerStreamRecordRequestEventSource(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof ServerStreamRecordRequestEventSource that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

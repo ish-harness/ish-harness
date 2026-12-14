@@ -681,7 +681,7 @@ fn value_type_name(value: &Value) -> &'static str {
 /// The encoded C ABI version (major << 16 | minor) of this workspace. ish-core's
 /// `ish_ffi_abi_version` returns the same value (a test there keeps them equal); the standalone
 /// `ish-server` binary, which does not link ish-core, reports it.
-pub const C_ABI_VERSION: u32 = 0x0002_0000;
+pub const C_ABI_VERSION: u32 = 0x0003_0000;
 
 #[cfg(test)]
 mod catalog_tests {

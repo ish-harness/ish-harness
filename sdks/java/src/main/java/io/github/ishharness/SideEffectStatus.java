@@ -5,18 +5,26 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum SideEffectStatus {
-  PENDINGINTENT("PendingIntent"),
-  COMMITTEDINTENT("CommittedIntent"),
-  EXECUTED("Executed"),
-  COMPLETED("Completed"),
-  FAILED("Failed"),
-  MANUALRECONCILIATIONREQUIRED("ManualReconciliationRequired");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class SideEffectStatus {
+  /** The schema string "PendingIntent". */
+  public static final SideEffectStatus PENDINGINTENT = new SideEffectStatus("PendingIntent");
+  /** The schema string "CommittedIntent". */
+  public static final SideEffectStatus COMMITTEDINTENT = new SideEffectStatus("CommittedIntent");
+  /** The schema string "Executed". */
+  public static final SideEffectStatus EXECUTED = new SideEffectStatus("Executed");
+  /** The schema string "Completed". */
+  public static final SideEffectStatus COMPLETED = new SideEffectStatus("Completed");
+  /** The schema string "Failed". */
+  public static final SideEffectStatus FAILED = new SideEffectStatus("Failed");
+  /** The schema string "ManualReconciliationRequired". */
+  public static final SideEffectStatus MANUALRECONCILIATIONREQUIRED = new SideEffectStatus("ManualReconciliationRequired");
+
+  private static final List<SideEffectStatus> VALUES = List.of(PENDINGINTENT, COMMITTEDINTENT, EXECUTED, COMPLETED, FAILED, MANUALRECONCILIATIONREQUIRED);
 
   private final String value;
 
-  SideEffectStatus(String value) {
+  private SideEffectStatus(String value) {
     this.value = value;
   }
 
@@ -26,10 +34,30 @@ public enum SideEffectStatus {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static SideEffectStatus[] values() {
+    return VALUES.toArray(new SideEffectStatus[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static SideEffectStatus fromValue(String value) {
-    for (SideEffectStatus candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown SideEffectStatus value: " + value);
+    for (SideEffectStatus candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new SideEffectStatus(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof SideEffectStatus that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

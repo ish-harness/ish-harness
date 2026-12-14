@@ -5,19 +5,28 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum McpTransportCallRequestAction {
-  LIST_TOOLS("list_tools"),
-  CALL_TOOL("call_tool"),
-  LIST_RESOURCES("list_resources"),
-  READ_RESOURCE("read_resource"),
-  LIST_PROMPTS("list_prompts"),
-  GET_PROMPT("get_prompt"),
-  REQUEST("request");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class McpTransportCallRequestAction {
+  /** The schema string "list_tools". */
+  public static final McpTransportCallRequestAction LIST_TOOLS = new McpTransportCallRequestAction("list_tools");
+  /** The schema string "call_tool". */
+  public static final McpTransportCallRequestAction CALL_TOOL = new McpTransportCallRequestAction("call_tool");
+  /** The schema string "list_resources". */
+  public static final McpTransportCallRequestAction LIST_RESOURCES = new McpTransportCallRequestAction("list_resources");
+  /** The schema string "read_resource". */
+  public static final McpTransportCallRequestAction READ_RESOURCE = new McpTransportCallRequestAction("read_resource");
+  /** The schema string "list_prompts". */
+  public static final McpTransportCallRequestAction LIST_PROMPTS = new McpTransportCallRequestAction("list_prompts");
+  /** The schema string "get_prompt". */
+  public static final McpTransportCallRequestAction GET_PROMPT = new McpTransportCallRequestAction("get_prompt");
+  /** The schema string "request". */
+  public static final McpTransportCallRequestAction REQUEST = new McpTransportCallRequestAction("request");
+
+  private static final List<McpTransportCallRequestAction> VALUES = List.of(LIST_TOOLS, CALL_TOOL, LIST_RESOURCES, READ_RESOURCE, LIST_PROMPTS, GET_PROMPT, REQUEST);
 
   private final String value;
 
-  McpTransportCallRequestAction(String value) {
+  private McpTransportCallRequestAction(String value) {
     this.value = value;
   }
 
@@ -27,10 +36,30 @@ public enum McpTransportCallRequestAction {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static McpTransportCallRequestAction[] values() {
+    return VALUES.toArray(new McpTransportCallRequestAction[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static McpTransportCallRequestAction fromValue(String value) {
-    for (McpTransportCallRequestAction candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown McpTransportCallRequestAction value: " + value);
+    for (McpTransportCallRequestAction candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new McpTransportCallRequestAction(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof McpTransportCallRequestAction that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

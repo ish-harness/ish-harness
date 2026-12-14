@@ -5,14 +5,18 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum AgentRunRequestToolsItemUnfoldStrategy {
-  ZIP("zip"),
-  CARTESIAN_PRODUCT("cartesian_product");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class AgentRunRequestToolsItemUnfoldStrategy {
+  /** The schema string "zip". */
+  public static final AgentRunRequestToolsItemUnfoldStrategy ZIP = new AgentRunRequestToolsItemUnfoldStrategy("zip");
+  /** The schema string "cartesian_product". */
+  public static final AgentRunRequestToolsItemUnfoldStrategy CARTESIAN_PRODUCT = new AgentRunRequestToolsItemUnfoldStrategy("cartesian_product");
+
+  private static final List<AgentRunRequestToolsItemUnfoldStrategy> VALUES = List.of(ZIP, CARTESIAN_PRODUCT);
 
   private final String value;
 
-  AgentRunRequestToolsItemUnfoldStrategy(String value) {
+  private AgentRunRequestToolsItemUnfoldStrategy(String value) {
     this.value = value;
   }
 
@@ -22,10 +26,30 @@ public enum AgentRunRequestToolsItemUnfoldStrategy {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static AgentRunRequestToolsItemUnfoldStrategy[] values() {
+    return VALUES.toArray(new AgentRunRequestToolsItemUnfoldStrategy[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static AgentRunRequestToolsItemUnfoldStrategy fromValue(String value) {
-    for (AgentRunRequestToolsItemUnfoldStrategy candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown AgentRunRequestToolsItemUnfoldStrategy value: " + value);
+    for (AgentRunRequestToolsItemUnfoldStrategy candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new AgentRunRequestToolsItemUnfoldStrategy(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof AgentRunRequestToolsItemUnfoldStrategy that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

@@ -19,7 +19,7 @@ public final class Sandbox implements AutoCloseable, RustHandle {
   }
 
   private Sandbox(IshClient client, SandboxCreateResponse created) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.handle = created.handle();
     this.kernelIsolationBackend = created.kernelIsolationBackend();
     this.rootDir = created.rootDir();
@@ -31,7 +31,7 @@ public final class Sandbox implements AutoCloseable, RustHandle {
   }
 
   private Sandbox(IshClient client, String handle) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.handle = handle;
     this.kernelIsolationBackend = null;
     this.rootDir = null;

@@ -431,10 +431,7 @@
         "get_reference": {
           "sig": "self, name, relative_path",
           "body": [
-            "content = _call('skills.get', {'handle': self._handle, 'name': name, 'file_path': relative_path}).get('content')",
-            "if content is None:",
-            "    raise KeyError(f\"Skill '{name}' not found\")",
-            "return content"
+            "return _call('skills.get', {'handle': self._handle, 'name': name, 'file_path': relative_path}).get('content')"
           ]
         },
         "list": {

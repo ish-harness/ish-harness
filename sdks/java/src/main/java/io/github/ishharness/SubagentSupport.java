@@ -10,7 +10,7 @@ public final class SubagentSupport {
   private final IshClient client;
 
   public SubagentSupport(IshClient client) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
   }
 
   /** Calls Rust operation 'subagent.task.schema'. */

@@ -93,6 +93,9 @@
       "glue": "_bound_loop"
     },
     {
+      "glue": "_require_table"
+    },
+    {
       "def": "_chat_messages",
       "sig": "(items)",
       "body": [

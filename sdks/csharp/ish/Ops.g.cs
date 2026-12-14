@@ -169,6 +169,12 @@ public sealed partial class IshClient
     /// <summary>Calls Rust operation 'agent.stream.result' on the thread pool.</summary>
     public Task<AgentStreamResultResponse> AgentStreamResultAsync(AgentStreamResultRequest request) => CallAsync<AgentStreamResultResponse>(Ops.AgentStreamResult, request);
 
+    /// <summary>Calls Rust operation 'agent.subagent.require_executor'.</summary>
+    public AgentSubagentRequireExecutorResponse AgentSubagentRequireExecutor(AgentSubagentRequireExecutorRequest request) => Call<AgentSubagentRequireExecutorResponse>(Ops.AgentSubagentRequireExecutor, request);
+
+    /// <summary>Calls Rust operation 'agent.subagent.require_executor' on the thread pool.</summary>
+    public Task<AgentSubagentRequireExecutorResponse> AgentSubagentRequireExecutorAsync(AgentSubagentRequireExecutorRequest request) => CallAsync<AgentSubagentRequireExecutorResponse>(Ops.AgentSubagentRequireExecutor, request);
+
     /// <summary>Calls Rust operation 'agents_md.append'.</summary>
     public AgentsMdAppendResponse AgentsMdAppend(AgentsMdAppendRequest request) => Call<AgentsMdAppendResponse>(Ops.AgentsMdAppend, request);
 
@@ -1322,17 +1328,23 @@ public sealed partial class IshClient
     /// <summary>Calls Rust operation 'handle.close' on the thread pool.</summary>
     public Task<HandleCloseResponse> HandleCloseAsync(HandleCloseRequest request) => CallAsync<HandleCloseResponse>(Ops.HandleClose, request);
 
-    /// <summary>Calls Rust operation 'host.blocking_call_in_async_context'.</summary>
-    public HostBlockingCallInAsyncContextResponse HostBlockingCallInAsyncContext(HostBlockingCallInAsyncContextRequest request) => Call<HostBlockingCallInAsyncContextResponse>(Ops.HostBlockingCallInAsyncContext, request);
-
-    /// <summary>Calls Rust operation 'host.blocking_call_in_async_context' on the thread pool.</summary>
-    public Task<HostBlockingCallInAsyncContextResponse> HostBlockingCallInAsyncContextAsync(HostBlockingCallInAsyncContextRequest request) => CallAsync<HostBlockingCallInAsyncContextResponse>(Ops.HostBlockingCallInAsyncContext, request);
-
     /// <summary>Calls Rust operation 'host.handlers.add'.</summary>
     public HostHandlersAddResponse HostHandlersAdd(HostHandlersAddRequest request) => Call<HostHandlersAddResponse>(Ops.HostHandlersAdd, request);
 
     /// <summary>Calls Rust operation 'host.handlers.add' on the thread pool.</summary>
     public Task<HostHandlersAddResponse> HostHandlersAddAsync(HostHandlersAddRequest request) => CallAsync<HostHandlersAddResponse>(Ops.HostHandlersAdd, request);
+
+    /// <summary>Calls Rust operation 'host.options.validate'.</summary>
+    public HostOptionsValidateResponse HostOptionsValidate(HostOptionsValidateRequest request) => Call<HostOptionsValidateResponse>(Ops.HostOptionsValidate, request);
+
+    /// <summary>Calls Rust operation 'host.options.validate' on the thread pool.</summary>
+    public Task<HostOptionsValidateResponse> HostOptionsValidateAsync(HostOptionsValidateRequest request) => CallAsync<HostOptionsValidateResponse>(Ops.HostOptionsValidate, request);
+
+    /// <summary>Calls Rust operation 'host.value.require'.</summary>
+    public HostValueRequireResponse HostValueRequire(HostValueRequireRequest request) => Call<HostValueRequireResponse>(Ops.HostValueRequire, request);
+
+    /// <summary>Calls Rust operation 'host.value.require' on the thread pool.</summary>
+    public Task<HostValueRequireResponse> HostValueRequireAsync(HostValueRequireRequest request) => CallAsync<HostValueRequireResponse>(Ops.HostValueRequire, request);
 
     /// <summary>Calls Rust operation 'http_server.address'.</summary>
     public HttpServerAddressResponse HttpServerAddress(HttpServerAddressRequest request) => Call<HttpServerAddressResponse>(Ops.HttpServerAddress, request);
@@ -1435,6 +1447,12 @@ public sealed partial class IshClient
 
     /// <summary>Calls Rust operation 'mcp.server.error' on the thread pool.</summary>
     public Task<McpServerErrorResponse> McpServerErrorAsync(McpServerErrorRequest request) => CallAsync<McpServerErrorResponse>(Ops.McpServerError, request);
+
+    /// <summary>Calls Rust operation 'mcp.server.register'.</summary>
+    public McpServerRegisterResponse McpServerRegister(McpServerRegisterRequest request) => Call<McpServerRegisterResponse>(Ops.McpServerRegister, request);
+
+    /// <summary>Calls Rust operation 'mcp.server.register' on the thread pool.</summary>
+    public Task<McpServerRegisterResponse> McpServerRegisterAsync(McpServerRegisterRequest request) => CallAsync<McpServerRegisterResponse>(Ops.McpServerRegister, request);
 
     /// <summary>Calls Rust operation 'mcp.transport.agent_tools'.</summary>
     public McpTransportAgentToolsResponse McpTransportAgentTools(McpTransportAgentToolsRequest request) => Call<McpTransportAgentToolsResponse>(Ops.McpTransportAgentTools, request);
@@ -1604,6 +1622,12 @@ public sealed partial class IshClient
     /// <summary>Calls Rust operation 'metrics.snapshot' on the thread pool.</summary>
     public Task<MetricsSnapshotResponse> MetricsSnapshotAsync(MetricsSnapshotRequest request) => CallAsync<MetricsSnapshotResponse>(Ops.MetricsSnapshot, request);
 
+    /// <summary>Calls Rust operation 'model.argument.check'.</summary>
+    public ModelArgumentCheckResponse ModelArgumentCheck(ModelArgumentCheckRequest request) => Call<ModelArgumentCheckResponse>(Ops.ModelArgumentCheck, request);
+
+    /// <summary>Calls Rust operation 'model.argument.check' on the thread pool.</summary>
+    public Task<ModelArgumentCheckResponse> ModelArgumentCheckAsync(ModelArgumentCheckRequest request) => CallAsync<ModelArgumentCheckResponse>(Ops.ModelArgumentCheck, request);
+
     /// <summary>Calls Rust operation 'model.cacheable_text'.</summary>
     public ModelCacheableTextResponse ModelCacheableText(ModelCacheableTextRequest request) => Call<ModelCacheableTextResponse>(Ops.ModelCacheableText, request);
 
@@ -1747,6 +1771,12 @@ public sealed partial class IshClient
 
     /// <summary>Calls Rust operation 'permissions.remove' on the thread pool.</summary>
     public Task<PermissionsRemoveResponse> PermissionsRemoveAsync(PermissionsRemoveRequest request) => CallAsync<PermissionsRemoveResponse>(Ops.PermissionsRemove, request);
+
+    /// <summary>Calls Rust operation 'persistence.argument.check'.</summary>
+    public PersistenceArgumentCheckResponse PersistenceArgumentCheck(PersistenceArgumentCheckRequest request) => Call<PersistenceArgumentCheckResponse>(Ops.PersistenceArgumentCheck, request);
+
+    /// <summary>Calls Rust operation 'persistence.argument.check' on the thread pool.</summary>
+    public Task<PersistenceArgumentCheckResponse> PersistenceArgumentCheckAsync(PersistenceArgumentCheckRequest request) => CallAsync<PersistenceArgumentCheckResponse>(Ops.PersistenceArgumentCheck, request);
 
     /// <summary>Calls Rust operation 'persistence.await_durable_ack'.</summary>
     public PersistenceAwaitDurableAckResponse PersistenceAwaitDurableAck(PersistenceAwaitDurableAckRequest request) => Call<PersistenceAwaitDurableAckResponse>(Ops.PersistenceAwaitDurableAck, request);
@@ -2461,6 +2491,12 @@ public sealed partial class IshClient
 
     /// <summary>Calls Rust operation 'sqlite.path_is_memory' on the thread pool.</summary>
     public Task<SqlitePathIsMemoryResponse> SqlitePathIsMemoryAsync(SqlitePathIsMemoryRequest? request = null) => CallAsync<SqlitePathIsMemoryResponse>(Ops.SqlitePathIsMemory, request ?? new SqlitePathIsMemoryRequest());
+
+    /// <summary>Calls Rust operation 'stream.demand.validate'.</summary>
+    public StreamDemandValidateResponse StreamDemandValidate(StreamDemandValidateRequest request) => Call<StreamDemandValidateResponse>(Ops.StreamDemandValidate, request);
+
+    /// <summary>Calls Rust operation 'stream.demand.validate' on the thread pool.</summary>
+    public Task<StreamDemandValidateResponse> StreamDemandValidateAsync(StreamDemandValidateRequest request) => CallAsync<StreamDemandValidateResponse>(Ops.StreamDemandValidate, request);
 
     /// <summary>Calls Rust operation 'subagent.definition.normalize'.</summary>
     public SubagentDefinitionNormalizeResponse SubagentDefinitionNormalize(SubagentDefinitionNormalizeRequest request) => Call<SubagentDefinitionNormalizeResponse>(Ops.SubagentDefinitionNormalize, request);

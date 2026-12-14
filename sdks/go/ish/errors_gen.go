@@ -60,8 +60,6 @@ var (
 	ErrHandlerTimeout = errors.New("ish: handler timeout")
 	// ErrAsyncHandlerInSyncCall is the sentinel of the async_handler_in_sync_call code.
 	ErrAsyncHandlerInSyncCall = errors.New("ish: async handler in sync call")
-	// ErrBlockingCallInAsyncContext is the sentinel of the blocking_call_in_async_context code.
-	ErrBlockingCallInAsyncContext = errors.New("ish: blocking call in async context")
 	// ErrStreamHandlerFailed is the sentinel of the stream_handler_failed code.
 	ErrStreamHandlerFailed = errors.New("ish: stream handler failed")
 	// ErrHostCallbackFailed is the sentinel of the host_callback_failed code.
@@ -126,7 +124,6 @@ var errorTypes = map[string]error{
 	"stream_cancelled":                    ErrCancelled,
 	"handler_timeout":                     ErrHandlerTimeout,
 	"async_handler_in_sync_call":          ErrAsyncHandlerInSyncCall,
-	"blocking_call_in_async_context":      ErrBlockingCallInAsyncContext,
 	"stream_handler_failed":               ErrStreamHandlerFailed,
 	"host_callback_failed":                ErrHostCallbackFailed,
 	"host_callback_not_registered":        ErrHostCallbackNotRegistered,
@@ -176,7 +173,6 @@ var errorTypeNames = map[string]string{
 	"stream_cancelled":                    "CancelledError",
 	"handler_timeout":                     "HandlerTimeoutError",
 	"async_handler_in_sync_call":          "AsyncHandlerInSyncCallError",
-	"blocking_call_in_async_context":      "BlockingCallInAsyncContextError",
 	"stream_handler_failed":               "StreamHandlerFailedError",
 	"host_callback_failed":                "HostCallbackFailedError",
 	"host_callback_not_registered":        "HostCallbackNotRegisteredError",
@@ -311,8 +307,6 @@ func (e *Error) As(target any) bool {
 		return errorAs(e, ErrHandlerTimeout, t, &HandlerTimeoutError{err: e})
 	case **AsyncHandlerInSyncCallError:
 		return errorAs(e, ErrAsyncHandlerInSyncCall, t, &AsyncHandlerInSyncCallError{err: e})
-	case **BlockingCallInAsyncContextError:
-		return errorAs(e, ErrBlockingCallInAsyncContext, t, &BlockingCallInAsyncContextError{err: e})
 	case **StreamHandlerFailedError:
 		return errorAs(e, ErrStreamHandlerFailed, t, &StreamHandlerFailedError{err: e})
 	case **HostCallbackFailedError:
@@ -1879,67 +1873,6 @@ func (e *AsyncHandlerInSyncCallError) Unwrap() error {
 // Is reports whether target is ErrAsyncHandlerInSyncCall.
 func (e *AsyncHandlerInSyncCallError) Is(target error) bool {
 	return target == ErrAsyncHandlerInSyncCall
-}
-
-// BlockingCallInAsyncContextError is the typed view of an *Error with code blocking_call_in_async_context: errors.As(err, &target) fills it
-// from the envelope's details; Unwrap returns the *Error it was read from.
-type BlockingCallInAsyncContextError struct {
-	Call         string `json:"call"`
-	CallbackID   uint64 `json:"callback_id"`
-	CallbackKind string `json:"callback_kind"`
-	CallbackName string `json:"callback_name"`
-	err          *Error `json:"-"`
-}
-
-// NewBlockingCallInAsyncContextError creates the error a host raises: a host callback that returns it fails with code blocking_call_in_async_context, message,
-// details and cause (Rust classifies the failure).
-func NewBlockingCallInAsyncContextError(message string, details map[string]any, cause error) *BlockingCallInAsyncContextError {
-	view := &BlockingCallInAsyncContextError{err: NewError(message, "blocking_call_in_async_context", details, cause)}
-	if len(view.err.Details) > 0 {
-		_ = decodeJSON(view.err.Details, view)
-	}
-	return view
-}
-
-// Code is the error's code (blocking_call_in_async_context for a view built by hand).
-func (e *BlockingCallInAsyncContextError) Code() string {
-	if e.err == nil {
-		return "blocking_call_in_async_context"
-	}
-	return e.err.Code
-}
-
-// Details is the error's details (the view's fields for a view built by hand).
-func (e *BlockingCallInAsyncContextError) Details() json.RawMessage {
-	if e.err == nil {
-		details, _ := encodeJSON(e)
-		return details
-	}
-	return e.err.Details
-}
-
-func (e *BlockingCallInAsyncContextError) Error() string {
-	if e.err == nil {
-		return ErrBlockingCallInAsyncContext.Error()
-	}
-	return e.err.Error()
-}
-
-func (e *BlockingCallInAsyncContextError) failureReport() (string, string, json.RawMessage) {
-	return "BlockingCallInAsyncContextError", e.Code(), e.Details()
-}
-
-// Unwrap returns the *Error the view was read from (nil for a view built by hand).
-func (e *BlockingCallInAsyncContextError) Unwrap() error {
-	if e.err == nil {
-		return nil
-	}
-	return e.err
-}
-
-// Is reports whether target is ErrBlockingCallInAsyncContext.
-func (e *BlockingCallInAsyncContextError) Is(target error) bool {
-	return target == ErrBlockingCallInAsyncContext
 }
 
 // StreamHandlerFailedError is the typed view of an *Error with code stream_handler_failed: errors.As(err, &target) fills it

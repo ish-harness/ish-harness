@@ -1,4 +1,83 @@
 {
+  "a_missing_handler_or_generate_function_is_refused_by_rust_in_every_sdk": {
+    "host.handlers.add": {
+      "csharp": [
+        "names",
+        "table"
+      ],
+      "java": [
+        "names",
+        "table"
+      ],
+      "python": [
+        "names"
+      ],
+      "typescript": [
+        "names"
+      ]
+    },
+    "host.value.require": {
+      "csharp": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "go": [
+        "kind",
+        "matches",
+        "name",
+        "rule"
+      ],
+      "java": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "python": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "typescript": [
+        "kind",
+        "name",
+        "rule"
+      ]
+    }
+  },
+  "a_value_the_host_cannot_hand_rust_is_refused_by_rust_in_every_sdk": {
+    "host.value.require": {
+      "csharp": [
+        "kind",
+        "matches",
+        "name",
+        "rule"
+      ],
+      "go": [
+        "kind",
+        "matches",
+        "rule"
+      ],
+      "java": [
+        "kind",
+        "matches",
+        "name",
+        "rule"
+      ],
+      "python": [
+        "kind",
+        "matches",
+        "name",
+        "rule"
+      ],
+      "typescript": [
+        "kind",
+        "matches",
+        "name",
+        "rule"
+      ]
+    }
+  },
   "accepted_tool_result_published_to_context": {
     "context.agent_tools": {
       "csharp": [
@@ -61,22 +140,32 @@
     }
   },
   "agent_calls_have_blocking_and_async_forms": {
-    "agent.request.compose": {
+    "host.value.require": {
       "csharp": [
-        "<non-json>",
-        "request"
+        "kind",
+        "name",
+        "rule"
       ],
       "go": [
-        "request"
+        "kind",
+        "matches",
+        "name",
+        "rule"
       ],
       "java": [
-        "request"
+        "kind",
+        "name",
+        "rule"
       ],
       "python": [
-        "request"
+        "kind",
+        "name",
+        "rule"
       ],
       "typescript": [
-        "request"
+        "kind",
+        "name",
+        "rule"
       ]
     }
   },
@@ -117,6 +206,66 @@
       ],
       "typescript": [
         "path"
+      ]
+    }
+  },
+  "agent_policy_calls_are_on_agent_and_client_in_every_form": {
+    "host.value.require": {
+      "csharp": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "go": [
+        "kind",
+        "matches",
+        "name",
+        "rule"
+      ],
+      "java": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "python": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "typescript": [
+        "kind",
+        "name",
+        "rule"
+      ]
+    }
+  },
+  "agent_run_history_reaches_the_model": {
+    "host.value.require": {
+      "csharp": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "go": [
+        "kind",
+        "matches",
+        "name",
+        "rule"
+      ],
+      "java": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "python": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "typescript": [
+        "kind",
+        "name",
+        "rule"
       ]
     }
   },
@@ -165,6 +314,156 @@
       ]
     }
   },
+  "agent_sse_every_stream_form": {
+    "host.value.require": {
+      "csharp": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "go": [
+        "kind",
+        "matches",
+        "name",
+        "rule"
+      ],
+      "java": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "python": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "typescript": [
+        "kind",
+        "name",
+        "rule"
+      ]
+    }
+  },
+  "agent_sse_frames_sync_and_async": {
+    "host.value.require": {
+      "csharp": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "go": [
+        "kind",
+        "matches",
+        "name",
+        "rule"
+      ],
+      "java": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "python": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "typescript": [
+        "kind",
+        "name",
+        "rule"
+      ]
+    }
+  },
+  "agent_stream_with_policy_sanitizes": {
+    "host.value.require": {
+      "csharp": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "go": [
+        "kind",
+        "matches",
+        "name",
+        "rule"
+      ],
+      "java": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "python": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "typescript": [
+        "kind",
+        "name",
+        "rule"
+      ]
+    }
+  },
+  "agent_streams_have_every_form_on_agent_and_client": {
+    "host.value.require": {
+      "csharp": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "go": [
+        "kind",
+        "matches",
+        "name",
+        "rule"
+      ],
+      "java": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "python": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "typescript": [
+        "kind",
+        "name",
+        "rule"
+      ]
+    }
+  },
+  "agent_tools_workflows_subagents_register_as_lists_or_one_at_a_time": {
+    "host.value.require": {
+      "csharp": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "go": [
+        "kind",
+        "matches",
+        "name",
+        "rule"
+      ],
+      "java": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "python": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "typescript": [
+        "kind",
+        "name",
+        "rule"
+      ]
+    }
+  },
   "agent_trace_context_parents_persisted_spans": {
     "persistence.create": {
       "csharp": [
@@ -203,6 +502,36 @@
       ]
     }
   },
+  "agent_workflows_are_workflow_tools": {
+    "host.value.require": {
+      "csharp": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "go": [
+        "kind",
+        "matches",
+        "name",
+        "rule"
+      ],
+      "java": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "python": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "typescript": [
+        "kind",
+        "name",
+        "rule"
+      ]
+    }
+  },
   "blob_binary_reference_resolves": {
     "data.blob.store": {
       "csharp": [
@@ -225,6 +554,23 @@
       "typescript": [
         "bytes",
         "handle"
+      ]
+    },
+    "host.value.require": {
+      "csharp": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "java": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "python": [
+        "kind",
+        "matches",
+        "rule"
       ]
     }
   },
@@ -274,6 +620,83 @@
       "typescript": [
         "handle",
         "text"
+      ]
+    },
+    "host.value.require": {
+      "csharp": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "java": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "python": [
+        "kind",
+        "matches",
+        "rule"
+      ]
+    }
+  },
+  "blocking_calls_from_async_code_run_and_refuse_only_async_handlers_in_every_sdk": {
+    "host.value.require": {
+      "csharp": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "go": [
+        "kind",
+        "matches",
+        "name",
+        "rule"
+      ],
+      "java": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "python": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "typescript": [
+        "kind",
+        "name",
+        "rule"
+      ]
+    }
+  },
+  "cancel_reaches_rust_and_the_host_callback_with_one_code": {
+    "host.value.require": {
+      "csharp": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "go": [
+        "kind",
+        "matches",
+        "name",
+        "rule"
+      ],
+      "java": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "python": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "typescript": [
+        "kind",
+        "name",
+        "rule"
       ]
     }
   },
@@ -810,6 +1233,54 @@
       "typescript": [
         "names"
       ]
+    },
+    "host.value.require": {
+      "csharp": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "go": [
+        "kind",
+        "matches",
+        "name",
+        "rule"
+      ],
+      "java": [
+        "kind",
+        "name",
+        "rule"
+      ]
+    }
+  },
+  "durable_workflow_facade_methods": {
+    "host.value.require": {
+      "csharp": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "go": [
+        "kind",
+        "matches",
+        "name",
+        "rule"
+      ],
+      "java": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "python": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "typescript": [
+        "kind",
+        "name",
+        "rule"
+      ]
     }
   },
   "evaluation_artifact_gate_and_tag_aggregation": {
@@ -977,6 +1448,36 @@
       ]
     }
   },
+  "host_model_callback": {
+    "host.value.require": {
+      "csharp": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "go": [
+        "kind",
+        "matches",
+        "name",
+        "rule"
+      ],
+      "java": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "python": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "typescript": [
+        "kind",
+        "name",
+        "rule"
+      ]
+    }
+  },
   "host_subagent_callback_dispatch": {
     "subagent.task.schema": {
       "csharp": [
@@ -997,6 +1498,36 @@
       "typescript": [
         "host_subagents",
         "include_description"
+      ]
+    }
+  },
+  "host_tool_approval_pauses_the_run_in_every_sdk": {
+    "host.value.require": {
+      "csharp": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "go": [
+        "kind",
+        "matches",
+        "name",
+        "rule"
+      ],
+      "java": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "python": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "typescript": [
+        "kind",
+        "name",
+        "rule"
       ]
     }
   },
@@ -1211,7 +1742,54 @@
       ]
     }
   },
+  "literal_argument_sanitization_is_shared": {
+    "host.value.require": {
+      "csharp": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "go": [
+        "kind",
+        "matches",
+        "name",
+        "rule"
+      ],
+      "java": [
+        "kind",
+        "name",
+        "rule"
+      ]
+    }
+  },
   "mcp_acp_a2a_agui_portable_adapters": {
+    "a2a.endpoint.register": {
+      "csharp": [
+        "handle",
+        "has_handler",
+        "name"
+      ],
+      "go": [
+        "handle",
+        "has_handler",
+        "name"
+      ],
+      "java": [
+        "handle",
+        "has_handler",
+        "name"
+      ],
+      "python": [
+        "handle",
+        "has_handler",
+        "name"
+      ],
+      "typescript": [
+        "handle",
+        "has_handler",
+        "name"
+      ]
+    },
     "agui.event.validate": {
       "csharp": [
         "data",
@@ -1242,6 +1820,24 @@
       ],
       "typescript": [
         "names"
+      ]
+    },
+    "host.value.require": {
+      "csharp": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "go": [
+        "kind",
+        "matches",
+        "name",
+        "rule"
+      ],
+      "java": [
+        "kind",
+        "name",
+        "rule"
       ]
     },
     "mcp.server.handle": {
@@ -1365,6 +1961,25 @@
       ]
     }
   },
+  "object_table_binary_reference_resolves": {
+    "host.value.require": {
+      "csharp": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "java": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "python": [
+        "kind",
+        "matches",
+        "rule"
+      ]
+    }
+  },
   "object_table_handle_resolves_tool_reference": {
     "data.object.store": {
       "csharp": [
@@ -1386,6 +2001,23 @@
       "typescript": [
         "handle",
         "text"
+      ]
+    },
+    "host.value.require": {
+      "csharp": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "java": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "python": [
+        "kind",
+        "matches",
+        "rule"
       ]
     }
   },
@@ -2246,6 +2878,23 @@
     }
   },
   "sandbox_web_tool_catalog_and_local_url_rejection": {
+    "host.value.require": {
+      "csharp": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "java": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "python": [
+        "kind",
+        "matches",
+        "rule"
+      ]
+    },
     "sandbox.create": {
       "csharp": [
         "root_dir"
@@ -2528,6 +3177,36 @@
       ]
     }
   },
+  "stream_pull_is_one_rust_pull_stream": {
+    "host.value.require": {
+      "csharp": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "go": [
+        "kind",
+        "matches",
+        "name",
+        "rule"
+      ],
+      "java": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "python": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "typescript": [
+        "kind",
+        "name",
+        "rule"
+      ]
+    }
+  },
   "workflow_fanout_conditional_loop_and_replay": {
     "bm25.search": {
       "csharp": [
@@ -2639,6 +3318,34 @@
     }
   },
   "workflow_pending_approval_raise_is_rust_owned": {
+    "host.value.require": {
+      "csharp": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "go": [
+        "kind",
+        "matches",
+        "name",
+        "rule"
+      ],
+      "java": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "python": [
+        "kind",
+        "name",
+        "rule"
+      ],
+      "typescript": [
+        "kind",
+        "name",
+        "rule"
+      ]
+    },
     "persistence.create": {
       "csharp": [
         "mode"

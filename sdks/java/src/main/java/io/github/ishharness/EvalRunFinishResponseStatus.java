@@ -5,30 +5,53 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. A value a newer Rust adds decodes as UNKNOWN_VALUE. */
-public enum EvalRunFinishResponseStatus {
-  COMPLETED("completed"),
-  FAILED("failed"),
-  CANCELLED("cancelled"),
-  /** A value this SDK does not know, sent by a newer Rust; it has no schema string. */
-  UNKNOWN_VALUE(null);
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class EvalRunFinishResponseStatus {
+  /** The schema string "completed". */
+  public static final EvalRunFinishResponseStatus COMPLETED = new EvalRunFinishResponseStatus("completed");
+  /** The schema string "failed". */
+  public static final EvalRunFinishResponseStatus FAILED = new EvalRunFinishResponseStatus("failed");
+  /** The schema string "cancelled". */
+  public static final EvalRunFinishResponseStatus CANCELLED = new EvalRunFinishResponseStatus("cancelled");
+
+  private static final List<EvalRunFinishResponseStatus> VALUES = List.of(COMPLETED, FAILED, CANCELLED);
 
   private final String value;
 
-  EvalRunFinishResponseStatus(String value) {
+  private EvalRunFinishResponseStatus(String value) {
     this.value = value;
   }
 
-  /** The schema string (null for UNKNOWN_VALUE). */
+  /** The schema string. */
   @JsonValue
   public String value() {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is UNKNOWN_VALUE. */
+  /** The known values, in schema order. */
+  public static EvalRunFinishResponseStatus[] values() {
+    return VALUES.toArray(new EvalRunFinishResponseStatus[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static EvalRunFinishResponseStatus fromValue(String value) {
-    for (EvalRunFinishResponseStatus candidate : values()) if (candidate.value != null && candidate.value.equals(value)) return candidate;
-    return UNKNOWN_VALUE;
+    for (EvalRunFinishResponseStatus candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new EvalRunFinishResponseStatus(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof EvalRunFinishResponseStatus that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

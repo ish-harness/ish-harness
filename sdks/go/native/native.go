@@ -17,7 +17,7 @@ import (
 )
 
 // ABIMajor is the ABI major version recorded in sdks/c/abi/operations.json.
-const ABIMajor uint32 = 2
+const ABIMajor uint32 = 3
 
 // ABIMinor is the first ABI minor that has every operation and host-callback behaviour this SDK uses.
 const ABIMinor uint32 = 0

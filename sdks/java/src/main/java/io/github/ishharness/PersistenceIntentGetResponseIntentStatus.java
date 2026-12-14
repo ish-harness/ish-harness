@@ -5,33 +5,59 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. A value a newer Rust adds decodes as UNKNOWN_VALUE. */
-public enum PersistenceIntentGetResponseIntentStatus {
-  PENDINGINTENT("PendingIntent"),
-  COMMITTEDINTENT("CommittedIntent"),
-  EXECUTED("Executed"),
-  COMPLETED("Completed"),
-  FAILED("Failed"),
-  MANUALRECONCILIATIONREQUIRED("ManualReconciliationRequired"),
-  /** A value this SDK does not know, sent by a newer Rust; it has no schema string. */
-  UNKNOWN_VALUE(null);
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class PersistenceIntentGetResponseIntentStatus {
+  /** The schema string "PendingIntent". */
+  public static final PersistenceIntentGetResponseIntentStatus PENDINGINTENT = new PersistenceIntentGetResponseIntentStatus("PendingIntent");
+  /** The schema string "CommittedIntent". */
+  public static final PersistenceIntentGetResponseIntentStatus COMMITTEDINTENT = new PersistenceIntentGetResponseIntentStatus("CommittedIntent");
+  /** The schema string "Executed". */
+  public static final PersistenceIntentGetResponseIntentStatus EXECUTED = new PersistenceIntentGetResponseIntentStatus("Executed");
+  /** The schema string "Completed". */
+  public static final PersistenceIntentGetResponseIntentStatus COMPLETED = new PersistenceIntentGetResponseIntentStatus("Completed");
+  /** The schema string "Failed". */
+  public static final PersistenceIntentGetResponseIntentStatus FAILED = new PersistenceIntentGetResponseIntentStatus("Failed");
+  /** The schema string "ManualReconciliationRequired". */
+  public static final PersistenceIntentGetResponseIntentStatus MANUALRECONCILIATIONREQUIRED = new PersistenceIntentGetResponseIntentStatus("ManualReconciliationRequired");
+
+  private static final List<PersistenceIntentGetResponseIntentStatus> VALUES = List.of(PENDINGINTENT, COMMITTEDINTENT, EXECUTED, COMPLETED, FAILED, MANUALRECONCILIATIONREQUIRED);
 
   private final String value;
 
-  PersistenceIntentGetResponseIntentStatus(String value) {
+  private PersistenceIntentGetResponseIntentStatus(String value) {
     this.value = value;
   }
 
-  /** The schema string (null for UNKNOWN_VALUE). */
+  /** The schema string. */
   @JsonValue
   public String value() {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is UNKNOWN_VALUE. */
+  /** The known values, in schema order. */
+  public static PersistenceIntentGetResponseIntentStatus[] values() {
+    return VALUES.toArray(new PersistenceIntentGetResponseIntentStatus[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static PersistenceIntentGetResponseIntentStatus fromValue(String value) {
-    for (PersistenceIntentGetResponseIntentStatus candidate : values()) if (candidate.value != null && candidate.value.equals(value)) return candidate;
-    return UNKNOWN_VALUE;
+    for (PersistenceIntentGetResponseIntentStatus candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new PersistenceIntentGetResponseIntentStatus(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof PersistenceIntentGetResponseIntentStatus that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

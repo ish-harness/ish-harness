@@ -5,14 +5,18 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum ServerStreamRecordRequestFormat {
-  SSE("sse"),
-  NDJSON("ndjson");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class ServerStreamRecordRequestFormat {
+  /** The schema string "sse". */
+  public static final ServerStreamRecordRequestFormat SSE = new ServerStreamRecordRequestFormat("sse");
+  /** The schema string "ndjson". */
+  public static final ServerStreamRecordRequestFormat NDJSON = new ServerStreamRecordRequestFormat("ndjson");
+
+  private static final List<ServerStreamRecordRequestFormat> VALUES = List.of(SSE, NDJSON);
 
   private final String value;
 
-  ServerStreamRecordRequestFormat(String value) {
+  private ServerStreamRecordRequestFormat(String value) {
     this.value = value;
   }
 
@@ -22,10 +26,30 @@ public enum ServerStreamRecordRequestFormat {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static ServerStreamRecordRequestFormat[] values() {
+    return VALUES.toArray(new ServerStreamRecordRequestFormat[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static ServerStreamRecordRequestFormat fromValue(String value) {
-    for (ServerStreamRecordRequestFormat candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown ServerStreamRecordRequestFormat value: " + value);
+    for (ServerStreamRecordRequestFormat candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new ServerStreamRecordRequestFormat(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof ServerStreamRecordRequestFormat that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

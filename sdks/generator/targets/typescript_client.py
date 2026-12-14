@@ -267,13 +267,16 @@ def client_members(spec) -> str:
           '    mode?: "Memory" | "DiskSync" | "Tiered"; capacity?: number; overflowPolicy?: "Reject" | "ForceFlush" | "Block"; scanMode?: boolean;',
           "    workflowAdapter?: boolean;",
           "  } = {}): PersistenceStore {",
-          '    const scanMode = options.scanMode ?? !(["query", "queryAsync"].some((name) => typeof (connector as unknown as Record<string, unknown>)[name] === "function"));',
+          '    // The methods the connector implements are host facts; Rust decides between pushdown and scan mode.',
+          '    const implemented = (names: string[]) => names.some((name) => typeof (connector as unknown as Record<string, unknown>)[name] === "function");',
           '    const dispatch = storageConnectorDispatch(connector);',
           '    // A blocking call gets a pending result back and Rust ends it with async_handler_in_sync_call.',
           '    const syncCallback = (request: string) => dispatch(request) as string;',
           '    const asyncCallback = async (request: string) => await dispatch(request);',
           '    const handle = loadNativeAgentAddon().createStorageConnector(stringifyJson({',
-          '      ...(scanMode ? { scan_mode: true } : {}),',
+          '      scan_mode: options.scanMode,',
+          '      connector_query: implemented(["query", "queryAsync"]),',
+          '      connector_scan: implemented(["scan", "scanAsync"]),',
           '      mode: options.mode,',
           '      capacity: options.capacity,',
           '      overflow_policy: options.overflowPolicy,',
@@ -355,7 +358,6 @@ def render_hosts(spec) -> str:
     ops = spec.host_ops
     mcp = ops["mcp.server.handle"]
     (acp_name,) = ops["acp.serve_rpc"]["fixed"]
-    tmpl = mcp["name_template"]
     b64, mime = mcp["binary"]
     stdio = ops["mcp.server.serve_stdio"]
     read_name, write_name = stdio["reserved"]
@@ -377,10 +379,11 @@ def render_hosts(spec) -> str:
     for kind, fld, key in mcp["kinds"]:
         binary = kind in ("resource", "template")
         handler = "binaryResult(handler)" if binary else "handler"
-        name = "`" + tmpl.replace("{kind}", kind).replace("{key}", "${String(descriptor[" + json.dumps(key) + "])}") + "`"
         L += ["", f"  /** Lists a {kind} descriptor ({key} is required) and serves it with handler. The first descriptor of a {key} wins. */",
-              f"  add{pascal(kind)}(descriptor: JsonObject, handler: HostHandler): void {{", f"    this.{camel(fld)}.push({{ ...descriptor }});",
-              f"    this.handlers.has({name}) || this.handlers.set({name}, {handler});", "  }"]
+              f"  add{pascal(kind)}(descriptor: JsonObject, handler: HostHandler): void {{",
+              f"    const {{ handler: name }} = this.client.mcpServerRegister({{ kind: {json.dumps(kind)}, descriptor, has_handler: handler != null }});",
+              f"    this.{camel(fld)}.push({{ ...descriptor }});",
+              f"    this.handlers.has(name) || this.handlers.set(name, {handler});", "  }"]
     for fixed in mcp["fixed"]:
         L += ["", f"  /** Serves the {fixed} handler. */", f"  set{pascal(fixed)}(handler: HostHandler): void {{",
               f"    this.handlers.set({json.dumps(fixed)}, handler);", "  }"]
@@ -425,7 +428,7 @@ def render_hosts(spec) -> str:
           "  constructor(private readonly client: IshClient, options: { maxMessages?: number; maxBytes?: number } = {}) {",
           "    this.handle = client.a2aCreate({ ...given(\"max_messages\", options.maxMessages), ...given(\"max_bytes\", options.maxBytes) }).handle;", "  }", "",
           "  /** Registers the endpoint in Rust and serves it with handler, which receives the message. */",
-          "  registerEndpoint(name: string, handler: HostHandler): void {", "    this.client.a2aEndpointRegister({ handle: this.handle, name });",
+          "  registerEndpoint(name: string, handler: HostHandler): void {", "    this.client.a2aEndpointRegister({ handle: this.handle, name, has_handler: handler != null });",
           "    this.endpoints.set(name, handler);", "  }", "",
           "  /** Removes the endpoint in Rust and drops its handler; reports whether Rust knew the endpoint. */",
           "  unregisterEndpoint(name: string): boolean {", "    this.endpoints.delete(name);",

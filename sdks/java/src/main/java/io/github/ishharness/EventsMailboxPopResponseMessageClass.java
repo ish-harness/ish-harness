@@ -5,31 +5,55 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. A value a newer Rust adds decodes as UNKNOWN_VALUE. */
-public enum EventsMailboxPopResponseMessageClass {
-  BESTEFFORTTELEMETRY("BestEffortTelemetry"),
-  ORDINARYNOTIFICATIONS("OrdinaryNotifications"),
-  WORKFLOWSTATETRANSITIONS("WorkflowStateTransitions"),
-  DURABLEMAILBOXMESSAGES("DurableMailboxMessages"),
-  /** A value this SDK does not know, sent by a newer Rust; it has no schema string. */
-  UNKNOWN_VALUE(null);
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class EventsMailboxPopResponseMessageClass {
+  /** The schema string "BestEffortTelemetry". */
+  public static final EventsMailboxPopResponseMessageClass BESTEFFORTTELEMETRY = new EventsMailboxPopResponseMessageClass("BestEffortTelemetry");
+  /** The schema string "OrdinaryNotifications". */
+  public static final EventsMailboxPopResponseMessageClass ORDINARYNOTIFICATIONS = new EventsMailboxPopResponseMessageClass("OrdinaryNotifications");
+  /** The schema string "WorkflowStateTransitions". */
+  public static final EventsMailboxPopResponseMessageClass WORKFLOWSTATETRANSITIONS = new EventsMailboxPopResponseMessageClass("WorkflowStateTransitions");
+  /** The schema string "DurableMailboxMessages". */
+  public static final EventsMailboxPopResponseMessageClass DURABLEMAILBOXMESSAGES = new EventsMailboxPopResponseMessageClass("DurableMailboxMessages");
+
+  private static final List<EventsMailboxPopResponseMessageClass> VALUES = List.of(BESTEFFORTTELEMETRY, ORDINARYNOTIFICATIONS, WORKFLOWSTATETRANSITIONS, DURABLEMAILBOXMESSAGES);
 
   private final String value;
 
-  EventsMailboxPopResponseMessageClass(String value) {
+  private EventsMailboxPopResponseMessageClass(String value) {
     this.value = value;
   }
 
-  /** The schema string (null for UNKNOWN_VALUE). */
+  /** The schema string. */
   @JsonValue
   public String value() {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is UNKNOWN_VALUE. */
+  /** The known values, in schema order. */
+  public static EventsMailboxPopResponseMessageClass[] values() {
+    return VALUES.toArray(new EventsMailboxPopResponseMessageClass[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static EventsMailboxPopResponseMessageClass fromValue(String value) {
-    for (EventsMailboxPopResponseMessageClass candidate : values()) if (candidate.value != null && candidate.value.equals(value)) return candidate;
-    return UNKNOWN_VALUE;
+    for (EventsMailboxPopResponseMessageClass candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new EventsMailboxPopResponseMessageClass(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof EventsMailboxPopResponseMessageClass that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

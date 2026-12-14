@@ -62,8 +62,6 @@ class NativeRegisterScopes:
 
 
 def prepare_runner_trace_context_py(raw):
-    if not isinstance(raw, dict):
-        raise ValueError("trace_context must be a dict with traceparent and optional tracestate")
     r = _call("trace.context.parse_headers", {"trace_context": raw})
     return r["trace_id"], json.dumps(raw, separators=(",", ":"))
 
@@ -174,14 +172,6 @@ def _run_fields(run):
     return [name for name in _inspect.signature(run).parameters if name not in ("self", "prompt", "cancellation")]
 
 
-def _refuse_on_loop(call):
-    """Refuses blocking call `call` on a thread running an asyncio event loop, whose own asynchronous work it would
-    block: Rust's host.blocking_call_in_async_context fails with code blocking_call_in_async_context, raised as its
-    typed error (BlockingCallInAsyncContextError), as in every SDK."""
-    if _running_loop() is not None:
-        _call(Op.HostBlockingCallInAsyncContext, {"call": call})
-
-
 def _await_value(value, loop=None):
     """The result of `value`; an awaitable runs on `loop` (the loop running when the runner was built) or, without
     one, on a fresh loop. It is cancelled when Rust abandons the request this handler serves (a cancelled run)."""
@@ -210,9 +200,9 @@ def _probe(owner, name, convert, default=None):
 
 
 def _host_model(model, field):
-    """`model` when it is a HostModelProvider; another host model object is refused (a model configuration is not one)."""
-    if model is not None and not _is_host_model(model) and _model_config(model) is None:
-        raise TypeError(f"{field} takes a HostModelProvider (HostModelProvider.of wraps a ModelProvider)")
+    """`model`, after reporting what it is to Rust (model.argument.check): Rust refuses a host model object that is neither a HostModelProvider nor a model configuration."""
+    if model is not None:
+        _call(Op.ModelArgumentCheck, {"field": field, "host_provider": _is_host_model(model), "config": _model_config(model) is not None})
     return model
 
 
@@ -277,16 +267,10 @@ def _tool_record(tool, staged):
 
 
 def _tool_text(result, loop=None):
+    """The text a host tool answers with. A result that is not text is reported to Rust, which refuses it."""
     result = _await_value(result, loop)
     if not isinstance(result, str):
-        raise TypeError(f"'{type(result).__name__}' object cannot be converted to 'PyString'")
-    return result
-
-
-def _tool_value(result, loop):
-    result = _await_value(result, loop)
-    if not isinstance(result, str):
-        raise TypeError(f"'{type(result).__name__}' object is not an instance of 'str'")
+        _require_value("string", result, "tool result")
     return result
 
 
@@ -302,9 +286,9 @@ def _tool_handler(tool, loop=None):
         arguments = json.loads(args) if args else {}
         if isinstance(arguments, dict):
             if callable(tool):
-                return _tool_value(_host_function(tool)(**arguments), loop)
-            return _tool_value(tool.func(**arguments), loop)
-        return _tool_value(_host_function(tool)(arguments), loop)
+                return _tool_text(_host_function(tool)(**arguments), loop)
+            return _tool_text(tool.func(**arguments), loop)
+        return _tool_text(_host_function(tool)(arguments), loop)
 
     return invoke
 

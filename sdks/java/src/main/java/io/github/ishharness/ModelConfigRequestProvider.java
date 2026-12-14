@@ -5,17 +5,24 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum ModelConfigRequestProvider {
-  OPENAI_CHAT("openai_chat"),
-  OPENAI_RESPONSES("openai_responses"),
-  ANTHROPIC("anthropic"),
-  GEMINI("gemini"),
-  OPENAI_COMPATIBLE("openai_compatible");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class ModelConfigRequestProvider {
+  /** The schema string "openai_chat". */
+  public static final ModelConfigRequestProvider OPENAI_CHAT = new ModelConfigRequestProvider("openai_chat");
+  /** The schema string "openai_responses". */
+  public static final ModelConfigRequestProvider OPENAI_RESPONSES = new ModelConfigRequestProvider("openai_responses");
+  /** The schema string "anthropic". */
+  public static final ModelConfigRequestProvider ANTHROPIC = new ModelConfigRequestProvider("anthropic");
+  /** The schema string "gemini". */
+  public static final ModelConfigRequestProvider GEMINI = new ModelConfigRequestProvider("gemini");
+  /** The schema string "openai_compatible". */
+  public static final ModelConfigRequestProvider OPENAI_COMPATIBLE = new ModelConfigRequestProvider("openai_compatible");
+
+  private static final List<ModelConfigRequestProvider> VALUES = List.of(OPENAI_CHAT, OPENAI_RESPONSES, ANTHROPIC, GEMINI, OPENAI_COMPATIBLE);
 
   private final String value;
 
-  ModelConfigRequestProvider(String value) {
+  private ModelConfigRequestProvider(String value) {
     this.value = value;
   }
 
@@ -25,10 +32,30 @@ public enum ModelConfigRequestProvider {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static ModelConfigRequestProvider[] values() {
+    return VALUES.toArray(new ModelConfigRequestProvider[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static ModelConfigRequestProvider fromValue(String value) {
-    for (ModelConfigRequestProvider candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown ModelConfigRequestProvider value: " + value);
+    for (ModelConfigRequestProvider candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new ModelConfigRequestProvider(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof ModelConfigRequestProvider that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

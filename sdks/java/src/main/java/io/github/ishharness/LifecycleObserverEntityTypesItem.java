@@ -5,32 +5,57 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. A value a newer Rust adds decodes as UNKNOWN_VALUE. */
-public enum LifecycleObserverEntityTypesItem {
-  AGENT("agent"),
-  MODEL("model"),
-  TOOL("tool"),
-  SUBAGENT("subagent"),
-  WORKFLOW("workflow"),
-  /** A value this SDK does not know, sent by a newer Rust; it has no schema string. */
-  UNKNOWN_VALUE(null);
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class LifecycleObserverEntityTypesItem {
+  /** The schema string "agent". */
+  public static final LifecycleObserverEntityTypesItem AGENT = new LifecycleObserverEntityTypesItem("agent");
+  /** The schema string "model". */
+  public static final LifecycleObserverEntityTypesItem MODEL = new LifecycleObserverEntityTypesItem("model");
+  /** The schema string "tool". */
+  public static final LifecycleObserverEntityTypesItem TOOL = new LifecycleObserverEntityTypesItem("tool");
+  /** The schema string "subagent". */
+  public static final LifecycleObserverEntityTypesItem SUBAGENT = new LifecycleObserverEntityTypesItem("subagent");
+  /** The schema string "workflow". */
+  public static final LifecycleObserverEntityTypesItem WORKFLOW = new LifecycleObserverEntityTypesItem("workflow");
+
+  private static final List<LifecycleObserverEntityTypesItem> VALUES = List.of(AGENT, MODEL, TOOL, SUBAGENT, WORKFLOW);
 
   private final String value;
 
-  LifecycleObserverEntityTypesItem(String value) {
+  private LifecycleObserverEntityTypesItem(String value) {
     this.value = value;
   }
 
-  /** The schema string (null for UNKNOWN_VALUE). */
+  /** The schema string. */
   @JsonValue
   public String value() {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is UNKNOWN_VALUE. */
+  /** The known values, in schema order. */
+  public static LifecycleObserverEntityTypesItem[] values() {
+    return VALUES.toArray(new LifecycleObserverEntityTypesItem[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static LifecycleObserverEntityTypesItem fromValue(String value) {
-    for (LifecycleObserverEntityTypesItem candidate : values()) if (candidate.value != null && candidate.value.equals(value)) return candidate;
-    return UNKNOWN_VALUE;
+    for (LifecycleObserverEntityTypesItem candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new LifecycleObserverEntityTypesItem(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof LifecycleObserverEntityTypesItem that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

@@ -9,13 +9,17 @@ import java.util.*;
  * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
  *
  * @param capacity the capacity member (optional)
+ * @param connectorQuery Host fact: the host connector implements query. Report it with connector_scan and Rust chooses pushdown or scan mode (scan_mode true when the connector has no query); a connector with neither is refused with invalid_argument 'StorageConnector must implement query(collection, filters, order_by, descending, limit) or scan(collection)'.
+ * @param connectorScan Host fact: the host connector implements scan. Required when the handle is opened in scan mode.
  * @param mode the mode member (optional)
  * @param overflowPolicy the overflow_policy member (optional)
- * @param scanMode When true Rust never sends op "query": it sends op "scan" for a whole collection and applies filters, ordering and limits itself (ish_storage::connector::apply_query). The host then implements only get, put, put_if, scan and delete. When false (pushdown) the host implements query and applies the semantics itself. An SDK opens with pushdown when the host connector implements query and with scan_mode otherwise.
+ * @param scanMode When true Rust never sends op "query": it sends op "scan" for a whole collection and applies filters, ordering and limits itself (ish_storage::connector::apply_query). The host then implements only get, put, put_if, scan and delete. When false (pushdown) the host implements query and applies the semantics itself. With connector_query/connector_scan reported, Rust decides: scan_mode is true when requested or when the connector does not implement query.
  * @param workflowAdapter When true the handle is a workflow step store served by op "workflow_adapter" requests instead of a persistence handle; the other options are ignored.
  */
 public record PersistenceOpenConnectorRequest(
     @JsonProperty("capacity") @JsonInclude(JsonInclude.Include.NON_NULL) Long capacity,
+    @JsonProperty("connector_query") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean connectorQuery,
+    @JsonProperty("connector_scan") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean connectorScan,
     @JsonProperty("mode") @JsonInclude(JsonInclude.Include.NON_NULL) PersistenceOpenConnectorRequestMode mode,
     @JsonProperty("overflow_policy") @JsonInclude(JsonInclude.Include.NON_NULL) PersistenceOpenConnectorRequestOverflowPolicy overflowPolicy,
     @JsonProperty("scan_mode") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean scanMode,
@@ -38,6 +42,8 @@ public record PersistenceOpenConnectorRequest(
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.capacity = capacity;
+    $b.connectorQuery = connectorQuery;
+    $b.connectorScan = connectorScan;
     $b.mode = mode;
     $b.overflowPolicy = overflowPolicy;
     $b.scanMode = scanMode;
@@ -48,6 +54,8 @@ public record PersistenceOpenConnectorRequest(
   /** Builder of {@link PersistenceOpenConnectorRequest}. */
   public static final class Builder {
     private Long capacity;
+    private Boolean connectorQuery;
+    private Boolean connectorScan;
     private PersistenceOpenConnectorRequestMode mode;
     private PersistenceOpenConnectorRequestOverflowPolicy overflowPolicy;
     private Boolean scanMode;
@@ -63,6 +71,28 @@ public record PersistenceOpenConnectorRequest(
      */
     public Builder capacity(Long value) {
       this.capacity = value;
+      return this;
+    }
+
+    /**
+     * Sets connectorQuery.
+     *
+     * @param value Host fact: the host connector implements query. Report it with connector_scan and Rust chooses pushdown or scan mode (scan_mode true when the connector has no query); a connector with neither is refused with invalid_argument 'StorageConnector must implement query(collection, filters, order_by, descending, limit) or scan(collection)'.
+     * @return this builder
+     */
+    public Builder connectorQuery(Boolean value) {
+      this.connectorQuery = value;
+      return this;
+    }
+
+    /**
+     * Sets connectorScan.
+     *
+     * @param value Host fact: the host connector implements scan. Required when the handle is opened in scan mode.
+     * @return this builder
+     */
+    public Builder connectorScan(Boolean value) {
+      this.connectorScan = value;
       return this;
     }
 
@@ -91,7 +121,7 @@ public record PersistenceOpenConnectorRequest(
     /**
      * Sets scanMode.
      *
-     * @param value When true Rust never sends op "query": it sends op "scan" for a whole collection and applies filters, ordering and limits itself (ish_storage::connector::apply_query). The host then implements only get, put, put_if, scan and delete. When false (pushdown) the host implements query and applies the semantics itself. An SDK opens with pushdown when the host connector implements query and with scan_mode otherwise.
+     * @param value When true Rust never sends op "query": it sends op "scan" for a whole collection and applies filters, ordering and limits itself (ish_storage::connector::apply_query). The host then implements only get, put, put_if, scan and delete. When false (pushdown) the host implements query and applies the semantics itself. With connector_query/connector_scan reported, Rust decides: scan_mode is true when requested or when the connector does not implement query.
      * @return this builder
      */
     public Builder scanMode(Boolean value) {
@@ -116,7 +146,7 @@ public record PersistenceOpenConnectorRequest(
      * @return the value
      */
     public PersistenceOpenConnectorRequest build() {
-      return new PersistenceOpenConnectorRequest(capacity, mode, overflowPolicy, scanMode, workflowAdapter);
+      return new PersistenceOpenConnectorRequest(capacity, connectorQuery, connectorScan, mode, overflowPolicy, scanMode, workflowAdapter);
     }
   }
 }

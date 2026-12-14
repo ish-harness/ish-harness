@@ -5,14 +5,18 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum AgentRunRequestToolErrors {
-  REPORT("report"),
-  RAISE("raise");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class AgentRunRequestToolErrors {
+  /** The schema string "report". */
+  public static final AgentRunRequestToolErrors REPORT = new AgentRunRequestToolErrors("report");
+  /** The schema string "raise". */
+  public static final AgentRunRequestToolErrors RAISE = new AgentRunRequestToolErrors("raise");
+
+  private static final List<AgentRunRequestToolErrors> VALUES = List.of(REPORT, RAISE);
 
   private final String value;
 
-  AgentRunRequestToolErrors(String value) {
+  private AgentRunRequestToolErrors(String value) {
     this.value = value;
   }
 
@@ -22,10 +26,30 @@ public enum AgentRunRequestToolErrors {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static AgentRunRequestToolErrors[] values() {
+    return VALUES.toArray(new AgentRunRequestToolErrors[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static AgentRunRequestToolErrors fromValue(String value) {
-    for (AgentRunRequestToolErrors candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown AgentRunRequestToolErrors value: " + value);
+    for (AgentRunRequestToolErrors candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new AgentRunRequestToolErrors(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof AgentRunRequestToolErrors that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }
