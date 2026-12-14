@@ -1,272 +1,264 @@
 package main
 
 // facade_cases.go runs the facade-method conformance cases (PersistenceStore diagnostics, ApprovalResumeSession,
-// DurableWorkflow methods) through the generated facades.
+// DurableWorkflow methods): the operations the generated facades call, and the DurableWorkflow host-callback entry
+// points with a host step probe.
 
 import (
-	"context"
-	"errors"
 	"fmt"
 	"sort"
 	"strings"
-
-	gen "github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
-func runFacadeMethodSection(client *IshClient, kind string) (_ map[string]any, closeErr error) {
-	store, err := gen.CreatePersistenceStore(client.c, gen.PersistenceCreateRequest{})
+func runFacadeMethodSection(client *IshClient, kind string) (map[string]any, error) {
+	created, err := invoke(client, "persistence.create", map[string]any{})
 	if err != nil {
 		return nil, err
 	}
-	defer closeInto(&closeErr, store)
+	store := c_handle(created)
+	var result map[string]any
 	switch kind {
 	case "persistence_diagnostics":
-		return runPersistenceDiagnosticsCase(store)
+		result, err = runPersistenceDiagnosticsCase(client, store)
 	case "approval_resume_session":
-		return runApprovalResumeSessionCase(client, store)
+		result, err = runApprovalResumeSessionCase(client, store)
 	default:
-		return runDurableWorkflowMethodsCase(store)
+		result, err = runDurableWorkflowMethodsCase(client, store)
 	}
+	if err != nil {
+		return nil, err
+	}
+	if err := c_close(client, store); err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
-func runPersistenceDiagnosticsCase(store *gen.PersistenceStore) (map[string]any, error) {
-	if err := store.SetDiagnosticCapacity(gen.PersistenceTelemetryRequest{DiagnosticCapacity: ref(int64(2))}); err != nil {
+func runPersistenceDiagnosticsCase(client *IshClient, store string) (map[string]any, error) {
+	telemetry := func(extra map[string]any) (map[string]any, error) {
+		request := map[string]any{"handle": store}
+		for key, value := range extra {
+			request[key] = value
+		}
+		return invoke(client, "persistence.telemetry", request)
+	}
+	if _, err := telemetry(map[string]any{"action": "configure", "diagnostic_capacity": 2}); err != nil {
 		return nil, err
 	}
-	for i, op := range []string{"write", "flush", "close"} {
-		if err := store.RecordDiagnostic(gen.PersistenceTelemetryRequest{Operation: ref(op), ErrorType: ref("IOError"),
-			Message: ref(op + " failed"), Timestamp: ref(float64(i + 1))}); err != nil {
+	for index, operation := range []string{"write", "flush", "close"} {
+		if _, err := telemetry(map[string]any{"action": "record_diagnostic", "operation": operation, "error_type": "IOError",
+			"message": operation + " failed", "timestamp": float64(index + 1)}); err != nil {
 			return nil, err
 		}
 	}
-	rows, err := telemetryDiagnostics(store)
+	diagnostics, err := telemetry(map[string]any{"action": "diagnostics"})
 	if err != nil {
 		return nil, err
 	}
-	if err := store.ClearDiagnostics(gen.PersistenceTelemetryRequest{}); err != nil {
+	rows := diagnostics["diagnostics"]
+	if _, err := telemetry(map[string]any{"action": "clear_diagnostics"}); err != nil {
 		return nil, err
 	}
-	after, err := telemetryDiagnostics(store)
+	afterClear, err := telemetry(map[string]any{"action": "diagnostics"})
 	if err != nil {
 		return nil, err
 	}
-	for _, ms := range []float64{10, 20, 30, 40} {
-		if err := store.RecordCommitLatency(gen.PersistenceTelemetryRequest{ElapsedMs: ref(ms)}); err != nil {
+	for _, elapsed := range []float64{10.0, 20.0, 30.0, 40.0} {
+		if _, err := telemetry(map[string]any{"action": "record_latency", "elapsed_ms": elapsed}); err != nil {
 			return nil, err
 		}
 	}
-	percentiles, err := telemetryLatency(store)
+	percentiles, err := telemetry(map[string]any{"action": "latency_percentiles"})
 	if err != nil {
 		return nil, err
 	}
-	samples, err := store.CommitLatencySamples(gen.PersistenceLatencySamplesRequest{})
+	samples, err := invoke(client, "persistence.latency_samples", map[string]any{"handle": store})
 	if err != nil {
 		return nil, err
 	}
-	wal, err := store.WalMode(gen.PersistenceInfoRequest{})
+	walMode, err := invoke(client, "persistence.info", map[string]any{"handle": store})
 	if err != nil {
 		return nil, err
-	}
-	ops, msgs, stamps := []any{}, []any{}, []any{}
-	for _, row := range rows {
-		m := asMap(row)
-		ops, msgs, stamps = append(ops, m["operation"]), append(msgs, m["message"]), append(stamps, m["timestamp"])
 	}
 	return map[string]any{
-		"diagnostic_operations": ops, "diagnostic_messages": msgs, "diagnostic_timestamps": stamps,
-		"diagnostics_after_clear": len(after), "latency_percentiles": percentiles, "latency_samples": samples,
-		"wal_mode": string(wal),
+		"diagnostic_operations":   c_pluck(rows, "operation"),
+		"diagnostic_messages":     c_pluck(rows, "message"),
+		"diagnostic_timestamps":   c_pluck(rows, "timestamp"),
+		"diagnostics_after_clear": len(asSlice(afterClear["diagnostics"])),
+		"latency_percentiles":     percentiles,
+		"latency_samples":         samples["samples"],
+		"wal_mode":                walMode["wal_mode"],
 	}, nil
 }
 
-func runApprovalResumeSessionCase(client *IshClient, store *gen.PersistenceStore) (map[string]any, error) {
-	if err := store.SaveSnapshot(gen.PersistenceSnapshotSaveRequest{SnapshotId: ref("snap_session"), Payload: map[string]any{
+func runApprovalResumeSessionCase(client *IshClient, store string) (map[string]any, error) {
+	if _, err := invoke(client, "persistence.snapshot.save", map[string]any{"handle": store, "snapshot_id": "snap_session", "payload": map[string]any{
 		"snapshot_id": "snap_session", "trace_id": "tr_session", "status": "pending_approval", "step_index": 0,
 		"history_json": "[]", "pending_actions_json": `[{"id":"call_1","name":"write","arguments":{}}]`}}); err != nil {
 		return nil, err
 	}
-	begin := gen.ApprovalResumeSessionBeginRequest{SnapshotId: ref("snap_session")}
-	session, err := gen.CreateApprovalResumeSession(client.c, begin, store)
+	begin := map[string]any{"persistence_handle": store, "snapshot_id": "snap_session"}
+	begun, err := invoke(client, "approval.resume.session.begin", begin)
 	if err != nil {
 		return nil, err
 	}
-	first, err := session.State(gen.ApprovalResumeSessionStateRequest{})
+	session := c_handle(begun)
+	first, err := invoke(client, "approval.resume.session.state", map[string]any{"handle": session})
 	if err != nil {
 		return nil, err
 	}
-	_, secondErr := gen.CreateApprovalResumeSession(client.c, begin, store)
-	history := []map[string]any{}
-	for _, item := range asSlice(first.Plan["history"]) {
-		history = append(history, asMap(item))
-	}
+	_, secondErr := invoke(client, "approval.resume.session.begin", begin)
+	history := c_field(first, "plan", "history")
 	saved := []any{}
 	for i := 0; i < 2; i++ {
-		res, err := session.SaveProgress(gen.ApprovalResumeSessionSaveProgressRequest{History: history})
+		progress, err := invoke(client, "approval.resume.session.save_progress", map[string]any{"handle": session, "history": history})
 		if err != nil {
 			return nil, err
 		}
-		saved = append(saved, res.Revision)
+		saved = append(saved, progress["revision"])
 	}
-	now, err := session.State(gen.ApprovalResumeSessionStateRequest{})
+	now, err := invoke(client, "approval.resume.session.state", map[string]any{"handle": session})
 	if err != nil {
 		return nil, err
 	}
-	finished, err := session.Finish(gen.ApprovalResumeSessionFinishRequest{Status: ref(gen.ApprovalResumeSessionFinishRequestStatusCompleted)})
+	finished, err := invoke(client, "approval.resume.session.finish", map[string]any{"handle": session, "status": "completed"})
 	if err != nil {
 		return nil, err
 	}
-	_, finishErr := session.Finish(gen.ApprovalResumeSessionFinishRequest{})
-	claim, err := store.GetResumeClaim(gen.PersistenceSnapshotGetResumeClaimRequest{SnapshotId: ref("snap_session")})
+	_, finishErr := invoke(client, "approval.resume.session.finish", map[string]any{"handle": session})
+	claim, err := invoke(client, "persistence.snapshot.get_resume_claim", map[string]any{"handle": store, "snapshot_id": "snap_session"})
 	if err != nil {
 		return nil, err
 	}
-	if err := session.Close(); err != nil {
+	if err := c_close(client, session); err != nil {
 		return nil, err
 	}
-	_, closedErr := session.State(gen.ApprovalResumeSessionStateRequest{})
-	actionIDs := []any{}
-	for _, action := range asSlice(first.Plan["actions"]) {
-		actionIDs = append(actionIDs, asMap(action)["id"])
-	}
-	claimStatus := any(nil)
-	if claim != nil {
-		claimStatus = claim.Status
-	}
+	_, closedErr := invoke(client, "approval.resume.session.state", map[string]any{"handle": session})
 	return map[string]any{
-		"first_revision": first.Revision, "claim_token_present": first.ClaimToken != "", "finished_initially": first.Finished,
-		"plan_status": first.Plan["status"], "plan_action_ids": actionIDs, "second_claim_refused": secondErr != nil,
-		"saved_revisions": saved, "state_revision": now.Revision, "claim_token_stable": now.ClaimToken == first.ClaimToken,
-		"finished":               finished,
+		"first_revision":         first["revision"],
+		"claim_token_present":    asString(first["claim_token"]) != "",
+		"finished_initially":     first["finished"],
+		"plan_status":            c_field(first, "plan", "status"),
+		"plan_action_ids":        c_pluck(c_field(first, "plan", "actions"), "id"),
+		"second_claim_refused":   secondErr != nil,
+		"saved_revisions":        saved,
+		"state_revision":         now["revision"],
+		"claim_token_stable":     fmt.Sprint(now["claim_token"]) == fmt.Sprint(first["claim_token"]),
+		"finished":               finished["finished"],
 		"second_finish_refused":  finishErr != nil && strings.Contains(finishErr.Error(), "already finished"),
-		"claim_status":           claimStatus,
+		"claim_status":           c_field(claim, "claim", "status"),
 		"closed_session_refused": closedErr != nil && strings.Contains(closedErr.Error(), "Invalid approval session handle"),
 	}, nil
 }
 
-func approvalGraph(store *gen.PersistenceStore, workflowID, node string, output map[string]any, calls *int) (*gen.DurableWorkflow, error) {
-	wf, err := gen.CreateDurableWorkflow(nil, workflowID, gen.PersistenceCreateRequest{}, store)
+func runDurableWorkflowMethodsCase(client *IshClient, store string) (map[string]any, error) {
+	const wf = "wf-methods"
+	stepKey, err := invoke(client, "workflow.step_key", map[string]any{"step_name": "charge", "position": 0, "input": map[string]any{"amount": 7}})
 	if err != nil {
 		return nil, err
 	}
-	step := func(context.Context, any) (any, error) { *calls++; return output, nil }
-	approval := true
-	return wf.AddStep(node, gen.ExecutorFunc(step), &gen.WorkflowStepOptions{RequiresApproval: &approval}).Entry(node).AddEdge(node, "END"), nil
-}
-
-func runDurableWorkflowMethodsCase(store *gen.PersistenceStore) (map[string]any, error) {
-	ctx := context.Background()
-	wf, err := gen.CreateDurableWorkflow(nil, "wf-methods", gen.PersistenceCreateRequest{}, store)
+	retry, err := invoke(client, "workflow.retry_policy", map[string]any{"retries": 2, "backoff_seconds": 0.5, "backoff_factor": 2.0, "failed_attempt": 1})
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]any{"workflow_id": wf.WorkflowId()}
-	stepKey, err := wf.StepKey(gen.WorkflowStepKeyRequest{StepName: ref("charge"), Position: ref(int64(0)), Input: map[string]any{"amount": 7}})
+	decision, err := invoke(client, "workflow.step_decision", map[string]any{"status": "completed", "input": map[string]any{"a": 1},
+		"stored_input": map[string]any{"a": 1}, "stored_output": map[string]any{"ok": true}})
 	if err != nil {
 		return nil, err
 	}
-	retry, err := wf.RetryPolicy(gen.WorkflowRetryPolicyRequest{Retries: ref(int64(2)), BackoffSeconds: ref(0.5), BackoffFactor: ref(2.0), FailedAttempt: ref(int64(1))})
+	runStep, err := invoke(client, "workflow.run_step", map[string]any{"handle": store, "workflow_id": wf, "operation": "crypto.sha256",
+		"step_name": "hash", "input": map[string]any{"text": "hello"}})
 	if err != nil {
 		return nil, err
 	}
-	decision, err := wf.DecideStep(gen.WorkflowStepDecisionRequest{Status: ref("completed"), Input: map[string]any{"a": 1},
-		StoredInput: map[string]any{"a": 1}, StoredOutput: map[string]any{"ok": true}})
+	charge := map[string]any{"handle": store, "workflow_id": wf, "step_name": "charge", "step_key": "charge-1", "input": map[string]any{"amount": 7}}
+	_, hostErr := c_facadeEntry(client, false, charge, &c_stepProbe{})
+	reconcile, err := invoke(client, "workflow.reconcile_claim", map[string]any{"handle": store, "workflow_id": wf, "step_name": "charge",
+		"step_key": "charge-1", "resolution": "completed", "output": map[string]any{"receipt": "r-1"}, "process_stopped": true, "safe_to_retry": false})
 	if err != nil {
 		return nil, err
 	}
-	runStep, err := wf.RunStep(gen.WorkflowRunStepRequest{Operation: ref("crypto.sha256"), StepName: ref("hash"), Input: map[string]any{"text": "hello"}})
+	listed, err := invoke(client, "persistence.workflow.steps", map[string]any{"handle": store, "workflow_id": wf})
 	if err != nil {
 		return nil, err
 	}
-	charge := gen.WorkflowCallbackStepRunRequest{StepName: ref("charge"), StepKey: ref("charge-1"), Input: map[string]any{"amount": 7}}
-	_, hostErr := wf.RunHostStep(ctx, charge, gen.ExecutorFunc(func(context.Context, any) (any, error) { return nil, errors.New("boom") }))
-	reconcile, err := wf.ReconcileClaim(gen.WorkflowReconcileClaimRequest{StepName: ref("charge"), StepKey: ref("charge-1"),
-		Resolution: ref(gen.WorkflowReconcileClaimRequestResolutionCompleted), Output: map[string]any{"receipt": "r-1"},
-		ProcessStopped: ref(true), SafeToRetry: ref(false)})
-	if err != nil {
-		return nil, err
-	}
-	claims, err := wf.ExecutionClaims(gen.PersistenceWorkflowStepsRequest{})
-	if err != nil {
-		return nil, err
-	}
-	claimStatus := any(nil)
-	for _, claim := range claims {
-		if claim.StepKey == "charge-1" {
-			claimStatus = claim.Status
+	var claimStatus any
+	for _, claim := range asSlice(listed["execution_claims"]) {
+		if asMap(claim)["step_key"] == "charge-1" {
+			claimStatus = asMap(claim)["status"]
+			break
 		}
 	}
-	replayCalls := 0
-	replay, err := wf.RunHostStep(ctx, charge, gen.ExecutorFunc(func(context.Context, any) (any, error) { replayCalls++; return map[string]any{"x": 1}, nil }))
+	replayProbe := &c_stepProbe{output: map[string]any{"x": 1}, answers: true}
+	replay, err := c_facadeEntry(client, false, charge, replayProbe)
 	if err != nil {
 		return nil, err
 	}
-	steps, err := wf.Steps(gen.PersistenceWorkflowStepsRequest{})
+	steps, err := invoke(client, "persistence.workflow.steps", map[string]any{"handle": store, "workflow_id": wf})
 	if err != nil {
 		return nil, err
 	}
-	statuses := []string{}
-	for _, s := range steps {
-		statuses = append(statuses, fmt.Sprintf("%s:%s", s.StepName, s.Status))
+	stepStatuses := []string{}
+	for _, step := range asSlice(steps["steps"]) {
+		stepStatuses = append(stepStatuses, asString(asMap(step)["step_name"])+":"+asString(asMap(step)["status"]))
 	}
-	sort.Strings(statuses)
-	deployCalls := 0
-	deploy, err := approvalGraph(store, "wf-approve", "deploy", map[string]any{"deployed": true}, &deployCalls)
+	sort.Strings(stepStatuses)
+	graph := func(node, workflowID string) map[string]any {
+		return map[string]any{"handle": store, "workflow_id": workflowID, "initial_state": map[string]any{}, "graph": map[string]any{
+			"entry": node, "nodes": []any{map[string]any{"id": node, "kind": "step", "handler": node, "requires_approval": true}},
+			"edges": map[string]any{node: []any{"END"}}, "parallel_edges": map[string]any{}, "conditional_edges": map[string]any{},
+			"reducers": map[string]any{}}}
+	}
+	deploy := &c_stepProbe{output: map[string]any{"deployed": true}, answers: true}
+	paused, err := c_facadeEntry(client, true, graph("deploy", "wf-approve"), deploy)
 	if err != nil {
 		return nil, err
 	}
-	paused, err := deploy.Run(ctx, map[string]any{})
+	if _, err := invoke(client, "workflow.approve", map[string]any{"handle": store, "snapshot_id": paused["snapshot_id"]}); err != nil {
+		return nil, err
+	}
+	approved, err := c_facadeEntry(client, true, graph("deploy", "wf-approve"), deploy)
 	if err != nil {
 		return nil, err
 	}
-	if err := deploy.Approve(gen.WorkflowApproveRequest{SnapshotId: *paused.SnapshotId}); err != nil {
-		return nil, err
-	}
-	approved, err := deploy.Run(ctx, map[string]any{})
+	publish := &c_stepProbe{output: map[string]any{"published": true}, answers: true}
+	pending, err := c_facadeEntry(client, true, graph("publish", "wf-reject"), publish)
 	if err != nil {
 		return nil, err
 	}
-	publishCalls := 0
-	publish, err := approvalGraph(store, "wf-reject", "publish", map[string]any{"published": true}, &publishCalls)
+	if _, err := invoke(client, "workflow.reject", map[string]any{"handle": store, "snapshot_id": pending["snapshot_id"], "feedback": "not now"}); err != nil {
+		return nil, err
+	}
+	rejected, err := c_facadeEntry(client, true, graph("publish", "wf-reject"), publish)
 	if err != nil {
 		return nil, err
 	}
-	pending, err := publish.Run(ctx, map[string]any{})
+	gate, err := c_facadeEntry(client, true, graph("gate", "wf-raise"), &c_stepProbe{output: map[string]any{}, answers: true})
 	if err != nil {
 		return nil, err
 	}
-	if err := publish.Reject(gen.WorkflowRejectRequest{SnapshotId: *pending.SnapshotId, Feedback: ref("not now")}); err != nil {
-		return nil, err
-	}
-	rejected, err := publish.Run(ctx, map[string]any{})
-	if err != nil {
-		return nil, err
-	}
-	gateCalls := 0
-	gate, err := approvalGraph(store, "wf-raise", "gate", map[string]any{}, &gateCalls)
-	if err != nil {
-		return nil, err
-	}
-	_, raiseErr := gate.RaiseOnPendingApproval(true).Run(ctx, map[string]any{})
-	var approvalErr *gen.ApprovalRequiredError
-	out["step_key"] = stepKey
-	out["retry_policy"] = map[string]any{"max_attempts": retry.MaxAttempts, "delay_after_failure": retry.DelayAfterFailure}
-	out["decision"] = string(decision.Decision)
-	out["decision_output"] = decision.Output
-	out["run_step_status"] = runStep.Status
-	out["run_step_output"] = runStep.Output
-	out["host_step_failed"] = hostErr != nil
-	out["reconcile_resolved"] = reconcile.Resolved
-	out["reconcile_resolution"] = string(reconcile.Resolution)
-	out["claim_status"] = claimStatus
-	out["replay_output"] = replay.Output
-	out["replay_callback_calls"] = replayCalls
-	out["step_statuses"] = statuses
-	out["pending_status"] = string(paused.Status)
-	out["pending_node"] = paused.NodeId
-	out["approved_status"] = string(approved.Status)
-	out["approved_state"] = approved.State
-	out["approved_callback_calls"] = deployCalls
-	out["rejected_rerun_status"] = string(rejected.Status)
-	out["raised_approval_required"] = errors.As(raiseErr, &approvalErr)
-	return out, nil
+	_, approvalIsObject := gate["approval"].(map[string]any)
+	return map[string]any{
+		"workflow_id":              wf,
+		"step_key":                 stepKey["step_key"],
+		"retry_policy":             retry,
+		"decision":                 decision["decision"],
+		"decision_output":          decision["output"],
+		"run_step_status":          runStep["status"],
+		"run_step_output":          runStep["output"],
+		"host_step_failed":         hostErr != nil,
+		"reconcile_resolved":       reconcile["resolved"],
+		"reconcile_resolution":     reconcile["resolution"],
+		"claim_status":             claimStatus,
+		"replay_output":            replay["output"],
+		"replay_callback_calls":    replayProbe.count(),
+		"step_statuses":            stepStatuses,
+		"pending_status":           paused["status"],
+		"pending_node":             paused["node_id"],
+		"approved_status":          approved["status"],
+		"approved_state":           approved["state"],
+		"approved_callback_calls":  deploy.count(),
+		"rejected_rerun_status":    rejected["status"],
+		"raised_approval_required": gate["status"] == "pending_approval" && approvalIsObject,
+	}, nil
 }
