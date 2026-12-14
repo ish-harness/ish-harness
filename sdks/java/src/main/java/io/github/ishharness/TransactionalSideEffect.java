@@ -13,14 +13,14 @@ public final class TransactionalSideEffect implements AutoCloseable, RustHandle 
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
   private TransactionalSideEffect(boolean ownsHandle, IshClient client, String handle) {
-    this.client = Objects.requireNonNull(client, "client");
+    this.client = Functions.requireClient(client);
     this.handle = handle;
     this.ownsHandle = ownsHandle;
   }
 
   /** Borrows the persistence handle of persistence and calls through its client; close leaves the handle open. */
   public TransactionalSideEffect(PersistenceStore persistence) {
-    this(false, Objects.requireNonNull(persistence, "persistence").ops(), persistence.handle());
+    this(false, IshClient.AgentRules.required("persistence", persistence).ops(), persistence.handle());
   }
 
   /** Wraps a persistence handle Rust already issued; close releases it. */
@@ -46,7 +46,7 @@ public final class TransactionalSideEffect implements AutoCloseable, RustHandle 
   }
 
   private JsonNode executeNative(TransactionalSideEffectRunRequest req, Callbacks.JsonHandler execute, Callbacks.JsonHandler statusLookup, IshClient.CancellationToken cancellation) {
-    Objects.requireNonNull(execute, "execute");
+    IshClient.AgentRules.required("execute", execute);
     Map<String, Callbacks.Handler> handlers = new HashMap<>();
     handlers.put("*", IshJson.handler(execute));
     boolean listed = req.registeredHandlers() != null;
@@ -67,7 +67,7 @@ public final class TransactionalSideEffect implements AutoCloseable, RustHandle 
 
   /** Runs ish_ffi_transactional_side_effect_run, blocking; execute serves the callback and statusLookup (null: not registered, Rust decides) the reserved callback of the same name; their stages are awaited there (a stage still pending in a blocking call is refused by Rust). Cancelling the token (may be null) cancels the stages and the call in Rust. */
   public JsonNode execute(TransactionalSideEffectRunRequest req, IshClient.HostStepExecutor execute, IshClient.HostStepExecutor statusLookup, IshClient.CancellationToken cancellation) {
-    Objects.requireNonNull(execute, "execute");
+    IshClient.AgentRules.required("execute", execute);
     IshClient.CancellationToken token = cancellation == null ? new IshClient.CancellationToken() : cancellation;
     return executeNative(req, input -> IshClient.awaitStage(execute.execute(input, token), token), statusLookup == null ? null : input -> IshClient.awaitStage(statusLookup.execute(input, token), token), token);
   }

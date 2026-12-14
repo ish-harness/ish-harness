@@ -112,9 +112,6 @@ var errStreamClosed = errors.New("the HTTP stream is closed")
 // NewAgentHttpServer opens a Rust agent HTTP server serving agent. The options are Rust's (every unset field takes
 // Rust's default: 127.0.0.1, port 8000, ...); the handlers Rust may call are the adapter's. Nothing listens until Start.
 func NewAgentHttpServer(c *Client, agent HTTPAgentAdapter, options HttpServerOptions) (*AgentHttpServer, error) {
-	if c == nil {
-		return nil, errors.New("client must not be nil")
-	}
 	s := &AgentHttpServer{c: c, streams: map[string]*httpProducer{}}
 	handlers := s.handlers(agent)
 	request := HttpServerOpenRequest{Options: &options}

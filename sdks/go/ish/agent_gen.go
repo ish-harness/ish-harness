@@ -12,7 +12,6 @@ package ish
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"reflect"
 	"sync"
@@ -35,17 +34,32 @@ func absent(handler any) bool {
 	return v.Kind() == reflect.Func && v.IsNil()
 }
 
+// hostKind is the neutral kind of a host value (null, bool, number, string, array, object, callable or other) that Rust's
+// host.value.require is told, never a Go type name.
+func hostKind(value any) string {
+	v := reflect.ValueOf(value)
+	k := v.Kind()
+	if k == reflect.Invalid || (k == reflect.Func || k == reflect.Pointer || k == reflect.Interface || k == reflect.Chan) && v.IsNil() {
+		return "null"
+	}
+	if k >= reflect.Int && k <= reflect.Float64 {
+		return "number"
+	}
+	if kind, ok := map[reflect.Kind]string{reflect.Bool: "bool", reflect.String: "string", reflect.Slice: "array", reflect.Array: "array", reflect.Map: "object", reflect.Func: "callable"}[k]; ok {
+		return kind
+	}
+	return "other"
+}
+
 // wrappedNil reports whether handler is a nil func held in a handler interface (not nil itself).
 func wrappedNil(handler any) bool { return handler != nil && absent(handler) }
 
-// nilHandler is the invalid-argument error of a handler argument that is a nil func held in a handler interface: it is
-// no handler, rejected where it is given as every SDK rejects a missing handler.
-func nilHandler(what string) error {
-	return NewInvalidArgumentError(what+" is a nil function, not a handler", nil, nil)
-}
+// nilHandler reports a handler argument that is a nil func held in a handler interface to Rust (host.value.require, rule
+// callable): it is no handler, and Rust words the error as for every SDK's missing handler.
+func nilHandler(role string) error { return requireCallable(role, false) }
 
-// requiredHandler is the invalid-argument error of a required handler that is absent (nil or a nil func).
-func requiredHandler(message string) error { return NewInvalidArgumentError(message, nil, nil) }
+// requiredHandler reports a required handler that is absent (nil or a nil func) to Rust, as nilHandler does.
+func requiredHandler(role string) error { return requireCallable(role, false) }
 
 // hostPersistenceCallback is the reserved tool-callback name Rust uses to call a host persistence hook.
 const hostPersistenceCallback = "__ish_host_persistence"
@@ -409,8 +423,8 @@ type HostModelProvider struct {
 
 // NewHostModelProvider answers each model request with generate (a HostModelFunc or an AsyncHostModelFunc).
 func NewHostModelProvider(generate HostModelHandler, options *ModelConfig) *HostModelProvider {
-	if generate == nil {
-		panic("ish: nil host model handler")
+	if err := requireCallable("generate", generate != nil); err != nil {
+		panic(err)
 	}
 	return &HostModelProvider{Options: options, serve: func(ctx context.Context, request HostModelRequest, _ *ModelChunks) any {
 		return generate.HandleHostModel(ctx, request)
@@ -420,8 +434,8 @@ func NewHostModelProvider(generate HostModelHandler, options *ModelConfig) *Host
 // HostModelProviderOf answers each model request with a message-based model, which receives the ModelChunks of a
 // streaming request.
 func HostModelProviderOf(provider ModelProvider, options *ModelConfig) *HostModelProvider {
-	if provider == nil {
-		panic("ish: nil model provider")
+	if err := requireCallable("generate", provider != nil); err != nil {
+		panic(err)
 	}
 	return &HostModelProvider{Options: options, serve: func(ctx context.Context, request HostModelRequest, chunks *ModelChunks) any {
 		v, err := provider.Generate(ctx, request.Messages, request.Tools, chunks)
@@ -431,8 +445,8 @@ func HostModelProviderOf(provider ModelProvider, options *ModelConfig) *HostMode
 
 // HostModelProviderOfAsync is HostModelProviderOf with an asynchronous model.
 func HostModelProviderOfAsync(provider AsyncModelProvider, options *ModelConfig) *HostModelProvider {
-	if provider == nil {
-		panic("ish: nil model provider")
+	if err := requireCallable("generate", provider != nil); err != nil {
+		panic(err)
 	}
 	return &HostModelProvider{Options: options, serve: func(ctx context.Context, request HostModelRequest, chunks *ModelChunks) any {
 		return provider.GenerateAsync(ctx, request.Messages, request.Tools, chunks)
@@ -553,7 +567,7 @@ func ToolFromDescriptors(descriptors any) ([]Tool, error) {
 // "read_only"); Rust checks the descriptor (tool.from_descriptors).
 func NewTool(name string, execute ToolHandler, options map[string]any) (*Tool, error) {
 	if wrappedNil(execute) {
-		return nil, nilHandler("execute")
+		return nil, nilHandler("execute handler")
 	}
 	descriptor := map[string]any{}
 	for key, value := range options {
@@ -1056,34 +1070,60 @@ func toMap(v any) (map[string]any, error) {
 
 // build turns the typed request into the agent.run payload and the by-name tables.
 func (r *AgentRequest) build(ctx context.Context) (map[string]any, *agentHost, error) {
+	payload, err := r.payload()
+	if err != nil {
+		return nil, nil, err
+	}
+	host := &agentHost{tools: map[string]ToolHandler{}, subagents: map[string]ToolHandler{}}
+	for _, add := range []func(map[string]any, *agentHost) error{r.addTools, r.addSubagents} {
+		if err := add(payload, host); err != nil {
+			return nil, nil, err
+		}
+	}
+	if r.ModelProvider != nil && r.ModelProvider.Options != nil {
+		if payload["model"], err = toMap(r.ModelProvider.Options); err != nil {
+			return nil, nil, err
+		}
+	}
+	if r.DraftModelProvider != nil {
+		payload["speculative_draft_model"] = map[string]any{"host": true}
+	}
+	if r.HostPersistence != nil {
+		// Rust refuses an object that implements none of the hooks.
+		payload["host_persistence"] = map[string]any{"hooks": persistenceHooks(r.HostPersistence)}
+		host.persistence = r.HostPersistence
+	}
+	if _, set := payload["delegation"]; !set {
+		if d := DelegationFromContext(ctx); d != nil {
+			payload["delegation"] = d
+		}
+	}
+	return payload, host, nil
+}
+
+// payload is the request's wire members as a JSON object.
+func (r *AgentRequest) payload() (map[string]any, error) {
 	req := r.wire()
+	if wrappedNil(r.PolicyEngine) {
+		return nil, nilHandler("policy engine")
+	}
 	if r.Context != nil && req.ContextHandle == nil {
 		h := r.Context.Handle
 		req.ContextHandle = &h
 	}
-	payload, err := toMap(req)
-	if err != nil {
-		return nil, nil, err
-	}
-	if wrappedNil(r.PolicyEngine) {
-		return nil, nil, nilHandler("PolicyEngine")
-	}
-	host := &agentHost{tools: map[string]ToolHandler{}, subagents: map[string]ToolHandler{}}
+	return toMap(req)
+}
+
+// addTools adds the tools and workflows of the request with the host handlers that serve them.
+func (r *AgentRequest) addTools(payload map[string]any, host *agentHost) error {
 	registered := []string{}
 	for i, list := range [][]Tool{r.Tools, r.Workflows} {
 		field := []string{"tools", "workflows"}[i]
 		items, _ := payload[field].([]any)
 		for _, t := range list {
-			d, err := toMap(t.descriptor())
+			d, err := host.addTool(t, &registered)
 			if err != nil {
-				return nil, nil, err
-			}
-			if wrappedNil(t.Execute) {
-				return nil, nil, nilHandler("the Execute of tool " + t.Name)
-			}
-			if fn := t.Execute; fn != nil {
-				host.tools[t.Name] = fn
-				registered = append(registered, t.Name)
+				return err
 			}
 			items = append(items, d)
 		}
@@ -1092,16 +1132,33 @@ func (r *AgentRequest) build(ctx context.Context) (map[string]any, *agentHost, e
 		}
 	}
 	payload["registered_tools"] = registered
+	return nil
+}
+
+// addTool registers the host handler of a tool, when it has one, and returns its descriptor.
+func (h *agentHost) addTool(t Tool, registered *[]string) (map[string]any, error) {
+	if wrappedNil(t.Execute) {
+		return nil, nilHandler("execute handler")
+	}
+	if t.Execute != nil {
+		h.tools[t.Name] = t.Execute
+		*registered = append(*registered, t.Name)
+	}
+	return toMap(t.descriptor())
+}
+
+// addSubagents adds the portable and the host subagents; Rust decides which kinds of value a subagent may be.
+func (r *AgentRequest) addSubagents(payload map[string]any, host *agentHost) error {
 	hostSubs, _ := payload["host_subagents"].([]any)
 	portable, _ := payload["subagents"].([]any)
 	for _, s := range r.Subagents {
 		spec, ok := s.(subagentSpec)
 		if !ok {
-			return nil, nil, fmt.Errorf("a subagent is a *SubagentDefinition, *HostSubagent or *Subagent, not %T", s)
+			return rejectKind("subagent", "", s)
 		}
 		item, hostEntry, err := spec.entry()
 		if err != nil {
-			return nil, nil, err
+			return err
 		}
 		if hostEntry == nil {
 			portable = append(portable, item)
@@ -1116,30 +1173,22 @@ func (r *AgentRequest) build(ctx context.Context) (map[string]any, *agentHost, e
 	if len(portable) > 0 {
 		payload["subagents"] = portable
 	}
-	if r.ModelProvider != nil && r.ModelProvider.Options != nil {
-		model, err := toMap(r.ModelProvider.Options)
-		if err != nil {
-			return nil, nil, err
-		}
-		payload["model"] = model
+	return nil
+}
+
+// rejectKind reports to Rust the neutral kind of a value that is none of the kinds rule accepts; Rust raises the error.
+func rejectKind(rule, name string, value any) error {
+	return requireKind(rule, name, hostKind(value), false)
+}
+
+// requireKind tells Rust's host.value.require the neutral kind of a host value and whether it is one of the SDK's classes.
+func requireKind(rule, name, kind string, matches bool) error {
+	c, err := processClient()
+	if err != nil {
+		return err
 	}
-	if r.DraftModelProvider != nil {
-		payload["speculative_draft_model"] = map[string]any{"host": true}
-	}
-	if r.HostPersistence != nil {
-		if _, set := payload["host_persistence"]; set {
-			return nil, nil, errors.New("set either HostPersistence or AgentRunRequest.HostPersistence, not both")
-		}
-		// Rust refuses an object that implements none of the hooks.
-		payload["host_persistence"] = map[string]any{"hooks": persistenceHooks(r.HostPersistence)}
-		host.persistence = r.HostPersistence
-	}
-	if _, set := payload["delegation"]; !set {
-		if d := DelegationFromContext(ctx); d != nil {
-			payload["delegation"] = d
-		}
-	}
-	return payload, host, nil
+	_, err = c.HostValueRequire(HostValueRequireRequest{Rule: rule, Name: &name, Kind: kind, Matches: &matches})
+	return err
 }
 
 // completionHandlers adapts the request's host functions to the requests of ish_ffi_agent_run_completion_v2 and returns
@@ -1201,6 +1250,9 @@ func (c *Client) runRaw(ctx context.Context, r AgentRequest) (json.RawMessage, e
 // it each stream event of the run ("__ish_event", one at a time) and a failing onEvent ends the run with
 // stream_handler_failed, whose cause is its error.
 func (c *Client) prepare(ctx context.Context, r AgentRequest, onEvent EventHandler) (func() (json.RawMessage, error), error) {
+	if c == nil {
+		return nil, requireClient()
+	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -1236,7 +1288,7 @@ func (c *Client) prepare(ctx context.Context, r AgentRequest, onEvent EventHandl
 // streamRaw is runRaw in streaming mode, the push form of Stream: Rust hands onEvent each event, as it emits it.
 func (c *Client) streamRaw(ctx context.Context, r AgentRequest, onEvent EventHandler) (json.RawMessage, error) {
 	if wrappedNil(onEvent) {
-		return nil, nilHandler("onEvent")
+		return nil, nilHandler("event handler")
 	}
 	run, err := c.prepare(ctx, r, onEvent)
 	if err != nil {
@@ -1306,7 +1358,7 @@ func (c *Client) StreamSseAsync(ctx context.Context, r AgentRequest) *AsyncSseSt
 // StreamSseTo streams each event as its Server-Sent Events frame to onFrame (blocking).
 func (c *Client) StreamSseTo(ctx context.Context, r AgentRequest, onFrame FrameHandler) (*AgentRunResponse, error) {
 	if absent(onFrame) {
-		return nil, requiredHandler("onFrame is required")
+		return nil, requiredHandler("frame handler")
 	}
 	return c.StreamTo(ctx, r, EventFunc(func(event StreamEvent) error {
 		frame, err := c.sseFrame(event)
@@ -1560,7 +1612,7 @@ func (m *ModelCascade) ToModelConfig() (*ModelConfig, error) {
 // policy for chaining. A nil engine, or a nil func given as the engine, is no handler: the invalid-argument error.
 func (s *DataPlanePolicy) WithEngine(engine PolicyDecisionHandler) (*DataPlanePolicy, error) {
 	if absent(engine) {
-		return nil, requiredHandler("a policy engine is required")
+		return nil, requiredHandler("policy engine")
 	}
 	handlers, err := NewHostHandlers(map[string]HostHandler{"policy_engine": engineHost{engine}})
 	if err != nil {
@@ -1584,6 +1636,9 @@ func (h engineHost) HandleHost(_ context.Context, args map[string]any) *Future[a
 // request's cancellation_token (a native token id), so cancelling it ends a wait_ms wait with code stream_cancelled.
 func (c *Client) EventsPollAsync(ctx context.Context, req EventsPollRequest) *Future[*EventsPollResponse] {
 	return Go(func() (*EventsPollResponse, error) {
+		if c == nil {
+			return nil, requireClient()
+		}
 		id, release := c.k.TokenID(ctx)
 		defer release()
 		if id != 0 {

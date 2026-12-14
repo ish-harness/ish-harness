@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
-import { ACPServer, A2ARouter, AGUIEvent, Agent, AgentRequest, AgentsMdMemory, BlobTable, BM25Index, BoundedMailbox, captureEnvironmentFingerprint, ContextOffloader, ContextStore, DataPlanePolicy, DecisionsClient, DurableWorkflow, EvaluationClient, EventBus, HostSubagent, HttpServerPolicy, IshClient, Scratchpad, McpClient, McpServer, McpToolSet, MemoryStore, MetricsInterceptor, ModelCascade, ModelConfig, ModelProviders, ObjectTable, OTelInterceptor, PermissionsManager, PersistenceStore, RunnerCheckpointStore, Plan, PromptAssembler, Sandbox, SecretMasker, SecurityClient, SkillCatalog, SubagentDefinition, verifyEnvironmentIntegrity, WebTools, markPromptCacheable, ApprovalRequiredError, ApprovalResumeSession, ToolDefinitions, Condition, HostModelProvider } from "../../typescript/dist/index.js";
+import { ACPServer, A2ARouter, AGUIEvent, Agent, AgentRequest, AgentsMdMemory, BlobTable, BM25Index, BoundedMailbox, captureEnvironmentFingerprint, ContextOffloader, ContextStore, DataPlanePolicy, DecisionsClient, DurableWorkflow, EvaluationClient, EventBus, HostSubagent, HttpServerPolicy, IshClient, Scratchpad, McpClient, McpServer, McpToolSet, MemoryStore, MetricsInterceptor, ModelCascade, ModelConfig, ModelProviders, ObjectTable, OTelInterceptor, PermissionsManager, PersistenceStore, RunnerCheckpointStore, Plan, PromptAssembler, Sandbox, SecretMasker, SecurityClient, SkillCatalog, SubagentDefinition, verifyEnvironmentIntegrity, WebTools, markPromptCacheable, ApprovalRequiredError, ApprovalResumeSession, ToolDefinitions, Condition, HostModelProvider, HostHandlers, filesystemTools } from "../../typescript/dist/index.js";
 import { AgentHttpServer, AGUIStream, AsyncJobStore, CodeEvaluator, ContextCompactor, CycleDetector, DurableMailbox, GuardrailChecker, SubagentSupport, TransactionalSideEffect, WorkflowGraphBuilder, delegationFromContext, withDelegation } from "../../typescript/dist/index.js";
 // The bytes every runner serves through McpServer's stdio loop (cases.json mcp_acp_a2a_agui_portable_adapters):
 // CRLF framing, a blank line, a malformed line, a notification and a final line without a newline.
@@ -1418,6 +1418,13 @@ if (testCase.mailbox_a2a_limit_probes) {
       max_messages: captureError(() => limitClient.invoke("a2a.create", { max_messages: 1.5 })),
       max_bytes: captureError(() => limitClient.invoke("a2a.create", { max_bytes: 1.5 })),
       history_limit: captureError(() => limitClient.invoke("a2a.history", { handle: a2aHandle, limit: 1.5 })),
+    },
+    protocol_registration_errors: {
+      mcp_tool_without_name: captureError(() => new McpServer(limitClient).addTool({ description: "no name" }, () => "x")),
+      mcp_resource_with_numeric_uri: captureError(() => new McpServer(limitClient).addResource({ uri: 1 }, () => "x")),
+      mcp_template_without_handler: captureError(() => new McpServer(limitClient).addTemplate({ uriTemplate: "file:///{id}" }, null)),
+      mcp_prompt_without_handler: captureError(() => new McpServer(limitClient).addPrompt({ name: "greet" }, null)),
+      a2a_endpoint_without_handler: captureError(() => defaultRouter.registerEndpoint("worker", null)),
     },
   };
   defaultMailbox.close(); zeroMailbox.close(); defaultRouter.close(); zeroCapacityRouter.close();
@@ -3197,6 +3204,8 @@ if (testCase.kind === "http_server_policy") {
   try { policy.validateBind({ host: "0.0.0.0", hasAuthToken: true }); } catch { bindRemoteWithAuthAllowed = false; }
   let bindRemoteWithoutAuthRejected = false;
   try { policy.validateBind({ host: "0.0.0.0", hasAuthToken: false }); } catch { bindRemoteWithoutAuthRejected = true; }
+  let invalidEnumError = null;
+  try { policyClient.serverStreamPlan({ format: "bogus" }); } catch (error) { invalidEnumError = error instanceof Error ? error.message : String(error); }
   let invalidRouteBodyRejected = false;
   try { policy.planRoute({ method: "POST", target: "/run", body: "not-json" }); } catch { invalidRouteBodyRejected = true; }
   httpServerPolicyResults = {
@@ -3223,6 +3232,7 @@ if (testCase.kind === "http_server_policy") {
     route_lookup: normalizeRoute("GET", "/v1/approvals/snap-1"),
     route_resume: normalizeRoute("POST", "/resume/snap-2", '{"approved":false,"feedback":"retry"}'),
     route_not_found: normalizeRoute("GET", "/missing"),
+    invalid_enum_error: invalidEnumError,
     invalid_route_body_rejected: invalidRouteBodyRejected,
     response_outcome_statuses: [
       ["ok", { data: { ok: true } }],
@@ -3605,7 +3615,23 @@ async function agentPolicyFormsProbe() {
   return { objects: ["agent", "client"], forms: POLICY_FORMS, content: outcomes[0].content, policy_requests: outcomes[0].requests,
     all_forms_equal: all.every((o) => o === all[0]), lambda_kinds: ["sync", "async"] };
 }
-// Each host handler kind, synchronous and asynchronous, in a blocking run and an asynchronous one.
+// A missing handler or generate function: the SDK reports the fact and Rust's error is raised.
+async function callableRequirementsProbe() {
+  const refused = (action) => { try { action(); return { code: null, message: null }; } catch (error) { return { code: error.code, message: error.message }; } };
+  return { handler: refused(() => new HostHandlers().add("x", undefined)), generate: refused(() => new HostModelProvider(undefined)) };
+}
+// A value the host cannot hand Rust (a wrong sandbox, a host provider given as a model, an option no primitive takes): the SDK reports the fact and Rust's error is raised.
+async function hostArgumentChecksProbe() {
+  const refused = async (action) => { try { await action(); return { code: null, message: null }; } catch (error) { return { code: error.code, message: error.message }; } };
+  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  return {
+    sandbox_or_path: await refused(() => filesystemTools(42)),
+    model_argument: await refused(() => new Agent(client, { model: new HostModelProvider(() => ({ content: "x" })) }).run("go")),
+    options: await refused(() => client.hostOptionsValidate({ kind: "host_subagent", options: ["bogus"] })),
+  };
+}
+// Each host handler kind, synchronous and asynchronous, in a blocking run and an asynchronous one; every blocking run is
+// made from this async function, on the event loop thread.
 async function hostHandlerFormsProbe() {
   const later = (value) => new Promise((resolve) => setTimeout(() => resolve(value), 5));
   const answer = (async, value) => (async ? later(value) : value);
@@ -3636,22 +3662,12 @@ async function hostHandlerFormsProbe() {
   }
   return result;
 }
-// Rust's error for a blocking call made where it would block an event loop, through the typed operation method.
-async function blockingCallInAsyncContextProbe() {
-  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  try {
-    client.hostBlockingCallInAsyncContext({ call: "Agent.run" });
-    return null;
-  } catch (error) {
-    return { code: error.code, type: error.constructor.name.replace(/Error$/, ""), message: error.message, details: error.details };
-  }
-}
 const leftoverProbes = {
   agent_workflows: agentWorkflowsProbe, agent_resume_claim: agentResumeClaimProbe, agent_stream_policy: agentStreamPolicyProbe,
   agent_sse: agentSseProbe, agent_sse_forms: agentSseFormsProbe, agent_history: agentHistoryProbe,
   agent_call_forms: agentCallFormsProbe, agent_registration_forms: agentRegistrationFormsProbe,
   agent_stream_forms: agentStreamFormsProbe, agent_policy_forms: agentPolicyFormsProbe, host_handler_forms: hostHandlerFormsProbe,
-  blocking_call_in_async_context: blockingCallInAsyncContextProbe,
+  callable_requirements: callableRequirementsProbe, host_argument_checks: hostArgumentChecksProbe,
 };
 const leftoverResults = leftoverProbes[testCase.kind] ? await leftoverProbes[testCase.kind]() : null;
 const leftoverResult = (kind) => (testCase.kind === kind ? leftoverResults : null);
@@ -3701,7 +3717,8 @@ process.stdout.write(stringifyJson({
   agent_stream_forms_results: leftoverResult("agent_stream_forms"),
   agent_policy_forms_results: leftoverResult("agent_policy_forms"),
   host_handler_forms_results: leftoverResult("host_handler_forms"),
-  blocking_call_in_async_context_results: leftoverResult("blocking_call_in_async_context"),
+  callable_requirements_results: leftoverResult("callable_requirements"),
+  host_argument_checks_results: leftoverResult("host_argument_checks"),
   agent_history_results: leftoverResult("agent_history"),
   prompt_tokens: streamMetrics?.prompt_tokens ?? result?.prompt_tokens ?? 0,
   completion_tokens: streamMetrics?.completion_tokens ?? result?.completion_tokens ?? 0,

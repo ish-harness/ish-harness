@@ -122,7 +122,7 @@ public record ModelConfig(
    * @return the value naming only that name
    */
   public static ModelConfig fromName(String name) {
-    return builder().name(java.util.Objects.requireNonNull(name, "name")).build();
+    return builder().name(IshClient.AgentRules.required("name", name)).build();
   }
 
   /** Builder of {@link ModelConfig}. */

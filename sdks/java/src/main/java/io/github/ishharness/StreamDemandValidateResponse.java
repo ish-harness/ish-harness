@@ -6,12 +6,13 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
 /**
- * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
  *
- * @param call The public name of the refused blocking call, for example Agent.run.
+ * @param demand the demand member
  */
-public record HostBlockingCallInAsyncContextRequest(
-    @JsonProperty("call") @JsonInclude(JsonInclude.Include.ALWAYS) String call
+@JsonIgnoreProperties(ignoreUnknown = true)
+public record StreamDemandValidateResponse(
+    @JsonProperty("demand") @JsonInclude(JsonInclude.Include.ALWAYS) Long demand
 ) {
   /**
    * A mutable builder; every unset optional member stays unset (and is not sent).
@@ -29,34 +30,34 @@ public record HostBlockingCallInAsyncContextRequest(
    */
   public Builder toBuilder() {
     Builder $b = new Builder();
-    $b.call = call;
+    $b.demand = demand;
     return $b;
   }
 
-  /** Builder of {@link HostBlockingCallInAsyncContextRequest}. */
+  /** Builder of {@link StreamDemandValidateResponse}. */
   public static final class Builder {
-    private String call = "";
+    private Long demand;
 
     private Builder() {}
 
     /**
-     * Sets call.
+     * Sets demand.
      *
-     * @param value The public name of the refused blocking call, for example Agent.run.
+     * @param value the demand member
      * @return this builder
      */
-    public Builder call(String value) {
-      this.call = value;
+    public Builder demand(Long value) {
+      this.demand = value;
       return this;
     }
 
     /**
-     * Builds the HostBlockingCallInAsyncContextRequest.
+     * Builds the StreamDemandValidateResponse.
      *
      * @return the value
      */
-    public HostBlockingCallInAsyncContextRequest build() {
-      return new HostBlockingCallInAsyncContextRequest(call);
+    public StreamDemandValidateResponse build() {
+      return new StreamDemandValidateResponse(demand);
     }
   }
 }

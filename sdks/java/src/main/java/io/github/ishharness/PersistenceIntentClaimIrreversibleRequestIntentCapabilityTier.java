@@ -5,13 +5,16 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier {
-  NEITHER("Neither");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier {
+  /** The schema string "Neither". */
+  public static final PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier NEITHER = new PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier("Neither");
+
+  private static final List<PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier> VALUES = List.of(NEITHER);
 
   private final String value;
 
-  PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier(String value) {
+  private PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier(String value) {
     this.value = value;
   }
 
@@ -21,10 +24,30 @@ public enum PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier[] values() {
+    return VALUES.toArray(new PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier fromValue(String value) {
-    for (PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier value: " + value);
+    for (PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

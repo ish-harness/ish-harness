@@ -10,7 +10,7 @@ public final class EvaluationClient {
   private final IshClient client;
 
   public EvaluationClient(IshClient client) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
   }
 
   /** Calls Rust operation 'eval.parse_jsonl'. Returns the response's 'cases' field. */

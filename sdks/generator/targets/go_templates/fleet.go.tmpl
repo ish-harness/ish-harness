@@ -63,7 +63,7 @@ func NewAsyncDelegationFleet(subagents map[string]AsyncSubagentHandler, database
 	req := AsyncJobsOpenFleetRequest{}
 	for name, handler := range subagents {
 		if absent(handler) {
-			return nil, requiredHandler("subagent callback must not be nil: " + name)
+			return nil, requiredHandler("subagent callback")
 		}
 		f.handlers[name] = handler
 		req.Subagents = append(req.Subagents, name)
@@ -105,7 +105,7 @@ func NewAsyncDelegationFleet(subagents map[string]AsyncSubagentHandler, database
 // once finds it; when Rust rejects the name the previous handler (or none) is restored.
 func (f *AsyncDelegationFleet) RegisterSubagent(name string, handler AsyncSubagentHandler) error {
 	if absent(handler) {
-		return requiredHandler("subagent callback must not be nil")
+		return requiredHandler("subagent callback")
 	}
 	f.registerMu.Lock()
 	defer f.registerMu.Unlock()

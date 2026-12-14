@@ -72,6 +72,7 @@ export class HostHandlers {
 
   /** Registers `handler` (blocking, or answering with a promise) under `name`; Rust checks the name (host.handlers.add). */
   add(name: string, handler: HostHandler): this {
+    requireValue("callable", handler, "handler");
     this.registered = invokeRustOperation<{ table: string[] }>(Op.HostHandlersAdd, { table: this.registered, names: [name] }).table;
     this.served.set(name, handler);
     return this;
@@ -670,20 +671,6 @@ export class AsyncHandlerInSyncCallError extends IshError {
 }
 
 
-/** The typed error of blocking_call_in_async_context (error-codes.json). */
-export class BlockingCallInAsyncContextError extends IshError {
-  declare readonly code: "blocking_call_in_async_context";
-
-  /** An error of this type raised by host code (Rust reads its code, "blocking_call_in_async_context", and details). */
-  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
-    super(message, "blocking_call_in_async_context", details, cause);
-  }
-
-  /** details.call */
-  get call(): string | undefined { return errorDetail(this.details, "call") as string | undefined; }
-}
-
-
 /** The typed error of stream_handler_failed (error-codes.json). */
 export class StreamHandlerFailedError extends IshError {
   declare readonly code: "stream_handler_failed";
@@ -911,7 +898,6 @@ const ERROR_TYPES: Record<string, new (message: string, details: JsonObject, cau
   "stream_cancelled": CancelledError,
   "handler_timeout": HandlerTimeoutError,
   "async_handler_in_sync_call": AsyncHandlerInSyncCallError,
-  "blocking_call_in_async_context": BlockingCallInAsyncContextError,
   "stream_handler_failed": StreamHandlerFailedError,
   "host_callback_failed": HostCallbackFailedError,
   "host_callback_not_registered": HostCallbackNotRegisteredError,
@@ -1199,7 +1185,7 @@ export class HostModelProvider {
 
   /** A provider answering each model request with `generate` (blocking, or answering with a promise). */
   constructor(generate: HostModelHandler, options?: ops.ModelConfig) {
-    if (typeof generate !== "function") throw new TypeError("generate must be a function");
+    requireValue("callable", generate, "generate");
     if (options !== undefined) this.options = options;
     hostModels.set(this, (request, signal) => generate(request, signal));
   }
@@ -1208,7 +1194,7 @@ export class HostModelProvider {
    * messages, the tools and, on a streaming request, the ModelChunks. */
   static of(provider: ModelProvider | AsyncModelProvider, options?: ops.ModelConfig): HostModelProvider {
     const generateAsync = (provider as AsyncModelProvider).generateAsync, generate = (provider as ModelProvider).generate;
-    if (typeof generateAsync !== "function" && typeof generate !== "function") throw new TypeError("provider must implement generate or generateAsync");
+    requireValue("callable", typeof generateAsync === "function" ? generateAsync : generate, "generate");
     const model = new HostModelProvider(() => {
       throw new TypeError("unreachable");
     }, options);
@@ -1409,6 +1395,31 @@ function invokeRustOperation<T>(operation: string, payload: JsonObject = {}): T 
 /** An operation run off the event loop (on a Rust thread). */
 async function invokeRustOperationAsync<T>(operation: string, payload: Record<string, unknown> = {}): Promise<T> {
   return parseEnvelope<T>(await loadNativeAgentAddon().invokeJsonAsync(operation, encodeAbiJson(payload)));
+}
+
+/** The neutral kind of a host value (null, bool, number, string, array, object, callable or other): what Rust's
+ * host.value.require is told, never a JavaScript type name. */
+function hostKind(value: unknown): string {
+  if (value === null || value === undefined) return "null";
+  if (typeof value === "boolean") return "bool";
+  if (typeof value === "number" || typeof value === "bigint") return "number";
+  if (typeof value === "string") return "string";
+  if (typeof value === "function") return "callable";
+  if (Array.isArray(value)) return "array";
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null ? "object" : "other";
+}
+
+/** Reports the kind of a host value (and, for the host's own classes, whether it matches) to Rust (host.value.require),
+ * which refuses a value the rule does not accept and words the error. */
+function requireValue(rule: string, value: unknown, name?: string, matches?: boolean): void {
+  invokeRustOperation(Op.HostValueRequire, { rule, kind: hostKind(value), ...(name === undefined ? {} : { name }), ...(matches === undefined ? {} : { matches }) });
+}
+
+/** A host object that is no client has no native library to ask Rust: the SDK's one error type reports it (plumbing, not a portable rule). */
+function requireClient(client: IshClient): IshClient {
+  if (client === null || client === undefined) throw new IshError("client is required");
+  return client;
 }
 
 /** Portable child-agent definition executed by the Rust runner. */
@@ -1852,13 +1863,16 @@ export class IshClient {
     mode?: "Memory" | "DiskSync" | "Tiered"; capacity?: number; overflowPolicy?: "Reject" | "ForceFlush" | "Block"; scanMode?: boolean;
     workflowAdapter?: boolean;
   } = {}): PersistenceStore {
-    const scanMode = options.scanMode ?? !(["query", "queryAsync"].some((name) => typeof (connector as unknown as Record<string, unknown>)[name] === "function"));
+    // The methods the connector implements are host facts; Rust decides between pushdown and scan mode.
+    const implemented = (names: string[]) => names.some((name) => typeof (connector as unknown as Record<string, unknown>)[name] === "function");
     const dispatch = storageConnectorDispatch(connector);
     // A blocking call gets a pending result back and Rust ends it with async_handler_in_sync_call.
     const syncCallback = (request: string) => dispatch(request) as string;
     const asyncCallback = async (request: string) => await dispatch(request);
     const handle = loadNativeAgentAddon().createStorageConnector(stringifyJson({
-      ...(scanMode ? { scan_mode: true } : {}),
+      scan_mode: options.scanMode,
+      connector_query: implemented(["query", "queryAsync"]),
+      connector_scan: implemented(["scan", "scanAsync"]),
       mode: options.mode,
       capacity: options.capacity,
       overflow_policy: options.overflowPolicy,
@@ -2168,6 +2182,16 @@ export class IshClient {
   /** Calls Rust operation Op.AgentStreamResult off the event loop. */
   agentStreamResultAsync(request: ops.AgentStreamResultRequest): Promise<ops.AgentStreamResultResponse> {
     return invokeRustOperationAsync<ops.AgentStreamResultResponse>(Op.AgentStreamResult, { ...request });
+  }
+
+  /** Calls Rust operation Op.AgentSubagentRequireExecutor. */
+  agentSubagentRequireExecutor(request: ops.AgentSubagentRequireExecutorRequest): ops.AgentSubagentRequireExecutorResponse {
+    return this.invoke<ops.AgentSubagentRequireExecutorResponse>(Op.AgentSubagentRequireExecutor, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AgentSubagentRequireExecutor off the event loop. */
+  agentSubagentRequireExecutorAsync(request: ops.AgentSubagentRequireExecutorRequest): Promise<ops.AgentSubagentRequireExecutorResponse> {
+    return invokeRustOperationAsync<ops.AgentSubagentRequireExecutorResponse>(Op.AgentSubagentRequireExecutor, { ...request });
   }
 
   /** Calls Rust operation Op.AgentsMdAppend. */
@@ -4126,16 +4150,6 @@ export class IshClient {
     return invokeRustOperationAsync<ops.HandleCloseResponse>(Op.HandleClose, { ...request });
   }
 
-  /** Calls Rust operation Op.HostBlockingCallInAsyncContext. */
-  hostBlockingCallInAsyncContext(request: ops.HostBlockingCallInAsyncContextRequest): ops.HostBlockingCallInAsyncContextResponse {
-    return this.invoke<ops.HostBlockingCallInAsyncContextResponse>(Op.HostBlockingCallInAsyncContext, { ...request } as unknown as StorageJsonObject);
-  }
-
-  /** Calls Rust operation Op.HostBlockingCallInAsyncContext off the event loop. */
-  hostBlockingCallInAsyncContextAsync(request: ops.HostBlockingCallInAsyncContextRequest): Promise<ops.HostBlockingCallInAsyncContextResponse> {
-    return invokeRustOperationAsync<ops.HostBlockingCallInAsyncContextResponse>(Op.HostBlockingCallInAsyncContext, { ...request });
-  }
-
   /** Calls Rust operation Op.HostHandlersAdd. */
   hostHandlersAdd(request: ops.HostHandlersAddRequest): ops.HostHandlersAddResponse {
     return this.invoke<ops.HostHandlersAddResponse>(Op.HostHandlersAdd, { ...request } as unknown as StorageJsonObject);
@@ -4144,6 +4158,26 @@ export class IshClient {
   /** Calls Rust operation Op.HostHandlersAdd off the event loop. */
   hostHandlersAddAsync(request: ops.HostHandlersAddRequest): Promise<ops.HostHandlersAddResponse> {
     return invokeRustOperationAsync<ops.HostHandlersAddResponse>(Op.HostHandlersAdd, { ...request });
+  }
+
+  /** Calls Rust operation Op.HostOptionsValidate. */
+  hostOptionsValidate(request: ops.HostOptionsValidateRequest): ops.HostOptionsValidateResponse {
+    return this.invoke<ops.HostOptionsValidateResponse>(Op.HostOptionsValidate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.HostOptionsValidate off the event loop. */
+  hostOptionsValidateAsync(request: ops.HostOptionsValidateRequest): Promise<ops.HostOptionsValidateResponse> {
+    return invokeRustOperationAsync<ops.HostOptionsValidateResponse>(Op.HostOptionsValidate, { ...request });
+  }
+
+  /** Calls Rust operation Op.HostValueRequire. */
+  hostValueRequire(request: ops.HostValueRequireRequest): ops.HostValueRequireResponse {
+    return this.invoke<ops.HostValueRequireResponse>(Op.HostValueRequire, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.HostValueRequire off the event loop. */
+  hostValueRequireAsync(request: ops.HostValueRequireRequest): Promise<ops.HostValueRequireResponse> {
+    return invokeRustOperationAsync<ops.HostValueRequireResponse>(Op.HostValueRequire, { ...request });
   }
 
   /** Calls Rust operation Op.HttpServerAddress. */
@@ -4325,6 +4359,16 @@ export class IshClient {
   /** `mcpServerHandle`, asynchronously: a handler may return a Promise; the signal cancels the call in Rust. */
   async mcpServerHandleAsync(request: ops.McpServerHandleRequest, handlers: HostHandlers, signal?: AbortSignal): Promise<ops.McpServerHandleResponse> {
     return parseJson(await callHostOperation(Op.McpServerHandle, { ...request } as JsonObject, handlers, signal)) as ops.McpServerHandleResponse;
+  }
+
+  /** Calls Rust operation Op.McpServerRegister. */
+  mcpServerRegister(request: ops.McpServerRegisterRequest): ops.McpServerRegisterResponse {
+    return this.invoke<ops.McpServerRegisterResponse>(Op.McpServerRegister, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.McpServerRegister off the event loop. */
+  mcpServerRegisterAsync(request: ops.McpServerRegisterRequest): Promise<ops.McpServerRegisterResponse> {
+    return invokeRustOperationAsync<ops.McpServerRegisterResponse>(Op.McpServerRegister, { ...request });
   }
 
   /** Calls Rust operation Op.McpServerServeStdio with the host handlers Rust dispatches to (ish_ffi_call_with_handlers),
@@ -4618,6 +4662,16 @@ export class IshClient {
     return invokeRustOperationAsync<ops.MetricsSnapshotResponse>(Op.MetricsSnapshot, { ...request });
   }
 
+  /** Calls Rust operation Op.ModelArgumentCheck. */
+  modelArgumentCheck(request: ops.ModelArgumentCheckRequest): ops.ModelArgumentCheckResponse {
+    return this.invoke<ops.ModelArgumentCheckResponse>(Op.ModelArgumentCheck, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ModelArgumentCheck off the event loop. */
+  modelArgumentCheckAsync(request: ops.ModelArgumentCheckRequest): Promise<ops.ModelArgumentCheckResponse> {
+    return invokeRustOperationAsync<ops.ModelArgumentCheckResponse>(Op.ModelArgumentCheck, { ...request });
+  }
+
   /** Calls Rust operation Op.ModelCacheableText. */
   modelCacheableText(request: ops.ModelCacheableTextRequest): ops.ModelCacheableTextResponse {
     return this.invoke<ops.ModelCacheableTextResponse>(Op.ModelCacheableText, { ...request } as unknown as StorageJsonObject);
@@ -4856,6 +4910,16 @@ export class IshClient {
   /** Calls Rust operation Op.PermissionsRemove off the event loop. */
   permissionsRemoveAsync(request: ops.PermissionsRemoveRequest): Promise<ops.PermissionsRemoveResponse> {
     return invokeRustOperationAsync<ops.PermissionsRemoveResponse>(Op.PermissionsRemove, { ...request });
+  }
+
+  /** Calls Rust operation Op.PersistenceArgumentCheck. */
+  persistenceArgumentCheck(request: ops.PersistenceArgumentCheckRequest): ops.PersistenceArgumentCheckResponse {
+    return this.invoke<ops.PersistenceArgumentCheckResponse>(Op.PersistenceArgumentCheck, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceArgumentCheck off the event loop. */
+  persistenceArgumentCheckAsync(request: ops.PersistenceArgumentCheckRequest): Promise<ops.PersistenceArgumentCheckResponse> {
+    return invokeRustOperationAsync<ops.PersistenceArgumentCheckResponse>(Op.PersistenceArgumentCheck, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceAwaitDurableAck. */
@@ -6048,6 +6112,16 @@ export class IshClient {
     return invokeRustOperationAsync<ops.SqlitePathIsMemoryResponse>(Op.SqlitePathIsMemory, { ...request });
   }
 
+  /** Calls Rust operation Op.StreamDemandValidate. */
+  streamDemandValidate(request: ops.StreamDemandValidateRequest): ops.StreamDemandValidateResponse {
+    return this.invoke<ops.StreamDemandValidateResponse>(Op.StreamDemandValidate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.StreamDemandValidate off the event loop. */
+  streamDemandValidateAsync(request: ops.StreamDemandValidateRequest): Promise<ops.StreamDemandValidateResponse> {
+    return invokeRustOperationAsync<ops.StreamDemandValidateResponse>(Op.StreamDemandValidate, { ...request });
+  }
+
   /** Calls Rust operation Op.SubagentDefinitionNormalize. */
   subagentDefinitionNormalize(request: ops.SubagentDefinitionNormalizeRequest): ops.SubagentDefinitionNormalizeResponse {
     return this.invoke<ops.SubagentDefinitionNormalizeResponse>(Op.SubagentDefinitionNormalize, { ...request } as unknown as StorageJsonObject);
@@ -6381,21 +6455,21 @@ export class IshClient {
 
 /** ish_ffi_call whose storage-connector requests for storageHandle are answered by callback (IshClient.invoke routes a registered handle here). */
 function invokeWithStorageCallback<T = JsonValue>(operation: string, payload: StorageJsonObject,
-  storageHandle: string, callback: (requestJson: string) => string): T {
+  storageHandle: string, callback: (requestJson: string) => string | Promise<string>): T {
   const raw = loadNativeAgentAddon().invokeJsonWithStorageCallback(
     operation, stringifyStorageJson(payload), storageHandle, callback,
   );
   return parseEnvelope<T>(raw);
 }
 
-const storageCallbacks = new WeakMap<IshClient, Map<string, (requestJson: string) => string>>();
+const storageCallbacks = new WeakMap<IshClient, Map<string, (requestJson: string) => string | Promise<string>>>();
 
 /** The storage callback of a blocking call on connector `handle` made outside its PersistenceStore while this thread's
- * event loop serves the connector: it cannot be served on this blocked thread, so every request fails with Rust's
- * BlockingCallInAsyncContextError (call "StorageConnector"). None for any other handle. */
-function foreignStorage(handle: string): ((requestJson: string) => string) | undefined {
-  return loadKernel().serves(handle)
-    ? () => invokeRustOperation<string>(Op.HostBlockingCallInAsyncContext, { call: "StorageConnector" }) : undefined;
+ * event loop serves the connector: it cannot be served on this blocked thread, so it answers every request with an
+ * awaitable, which the kernel rejects so Rust ends the call with async_handler_in_sync_call, as for any async handler in a
+ * blocking call. None for any other handle. */
+function foreignStorage(handle: string): ((requestJson: string) => Promise<string>) | undefined {
+  return loadKernel().serves(handle) ? () => Promise.reject(new Error("a storage connector served on the blocked event loop")) : undefined;
 }
 
 /** The host storage connector `handle` names, if it is one of this client's: its handle and handler, for a blocking call
@@ -6405,7 +6479,7 @@ function connectorRoute(client: IshClient, handle: unknown): Handlers | undefine
   return storage && { handle: handle as string, storage };
 }
 
-function registerStorageCallback(client: IshClient, handle: string, callback: (requestJson: string) => string): void {
+function registerStorageCallback(client: IshClient, handle: string, callback: (requestJson: string) => string | Promise<string>): void {
   let callbacks = storageCallbacks.get(client);
   if (!callbacks) { callbacks = new Map(); storageCallbacks.set(client, callbacks); }
   callbacks.set(handle, callback);
@@ -6434,16 +6508,9 @@ function composeAgentRequest(input: Partial<AgentRequest>): PlannedRun {
     delegation: explicitDelegation,
     ...rest
   } = input as Record<string, unknown>;
-  if (model instanceof HostModelProvider) {
-    throw new TypeError("model accepts a model config or name; pass host model providers via model_provider");
-  }
-  if (draft instanceof HostModelProvider) {
-    throw new TypeError("speculative_draft_model accepts a model config or name; pass host draft model providers via draft_model_provider");
-  }
-  for (const [field, value] of [["model_provider", hostModel], ["draft_model_provider", draftModel]] as const) {
-    if (value !== undefined && value !== null && !(value instanceof HostModelProvider)) {
-      throw new TypeError(`${field} takes a HostModelProvider (HostModelProvider.of wraps a ModelProvider)`);
-    }
+  // What each model argument is goes to Rust, which refuses a host provider (or any non-configuration) given as a model and a non-provider given as a provider.
+  for (const [field, value, wire] of [["model", model, true], ["speculative_draft_model", draft, true], ["model_provider", hostModel, false], ["draft_model_provider", draftModel, false]] as const) {
+    if (value !== undefined && value !== null) invokeRustOperation(Op.ModelArgumentCheck, { field, host_provider: value instanceof HostModelProvider, config: wire && !(value instanceof HostModelProvider) });
   }
   const delegation = (explicitDelegation as JsonObject | undefined) ?? ambientDelegation();
   const tools = new Map<string, Tool>();
@@ -6602,7 +6669,7 @@ export class Agent {
 
   /** Binds `client` and the AgentRequest every call runs (with the call's prompt as `user_prompt`). */
   constructor(client: IshClient, request: Partial<AgentRequest> = {}) {
-    this.client = client;
+    this.client = requireClient(client);
     this.request = new AgentRequest(request);
   }
 
@@ -7121,26 +7188,30 @@ export class McpServer {
 
   /** Lists a tool descriptor (name is required) and serves it with handler. The first descriptor of a name wins. */
   addTool(descriptor: JsonObject, handler: HostHandler): void {
+    const { handler: name } = this.client.mcpServerRegister({ kind: "tool", descriptor, has_handler: handler != null });
     this.tools.push({ ...descriptor });
-    this.handlers.has(`tool:${String(descriptor["name"])}`) || this.handlers.set(`tool:${String(descriptor["name"])}`, handler);
+    this.handlers.has(name) || this.handlers.set(name, handler);
   }
 
   /** Lists a resource descriptor (uri is required) and serves it with handler. The first descriptor of a uri wins. */
   addResource(descriptor: JsonObject, handler: HostHandler): void {
+    const { handler: name } = this.client.mcpServerRegister({ kind: "resource", descriptor, has_handler: handler != null });
     this.resources.push({ ...descriptor });
-    this.handlers.has(`resource:${String(descriptor["uri"])}`) || this.handlers.set(`resource:${String(descriptor["uri"])}`, binaryResult(handler));
+    this.handlers.has(name) || this.handlers.set(name, binaryResult(handler));
   }
 
   /** Lists a template descriptor (uriTemplate is required) and serves it with handler. The first descriptor of a uriTemplate wins. */
   addTemplate(descriptor: JsonObject, handler: HostHandler): void {
+    const { handler: name } = this.client.mcpServerRegister({ kind: "template", descriptor, has_handler: handler != null });
     this.resourceTemplates.push({ ...descriptor });
-    this.handlers.has(`template:${String(descriptor["uriTemplate"])}`) || this.handlers.set(`template:${String(descriptor["uriTemplate"])}`, binaryResult(handler));
+    this.handlers.has(name) || this.handlers.set(name, binaryResult(handler));
   }
 
   /** Lists a prompt descriptor (name is required) and serves it with handler. The first descriptor of a name wins. */
   addPrompt(descriptor: JsonObject, handler: HostHandler): void {
+    const { handler: name } = this.client.mcpServerRegister({ kind: "prompt", descriptor, has_handler: handler != null });
     this.prompts.push({ ...descriptor });
-    this.handlers.has(`prompt:${String(descriptor["name"])}`) || this.handlers.set(`prompt:${String(descriptor["name"])}`, handler);
+    this.handlers.has(name) || this.handlers.set(name, handler);
   }
 
   /** Serves the completion handler. */
@@ -7199,7 +7270,7 @@ export class A2ARouter {
 
   /** Registers the endpoint in Rust and serves it with handler, which receives the message. */
   registerEndpoint(name: string, handler: HostHandler): void {
-    this.client.a2aEndpointRegister({ handle: this.handle, name });
+    this.client.a2aEndpointRegister({ handle: this.handle, name, has_handler: handler != null });
     this.endpoints.set(name, handler);
   }
 
@@ -7539,7 +7610,7 @@ export function delegationFromContext(): JsonObject | undefined {
 export const hasRustCore: boolean = true;
 
 /** Module constant 'version' (sdks/generator/surface/functions.json). */
-export const version: string = "0.1.4";
+export const version: string = "0.1.5";
 /** Options of a workflow step node (Rust's WorkflowStepOptions); an option left undefined is not sent. */
 export interface WorkflowStepOptions {
   maxVisits?: number;
@@ -7560,7 +7631,7 @@ export class AGUIEvent {
   private cf_data!: JsonValue | undefined;
   private cf_timestamp!: number | null | undefined;
   private setup(client: IshClient, eventType: "thought" | "token" | "tool_call" | "tool_result" | "todos_updated" | "subagent_event" | "approval_required" | "widget" | "status" | "done", data: JsonValue | undefined, timestamp: number | null | undefined): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.cf_event_type = eventType;
     this.cf_data = data;
     this.cf_timestamp = timestamp;
@@ -7594,7 +7665,7 @@ export class AGUIStream {
   private owned!: boolean;
   private closed!: boolean;
   private setup(client: IshClient, handle: string, owned: boolean): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.handle = handle;
     this.owned = owned;
     this.closed = false;
@@ -7639,7 +7710,7 @@ export class AgentsMdMemory {
   /** The 'path' field of the creator's response; undefined when Rust returned none. */
   path!: string | undefined;
   private setup(client: IshClient, handle: string, owned: boolean): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.handle = handle;
     this.owned = owned;
     this.closed = false;
@@ -7684,7 +7755,7 @@ export class ApprovalResumeSession {
   private owned!: boolean;
   private closed!: boolean;
   private setup(client: IshClient, handle: string, owned: boolean): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.handle = handle;
     this.owned = owned;
     this.closed = false;
@@ -7739,7 +7810,7 @@ export class AsyncJobStore {
   private owned!: boolean;
   private closed!: boolean;
   private setup(client: IshClient, handle: string, owned: boolean): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.handle = handle;
     this.owned = owned;
     this.closed = false;
@@ -7838,7 +7909,7 @@ export class BM25Index {
   private owned!: boolean;
   private closed!: boolean;
   private setup(client: IshClient, handle: string, owned: boolean): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.handle = handle;
     this.owned = owned;
     this.closed = false;
@@ -7885,7 +7956,7 @@ export class BlobTable {
   private owned!: boolean;
   private closed!: boolean;
   private setup(client: IshClient, handle: string, owned: boolean): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.handle = handle;
     this.owned = owned;
     this.closed = false;
@@ -7972,7 +8043,7 @@ export class BoundedMailbox {
   private owned!: boolean;
   private closed!: boolean;
   private setup(client: IshClient, handle: string, owned: boolean): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.handle = handle;
     this.owned = owned;
     this.closed = false;
@@ -8039,7 +8110,7 @@ export class BoundedMailbox {
 export class CodeEvaluator {
   private client!: IshClient;
   private setup(client: IshClient): this {
-    this.client = client;
+    this.client = requireClient(client);
     return this;
   }
   /** The facade; it holds no Rust handle. */
@@ -8060,7 +8131,7 @@ export class CodeEvaluator {
 export class ContextCompactor {
   private client!: IshClient;
   private setup(client: IshClient): this {
-    this.client = client;
+    this.client = requireClient(client);
     return this;
   }
   /** The facade; it holds no Rust handle. */
@@ -8077,7 +8148,7 @@ export class ContextCompactor {
 export class ContextOffloader {
   private client!: IshClient;
   private setup(client: IshClient): this {
-    this.client = client;
+    this.client = requireClient(client);
     return this;
   }
   /** The facade; it holds no Rust handle. */
@@ -8100,7 +8171,7 @@ export class ContextStore {
   /** The 'storage_dir' field of the creator's response; undefined when Rust returned none. */
   storageDirectory!: string | undefined;
   private setup(client: IshClient, handle: string, owned: boolean): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.handle = handle;
     this.owned = owned;
     this.closed = false;
@@ -8267,7 +8338,7 @@ export class ControlPlaneServer {
   /** The 'admin_api_key' field of the creator's response; undefined when Rust returned none. */
   adminApiKey!: string | undefined;
   private setup(client: IshClient, handle: string, owned: boolean): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.handle = handle;
     this.owned = owned;
     this.closed = false;
@@ -8320,7 +8391,7 @@ export class CycleDetector {
   private owned!: boolean;
   private closed!: boolean;
   private setup(client: IshClient, handle: string, owned: boolean): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.handle = handle;
     this.owned = owned;
     this.closed = false;
@@ -8367,7 +8438,7 @@ export class DataPlanePolicy {
   private owned!: boolean;
   private closed!: boolean;
   private setup(client: IshClient, handle: string, owned: boolean): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.handle = handle;
     this.owned = owned;
     this.closed = false;
@@ -8469,7 +8540,7 @@ export class DecisionsClient {
   private client!: IshClient;
   private defaults!: { provider?: JsonValue; model?: JsonValue; baseUrl?: JsonValue; apiKey?: JsonValue };
   private setup(client: IshClient): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.defaults = {};
     return this;
   }
@@ -8492,7 +8563,7 @@ export class DocumentIndex {
   private owned!: boolean;
   private closed!: boolean;
   private setup(client: IshClient, handle: string, owned: boolean): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.handle = handle;
     this.owned = owned;
     this.closed = false;
@@ -8543,7 +8614,7 @@ export class DurableMailbox {
   private owned!: boolean;
   private closed!: boolean;
   private setup(client: IshClient, handle: string, owned: boolean): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.handle = handle;
     this.owned = owned;
     this.closed = false;
@@ -8614,7 +8685,7 @@ export class DurableWorkflow {
   private stepHandlers!: Map<string, (input: JsonObject) => unknown | Promise<unknown>>;
   private raisesOnPendingApproval!: boolean | undefined;
   private setup(client: IshClient, handle: string, owned: boolean, workflowId: string): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.handle = handle;
     this.owned = owned;
     this.closed = false;
@@ -8696,7 +8767,7 @@ export class DurableWorkflow {
    * approval_required (ApprovalRequiredError); false returns the paused response. Unset: not sent (Rust's default). */
   raiseOnPendingApproval(enabled: boolean): this { this.raisesOnPendingApproval = enabled; return this; }
   private node(id: string, kind: string, handler: (input: JsonObject) => unknown | Promise<unknown>, options: WorkflowStepOptions | undefined, fields: JsonObject): this {
-    if (typeof handler !== "function") throw new TypeError("handler must be a function of the step input");
+    requireValue("callable", handler, "handler");
     this.stepHandlers.set(id, handler);
     const { maxVisits, requiresApproval, compensate, outputKey } = options ?? {};
     // JSON drops the options left undefined: an unset option is not sent (Rust's default).
@@ -8757,7 +8828,7 @@ export class DurableWorkflow {
 export class EvaluationClient {
   private client!: IshClient;
   private setup(client: IshClient): this {
-    this.client = client;
+    this.client = requireClient(client);
     return this;
   }
   /** The facade; it holds no Rust handle. */
@@ -8864,7 +8935,7 @@ export class EventBus {
   /** The 'grammar' field of the creator's response; undefined when Rust returned none. */
   topicGrammar!: "fnmatch" | "mqtt" | undefined;
   private setup(client: IshClient, handle: string, owned: boolean): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.handle = handle;
     this.owned = owned;
     this.closed = false;
@@ -8955,7 +9026,7 @@ export class GuardrailChecker {
   private owned!: boolean;
   private closed!: boolean;
   private setup(client: IshClient, handle: string, owned: boolean): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.handle = handle;
     this.owned = owned;
     this.closed = false;
@@ -8990,7 +9061,7 @@ export class GuardrailChecker {
 export class HttpServerPolicy {
   private client!: IshClient;
   private setup(client: IshClient): this {
-    this.client = client;
+    this.client = requireClient(client);
     return this;
   }
   /** The facade; it holds no Rust handle. */
@@ -9049,7 +9120,7 @@ export class McpClient {
   /** The 'transport' field of the creator's response; undefined when Rust returned none. */
   transport!: "stdio" | "http" | undefined;
   private setup(client: IshClient, handle: string, owned: boolean): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.handle = handle;
     this.owned = owned;
     this.closed = false;
@@ -9118,7 +9189,7 @@ export class McpToolSet {
   private owned!: boolean;
   private closed!: boolean;
   private setup(client: IshClient, handle: string, owned: boolean): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.handle = handle;
     this.owned = owned;
     this.closed = false;
@@ -9154,7 +9225,7 @@ export class MemoryStore {
   private owned!: boolean;
   private closed!: boolean;
   private setup(client: IshClient, handle: string, owned: boolean): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.handle = handle;
     this.owned = owned;
     this.closed = false;
@@ -9213,7 +9284,7 @@ export class MetricsInterceptor {
   private owned!: boolean;
   private closed!: boolean;
   private setup(client: IshClient, handle: string, owned: boolean): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.handle = handle;
     this.owned = owned;
     this.closed = false;
@@ -9276,7 +9347,7 @@ export class MetricsInterceptor {
 export class ModelProviders {
   private client!: IshClient;
   private setup(client: IshClient): this {
-    this.client = client;
+    this.client = requireClient(client);
     return this;
   }
   /** The facade; it holds no Rust handle. */
@@ -9331,7 +9402,7 @@ export class OTelInterceptor {
   /** The 'preset' field of the creator's response; undefined when Rust returned none. */
   preset!: string | null | undefined;
   private setup(client: IshClient, handle: string, owned: boolean): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.handle = handle;
     this.owned = owned;
     this.closed = false;
@@ -9396,7 +9467,7 @@ export class ObjectTable {
   private owned!: boolean;
   private closed!: boolean;
   private setup(client: IshClient, handle: string, owned: boolean): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.handle = handle;
     this.owned = owned;
     this.closed = false;
@@ -9455,7 +9526,7 @@ export class PermissionsManager {
   private owned!: boolean;
   private closed!: boolean;
   private setup(client: IshClient, handle: string, owned: boolean): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.handle = handle;
     this.owned = owned;
     this.closed = false;
@@ -9512,7 +9583,7 @@ export class PersistenceStore {
   /** The 'db_path' field of the creator's response; undefined when Rust returned none. */
   dbPath!: string | null | undefined;
   private setup(client: IshClient, handle: string, owned: boolean): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.handle = handle;
     this.owned = owned;
     this.closed = false;
@@ -9693,7 +9764,7 @@ export class Plan {
   private owned!: boolean;
   private closed!: boolean;
   private setup(client: IshClient, handle: string, owned: boolean): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.handle = handle;
     this.owned = owned;
     this.closed = false;
@@ -9741,7 +9812,7 @@ export class ProgressiveContext {
   private closed!: boolean;
   private cf_default_key!: string | undefined;
   private setup(client: IshClient, handle: string, owned: boolean, defaultKey: string | undefined): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.handle = handle;
     this.owned = owned;
     this.closed = false;
@@ -9778,7 +9849,7 @@ export class ProgressiveContext {
 export class PromptAssembler {
   private client!: IshClient;
   private setup(client: IshClient): this {
-    this.client = client;
+    this.client = requireClient(client);
     return this;
   }
   /** The facade; it holds no Rust handle. */
@@ -9795,7 +9866,7 @@ export class PromptAssembler {
 export class PromptCache {
   private client!: IshClient;
   private setup(client: IshClient): this {
-    this.client = client;
+    this.client = requireClient(client);
     return this;
   }
   /** The facade; it holds no Rust handle. */
@@ -9819,7 +9890,7 @@ export class RemoteAgent {
   private cf_api_key!: string | null | undefined;
   private cf_timeout!: number | undefined;
   private setup(client: IshClient, url: string, apiKey: string | null | undefined, timeout: number | undefined): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.cf_url = url;
     this.cf_api_key = apiKey;
     this.cf_timeout = timeout;
@@ -9849,7 +9920,7 @@ export class RunnerCheckpointStore {
   private owned!: boolean;
   private closed!: boolean;
   private setup(client: IshClient, handle: string, owned: boolean): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.handle = handle;
     this.owned = owned;
     this.closed = false;
@@ -9897,7 +9968,7 @@ export class Sandbox {
   /** The 'root_dir' field of the creator's response; undefined when Rust returned none. */
   rootDir!: string | undefined;
   private setup(client: IshClient, handle: string, owned: boolean): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.handle = handle;
     this.owned = owned;
     this.closed = false;
@@ -9998,7 +10069,7 @@ export class Scratchpad {
   /** The 'node_id' field of the creator's response; undefined when Rust returned none. */
   nodeId!: string | undefined;
   private setup(client: IshClient, handle: string, owned: boolean): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.handle = handle;
     this.owned = owned;
     this.closed = false;
@@ -10047,7 +10118,7 @@ export class SecretMasker {
   private owned!: boolean;
   private closed!: boolean;
   private setup(client: IshClient, handle: string, owned: boolean): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.handle = handle;
     this.owned = owned;
     this.closed = false;
@@ -10130,7 +10201,7 @@ export class SecretMasker {
 export class SecurityClient {
   private client!: IshClient;
   private setup(client: IshClient): this {
-    this.client = client;
+    this.client = requireClient(client);
     return this;
   }
   /** The facade; it holds no Rust handle. */
@@ -10159,7 +10230,7 @@ export class SkillCatalog {
   private owned!: boolean;
   private closed!: boolean;
   private setup(client: IshClient, handle: string, owned: boolean): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.handle = handle;
     this.owned = owned;
     this.closed = false;
@@ -10262,7 +10333,7 @@ export class SkillCatalog {
 export class SubagentSupport {
   private client!: IshClient;
   private setup(client: IshClient): this {
-    this.client = client;
+    this.client = requireClient(client);
     return this;
   }
   /** The facade; it holds no Rust handle. */
@@ -10291,7 +10362,7 @@ export class SubagentSupport {
 export class ToolDefinitions {
   private client!: IshClient;
   private setup(client: IshClient): this {
-    this.client = client;
+    this.client = requireClient(client);
     return this;
   }
   /** The facade; it holds no Rust handle. */
@@ -10312,7 +10383,7 @@ export class TransactionalSideEffect {
   private owned!: boolean;
   private closed!: boolean;
   private setup(client: IshClient, handle: string, owned: boolean): this {
-    this.client = client;
+    this.client = requireClient(client);
     this.handle = handle;
     this.owned = owned;
     this.closed = false;
@@ -10358,7 +10429,7 @@ export class TransactionalSideEffect {
 export class WebTools {
   private client!: IshClient;
   private setup(client: IshClient): this {
-    this.client = client;
+    this.client = requireClient(client);
     return this;
   }
   /** The facade; it holds no Rust handle. */
@@ -10987,7 +11058,7 @@ function runnerPrimitives(primitives: NonNullable<RunnerOptions["primitives"]>, 
   for (const [name, primitive] of Object.entries(primitives)) {
     if (primitive instanceof Tool) tools.push(primitive);
     else if (primitive instanceof SubagentDefinition || primitive instanceof HostSubagent || primitive instanceof Subagent) subagents.push(primitive);
-    else throw new TypeError(`primitive '${name}' is a Tool, SubagentDefinition, HostSubagent or Subagent`);
+    else requireValue("runner_primitive", primitive, name, false);
   }
   return [tools, subagents];
 }
@@ -11016,9 +11087,11 @@ export function subagent(execute?: HostSubagentHandler, options: { agent_instanc
  * A sandbox opened here is owned by the returned tool set.
  */
 export function filesystemTools(sandboxOrPath?: LocalSandbox | ProcessSandbox | KernelSandbox | string | null, options: { rootDir?: string } = {}): SandboxToolSet {
+  const client = new IshClient();
+  // The host fact (is it a sandbox or a path) goes to Rust, which refuses a value that is neither.
+  requireValue("sandbox_or_path", sandboxOrPath, undefined, [sandboxOrPath == null, typeof sandboxOrPath === "string", sandboxOrPath instanceof Object].some(Boolean));
   const owned = sandboxOrPath instanceof Object ? undefined : new LocalSandbox({ rootDir: (sandboxOrPath ?? options.rootDir) as string });
   const handle = ((owned ?? sandboxOrPath) as unknown as { handle: string }).handle; // the Rust sandbox handle the sandbox owns
-  const client = new IshClient();
   let tools: readonly Tool[];
   try {
     tools = bindRustOperationTools(client, client.invoke<ops.SandboxToolsResponse>(Op.SandboxTools, { handle }).tools as unknown as Tool[]);

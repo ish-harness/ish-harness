@@ -5,30 +5,53 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. A value a newer Rust adds decodes as UNKNOWN_VALUE. */
-public enum PersistenceCreateResponseWalMode {
-  MEMORY("Memory"),
-  DISKSYNC("DiskSync"),
-  TIERED("Tiered"),
-  /** A value this SDK does not know, sent by a newer Rust; it has no schema string. */
-  UNKNOWN_VALUE(null);
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class PersistenceCreateResponseWalMode {
+  /** The schema string "Memory". */
+  public static final PersistenceCreateResponseWalMode MEMORY = new PersistenceCreateResponseWalMode("Memory");
+  /** The schema string "DiskSync". */
+  public static final PersistenceCreateResponseWalMode DISKSYNC = new PersistenceCreateResponseWalMode("DiskSync");
+  /** The schema string "Tiered". */
+  public static final PersistenceCreateResponseWalMode TIERED = new PersistenceCreateResponseWalMode("Tiered");
+
+  private static final List<PersistenceCreateResponseWalMode> VALUES = List.of(MEMORY, DISKSYNC, TIERED);
 
   private final String value;
 
-  PersistenceCreateResponseWalMode(String value) {
+  private PersistenceCreateResponseWalMode(String value) {
     this.value = value;
   }
 
-  /** The schema string (null for UNKNOWN_VALUE). */
+  /** The schema string. */
   @JsonValue
   public String value() {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is UNKNOWN_VALUE. */
+  /** The known values, in schema order. */
+  public static PersistenceCreateResponseWalMode[] values() {
+    return VALUES.toArray(new PersistenceCreateResponseWalMode[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static PersistenceCreateResponseWalMode fromValue(String value) {
-    for (PersistenceCreateResponseWalMode candidate : values()) if (candidate.value != null && candidate.value.equals(value)) return candidate;
-    return UNKNOWN_VALUE;
+    for (PersistenceCreateResponseWalMode candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new PersistenceCreateResponseWalMode(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof PersistenceCreateResponseWalMode that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

@@ -18,7 +18,7 @@ public final class Scratchpad implements AutoCloseable, RustHandle {
   }
 
   private Scratchpad(IshClient client, ScratchpadCreateResponse created) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.handle = created.handle();
     this.nodeId = created.nodeId();
   }
@@ -29,7 +29,7 @@ public final class Scratchpad implements AutoCloseable, RustHandle {
   }
 
   private Scratchpad(IshClient client, String handle) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.handle = handle;
     this.nodeId = null;
   }

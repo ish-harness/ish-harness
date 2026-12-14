@@ -10,7 +10,7 @@ public final class ContextOffloader {
   private final IshClient client;
 
   public ContextOffloader(IshClient client) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
   }
 
   /** Calls Rust operation 'context.offload_output'. Returns the response's 'offloaded' field. */

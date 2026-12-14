@@ -2243,6 +2243,18 @@ public final class ConformanceRunner {
               .put("a2a_zero_history_limit_count", zeroHistoryRouter.history(null, 0).size());
           ((ObjectNode) mailboxA2ALimitResults).set("a2a_negative_errors", a2aNegative);
           ((ObjectNode) mailboxA2ALimitResults).set("a2a_fractional_errors", a2aFractional);
+          try (var hostRouter = new io.github.ishharness.A2ARouter(ish)) {
+            io.github.ishharness.HostHandler none = null;
+            ((ObjectNode) mailboxA2ALimitResults)
+                .set(
+                    "protocol_registration_errors",
+                    JSON.createObjectNode()
+                        .put("mcp_tool_without_name", captureLimitError.apply(() -> new io.github.ishharness.McpServer(ish).addTool(Map.of("description", "no name"), input -> "x")))
+                        .put("mcp_resource_with_numeric_uri", captureLimitError.apply(() -> new io.github.ishharness.McpServer(ish).addResource(Map.of("uri", 1), input -> "x")))
+                        .put("mcp_template_without_handler", captureLimitError.apply(() -> new io.github.ishharness.McpServer(ish).addTemplate(Map.of("uriTemplate", "file:///{id}"), none)))
+                        .put("mcp_prompt_without_handler", captureLimitError.apply(() -> new io.github.ishharness.McpServer(ish).addPrompt(Map.of("name", "greet"), none)))
+                        .put("a2a_endpoint_without_handler", captureLimitError.apply(() -> hostRouter.registerEndpoint("worker", none))));
+          }
         }
       }
       if (testCase.path("id").asText().equals("protocol_event_wire_state_boundaries")
@@ -3563,6 +3575,8 @@ public final class ConformanceRunner {
         try { policy.validateBind("0.0.0.0", true); } catch (RuntimeException error) { bindRemoteWithAuthAllowed = false; }
         boolean bindRemoteWithoutAuthRejected = false;
         try { policy.validateBind("0.0.0.0", false); } catch (RuntimeException error) { bindRemoteWithoutAuthRejected = true; }
+        // the typed request: a Java enum value the SDK does not know carries the caller's string to Rust, which names it
+        String invalidEnumError = errorText(() -> policyClient.serverStreamPlan(ServerStreamPlanRequest.builder().format(ServerStreamPlanRequestFormat.fromValue("bogus")).build()));
         boolean invalidRouteBodyRejected = false;
         try { policy.planRoute("POST", "/run", "not-json", ""); } catch (RuntimeException error) { invalidRouteBodyRejected = true; }
         policyResult.put("bind_default_allowed", bindDefaultAllowed);
@@ -3588,6 +3602,7 @@ public final class ConformanceRunner {
         policyResult.set("route_lookup", normalizedRoute(policy.planRoute("GET", "/v1/approvals/snap-1")));
         policyResult.set("route_resume", normalizedRoute(policy.planRoute("POST", "/resume/snap-2", "{\"approved\":false,\"feedback\":\"retry\"}", "")));
         policyResult.set("route_not_found", normalizedRoute(policy.planRoute("GET", "/missing")));
+        policyResult.put("invalid_enum_error", invalidEnumError);
         policyResult.put("invalid_route_body_rejected", invalidRouteBodyRejected);
         var outcomes = new ArrayList<Map<String, Object>>();
         outcomes.add(Map.of("outcome", "ok", "data", Map.of("ok", true)));
@@ -3741,8 +3756,8 @@ public final class ConformanceRunner {
       output.set("agent_stream_forms_results", kind.equals("agent_stream_forms") ? Parity.streamForms(probe) : null);
       output.set("agent_policy_forms_results", kind.equals("agent_policy_forms") ? Parity.policyForms(probe) : null);
       output.set("host_handler_forms_results", kind.equals("host_handler_forms") ? Parity.handlerForms(probe) : null);
-      output.set("blocking_call_in_async_context_results",
-          kind.equals("blocking_call_in_async_context") ? Parity.blockingCallInAsyncContext(probe) : null);
+      output.set("callable_requirements_results", kind.equals("callable_requirements") ? Parity.callableRequirements() : null);
+      output.set("host_argument_checks_results", kind.equals("host_argument_checks") ? Parity.hostArgumentChecks() : null);
     }
     output.set("verification", result == null ? null : result.get("verification"));
     System.out.print(JSON.writeValueAsString(output));

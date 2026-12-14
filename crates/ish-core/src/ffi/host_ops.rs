@@ -480,24 +480,35 @@ fn is_registered(registered: &Option<HashSet<String>>, name: &str) -> bool {
     registered.as_ref().is_none_or(|names| names.contains(name))
 }
 
+/// The descriptor lists of an MCP server request and the member that identifies each entry.
+const MCP_DESCRIPTOR_LISTS: [(&str, &str); 4] = [
+    ("tools", "name"),
+    ("resources", "uri"),
+    ("resource_templates", "uriTemplate"),
+    ("prompts", "name"),
+];
+
 /// Descriptor lists: the first registration of a key wins, so the listing and the handler table
 /// the host builds from the same lists agree.
 fn first_registration(args: &Value, field: &str, key: &str) -> Result<Vec<Value>, String> {
     let items = match args.get(field) {
         None | Some(Value::Null) => return Ok(Vec::new()),
         Some(Value::Array(items)) => items,
-        Some(_) => return Err(format!("{field} must be an array of objects")),
+        Some(_) => {
+            return Err(super::invalid_argument(format!(
+                "{field} must be an array of objects"
+            )))
+        }
     };
     let mut seen = HashSet::new();
     let mut kept = Vec::new();
     for item in items {
-        let object = item
-            .as_object()
-            .ok_or_else(|| format!("{field} must be an array of objects"))?;
-        let identity = object
-            .get(key)
-            .and_then(Value::as_str)
-            .ok_or_else(|| format!("every {field} entry requires a string {key}"))?;
+        let object = item.as_object().ok_or_else(|| {
+            super::invalid_argument(format!("{field} must be an array of objects"))
+        })?;
+        let identity = object.get(key).and_then(Value::as_str).ok_or_else(|| {
+            super::invalid_argument(format!("every {field} entry requires a string {key}"))
+        })?;
         if seen.insert(identity.to_owned()) {
             kept.push(item.clone());
         }
@@ -791,6 +802,10 @@ fn mcp_server_serve_stdio(args: &Value, host: &dyn HostCall) -> Result<Value, St
         );
     }
     let registered = registered_handlers(args)?;
+    // A malformed descriptor list fails the serve call itself, not every message.
+    for (field, key) in MCP_DESCRIPTOR_LISTS {
+        first_registration(args, field, key)?;
+    }
     let max_line = match args.get("max_line_bytes") {
         None | Some(Value::Null) => MCP_STDIO_MAX_LINE_BYTES,
         Some(value) => value

@@ -35,6 +35,7 @@ internal static class Ops
     public const string AgentStreamEvent = "agent.stream.event";
     public const string AgentStreamOpen = "agent.stream.open";
     public const string AgentStreamResult = "agent.stream.result";
+    public const string AgentSubagentRequireExecutor = "agent.subagent.require_executor";
     public const string AgentsMdAppend = "agents_md.append";
     public const string AgentsMdAppendPitfall = "agents_md.append_pitfall";
     public const string AgentsMdCreate = "agents_md.create";
@@ -237,8 +238,9 @@ internal static class Ops
     public const string GuardrailCheckAll = "guardrail.check_all";
     public const string GuardrailCreate = "guardrail.create";
     public const string HandleClose = "handle.close";
-    public const string HostBlockingCallInAsyncContext = "host.blocking_call_in_async_context";
     public const string HostHandlersAdd = "host.handlers.add";
+    public const string HostOptionsValidate = "host.options.validate";
+    public const string HostValueRequire = "host.value.require";
     public const string HttpServerAddress = "http_server.address";
     public const string HttpServerStart = "http_server.start";
     public const string HttpServerStop = "http_server.stop";
@@ -257,6 +259,7 @@ internal static class Ops
     public const string McpServerDispatch = "mcp.server.dispatch";
     public const string McpServerError = "mcp.server.error";
     public const string McpServerHandle = "mcp.server.handle";
+    public const string McpServerRegister = "mcp.server.register";
     public const string McpServerServeStdio = "mcp.server.serve_stdio";
     public const string McpTransportAgentTools = "mcp.transport.agent_tools";
     public const string McpTransportCall = "mcp.transport.call";
@@ -286,6 +289,7 @@ internal static class Ops
     public const string MetricsRecordCall = "metrics.record_call";
     public const string MetricsRecordError = "metrics.record_error";
     public const string MetricsSnapshot = "metrics.snapshot";
+    public const string ModelArgumentCheck = "model.argument.check";
     public const string ModelCacheableText = "model.cacheable_text";
     public const string ModelCascadeNormalize = "model.cascade.normalize";
     public const string ModelConfig = "model.config";
@@ -313,6 +317,7 @@ internal static class Ops
     public const string PermissionsDescribe = "permissions.describe";
     public const string PermissionsExplainFileTool = "permissions.explain_file_tool";
     public const string PermissionsRemove = "permissions.remove";
+    public const string PersistenceArgumentCheck = "persistence.argument.check";
     public const string PersistenceAwaitDurableAck = "persistence.await_durable_ack";
     public const string PersistenceCreate = "persistence.create";
     public const string PersistenceFlush = "persistence.flush";
@@ -437,6 +442,7 @@ internal static class Ops
     public const string SqliteDsnParse = "sqlite.dsn.parse";
     public const string SqlitePathIsMemory = "sqlite.path_is_memory";
     public const string StatisticsPercentiles = "statistics.percentiles";
+    public const string StreamDemandValidate = "stream.demand.validate";
     public const string SubagentDefinitionNormalize = "subagent.definition.normalize";
     public const string SubagentGuardCheck = "subagent.guard.check";
     public const string SubagentTaskFormatReport = "subagent.task.format_report";
@@ -506,6 +512,7 @@ internal static class Ops
         AgentStreamEvent,
         AgentStreamOpen,
         AgentStreamResult,
+        AgentSubagentRequireExecutor,
         AgentsMdAppend,
         AgentsMdAppendPitfall,
         AgentsMdCreate,
@@ -708,8 +715,9 @@ internal static class Ops
         GuardrailCheckAll,
         GuardrailCreate,
         HandleClose,
-        HostBlockingCallInAsyncContext,
         HostHandlersAdd,
+        HostOptionsValidate,
+        HostValueRequire,
         HttpServerAddress,
         HttpServerStart,
         HttpServerStop,
@@ -728,6 +736,7 @@ internal static class Ops
         McpServerDispatch,
         McpServerError,
         McpServerHandle,
+        McpServerRegister,
         McpServerServeStdio,
         McpTransportAgentTools,
         McpTransportCall,
@@ -757,6 +766,7 @@ internal static class Ops
         MetricsRecordCall,
         MetricsRecordError,
         MetricsSnapshot,
+        ModelArgumentCheck,
         ModelCacheableText,
         ModelCascadeNormalize,
         ModelConfig,
@@ -784,6 +794,7 @@ internal static class Ops
         PermissionsDescribe,
         PermissionsExplainFileTool,
         PermissionsRemove,
+        PersistenceArgumentCheck,
         PersistenceAwaitDurableAck,
         PersistenceCreate,
         PersistenceFlush,
@@ -908,6 +919,7 @@ internal static class Ops
         SqliteDsnParse,
         SqlitePathIsMemory,
         StatisticsPercentiles,
+        StreamDemandValidate,
         SubagentDefinitionNormalize,
         SubagentGuardCheck,
         SubagentTaskFormatReport,

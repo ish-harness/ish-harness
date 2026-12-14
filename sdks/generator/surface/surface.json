@@ -9,11 +9,11 @@
   ],
   "abi": {
     "version": {
-      "major": 2,
+      "major": 3,
       "minor": 0,
-      "encoded": 131072
+      "encoded": 196608
     },
-    "operation_count": 467
+    "operation_count": 473
   },
   "agent_request_contract": {
     "type": "agent_request",
@@ -35,7 +35,6 @@
       "approval_required",
       "async_handler_in_sync_call",
       "blob_not_found",
-      "blocking_call_in_async_context",
       "budget_exceeded",
       "catalog_cursor_repeated",
       "catalog_page_limit",
@@ -79,8 +78,8 @@
       "trace_error"
     ]
   },
-  "object_count": 1341,
-  "feature_count": 3122,
+  "object_count": 1356,
+  "feature_count": 3136,
   "objects": [
     {
       "name": "a2_a_router",
@@ -776,6 +775,18 @@
       "name": "agent_stream_result_response",
       "features": [
         "agent_stream_result_response"
+      ]
+    },
+    {
+      "name": "agent_subagent_require_executor_request",
+      "features": [
+        "agent_subagent_require_executor_request"
+      ]
+    },
+    {
+      "name": "agent_subagent_require_executor_response",
+      "features": [
+        "agent_subagent_require_executor_response"
       ]
     },
     {
@@ -3389,19 +3400,6 @@
       ]
     },
     {
-      "name": "error_blockingcallinasynccontext",
-      "features": [
-        "error_blockingcallinasynccontext",
-        "error_blockingcallinasynccontext.call",
-        "error_blockingcallinasynccontext.callback_id",
-        "error_blockingcallinasynccontext.callback_kind",
-        "error_blockingcallinasynccontext.callback_name",
-        "error_blockingcallinasynccontext.code",
-        "error_blockingcallinasynccontext.details",
-        "error_blockingcallinasynccontext.new"
-      ]
-    },
-    {
       "name": "error_budgetexceeded",
       "features": [
         "error_budgetexceeded",
@@ -4920,18 +4918,6 @@
       ]
     },
     {
-      "name": "host_blocking_call_in_async_context_request",
-      "features": [
-        "host_blocking_call_in_async_context_request"
-      ]
-    },
-    {
-      "name": "host_blocking_call_in_async_context_response",
-      "features": [
-        "host_blocking_call_in_async_context_response"
-      ]
-    },
-    {
       "name": "host_callback_open_request",
       "features": [
         "host_callback_open_request"
@@ -4986,6 +4972,24 @@
       ]
     },
     {
+      "name": "host_options_validate_request",
+      "features": [
+        "host_options_validate_request"
+      ]
+    },
+    {
+      "name": "host_options_validate_request_kind",
+      "features": [
+        "host_options_validate_request_kind"
+      ]
+    },
+    {
+      "name": "host_options_validate_response",
+      "features": [
+        "host_options_validate_response"
+      ]
+    },
+    {
       "name": "host_persistence",
       "features": [
         "host_persistence"
@@ -5020,6 +5024,18 @@
         "host_subagent.requires_approval",
         "host_subagent.return_direct",
         "host_subagent.to_tool"
+      ]
+    },
+    {
+      "name": "host_value_require_request",
+      "features": [
+        "host_value_require_request"
+      ]
+    },
+    {
+      "name": "host_value_require_response",
+      "features": [
+        "host_value_require_response"
       ]
     },
     {
@@ -5161,6 +5177,7 @@
         "ish_client.agent_stream_event",
         "ish_client.agent_stream_open",
         "ish_client.agent_stream_result",
+        "ish_client.agent_subagent_require_executor",
         "ish_client.agui_event_sse",
         "ish_client.agui_event_validate",
         "ish_client.agui_stream_close",
@@ -5354,8 +5371,9 @@
         "ish_client.guardrail_check_all",
         "ish_client.guardrail_create",
         "ish_client.handle_close",
-        "ish_client.host_blocking_call_in_async_context",
         "ish_client.host_handlers_add",
+        "ish_client.host_options_validate",
+        "ish_client.host_value_require",
         "ish_client.http_server_address",
         "ish_client.http_server_start",
         "ish_client.http_server_stop",
@@ -5375,6 +5393,7 @@
         "ish_client.mcp_server_dispatch",
         "ish_client.mcp_server_error",
         "ish_client.mcp_server_handle",
+        "ish_client.mcp_server_register",
         "ish_client.mcp_server_serve_stdio",
         "ish_client.mcp_transport_agent_tools",
         "ish_client.mcp_transport_call",
@@ -5404,6 +5423,7 @@
         "ish_client.metrics_record_call",
         "ish_client.metrics_record_error",
         "ish_client.metrics_snapshot",
+        "ish_client.model_argument_check",
         "ish_client.model_cacheable_text",
         "ish_client.model_cascade_normalize",
         "ish_client.model_config",
@@ -5431,6 +5451,7 @@
         "ish_client.permissions_describe",
         "ish_client.permissions_explain_file_tool",
         "ish_client.permissions_remove",
+        "ish_client.persistence_argument_check",
         "ish_client.persistence_await_durable_ack",
         "ish_client.persistence_create",
         "ish_client.persistence_flush",
@@ -5553,6 +5574,7 @@
         "ish_client.sqlite_dsn_parse",
         "ish_client.sqlite_path_is_memory",
         "ish_client.stream",
+        "ish_client.stream_demand_validate",
         "ish_client.stream_sse_async",
         "ish_client.stream_sse_to",
         "ish_client.stream_to",
@@ -5921,6 +5943,18 @@
       "name": "mcp_server_handle_response",
       "features": [
         "mcp_server_handle_response"
+      ]
+    },
+    {
+      "name": "mcp_server_register_request",
+      "features": [
+        "mcp_server_register_request"
+      ]
+    },
+    {
+      "name": "mcp_server_register_response",
+      "features": [
+        "mcp_server_register_response"
       ]
     },
     {
@@ -6364,6 +6398,24 @@
       "name": "metrics_snapshot_response",
       "features": [
         "metrics_snapshot_response"
+      ]
+    },
+    {
+      "name": "model_argument_check_request",
+      "features": [
+        "model_argument_check_request"
+      ]
+    },
+    {
+      "name": "model_argument_check_request_field",
+      "features": [
+        "model_argument_check_request_field"
+      ]
+    },
+    {
+      "name": "model_argument_check_response",
+      "features": [
+        "model_argument_check_response"
       ]
     },
     {
@@ -6968,6 +7020,30 @@
       "name": "permissions_remove_response",
       "features": [
         "permissions_remove_response"
+      ]
+    },
+    {
+      "name": "persistence_argument_check_request",
+      "features": [
+        "persistence_argument_check_request"
+      ]
+    },
+    {
+      "name": "persistence_argument_check_request_argument",
+      "features": [
+        "persistence_argument_check_request_argument"
+      ]
+    },
+    {
+      "name": "persistence_argument_check_request_kind",
+      "features": [
+        "persistence_argument_check_request_kind"
+      ]
+    },
+    {
+      "name": "persistence_argument_check_response",
+      "features": [
+        "persistence_argument_check_response"
       ]
     },
     {
@@ -9138,6 +9214,18 @@
         "storage_connector.put",
         "storage_connector.put_if",
         "storage_connector.scan"
+      ]
+    },
+    {
+      "name": "stream_demand_validate_request",
+      "features": [
+        "stream_demand_validate_request"
+      ]
+    },
+    {
+      "name": "stream_demand_validate_response",
+      "features": [
+        "stream_demand_validate_response"
       ]
     },
     {
@@ -12795,6 +12883,7 @@
           "options": [
             "extra",
             "handle",
+            "hashandler",
             "name"
           ],
           "cancellation": "none",
@@ -12807,6 +12896,12 @@
             },
             {
               "option": "handle",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "hashandler",
               "owner": "rust",
               "reference": "Rust implementation or canonical data contract; no SDK default",
               "rule": "Omission is preserved across the binding; Rust resolves any default."
@@ -24403,6 +24498,78 @@
           "rust_defaults": [
             {
               "option": "result",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            }
+          ]
+        }
+      },
+      "handler_kinds": [],
+      "rust_operations": [],
+      "errors": {
+        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
+        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
+      }
+    },
+    {
+      "id": "agent_subagent_require_executor_request",
+      "parity_id": "agentsubagentrequireexecutorrequest",
+      "name": "agent_subagent_require_executor_request",
+      "object": "agent_subagent_require_executor_request",
+      "kind": "type",
+      "forms": {
+        "blocking": {
+          "options": [
+            "agent",
+            "execute"
+          ],
+          "cancellation": "none",
+          "rust_defaults": [
+            {
+              "option": "agent",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "execute",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            }
+          ]
+        }
+      },
+      "handler_kinds": [],
+      "rust_operations": [],
+      "errors": {
+        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
+        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
+      }
+    },
+    {
+      "id": "agent_subagent_require_executor_response",
+      "parity_id": "agentsubagentrequireexecutorresponse",
+      "name": "agent_subagent_require_executor_response",
+      "object": "agent_subagent_require_executor_response",
+      "kind": "type",
+      "forms": {
+        "blocking": {
+          "options": [
+            "agent",
+            "execute"
+          ],
+          "cancellation": "none",
+          "rust_defaults": [
+            {
+              "option": "agent",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "execute",
               "owner": "rust",
               "reference": "Rust implementation or canonical data contract; no SDK default",
               "rule": "Omission is preserved across the binding; Rust resolves any default."
@@ -51707,189 +51874,6 @@
       }
     },
     {
-      "id": "error_blockingcallinasynccontext",
-      "parity_id": "error:blockingcallinasynccontext",
-      "name": "error_blockingcallinasynccontext",
-      "object": "error_blockingcallinasynccontext",
-      "kind": "type",
-      "forms": {
-        "blocking": {
-          "options": [],
-          "cancellation": "none",
-          "rust_defaults": []
-        }
-      },
-      "handler_kinds": [],
-      "rust_operations": [],
-      "errors": {
-        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
-        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
-      }
-    },
-    {
-      "id": "error_blockingcallinasynccontext.call",
-      "parity_id": "error:blockingcallinasynccontext.call",
-      "name": "call",
-      "object": "error_blockingcallinasynccontext",
-      "kind": "field",
-      "forms": {
-        "blocking": {
-          "options": [],
-          "cancellation": "none",
-          "rust_defaults": []
-        }
-      },
-      "handler_kinds": [],
-      "rust_operations": [],
-      "errors": {
-        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
-        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
-      }
-    },
-    {
-      "id": "error_blockingcallinasynccontext.callback_id",
-      "parity_id": "error:blockingcallinasynccontext.callbackid",
-      "name": "callback_id",
-      "object": "error_blockingcallinasynccontext",
-      "kind": "field",
-      "forms": {
-        "blocking": {
-          "options": [],
-          "cancellation": "none",
-          "rust_defaults": []
-        }
-      },
-      "handler_kinds": [],
-      "rust_operations": [],
-      "errors": {
-        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
-        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
-      }
-    },
-    {
-      "id": "error_blockingcallinasynccontext.callback_kind",
-      "parity_id": "error:blockingcallinasynccontext.callbackkind",
-      "name": "callback_kind",
-      "object": "error_blockingcallinasynccontext",
-      "kind": "field",
-      "forms": {
-        "blocking": {
-          "options": [],
-          "cancellation": "none",
-          "rust_defaults": []
-        }
-      },
-      "handler_kinds": [],
-      "rust_operations": [],
-      "errors": {
-        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
-        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
-      }
-    },
-    {
-      "id": "error_blockingcallinasynccontext.callback_name",
-      "parity_id": "error:blockingcallinasynccontext.callbackname",
-      "name": "callback_name",
-      "object": "error_blockingcallinasynccontext",
-      "kind": "field",
-      "forms": {
-        "blocking": {
-          "options": [],
-          "cancellation": "none",
-          "rust_defaults": []
-        }
-      },
-      "handler_kinds": [],
-      "rust_operations": [],
-      "errors": {
-        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
-        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
-      }
-    },
-    {
-      "id": "error_blockingcallinasynccontext.code",
-      "parity_id": "error:blockingcallinasynccontext.code",
-      "name": "code",
-      "object": "error_blockingcallinasynccontext",
-      "kind": "field",
-      "forms": {
-        "blocking": {
-          "options": [],
-          "cancellation": "none",
-          "rust_defaults": []
-        }
-      },
-      "handler_kinds": [],
-      "rust_operations": [],
-      "errors": {
-        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
-        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
-      }
-    },
-    {
-      "id": "error_blockingcallinasynccontext.details",
-      "parity_id": "error:blockingcallinasynccontext.details",
-      "name": "details",
-      "object": "error_blockingcallinasynccontext",
-      "kind": "field",
-      "forms": {
-        "blocking": {
-          "options": [],
-          "cancellation": "none",
-          "rust_defaults": []
-        }
-      },
-      "handler_kinds": [],
-      "rust_operations": [],
-      "errors": {
-        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
-        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
-      }
-    },
-    {
-      "id": "error_blockingcallinasynccontext.new",
-      "parity_id": "error:blockingcallinasynccontext.new",
-      "name": "new",
-      "object": "error_blockingcallinasynccontext",
-      "kind": "member",
-      "forms": {
-        "blocking": {
-          "options": [
-            "cause",
-            "details",
-            "message"
-          ],
-          "cancellation": "native primitive",
-          "rust_defaults": [
-            {
-              "option": "cause",
-              "owner": "rust",
-              "reference": "Rust implementation or canonical data contract; no SDK default",
-              "rule": "Omission is preserved across the binding; Rust resolves any default."
-            },
-            {
-              "option": "details",
-              "owner": "rust",
-              "reference": "Rust implementation or canonical data contract; no SDK default",
-              "rule": "Omission is preserved across the binding; Rust resolves any default."
-            },
-            {
-              "option": "message",
-              "owner": "rust",
-              "reference": "Rust implementation or canonical data contract; no SDK default",
-              "rule": "Omission is preserved across the binding; Rust resolves any default."
-            }
-          ]
-        }
-      },
-      "handler_kinds": [],
-      "rust_operations": [],
-      "errors": {
-        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
-        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
-      }
-    },
-    {
       "id": "error_budgetexceeded",
       "parity_id": "error:budgetexceeded",
       "name": "error_budgetexceeded",
@@ -68589,55 +68573,6 @@
       }
     },
     {
-      "id": "host_blocking_call_in_async_context_request",
-      "parity_id": "hostblockingcallinasynccontextrequest",
-      "name": "host_blocking_call_in_async_context_request",
-      "object": "host_blocking_call_in_async_context_request",
-      "kind": "type",
-      "forms": {
-        "blocking": {
-          "options": [
-            "call"
-          ],
-          "cancellation": "none",
-          "rust_defaults": [
-            {
-              "option": "call",
-              "owner": "rust",
-              "reference": "Rust implementation or canonical data contract; no SDK default",
-              "rule": "Omission is preserved across the binding; Rust resolves any default."
-            }
-          ]
-        }
-      },
-      "handler_kinds": [],
-      "rust_operations": [],
-      "errors": {
-        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
-        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
-      }
-    },
-    {
-      "id": "host_blocking_call_in_async_context_response",
-      "parity_id": "hostblockingcallinasynccontextresponse",
-      "name": "host_blocking_call_in_async_context_response",
-      "object": "host_blocking_call_in_async_context_response",
-      "kind": "type",
-      "forms": {
-        "blocking": {
-          "options": [],
-          "cancellation": "none",
-          "rust_defaults": []
-        }
-      },
-      "handler_kinds": [],
-      "rust_operations": [],
-      "errors": {
-        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
-        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
-      }
-    },
-    {
       "id": "host_callback_open_request",
       "parity_id": "hostcallbackopenrequest",
       "name": "host_callback_open_request",
@@ -69182,6 +69117,128 @@
             },
             {
               "option": "tools",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            }
+          ]
+        }
+      },
+      "handler_kinds": [],
+      "rust_operations": [],
+      "errors": {
+        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
+        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
+      }
+    },
+    {
+      "id": "host_options_validate_request",
+      "parity_id": "hostoptionsvalidaterequest",
+      "name": "host_options_validate_request",
+      "object": "host_options_validate_request",
+      "kind": "type",
+      "forms": {
+        "blocking": {
+          "options": [
+            "kind",
+            "options"
+          ],
+          "cancellation": "none",
+          "rust_defaults": [
+            {
+              "option": "kind",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "options",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            }
+          ]
+        }
+      },
+      "handler_kinds": [],
+      "rust_operations": [],
+      "errors": {
+        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
+        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
+      }
+    },
+    {
+      "id": "host_options_validate_request_kind",
+      "parity_id": "hostoptionsvalidaterequestkind",
+      "name": "host_options_validate_request_kind",
+      "object": "host_options_validate_request_kind",
+      "kind": "type",
+      "forms": {
+        "blocking": {
+          "options": [
+            "hostsubagent",
+            "primitive",
+            "subagent",
+            "subagentdefinition",
+            "workflow"
+          ],
+          "cancellation": "none",
+          "rust_defaults": [
+            {
+              "option": "hostsubagent",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "primitive",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "subagent",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "subagentdefinition",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "workflow",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            }
+          ]
+        }
+      },
+      "handler_kinds": [],
+      "rust_operations": [],
+      "errors": {
+        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
+        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
+      }
+    },
+    {
+      "id": "host_options_validate_response",
+      "parity_id": "hostoptionsvalidateresponse",
+      "name": "host_options_validate_response",
+      "object": "host_options_validate_response",
+      "kind": "type",
+      "forms": {
+        "blocking": {
+          "options": [
+            "kind"
+          ],
+          "cancellation": "none",
+          "rust_defaults": [
+            {
+              "option": "kind",
               "owner": "rust",
               "reference": "Rust implementation or canonical data contract; no SDK default",
               "rule": "Omission is preserved across the binding; Rust resolves any default."
@@ -69806,6 +69863,92 @@
           "options": [],
           "cancellation": "native primitive",
           "rust_defaults": []
+        }
+      },
+      "handler_kinds": [],
+      "rust_operations": [],
+      "errors": {
+        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
+        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
+      }
+    },
+    {
+      "id": "host_value_require_request",
+      "parity_id": "hostvaluerequirerequest",
+      "name": "host_value_require_request",
+      "object": "host_value_require_request",
+      "kind": "type",
+      "forms": {
+        "blocking": {
+          "options": [
+            "kind",
+            "matches",
+            "name",
+            "rule"
+          ],
+          "cancellation": "none",
+          "rust_defaults": [
+            {
+              "option": "kind",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "matches",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "name",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "rule",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            }
+          ]
+        }
+      },
+      "handler_kinds": [],
+      "rust_operations": [],
+      "errors": {
+        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
+        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
+      }
+    },
+    {
+      "id": "host_value_require_response",
+      "parity_id": "hostvaluerequireresponse",
+      "name": "host_value_require_response",
+      "object": "host_value_require_response",
+      "kind": "type",
+      "forms": {
+        "blocking": {
+          "options": [
+            "kind",
+            "rule"
+          ],
+          "cancellation": "none",
+          "rust_defaults": [
+            {
+              "option": "kind",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "rule",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            }
+          ]
         }
       },
       "handler_kinds": [],
@@ -71443,6 +71586,7 @@
           "options": [
             "extra",
             "handle",
+            "hashandler",
             "name"
           ],
           "cancellation": "native primitive",
@@ -71455,6 +71599,12 @@
             },
             {
               "option": "handle",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/a2a.endpoint.register/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "hashandler",
               "owner": "rust",
               "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/a2a.endpoint.register/request_schema",
               "rule": "Omission is preserved across the binding; Rust resolves any default."
@@ -71471,6 +71621,7 @@
           "options": [
             "extra",
             "handle",
+            "hashandler",
             "name"
           ],
           "cancellation": "native primitive",
@@ -71483,6 +71634,12 @@
             },
             {
               "option": "handle",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/a2a.endpoint.register/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "hashandler",
               "owner": "rust",
               "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/a2a.endpoint.register/request_schema",
               "rule": "Omission is preserved across the binding; Rust resolves any default."
@@ -74955,6 +75112,65 @@
       "handler_kinds": [],
       "rust_operations": [
         "agent.stream.result"
+      ],
+      "errors": {
+        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
+        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
+      }
+    },
+    {
+      "id": "ish_client.agent_subagent_require_executor",
+      "parity_id": "ishclient.agentsubagentrequireexecutor",
+      "name": "agent_subagent_require_executor",
+      "object": "ish_client",
+      "kind": "member",
+      "forms": {
+        "async": {
+          "options": [
+            "agent",
+            "execute"
+          ],
+          "cancellation": "native primitive",
+          "rust_defaults": [
+            {
+              "option": "agent",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/agent.subagent.require_executor/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "execute",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/agent.subagent.require_executor/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            }
+          ]
+        },
+        "blocking": {
+          "options": [
+            "agent",
+            "execute"
+          ],
+          "cancellation": "native primitive",
+          "rust_defaults": [
+            {
+              "option": "agent",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/agent.subagent.require_executor/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "execute",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/agent.subagent.require_executor/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            }
+          ]
+        }
+      },
+      "handler_kinds": [],
+      "rust_operations": [
+        "agent.subagent.require_executor"
       ],
       "errors": {
         "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
@@ -90046,51 +90262,6 @@
       }
     },
     {
-      "id": "ish_client.host_blocking_call_in_async_context",
-      "parity_id": "ishclient.hostblockingcallinasynccontext",
-      "name": "host_blocking_call_in_async_context",
-      "object": "ish_client",
-      "kind": "member",
-      "forms": {
-        "async": {
-          "options": [
-            "call"
-          ],
-          "cancellation": "native primitive",
-          "rust_defaults": [
-            {
-              "option": "call",
-              "owner": "rust",
-              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/host.blocking_call_in_async_context/request_schema",
-              "rule": "Omission is preserved across the binding; Rust resolves any default."
-            }
-          ]
-        },
-        "blocking": {
-          "options": [
-            "call"
-          ],
-          "cancellation": "native primitive",
-          "rust_defaults": [
-            {
-              "option": "call",
-              "owner": "rust",
-              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/host.blocking_call_in_async_context/request_schema",
-              "rule": "Omission is preserved across the binding; Rust resolves any default."
-            }
-          ]
-        }
-      },
-      "handler_kinds": [],
-      "rust_operations": [
-        "host.blocking_call_in_async_context"
-      ],
-      "errors": {
-        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
-        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
-      }
-    },
-    {
       "id": "ish_client.host_handlers_add",
       "parity_id": "ishclient.hosthandlersadd",
       "name": "host_handlers_add",
@@ -90143,6 +90314,152 @@
       "handler_kinds": [],
       "rust_operations": [
         "host.handlers.add"
+      ],
+      "errors": {
+        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
+        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
+      }
+    },
+    {
+      "id": "ish_client.host_options_validate",
+      "parity_id": "ishclient.hostoptionsvalidate",
+      "name": "host_options_validate",
+      "object": "ish_client",
+      "kind": "member",
+      "forms": {
+        "async": {
+          "options": [
+            "kind",
+            "options"
+          ],
+          "cancellation": "native primitive",
+          "rust_defaults": [
+            {
+              "option": "kind",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/host.options.validate/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "options",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/host.options.validate/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            }
+          ]
+        },
+        "blocking": {
+          "options": [
+            "kind",
+            "options"
+          ],
+          "cancellation": "native primitive",
+          "rust_defaults": [
+            {
+              "option": "kind",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/host.options.validate/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "options",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/host.options.validate/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            }
+          ]
+        }
+      },
+      "handler_kinds": [],
+      "rust_operations": [
+        "host.options.validate"
+      ],
+      "errors": {
+        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
+        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
+      }
+    },
+    {
+      "id": "ish_client.host_value_require",
+      "parity_id": "ishclient.hostvaluerequire",
+      "name": "host_value_require",
+      "object": "ish_client",
+      "kind": "member",
+      "forms": {
+        "async": {
+          "options": [
+            "kind",
+            "matches",
+            "name",
+            "rule"
+          ],
+          "cancellation": "native primitive",
+          "rust_defaults": [
+            {
+              "option": "kind",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/host.value.require/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "matches",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/host.value.require/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "name",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/host.value.require/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "rule",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/host.value.require/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            }
+          ]
+        },
+        "blocking": {
+          "options": [
+            "kind",
+            "matches",
+            "name",
+            "rule"
+          ],
+          "cancellation": "native primitive",
+          "rust_defaults": [
+            {
+              "option": "kind",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/host.value.require/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "matches",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/host.value.require/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "name",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/host.value.require/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "rule",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/host.value.require/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            }
+          ]
+        }
+      },
+      "handler_kinds": [],
+      "rust_operations": [
+        "host.value.require"
       ],
       "errors": {
         "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
@@ -91780,6 +92097,79 @@
       "handler_kinds": [],
       "rust_operations": [
         "mcp.server.handle"
+      ],
+      "errors": {
+        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
+        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
+      }
+    },
+    {
+      "id": "ish_client.mcp_server_register",
+      "parity_id": "ishclient.mcpserverregister",
+      "name": "mcp_server_register",
+      "object": "ish_client",
+      "kind": "member",
+      "forms": {
+        "async": {
+          "options": [
+            "descriptor",
+            "hashandler",
+            "kind"
+          ],
+          "cancellation": "native primitive",
+          "rust_defaults": [
+            {
+              "option": "descriptor",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/mcp.server.register/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "hashandler",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/mcp.server.register/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "kind",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/mcp.server.register/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            }
+          ]
+        },
+        "blocking": {
+          "options": [
+            "descriptor",
+            "hashandler",
+            "kind"
+          ],
+          "cancellation": "native primitive",
+          "rust_defaults": [
+            {
+              "option": "descriptor",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/mcp.server.register/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "hashandler",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/mcp.server.register/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "kind",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/mcp.server.register/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            }
+          ]
+        }
+      },
+      "handler_kinds": [],
+      "rust_operations": [
+        "mcp.server.register"
       ],
       "errors": {
         "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
@@ -93855,6 +94245,79 @@
       "handler_kinds": [],
       "rust_operations": [
         "metrics.snapshot"
+      ],
+      "errors": {
+        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
+        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
+      }
+    },
+    {
+      "id": "ish_client.model_argument_check",
+      "parity_id": "ishclient.modelargumentcheck",
+      "name": "model_argument_check",
+      "object": "ish_client",
+      "kind": "member",
+      "forms": {
+        "async": {
+          "options": [
+            "config",
+            "field",
+            "hostprovider"
+          ],
+          "cancellation": "native primitive",
+          "rust_defaults": [
+            {
+              "option": "config",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/model.argument.check/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "field",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/model.argument.check/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "hostprovider",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/model.argument.check/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            }
+          ]
+        },
+        "blocking": {
+          "options": [
+            "config",
+            "field",
+            "hostprovider"
+          ],
+          "cancellation": "native primitive",
+          "rust_defaults": [
+            {
+              "option": "config",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/model.argument.check/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "field",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/model.argument.check/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "hostprovider",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/model.argument.check/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            }
+          ]
+        }
+      },
+      "handler_kinds": [],
+      "rust_operations": [
+        "model.argument.check"
       ],
       "errors": {
         "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
@@ -96442,6 +96905,65 @@
       "handler_kinds": [],
       "rust_operations": [
         "permissions.remove"
+      ],
+      "errors": {
+        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
+        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
+      }
+    },
+    {
+      "id": "ish_client.persistence_argument_check",
+      "parity_id": "ishclient.persistenceargumentcheck",
+      "name": "persistence_argument_check",
+      "object": "ish_client",
+      "kind": "member",
+      "forms": {
+        "async": {
+          "options": [
+            "argument",
+            "kind"
+          ],
+          "cancellation": "native primitive",
+          "rust_defaults": [
+            {
+              "option": "argument",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/persistence.argument.check/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "kind",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/persistence.argument.check/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            }
+          ]
+        },
+        "blocking": {
+          "options": [
+            "argument",
+            "kind"
+          ],
+          "cancellation": "native primitive",
+          "rust_defaults": [
+            {
+              "option": "argument",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/persistence.argument.check/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "kind",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/persistence.argument.check/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            }
+          ]
+        }
+      },
+      "handler_kinds": [],
+      "rust_operations": [
+        "persistence.argument.check"
       ],
       "errors": {
         "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
@@ -113981,6 +114503,51 @@
       ],
       "rust_operations": [
         "agent.run"
+      ],
+      "errors": {
+        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
+        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
+      }
+    },
+    {
+      "id": "ish_client.stream_demand_validate",
+      "parity_id": "ishclient.streamdemandvalidate",
+      "name": "stream_demand_validate",
+      "object": "ish_client",
+      "kind": "member",
+      "forms": {
+        "async": {
+          "options": [
+            "demand"
+          ],
+          "cancellation": "native primitive",
+          "rust_defaults": [
+            {
+              "option": "demand",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/stream.demand.validate/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            }
+          ]
+        },
+        "blocking": {
+          "options": [
+            "demand"
+          ],
+          "cancellation": "native primitive",
+          "rust_defaults": [
+            {
+              "option": "demand",
+              "owner": "rust",
+              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/stream.demand.validate/request_schema",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            }
+          ]
+        }
+      },
+      "handler_kinds": [],
+      "rust_operations": [
+        "stream.demand.validate"
       ],
       "errors": {
         "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
@@ -132275,6 +132842,85 @@
       }
     },
     {
+      "id": "mcp_server_register_request",
+      "parity_id": "mcpserverregisterrequest",
+      "name": "mcp_server_register_request",
+      "object": "mcp_server_register_request",
+      "kind": "type",
+      "forms": {
+        "blocking": {
+          "options": [
+            "descriptor",
+            "hashandler",
+            "kind"
+          ],
+          "cancellation": "none",
+          "rust_defaults": [
+            {
+              "option": "descriptor",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "hashandler",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "kind",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            }
+          ]
+        }
+      },
+      "handler_kinds": [],
+      "rust_operations": [],
+      "errors": {
+        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
+        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
+      }
+    },
+    {
+      "id": "mcp_server_register_response",
+      "parity_id": "mcpserverregisterresponse",
+      "name": "mcp_server_register_response",
+      "object": "mcp_server_register_response",
+      "kind": "type",
+      "forms": {
+        "blocking": {
+          "options": [
+            "extra",
+            "handler"
+          ],
+          "cancellation": "none",
+          "rust_defaults": [
+            {
+              "option": "extra",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "handler",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            }
+          ]
+        }
+      },
+      "handler_kinds": [],
+      "rust_operations": [],
+      "errors": {
+        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
+        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
+      }
+    },
+    {
       "id": "mcp_server_serve_stdio_request",
       "parity_id": "mcpserverservestdiorequest",
       "name": "mcp_server_serve_stdio_request",
@@ -135853,6 +136499,128 @@
             },
             {
               "option": "totaldurationms",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            }
+          ]
+        }
+      },
+      "handler_kinds": [],
+      "rust_operations": [],
+      "errors": {
+        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
+        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
+      }
+    },
+    {
+      "id": "model_argument_check_request",
+      "parity_id": "modelargumentcheckrequest",
+      "name": "model_argument_check_request",
+      "object": "model_argument_check_request",
+      "kind": "type",
+      "forms": {
+        "blocking": {
+          "options": [
+            "config",
+            "field",
+            "hostprovider"
+          ],
+          "cancellation": "none",
+          "rust_defaults": [
+            {
+              "option": "config",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "field",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "hostprovider",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            }
+          ]
+        }
+      },
+      "handler_kinds": [],
+      "rust_operations": [],
+      "errors": {
+        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
+        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
+      }
+    },
+    {
+      "id": "model_argument_check_request_field",
+      "parity_id": "modelargumentcheckrequestfield",
+      "name": "model_argument_check_request_field",
+      "object": "model_argument_check_request_field",
+      "kind": "type",
+      "forms": {
+        "blocking": {
+          "options": [
+            "draftmodelprovider",
+            "model",
+            "modelprovider",
+            "speculativedraftmodel"
+          ],
+          "cancellation": "none",
+          "rust_defaults": [
+            {
+              "option": "draftmodelprovider",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "model",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "modelprovider",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "speculativedraftmodel",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            }
+          ]
+        }
+      },
+      "handler_kinds": [],
+      "rust_operations": [],
+      "errors": {
+        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
+        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
+      }
+    },
+    {
+      "id": "model_argument_check_response",
+      "parity_id": "modelargumentcheckresponse",
+      "name": "model_argument_check_response",
+      "object": "model_argument_check_response",
+      "kind": "type",
+      "forms": {
+        "blocking": {
+          "options": [
+            "field"
+          ],
+          "cancellation": "none",
+          "rust_defaults": [
+            {
+              "option": "field",
               "owner": "rust",
               "reference": "Rust implementation or canonical data contract; no SDK default",
               "rule": "Omission is preserved across the binding; Rust resolves any default."
@@ -142651,6 +143419,178 @@
       }
     },
     {
+      "id": "persistence_argument_check_request",
+      "parity_id": "persistenceargumentcheckrequest",
+      "name": "persistence_argument_check_request",
+      "object": "persistence_argument_check_request",
+      "kind": "type",
+      "forms": {
+        "blocking": {
+          "options": [
+            "argument",
+            "kind"
+          ],
+          "cancellation": "none",
+          "rust_defaults": [
+            {
+              "option": "argument",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "kind",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            }
+          ]
+        }
+      },
+      "handler_kinds": [],
+      "rust_operations": [],
+      "errors": {
+        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
+        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
+      }
+    },
+    {
+      "id": "persistence_argument_check_request_argument",
+      "parity_id": "persistenceargumentcheckrequestargument",
+      "name": "persistence_argument_check_request_argument",
+      "object": "persistence_argument_check_request_argument",
+      "kind": "type",
+      "forms": {
+        "blocking": {
+          "options": [
+            "hostpersistence",
+            "persistencehandle",
+            "resolve",
+            "store"
+          ],
+          "cancellation": "none",
+          "rust_defaults": [
+            {
+              "option": "hostpersistence",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "persistencehandle",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "resolve",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "store",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            }
+          ]
+        }
+      },
+      "handler_kinds": [],
+      "rust_operations": [],
+      "errors": {
+        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
+        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
+      }
+    },
+    {
+      "id": "persistence_argument_check_request_kind",
+      "parity_id": "persistenceargumentcheckrequestkind",
+      "name": "persistence_argument_check_request_kind",
+      "object": "persistence_argument_check_request_kind",
+      "kind": "type",
+      "forms": {
+        "blocking": {
+          "options": [
+            "hostobject",
+            "none",
+            "other",
+            "ruststore",
+            "string"
+          ],
+          "cancellation": "none",
+          "rust_defaults": [
+            {
+              "option": "hostobject",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "none",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "other",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "ruststore",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "string",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            }
+          ]
+        }
+      },
+      "handler_kinds": [],
+      "rust_operations": [],
+      "errors": {
+        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
+        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
+      }
+    },
+    {
+      "id": "persistence_argument_check_response",
+      "parity_id": "persistenceargumentcheckresponse",
+      "name": "persistence_argument_check_response",
+      "object": "persistence_argument_check_response",
+      "kind": "type",
+      "forms": {
+        "blocking": {
+          "options": [
+            "argument"
+          ],
+          "cancellation": "none",
+          "rust_defaults": [
+            {
+              "option": "argument",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            }
+          ]
+        }
+      },
+      "handler_kinds": [],
+      "rust_operations": [],
+      "errors": {
+        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
+        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
+      }
+    },
+    {
       "id": "persistence_await_durable_ack_request",
       "parity_id": "persistenceawaitdurableackrequest",
       "name": "persistence_await_durable_ack_request",
@@ -144212,6 +145152,8 @@
         "blocking": {
           "options": [
             "capacity",
+            "connectorquery",
+            "connectorscan",
             "mode",
             "overflowpolicy",
             "scanmode",
@@ -144221,6 +145163,18 @@
           "rust_defaults": [
             {
               "option": "capacity",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "connectorquery",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            },
+            {
+              "option": "connectorscan",
               "owner": "rust",
               "reference": "Rust implementation or canonical data contract; no SDK default",
               "rule": "Omission is preserved across the binding; Rust resolves any default."
@@ -166421,6 +167375,64 @@
           "rust_defaults": [
             {
               "option": "collection",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            }
+          ]
+        }
+      },
+      "handler_kinds": [],
+      "rust_operations": [],
+      "errors": {
+        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
+        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
+      }
+    },
+    {
+      "id": "stream_demand_validate_request",
+      "parity_id": "streamdemandvalidaterequest",
+      "name": "stream_demand_validate_request",
+      "object": "stream_demand_validate_request",
+      "kind": "type",
+      "forms": {
+        "blocking": {
+          "options": [
+            "demand"
+          ],
+          "cancellation": "none",
+          "rust_defaults": [
+            {
+              "option": "demand",
+              "owner": "rust",
+              "reference": "Rust implementation or canonical data contract; no SDK default",
+              "rule": "Omission is preserved across the binding; Rust resolves any default."
+            }
+          ]
+        }
+      },
+      "handler_kinds": [],
+      "rust_operations": [],
+      "errors": {
+        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
+        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
+      }
+    },
+    {
+      "id": "stream_demand_validate_response",
+      "parity_id": "streamdemandvalidateresponse",
+      "name": "stream_demand_validate_response",
+      "object": "stream_demand_validate_response",
+      "kind": "type",
+      "forms": {
+        "blocking": {
+          "options": [
+            "demand"
+          ],
+          "cancellation": "none",
+          "rust_defaults": [
+            {
+              "option": "demand",
               "owner": "rust",
               "reference": "Rust implementation or canonical data contract; no SDK default",
               "rule": "Omission is preserved across the binding; Rust resolves any default."

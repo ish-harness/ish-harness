@@ -14,8 +14,8 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 
 /** The Java runner's probes of the call-form parity contract: every stream form and every policy form on the Agent and on the
- * client, the four registration forms, every host handler kind synchronous and asynchronous in blocking and asynchronous calls,
- * and Rust's blocking_call_in_async_context error. Each returns the `<kind>_results` value of its case kind, through the public
+ * client, the four registration forms, and every host handler kind synchronous and asynchronous in blocking and asynchronous
+ * calls (the blocking forms are made from asynchronous code, where Rust refuses only a pending handler). Each returns the `<kind>_results` value of its case kind, through the public
  * SDK with a scripted host model. */
 final class Parity {
   private static final ObjectMapper JSON = new ObjectMapper();
@@ -252,18 +252,33 @@ final class Parity {
     return out;
   }
 
-  /** blocking_call_in_async_context: Rust's error for a blocking call made where it would block an asynchronous context, through
-   * the generated typed operation and its typed exception (Java cannot detect the situation itself). */
-  static JsonNode blockingCallInAsyncContext(IshClient ish) {
+  /** callable_requirements: a null handler or generate function is reported to Rust, whose error is raised. */
+  static JsonNode callableRequirements() {
+    ObjectNode out = JSON.createObjectNode();
+    out.set("handler", refused(() -> new HostHandlers().add("x", null)));
+    out.set("generate", refused(() -> new HostModelProvider((HostModelHandler) null, null)));
+    return out;
+  }
+
+  /** host_argument_checks: a value the host cannot hand Rust (a wrong sandbox, a host provider given as a model, an option no primitive takes) is reported to Rust, whose error is raised. */
+  static JsonNode hostArgumentChecks() {
+    ObjectNode out = JSON.createObjectNode();
+    IshClient client = new IshClient(System.getenv("ISH_NATIVE_LIBRARY"));
+    out.set("sandbox_or_path", refused(() -> Functions.filesystemTools(42)));
+    out.set("model_argument", refused(() -> client.modelArgumentCheck(ModelArgumentCheckRequest.builder().field(ModelArgumentCheckRequestField.MODEL).hostProvider(true).config(false).build())));
+    out.set("options", refused(() -> new IshClient.HostSubagent("n", "d", (IshClient.HostSubagentHandler) (task, context, token) -> "x", java.util.Map.of("bogus", 1))));
+    return out;
+  }
+
+  private static JsonNode refused(Runnable action) {
     ObjectNode out = JSON.createObjectNode();
     try {
-      ish.hostBlockingCallInAsyncContext(HostBlockingCallInAsyncContextRequest.builder().call("Agent.run").build());
+      action.run();
       out.putNull("code");
-    } catch (BlockingCallInAsyncContextException error) {
+      out.putNull("message");
+    } catch (IshException error) {
       out.put("code", error.code());
-      out.put("type", UErrors.errorType(error));
       out.put("message", error.getMessage());
-      out.set("details", error.details());
     }
     return out;
   }

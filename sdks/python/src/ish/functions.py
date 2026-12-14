@@ -211,6 +211,6 @@ def verify_environment_integrity(_request: dto.EnvVerifyRequest | Mapping[str, A
 
 HAS_RUST_CORE = True
 
-__version__ = '0.1.4'
+__version__ = '0.1.5'
 
 __all__ = ['abi_invoke', 'abi_schema', 'abi_validate', 'accepts_secret_path', 'aggregate_eval_artifact_by_tag', 'aggregate_eval_results', 'assert_eval_case', 'assess_sandbox_profile', 'build_otlp_span', 'capture_environment_fingerprint', 'crypto_info', 'derive_child_trace_context', 'diff_eval_artifacts', 'evaluate_eval_case', 'evaluate_eval_quality_gate', 'finish_eval_run', 'format_eval_scoreboard', 'format_traceparent', 'generate_id', 'mark_prompt_cacheable', 'minify_json_schema', 'model_supports_temperature', 'normalize_eval_concurrency', 'normalize_model_cascade', 'openai_tool', 'parse_eval_jsonl', 'parse_skill_markdown', 'parse_trace_context', 'parse_traceparent', 'prepare_eval_run', 'project_otel_value', 'read_tool_descriptors', 'record_eval_run_case', 'replay_eval_artifact', 'run_eval_suite', 'run_wasi_module', 'sha256', 'tool_schema_from_signature', 'validate_eval_cases', 'verify_environment_integrity', 'HAS_RUST_CORE', '__version__']

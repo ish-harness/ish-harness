@@ -5,19 +5,28 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum MetricsObserverRequestEventsItem {
-  BEFORE_MODEL("before_model"),
-  AFTER_MODEL("after_model"),
-  MODEL_ERROR("model_error"),
-  MODEL_CHUNK("model_chunk"),
-  BEFORE_TOOL("before_tool"),
-  AFTER_TOOL("after_tool"),
-  TOOL_ERROR("tool_error");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class MetricsObserverRequestEventsItem {
+  /** The schema string "before_model". */
+  public static final MetricsObserverRequestEventsItem BEFORE_MODEL = new MetricsObserverRequestEventsItem("before_model");
+  /** The schema string "after_model". */
+  public static final MetricsObserverRequestEventsItem AFTER_MODEL = new MetricsObserverRequestEventsItem("after_model");
+  /** The schema string "model_error". */
+  public static final MetricsObserverRequestEventsItem MODEL_ERROR = new MetricsObserverRequestEventsItem("model_error");
+  /** The schema string "model_chunk". */
+  public static final MetricsObserverRequestEventsItem MODEL_CHUNK = new MetricsObserverRequestEventsItem("model_chunk");
+  /** The schema string "before_tool". */
+  public static final MetricsObserverRequestEventsItem BEFORE_TOOL = new MetricsObserverRequestEventsItem("before_tool");
+  /** The schema string "after_tool". */
+  public static final MetricsObserverRequestEventsItem AFTER_TOOL = new MetricsObserverRequestEventsItem("after_tool");
+  /** The schema string "tool_error". */
+  public static final MetricsObserverRequestEventsItem TOOL_ERROR = new MetricsObserverRequestEventsItem("tool_error");
+
+  private static final List<MetricsObserverRequestEventsItem> VALUES = List.of(BEFORE_MODEL, AFTER_MODEL, MODEL_ERROR, MODEL_CHUNK, BEFORE_TOOL, AFTER_TOOL, TOOL_ERROR);
 
   private final String value;
 
-  MetricsObserverRequestEventsItem(String value) {
+  private MetricsObserverRequestEventsItem(String value) {
     this.value = value;
   }
 
@@ -27,10 +36,30 @@ public enum MetricsObserverRequestEventsItem {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static MetricsObserverRequestEventsItem[] values() {
+    return VALUES.toArray(new MetricsObserverRequestEventsItem[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static MetricsObserverRequestEventsItem fromValue(String value) {
-    for (MetricsObserverRequestEventsItem candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown MetricsObserverRequestEventsItem value: " + value);
+    for (MetricsObserverRequestEventsItem candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new MetricsObserverRequestEventsItem(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof MetricsObserverRequestEventsItem that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

@@ -22,7 +22,7 @@ public final class SecretMasker implements AutoCloseable, RustHandle {
   }
 
   private SecretMasker(IshClient client, String handle) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.handle = handle;
   }
 

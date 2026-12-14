@@ -259,7 +259,7 @@ another file fails.
 
 ### ABI version check
 
-`Open` rejects a library whose ABI major differs or whose minor is below 2.0 (the ABI this SDK was generated against).
+`Open` rejects a library whose ABI major differs or whose minor is below 3.0 (the ABI this SDK was generated against).
 
 ## Building from source
 

@@ -1820,6 +1820,14 @@ if (testCase["mailbox_a2a_limit_probes"]?.GetValue<bool>() == true)
             ["max_bytes"] = CaptureLimitError(() => client.Call("a2a.create", new { max_bytes = 1.5 })),
             ["history_limit"] = CaptureLimitError(() => client.Call("a2a.history", new { handle = a2aHandle, limit = 1.5 })),
         },
+        protocol_registration_errors = new Dictionary<string, string>
+        {
+            ["mcp_tool_without_name"] = CaptureLimitError(() => new Sdk.McpServer(client.G).AddTool(new Dictionary<string, object?> { ["description"] = "no name" }, (Sdk.HostHandler)((_, _) => "x"))),
+            ["mcp_resource_with_numeric_uri"] = CaptureLimitError(() => new Sdk.McpServer(client.G).AddResource(new Dictionary<string, object?> { ["uri"] = 1 }, (Sdk.HostHandler)((_, _) => "x"))),
+            ["mcp_template_without_handler"] = CaptureLimitError(() => new Sdk.McpServer(client.G).AddTemplate(new Dictionary<string, object?> { ["uriTemplate"] = "file:///{id}" }, (Sdk.HostHandler)null!)),
+            ["mcp_prompt_without_handler"] = CaptureLimitError(() => new Sdk.McpServer(client.G).AddPrompt(new Dictionary<string, object?> { ["name"] = "greet" }, (Sdk.HostHandler)null!)),
+            ["a2a_endpoint_without_handler"] = CaptureLimitError(() => { using var hostRouter = new Sdk.A2ARouter(client.G); hostRouter.RegisterEndpoint("worker", (Sdk.HostHandler)null!); }),
+        },
     };
 }
 JsonElement? result = null;
@@ -2897,6 +2905,8 @@ if (kind == "http_server_policy")
     try { policy.ValidateBind("0.0.0.0", true); } catch { bindRemoteWithAuthAllowed = false; }
     var bindRemoteWithoutAuthRejected = false;
     try { policy.ValidateBind("0.0.0.0", false); } catch { bindRemoteWithoutAuthRejected = true; }
+    string? invalidEnumError = null;
+    try { client.Call("server.stream_plan", new { format = "bogus" }); } catch (IshException error) { invalidEnumError = error.Message; }
     var invalidRouteBodyRejected = false;
     try { policy.PlanRoute("POST", "/run", "not-json"); } catch { invalidRouteBodyRejected = true; }
     var statusPlanInputs = new (int Status, object Data)[]
@@ -2933,6 +2943,7 @@ if (kind == "http_server_policy")
         route_lookup = NormalizeRoute("GET", "/v1/approvals/snap-1"),
         route_resume = NormalizeRoute("POST", "/resume/snap-2", "{\"approved\":false,\"feedback\":\"retry\"}"),
         route_not_found = NormalizeRoute("GET", "/missing"),
+        invalid_enum_error = invalidEnumError,
         invalid_route_body_rejected = invalidRouteBodyRejected,
         response_outcome_statuses = new object[]
         {
@@ -3073,7 +3084,8 @@ object? leftoverResults = kind switch
     "agent_stream_forms" => await ParityProbes.StreamForms(client.G),
     "agent_policy_forms" => await ParityProbes.PolicyForms(client.G),
     "host_handler_forms" => await ParityProbes.HandlerForms(client.G),
-    "blocking_call_in_async_context" => ParityProbes.BlockingCallInAsyncContext(client.G),
+    "callable_requirements" => ParityProbes.CallableRequirements(),
+    "host_argument_checks" => ParityProbes.HostArgumentChecks(),
     _ => null,
 };
 Console.Write(JsonSerializer.Serialize(new
@@ -3162,7 +3174,8 @@ Console.Write(JsonSerializer.Serialize(new
     agent_stream_forms_results = kind == "agent_stream_forms" ? leftoverResults : null,
     agent_policy_forms_results = kind == "agent_policy_forms" ? leftoverResults : null,
     host_handler_forms_results = kind == "host_handler_forms" ? leftoverResults : null,
-    blocking_call_in_async_context_results = kind == "blocking_call_in_async_context" ? leftoverResults : null,
+    callable_requirements_results = kind == "callable_requirements" ? leftoverResults : null,
+    host_argument_checks_results = kind == "host_argument_checks" ? leftoverResults : null,
     verification,
 }));
 

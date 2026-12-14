@@ -76,7 +76,7 @@ class PortAsyncHandlerTest {
           args -> CompletableFuture.completedFuture("resource-body"));
       String text = IshJson.text(server.handleRequest(rpc(1, "resources/read", descriptor("uri", "mem://a"))));
       assertTrue(text.contains("resource-body"), text);
-      assertThrows(NullPointerException.class, () -> HostHandler.async(null));
+      assertThrows(InvalidArgumentException.class, () -> HostHandler.async(null));
     }
   }
 

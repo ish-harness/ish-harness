@@ -86,7 +86,7 @@ def op_method(spec, op, host_ops, types) -> list[str]:
     sig = ", ".join(params)
     if host:
         ret = ('dto.' + resp_cls) if resp_cls else 'Any'
-        blocking = f"_ish_core._call_with_handlers_blocking('IshClient.{method_name(op)}', Op.{pascal(op)}, {payload}, handlers._table, cancellation)"
+        blocking = f"_ish_core._call_with_handlers_blocking(Op.{pascal(op)}, {payload}, handlers._table, cancellation)"
         return [f"    def {method_name(op)}({sig}) -> {ret}:", f"        {doc[:-3]} Blocking: a handler answers synchronously.\"\"\"",
                 f"        return {wrap(blocking)}", "",
                 f"    async def {method_name(op)}_async({sig}) -> {ret}:",
@@ -125,8 +125,6 @@ def agent_form(name, extra, ret, asynchronous, generator, doc) -> list[str]:
     call = f'AgentRequest(request)._run("{name}"{", " + args if args else ""}, cancellation=cancellation)'
     head = f"    {'async ' if asynchronous and not generator else ''}def {name}(self, request: AgentRequest | Mapping[str, Any], {extra}cancellation: CancellationToken | None = None) -> {ret}:"
     lines = [head, f'        """{doc} `request` is an AgentRequest (or its fields); `cancellation` cancels the run in Rust."""']
-    if not asynchronous:
-        lines.append(f'        _ish_core._refuse_on_loop("IshClient.{name}")')
     if generator:
         lines.append(f"        return {call}")
     else:
@@ -195,23 +193,23 @@ def _agent_request_lines(spec) -> list[str]:
         '        """This request run in host-agent form `form`."""',
         "        agent, prompt, run = self._host()",
         "        return getattr(agent, form)(prompt, *args, **run, **options)", "", "",
-        "def _check_wire_model(fields: dict[str, Any], wire_key: str, host_key: str) -> None:",
+        "def _check_wire_model(fields: dict[str, Any], wire_key: str) -> None:",
         "    value = fields.get(wire_key)",
-        "    if value is not None and not isinstance(value, (str, Mapping)) and not hasattr(value, 'providers'):",
-        '        raise TypeError(f"{wire_key} accepts a model config or name; pass host model providers via {host_key}")', "", "",
+        "    if value is not None:",
+        "        from ish.integrations.models import HostModelProvider", "",
+        "        config = isinstance(value, (str, Mapping)) or hasattr(value, 'providers')",
+        "        _ish_core._call(Op.ModelArgumentCheck, {'field': wire_key, 'host_provider': isinstance(value, HostModelProvider), 'config': config})", "", "",
         "def _apply_model_provider(fields: dict[str, Any], host_key: str, wire_key: str) -> None:",
-        "    _check_wire_model(fields, wire_key, host_key)",
+        "    _check_wire_model(fields, wire_key)",
         "    provider = fields.pop(host_key, None)",
         "    if provider is not None:",
         "        fields[wire_key] = provider", "", "",
-        "def _check_persistence_handle(fields: dict[str, Any]) -> None:",
-        '    raw_handle = fields.get("persistence_handle")',
-        '    if raw_handle is not None and not isinstance(raw_handle, str) and not hasattr(raw_handle, "_handle"):',
-        '        raise TypeError("persistence_handle accepts a Rust persistence handle; pass host persistence via host_persistence")', "", "",
-        "def _check_host_persistence(fields: dict[str, Any]) -> None:",
-        '    host_p = fields.get("host_persistence")',
-        '    if host_p is not None and hasattr(host_p, "_handle"):',
-        '        raise TypeError("host_persistence accepts a host persistence object; pass Rust handles via persistence_handle")', "", "",
+        "def _check_persistence(fields: dict[str, Any], argument: str) -> None:",
+        "    value = fields.get(argument)",
+        "    if value is not None:",
+        "        # the kind of the value is the host fact; Rust refuses a kind the argument does not accept",
+        '        kind = "string" if isinstance(value, str) else "rust_store" if hasattr(value, "_handle") else "host_object"',
+        "        _ish_core._call(Op.PersistenceArgumentCheck, {'argument': argument, 'kind': kind})", "", "",
         "def _pop_handle_alias(fields: dict[str, Any], name: str, alias: str) -> None:",
         "    value = fields.pop(name, None)",
         "    if value is not None and fields.get(alias) is None:",
@@ -226,8 +224,8 @@ def _agent_request_lines(spec) -> list[str]:
         '    _pop_all(fields, ("host_subagents", "registered_tools", "stream_handle"))',
         '    _apply_model_provider(fields, "model_provider", "model")',
         '    _apply_model_provider(fields, "draft_model_provider", "speculative_draft_model")',
-        "    _check_persistence_handle(fields)",
-        "    _check_host_persistence(fields)",
+        '    _check_persistence(fields, "persistence_handle")',
+        '    _check_persistence(fields, "host_persistence")',
         '    _HANDLE_ALIASES = (("host_persistence", "persistence"), ("persistence_handle", "persistence"),',
         '                       ("skill_catalog_handle", "skills"), ("object_table_handle", "object_table"),',
         '                       ("blob_table_handle", "blob_table"), ("secret_masker_handle", "secret_masker"),',
@@ -256,7 +254,7 @@ def entry_methods(name, entry, what) -> list[str]:
     return [f"    def {name}({sig}) -> Any:",
             f'        """Runs {what} through {entry}, blocking: each handler gets the JSON object Rust passes and answers',
             '        synchronously (an awaitable answer ends the call with code async_handler_in_sync_call); returns the response data."""',
-            f'        return _ish_core._run_entry("IshClient.{name}", "{entry}", dict(request), handlers._table, cancellation)', "",
+            f'        return _ish_core._run_entry("{entry}", dict(request), handlers._table, cancellation)', "",
             f"    async def {name}_async({sig}) -> Any:",
             f'        """{name} for a coroutine caller: a handler may return an awaitable; cancelling the awaiting task cancels the call."""',
             f'        return await _ish_core._run_entry_async("{entry}", dict(request), handlers._table, cancellation)', ""]
@@ -294,7 +292,7 @@ def step_handler_methods(spec) -> list[str]:
         L += [f"    def {name}({sig}) -> Any:",
               f'        """Runs {what} and serves its steps from handlers (by handler name; each takes the step input) and fallback',
               '        (name, input), blocking; an awaitable answer ends the call with code async_handler_in_sync_call."""', *body,
-              f'        return _ish_core._run_entry("IshClient.{name}", "{entry}", payload, table, cancellation)', "",
+              f'        return _ish_core._run_entry("{entry}", payload, table, cancellation)', "",
               f"    async def {name}_async({sig}) -> Any:",
               f'        """{name} for a coroutine caller: a handler may return an awaitable; cancelling the awaiting task cancels the call."""', *body,
               f'        return await _ish_core._run_entry_async("{entry}", payload, table, cancellation)', ""]
@@ -303,7 +301,7 @@ def step_handler_methods(spec) -> list[str]:
     L += [f"    def workflow_callback_step_run_handler({sig}) -> Any:",
           '        """Runs one durable callback step; execute receives the step input (an awaitable answer ends the call with',
           '        code async_handler_in_sync_call)."""', "        from ish.facades import _step_table", "",
-          f'        return _ish_core._run_entry("IshClient.workflow_callback_step_run_handler", "{entry}", dict(request), _step_table(None, lambda _name, input: execute(input), {missing!r}), cancellation)', "",
+          f'        return _ish_core._run_entry("{entry}", dict(request), _step_table(None, lambda _name, input: execute(input), {missing!r}), cancellation)', "",
           f"    async def workflow_callback_step_run_handler_async({sig}) -> Any:",
           '        """workflow_callback_step_run_handler for a coroutine caller: execute may return an awaitable."""', "        from ish.facades import _step_table", "",
           f'        return await _ish_core._run_entry_async("{entry}", dict(request), _step_table(None, lambda _name, input: execute(input), {missing!r}), cancellation)', ""]
@@ -360,7 +358,7 @@ def render_client(spec) -> str:
          '        """Runs a host-handler operation (ish_ffi_call_with_handlers), blocking: each handler receives the JSON object',
          "        Rust passes and returns a JSON value (an awaitable answer ends the call with code async_handler_in_sync_call);",
          '        the handler names are sent as the operation\'s registered_handlers. Returns the response data."""',
-         '        return _ish_core._call_with_handlers_blocking("IshClient.call_with_handlers", operation, dict(payload), handlers._table, cancellation)', "",
+         '        return _ish_core._call_with_handlers_blocking(operation, dict(payload), handlers._table, cancellation)', "",
          "    async def call_with_handlers_async(self, operation: str, payload: Mapping[str, Any], handlers: HostHandlers,",
          "                                       cancellation: CancellationToken | None = None) -> dict[str, Any]:",
          '        """call_with_handlers for a coroutine caller: a handler may return an awaitable; cancelling the awaiting task',
@@ -385,7 +383,6 @@ def render_hosts(spec) -> str:
     ops = spec.host_ops
     mcp = ops["mcp.server.handle"]
     (acp_name,) = ops["acp.serve_rpc"]["fixed"]
-    tmpl = mcp["name_template"]
     b64, mime = mcp["binary"]
     L = [BANNER, '"""Protocol host classes over ish_ffi_call_with_handlers (crates/ish-core/schemas/host-callbacks.json): the host',
          'registers handlers; Rust dispatches, routes, runs turns, frames stdio and encodes results."""', "",
@@ -412,10 +409,10 @@ def render_hosts(spec) -> str:
     for kind, fld, key in mcp["kinds"]:
         binary = kind in ("resource", "template")
         handler = "_ish_core._binary_result(handler)" if binary else "handler"
-        name = tmpl.replace("{kind}", kind).replace("{key}", "{descriptor[" + repr(key) + "]}")
         L += [f"    def add_{kind}(self, descriptor: Mapping[str, Any], handler: Callable[..., Any]) -> None:",
               f'        """Lists a {kind} descriptor ({key} is required) and serves it with handler. The first descriptor of a {key} wins."""',
-              f"        self._{fld}.append(dict(descriptor))", f'        self._handlers.setdefault(f"{name}", {handler})', ""]
+              f'        name = self._client.mcp_server_register(kind="{kind}", descriptor=descriptor, has_handler=handler is not None)["handler"]',
+              f"        self._{fld}.append(dict(descriptor))", f"        self._handlers.setdefault(name, {handler})", ""]
     for fixed in mcp["fixed"]:
         L += [f"    def set_{fixed}(self, handler: Callable[..., Any]) -> None:", f'        """Serves the {fixed} handler."""',
               f'        self._handlers[{fixed!r}] = handler', ""]
@@ -427,7 +424,7 @@ def render_hosts(spec) -> str:
           "    def handle_request(self, request: Mapping[str, Any] | str, cancellation: CancellationToken | None = None) -> Any:",
           '        """Handles one JSON-RPC message (an object or a raw JSON line), blocking: the handlers answer synchronously;',
           '        None when it needs no response."""',
-          f"        out = self._client.mcp_server_handle(request=request, {fields}, catalog_page_size=self._catalog_page_size, handlers=dict(self._handlers), cancellation=cancellation, call='McpServer.handle_request')",
+          f"        out = self._client.mcp_server_handle(request=request, {fields}, catalog_page_size=self._catalog_page_size, handlers=dict(self._handlers), cancellation=cancellation, blocking=True)",
           '        return out["response"]', "",
           "    async def handle_request_async(self, request: Mapping[str, Any] | str, cancellation: CancellationToken | None = None) -> Any:",
           '        """handle_request for a coroutine caller: a handler may be a coroutine function."""',
@@ -439,7 +436,7 @@ def render_hosts(spec) -> str:
           "        synchronously; None is the process's standard input or output, read and written by Rust. Returns the number",
           '        of messages handled."""',
           "        table = {**self._handlers, **_ish_core._stdio_handlers(input, output)}",
-          f"        out = self._client.mcp_server_serve_stdio({fields}, catalog_page_size=self._catalog_page_size, handlers=table, cancellation=cancellation, call='McpServer.serve_stdio')",
+          f"        out = self._client.mcp_server_serve_stdio({fields}, catalog_page_size=self._catalog_page_size, handlers=table, cancellation=cancellation, blocking=True)",
           '        return out["messages"]', "",
           "    async def serve_stdio_async(self, input: Any = None, output: Any = None, cancellation: CancellationToken | None = None) -> int:",
           '        """serve_stdio for a coroutine caller: read, write and the handlers may be coroutine methods (e.g. asyncio',
@@ -459,7 +456,7 @@ def render_hosts(spec) -> str:
           "    @property", "    def handle(self) -> str:", "        return self._handle", "",
           "    def register_endpoint(self, name: str, handler: Callable[..., Any]) -> None:",
           '        """Registers the endpoint in Rust and serves it with handler, which receives the message."""',
-          "        self._client.a2a_endpoint_register(handle=self._handle, name=name)", "        self._endpoints[name] = handler", "",
+          "        self._client.a2a_endpoint_register(handle=self._handle, name=name, has_handler=handler is not None)", "        self._endpoints[name] = handler", "",
           "    def unregister_endpoint(self, name: str) -> bool:",
           '        """Removes the endpoint in Rust and drops its handler; reports whether Rust knew the endpoint."""',
           "        self._endpoints.pop(name, None)",
@@ -478,7 +475,7 @@ def render_hosts(spec) -> str:
           '        """Routes message through Rust, blocking (the recipient handler answers synchronously): {status: dispatched,',
           '        result} with the recipient handler\'s result, or Rust\'s unknown_recipient / history_full answer."""',
           "        return self._client.a2a_message_send(handle=self._handle, message=dict(message), handlers=dict(self._endpoints),",
-          "                                             cancellation=cancellation, call='A2ARouter.send')", "",
+          "                                             cancellation=cancellation, blocking=True)", "",
           "    async def send_async(self, message: Mapping[str, Any], cancellation: CancellationToken | None = None) -> dict[str, Any]:",
           '        """send for a coroutine caller: the recipient handler may be a coroutine function."""',
           "        return await self._client.a2a_message_send_async(handle=self._handle, message=dict(message), handlers=dict(self._endpoints),",
@@ -514,7 +511,7 @@ def render_hosts(spec) -> str:
           "    def handle_rpc(self, request: str, cancellation: CancellationToken | None = None) -> Any:",
           '        """Handles one ACP JSON-RPC request line, blocking (the runner answers synchronously); returns Rust\'s JSON-RPC',
           '        response (None when Rust sends none)."""',
-          "        out = self._client.acp_serve_rpc(handle=self._handle, request=request, handlers=self._handlers, cancellation=cancellation, call='ACPServer.handle_rpc')",
+          "        out = self._client.acp_serve_rpc(handle=self._handle, request=request, handlers=self._handlers, cancellation=cancellation, blocking=True)",
           '        return out["response"]', "",
           "    async def handle_rpc_async(self, request: str, cancellation: CancellationToken | None = None) -> Any:",
           '        """handle_rpc for a coroutine caller: the runner may be a coroutine function."""',
@@ -546,10 +543,10 @@ def direct_calls(spec, text: str) -> str:
             continue
         op = ops[func.attr.removesuffix("_async")]
         kw = {k.arg: ast.get_source_segment(text, k.value) for k in node.keywords}
-        handlers, cancellation, name = kw.pop("handlers", None), kw.pop("cancellation", None), kw.pop("call", None)
+        handlers, cancellation, name = kw.pop("handlers", None), kw.pop("cancellation", None), kw.pop("blocking", None)
         payload = "_ish_core._drop({" + ", ".join(f"{k!r}: {v}" for k, v in kw.items()) + "})"
         call = (f"_ish_core._call(Op.{pascal(op)}, {payload})" if handlers is None
-                else f"_ish_core._call_with_handlers_blocking({name}, Op.{pascal(op)}, {payload}, {handlers}, {cancellation})" if name
+                else f"_ish_core._call_with_handlers_blocking(Op.{pascal(op)}, {payload}, {handlers}, {cancellation})" if name
                 else f"_ish_core._call_with_handlers(Op.{pascal(op)}, {payload}, {handlers}, {cancellation})")
         edits.append((starts[node.lineno - 1] + node.col_offset, starts[node.end_lineno - 1] + node.end_col_offset, call))
     for begin, end, call in sorted(edits, reverse=True):

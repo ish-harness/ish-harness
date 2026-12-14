@@ -5,33 +5,59 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. A value a newer Rust adds decodes as UNKNOWN_VALUE. */
-public enum StateReducer {
-  REPLACE("replace"),
-  APPEND("append"),
-  MERGE_OBJECT("merge_object"),
-  SUM("sum"),
-  MIN("min"),
-  MAX("max"),
-  /** A value this SDK does not know, sent by a newer Rust; it has no schema string. */
-  UNKNOWN_VALUE(null);
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class StateReducer {
+  /** The schema string "replace". */
+  public static final StateReducer REPLACE = new StateReducer("replace");
+  /** The schema string "append". */
+  public static final StateReducer APPEND = new StateReducer("append");
+  /** The schema string "merge_object". */
+  public static final StateReducer MERGE_OBJECT = new StateReducer("merge_object");
+  /** The schema string "sum". */
+  public static final StateReducer SUM = new StateReducer("sum");
+  /** The schema string "min". */
+  public static final StateReducer MIN = new StateReducer("min");
+  /** The schema string "max". */
+  public static final StateReducer MAX = new StateReducer("max");
+
+  private static final List<StateReducer> VALUES = List.of(REPLACE, APPEND, MERGE_OBJECT, SUM, MIN, MAX);
 
   private final String value;
 
-  StateReducer(String value) {
+  private StateReducer(String value) {
     this.value = value;
   }
 
-  /** The schema string (null for UNKNOWN_VALUE). */
+  /** The schema string. */
   @JsonValue
   public String value() {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is UNKNOWN_VALUE. */
+  /** The known values, in schema order. */
+  public static StateReducer[] values() {
+    return VALUES.toArray(new StateReducer[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static StateReducer fromValue(String value) {
-    for (StateReducer candidate : values()) if (candidate.value != null && candidate.value.equals(value)) return candidate;
-    return UNKNOWN_VALUE;
+    for (StateReducer candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new StateReducer(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof StateReducer that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

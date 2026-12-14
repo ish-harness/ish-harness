@@ -15,7 +15,7 @@ from ish import (
     ModelResponse,
     PersistenceStore,
 )
-from ish.errors import InvalidArgumentError, IshError
+from ish.errors import AsyncHandlerInSyncCallError, InvalidArgumentError, IshError
 from ish.integrations.persistence import TransactionalSideEffect
 
 
@@ -145,7 +145,7 @@ def test_storage_connector_without_query_or_scan_is_rejected_at_open():
     class Incomplete(_MemoryConnector):
         query = None  # type: ignore[assignment]
 
-    with pytest.raises(TypeError, match=r"query\(.*\) or scan\(collection\)"):
+    with pytest.raises(InvalidArgumentError, match=r"query\(.*\) or scan\(collection\)"):
         IshClient().open_storage_connector(Incomplete(), mode="Memory")
 
 
@@ -210,9 +210,9 @@ async def test_async_storage_connector_powers_agent_and_durable_workflow():
         workflow_result = await workflow.run_async({"value": 42})
         assert workflow_result["state"]["result"] == 42
         assert connector.rows
-        with pytest.raises(IshError, match="StorageConnector is a blocking call") as raised:
+        with pytest.raises(AsyncHandlerInSyncCallError) as raised:  # the async connector cannot be served on the blocked loop
             persistence.list_traces(limit=10)
-        assert raised.value.code == "blocking_call_in_async_context"
+        assert raised.value.code == "async_handler_in_sync_call"
     finally:
         workflow.close()
         persistence.close()

@@ -13,6 +13,9 @@ public static partial class Functions
     /// <summary>The client of the process-wide native library (opened on first use).</summary>
     internal static IshClient ProcessClient => Shared.Value;
 
+    /// <summary>A host object that is no client has no native library to ask Rust: the SDK's one error type reports it (plumbing, not a portable rule).</summary>
+    internal static IshClient RequireClient(IshClient? client) => client ?? throw new IshException("client is required");
+
     /// <summary>Calls any Rust operation by name on the process-wide native library and returns its data.</summary>
     public static JsonElement AbiInvoke(string operation, object? payload = null) => Shared.Value.Invoke(operation, payload);
 
@@ -137,6 +140,6 @@ public static partial class Functions
     public const bool HasRustCore = true;
 
     /// <summary>Module constant 'version' (sdks/generator/surface/functions.json).</summary>
-    public const string Version = "0.1.4";
+    public const string Version = "0.1.5";
 
 }

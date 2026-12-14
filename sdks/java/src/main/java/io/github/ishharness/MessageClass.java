@@ -5,16 +5,22 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum MessageClass {
-  BESTEFFORTTELEMETRY("BestEffortTelemetry"),
-  ORDINARYNOTIFICATIONS("OrdinaryNotifications"),
-  WORKFLOWSTATETRANSITIONS("WorkflowStateTransitions"),
-  DURABLEMAILBOXMESSAGES("DurableMailboxMessages");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class MessageClass {
+  /** The schema string "BestEffortTelemetry". */
+  public static final MessageClass BESTEFFORTTELEMETRY = new MessageClass("BestEffortTelemetry");
+  /** The schema string "OrdinaryNotifications". */
+  public static final MessageClass ORDINARYNOTIFICATIONS = new MessageClass("OrdinaryNotifications");
+  /** The schema string "WorkflowStateTransitions". */
+  public static final MessageClass WORKFLOWSTATETRANSITIONS = new MessageClass("WorkflowStateTransitions");
+  /** The schema string "DurableMailboxMessages". */
+  public static final MessageClass DURABLEMAILBOXMESSAGES = new MessageClass("DurableMailboxMessages");
+
+  private static final List<MessageClass> VALUES = List.of(BESTEFFORTTELEMETRY, ORDINARYNOTIFICATIONS, WORKFLOWSTATETRANSITIONS, DURABLEMAILBOXMESSAGES);
 
   private final String value;
 
-  MessageClass(String value) {
+  private MessageClass(String value) {
     this.value = value;
   }
 
@@ -24,10 +30,30 @@ public enum MessageClass {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static MessageClass[] values() {
+    return VALUES.toArray(new MessageClass[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static MessageClass fromValue(String value) {
-    for (MessageClass candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown MessageClass value: " + value);
+    for (MessageClass candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new MessageClass(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof MessageClass that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

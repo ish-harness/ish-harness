@@ -54,7 +54,7 @@ def setter(method: str, key: str, jt: str, nullable: bool, scope: str) -> list[s
     target = 'payload.withObject("model")' if scope == "model" else "payload"
     L = [f"    /** Sets {'model.' if scope == 'model' else ''}{key}. */", f"    public AgentRequest {method}({jt} value) {{"]
     if jt not in ("boolean", "long", "double") and not (jt == "String" and nullable):
-        L.append('      Objects.requireNonNull(value, "value");')
+        L.append('      IshClient.AgentRules.required("value", value);')
     if jt in ("String", "boolean", "long", "double"):
         L.append(f'      {target}.put("{key}", value);')
     elif jt == "JsonNode":
@@ -78,7 +78,7 @@ def tool_class(spec) -> str:
          f"    private static final Set<String> FIELDS = Set.of({known});",
          "    private final ObjectNode value = JSON.createObjectNode();",
          "    private CancellableToolHandler handler;", "",
-         "    public Tool(String name) {", '      value.put("name", Objects.requireNonNull(name, "name"));', "    }", ""]
+         "    public Tool(String name) {", '      value.put("name", IshClient.AgentRules.required("name", name));', "    }", ""]
     for key in props:
         method = camel_key(key)
         jt, _ = java_kind(key, props[key])
@@ -91,13 +91,13 @@ def tool_class(spec) -> str:
         L.append(f"    /** Sets {key}. */")
         L.append(f"    public Tool {method}({jt} item) {{")
         if jt == "String":
-            L.append(f'      value.put("{key}", Objects.requireNonNull(item, "{key}"));')
+            L.append(f'      value.put("{key}", IshClient.AgentRules.required("{key}", item));')
         elif jt in ("boolean", "long", "double"):
             L.append(f'      value.put("{key}", item);')
         elif jt == "JsonNode":
-            L.append(f'      value.set("{key}", Objects.requireNonNull(item, "{key}").deepCopy());')
+            L.append(f'      value.set("{key}", IshClient.AgentRules.required("{key}", item).deepCopy());')
         else:
-            L.append(f'      value.set("{key}", JSON.valueToTree(Objects.requireNonNull(item, "{key}")));')
+            L.append(f'      value.set("{key}", JSON.valueToTree(IshClient.AgentRules.required("{key}", item)));')
         L += ["      return this;", "    }", ""]
         L.append(f"    /** The {key}, or null when unset. */")
         L.append(f"    public {boxed} {method}() {{")
@@ -122,7 +122,7 @@ def setters_text(spec) -> str:
             L += setter(method, key, ref, False, "top") + setter(method, key, "JsonNode", False, "top")
             L += [f"    /** Sets {key} by {member}: the shorthand of {{\"{member}\": &lt;string&gt;}}, which Rust resolves (agent.run). */",
                   f"    public AgentRequest {method}(String {member}) {{",
-                  f'      return {method}(JSON.getNodeFactory().textNode(Objects.requireNonNull({member}, "{member}")));', "    }", ""]
+                  f'      return {method}(JSON.getNodeFactory().textNode(IshClient.AgentRules.required("{member}", {member})));', "    }", ""]
             continue
         jt, nullable = java_kind(key, props[key])
         L += setter(method, key, jt, nullable, "top")
@@ -180,8 +180,8 @@ public final class ModelCascade {
 
   /** Normalises providers (Rust @@NORMALIZE_OP@@) on the process-wide native library. */
   public ModelCascade(List<JsonNode> providers) {
-    Objects.requireNonNull(providers, "providers");
-    for (JsonNode provider : providers) Objects.requireNonNull(provider, "provider");
+    IshClient.AgentRules.required("providers", providers);
+    for (JsonNode provider : providers) IshClient.AgentRules.required("provider", provider);
     JsonNode normalized = Functions.abiInvoke(OpNames.@@NORMALIZE_CONST@@, JSON.valueToTree(Map.of("providers", providers)));
     normalized.path("providers").forEach(item -> this.providers.add(item.deepCopy()));
   }
@@ -223,8 +223,8 @@ public final class Agent {
   private final IshClient.AgentRequest request;
 
   public Agent(IshClient client, IshClient.AgentRequest request) {
-    this.client = Objects.requireNonNull(client, "client");
-    this.request = Objects.requireNonNull(request, "request");
+    this.client = Functions.requireClient(client);
+    this.request = IshClient.AgentRules.required("request", request);
   }
 
   /** The agent's name (its request's agent_name), or null when it has none. */
@@ -238,7 +238,7 @@ public final class Agent {
    * the request's persistence_handle), or null when there is none. */
   public PersistenceSnapshotGetResumeClaimResponseClaim getResumeClaim(String snapshotId) {
     return client.persistenceSnapshotGetResumeClaim(PersistenceSnapshotGetResumeClaimRequest.builder().handle(persistenceHandle())
-        .snapshotId(Objects.requireNonNull(snapshotId, "snapshotId")).build()).claim();
+        .snapshotId(IshClient.AgentRules.required("snapshotId", snapshotId)).build()).claim();
   }
 
   /** Reconciles a resume claim left by a stopped process (persistence.snapshot.reconcile_resume on the request's
@@ -263,7 +263,7 @@ public final class Agent {
   }
 
   private IshClient.AgentRequest prompted(String prompt) {
-    return request.withUserPrompt(Objects.requireNonNull(prompt, "prompt"));
+    return request.withUserPrompt(IshClient.AgentRules.required("prompt", prompt));
   }
 }
 """

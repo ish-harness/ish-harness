@@ -5,29 +5,51 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. A value a newer Rust adds decodes as UNKNOWN_VALUE. */
-public enum LifecycleObserverKind {
-  METRICS("metrics"),
-  OTEL_EXPORTER("otel_exporter"),
-  /** A value this SDK does not know, sent by a newer Rust; it has no schema string. */
-  UNKNOWN_VALUE(null);
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class LifecycleObserverKind {
+  /** The schema string "metrics". */
+  public static final LifecycleObserverKind METRICS = new LifecycleObserverKind("metrics");
+  /** The schema string "otel_exporter". */
+  public static final LifecycleObserverKind OTEL_EXPORTER = new LifecycleObserverKind("otel_exporter");
+
+  private static final List<LifecycleObserverKind> VALUES = List.of(METRICS, OTEL_EXPORTER);
 
   private final String value;
 
-  LifecycleObserverKind(String value) {
+  private LifecycleObserverKind(String value) {
     this.value = value;
   }
 
-  /** The schema string (null for UNKNOWN_VALUE). */
+  /** The schema string. */
   @JsonValue
   public String value() {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is UNKNOWN_VALUE. */
+  /** The known values, in schema order. */
+  public static LifecycleObserverKind[] values() {
+    return VALUES.toArray(new LifecycleObserverKind[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static LifecycleObserverKind fromValue(String value) {
-    for (LifecycleObserverKind candidate : values()) if (candidate.value != null && candidate.value.equals(value)) return candidate;
-    return UNKNOWN_VALUE;
+    for (LifecycleObserverKind candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new LifecycleObserverKind(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof LifecycleObserverKind that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

@@ -384,7 +384,6 @@
           "sig": "self, fields, cancellation_token=None, on_event=None",
           "doc": "One agent.run; with `on_event` Rust hands it each stream event of the run, one at a time (a failing on_event ends the run with stream_handler_failed).",
           "body": [
-            "_refuse_on_loop(\"NativeRunner.run_sync\")",
             "return self._execute(self._payload(fields), cancellation_token, on_event)"
           ]
         },

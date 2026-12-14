@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "description": "Per-callable source evidence ledger linking each portable SDK declaration to its SDK body, binding or bridge, and Rust capability implementation. This is static source evidence, not an executable interprocedural call graph or proof of all runtime branches.",
-  "call_path_count": 4067,
+  "call_path_count": 4107,
   "call_paths": [
     {
       "id": "951d4a76c3b8e5f134d3aa94a26c426cd29c726d32715e22e94370900f6bc2d3",
@@ -174,7 +174,7 @@
       }
     },
     {
-      "id": "8eb55dc7943e60dfc2c318d7f33afd957bfd94494ca560ff3fd8c6c828b55d75",
+      "id": "2e5281a8d1224d1da37c5f9caaa9905488ba9a495706d2286a10081b6571f9e1",
       "sdk": "python",
       "public_path": "ish.client.IshClient.a2a_endpoint_register",
       "sdk_sources": [
@@ -203,7 +203,7 @@
       }
     },
     {
-      "id": "b289c1ad856f2a70d37a1af15caac37d91e98e5a614a72dc6d76f2fcea644384",
+      "id": "9b9dd944f0a8c7a5e7d242bb807a6df0eded339230fd93d8cba37ba410e4e00a",
       "sdk": "python",
       "public_path": "ish.client.IshClient.a2a_endpoint_register_async",
       "sdk_sources": [
@@ -1676,6 +1676,60 @@
           "source": "sdks/python/src/ish/client.py",
           "operation": "agent.stream.result",
           "symbol": "agent_stream_result_async"
+        }
+      }
+    },
+    {
+      "id": "cea78a8241aeb373eb953d9fb2ef320ace41ea8199637a84d51b49125c9be015",
+      "sdk": "python",
+      "public_path": "ish.client.IshClient.agent_subagent_require_executor",
+      "sdk_sources": [
+        "sdks/python/src/ish/client.py"
+      ],
+      "bridge_source": "sdks/python/src/ish/abi.py",
+      "rust_capability": "agent.subagent.require_executor",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "method",
+      "invocation_kind": "direct_abi_operation",
+      "invocation_note": "Method-level path was captured by the Python source audit.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/agent_runner_rules.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "python_source_audit",
+        "evidence": {
+          "kind": "direct_abi_operation",
+          "source": "sdks/python/src/ish/client.py",
+          "operation": "agent.subagent.require_executor",
+          "symbol": "agent_subagent_require_executor"
+        }
+      }
+    },
+    {
+      "id": "770727db636716aedfe5cf676fa364c23c2bfcb60a2f188a02d36fe6d4aa86a5",
+      "sdk": "python",
+      "public_path": "ish.client.IshClient.agent_subagent_require_executor_async",
+      "sdk_sources": [
+        "sdks/python/src/ish/client.py"
+      ],
+      "bridge_source": "sdks/python/src/ish/abi.py",
+      "rust_capability": "agent.subagent.require_executor",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "method",
+      "invocation_kind": "direct_abi_operation",
+      "invocation_note": "Method-level path was captured by the Python source audit.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/agent_runner_rules.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "python_source_audit",
+        "evidence": {
+          "kind": "direct_abi_operation",
+          "source": "sdks/python/src/ish/client.py",
+          "operation": "agent.subagent.require_executor",
+          "symbol": "agent_subagent_require_executor_async"
         }
       }
     },
@@ -12444,62 +12498,6 @@
       }
     },
     {
-      "id": "82e82849054c2e8e3f291f0d0bcf54d33c382d0ce0a0d1dc31c72a8e31f47d38",
-      "sdk": "python",
-      "public_path": "ish.client.IshClient.host_blocking_call_in_async_context",
-      "sdk_sources": [
-        "sdks/python/src/ish/client.py"
-      ],
-      "bridge_source": "sdks/python/src/ish/abi.py",
-      "rust_capability": "host.blocking_call_in_async_context",
-      "rust_capability_kind": "abi_operation",
-      "declaration_kind": "method",
-      "invocation_kind": "direct_abi_operation",
-      "invocation_note": "Method-level path was captured by the Python source audit.",
-      "rust_sources": [
-        "crates/ish-core/src/ffi.rs",
-        "crates/ish-core/src/ffi/completion_v2_tests.rs"
-      ],
-      "evidence_kind": "audited_declaration_to_implementation_path",
-      "call_evidence": {
-        "kind": "python_source_audit",
-        "evidence": {
-          "kind": "direct_abi_operation",
-          "source": "sdks/python/src/ish/client.py",
-          "operation": "host.blocking_call_in_async_context",
-          "symbol": "host_blocking_call_in_async_context"
-        }
-      }
-    },
-    {
-      "id": "8d64b0909dc4ca4a2f6a01554c531ff04fb56c7082b93810d8a8bce7ed2c8404",
-      "sdk": "python",
-      "public_path": "ish.client.IshClient.host_blocking_call_in_async_context_async",
-      "sdk_sources": [
-        "sdks/python/src/ish/client.py"
-      ],
-      "bridge_source": "sdks/python/src/ish/abi.py",
-      "rust_capability": "host.blocking_call_in_async_context",
-      "rust_capability_kind": "abi_operation",
-      "declaration_kind": "method",
-      "invocation_kind": "direct_abi_operation",
-      "invocation_note": "Method-level path was captured by the Python source audit.",
-      "rust_sources": [
-        "crates/ish-core/src/ffi.rs",
-        "crates/ish-core/src/ffi/completion_v2_tests.rs"
-      ],
-      "evidence_kind": "audited_declaration_to_implementation_path",
-      "call_evidence": {
-        "kind": "python_source_audit",
-        "evidence": {
-          "kind": "direct_abi_operation",
-          "source": "sdks/python/src/ish/client.py",
-          "operation": "host.blocking_call_in_async_context",
-          "symbol": "host_blocking_call_in_async_context_async"
-        }
-      }
-    },
-    {
       "id": "6fcddf14deecc08c4c3295c90539ac1bff88769d4c550e54580a94e50ad5c293",
       "sdk": "python",
       "public_path": "ish.client.IshClient.host_handlers_add",
@@ -12552,6 +12550,114 @@
           "source": "sdks/python/src/ish/client.py",
           "operation": "host.handlers.add",
           "symbol": "host_handlers_add_async"
+        }
+      }
+    },
+    {
+      "id": "9bf1c419d78c3b3ef1369bccf9a1aca35984412e1bc04af035ca6b5717854c04",
+      "sdk": "python",
+      "public_path": "ish.client.IshClient.host_options_validate",
+      "sdk_sources": [
+        "sdks/python/src/ish/client.py"
+      ],
+      "bridge_source": "sdks/python/src/ish/abi.py",
+      "rust_capability": "host.options.validate",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "method",
+      "invocation_kind": "direct_abi_operation",
+      "invocation_note": "Method-level path was captured by the Python source audit.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/host_argument_checks.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "python_source_audit",
+        "evidence": {
+          "kind": "direct_abi_operation",
+          "source": "sdks/python/src/ish/client.py",
+          "operation": "host.options.validate",
+          "symbol": "host_options_validate"
+        }
+      }
+    },
+    {
+      "id": "2527d3ecc14e6509588631a6240e1df98aaf28f43ca84bf44ef47d2934227d0f",
+      "sdk": "python",
+      "public_path": "ish.client.IshClient.host_options_validate_async",
+      "sdk_sources": [
+        "sdks/python/src/ish/client.py"
+      ],
+      "bridge_source": "sdks/python/src/ish/abi.py",
+      "rust_capability": "host.options.validate",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "method",
+      "invocation_kind": "direct_abi_operation",
+      "invocation_note": "Method-level path was captured by the Python source audit.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/host_argument_checks.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "python_source_audit",
+        "evidence": {
+          "kind": "direct_abi_operation",
+          "source": "sdks/python/src/ish/client.py",
+          "operation": "host.options.validate",
+          "symbol": "host_options_validate_async"
+        }
+      }
+    },
+    {
+      "id": "fec40b5767c2d966ded911952a4141abef70e2ecb1cc4de9a766df15d02fb10f",
+      "sdk": "python",
+      "public_path": "ish.client.IshClient.host_value_require",
+      "sdk_sources": [
+        "sdks/python/src/ish/client.py"
+      ],
+      "bridge_source": "sdks/python/src/ish/abi.py",
+      "rust_capability": "host.value.require",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "method",
+      "invocation_kind": "direct_abi_operation",
+      "invocation_note": "Method-level path was captured by the Python source audit.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/host_argument_checks.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "python_source_audit",
+        "evidence": {
+          "kind": "direct_abi_operation",
+          "source": "sdks/python/src/ish/client.py",
+          "operation": "host.value.require",
+          "symbol": "host_value_require"
+        }
+      }
+    },
+    {
+      "id": "f0a8bab3a5fc15036cb21a98e2dbc6fb1017e8a69399d6bcf8ed332a42e987b9",
+      "sdk": "python",
+      "public_path": "ish.client.IshClient.host_value_require_async",
+      "sdk_sources": [
+        "sdks/python/src/ish/client.py"
+      ],
+      "bridge_source": "sdks/python/src/ish/abi.py",
+      "rust_capability": "host.value.require",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "method",
+      "invocation_kind": "direct_abi_operation",
+      "invocation_note": "Method-level path was captured by the Python source audit.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/host_argument_checks.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "python_source_audit",
+        "evidence": {
+          "kind": "direct_abi_operation",
+          "source": "sdks/python/src/ish/client.py",
+          "operation": "host.value.require",
+          "symbol": "host_value_require_async"
         }
       }
     },
@@ -13608,6 +13714,60 @@
           "source": "sdks/python/src/ish/client.py",
           "operation": "mcp.server.handle",
           "symbol": "mcp_server_handle_async"
+        }
+      }
+    },
+    {
+      "id": "4c127f3b8baec27ea6631c701b7794107397f73b3315a7f72e87ac87c5375dc0",
+      "sdk": "python",
+      "public_path": "ish.client.IshClient.mcp_server_register",
+      "sdk_sources": [
+        "sdks/python/src/ish/client.py"
+      ],
+      "bridge_source": "sdks/python/src/ish/abi.py",
+      "rust_capability": "mcp.server.register",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "method",
+      "invocation_kind": "direct_abi_operation",
+      "invocation_note": "Method-level path was captured by the Python source audit.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/mcp.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "python_source_audit",
+        "evidence": {
+          "kind": "direct_abi_operation",
+          "source": "sdks/python/src/ish/client.py",
+          "operation": "mcp.server.register",
+          "symbol": "mcp_server_register"
+        }
+      }
+    },
+    {
+      "id": "4d439580196bdc8a69ba32e60878c000355de13d55c407186e923a0728486c82",
+      "sdk": "python",
+      "public_path": "ish.client.IshClient.mcp_server_register_async",
+      "sdk_sources": [
+        "sdks/python/src/ish/client.py"
+      ],
+      "bridge_source": "sdks/python/src/ish/abi.py",
+      "rust_capability": "mcp.server.register",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "method",
+      "invocation_kind": "direct_abi_operation",
+      "invocation_note": "Method-level path was captured by the Python source audit.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/mcp.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "python_source_audit",
+        "evidence": {
+          "kind": "direct_abi_operation",
+          "source": "sdks/python/src/ish/client.py",
+          "operation": "mcp.server.register",
+          "symbol": "mcp_server_register_async"
         }
       }
     },
@@ -15196,6 +15356,60 @@
       }
     },
     {
+      "id": "20f0d686f6298aaf078fd63aba1c54a4d23394e64dd768f2d06db3053b433234",
+      "sdk": "python",
+      "public_path": "ish.client.IshClient.model_argument_check",
+      "sdk_sources": [
+        "sdks/python/src/ish/client.py"
+      ],
+      "bridge_source": "sdks/python/src/ish/abi.py",
+      "rust_capability": "model.argument.check",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "method",
+      "invocation_kind": "direct_abi_operation",
+      "invocation_note": "Method-level path was captured by the Python source audit.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/host_argument_checks.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "python_source_audit",
+        "evidence": {
+          "kind": "direct_abi_operation",
+          "source": "sdks/python/src/ish/client.py",
+          "operation": "model.argument.check",
+          "symbol": "model_argument_check"
+        }
+      }
+    },
+    {
+      "id": "4f769200d19102a38c2a71cfd29c83f3752f1ce9209b90abba1b1a76efa840d9",
+      "sdk": "python",
+      "public_path": "ish.client.IshClient.model_argument_check_async",
+      "sdk_sources": [
+        "sdks/python/src/ish/client.py"
+      ],
+      "bridge_source": "sdks/python/src/ish/abi.py",
+      "rust_capability": "model.argument.check",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "method",
+      "invocation_kind": "direct_abi_operation",
+      "invocation_note": "Method-level path was captured by the Python source audit.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/host_argument_checks.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "python_source_audit",
+        "evidence": {
+          "kind": "direct_abi_operation",
+          "source": "sdks/python/src/ish/client.py",
+          "operation": "model.argument.check",
+          "symbol": "model_argument_check_async"
+        }
+      }
+    },
+    {
       "id": "40e92756c5f01759c2d798445d59530006c1815e27d04702e8577da3ac18fbb5",
       "sdk": "python",
       "public_path": "ish.client.IshClient.model_cacheable_text",
@@ -15667,14 +15881,12 @@
           "binding": {
             "source": "sdks/python/src/ish/_ish_core.py",
             "symbol": "NativeSqliteWalLogger.from_connector",
-            "operations": [
-              "host.blocking_call_in_async_context"
-            ],
+            "operations": [],
             "entry_points": [
               "ish_ffi_persistence_open_connector_completion"
             ]
           },
-          "trace": "IshClient.open_storage_connector reaches the generated _ish_core NativeSqliteWalLogger.from_connector, which marshals to the C ABI host.blocking_call_in_async_context; the Rust implementation behind the ABI is proven by the ABI gates.",
+          "trace": "IshClient.open_storage_connector reaches the generated _ish_core NativeSqliteWalLogger.from_connector, which marshals to the C ABI entry point ish_ffi_persistence_open_connector_completion; the Rust implementation behind the ABI is proven by the ABI gates.",
           "path": [
             "ish.client.IshClient.open_storage_connector",
             "_open_storage_connector"
@@ -16593,6 +16805,60 @@
           "source": "sdks/python/src/ish/client.py",
           "operation": "permissions.remove",
           "symbol": "permissions_remove_async"
+        }
+      }
+    },
+    {
+      "id": "a9afbcf8ab5c4f4351649afbfe9a9d3123fc8d7040dd856f7ce8c8714f24f26f",
+      "sdk": "python",
+      "public_path": "ish.client.IshClient.persistence_argument_check",
+      "sdk_sources": [
+        "sdks/python/src/ish/client.py"
+      ],
+      "bridge_source": "sdks/python/src/ish/abi.py",
+      "rust_capability": "persistence.argument.check",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "method",
+      "invocation_kind": "direct_abi_operation",
+      "invocation_note": "Method-level path was captured by the Python source audit.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/storage_rules.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "python_source_audit",
+        "evidence": {
+          "kind": "direct_abi_operation",
+          "source": "sdks/python/src/ish/client.py",
+          "operation": "persistence.argument.check",
+          "symbol": "persistence_argument_check"
+        }
+      }
+    },
+    {
+      "id": "7f7fbd3bcc4e5b4aa395b63d3afdb0817a9ed79a8018db4932af653ef4e6c8ab",
+      "sdk": "python",
+      "public_path": "ish.client.IshClient.persistence_argument_check_async",
+      "sdk_sources": [
+        "sdks/python/src/ish/client.py"
+      ],
+      "bridge_source": "sdks/python/src/ish/abi.py",
+      "rust_capability": "persistence.argument.check",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "method",
+      "invocation_kind": "direct_abi_operation",
+      "invocation_note": "Method-level path was captured by the Python source audit.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/storage_rules.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "python_source_audit",
+        "evidence": {
+          "kind": "direct_abi_operation",
+          "source": "sdks/python/src/ish/client.py",
+          "operation": "persistence.argument.check",
+          "symbol": "persistence_argument_check_async"
         }
       }
     },
@@ -23331,6 +23597,62 @@
       }
     },
     {
+      "id": "eda754aa2b1576306a20f27d1f1678996fb1f5481c910f75867271aa3a662e4d",
+      "sdk": "python",
+      "public_path": "ish.client.IshClient.stream_demand_validate",
+      "sdk_sources": [
+        "sdks/python/src/ish/client.py"
+      ],
+      "bridge_source": "sdks/python/src/ish/abi.py",
+      "rust_capability": "stream.demand.validate",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "method",
+      "invocation_kind": "direct_abi_operation",
+      "invocation_note": "Method-level path was captured by the Python source audit.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/portable_helpers.rs",
+        "crates/ish-core/src/ffi/portable_helpers_tests.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "python_source_audit",
+        "evidence": {
+          "kind": "direct_abi_operation",
+          "source": "sdks/python/src/ish/client.py",
+          "operation": "stream.demand.validate",
+          "symbol": "stream_demand_validate"
+        }
+      }
+    },
+    {
+      "id": "451b82c6f277be3cdb61bffa40ff17eee2e8dc62be4186d281429b7af36ba297",
+      "sdk": "python",
+      "public_path": "ish.client.IshClient.stream_demand_validate_async",
+      "sdk_sources": [
+        "sdks/python/src/ish/client.py"
+      ],
+      "bridge_source": "sdks/python/src/ish/abi.py",
+      "rust_capability": "stream.demand.validate",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "method",
+      "invocation_kind": "direct_abi_operation",
+      "invocation_note": "Method-level path was captured by the Python source audit.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/portable_helpers.rs",
+        "crates/ish-core/src/ffi/portable_helpers_tests.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "python_source_audit",
+        "evidence": {
+          "kind": "direct_abi_operation",
+          "source": "sdks/python/src/ish/client.py",
+          "operation": "stream.demand.validate",
+          "symbol": "stream_demand_validate_async"
+        }
+      }
+    },
+    {
       "id": "8b0c3633b1a1014ccd315b1873fdab8721f955f953b9c6b8d58d22fbb25b3955",
       "sdk": "python",
       "public_path": "ish.client.IshClient.stream_sse",
@@ -28336,6 +28658,62 @@
           "symbol": "_Dto",
           "operation": "agent.stream.result",
           "trace": "AgentStreamResultResponse inherits _Dto.__init__, which stores the fields as the JSON object of Rust agent.stream.result's schema; Rust validates it when the operation runs."
+        }
+      }
+    },
+    {
+      "id": "4181ca6b6f35e38ccf698f9b3b8db60cc6161a61f71d1545fb01e98c22f88422",
+      "sdk": "python",
+      "public_path": "ish.dto.AgentSubagentRequireExecutorRequest.__init__",
+      "sdk_sources": [
+        "sdks/python/src/ish/dto.py"
+      ],
+      "bridge_source": "sdks/python/src/ish/abi.py",
+      "rust_capability": "agent.subagent.require_executor",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "constructor",
+      "invocation_kind": "python_inherited_method",
+      "invocation_note": "Method-level path was captured by the Python source audit.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/agent_runner_rules.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "python_source_audit",
+        "evidence": {
+          "kind": "python_inherited_method",
+          "source": "sdks/python/src/ish/dto.py",
+          "symbol": "_Dto",
+          "operation": "agent.subagent.require_executor",
+          "trace": "AgentSubagentRequireExecutorRequest inherits _Dto.__init__, which stores the fields as the JSON object of Rust agent.subagent.require_executor's schema; Rust validates it when the operation runs."
+        }
+      }
+    },
+    {
+      "id": "0141496d1d3e778f0685da9ce90e70fe4d4bb7a1e092c37342bdd4f8464e4d6a",
+      "sdk": "python",
+      "public_path": "ish.dto.AgentSubagentRequireExecutorResponse.__init__",
+      "sdk_sources": [
+        "sdks/python/src/ish/dto.py"
+      ],
+      "bridge_source": "sdks/python/src/ish/abi.py",
+      "rust_capability": "agent.subagent.require_executor",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "constructor",
+      "invocation_kind": "python_inherited_method",
+      "invocation_note": "Method-level path was captured by the Python source audit.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/agent_runner_rules.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "python_source_audit",
+        "evidence": {
+          "kind": "python_inherited_method",
+          "source": "sdks/python/src/ish/dto.py",
+          "symbol": "_Dto",
+          "operation": "agent.subagent.require_executor",
+          "trace": "AgentSubagentRequireExecutorResponse inherits _Dto.__init__, which stores the fields as the JSON object of Rust agent.subagent.require_executor's schema; Rust validates it when the operation runs."
         }
       }
     },
@@ -42488,64 +42866,6 @@
       }
     },
     {
-      "id": "292b3daf3cb526bd37902d4f8ce205966f67124cd784e2b508da7f8b4c9841aa",
-      "sdk": "python",
-      "public_path": "ish.dto.HostBlockingCallInAsyncContextRequest.__init__",
-      "sdk_sources": [
-        "sdks/python/src/ish/dto.py"
-      ],
-      "bridge_source": "sdks/python/src/ish/abi.py",
-      "rust_capability": "host.blocking_call_in_async_context",
-      "rust_capability_kind": "abi_operation",
-      "declaration_kind": "constructor",
-      "invocation_kind": "python_inherited_method",
-      "invocation_note": "Method-level path was captured by the Python source audit.",
-      "rust_sources": [
-        "crates/ish-core/src/ffi.rs",
-        "crates/ish-core/src/ffi/completion_v2_tests.rs"
-      ],
-      "evidence_kind": "audited_declaration_to_implementation_path",
-      "call_evidence": {
-        "kind": "python_source_audit",
-        "evidence": {
-          "kind": "python_inherited_method",
-          "source": "sdks/python/src/ish/dto.py",
-          "symbol": "_Dto",
-          "operation": "host.blocking_call_in_async_context",
-          "trace": "HostBlockingCallInAsyncContextRequest inherits _Dto.__init__, which stores the fields as the JSON object of Rust host.blocking_call_in_async_context's schema; Rust validates it when the operation runs."
-        }
-      }
-    },
-    {
-      "id": "2be3cc600339a3ee19cc5e4c130de8d2d4f813dbab81960bfb2a301ab96adc2a",
-      "sdk": "python",
-      "public_path": "ish.dto.HostBlockingCallInAsyncContextResponse.__init__",
-      "sdk_sources": [
-        "sdks/python/src/ish/dto.py"
-      ],
-      "bridge_source": "sdks/python/src/ish/abi.py",
-      "rust_capability": "host.blocking_call_in_async_context",
-      "rust_capability_kind": "abi_operation",
-      "declaration_kind": "constructor",
-      "invocation_kind": "python_inherited_method",
-      "invocation_note": "Method-level path was captured by the Python source audit.",
-      "rust_sources": [
-        "crates/ish-core/src/ffi.rs",
-        "crates/ish-core/src/ffi/completion_v2_tests.rs"
-      ],
-      "evidence_kind": "audited_declaration_to_implementation_path",
-      "call_evidence": {
-        "kind": "python_source_audit",
-        "evidence": {
-          "kind": "python_inherited_method",
-          "source": "sdks/python/src/ish/dto.py",
-          "symbol": "_Dto",
-          "operation": "host.blocking_call_in_async_context",
-          "trace": "HostBlockingCallInAsyncContextResponse inherits _Dto.__init__, which stores the fields as the JSON object of Rust host.blocking_call_in_async_context's schema; Rust validates it when the operation runs."
-        }
-      }
-    },
-    {
       "id": "f373a674b627853511bf70fecc4389402be402f7ec4f8f4c9142d2b7f4b775e4",
       "sdk": "python",
       "public_path": "ish.dto.HostDurableStepOptions.__init__",
@@ -42660,6 +42980,146 @@
           "symbol": "_Dto",
           "operation": "agent.run",
           "trace": "HostModelRequest inherits _Dto.__init__, which stores the fields as the JSON object of Rust agent.run's schema; Rust validates it when the operation runs."
+        }
+      }
+    },
+    {
+      "id": "86a79bc75a07f171c195497d26a8d9604e41088bceb1728be64ae873dc16e42a",
+      "sdk": "python",
+      "public_path": "ish.dto.HostOptionsValidateRequest.__init__",
+      "sdk_sources": [
+        "sdks/python/src/ish/dto.py"
+      ],
+      "bridge_source": "sdks/python/src/ish/abi.py",
+      "rust_capability": "host.options.validate",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "constructor",
+      "invocation_kind": "python_inherited_method",
+      "invocation_note": "Method-level path was captured by the Python source audit.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/host_argument_checks.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "python_source_audit",
+        "evidence": {
+          "kind": "python_inherited_method",
+          "source": "sdks/python/src/ish/dto.py",
+          "symbol": "_Dto",
+          "operation": "host.options.validate",
+          "trace": "HostOptionsValidateRequest inherits _Dto.__init__, which stores the fields as the JSON object of Rust host.options.validate's schema; Rust validates it when the operation runs."
+        }
+      }
+    },
+    {
+      "id": "775e338d6f40f725672fe927e20a604ee4140a0c09438f3b22fc4722a6293253",
+      "sdk": "python",
+      "public_path": "ish.dto.HostOptionsValidateRequestKind.__init__",
+      "sdk_sources": [
+        "sdks/python/src/ish/dto.py"
+      ],
+      "bridge_source": "sdks/python/src/ish/abi.py",
+      "rust_capability": "host.options.validate",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "constructor",
+      "invocation_kind": "python_inherited_method",
+      "invocation_note": "Method-level path was captured by the Python source audit.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/host_argument_checks.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "python_source_audit",
+        "evidence": {
+          "kind": "python_inherited_method",
+          "source": "sdks/python/src/ish/dto.py",
+          "symbol": "_Dto",
+          "operation": "host.options.validate",
+          "trace": "HostOptionsValidateRequestKind inherits _Dto.__init__, which stores the fields as the JSON object of Rust host.options.validate's schema; Rust validates it when the operation runs."
+        }
+      }
+    },
+    {
+      "id": "a2bdb8dab9985f46585e913c104ba7913be5b3d815247260b6d8be4ac808a996",
+      "sdk": "python",
+      "public_path": "ish.dto.HostOptionsValidateResponse.__init__",
+      "sdk_sources": [
+        "sdks/python/src/ish/dto.py"
+      ],
+      "bridge_source": "sdks/python/src/ish/abi.py",
+      "rust_capability": "host.options.validate",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "constructor",
+      "invocation_kind": "python_inherited_method",
+      "invocation_note": "Method-level path was captured by the Python source audit.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/host_argument_checks.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "python_source_audit",
+        "evidence": {
+          "kind": "python_inherited_method",
+          "source": "sdks/python/src/ish/dto.py",
+          "symbol": "_Dto",
+          "operation": "host.options.validate",
+          "trace": "HostOptionsValidateResponse inherits _Dto.__init__, which stores the fields as the JSON object of Rust host.options.validate's schema; Rust validates it when the operation runs."
+        }
+      }
+    },
+    {
+      "id": "e099ceaf824bf2cfbc57ac9617c3a61898bb99dedaafe8c57b08c59acbfdcb6f",
+      "sdk": "python",
+      "public_path": "ish.dto.HostValueRequireRequest.__init__",
+      "sdk_sources": [
+        "sdks/python/src/ish/dto.py"
+      ],
+      "bridge_source": "sdks/python/src/ish/abi.py",
+      "rust_capability": "host.value.require",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "constructor",
+      "invocation_kind": "python_inherited_method",
+      "invocation_note": "Method-level path was captured by the Python source audit.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/host_argument_checks.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "python_source_audit",
+        "evidence": {
+          "kind": "python_inherited_method",
+          "source": "sdks/python/src/ish/dto.py",
+          "symbol": "_Dto",
+          "operation": "host.value.require",
+          "trace": "HostValueRequireRequest inherits _Dto.__init__, which stores the fields as the JSON object of Rust host.value.require's schema; Rust validates it when the operation runs."
+        }
+      }
+    },
+    {
+      "id": "a05ecb257e297b03020abadb995a97643608c7fb11a3c5c76422c1c11dad3030",
+      "sdk": "python",
+      "public_path": "ish.dto.HostValueRequireResponse.__init__",
+      "sdk_sources": [
+        "sdks/python/src/ish/dto.py"
+      ],
+      "bridge_source": "sdks/python/src/ish/abi.py",
+      "rust_capability": "host.value.require",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "constructor",
+      "invocation_kind": "python_inherited_method",
+      "invocation_note": "Method-level path was captured by the Python source audit.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/host_argument_checks.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "python_source_audit",
+        "evidence": {
+          "kind": "python_inherited_method",
+          "source": "sdks/python/src/ish/dto.py",
+          "symbol": "_Dto",
+          "operation": "host.value.require",
+          "trace": "HostValueRequireResponse inherits _Dto.__init__, which stores the fields as the JSON object of Rust host.value.require's schema; Rust validates it when the operation runs."
         }
       }
     },
@@ -44086,6 +44546,62 @@
           "symbol": "_Dto",
           "operation": "mcp.server.handle",
           "trace": "McpServerHandleResponse inherits _Dto.__init__, which stores the fields as the JSON object of Rust mcp.server.handle's schema; Rust validates it when the operation runs."
+        }
+      }
+    },
+    {
+      "id": "c3a09a0b783a504c851329939de3147df5f6396d5e43c20b866753ccea724635",
+      "sdk": "python",
+      "public_path": "ish.dto.McpServerRegisterRequest.__init__",
+      "sdk_sources": [
+        "sdks/python/src/ish/dto.py"
+      ],
+      "bridge_source": "sdks/python/src/ish/abi.py",
+      "rust_capability": "mcp.server.register",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "constructor",
+      "invocation_kind": "python_inherited_method",
+      "invocation_note": "Method-level path was captured by the Python source audit.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/mcp.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "python_source_audit",
+        "evidence": {
+          "kind": "python_inherited_method",
+          "source": "sdks/python/src/ish/dto.py",
+          "symbol": "_Dto",
+          "operation": "mcp.server.register",
+          "trace": "McpServerRegisterRequest inherits _Dto.__init__, which stores the fields as the JSON object of Rust mcp.server.register's schema; Rust validates it when the operation runs."
+        }
+      }
+    },
+    {
+      "id": "3119a0236441af469de0cf08254af32aaa80c2fa627593b0cc9d2234df0104c8",
+      "sdk": "python",
+      "public_path": "ish.dto.McpServerRegisterResponse.__init__",
+      "sdk_sources": [
+        "sdks/python/src/ish/dto.py"
+      ],
+      "bridge_source": "sdks/python/src/ish/abi.py",
+      "rust_capability": "mcp.server.register",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "constructor",
+      "invocation_kind": "python_inherited_method",
+      "invocation_note": "Method-level path was captured by the Python source audit.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/mcp.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "python_source_audit",
+        "evidence": {
+          "kind": "python_inherited_method",
+          "source": "sdks/python/src/ish/dto.py",
+          "symbol": "_Dto",
+          "operation": "mcp.server.register",
+          "trace": "McpServerRegisterResponse inherits _Dto.__init__, which stores the fields as the JSON object of Rust mcp.server.register's schema; Rust validates it when the operation runs."
         }
       }
     },
@@ -45955,6 +46471,90 @@
           "symbol": "_Dto",
           "operation": "metrics.snapshot",
           "trace": "MetricsSnapshotResponse inherits _Dto.__init__, which stores the fields as the JSON object of Rust metrics.snapshot's schema; Rust validates it when the operation runs."
+        }
+      }
+    },
+    {
+      "id": "3a4581b22ede0ad8f2a77ddbb13707bd21a724d1de4a97432a824765a4d7f166",
+      "sdk": "python",
+      "public_path": "ish.dto.ModelArgumentCheckRequest.__init__",
+      "sdk_sources": [
+        "sdks/python/src/ish/dto.py"
+      ],
+      "bridge_source": "sdks/python/src/ish/abi.py",
+      "rust_capability": "model.argument.check",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "constructor",
+      "invocation_kind": "python_inherited_method",
+      "invocation_note": "Method-level path was captured by the Python source audit.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/host_argument_checks.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "python_source_audit",
+        "evidence": {
+          "kind": "python_inherited_method",
+          "source": "sdks/python/src/ish/dto.py",
+          "symbol": "_Dto",
+          "operation": "model.argument.check",
+          "trace": "ModelArgumentCheckRequest inherits _Dto.__init__, which stores the fields as the JSON object of Rust model.argument.check's schema; Rust validates it when the operation runs."
+        }
+      }
+    },
+    {
+      "id": "40bf26971607b7d704a27a34c6735103143a1d8dc65f1b1a2820441efad9db80",
+      "sdk": "python",
+      "public_path": "ish.dto.ModelArgumentCheckRequestField.__init__",
+      "sdk_sources": [
+        "sdks/python/src/ish/dto.py"
+      ],
+      "bridge_source": "sdks/python/src/ish/abi.py",
+      "rust_capability": "model.argument.check",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "constructor",
+      "invocation_kind": "python_inherited_method",
+      "invocation_note": "Method-level path was captured by the Python source audit.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/host_argument_checks.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "python_source_audit",
+        "evidence": {
+          "kind": "python_inherited_method",
+          "source": "sdks/python/src/ish/dto.py",
+          "symbol": "_Dto",
+          "operation": "model.argument.check",
+          "trace": "ModelArgumentCheckRequestField inherits _Dto.__init__, which stores the fields as the JSON object of Rust model.argument.check's schema; Rust validates it when the operation runs."
+        }
+      }
+    },
+    {
+      "id": "94e34e4848edd52ff5856c6a31010838ec67765e858c20995bdf466ce4a5924f",
+      "sdk": "python",
+      "public_path": "ish.dto.ModelArgumentCheckResponse.__init__",
+      "sdk_sources": [
+        "sdks/python/src/ish/dto.py"
+      ],
+      "bridge_source": "sdks/python/src/ish/abi.py",
+      "rust_capability": "model.argument.check",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "constructor",
+      "invocation_kind": "python_inherited_method",
+      "invocation_note": "Method-level path was captured by the Python source audit.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/host_argument_checks.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "python_source_audit",
+        "evidence": {
+          "kind": "python_inherited_method",
+          "source": "sdks/python/src/ish/dto.py",
+          "symbol": "_Dto",
+          "operation": "model.argument.check",
+          "trace": "ModelArgumentCheckResponse inherits _Dto.__init__, which stores the fields as the JSON object of Rust model.argument.check's schema; Rust validates it when the operation runs."
         }
       }
     },
@@ -48051,6 +48651,118 @@
           "symbol": "_Dto",
           "operation": "permissions.remove",
           "trace": "PermissionsRemoveResponse inherits _Dto.__init__, which stores the fields as the JSON object of Rust permissions.remove's schema; Rust validates it when the operation runs."
+        }
+      }
+    },
+    {
+      "id": "de9ff9514ca9847f95c326d536fc5a7fb004ea823e5239bec6dc615b192794f6",
+      "sdk": "python",
+      "public_path": "ish.dto.PersistenceArgumentCheckRequest.__init__",
+      "sdk_sources": [
+        "sdks/python/src/ish/dto.py"
+      ],
+      "bridge_source": "sdks/python/src/ish/abi.py",
+      "rust_capability": "persistence.argument.check",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "constructor",
+      "invocation_kind": "python_inherited_method",
+      "invocation_note": "Method-level path was captured by the Python source audit.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/storage_rules.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "python_source_audit",
+        "evidence": {
+          "kind": "python_inherited_method",
+          "source": "sdks/python/src/ish/dto.py",
+          "symbol": "_Dto",
+          "operation": "persistence.argument.check",
+          "trace": "PersistenceArgumentCheckRequest inherits _Dto.__init__, which stores the fields as the JSON object of Rust persistence.argument.check's schema; Rust validates it when the operation runs."
+        }
+      }
+    },
+    {
+      "id": "4994b9c66bb1e1e04109f3529530b2c6b5690c4a83b73f9693a2eae3b1f23fda",
+      "sdk": "python",
+      "public_path": "ish.dto.PersistenceArgumentCheckRequestArgument.__init__",
+      "sdk_sources": [
+        "sdks/python/src/ish/dto.py"
+      ],
+      "bridge_source": "sdks/python/src/ish/abi.py",
+      "rust_capability": "persistence.argument.check",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "constructor",
+      "invocation_kind": "python_inherited_method",
+      "invocation_note": "Method-level path was captured by the Python source audit.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/storage_rules.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "python_source_audit",
+        "evidence": {
+          "kind": "python_inherited_method",
+          "source": "sdks/python/src/ish/dto.py",
+          "symbol": "_Dto",
+          "operation": "persistence.argument.check",
+          "trace": "PersistenceArgumentCheckRequestArgument inherits _Dto.__init__, which stores the fields as the JSON object of Rust persistence.argument.check's schema; Rust validates it when the operation runs."
+        }
+      }
+    },
+    {
+      "id": "a9da9b6adefa72f3d3bc811a7cdcd7681a389f17c949c9a3ee4098dc521995ee",
+      "sdk": "python",
+      "public_path": "ish.dto.PersistenceArgumentCheckRequestKind.__init__",
+      "sdk_sources": [
+        "sdks/python/src/ish/dto.py"
+      ],
+      "bridge_source": "sdks/python/src/ish/abi.py",
+      "rust_capability": "persistence.argument.check",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "constructor",
+      "invocation_kind": "python_inherited_method",
+      "invocation_note": "Method-level path was captured by the Python source audit.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/storage_rules.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "python_source_audit",
+        "evidence": {
+          "kind": "python_inherited_method",
+          "source": "sdks/python/src/ish/dto.py",
+          "symbol": "_Dto",
+          "operation": "persistence.argument.check",
+          "trace": "PersistenceArgumentCheckRequestKind inherits _Dto.__init__, which stores the fields as the JSON object of Rust persistence.argument.check's schema; Rust validates it when the operation runs."
+        }
+      }
+    },
+    {
+      "id": "53b0727197dd0e4d6a796b20be65cf2e467f042b0e23b01d8c13d0185ba168b9",
+      "sdk": "python",
+      "public_path": "ish.dto.PersistenceArgumentCheckResponse.__init__",
+      "sdk_sources": [
+        "sdks/python/src/ish/dto.py"
+      ],
+      "bridge_source": "sdks/python/src/ish/abi.py",
+      "rust_capability": "persistence.argument.check",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "constructor",
+      "invocation_kind": "python_inherited_method",
+      "invocation_note": "Method-level path was captured by the Python source audit.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/storage_rules.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "python_source_audit",
+        "evidence": {
+          "kind": "python_inherited_method",
+          "source": "sdks/python/src/ish/dto.py",
+          "symbol": "_Dto",
+          "operation": "persistence.argument.check",
+          "trace": "PersistenceArgumentCheckResponse inherits _Dto.__init__, which stores the fields as the JSON object of Rust persistence.argument.check's schema; Rust validates it when the operation runs."
         }
       }
     },
@@ -56791,6 +57503,64 @@
           "symbol": "_Dto",
           "operation": "statistics.percentiles",
           "trace": "StatisticsPercentilesResponse inherits _Dto.__init__, which stores the fields as the JSON object of Rust statistics.percentiles's schema; Rust validates it when the operation runs."
+        }
+      }
+    },
+    {
+      "id": "daf3c9bb4b3ade3bf2e0aa4ddc61c66aba1ac515b7fdb1bf5fa8b124d4c0b064",
+      "sdk": "python",
+      "public_path": "ish.dto.StreamDemandValidateRequest.__init__",
+      "sdk_sources": [
+        "sdks/python/src/ish/dto.py"
+      ],
+      "bridge_source": "sdks/python/src/ish/abi.py",
+      "rust_capability": "stream.demand.validate",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "constructor",
+      "invocation_kind": "python_inherited_method",
+      "invocation_note": "Method-level path was captured by the Python source audit.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/portable_helpers.rs",
+        "crates/ish-core/src/ffi/portable_helpers_tests.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "python_source_audit",
+        "evidence": {
+          "kind": "python_inherited_method",
+          "source": "sdks/python/src/ish/dto.py",
+          "symbol": "_Dto",
+          "operation": "stream.demand.validate",
+          "trace": "StreamDemandValidateRequest inherits _Dto.__init__, which stores the fields as the JSON object of Rust stream.demand.validate's schema; Rust validates it when the operation runs."
+        }
+      }
+    },
+    {
+      "id": "c245a1a33b42fad0c9dd28f1da41a1a7648055c8cb889351b16a4a95ecbbf964",
+      "sdk": "python",
+      "public_path": "ish.dto.StreamDemandValidateResponse.__init__",
+      "sdk_sources": [
+        "sdks/python/src/ish/dto.py"
+      ],
+      "bridge_source": "sdks/python/src/ish/abi.py",
+      "rust_capability": "stream.demand.validate",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "constructor",
+      "invocation_kind": "python_inherited_method",
+      "invocation_note": "Method-level path was captured by the Python source audit.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/portable_helpers.rs",
+        "crates/ish-core/src/ffi/portable_helpers_tests.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "python_source_audit",
+        "evidence": {
+          "kind": "python_inherited_method",
+          "source": "sdks/python/src/ish/dto.py",
+          "symbol": "_Dto",
+          "operation": "stream.demand.validate",
+          "trace": "StreamDemandValidateResponse inherits _Dto.__init__, which stores the fields as the JSON object of Rust stream.demand.validate's schema; Rust validates it when the operation runs."
         }
       }
     },
@@ -74389,8 +75159,8 @@
           {
             "source": "sdks/typescript/src/index.ts",
             "signature": "export function filesystemTools(sandboxOrPath?: LocalSandbox | ProcessSandbox | KernelSandbox | string | null, options: { rootDir?: string } = {}): SandboxToolSet ",
-            "body_excerpt": "{\n  const owned = sandboxOrPath instanceof Object ? undefined : new LocalSandbox({ rootDir: (sandboxOrPath ?? options.rootDir) as string });\n  const handle = ((owned ?? sandboxOrPath) as unknown as { handle: string }).handle; // the Rust sandbox handle the sandbox owns\n  const client = new IshClient();\n  let tools: readonly Tool[];\n  try {\n    tools = bindRustOperationTools(client, client.invoke<ops.SandboxToolsResponse>(Op.SandboxTools, { handle }).tools as unknown as Tool[]);\n  } catch (error) {\n    owned?.close(); // the sandbox opened here has no owner when Rust refuses the tool set\n    throw error;\n  }\n  return new (SandboxToolSet as unknown as new (tools: readonly Tool[], owned: LocalSandbox | undefined) => SandboxToolSet)(tools, owned);\n}",
-            "body_sha256": "f1a7dab6efbc401cc6dc551ee121a512139e74eb88f622dcd8ad5219d537b39b"
+            "body_excerpt": "{\n  const client = new IshClient();\n  // The host fact (is it a sandbox or a path) goes to Rust, which refuses a value that is neither.\n  requireValue(\"sandbox_or_path\", sandboxOrPath, undefined, [sandboxOrPath == null, typeof sandboxOrPath === \"string\", sandboxOrPath instanceof Object].some(Boolean));\n  const owned = sandboxOrPath instanceof Object ? undefined : new LocalSandbox({ rootDir: (sandboxOrPath ?? options.rootDir) as string });\n  const handle = ((owned ?? sandboxOrPath) as unknown as { handle: string }).handle; // the Rust sandbox handle the sandbox owns\n  let tools: readonly Tool[];\n  try {\n    tools = bindRustOperationTools(client, client.invoke<ops.SandboxToolsResponse>(Op.SandboxTools, { handle }).tools as unknown as Tool[]);\n  } catch (error) {\n    owned?.close(); // the sandbox opened here has no owner when Rust refuses the tool set\n    throw error;\n  }\n  return new (SandboxToolSet as unknown as new (tools: readonly Tool[], owned: LocalSandbox | undefined) => SandboxToolSet)(tools, owned);\n}",
+            "body_sha256": "6155aea9f17b54713d12d1fc77c69899f4cefa6cdeb6faf3399f3079206e7fe4"
           }
         ],
         "rust_dispatch_sources": {}
@@ -75612,8 +76382,8 @@
         "kind": "go_ts_source_audit",
         "method_body_evidence": [
           {
-            "body_excerpt": "{\n    this.client.a2aEndpointRegister({ handle: this.handle, name });\n    this.endpoints.set(name, handler);\n  }",
-            "body_sha256": "5e0aff74395171d5d5c76fc7e46058a224206babb8c33f911f079fb918056529",
+            "body_excerpt": "{\n    this.client.a2aEndpointRegister({ handle: this.handle, name, has_handler: handler != null });\n    this.endpoints.set(name, handler);\n  }",
+            "body_sha256": "51ebe703358bdad259add9ec4fcf18895204a9f0ad8dd705d0f9be1027e1705e",
             "signature": "registerEndpoint(name: string, handler: HostHandler): void ",
             "source": "sdks/typescript/src/index.ts"
           }
@@ -85978,8 +86748,8 @@
           {
             "source": "sdks/typescript/src/index.ts",
             "signature": "add(name: string, handler: HostHandler): this ",
-            "body_excerpt": "{\n    this.registered = invokeRustOperation<{ table: string[] }>(Op.HostHandlersAdd, { table: this.registered, names: [name] }).table;\n    this.served.set(name, handler);\n    return this;\n  }",
-            "body_sha256": "4471aa190167540acbbb31405e0c4bf4ad7c5b7293b57c5a551dc062e339c975"
+            "body_excerpt": "{\n    requireValue(\"callable\", handler, \"handler\");\n    this.registered = invokeRustOperation<{ table: string[] }>(Op.HostHandlersAdd, { table: this.registered, names: [name] }).table;\n    this.served.set(name, handler);\n    return this;\n  }",
+            "body_sha256": "fccb86453cbc7d8fafe411ab76690007d43b19a6ee58fd07b5e7ea5c3cd639b7"
           }
         ],
         "rust_dispatch_sources": {}
@@ -88563,6 +89333,80 @@
             "signature": "agentStreamResultAsync(request: ops.AgentStreamResultRequest): Promise<ops.AgentStreamResultResponse> ",
             "body_excerpt": "{\n    return invokeRustOperationAsync<ops.AgentStreamResultResponse>(Op.AgentStreamResult, { ...request });\n  }",
             "body_sha256": "9e0423d90cb89b27964f73e12d06432b7020838c2168bcb42f85fc4507b8dfc6"
+          }
+        ],
+        "rust_dispatch_sources": {}
+      }
+    },
+    {
+      "id": "2134764f264f144975edb69b319f1e27e26acaf7f3d27b21979902540d7e1b07",
+      "sdk": "typescript",
+      "public_path": "ish.IshClient.agentSubagentRequireExecutor",
+      "sdk_sources": [
+        "sdks/typescript/src/index.ts"
+      ],
+      "bridge_source": "sdks/typescript/src/index.ts",
+      "rust_capability": "agent.subagent.require_executor",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "MethodDeclaration",
+      "invocation_kind": "named_delegate",
+      "invocation_note": "Refreshed declaration body was traced through named SDK helpers to the mapped Rust operation.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/agent_runner_rules.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "go_ts_source_audit",
+        "evidence": {
+          "kind": "named_delegate",
+          "actual_operations": [
+            "agent.subagent.require_executor"
+          ],
+          "mapping_assessment": "current_source_helper_chain"
+        },
+        "method_body_evidence": [
+          {
+            "source": "sdks/typescript/src/index.ts",
+            "signature": "agentSubagentRequireExecutor(request: ops.AgentSubagentRequireExecutorRequest): ops.AgentSubagentRequireExecutorResponse ",
+            "body_excerpt": "{\n    return this.invoke<ops.AgentSubagentRequireExecutorResponse>(Op.AgentSubagentRequireExecutor, { ...request } as unknown as StorageJsonObject);\n  }",
+            "body_sha256": "9091669de9b6c657f1ccdb4d9677df5451fe6599302b1cf112a1e606e839c26d"
+          }
+        ],
+        "rust_dispatch_sources": {}
+      }
+    },
+    {
+      "id": "65d8989a8659ef0147bbe8ab8cf97aa39e0847a1b0988ed97a7036a805286c6d",
+      "sdk": "typescript",
+      "public_path": "ish.IshClient.agentSubagentRequireExecutorAsync",
+      "sdk_sources": [
+        "sdks/typescript/src/index.ts"
+      ],
+      "bridge_source": "sdks/typescript/src/index.ts",
+      "rust_capability": "agent.subagent.require_executor",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "MethodDeclaration",
+      "invocation_kind": "named_delegate",
+      "invocation_note": "Refreshed declaration body was traced through named SDK helpers to the mapped Rust operation.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/agent_runner_rules.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "go_ts_source_audit",
+        "evidence": {
+          "kind": "named_delegate",
+          "actual_operations": [
+            "agent.subagent.require_executor"
+          ],
+          "mapping_assessment": "current_source_helper_chain"
+        },
+        "method_body_evidence": [
+          {
+            "source": "sdks/typescript/src/index.ts",
+            "signature": "agentSubagentRequireExecutorAsync(request: ops.AgentSubagentRequireExecutorRequest): Promise<ops.AgentSubagentRequireExecutorResponse> ",
+            "body_excerpt": "{\n    return invokeRustOperationAsync<ops.AgentSubagentRequireExecutorResponse>(Op.AgentSubagentRequireExecutor, { ...request });\n  }",
+            "body_sha256": "89b544372019d8230f521b5cc6d03e82477abda9bc1ad9709d4208c1a290e738"
           }
         ],
         "rust_dispatch_sources": {}
@@ -103225,82 +104069,6 @@
       }
     },
     {
-      "id": "93b42b19372b051a350f0944a27b6edf13ca587f99c177fe135bffcc5786bf91",
-      "sdk": "typescript",
-      "public_path": "ish.IshClient.hostBlockingCallInAsyncContext",
-      "sdk_sources": [
-        "sdks/typescript/src/index.ts"
-      ],
-      "bridge_source": "sdks/typescript/src/index.ts",
-      "rust_capability": "host.blocking_call_in_async_context",
-      "rust_capability_kind": "abi_operation",
-      "declaration_kind": "MethodDeclaration",
-      "invocation_kind": "named_delegate",
-      "invocation_note": "Refreshed declaration body was traced through named SDK helpers to the mapped Rust operation.",
-      "rust_sources": [
-        "crates/ish-core/src/ffi.rs",
-        "crates/ish-core/src/ffi/completion_v2_tests.rs"
-      ],
-      "evidence_kind": "audited_declaration_to_implementation_path",
-      "call_evidence": {
-        "kind": "go_ts_source_audit",
-        "evidence": {
-          "kind": "named_delegate",
-          "actual_operations": [
-            "host.blocking_call_in_async_context"
-          ],
-          "mapping_assessment": "current_source_helper_chain"
-        },
-        "method_body_evidence": [
-          {
-            "source": "sdks/typescript/src/index.ts",
-            "signature": "hostBlockingCallInAsyncContext(request: ops.HostBlockingCallInAsyncContextRequest): ops.HostBlockingCallInAsyncContextResponse ",
-            "body_excerpt": "{\n    return this.invoke<ops.HostBlockingCallInAsyncContextResponse>(Op.HostBlockingCallInAsyncContext, { ...request } as unknown as StorageJsonObject);\n  }",
-            "body_sha256": "e0942dd77bf6d6a3083ce2bf956fbc871e446802221c1186a17a21959ecee89b"
-          }
-        ],
-        "rust_dispatch_sources": {}
-      }
-    },
-    {
-      "id": "944d7083066a7a1cbebb8b186f36a636b02d8957d2369dfd179a66a69399d68b",
-      "sdk": "typescript",
-      "public_path": "ish.IshClient.hostBlockingCallInAsyncContextAsync",
-      "sdk_sources": [
-        "sdks/typescript/src/index.ts"
-      ],
-      "bridge_source": "sdks/typescript/src/index.ts",
-      "rust_capability": "host.blocking_call_in_async_context",
-      "rust_capability_kind": "abi_operation",
-      "declaration_kind": "MethodDeclaration",
-      "invocation_kind": "named_delegate",
-      "invocation_note": "Refreshed declaration body was traced through named SDK helpers to the mapped Rust operation.",
-      "rust_sources": [
-        "crates/ish-core/src/ffi.rs",
-        "crates/ish-core/src/ffi/completion_v2_tests.rs"
-      ],
-      "evidence_kind": "audited_declaration_to_implementation_path",
-      "call_evidence": {
-        "kind": "go_ts_source_audit",
-        "evidence": {
-          "kind": "named_delegate",
-          "actual_operations": [
-            "host.blocking_call_in_async_context"
-          ],
-          "mapping_assessment": "current_source_helper_chain"
-        },
-        "method_body_evidence": [
-          {
-            "source": "sdks/typescript/src/index.ts",
-            "signature": "hostBlockingCallInAsyncContextAsync(request: ops.HostBlockingCallInAsyncContextRequest): Promise<ops.HostBlockingCallInAsyncContextResponse> ",
-            "body_excerpt": "{\n    return invokeRustOperationAsync<ops.HostBlockingCallInAsyncContextResponse>(Op.HostBlockingCallInAsyncContext, { ...request });\n  }",
-            "body_sha256": "b6e0050841d5199398b436c567d65f4916c713c86388955191a652ad5b854bf7"
-          }
-        ],
-        "rust_dispatch_sources": {}
-      }
-    },
-    {
       "id": "06c891d2761e71577585025f5bd74eff3efe095bdf9abeaadd328b70d06372fd",
       "sdk": "typescript",
       "public_path": "ish.IshClient.hostHandlersAdd",
@@ -103371,6 +104139,154 @@
             "signature": "hostHandlersAddAsync(request: ops.HostHandlersAddRequest): Promise<ops.HostHandlersAddResponse> ",
             "body_excerpt": "{\n    return invokeRustOperationAsync<ops.HostHandlersAddResponse>(Op.HostHandlersAdd, { ...request });\n  }",
             "body_sha256": "7ff923dadd850747f6d8cb28bb8e927319e2df10cb04b910e9537faee7c7eaf9"
+          }
+        ],
+        "rust_dispatch_sources": {}
+      }
+    },
+    {
+      "id": "c297bd96ecb8ba6395c39b9f1da7644caa39ab15b0b6090de811f5248fa0f385",
+      "sdk": "typescript",
+      "public_path": "ish.IshClient.hostOptionsValidate",
+      "sdk_sources": [
+        "sdks/typescript/src/index.ts"
+      ],
+      "bridge_source": "sdks/typescript/src/index.ts",
+      "rust_capability": "host.options.validate",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "MethodDeclaration",
+      "invocation_kind": "named_delegate",
+      "invocation_note": "Refreshed declaration body was traced through named SDK helpers to the mapped Rust operation.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/host_argument_checks.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "go_ts_source_audit",
+        "evidence": {
+          "kind": "named_delegate",
+          "actual_operations": [
+            "host.options.validate"
+          ],
+          "mapping_assessment": "current_source_helper_chain"
+        },
+        "method_body_evidence": [
+          {
+            "source": "sdks/typescript/src/index.ts",
+            "signature": "hostOptionsValidate(request: ops.HostOptionsValidateRequest): ops.HostOptionsValidateResponse ",
+            "body_excerpt": "{\n    return this.invoke<ops.HostOptionsValidateResponse>(Op.HostOptionsValidate, { ...request } as unknown as StorageJsonObject);\n  }",
+            "body_sha256": "ca07063a97f983dd8f0820cd0241561c5b03ffc9811c0b6cf05d75a1c900f595"
+          }
+        ],
+        "rust_dispatch_sources": {}
+      }
+    },
+    {
+      "id": "352e8034e345359f112a60d321c2bbbaa29265287f2c6b12e9cb6ff0f4df1852",
+      "sdk": "typescript",
+      "public_path": "ish.IshClient.hostOptionsValidateAsync",
+      "sdk_sources": [
+        "sdks/typescript/src/index.ts"
+      ],
+      "bridge_source": "sdks/typescript/src/index.ts",
+      "rust_capability": "host.options.validate",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "MethodDeclaration",
+      "invocation_kind": "named_delegate",
+      "invocation_note": "Refreshed declaration body was traced through named SDK helpers to the mapped Rust operation.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/host_argument_checks.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "go_ts_source_audit",
+        "evidence": {
+          "kind": "named_delegate",
+          "actual_operations": [
+            "host.options.validate"
+          ],
+          "mapping_assessment": "current_source_helper_chain"
+        },
+        "method_body_evidence": [
+          {
+            "source": "sdks/typescript/src/index.ts",
+            "signature": "hostOptionsValidateAsync(request: ops.HostOptionsValidateRequest): Promise<ops.HostOptionsValidateResponse> ",
+            "body_excerpt": "{\n    return invokeRustOperationAsync<ops.HostOptionsValidateResponse>(Op.HostOptionsValidate, { ...request });\n  }",
+            "body_sha256": "133f9af305d671909de1848457b00cc88ee6285f14308b9ec713dcb9eb432e2f"
+          }
+        ],
+        "rust_dispatch_sources": {}
+      }
+    },
+    {
+      "id": "44ba80733afa91c878f15e160b7f079bdd5f6fc61857e652c40fba96b9f6c46f",
+      "sdk": "typescript",
+      "public_path": "ish.IshClient.hostValueRequire",
+      "sdk_sources": [
+        "sdks/typescript/src/index.ts"
+      ],
+      "bridge_source": "sdks/typescript/src/index.ts",
+      "rust_capability": "host.value.require",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "MethodDeclaration",
+      "invocation_kind": "named_delegate",
+      "invocation_note": "Refreshed declaration body was traced through named SDK helpers to the mapped Rust operation.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/host_argument_checks.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "go_ts_source_audit",
+        "evidence": {
+          "kind": "named_delegate",
+          "actual_operations": [
+            "host.value.require"
+          ],
+          "mapping_assessment": "current_source_helper_chain"
+        },
+        "method_body_evidence": [
+          {
+            "source": "sdks/typescript/src/index.ts",
+            "signature": "hostValueRequire(request: ops.HostValueRequireRequest): ops.HostValueRequireResponse ",
+            "body_excerpt": "{\n    return this.invoke<ops.HostValueRequireResponse>(Op.HostValueRequire, { ...request } as unknown as StorageJsonObject);\n  }",
+            "body_sha256": "44c88f4673b6811e5357c025e9d3a7aad510bfda1ebcf671ec9ac3c7470208c2"
+          }
+        ],
+        "rust_dispatch_sources": {}
+      }
+    },
+    {
+      "id": "a3f57ba5c5363b6d79c2bb0d9ace8c34dee50c77c1ef689d1dd808b4aa9e75dc",
+      "sdk": "typescript",
+      "public_path": "ish.IshClient.hostValueRequireAsync",
+      "sdk_sources": [
+        "sdks/typescript/src/index.ts"
+      ],
+      "bridge_source": "sdks/typescript/src/index.ts",
+      "rust_capability": "host.value.require",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "MethodDeclaration",
+      "invocation_kind": "named_delegate",
+      "invocation_note": "Refreshed declaration body was traced through named SDK helpers to the mapped Rust operation.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/host_argument_checks.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "go_ts_source_audit",
+        "evidence": {
+          "kind": "named_delegate",
+          "actual_operations": [
+            "host.value.require"
+          ],
+          "mapping_assessment": "current_source_helper_chain"
+        },
+        "method_body_evidence": [
+          {
+            "source": "sdks/typescript/src/index.ts",
+            "signature": "hostValueRequireAsync(request: ops.HostValueRequireRequest): Promise<ops.HostValueRequireResponse> ",
+            "body_excerpt": "{\n    return invokeRustOperationAsync<ops.HostValueRequireResponse>(Op.HostValueRequire, { ...request });\n  }",
+            "body_sha256": "6703060bb02d52316fc54b391327f1446998d956d10bd6fb90ce5323cd016dd7"
           }
         ],
         "rust_dispatch_sources": {}
@@ -104791,6 +105707,80 @@
             "signature": "async mcpServerHandleAsync(request: ops.McpServerHandleRequest, handlers: HostHandlers, signal?: AbortSignal): Promise<ops.McpServerHandleResponse> ",
             "body_excerpt": "{\n    return parseJson(await callHostOperation(Op.McpServerHandle, { ...request } as JsonObject, handlers, signal)) as ops.McpServerHandleResponse;\n  }",
             "body_sha256": "489e5336f8c6a0911016e6203b6c899c635353369c916307bece71e84e47599a"
+          }
+        ],
+        "rust_dispatch_sources": {}
+      }
+    },
+    {
+      "id": "d30e4a7cf5032a0cc3f2e31b52005cb60661e4f3dba65ca4677b9668b19f52ae",
+      "sdk": "typescript",
+      "public_path": "ish.IshClient.mcpServerRegister",
+      "sdk_sources": [
+        "sdks/typescript/src/index.ts"
+      ],
+      "bridge_source": "sdks/typescript/src/index.ts",
+      "rust_capability": "mcp.server.register",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "MethodDeclaration",
+      "invocation_kind": "named_delegate",
+      "invocation_note": "Refreshed declaration body was traced through named SDK helpers to the mapped Rust operation.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/mcp.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "go_ts_source_audit",
+        "evidence": {
+          "kind": "named_delegate",
+          "actual_operations": [
+            "mcp.server.register"
+          ],
+          "mapping_assessment": "current_source_helper_chain"
+        },
+        "method_body_evidence": [
+          {
+            "source": "sdks/typescript/src/index.ts",
+            "signature": "mcpServerRegister(request: ops.McpServerRegisterRequest): ops.McpServerRegisterResponse ",
+            "body_excerpt": "{\n    return this.invoke<ops.McpServerRegisterResponse>(Op.McpServerRegister, { ...request } as unknown as StorageJsonObject);\n  }",
+            "body_sha256": "dbd9bb62dcd61ab121fd23bdbd5bd88448ff68af6b236f09722aee667525e84b"
+          }
+        ],
+        "rust_dispatch_sources": {}
+      }
+    },
+    {
+      "id": "77a0786b9bf8ee2c3d500db23a59cba2db68858c1b92d1799443c0b49c3e4ae2",
+      "sdk": "typescript",
+      "public_path": "ish.IshClient.mcpServerRegisterAsync",
+      "sdk_sources": [
+        "sdks/typescript/src/index.ts"
+      ],
+      "bridge_source": "sdks/typescript/src/index.ts",
+      "rust_capability": "mcp.server.register",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "MethodDeclaration",
+      "invocation_kind": "named_delegate",
+      "invocation_note": "Refreshed declaration body was traced through named SDK helpers to the mapped Rust operation.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/mcp.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "go_ts_source_audit",
+        "evidence": {
+          "kind": "named_delegate",
+          "actual_operations": [
+            "mcp.server.register"
+          ],
+          "mapping_assessment": "current_source_helper_chain"
+        },
+        "method_body_evidence": [
+          {
+            "source": "sdks/typescript/src/index.ts",
+            "signature": "mcpServerRegisterAsync(request: ops.McpServerRegisterRequest): Promise<ops.McpServerRegisterResponse> ",
+            "body_excerpt": "{\n    return invokeRustOperationAsync<ops.McpServerRegisterResponse>(Op.McpServerRegister, { ...request });\n  }",
+            "body_sha256": "81fedb2def10e44a3524a1349049b523be43b40d05ede4513063675ba50f90da"
           }
         ],
         "rust_dispatch_sources": {}
@@ -106961,6 +107951,80 @@
       }
     },
     {
+      "id": "c46bc094d9c4fa519f1cf1b762be53a58c9e6a5852bafa8bacce2502deceab9d",
+      "sdk": "typescript",
+      "public_path": "ish.IshClient.modelArgumentCheck",
+      "sdk_sources": [
+        "sdks/typescript/src/index.ts"
+      ],
+      "bridge_source": "sdks/typescript/src/index.ts",
+      "rust_capability": "model.argument.check",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "MethodDeclaration",
+      "invocation_kind": "named_delegate",
+      "invocation_note": "Refreshed declaration body was traced through named SDK helpers to the mapped Rust operation.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/host_argument_checks.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "go_ts_source_audit",
+        "evidence": {
+          "kind": "named_delegate",
+          "actual_operations": [
+            "model.argument.check"
+          ],
+          "mapping_assessment": "current_source_helper_chain"
+        },
+        "method_body_evidence": [
+          {
+            "source": "sdks/typescript/src/index.ts",
+            "signature": "modelArgumentCheck(request: ops.ModelArgumentCheckRequest): ops.ModelArgumentCheckResponse ",
+            "body_excerpt": "{\n    return this.invoke<ops.ModelArgumentCheckResponse>(Op.ModelArgumentCheck, { ...request } as unknown as StorageJsonObject);\n  }",
+            "body_sha256": "34f743863e61af592aa62501fecbdc600b52ee4bed80ce184b16b55ec6279cad"
+          }
+        ],
+        "rust_dispatch_sources": {}
+      }
+    },
+    {
+      "id": "f828bd45ff1207c6cdae1773c03931112c5b1eceaa285daec13e0c23b41217c2",
+      "sdk": "typescript",
+      "public_path": "ish.IshClient.modelArgumentCheckAsync",
+      "sdk_sources": [
+        "sdks/typescript/src/index.ts"
+      ],
+      "bridge_source": "sdks/typescript/src/index.ts",
+      "rust_capability": "model.argument.check",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "MethodDeclaration",
+      "invocation_kind": "named_delegate",
+      "invocation_note": "Refreshed declaration body was traced through named SDK helpers to the mapped Rust operation.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/host_argument_checks.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "go_ts_source_audit",
+        "evidence": {
+          "kind": "named_delegate",
+          "actual_operations": [
+            "model.argument.check"
+          ],
+          "mapping_assessment": "current_source_helper_chain"
+        },
+        "method_body_evidence": [
+          {
+            "source": "sdks/typescript/src/index.ts",
+            "signature": "modelArgumentCheckAsync(request: ops.ModelArgumentCheckRequest): Promise<ops.ModelArgumentCheckResponse> ",
+            "body_excerpt": "{\n    return invokeRustOperationAsync<ops.ModelArgumentCheckResponse>(Op.ModelArgumentCheck, { ...request });\n  }",
+            "body_sha256": "760f1c1087a2ee6c95f7bd4d570511545f16bab3bf35e93b98726be5559e52ae"
+          }
+        ],
+        "rust_dispatch_sources": {}
+      }
+    },
+    {
       "id": "3e802b6c7fcf1545e5d69202f144e34ad4f63fe724e871ed406b623dae99f23b",
       "sdk": "typescript",
       "public_path": "ish.IshClient.modelCacheableText",
@@ -107593,8 +108657,8 @@
           {
             "source": "sdks/typescript/src/index.ts",
             "signature": "openStorageConnector(connector: StorageConnector | AsyncStorageConnector, options: {\n    mode?: \"Memory\" | \"DiskSync\" | \"Tiered\"; capacity?: number; overflowPolicy?: \"Reject\" | \"ForceFlush\" | \"Block\"; scanMode?: boolean;\n    workflowAdapter?: boolean;\n  } = {}): PersistenceStore ",
-            "body_excerpt": "{\n    const scanMode = options.scanMode ?? !([\"query\", \"queryAsync\"].some((name) => typeof (connector as unknown as Record<string, unknown>)[name] === \"function\"));\n    const dispatch = storageConnectorDispatch(connector);\n    // A blocking call gets a pending result back and Rust ends it with async_handler_in_sync_call.\n    const syncCallback = (request: string) => dispatch(request) as string;\n    const asyncCallback = async (request: string) => await dispatch(request);\n    const handle = loadNativeAgentAddon().createStorageConnector(stringifyJson({\n      ...(scanMode ? { scan_mode: true } : {}),\n      mode: options.mode,\n      capacity: options.capacity,\n      overflow_policy: options.overflowPolicy,\n      workflow_adapter: options.workflowAdapter,\n    }), asyncCallback);\n    registerStorageCallback(this, handle, syncCallback);\n    return PersistenceStore.fromHandle(this, handle);\n  }",
-            "body_sha256": "9dfb1407f847a0c37ef1e846f80fb06a0a4fd69b4cce2fa068146707d8379d7f"
+            "body_excerpt": "{\n    // The methods the connector implements are host facts; Rust decides between pushdown and scan mode.\n    const implemented = (names: string[]) => names.some((name) => typeof (connector as unknown as Record<string, unknown>)[name] === \"function\");\n    const dispatch = storageConnectorDispatch(connector);\n    // A blocking call gets a pending result back and Rust ends it with async_handler_in_sync_call.\n    const syncCallback = (request: string) => dispatch(request) as string;\n    const asyncCallback = async (request: string) => await dispatch(request);\n    const handle = loadNativeAgentAddon().createStorageConnector(stringifyJson({\n      scan_mode: options.scanMode,\n      connector_query: implemented([\"query\", \"queryAsync\"]),\n      connector_scan: implemented([\"scan\", \"scanAsync\"]),\n      mode: options.mode,\n      capacity: options.capacity,\n      overflow_policy: options.overflowPolicy,\n      workflow_adapter: options.workflowAdapter,\n    }), asyncCallback);\n    registerStorageCallback(this, handle, syncCallback);\n    return PersistenceStore.fromHandle(this, handle);\n  }",
+            "body_sha256": "fabc37d36eacf95ac27114cffcc73de95f33b149381c90c2118a3482b3f2350c"
           }
         ],
         "rust_dispatch_sources": {}
@@ -108825,6 +109889,80 @@
             "signature": "permissionsRemoveAsync(request: ops.PermissionsRemoveRequest): Promise<ops.PermissionsRemoveResponse> ",
             "body_excerpt": "{\n    return invokeRustOperationAsync<ops.PermissionsRemoveResponse>(Op.PermissionsRemove, { ...request });\n  }",
             "body_sha256": "819f042472d24a80b126af0661a8114d23f576a871e959c21841413eeccbfe58"
+          }
+        ],
+        "rust_dispatch_sources": {}
+      }
+    },
+    {
+      "id": "b5183fb85b7378010f2b834f5b011dd4cc6ab139e2c068858ca147ac2e321f48",
+      "sdk": "typescript",
+      "public_path": "ish.IshClient.persistenceArgumentCheck",
+      "sdk_sources": [
+        "sdks/typescript/src/index.ts"
+      ],
+      "bridge_source": "sdks/typescript/src/index.ts",
+      "rust_capability": "persistence.argument.check",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "MethodDeclaration",
+      "invocation_kind": "named_delegate",
+      "invocation_note": "Refreshed declaration body was traced through named SDK helpers to the mapped Rust operation.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/storage_rules.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "go_ts_source_audit",
+        "evidence": {
+          "kind": "named_delegate",
+          "actual_operations": [
+            "persistence.argument.check"
+          ],
+          "mapping_assessment": "current_source_helper_chain"
+        },
+        "method_body_evidence": [
+          {
+            "source": "sdks/typescript/src/index.ts",
+            "signature": "persistenceArgumentCheck(request: ops.PersistenceArgumentCheckRequest): ops.PersistenceArgumentCheckResponse ",
+            "body_excerpt": "{\n    return this.invoke<ops.PersistenceArgumentCheckResponse>(Op.PersistenceArgumentCheck, { ...request } as unknown as StorageJsonObject);\n  }",
+            "body_sha256": "e8dac2f0a135217356bc09802c48b40b57b21ff7272dad4df43ed6711330716b"
+          }
+        ],
+        "rust_dispatch_sources": {}
+      }
+    },
+    {
+      "id": "8222cd267b46c90baccb7fe4043d23ce46a1d40683caaa7ce949cea8d3443c27",
+      "sdk": "typescript",
+      "public_path": "ish.IshClient.persistenceArgumentCheckAsync",
+      "sdk_sources": [
+        "sdks/typescript/src/index.ts"
+      ],
+      "bridge_source": "sdks/typescript/src/index.ts",
+      "rust_capability": "persistence.argument.check",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "MethodDeclaration",
+      "invocation_kind": "named_delegate",
+      "invocation_note": "Refreshed declaration body was traced through named SDK helpers to the mapped Rust operation.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/storage_rules.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "go_ts_source_audit",
+        "evidence": {
+          "kind": "named_delegate",
+          "actual_operations": [
+            "persistence.argument.check"
+          ],
+          "mapping_assessment": "current_source_helper_chain"
+        },
+        "method_body_evidence": [
+          {
+            "source": "sdks/typescript/src/index.ts",
+            "signature": "persistenceArgumentCheckAsync(request: ops.PersistenceArgumentCheckRequest): Promise<ops.PersistenceArgumentCheckResponse> ",
+            "body_excerpt": "{\n    return invokeRustOperationAsync<ops.PersistenceArgumentCheckResponse>(Op.PersistenceArgumentCheck, { ...request });\n  }",
+            "body_sha256": "1952bf9a281c3480c3c3df48dc6d14ced7c6a79845430642273a22df5fc21f2b"
           }
         ],
         "rust_dispatch_sources": {}
@@ -117975,6 +119113,82 @@
             "signature": "streamAsync(request: Partial<AgentRequest>, signal?: AbortSignal): AsyncAgentStream ",
             "body_excerpt": "{\n    return this.agentCall(request).streamAsync(signal);\n  }",
             "body_sha256": "0b3368110015cb8087f24a13aa9e145d7391dcd1b5ab8078745d5cab1f1b1023"
+          }
+        ],
+        "rust_dispatch_sources": {}
+      }
+    },
+    {
+      "id": "7ff82031b7c742b5ac5bd475d87721c3714852a9215eb25e0f4ae36ff3407940",
+      "sdk": "typescript",
+      "public_path": "ish.IshClient.streamDemandValidate",
+      "sdk_sources": [
+        "sdks/typescript/src/index.ts"
+      ],
+      "bridge_source": "sdks/typescript/src/index.ts",
+      "rust_capability": "stream.demand.validate",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "MethodDeclaration",
+      "invocation_kind": "named_delegate",
+      "invocation_note": "Refreshed declaration body was traced through named SDK helpers to the mapped Rust operation.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/portable_helpers.rs",
+        "crates/ish-core/src/ffi/portable_helpers_tests.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "go_ts_source_audit",
+        "evidence": {
+          "kind": "named_delegate",
+          "actual_operations": [
+            "stream.demand.validate"
+          ],
+          "mapping_assessment": "current_source_helper_chain"
+        },
+        "method_body_evidence": [
+          {
+            "source": "sdks/typescript/src/index.ts",
+            "signature": "streamDemandValidate(request: ops.StreamDemandValidateRequest): ops.StreamDemandValidateResponse ",
+            "body_excerpt": "{\n    return this.invoke<ops.StreamDemandValidateResponse>(Op.StreamDemandValidate, { ...request } as unknown as StorageJsonObject);\n  }",
+            "body_sha256": "538a2aa6bc3b93044e2a9ce87fdcf2e5e44d034ba02655790037bd34162c956d"
+          }
+        ],
+        "rust_dispatch_sources": {}
+      }
+    },
+    {
+      "id": "e53d2e99f5f35de7929d5a7956ac939b67bc135bbf0793f728002190d47a4c02",
+      "sdk": "typescript",
+      "public_path": "ish.IshClient.streamDemandValidateAsync",
+      "sdk_sources": [
+        "sdks/typescript/src/index.ts"
+      ],
+      "bridge_source": "sdks/typescript/src/index.ts",
+      "rust_capability": "stream.demand.validate",
+      "rust_capability_kind": "abi_operation",
+      "declaration_kind": "MethodDeclaration",
+      "invocation_kind": "named_delegate",
+      "invocation_note": "Refreshed declaration body was traced through named SDK helpers to the mapped Rust operation.",
+      "rust_sources": [
+        "crates/ish-core/src/ffi/portable_helpers.rs",
+        "crates/ish-core/src/ffi/portable_helpers_tests.rs"
+      ],
+      "evidence_kind": "audited_declaration_to_implementation_path",
+      "call_evidence": {
+        "kind": "go_ts_source_audit",
+        "evidence": {
+          "kind": "named_delegate",
+          "actual_operations": [
+            "stream.demand.validate"
+          ],
+          "mapping_assessment": "current_source_helper_chain"
+        },
+        "method_body_evidence": [
+          {
+            "source": "sdks/typescript/src/index.ts",
+            "signature": "streamDemandValidateAsync(request: ops.StreamDemandValidateRequest): Promise<ops.StreamDemandValidateResponse> ",
+            "body_excerpt": "{\n    return invokeRustOperationAsync<ops.StreamDemandValidateResponse>(Op.StreamDemandValidate, { ...request });\n  }",
+            "body_sha256": "48171722992e8649a0ab781d7cd77790c6b438d36f83c9c239c824e40362a7fe"
           }
         ],
         "rust_dispatch_sources": {}

@@ -12,7 +12,7 @@ final class McpTransportHandle implements AutoCloseable {
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
   McpTransportHandle(IshClient client, String id) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.id = id;
   }
 

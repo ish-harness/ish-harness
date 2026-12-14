@@ -25,7 +25,7 @@ public static class HostHandlersTests
         Check.That(table.Names.SequenceEqual(["b", "a"]), $"names: {string.Join(",", table.Names)}");
         Check.Equal("invalid_argument", Check.Throws<InvalidArgumentException>(() => table.Add("", (_, _) => 1), "empty name").Code, "Rust's code");
         Check.Throws<InvalidArgumentException>(() => new HostHandlers(new Dictionary<string, HostHandler> { [""] = (_, _) => 1 }), "empty name");
-        Check.Throws<ArgumentNullException>(() => table.Add("c", (HostHandler)null!), "null handler");
+        Check.Equal("handler is required", Check.Throws<InvalidArgumentException>(() => table.Add("c", (HostHandler)null!), "null handler").Message, "Rust's message");
         var asynchronous = new HostHandlers(new Dictionary<string, AsyncHostHandler> { ["x"] = (_, _) => ValueTask.FromResult<object?>(1) });
         Check.That(asynchronous.Names.SequenceEqual(["x"]), "a table of asynchronous handlers");
     }

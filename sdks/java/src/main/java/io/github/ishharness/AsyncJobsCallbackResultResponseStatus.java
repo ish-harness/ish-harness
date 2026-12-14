@@ -5,34 +5,61 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. A value a newer Rust adds decodes as UNKNOWN_VALUE. */
-public enum AsyncJobsCallbackResultResponseStatus {
-  COMPLETED("completed"),
-  FAILED("failed"),
-  CANCELLED("cancelled"),
-  RUNNING("running"),
-  INTERRUPTED("interrupted"),
-  NOT_FOUND("not_found"),
-  UNKNOWN("unknown"),
-  /** A value this SDK does not know, sent by a newer Rust; it has no schema string. */
-  UNKNOWN_VALUE(null);
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class AsyncJobsCallbackResultResponseStatus {
+  /** The schema string "completed". */
+  public static final AsyncJobsCallbackResultResponseStatus COMPLETED = new AsyncJobsCallbackResultResponseStatus("completed");
+  /** The schema string "failed". */
+  public static final AsyncJobsCallbackResultResponseStatus FAILED = new AsyncJobsCallbackResultResponseStatus("failed");
+  /** The schema string "cancelled". */
+  public static final AsyncJobsCallbackResultResponseStatus CANCELLED = new AsyncJobsCallbackResultResponseStatus("cancelled");
+  /** The schema string "running". */
+  public static final AsyncJobsCallbackResultResponseStatus RUNNING = new AsyncJobsCallbackResultResponseStatus("running");
+  /** The schema string "interrupted". */
+  public static final AsyncJobsCallbackResultResponseStatus INTERRUPTED = new AsyncJobsCallbackResultResponseStatus("interrupted");
+  /** The schema string "not_found". */
+  public static final AsyncJobsCallbackResultResponseStatus NOT_FOUND = new AsyncJobsCallbackResultResponseStatus("not_found");
+  /** The schema string "unknown". */
+  public static final AsyncJobsCallbackResultResponseStatus UNKNOWN = new AsyncJobsCallbackResultResponseStatus("unknown");
+
+  private static final List<AsyncJobsCallbackResultResponseStatus> VALUES = List.of(COMPLETED, FAILED, CANCELLED, RUNNING, INTERRUPTED, NOT_FOUND, UNKNOWN);
 
   private final String value;
 
-  AsyncJobsCallbackResultResponseStatus(String value) {
+  private AsyncJobsCallbackResultResponseStatus(String value) {
     this.value = value;
   }
 
-  /** The schema string (null for UNKNOWN_VALUE). */
+  /** The schema string. */
   @JsonValue
   public String value() {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is UNKNOWN_VALUE. */
+  /** The known values, in schema order. */
+  public static AsyncJobsCallbackResultResponseStatus[] values() {
+    return VALUES.toArray(new AsyncJobsCallbackResultResponseStatus[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static AsyncJobsCallbackResultResponseStatus fromValue(String value) {
-    for (AsyncJobsCallbackResultResponseStatus candidate : values()) if (candidate.value != null && candidate.value.equals(value)) return candidate;
-    return UNKNOWN_VALUE;
+    for (AsyncJobsCallbackResultResponseStatus candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new AsyncJobsCallbackResultResponseStatus(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof AsyncJobsCallbackResultResponseStatus that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

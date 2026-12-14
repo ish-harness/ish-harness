@@ -5,32 +5,57 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. A value a newer Rust adds decodes as UNKNOWN_VALUE. */
-public enum EntityType {
-  AGENT("agent"),
-  MODEL("model"),
-  TOOL("tool"),
-  SUBAGENT("subagent"),
-  WORKFLOW("workflow"),
-  /** A value this SDK does not know, sent by a newer Rust; it has no schema string. */
-  UNKNOWN_VALUE(null);
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class EntityType {
+  /** The schema string "agent". */
+  public static final EntityType AGENT = new EntityType("agent");
+  /** The schema string "model". */
+  public static final EntityType MODEL = new EntityType("model");
+  /** The schema string "tool". */
+  public static final EntityType TOOL = new EntityType("tool");
+  /** The schema string "subagent". */
+  public static final EntityType SUBAGENT = new EntityType("subagent");
+  /** The schema string "workflow". */
+  public static final EntityType WORKFLOW = new EntityType("workflow");
+
+  private static final List<EntityType> VALUES = List.of(AGENT, MODEL, TOOL, SUBAGENT, WORKFLOW);
 
   private final String value;
 
-  EntityType(String value) {
+  private EntityType(String value) {
     this.value = value;
   }
 
-  /** The schema string (null for UNKNOWN_VALUE). */
+  /** The schema string. */
   @JsonValue
   public String value() {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is UNKNOWN_VALUE. */
+  /** The known values, in schema order. */
+  public static EntityType[] values() {
+    return VALUES.toArray(new EntityType[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static EntityType fromValue(String value) {
-    for (EntityType candidate : values()) if (candidate.value != null && candidate.value.equals(value)) return candidate;
-    return UNKNOWN_VALUE;
+    for (EntityType candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new EntityType(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof EntityType that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

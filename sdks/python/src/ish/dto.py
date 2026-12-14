@@ -427,6 +427,16 @@ class GuardrailCheckResponseViolationType(StrEnum):
     VALUE_ERROR = 'ValueError'
 
 
+class HostOptionsValidateRequestKind(StrEnum):
+    """The values of HostOptionsValidateRequestKind (a string the Rust schema restricts to these)."""
+
+    PRIMITIVE = 'primitive'
+    SUBAGENT_DEFINITION = 'subagent_definition'
+    HOST_SUBAGENT = 'host_subagent'
+    WORKFLOW = 'workflow'
+    SUBAGENT = 'subagent'
+
+
 class HostPersistenceRequestEntityType(StrEnum):
     """The values of HostPersistenceRequestEntityType (a string the Rust schema restricts to these)."""
 
@@ -588,6 +598,15 @@ class MetricsObserverRequestEventsItem(StrEnum):
     TOOL_ERROR = 'tool_error'
 
 
+class ModelArgumentCheckRequestField(StrEnum):
+    """The values of ModelArgumentCheckRequestField (a string the Rust schema restricts to these)."""
+
+    MODEL = 'model'
+    SPECULATIVE_DRAFT_MODEL = 'speculative_draft_model'
+    MODEL_PROVIDER = 'model_provider'
+    DRAFT_MODEL_PROVIDER = 'draft_model_provider'
+
+
 class ModelConfigProvider(StrEnum):
     """The values of ModelConfigProvider (a string the Rust schema restricts to these)."""
 
@@ -644,6 +663,25 @@ class OtelExporterObserverRequestEventsItem(StrEnum):
     BEFORE_TOOL = 'before_tool'
     AFTER_TOOL = 'after_tool'
     TOOL_ERROR = 'tool_error'
+
+
+class PersistenceArgumentCheckRequestArgument(StrEnum):
+    """The values of PersistenceArgumentCheckRequestArgument (a string the Rust schema restricts to these)."""
+
+    RESOLVE = 'resolve'
+    STORE = 'store'
+    PERSISTENCE_HANDLE = 'persistence_handle'
+    HOST_PERSISTENCE = 'host_persistence'
+
+
+class PersistenceArgumentCheckRequestKind(StrEnum):
+    """The values of PersistenceArgumentCheckRequestKind (a string the Rust schema restricts to these)."""
+
+    NONE = 'none'
+    STRING = 'string'
+    RUST_STORE = 'rust_store'
+    HOST_OBJECT = 'host_object'
+    OTHER = 'other'
 
 
 class PersistenceCreateRequestMode(StrEnum):
@@ -1030,6 +1068,7 @@ class A2aEndpointRegisterRequest(_Dto):
 
     __slots__ = ()
     handle: str | None
+    has_handler: bool | None
     name: str | None
     #: The members the Rust schema does not name (kept as received and sent as given).
     extra: dict[str, Any]
@@ -1954,6 +1993,24 @@ class AgentStreamResultResponse(_Dto):
     __slots__ = ()
     #: The run's result (the agent.run response), or null.
     result: dict[str, Any] | None
+
+
+class AgentSubagentRequireExecutorRequest(_Dto):
+    """The request of Rust operation agent.subagent.require_executor."""
+
+    __slots__ = ()
+    #: The host fact: whether the subagent has an agent instance.
+    agent: bool | None
+    #: The host fact: whether the subagent has an execute handler.
+    execute: bool | None
+
+
+class AgentSubagentRequireExecutorResponse(_Dto):
+    """The response of Rust operation agent.subagent.require_executor."""
+
+    __slots__ = ()
+    agent: bool | None
+    execute: bool | None
 
 
 class AgentsMdAppendPitfallRequest(_Dto):
@@ -6710,20 +6767,6 @@ class HandleCloseResponse(_Dto):
     closed: bool | None
 
 
-class HostBlockingCallInAsyncContextRequest(_Dto):
-    """The request of Rust operation host.blocking_call_in_async_context."""
-
-    __slots__ = ()
-    #: The public name of the refused blocking call, for example Agent.run.
-    call: str | None
-
-
-class HostBlockingCallInAsyncContextResponse(_Dto):
-    """The response of Rust operation host.blocking_call_in_async_context."""
-
-    __slots__ = ()
-
-
 class HostCallbackOpenRequest(_Dto):
     """The request of host entry point ish_ffi_host_callback_open."""
 
@@ -6785,6 +6828,24 @@ class HostModelRequest(_Dto):
     tools: list[dict[str, Any]] | None
 
 
+class HostOptionsValidateRequest(_Dto):
+    """The request of Rust operation host.options.validate."""
+
+    __slots__ = ()
+    _nested = {'kind': 'HostOptionsValidateRequestKind'}
+    #: The primitive the options are for.
+    kind: HostOptionsValidateRequestKind | None
+    #: The option names the host was given.
+    options: list[str] | None
+
+
+class HostOptionsValidateResponse(_Dto):
+    """The response of Rust operation host.options.validate."""
+
+    __slots__ = ()
+    kind: str | None
+
+
 class HostPersistenceRequest(_Dto):
     """Fields by hook (trace_id on every hook except get_session_history and save_session_message). start_trace: trace_id, agent_name, input_prompt, start_time. get_session_history: session_id (no trace_id). log_span: trace_id, span_id, parent_span_id (null), entity_type, entity_name, input_payload ({}), output_payload. end_trace: trace_id, end_time, duration_ms and output_response (a completed run) or error and status 'cancelled' (a cancelled stream). save_session_message: session_id, role, content, tool_calls, tool_call_id, name (no trace_id). Times are seconds since the Unix epoch."""
 
@@ -6812,6 +6873,28 @@ class HostPersistenceRequest(_Dto):
     tool_call_id: str | None
     tool_calls: list[dict[str, Any]] | None
     trace_id: str | None
+
+
+class HostValueRequireRequest(_Dto):
+    """The request of Rust operation host.value.require."""
+
+    __slots__ = ()
+    #: The host fact, in Rust's neutral kinds, never a language type name: null, bool, number, string, array, object, callable, handle or other.
+    kind: str | None
+    #: The host fact for a value of the host's own classes (sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table rules): whether the value is one the rule accepts.
+    matches: bool | None
+    #: The argument or registered primitive the message names; required by the present, callable, string and runner_primitive rules.
+    name: str | None
+    #: What the value is for: present, callable, string, sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table or blob_table; Rust rejects any other rule.
+    rule: str | None
+
+
+class HostValueRequireResponse(_Dto):
+    """The response of Rust operation host.value.require."""
+
+    __slots__ = ()
+    kind: str | None
+    rule: str | None
 
 
 class HttpRoutePlan(_Dto):
@@ -7332,6 +7415,28 @@ class McpServerHandleResponse(_Dto):
     __slots__ = ()
     #: The JSON-RPC response to write, or null when the message needs none (a notification).
     response: dict[str, Any] | None
+
+
+class McpServerRegisterRequest(_Dto):
+    """The request of Rust operation mcp.server.register."""
+
+    __slots__ = ()
+    #: The entry's descriptor; Rust requires a string name (tool, prompt), uri (resource) or uriTemplate (template).
+    descriptor: Any | None
+    #: Host fact: whether the host supplied the handler that serves the entry; Rust refuses an entry without one.
+    has_handler: bool | None
+    #: tool, resource, template or prompt; Rust refuses any other value.
+    kind: str | None
+
+
+class McpServerRegisterResponse(_Dto):
+    """The response of Rust operation mcp.server.register."""
+
+    __slots__ = ()
+    #: The host handler name (<kind>:<key>) that serves the entry in mcp.server.handle and mcp.server.serve_stdio.
+    handler: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class McpServerServeStdioRequest(_Dto):
@@ -7889,6 +7994,26 @@ class MetricsSnapshotResponse(_Dto):
     total_duration_ms: float | None
     #: The members the Rust schema does not name (kept as received and sent as given).
     extra: dict[str, Any]
+
+
+class ModelArgumentCheckRequest(_Dto):
+    """The request of Rust operation model.argument.check."""
+
+    __slots__ = ()
+    _nested = {'field': 'ModelArgumentCheckRequestField'}
+    #: The host fact: the value is a model configuration or name.
+    config: bool | None
+    #: The model argument the value was given for.
+    field: ModelArgumentCheckRequestField | None
+    #: The host fact: the value is a HostModelProvider.
+    host_provider: bool | None
+
+
+class ModelArgumentCheckResponse(_Dto):
+    """The response of Rust operation model.argument.check."""
+
+    __slots__ = ()
+    field: str | None
 
 
 class ModelCacheableTextRequest(_Dto):
@@ -8701,6 +8826,24 @@ class PermissionsRemoveResponse(_Dto):
     removed: bool | None
 
 
+class PersistenceArgumentCheckRequest(_Dto):
+    """The request of Rust operation persistence.argument.check."""
+
+    __slots__ = ()
+    _nested = {'argument': 'PersistenceArgumentCheckRequestArgument', 'kind': 'PersistenceArgumentCheckRequestKind'}
+    #: Which persistence argument the host is checking.
+    argument: PersistenceArgumentCheckRequestArgument | None
+    #: The host fact: what the value is. none is null/None/undefined/nil, string a string, rust_store a Rust persistence store or handle object, host_object a host persistence implementation, other anything else.
+    kind: PersistenceArgumentCheckRequestKind | None
+
+
+class PersistenceArgumentCheckResponse(_Dto):
+    """The response of Rust operation persistence.argument.check."""
+
+    __slots__ = ()
+    argument: str | None
+
+
 class PersistenceAwaitDurableAckRequest(_Dto):
     """The request of Rust operation persistence.await_durable_ack."""
 
@@ -8962,9 +9105,13 @@ class PersistenceOpenConnectorRequest(_Dto):
     __slots__ = ()
     _nested = {'mode': 'PersistenceOpenConnectorRequestMode', 'overflow_policy': 'PersistenceOpenConnectorRequestOverflowPolicy'}
     capacity: int | None
+    #: Host fact: the host connector implements query. Report it with connector_scan and Rust chooses pushdown or scan mode (scan_mode true when the connector has no query); a connector with neither is refused with invalid_argument 'StorageConnector must implement query(collection, filters, order_by, descending, limit) or scan(collection)'.
+    connector_query: bool | None
+    #: Host fact: the host connector implements scan. Required when the handle is opened in scan mode.
+    connector_scan: bool | None
     mode: PersistenceOpenConnectorRequestMode | None
     overflow_policy: PersistenceOpenConnectorRequestOverflowPolicy | None
-    #: When true Rust never sends op "query": it sends op "scan" for a whole collection and applies filters, ordering and limits itself (ish_storage::connector::apply_query). The host then implements only get, put, put_if, scan and delete. When false (pushdown) the host implements query and applies the semantics itself. An SDK opens with pushdown when the host connector implements query and with scan_mode otherwise.
+    #: When true Rust never sends op "query": it sends op "scan" for a whole collection and applies filters, ordering and limits itself (ish_storage::connector::apply_query). The host then implements only get, put, put_if, scan and delete. When false (pushdown) the host implements query and applies the semantics itself. With connector_query/connector_scan reported, Rust decides: scan_mode is true when requested or when the connector does not implement query.
     scan_mode: bool | None
     #: When true the handle is a workflow step store served by op "workflow_adapter" requests instead of a persistence handle; the other options are ignored.
     workflow_adapter: bool | None
@@ -11530,6 +11677,21 @@ class StatisticsPercentilesResponse(_Dto):
     extra: dict[str, Any]
 
 
+class StreamDemandValidateRequest(_Dto):
+    """The request of Rust operation stream.demand.validate."""
+
+    __slots__ = ()
+    #: The number of items a host stream consumer asks for (a Reactive Streams request(n)).
+    demand: int | None
+
+
+class StreamDemandValidateResponse(_Dto):
+    """The response of Rust operation stream.demand.validate."""
+
+    __slots__ = ()
+    demand: int | None
+
+
 class SubagentDefinitionNormalizeRequest(_Dto):
     """The request of Rust operation subagent.definition.normalize."""
 
@@ -12558,6 +12720,7 @@ REQUEST_TYPES: dict[str, type] = {
     Op.AgentStreamEvent: AgentStreamEventRequest,
     Op.AgentStreamOpen: AgentStreamOpenRequest,
     Op.AgentStreamResult: AgentStreamResultRequest,
+    Op.AgentSubagentRequireExecutor: AgentSubagentRequireExecutorRequest,
     Op.AgentsMdAppend: AgentsMdAppendRequest,
     Op.AgentsMdAppendPitfall: AgentsMdAppendPitfallRequest,
     Op.AgentsMdCreate: AgentsMdCreateRequest,
@@ -12753,8 +12916,9 @@ REQUEST_TYPES: dict[str, type] = {
     Op.GuardrailCheckAll: GuardrailCheckAllRequest,
     Op.GuardrailCreate: GuardrailCreateRequest,
     Op.HandleClose: HandleCloseRequest,
-    Op.HostBlockingCallInAsyncContext: HostBlockingCallInAsyncContextRequest,
     Op.HostHandlersAdd: HostHandlersAddRequest,
+    Op.HostOptionsValidate: HostOptionsValidateRequest,
+    Op.HostValueRequire: HostValueRequireRequest,
     Op.HttpServerAddress: HttpServerAddressRequest,
     Op.HttpServerStart: HttpServerStartRequest,
     Op.HttpServerStop: HttpServerStopRequest,
@@ -12773,6 +12937,7 @@ REQUEST_TYPES: dict[str, type] = {
     Op.McpServerDispatch: McpServerDispatchRequest,
     Op.McpServerError: McpServerErrorRequest,
     Op.McpServerHandle: McpServerHandleRequest,
+    Op.McpServerRegister: McpServerRegisterRequest,
     Op.McpServerServeStdio: McpServerServeStdioRequest,
     Op.McpTransportAgentTools: McpTransportAgentToolsRequest,
     Op.McpTransportCall: McpTransportCallRequest,
@@ -12802,6 +12967,7 @@ REQUEST_TYPES: dict[str, type] = {
     Op.MetricsRecordCall: MetricsRecordCallRequest,
     Op.MetricsRecordError: MetricsRecordErrorRequest,
     Op.MetricsSnapshot: MetricsSnapshotRequest,
+    Op.ModelArgumentCheck: ModelArgumentCheckRequest,
     Op.ModelCacheableText: ModelCacheableTextRequest,
     Op.ModelCascadeNormalize: ModelCascadeNormalizeRequest,
     Op.ModelConfig: ModelConfigRequest,
@@ -12826,6 +12992,7 @@ REQUEST_TYPES: dict[str, type] = {
     Op.PermissionsDescribe: PermissionsDescribeRequest,
     Op.PermissionsExplainFileTool: PermissionsExplainFileToolRequest,
     Op.PermissionsRemove: PermissionsRemoveRequest,
+    Op.PersistenceArgumentCheck: PersistenceArgumentCheckRequest,
     Op.PersistenceAwaitDurableAck: PersistenceAwaitDurableAckRequest,
     Op.PersistenceCreate: PersistenceCreateRequest,
     Op.PersistenceFlush: PersistenceFlushRequest,
@@ -12945,6 +13112,7 @@ REQUEST_TYPES: dict[str, type] = {
     Op.SkillsSearch: SkillsSearchRequest,
     Op.SqliteDsnParse: SqliteDsnParseRequest,
     Op.SqlitePathIsMemory: SqlitePathIsMemoryRequest,
+    Op.StreamDemandValidate: StreamDemandValidateRequest,
     Op.SubagentDefinitionNormalize: SubagentDefinitionNormalizeRequest,
     Op.SubagentGuardCheck: SubagentGuardCheckRequest,
     Op.SubagentTaskNormalize: SubagentTaskNormalizeRequest,
@@ -13011,6 +13179,7 @@ RESPONSE_TYPES: dict[str, type] = {
     Op.AgentStreamEvent: AgentStreamEventResponse,
     Op.AgentStreamOpen: AgentStreamOpenResponse,
     Op.AgentStreamResult: AgentStreamResultResponse,
+    Op.AgentSubagentRequireExecutor: AgentSubagentRequireExecutorResponse,
     Op.AgentsMdAppend: AgentsMdAppendResponse,
     Op.AgentsMdAppendPitfall: AgentsMdAppendPitfallResponse,
     Op.AgentsMdCreate: AgentsMdCreateResponse,
@@ -13206,8 +13375,9 @@ RESPONSE_TYPES: dict[str, type] = {
     Op.GuardrailCheckAll: GuardrailCheckAllResponse,
     Op.GuardrailCreate: GuardrailCreateResponse,
     Op.HandleClose: HandleCloseResponse,
-    Op.HostBlockingCallInAsyncContext: HostBlockingCallInAsyncContextResponse,
     Op.HostHandlersAdd: HostHandlersAddResponse,
+    Op.HostOptionsValidate: HostOptionsValidateResponse,
+    Op.HostValueRequire: HostValueRequireResponse,
     Op.HttpServerAddress: HttpServerAddressResponse,
     Op.HttpServerStart: HttpServerStartResponse,
     Op.HttpServerStop: HttpServerStopResponse,
@@ -13226,6 +13396,7 @@ RESPONSE_TYPES: dict[str, type] = {
     Op.McpServerDispatch: McpServerDispatchResponse,
     Op.McpServerError: McpServerErrorResponse,
     Op.McpServerHandle: McpServerHandleResponse,
+    Op.McpServerRegister: McpServerRegisterResponse,
     Op.McpServerServeStdio: McpServerServeStdioResponse,
     Op.McpTransportAgentTools: McpTransportAgentToolsResponse,
     Op.McpTransportCall: McpTransportCallResponse,
@@ -13255,6 +13426,7 @@ RESPONSE_TYPES: dict[str, type] = {
     Op.MetricsRecordCall: MetricsRecordCallResponse,
     Op.MetricsRecordError: MetricsRecordErrorResponse,
     Op.MetricsSnapshot: MetricsSnapshotResponse,
+    Op.ModelArgumentCheck: ModelArgumentCheckResponse,
     Op.ModelCacheableText: ModelCacheableTextResponse,
     Op.ModelCascadeNormalize: ModelCascadeNormalizeResponse,
     Op.ModelConfig: ModelConfigResponse,
@@ -13279,6 +13451,7 @@ RESPONSE_TYPES: dict[str, type] = {
     Op.PermissionsDescribe: PermissionsDescribeResponse,
     Op.PermissionsExplainFileTool: PermissionsExplainFileToolResponse,
     Op.PermissionsRemove: PermissionsRemoveResponse,
+    Op.PersistenceArgumentCheck: PersistenceArgumentCheckResponse,
     Op.PersistenceAwaitDurableAck: PersistenceAwaitDurableAckResponse,
     Op.PersistenceCreate: PersistenceCreateResponse,
     Op.PersistenceFlush: PersistenceFlushResponse,
@@ -13398,6 +13571,7 @@ RESPONSE_TYPES: dict[str, type] = {
     Op.SkillsSearch: SkillsSearchResponse,
     Op.SqliteDsnParse: SqliteDsnParseResponse,
     Op.SqlitePathIsMemory: SqlitePathIsMemoryResponse,
+    Op.StreamDemandValidate: StreamDemandValidateResponse,
     Op.SubagentDefinitionNormalize: SubagentDefinitionNormalizeResponse,
     Op.SubagentGuardCheck: SubagentGuardCheckResponse,
     Op.SubagentTaskNormalize: SubagentTaskNormalizeResponse,
@@ -13519,6 +13693,8 @@ __all__ = [
     'AgentStreamOpenResponse',
     'AgentStreamResultRequest',
     'AgentStreamResultResponse',
+    'AgentSubagentRequireExecutorRequest',
+    'AgentSubagentRequireExecutorResponse',
     'AgentsMdAppendPitfallRequest',
     'AgentsMdAppendPitfallResponse',
     'AgentsMdAppendRequest',
@@ -14023,17 +14199,20 @@ __all__ = [
     'GuardrailCreateResponse',
     'HandleCloseRequest',
     'HandleCloseResponse',
-    'HostBlockingCallInAsyncContextRequest',
-    'HostBlockingCallInAsyncContextResponse',
     'HostCallbackOpenRequest',
     'HostCallbackOpenResponse',
     'HostDurableStepOptions',
     'HostHandlersAddRequest',
     'HostHandlersAddResponse',
     'HostModelRequest',
+    'HostOptionsValidateRequest',
+    'HostOptionsValidateRequestKind',
+    'HostOptionsValidateResponse',
     'HostPersistenceRequest',
     'HostPersistenceRequestEntityType',
     'HostPersistenceRequestHook',
+    'HostValueRequireRequest',
+    'HostValueRequireResponse',
     'HttpRoutePlan',
     'HttpServerAddressRequest',
     'HttpServerAddressResponse',
@@ -14088,6 +14267,8 @@ __all__ = [
     'McpServerErrorResponse',
     'McpServerHandleRequest',
     'McpServerHandleResponse',
+    'McpServerRegisterRequest',
+    'McpServerRegisterResponse',
     'McpServerServeStdioRequest',
     'McpServerServeStdioResponse',
     'McpTransportAgentToolsRequest',
@@ -14154,6 +14335,9 @@ __all__ = [
     'MetricsRecordErrorResponse',
     'MetricsSnapshotRequest',
     'MetricsSnapshotResponse',
+    'ModelArgumentCheckRequest',
+    'ModelArgumentCheckRequestField',
+    'ModelArgumentCheckResponse',
     'ModelCacheableTextRequest',
     'ModelCacheableTextResponse',
     'ModelCacheableTextResponseBlock',
@@ -14227,6 +14411,10 @@ __all__ = [
     'PermissionsExplainFileToolResponse',
     'PermissionsRemoveRequest',
     'PermissionsRemoveResponse',
+    'PersistenceArgumentCheckRequest',
+    'PersistenceArgumentCheckRequestArgument',
+    'PersistenceArgumentCheckRequestKind',
+    'PersistenceArgumentCheckResponse',
     'PersistenceAwaitDurableAckRequest',
     'PersistenceAwaitDurableAckResponse',
     'PersistenceCreateRequest',
@@ -14539,6 +14727,8 @@ __all__ = [
     'StateReducer',
     'StatisticsPercentilesRequest',
     'StatisticsPercentilesResponse',
+    'StreamDemandValidateRequest',
+    'StreamDemandValidateResponse',
     'SubagentDefinitionNormalizeRequest',
     'SubagentDefinitionNormalizeResponse',
     'SubagentGuardCheckRequest',

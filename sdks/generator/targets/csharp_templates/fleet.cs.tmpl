@@ -30,9 +30,8 @@ public sealed class AsyncDelegationFleet : IDisposable
     public AsyncDelegationFleet(IReadOnlyDictionary<string, AsyncSubagentHandler> subagents, string? databasePath = null,
         long? maxConcurrency = null, string? sqliteSynchronous = null)
     {
-        ArgumentNullException.ThrowIfNull(subagents);
-        foreach (var (name, handler) in subagents)
-            if (handler is null) throw new ArgumentNullException(nameof(subagents), $"subagent callback must not be null: {name}");
+        AgentRules.Required("subagents", subagents);
+        foreach (var (_, handler) in subagents) AgentRules.Callable("subagent callback", handler);
         client = Functions.ProcessClient;
         this.subagents = new(subagents, StringComparer.Ordinal);
         var payload = IshJson.Bytes(new AsyncJobsOpenFleetRequest { Subagents = [.. this.subagents.Keys], DbPath = databasePath,
@@ -74,7 +73,7 @@ public sealed class AsyncDelegationFleet : IDisposable
     /// <summary>Opens a fleet serving synchronous subagent handlers (see the asynchronous form).</summary>
     public AsyncDelegationFleet(IReadOnlyDictionary<string, SubagentHandler> subagents, string? databasePath = null,
         long? maxConcurrency = null, string? sqliteSynchronous = null)
-        : this((subagents ?? throw new ArgumentNullException(nameof(subagents))).ToDictionary(pair => pair.Key, pair => Lift(pair.Value), StringComparer.Ordinal),
+        : this((AgentRules.Required("subagents", subagents)).ToDictionary(pair => pair.Key, pair => Lift(pair.Value), StringComparer.Ordinal),
             databasePath, maxConcurrency, sqliteSynchronous)
     {
     }
@@ -82,16 +81,17 @@ public sealed class AsyncDelegationFleet : IDisposable
     /// <summary>RegisterSubagent with a synchronous handler.</summary>
     public void RegisterSubagent(string name, SubagentHandler handler) => RegisterSubagent(name, Lift(handler));
 
-    private static AsyncSubagentHandler Lift(SubagentHandler handler) => handler is null ? throw new ArgumentNullException(nameof(handler))
-        : (token, prompt) => ValueTask.FromResult(handler(token, prompt));
+    private static AsyncSubagentHandler Lift(SubagentHandler handler) => Served(AgentRules.Callable("subagent callback", handler));
+
+    private static AsyncSubagentHandler Served(SubagentHandler handler) => (token, prompt) => ValueTask.FromResult(handler(token, prompt));
 
     /// <summary>Adds (or replaces) a subagent of the running fleet: Rust validates the name and accepts launches for it from
     /// now on (async_fleet.register_subagent); the handler is installed before Rust learns the name, so no launch misses it.
     /// Safe to call while jobs run.</summary>
     public void RegisterSubagent(string name, AsyncSubagentHandler handler)
     {
-        ArgumentNullException.ThrowIfNull(name);
-        ArgumentNullException.ThrowIfNull(handler);
+        AgentRules.Required("name", name);
+        AgentRules.Callable("handler", handler);
         AsyncSubagentHandler? previous;
         lock (gate)
         {

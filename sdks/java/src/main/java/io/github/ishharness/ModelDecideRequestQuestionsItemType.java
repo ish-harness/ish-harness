@@ -5,15 +5,20 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum ModelDecideRequestQuestionsItemType {
-  PREDICATE("predicate"),
-  CHOICE("choice"),
-  SCORE("score");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class ModelDecideRequestQuestionsItemType {
+  /** The schema string "predicate". */
+  public static final ModelDecideRequestQuestionsItemType PREDICATE = new ModelDecideRequestQuestionsItemType("predicate");
+  /** The schema string "choice". */
+  public static final ModelDecideRequestQuestionsItemType CHOICE = new ModelDecideRequestQuestionsItemType("choice");
+  /** The schema string "score". */
+  public static final ModelDecideRequestQuestionsItemType SCORE = new ModelDecideRequestQuestionsItemType("score");
+
+  private static final List<ModelDecideRequestQuestionsItemType> VALUES = List.of(PREDICATE, CHOICE, SCORE);
 
   private final String value;
 
-  ModelDecideRequestQuestionsItemType(String value) {
+  private ModelDecideRequestQuestionsItemType(String value) {
     this.value = value;
   }
 
@@ -23,10 +28,30 @@ public enum ModelDecideRequestQuestionsItemType {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static ModelDecideRequestQuestionsItemType[] values() {
+    return VALUES.toArray(new ModelDecideRequestQuestionsItemType[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static ModelDecideRequestQuestionsItemType fromValue(String value) {
-    for (ModelDecideRequestQuestionsItemType candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown ModelDecideRequestQuestionsItemType value: " + value);
+    for (ModelDecideRequestQuestionsItemType candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new ModelDecideRequestQuestionsItemType(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof ModelDecideRequestQuestionsItemType that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

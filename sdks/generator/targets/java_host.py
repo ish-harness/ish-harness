@@ -32,7 +32,7 @@ def host_handler_file():
         "    java.util.concurrent.CompletionStage<?> handle(Map<String, Object> args) throws Exception;", "  }", "",
         "  /** Adapts an asynchronous handler: an asynchronous call awaits the stage (a failed stage is the handler's failure, its",
         "   * cause unwrapped); a blocking call refuses one still pending with async_handler_in_sync_call (IshClient.awaitStage). */",
-        "  static HostHandler async(Async handler) {", "    java.util.Objects.requireNonNull(handler, \"handler\");",
+        "  static HostHandler async(Async handler) {", "    IshClient.AgentRules.required(\"handler\", handler);",
         "    return args -> IshClient.awaitStage(handler.handle(args), null);", "  }", "}", ""])
 
 
@@ -99,7 +99,7 @@ def render(spec, T, typed, taker_info, add_file):
     mrq, mrs = typed["mcp.server.handle"]
     f = lambda t, p: T.fields[t][p][0]
     b64, mime = mcp["binary"]
-    tmpl = mcp["name_template"]
+    rgq, rgs = typed["mcp.server.register"]
     kinds = mcp["kinds"]
     fields = [(kind, f(mrq, fld), key) for kind, fld, key in kinds]
 
@@ -112,7 +112,7 @@ def render(spec, T, typed, taker_info, add_file):
     L += [f"  private final List<Map<String, Object>> {fld} = new ArrayList<>();" for _, fld, _ in fields]
     L += ["  private final Map<String, HostHandler> handlers = new HashMap<>();", "",
           "  /** Creates a server. name and version are reported by initialize; null or empty values leave Rust's defaults (Rust treats an empty value as unset). */",
-          "  public McpServer(IshClient client, String name, String version) {", "    this.client = Objects.requireNonNull(client, \"client\");",
+          "  public McpServer(IshClient client, String name, String version) {", "    this.client = Functions.requireClient(client);",
           "    this.serverName = name;", "    this.serverVersion = version;", "  }", "",
           "  /** Creates a server with Rust's default name and version. */", "  public McpServer(IshClient client) {", "    this(client, null, null);", "  }", "",
           "  /** Sets the instructions text returned by initialize. */", "  public void setInstructions(String text) {",
@@ -120,7 +120,6 @@ def render(spec, T, typed, taker_info, add_file):
           "  /** Sets the items per tools/resources/prompts list page (Rust's default when never set). */",
           "  public void setCatalogPageSize(long size) {", "    synchronized (lock) {", "      catalogPageSize = size;", "    }", "  }", ""]
     for (kind, _, key), (_, fld, _) in zip(kinds, fields):
-        name_expr = '"' + tmpl.replace("{kind}", kind).replace("{key}", '" + key')
         binary = kind in MCP_BINARY_KINDS
         htype, atype = "HostHandler", "HostHandler.Async"
         receives = "Rust's input object"
@@ -129,11 +128,10 @@ def render(spec, T, typed, taker_info, add_file):
         L += [f"  /** Lists a {kind} descriptor ({key} is required) and serves it with handler, which receives {receives}"
               f"{'; a byte[] result is binary content (Rust applies the descriptor' + chr(39) + 's mimeType)' if binary else ''}. The first descriptor of a {key} wins. */",
               f"  public McpServer add{pascal(kind)}(Map<String, Object> descriptor, {htype} handler) {{",
-              f'    Object key = descriptor == null ? null : descriptor.get("{key}");',
-              "    if (!(key instanceof String) || handler == null) {", f'      throw new IshException("{kind} needs a string {key} and a handler");', "    }"]
+              f'    String registered = client.mcpServerRegister({rgq}.builder().{f(rgq, "kind")}("{kind}").{f(rgq, "descriptor")}(descriptor).{f(rgq, "has_handler")}(handler != null).build()).{f(rgs, "handler")}();']
         L += ([] if wrap == "handler" else [f"    HostHandler served = {wrap};"]) + [
               "    synchronized (lock) {", f"      {fld}.add(new LinkedHashMap<>(descriptor));",
-              f"      handlers.putIfAbsent({name_expr}, {'handler' if wrap == 'handler' else 'served'});", "    }",
+              f"      handlers.putIfAbsent(registered, {'handler' if wrap == 'handler' else 'served'});", "    }",
               "    return this;", "  }", "",
               f"  /** add{pascal(kind)} with an asynchronous handler: the handler thread waits for the stage. */",
               f"  public McpServer add{pascal(kind)}Async(Map<String, Object> descriptor, {atype} handler) {{",
@@ -219,15 +217,15 @@ def render(spec, T, typed, taker_info, add_file):
          "public final class A2ARouter implements AutoCloseable {", "  private final IshClient client;", "  private final String handle;",
          "  private final Map<String, HostHandler> endpoints = new java.util.concurrent.ConcurrentHashMap<>();", "",
          "  /** Creates the Rust message log; null limits leave Rust's defaults. */",
-         "  public A2ARouter(IshClient client, Long maxMessages, Long maxBytes) {", "    this.client = Objects.requireNonNull(client, \"client\");",
+         "  public A2ARouter(IshClient client, Long maxMessages, Long maxBytes) {", "    this.client = Functions.requireClient(client);",
          f"    {crq}.Builder builder = {crq}.builder();",
          f"    if (maxMessages != null) builder.{f(crq, 'max_messages')}(maxMessages);", f"    if (maxBytes != null) builder.{f(crq, 'max_bytes')}(maxBytes);",
          f"    handle = client.a2aCreate(builder.build()).{f(crs, 'handle')}();", "  }", "",
          "  /** Creates the Rust message log with its default history limits. */", "  public A2ARouter(IshClient client) {", "    this(client, null, null);", "  }", "",
          "  /** The Rust handle id every operation of this router runs on. */", "  public String handle() {", "    return handle;", "  }", "",
          "  /** Registers the endpoint in Rust and serves it with handler (called with the message Rust dispatches). */",
-         "  public void registerEndpoint(String name, HostHandler handler) {", '    if (handler == null) throw new IshException("endpoint handler is required");',
-         f"    client.a2aEndpointRegister({b('a2a.endpoint.register')}.{f(t('a2a.endpoint.register'), 'name')}(name).build());", "    endpoints.put(name, handler);", "  }", "",
+         "  public void registerEndpoint(String name, HostHandler handler) {",
+         f"    client.a2aEndpointRegister({b('a2a.endpoint.register')}.{f(t('a2a.endpoint.register'), 'name')}(name).{f(t('a2a.endpoint.register'), 'has_handler')}(handler != null).build());", "    endpoints.put(name, handler);", "  }", "",
          "  /** registerEndpoint with an asynchronous handler (see HostHandler.async). */",
          "  public void registerEndpointAsync(String name, HostHandler.Async handler) {", "    registerEndpoint(name, HostHandler.async(handler));", "  }", "",
          "  /** Removes the endpoint in Rust and drops its handler; reports whether Rust knew the endpoint. */",
@@ -285,16 +283,16 @@ def render(spec, T, typed, taker_info, add_file):
          "    java.util.concurrent.CompletionStage<String> run(String prompt, String sessionId) throws Exception;", "  }", "",
          "  private final IshClient client;", "  private final String handle;", "  private final Map<String, HostHandler> handlers = new java.util.concurrent.ConcurrentHashMap<>();", "",
          "  /** Creates the Rust ACP manager; setRunner (or setRunnerAsync) supplies the agent turns. */", "  public ACPServer(IshClient client) {",
-         "    this.client = Objects.requireNonNull(client, \"client\");",
+         "    this.client = Functions.requireClient(client);",
          f"    handle = client.acpCreate().{f(typed['acp.create'][1], 'handle')}();", "  }", "",
          "  /** The Rust handle id every operation of this server runs on. */", "  public String handle() {", "    return handle;", "  }", "",
          "  /** Serves the agent turns Rust asks for with runner. */",
-         "  public void setRunner(TurnRunner runner) {", '    if (runner == null) throw new IshException("agent runner is required");',
+         "  public void setRunner(TurnRunner runner) {", '    HostHandlers.callable("runner", runner);',
          f'    handlers.put("{fixed}", args -> {{',
          '      Object prompt = args.get("prompt");', '      Object session = args.get("session_id");',
          '      return runner.run(prompt instanceof String text ? text : "", session instanceof String id ? id : "");', "    });", "  }", "",
          "  /** setRunner with an asynchronous runner: the handler thread waits for the stage. */",
-         "  public void setRunnerAsync(AsyncTurnRunner runner) {", '    if (runner == null) throw new IshException("agent runner is required");',
+         "  public void setRunnerAsync(AsyncTurnRunner runner) {", '    HostHandlers.callable("runner", runner);',
          "    setRunner((prompt, sessionId) -> {", "      try {", "        return runner.run(prompt, sessionId).toCompletableFuture().get();",
          "      } catch (java.util.concurrent.ExecutionException failure) {", "        Throwable cause = failure.getCause();",
          "        if (cause instanceof Exception exception) throw exception;", "        throw failure;", "      }", "    });", "  }", "",

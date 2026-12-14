@@ -13,7 +13,7 @@ public final class RemoteAgent {
   private final Double timeout;
 
   public RemoteAgent(IshClient client, String url, String apiKey, Double timeout) {
-    this.client = Objects.requireNonNull(client, "client");
+    this.client = Functions.requireClient(client);
     this.url = url;
     this.apiKey = apiKey;
     this.timeout = timeout;

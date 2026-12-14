@@ -37,8 +37,8 @@ public final class AgentHttpServer implements AutoCloseable {
   /** Opens a Rust agent HTTP server serving agent. The options are Rust's (every unset field takes Rust's default: 127.0.0.1,
    * port 8000, ...; null sets none); the handlers Rust may call are the agent's. Nothing listens until {@link #start()}. */
   public AgentHttpServer(IshClient client, HttpAgentAdapter agent, HttpServerOptions options) {
-    Objects.requireNonNull(client, "client");
-    Objects.requireNonNull(agent, "agent");
+    Functions.requireClient(client);
+    IshClient.AgentRules.required("agent", agent);
     this.ops = client;
     Map<String, Handler> handlers = handlers(agent);
     ObjectNode request = IshJson.MAPPER.createObjectNode();

@@ -275,6 +275,7 @@ use uuid::Uuid;
 mod agent_request;
 #[cfg(test)]
 mod agent_run_host_tests;
+mod agent_runner_rules;
 mod agui;
 mod async_fleet;
 mod async_jobs;
@@ -288,6 +289,7 @@ mod control_plane;
 mod eval;
 mod events;
 pub mod handles;
+mod host_argument_checks;
 mod host_failure;
 mod host_ops;
 mod host_persistence;
@@ -311,6 +313,7 @@ mod portable_helpers_tests;
 mod sandbox_fs;
 mod server_host;
 mod ssrf;
+mod storage_rules;
 mod stream;
 mod workflow;
 use handles::close_registered_handle;
@@ -4293,6 +4296,7 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
     let reg = global_registry();
 
     let res: Result<Value, String> = match agent_request::dispatch(op, &args, reg)
+        .or_else(|| agent_runner_rules::dispatch(op, &args))
         .or_else(|| agui::dispatch(op, &args, reg))
         .or_else(|| eval::dispatch(op, &args, reg))
         .or_else(|| mcp::dispatch(op, &args, reg))
@@ -4307,6 +4311,8 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
         .or_else(|| sandbox_fs::dispatch(op, &args, reg))
         .or_else(|| permissions::dispatch(op, &args, reg))
         .or_else(|| portable_helpers::dispatch(op, &args, reg))
+        .or_else(|| storage_rules::dispatch(op, &args))
+        .or_else(|| host_argument_checks::dispatch(op, &args))
         .or_else(|| host_runner::dispatch(op, &args, reg))
         .or_else(|| control_plane::dispatch(op, &args))
         .or_else(|| stream::dispatch(op, &args))
@@ -4559,20 +4565,6 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
                 Ok(json!({ "tools": tools }))
             }
             "host.handlers.add" => host_ops::host_handlers_add(&args),
-            "host.blocking_call_in_async_context" => {
-                let call = args.get("call").and_then(Value::as_str).unwrap_or("");
-                if call.is_empty() {
-                    return Err(coded_error(
-                        "invalid_argument",
-                        "host.blocking_call_in_async_context needs the refused call's name",
-                    ));
-                }
-                Err(coded_error_with_details(
-                    ish_data_plane::host_error::BLOCKING_CALL_IN_ASYNC_CONTEXT,
-                    ish_data_plane::host_error::blocking_call_in_async_context_message(call),
-                    json!({"call": call}),
-                ))
-            }
             "model.supports_temperature" => {
                 let model = args.get("model").and_then(Value::as_str).unwrap_or("");
                 Ok(json!({"supported": crate::models::model_supports_temperature(model)}))
@@ -5565,6 +5557,10 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
                 Ok(json!({"message": message}))
             }
             "a2a.endpoint.register" => {
+                // `has_handler` is the host fact the SDK reports; Rust decides that an endpoint needs one.
+                if args.get("has_handler") == Some(&Value::Bool(false)) {
+                    return Err(invalid_argument("endpoint handler is required"));
+                }
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
                 let name = args.get("name").and_then(Value::as_str).unwrap_or("");
                 let log = reg.a2a_logs.get(handle).ok_or("Invalid A2A log handle")?;

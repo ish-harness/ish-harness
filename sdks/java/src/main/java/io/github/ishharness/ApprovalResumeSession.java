@@ -17,7 +17,7 @@ public final class ApprovalResumeSession implements AutoCloseable, RustHandle {
   }
 
   private ApprovalResumeSession(IshClient client, String handle) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.handle = handle;
   }
 

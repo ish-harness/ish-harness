@@ -44,7 +44,7 @@ def _forms(spec) -> list[tuple[str, str, list[tuple[str, str]], list[str], str]]
                 out += [
                     (sync_name, "JsonNode", [ev_arg], [FRESH, f"return push(request, t, null, {ev_expr});"], cf.doc),
                     (async_name, "CompletableFuture<JsonNode>", [ev_arg],
-                     ['Objects.requireNonNull(onEvent, "onEvent");', FRESH,
+                     ['IshClient.AgentRules.required("onEvent", onEvent);', FRESH,
                       f"Consumer<StreamEvent> sink = {ev_expr};",
                       "return IshClient.background(t, () -> push(request, t, null, sink));"], f"{cf.doc} (async)"),
                 ]
@@ -79,7 +79,7 @@ def _forms(spec) -> list[tuple[str, str, list[tuple[str, str]], list[str], str]]
                         (sync_name, "JsonNode", [ev_arg, arg],
                          [FRESH, f"return push(request, t, IshClient.decider(policy, t), {ev_expr});"], cf.doc),
                         (async_name, "CompletableFuture<JsonNode>", [ev_arg, arg],
-                         ['Objects.requireNonNull(onEvent, "onEvent");', FRESH,
+                         ['IshClient.AgentRules.required("onEvent", onEvent);', FRESH,
                           f"Consumer<StreamEvent> sink = {ev_expr};",
                           "IshClient.PolicyDecider decider = IshClient.decider(policy, t);",
                           "return IshClient.background(t, () -> push(request, t, decider, sink));"], f"{cf.doc} (async)"),
@@ -103,7 +103,7 @@ def client_forms(spec) -> str:
                 f"    return {name}(request{_args(extras)}, ({TOKEN}) null);", "  }", "",
                 f"  /** {name} with a cancellation token (null: a fresh one); cancelling it cancels the run in Rust. */",
                 f"  public {ret} {name}({params}, {TOKEN} token) {{",
-                '    Objects.requireNonNull(request, "request");']
+                '    IshClient.AgentRules.required("request", request);']
         out += [f"    {line}" for line in body] + ["  }", ""]
     return "\n".join(out)
 
@@ -249,7 +249,7 @@ public final class SseStream implements Iterable<String>, AutoCloseable {
 
   /** An event consumer handing each event's frame to onFrame. */
   static Consumer<StreamEvent> frames(IshClient ops, Consumer<String> onFrame) {
-    Objects.requireNonNull(onFrame, "onFrame");
+    IshClient.AgentRules.required("onFrame", onFrame);
     return event -> onFrame.accept(frame(ops, event));
   }
 }
@@ -407,11 +407,22 @@ public abstract class AsyncStream<T> implements AutoCloseable {
     @Override
     public void request(long n) {
       if (n <= 0) {
-        if (ended.compareAndSet(false, true)) subscriber.onError(new IllegalArgumentException("request must be positive"));
+        if (ended.compareAndSet(false, true)) subscriber.onError(refusedDemand(n));
         return;
       }
       demand.accumulateAndGet(n, (a, b) -> a + b < 0 ? Long.MAX_VALUE : a + b);
       drain();
+    }
+
+    /** Reactive Streams 3.9 asks for onError with an IllegalArgumentException when n is not positive; Rust decides that
+     * and words the error (stream.demand.validate), which is the exception's message and cause. */
+    private static Throwable refusedDemand(long n) {
+      try {
+        Functions.processClient().streamDemandValidate(StreamDemandValidateRequest.builder().demand(n).build());
+      } catch (IshException refused) {
+        return new IllegalArgumentException(refused.getMessage(), refused);
+      }
+      return new IllegalStateException();
     }
 
     @Override

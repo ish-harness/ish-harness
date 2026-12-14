@@ -25,8 +25,8 @@ type HostHandlers struct {
 func NewHostHandlers(other map[string]HostHandler) (HostHandlers, error) {
 	names := make([]string, 0, len(other))
 	for name, handler := range other {
-		if absent(handler) {
-			return HostHandlers{}, requiredHandler("ish: nil host handler " + name)
+		if err := requireCallable("handler", !absent(handler)); err != nil {
+			return HostHandlers{}, err
 		}
 		names = append(names, name)
 	}
@@ -41,8 +41,8 @@ func NewHostHandlers(other map[string]HostHandler) (HostHandlers, error) {
 
 // Add registers a blocking or an asynchronous handler under name; Rust checks the name (host.handlers.add).
 func (handlers *HostHandlers) Add(name string, handler HostHandler) error {
-	if absent(handler) {
-		return requiredHandler("ish: nil host handler " + name)
+	if err := requireCallable("handler", !absent(handler)); err != nil {
+		return err
 	}
 	if err := handlers.register([]string{name}); err != nil {
 		return err
@@ -54,6 +54,12 @@ func (handlers *HostHandlers) Add(name string, handler HostHandler) error {
 	table[name] = handler
 	handlers.handlers = table
 	return nil
+}
+
+// requireCallable reports to Rust the kind of a handler the host supplied for role (host.value.require); Rust decides
+// and words the error.
+func requireCallable(role string, callable bool) error {
+	return requireKind("callable", role, map[bool]string{true: "callable", false: "null"}[callable], callable)
 }
 
 // Names is the table's handler names, in order, as Rust keeps them (the registered_handlers of a call).
@@ -87,9 +93,9 @@ func (HostHandlers) bridge(handler AsyncHostFunc) HostFunc {
 // check rejects a handler that is a nil func held in HostHandler (HostFunc(nil), AsyncHostFunc(nil)): it is no handler,
 // as a missing handler is in every SDK, and the call that is given it fails with the invalid-argument error.
 func (handlers HostHandlers) check() error {
-	for name, handler := range handlers.handlers {
+	for _, handler := range handlers.handlers {
 		if absent(handler) {
-			return nilHandler("the host handler " + name)
+			return nilHandler("handler")
 		}
 	}
 	return nil
@@ -180,60 +186,60 @@ func (s *McpServer) SetCatalogPageSize(size int64) {
 
 // AddTool lists a tool descriptor (name is required) and serves it with handler. The first descriptor of a name wins.
 func (s *McpServer) AddTool(descriptor map[string]any, handler HostHandler) error {
-	key, ok := descriptor["name"].(string)
-	if !ok || absent(handler) {
-		return requiredHandler("tool needs a string name and a handler")
+	out, err := s.c.McpServerRegister(McpServerRegisterRequest{Kind: "tool", Descriptor: descriptor, HasHandler: !absent(handler)})
+	if err != nil {
+		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.req.Tools = append(s.req.Tools, descriptor)
-	if _, dup := s.handlers["tool:"+key]; !dup {
-		s.handlers["tool:"+key] = handler
+	if _, dup := s.handlers[out.Handler]; !dup {
+		s.handlers[out.Handler] = handler
 	}
 	return nil
 }
 
 // AddResource lists a resource descriptor (uri is required) and serves it with handler. The first descriptor of a uri wins.
 func (s *McpServer) AddResource(descriptor map[string]any, handler HostHandler) error {
-	key, ok := descriptor["uri"].(string)
-	if !ok || absent(handler) {
-		return requiredHandler("resource needs a string uri and a handler")
+	out, err := s.c.McpServerRegister(McpServerRegisterRequest{Kind: "resource", Descriptor: descriptor, HasHandler: !absent(handler)})
+	if err != nil {
+		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.req.Resources = append(s.req.Resources, descriptor)
-	if _, dup := s.handlers["resource:"+key]; !dup {
-		s.handlers["resource:"+key] = mcpBinaryHandler(handler)
+	if _, dup := s.handlers[out.Handler]; !dup {
+		s.handlers[out.Handler] = mcpBinaryHandler(handler)
 	}
 	return nil
 }
 
 // AddTemplate lists a template descriptor (uriTemplate is required) and serves it with handler. The first descriptor of a uriTemplate wins.
 func (s *McpServer) AddTemplate(descriptor map[string]any, handler HostHandler) error {
-	key, ok := descriptor["uriTemplate"].(string)
-	if !ok || absent(handler) {
-		return requiredHandler("template needs a string uriTemplate and a handler")
+	out, err := s.c.McpServerRegister(McpServerRegisterRequest{Kind: "template", Descriptor: descriptor, HasHandler: !absent(handler)})
+	if err != nil {
+		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.req.ResourceTemplates = append(s.req.ResourceTemplates, descriptor)
-	if _, dup := s.handlers["template:"+key]; !dup {
-		s.handlers["template:"+key] = mcpBinaryHandler(handler)
+	if _, dup := s.handlers[out.Handler]; !dup {
+		s.handlers[out.Handler] = mcpBinaryHandler(handler)
 	}
 	return nil
 }
 
 // AddPrompt lists a prompt descriptor (name is required) and serves it with handler. The first descriptor of a name wins.
 func (s *McpServer) AddPrompt(descriptor map[string]any, handler HostHandler) error {
-	key, ok := descriptor["name"].(string)
-	if !ok || absent(handler) {
-		return requiredHandler("prompt needs a string name and a handler")
+	out, err := s.c.McpServerRegister(McpServerRegisterRequest{Kind: "prompt", Descriptor: descriptor, HasHandler: !absent(handler)})
+	if err != nil {
+		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.req.Prompts = append(s.req.Prompts, descriptor)
-	if _, dup := s.handlers["prompt:"+key]; !dup {
-		s.handlers["prompt:"+key] = handler
+	if _, dup := s.handlers[out.Handler]; !dup {
+		s.handlers[out.Handler] = handler
 	}
 	return nil
 }
@@ -380,10 +386,8 @@ func NewA2ARouter(c *Client, req A2aCreateRequest) (*A2ARouter, error) {
 
 // RegisterEndpoint registers the endpoint in Rust and serves it with handler.
 func (r *A2ARouter) RegisterEndpoint(name string, handler HostHandler) error {
-	if absent(handler) {
-		return requiredHandler("endpoint handler is required")
-	}
-	if _, err := r.c.A2aEndpointRegister(A2aEndpointRegisterRequest{Handle: r.Handle, Name: name}); err != nil {
+	given := !absent(handler)
+	if _, err := r.c.A2aEndpointRegister(A2aEndpointRegisterRequest{Handle: r.Handle, Name: name, HasHandler: &given}); err != nil {
 		return err
 	}
 	r.mu.Lock()

@@ -964,7 +964,8 @@ def run_one(sdk, case):
             "agent_stream_forms_results": output.get("agent_stream_forms_results"),
             "agent_policy_forms_results": output.get("agent_policy_forms_results"),
             "host_handler_forms_results": output.get("host_handler_forms_results"),
-            "blocking_call_in_async_context_results": output.get("blocking_call_in_async_context_results"),
+            "callable_requirements_results": output.get("callable_requirements_results"),
+            "host_argument_checks_results": output.get("host_argument_checks_results"),
             "agent_history_results": output.get("agent_history_results"),
             "prompt_tokens": output.get("prompt_tokens", 0),
             "completion_tokens": output.get("completion_tokens", 0),
@@ -1348,7 +1349,7 @@ def run_one(sdk, case):
                     "agent_workflows_results", "agent_resume_claim_results", "agent_stream_policy_results", "agent_sse_results", "agent_sse_forms_results",
                     "agent_history_results", "agent_call_forms_results", "agent_registration_forms_results",
                     "agent_stream_forms_results", "agent_policy_forms_results", "host_handler_forms_results",
-                    "blocking_call_in_async_context_results"):
+                    "callable_requirements_results", "host_argument_checks_results"):
             if key in expected and actual.get(key) != expected[key]:
                 raise AssertionError(f"{key} differed: {actual.get(key)!r}")
         if "host_subagent_results" in expected and actual.get("host_subagent_results") != expected["host_subagent_results"]:

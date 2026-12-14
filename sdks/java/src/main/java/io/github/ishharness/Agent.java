@@ -14,8 +14,8 @@ public final class Agent {
   private final IshClient.AgentRequest request;
 
   public Agent(IshClient client, IshClient.AgentRequest request) {
-    this.client = Objects.requireNonNull(client, "client");
-    this.request = Objects.requireNonNull(request, "request");
+    this.client = Functions.requireClient(client);
+    this.request = IshClient.AgentRules.required("request", request);
   }
 
   /** The agent's name (its request's agent_name), or null when it has none. */
@@ -361,7 +361,7 @@ public final class Agent {
    * the request's persistence_handle), or null when there is none. */
   public PersistenceSnapshotGetResumeClaimResponseClaim getResumeClaim(String snapshotId) {
     return client.persistenceSnapshotGetResumeClaim(PersistenceSnapshotGetResumeClaimRequest.builder().handle(persistenceHandle())
-        .snapshotId(Objects.requireNonNull(snapshotId, "snapshotId")).build()).claim();
+        .snapshotId(IshClient.AgentRules.required("snapshotId", snapshotId)).build()).claim();
   }
 
   /** Reconciles a resume claim left by a stopped process (persistence.snapshot.reconcile_resume on the request's
@@ -386,6 +386,6 @@ public final class Agent {
   }
 
   private IshClient.AgentRequest prompted(String prompt) {
-    return request.withUserPrompt(Objects.requireNonNull(prompt, "prompt"));
+    return request.withUserPrompt(IshClient.AgentRules.required("prompt", prompt));
   }
 }

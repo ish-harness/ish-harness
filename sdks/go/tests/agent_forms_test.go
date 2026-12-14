@@ -267,16 +267,6 @@ func asyncPersistence(later func(any) *ish.Future[any]) ish.HostPersistence {
 	}
 }
 
-// Rust's blocking_call_in_async_context error is generated as a typed error.
-func TestBlockingCallInAsyncContextIsTyped(t *testing.T) {
-	c := open(t)
-	_, err := c.HostBlockingCallInAsyncContext(ish.HostBlockingCallInAsyncContextRequest{Call: "Agent.run"})
-	var typed *ish.BlockingCallInAsyncContextError
-	if !errors.As(err, &typed) || typed.Call != "Agent.run" || !errors.Is(err, ish.ErrBlockingCallInAsyncContext) {
-		t.Fatalf("err=%v", err)
-	}
-}
-
 // defaults makes a an agent of c over r and returns r's user prompt, the prompt of the agent call.
 func defaults(c *ish.Client, a *ish.Agent, r ish.AgentRequest) string {
 	*a = *ish.NewAgent(c, r)

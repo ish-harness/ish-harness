@@ -544,7 +544,7 @@ func TestTransactionalSideEffectErrorPaths(t *testing.T) {
 	}
 	req := ish.TransactionalSideEffectRunRequest{IntentId: "e1", StepId: "s", IdempotencyKey: "k", ToolName: "charge",
 		CapabilityTier: ish.TransactionalSideEffectRunRequestCapabilityTierNeither}
-	if _, err := effects.Execute(context.Background(), req, nil, nil); err == nil || err.Error() != "execute callback is required" {
+	if _, err := effects.Execute(context.Background(), req, nil, nil); err == nil || err.Error() != "execute handler is required" {
 		t.Fatalf("nil execute: %v", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())

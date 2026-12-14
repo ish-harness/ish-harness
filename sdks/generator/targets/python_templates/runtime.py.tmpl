@@ -151,10 +151,32 @@ def _or(value: Any, default: Any) -> Any:
     return value if value else default
 
 
-def _require_callable(value: Any, message: str) -> None:
-    """TypeError(message) for a host value that is set but not callable."""
-    if value is not None and not callable(value):
-        raise TypeError(message)
+def _host_kind(value: Any) -> str:
+    """The neutral kind of a host value (null, bool, number, string, array, object, callable or other): what Rust's
+    host.value.require is told, never a Python type name."""
+    if value is None:
+        return "null"
+    for kind, types in (("bool", bool), ("number", (int, float)), ("string", str), ("array", (list, tuple)), ("object", dict)):
+        if isinstance(value, types):
+            return kind
+    return "callable" if callable(value) else "other"
+
+
+def _require_value(rule: str, value: Any, name: Optional[str] = None, matches: Optional[bool] = None) -> None:
+    """Reports the kind of a host value (and, for the host's own classes, whether it matches) to Rust (host.value.require),
+    which refuses a value the rule does not accept and words the error."""
+    request = {"rule": rule, "kind": _host_kind(value)}
+    if name is not None:
+        request["name"] = name
+    if matches is not None:
+        request["matches"] = matches
+    _call(Op.HostValueRequire, request)
+
+
+def _require_callable(value: Any, role: str) -> None:
+    """A host value that is set must be callable (host.value.require refuses one that is not)."""
+    if value is not None:
+        _require_value("callable", value, role)
 
 
 # ---- shared host helpers (core: event loops) ---------------------------------------------------------------------
@@ -315,18 +337,6 @@ async def _await_blocking(executor: Any, token: Any, fn: Any, *args: Any) -> Any
         raise
 
 
-def _persistence_handle(persistence: Any, message: str) -> Any:
-    """The native handle of an optional persistence object (an SQLiteLogger's `_native.handle`, else its `handle`);
-    TypeError(message) when it exposes none."""
-    if persistence is None:
-        return None
-    handle = getattr(getattr(persistence, "_native", None), "handle", None)
-    handle = getattr(persistence, "handle", None) if handle is None else handle
-    if not isinstance(handle, str) or not handle:
-        raise TypeError(message)
-    return handle
-
-
 # ---- shared host helpers (integ) ----
 
 
@@ -405,10 +415,10 @@ async def _call_with_handlers(operation: str, payload: dict, handlers: Any, canc
     return await _run_entry_async("ish_ffi_call_with_completion_handlers", request, handlers, cancellation)
 
 
-def _call_with_handlers_blocking(call: str, operation: str, payload: dict, handlers: Any, cancellation: Any = None) -> Any:
-    """The blocking form of _call_with_handlers (`call`, its public name)."""
+def _call_with_handlers_blocking(operation: str, payload: dict, handlers: Any, cancellation: Any = None) -> Any:
+    """The blocking form of _call_with_handlers."""
     request = {"operation": operation, "payload": {**payload, "registered_handlers": list(handlers)}}
-    return _run_entry(call, "ish_ffi_call_with_completion_handlers", request, handlers, cancellation)
+    return _run_entry("ish_ffi_call_with_completion_handlers", request, handlers, cancellation)
 
 
 async def _run_entry_async(entry: str, request: dict, handlers: Any, cancellation: Any = None) -> Any:
@@ -419,11 +429,10 @@ async def _run_entry_async(entry: str, request: dict, handlers: Any, cancellatio
     return _kernel.unwrap(await _kernel.arun(entry, request, table, token=token))
 
 
-def _run_entry(call: str, entry: str, request: dict, handlers: Any, cancellation: Any = None) -> Any:
-    """The blocking form of _run_entry_async (`call`, its public name): refused on a thread running an asyncio event
-    loop (blocking_call_in_async_context); the handlers answer synchronously (an awaitable answer ends the call with
-    code async_handler_in_sync_call)."""
-    _refuse_on_loop(call)
+def _run_entry(entry: str, request: dict, handlers: Any, cancellation: Any = None) -> Any:
+    """The blocking form of _run_entry_async: it runs wherever it is called (on a thread
+    running an asyncio event loop it blocks that loop); the handlers answer synchronously (an awaitable answer ends the
+    call with code async_handler_in_sync_call)."""
     table = {name: _completion_handler(handler) for name, handler in handlers.items()}
     token = None if cancellation is None else cancellation._token
     return _kernel.unwrap(_call_context(True).run(_kernel.run, entry, request, table, token=token))

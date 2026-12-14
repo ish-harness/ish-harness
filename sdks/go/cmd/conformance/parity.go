@@ -1,14 +1,11 @@
 package main
 
 // parity.go: the Go runner's probes of the forms every SDK has (stream and policy call forms on the Agent and the
-// client, sync and asynchronous handlers of every kind in blocking and asynchronous calls, and Rust's
-// blocking_call_in_async_context error), through the generated SDK's public API only.
+// client, and sync and asynchronous handlers of every kind in blocking and asynchronous calls), through the generated SDK's public API only.
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -355,25 +352,6 @@ func hostHandlerForms(c *ish.Client) any {
 	return result
 }
 
-// blockingCallInAsyncContext: Rust's typed error for a blocking call made where an asynchronous one is required, from
-// the generated host.blocking_call_in_async_context operation.
-func blockingCallInAsyncContext(c *ish.Client) any {
-	_, err := c.HostBlockingCallInAsyncContext(ish.HostBlockingCallInAsyncContextRequest{Call: "Agent.run"})
-	var typed *ish.BlockingCallInAsyncContextError
-	var ishErr *ish.Error
-	if !errors.As(err, &typed) || !errors.As(err, &ishErr) {
-		return map[string]any{"error": rustMessage(err)}
-	}
-	var details map[string]any
-	_ = json.Unmarshal(ishErr.Details, &details)
-	if details["call"] != typed.Call {
-		return map[string]any{"error": "typed details differ from Rust's"}
-	}
-	typeName := fmt.Sprintf("%T", typed)
-	typeName = strings.TrimSuffix(typeName[strings.LastIndex(typeName, ".")+1:], "Error")
-	return map[string]any{"code": ishErr.Code, "type": typeName, "message": ishErr.Error(), "details": details}
-}
-
 // defaults makes a an agent of c over r and returns r's user prompt, the prompt of the agent call.
 func defaults(c *ish.Client, a *ish.Agent, r ish.AgentRequest) string {
 	*a = *ish.NewAgent(c, r)
@@ -381,4 +359,42 @@ func defaults(c *ish.Client, a *ish.Agent, r ish.AgentRequest) string {
 		return ""
 	}
 	return *r.UserPrompt
+}
+
+// callableRequirements: a nil handler or generate function is reported to Rust, whose error is returned.
+func callableRequirements(c *ish.Client) any {
+	refused := func(err error) any {
+		var ishErr *ish.Error
+		if !errors.As(err, &ishErr) {
+			return map[string]any{"code": nil, "message": rustMessage(err)}
+		}
+		return map[string]any{"code": ishErr.Code, "message": ishErr.Error()}
+	}
+	_, handlerErr := ish.NewHostHandlers(map[string]ish.HostHandler{"x": nil})
+	generateErr := func() (err error) {
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				err, _ = recovered.(error)
+			}
+		}()
+		ish.NewHostModelProvider(nil, nil)
+		return nil
+	}()
+	return map[string]any{"handler": refused(handlerErr), "generate": refused(generateErr)}
+}
+
+// hostArgumentChecks: a value the host cannot hand Rust (a wrong sandbox, a host provider given as a model, an option no
+// primitive takes) is reported to Rust, whose error is returned.
+func hostArgumentChecks(c *ish.Client) any {
+	refused := func(err error) any {
+		var ishErr *ish.Error
+		if !errors.As(err, &ishErr) {
+			return map[string]any{"code": nil, "message": rustMessage(err)}
+		}
+		return map[string]any{"code": ishErr.Code, "message": ishErr.Error()}
+	}
+	_, sandboxErr := ish.FilesystemTools(42, nil)
+	_, modelErr := c.ModelArgumentCheck(ish.ModelArgumentCheckRequest{Field: ish.ModelArgumentCheckRequestFieldModel, HostProvider: true, Config: false})
+	_, optionsErr := c.HostOptionsValidate(ish.HostOptionsValidateRequest{Kind: ish.HostOptionsValidateRequestKindHostSubagent, Options: []string{"bogus"}})
+	return map[string]any{"sandbox_or_path": refused(sandboxErr), "model_argument": refused(modelErr), "options": refused(optionsErr)}
 }

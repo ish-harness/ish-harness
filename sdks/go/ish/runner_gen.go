@@ -155,11 +155,11 @@ type Runner struct {
 // NewRunner builds a runner on the process-wide native library from its options.
 func NewRunner(options RunnerOptions) (*Runner, error) {
 	if wrappedNil(options.PolicyEngine) {
-		return nil, nilHandler("PolicyEngine")
+		return nil, nilHandler("policy engine")
 	}
-	for name, workflow := range options.Workflows {
+	for _, workflow := range options.Workflows {
 		if wrappedNil(workflow.Execute) {
-			return nil, nilHandler("the Execute of workflow " + name)
+			return nil, nilHandler("execute handler")
 		}
 	}
 	c, err := processClient()
@@ -268,7 +268,7 @@ func NewRunner(options RunnerOptions) (*Runner, error) {
 		case subagentSpec:
 			r.defaults.Subagents = append(r.defaults.Subagents, p)
 		default:
-			return nil, fmt.Errorf("primitive %q is a Tool, *SubagentDefinition, *HostSubagent or *Subagent, not %T", name, p)
+			return nil, rejectKind("runner_primitive", name, p)
 		}
 	}
 	names = names[:0]

@@ -2487,6 +2487,13 @@ async def main():
                 "max_bytes": ffi_error("a2a.create", {"max_bytes": 1.5}),
                 "history_limit": ffi_error("a2a.history", {"handle": a2a_handle, "limit": 1.5}),
             },
+            "protocol_registration_errors": {
+                "mcp_tool_without_name": capture_error(lambda: McpServer().add_tool({"description": "no name"}, lambda args: "x")),
+                "mcp_resource_with_numeric_uri": capture_error(lambda: McpServer().add_resource({"uri": 1}, lambda args: "x")),
+                "mcp_template_without_handler": capture_error(lambda: McpServer().add_template({"uriTemplate": "file:///{id}"}, None)),
+                "mcp_prompt_without_handler": capture_error(lambda: McpServer().add_prompt({"name": "greet"}, None)),
+                "a2a_endpoint_without_handler": capture_error(lambda: default_router.register_endpoint("worker", None)),
+            },
         })
         default_router.close()
         zero_capacity_router.close()
@@ -3694,7 +3701,13 @@ async def main():
             (408, {}), (413, {}), (404, {"error": "snapshot missing"}),
             (500, {"error": "failed"}), (501, {"error": "Not configured"}),
         ]
+        try:
+            IshClient().server_stream_plan(format="bogus")
+            invalid_enum_error = None
+        except IshError as error:
+            invalid_enum_error = str(error)
         http_server_policy_results = {
+            "invalid_enum_error": invalid_enum_error,
             "bind_default_allowed": bind_default_allowed,
             "bind_remote_with_auth_allowed": bind_remote_with_auth_allowed,
             "bind_remote_without_auth_rejected": bind_remote_without_auth_rejected,
@@ -4189,7 +4202,7 @@ async def _call_form(form):
                                                 else client.stream_with_policy_async(request, on_event, allow))
         return result.content if form.startswith("run") else events
     agent = Agent(request=AgentRequest(agent_name="probe", model_provider=model, tools=[_echo_tool()]))
-    # The blocking forms run off this event-loop thread (a blocking call refuses to block a running loop).
+    # The blocking forms run off this event-loop thread (policy forms are proven on the loop thread by host_handler_forms).
     if form == "run":
         return await asyncio.to_thread(lambda: agent.run("go").content)
     if form == "run_async":
@@ -4363,7 +4376,8 @@ async def _handler_form(kind, handler_kind, call_kind):
     agent, policy = _handler_agent(kind, handler_kind == "async")
     try:
         if call_kind == "blocking":
-            result = await asyncio.to_thread(agent.run_with_policy, "go", policy) if policy else await asyncio.to_thread(agent.run, "go")
+            # The blocking call is made on this thread, which runs the event loop: it blocks the loop and runs.
+            result = agent.run_with_policy("go", policy) if policy else agent.run("go")
         else:
             result = await (agent.run_with_policy_async("go", policy) if policy else agent.run_async("go"))
         return result.content
@@ -4378,14 +4392,35 @@ async def probe_host_handler_forms():
     return {"kinds": kinds, **{kind: {name: await _handler_form(kind, *combo) for name, combo in combos.items()} for kind in kinds}}
 
 
-async def probe_blocking_call_in_async_context():
-    # Agent.run on this thread, which runs the asyncio event loop: Rust's blocking_call_in_async_context.
-    agent, _ = _echo_target("agent")
-    try:
-        agent.run("go")
-        return {"code": None}
-    except IshError as error:
-        return {"code": error.code, "type": type(error).__name__.removesuffix("Error"), "message": str(error), "details": error.details}
+async def probe_callable_requirements():
+    # An object that is not callable where a handler or a generate function is required: the SDK reports the fact and Rust's error is raised.
+    from ish.client import HostHandlers
+
+    def refused(action):
+        try:
+            action()
+        except IshError as error:
+            return {"code": error.code, "message": str(error)}
+        return {"code": None, "message": None}
+    return {"handler": refused(lambda: HostHandlers().add("x", None)), "generate": refused(lambda: HostModelProvider(None))}
+
+
+async def probe_host_argument_checks():
+    # A value the host cannot hand Rust (a wrong sandbox, a host provider given as a model, an option no primitive takes): the SDK reports the fact and Rust's error is raised.
+    from ish import filesystem_tools
+
+    async def refused(action):
+        try:
+            value = action()
+            if hasattr(value, "__await__"):
+                await value
+        except IshError as error:
+            return {"code": error.code, "message": str(error)}
+        return {"code": None, "message": None}
+    client = IshClient()
+    return {"sandbox_or_path": await refused(lambda: filesystem_tools(42)),
+            "model_argument": await refused(lambda: Agent(request=AgentRequest(model=HostModelProvider(lambda request: None))).run_async("go")),
+            "options": await refused(lambda: client.host_options_validate(kind="host_subagent", options=["bogus"]))}
 
 
 U_ERROR_PROBES = {
@@ -4397,7 +4432,7 @@ U_ERROR_PROBES = {
     "agent_history": probe_agent_history,
     "agent_call_forms": probe_agent_call_forms, "agent_registration_forms": probe_agent_registration_forms,
     "agent_stream_forms": probe_agent_stream_forms, "agent_policy_forms": probe_agent_policy_forms,
-    "host_handler_forms": probe_host_handler_forms, "blocking_call_in_async_context": probe_blocking_call_in_async_context,
+    "host_handler_forms": probe_host_handler_forms, "callable_requirements": probe_callable_requirements, "host_argument_checks": probe_host_argument_checks,
 }
 
 

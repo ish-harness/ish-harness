@@ -32,8 +32,7 @@ class HostHandlers:
 
     def add(self, name: str, handler: Union[Callable[..., Any], Callable[..., Awaitable[Any]]]) -> None:
         """Registers handler (blocking or asynchronous) under name; Rust checks the name (host.handlers.add)."""
-        if not callable(handler):
-            raise TypeError("handler must be callable")
+        _ish_core._require_value('callable', handler, 'handler')
         self._order(_ish_core._call(Op.HostHandlersAdd, {'table': list(self._names), 'names': [name]})['table'], {**self._table, name: handler})
 
     @property
@@ -115,7 +114,7 @@ class IshClient:
         """Runs a host-handler operation (ish_ffi_call_with_handlers), blocking: each handler receives the JSON object
         Rust passes and returns a JSON value (an awaitable answer ends the call with code async_handler_in_sync_call);
         the handler names are sent as the operation's registered_handlers. Returns the response data."""
-        return _ish_core._call_with_handlers_blocking("IshClient.call_with_handlers", operation, dict(payload), handlers._table, cancellation)
+        return _ish_core._call_with_handlers_blocking(operation, dict(payload), handlers._table, cancellation)
 
     async def call_with_handlers_async(self, operation: str, payload: Mapping[str, Any], handlers: HostHandlers,
                                        cancellation: CancellationToken | None = None) -> dict[str, Any]:
@@ -126,7 +125,7 @@ class IshClient:
     def transactional_side_effect_run(self, request: Mapping[str, Any], handlers: HostHandlers, cancellation: CancellationToken | None = None) -> Any:
         """Runs one transactional side effect through ish_ffi_transactional_side_effect_run_completion, blocking: each handler gets the JSON object Rust passes and answers
         synchronously (an awaitable answer ends the call with code async_handler_in_sync_call); returns the response data."""
-        return _ish_core._run_entry("IshClient.transactional_side_effect_run", "ish_ffi_transactional_side_effect_run_completion", dict(request), handlers._table, cancellation)
+        return _ish_core._run_entry("ish_ffi_transactional_side_effect_run_completion", dict(request), handlers._table, cancellation)
 
     async def transactional_side_effect_run_async(self, request: Mapping[str, Any], handlers: HostHandlers, cancellation: CancellationToken | None = None) -> Any:
         """transactional_side_effect_run for a coroutine caller: a handler may return an awaitable; cancelling the awaiting task cancels the call."""
@@ -135,7 +134,7 @@ class IshClient:
     def workflow_callback_step_run(self, request: Mapping[str, Any], handlers: HostHandlers, cancellation: CancellationToken | None = None) -> Any:
         """Runs one durable callback step through ish_ffi_workflow_callback_step_run_completion, blocking: each handler gets the JSON object Rust passes and answers
         synchronously (an awaitable answer ends the call with code async_handler_in_sync_call); returns the response data."""
-        return _ish_core._run_entry("IshClient.workflow_callback_step_run", "ish_ffi_workflow_callback_step_run_completion", dict(request), handlers._table, cancellation)
+        return _ish_core._run_entry("ish_ffi_workflow_callback_step_run_completion", dict(request), handlers._table, cancellation)
 
     async def workflow_callback_step_run_async(self, request: Mapping[str, Any], handlers: HostHandlers, cancellation: CancellationToken | None = None) -> Any:
         """workflow_callback_step_run for a coroutine caller: a handler may return an awaitable; cancelling the awaiting task cancels the call."""
@@ -144,7 +143,7 @@ class IshClient:
     def workflow_graph_run(self, request: Mapping[str, Any], handlers: HostHandlers, cancellation: CancellationToken | None = None) -> Any:
         """Runs one durable workflow graph through ish_ffi_workflow_graph_run_completion, blocking: each handler gets the JSON object Rust passes and answers
         synchronously (an awaitable answer ends the call with code async_handler_in_sync_call); returns the response data."""
-        return _ish_core._run_entry("IshClient.workflow_graph_run", "ish_ffi_workflow_graph_run_completion", dict(request), handlers._table, cancellation)
+        return _ish_core._run_entry("ish_ffi_workflow_graph_run_completion", dict(request), handlers._table, cancellation)
 
     async def workflow_graph_run_async(self, request: Mapping[str, Any], handlers: HostHandlers, cancellation: CancellationToken | None = None) -> Any:
         """workflow_graph_run for a coroutine caller: a handler may return an awaitable; cancelling the awaiting task cancels the call."""
@@ -153,7 +152,7 @@ class IshClient:
     def workflow_sequence_run(self, request: Mapping[str, Any], handlers: HostHandlers, cancellation: CancellationToken | None = None) -> Any:
         """Runs one durable workflow sequence through ish_ffi_workflow_sequence_run_completion, blocking: each handler gets the JSON object Rust passes and answers
         synchronously (an awaitable answer ends the call with code async_handler_in_sync_call); returns the response data."""
-        return _ish_core._run_entry("IshClient.workflow_sequence_run", "ish_ffi_workflow_sequence_run_completion", dict(request), handlers._table, cancellation)
+        return _ish_core._run_entry("ish_ffi_workflow_sequence_run_completion", dict(request), handlers._table, cancellation)
 
     async def workflow_sequence_run_async(self, request: Mapping[str, Any], handlers: HostHandlers, cancellation: CancellationToken | None = None) -> Any:
         """workflow_sequence_run for a coroutine caller: a handler may return an awaitable; cancelling the awaiting task cancels the call."""
@@ -167,7 +166,7 @@ class IshClient:
         if fallback is None and "registered_handlers" not in payload:
             payload["registered_handlers"] = list(handlers or {})
         table = _step_table(handlers, fallback, "no callback registered for workflow step '<name>'")
-        return _ish_core._run_entry("IshClient.workflow_graph_run_handlers", "ish_ffi_workflow_graph_run_completion", payload, table, cancellation)
+        return _ish_core._run_entry("ish_ffi_workflow_graph_run_completion", payload, table, cancellation)
 
     async def workflow_graph_run_handlers_async(self, request: Mapping[str, Any], handlers: HostHandlers | None = None, fallback: Callable[..., Any] | None = None, cancellation: CancellationToken | None = None) -> Any:
         """workflow_graph_run_handlers for a coroutine caller: a handler may return an awaitable; cancelling the awaiting task cancels the call."""
@@ -184,7 +183,7 @@ class IshClient:
         from ish.facades import _step_table
         payload = dict(request)
         table = _step_table(handlers, fallback, "no callback registered for workflow step '<name>'")
-        return _ish_core._run_entry("IshClient.workflow_sequence_run_handlers", "ish_ffi_workflow_sequence_run_completion", payload, table, cancellation)
+        return _ish_core._run_entry("ish_ffi_workflow_sequence_run_completion", payload, table, cancellation)
 
     async def workflow_sequence_run_handlers_async(self, request: Mapping[str, Any], handlers: HostHandlers | None = None, fallback: Callable[..., Any] | None = None, cancellation: CancellationToken | None = None) -> Any:
         """workflow_sequence_run_handlers for a coroutine caller: a handler may return an awaitable; cancelling the awaiting task cancels the call."""
@@ -198,7 +197,7 @@ class IshClient:
         code async_handler_in_sync_call)."""
         from ish.facades import _step_table
 
-        return _ish_core._run_entry("IshClient.workflow_callback_step_run_handler", "ish_ffi_workflow_callback_step_run_completion", dict(request), _step_table(None, lambda _name, input: execute(input), "no callback registered for workflow step '<name>'"), cancellation)
+        return _ish_core._run_entry("ish_ffi_workflow_callback_step_run_completion", dict(request), _step_table(None, lambda _name, input: execute(input), "no callback registered for workflow step '<name>'"), cancellation)
 
     async def workflow_callback_step_run_handler_async(self, request: Mapping[str, Any], execute: Callable[..., Any], cancellation: CancellationToken | None = None) -> Any:
         """workflow_callback_step_run_handler for a coroutine caller: execute may return an awaitable."""
@@ -226,7 +225,6 @@ class IshClient:
 
     def run(self, request: AgentRequest | Mapping[str, Any], cancellation: CancellationToken | None = None) -> AgentResult:
         """Runs the agent through Rust's agent.request.compose and agent.run. `request` is an AgentRequest (or its fields); `cancellation` cancels the run in Rust."""
-        _ish_core._refuse_on_loop("IshClient.run")
         return AgentRequest(request)._run("run", cancellation=cancellation)
 
     async def run_async(self, request: AgentRequest | Mapping[str, Any], cancellation: CancellationToken | None = None) -> AgentResult:
@@ -235,7 +233,6 @@ class IshClient:
 
     def stream(self, request: AgentRequest | Mapping[str, Any], cancellation: CancellationToken | None = None) -> AgentStream:
         """Returns a lazy pull stream of agent events from Rust's agent.stream.*. `request` is an AgentRequest (or its fields); `cancellation` cancels the run in Rust."""
-        _ish_core._refuse_on_loop("IshClient.stream")
         return AgentRequest(request)._run("stream", cancellation=cancellation)
 
     def stream_async(self, request: AgentRequest | Mapping[str, Any], cancellation: CancellationToken | None = None) -> AsyncAgentStream:
@@ -244,7 +241,6 @@ class IshClient:
 
     def stream_to(self, request: AgentRequest | Mapping[str, Any], on_event: Callable[[StreamEvent], Any], cancellation: CancellationToken | None = None) -> AgentResult:
         """Delivers each streamed event to on_event in order and returns the run result. `request` is an AgentRequest (or its fields); `cancellation` cancels the run in Rust."""
-        _ish_core._refuse_on_loop("IshClient.stream_to")
         return AgentRequest(request)._run("stream_to", on_event, cancellation=cancellation)
 
     async def stream_to_async(self, request: AgentRequest | Mapping[str, Any], on_event: Callable[[StreamEvent], Any], cancellation: CancellationToken | None = None) -> AgentResult:
@@ -253,7 +249,6 @@ class IshClient:
 
     def stream_sse(self, request: AgentRequest | Mapping[str, Any], cancellation: CancellationToken | None = None) -> SseStream:
         """Returns a lazy pull stream of Server-Sent Events frames (Rust's server.stream_record). `request` is an AgentRequest (or its fields); `cancellation` cancels the run in Rust."""
-        _ish_core._refuse_on_loop("IshClient.stream_sse")
         return AgentRequest(request)._run("stream_sse", cancellation=cancellation)
 
     def stream_sse_async(self, request: AgentRequest | Mapping[str, Any], cancellation: CancellationToken | None = None) -> AsyncSseStream:
@@ -262,7 +257,6 @@ class IshClient:
 
     def stream_sse_to(self, request: AgentRequest | Mapping[str, Any], on_frame: Callable[[str], Any], cancellation: CancellationToken | None = None) -> AgentResult:
         """Delivers each Server-Sent Events frame to on_frame in order and returns the run result. `request` is an AgentRequest (or its fields); `cancellation` cancels the run in Rust."""
-        _ish_core._refuse_on_loop("IshClient.stream_sse_to")
         return AgentRequest(request)._run("stream_sse_to", on_frame, cancellation=cancellation)
 
     async def stream_sse_to_async(self, request: AgentRequest | Mapping[str, Any], on_frame: Callable[[str], Any], cancellation: CancellationToken | None = None) -> AgentResult:
@@ -271,7 +265,6 @@ class IshClient:
 
     def run_with_policy(self, request: AgentRequest | Mapping[str, Any], policy: Callable[[dict[str, Any]], Any], cancellation: CancellationToken | None = None) -> AgentResult:
         """Runs the agent with a host policy callback answering Rust's policy decisions. `request` is an AgentRequest (or its fields); `cancellation` cancels the run in Rust."""
-        _ish_core._refuse_on_loop("IshClient.run_with_policy")
         return AgentRequest(request)._run("run_with_policy", policy, cancellation=cancellation)
 
     async def run_with_policy_async(self, request: AgentRequest | Mapping[str, Any], policy: Callable[[dict[str, Any]], Any], cancellation: CancellationToken | None = None) -> AgentResult:
@@ -280,7 +273,6 @@ class IshClient:
 
     def stream_with_policy(self, request: AgentRequest | Mapping[str, Any], on_event: Callable[[StreamEvent], Any], policy: Callable[[dict[str, Any]], Any], cancellation: CancellationToken | None = None) -> AgentResult:
         """Streams events to on_event with a host policy callback answering Rust's policy decisions. `request` is an AgentRequest (or its fields); `cancellation` cancels the run in Rust."""
-        _ish_core._refuse_on_loop("IshClient.stream_with_policy")
         return AgentRequest(request)._run("stream_with_policy", on_event, policy, cancellation=cancellation)
 
     async def stream_with_policy_async(self, request: AgentRequest | Mapping[str, Any], on_event: Callable[[StreamEvent], Any], policy: Callable[[dict[str, Any]], Any], cancellation: CancellationToken | None = None) -> AgentResult:
@@ -303,13 +295,13 @@ class IshClient:
         """a2a_create for a coroutine caller: the call runs on a worker thread."""
         return dto.A2aCreateResponse(await _ish_core._in_thread(_ish_core._call, Op.A2aCreate, _ish_core._drop({**(_request or {}), **_ish_core._drop({'max_messages': max_messages, 'max_bytes': max_bytes})})))
 
-    def a2a_endpoint_register(self, _request: dto.A2aEndpointRegisterRequest | Mapping[str, Any] | None = None, /, *, handle: str, name: str, **extra: Any) -> dto.A2aEndpointRegisterResponse:
+    def a2a_endpoint_register(self, _request: dto.A2aEndpointRegisterRequest | Mapping[str, Any] | None = None, /, *, handle: str, has_handler: bool | None = None, name: str, **extra: Any) -> dto.A2aEndpointRegisterResponse:
         """Calls Rust operation Op.A2aEndpointRegister. The fields are keyword arguments and/or a request object (a keyword wins); returns the response as A2aEndpointRegisterResponse."""
-        return dto.A2aEndpointRegisterResponse(_ish_core._call(Op.A2aEndpointRegister, _ish_core._drop({**(_request or {}), **_ish_core._drop({'handle': handle, 'name': name, **extra})})))
+        return dto.A2aEndpointRegisterResponse(_ish_core._call(Op.A2aEndpointRegister, _ish_core._drop({**(_request or {}), **_ish_core._drop({'handle': handle, 'has_handler': has_handler, 'name': name, **extra})})))
 
-    async def a2a_endpoint_register_async(self, _request: dto.A2aEndpointRegisterRequest | Mapping[str, Any] | None = None, /, *, handle: str, name: str, **extra: Any) -> dto.A2aEndpointRegisterResponse:
+    async def a2a_endpoint_register_async(self, _request: dto.A2aEndpointRegisterRequest | Mapping[str, Any] | None = None, /, *, handle: str, has_handler: bool | None = None, name: str, **extra: Any) -> dto.A2aEndpointRegisterResponse:
         """a2a_endpoint_register for a coroutine caller: the call runs on a worker thread."""
-        return dto.A2aEndpointRegisterResponse(await _ish_core._in_thread(_ish_core._call, Op.A2aEndpointRegister, _ish_core._drop({**(_request or {}), **_ish_core._drop({'handle': handle, 'name': name, **extra})})))
+        return dto.A2aEndpointRegisterResponse(await _ish_core._in_thread(_ish_core._call, Op.A2aEndpointRegister, _ish_core._drop({**(_request or {}), **_ish_core._drop({'handle': handle, 'has_handler': has_handler, 'name': name, **extra})})))
 
     def a2a_endpoint_unregister(self, _request: dto.A2aEndpointUnregisterRequest | Mapping[str, Any] | None = None, /, *, handle: str, name: str, **extra: Any) -> dto.A2aEndpointUnregisterResponse:
         """Calls Rust operation Op.A2aEndpointUnregister. The fields are keyword arguments and/or a request object (a keyword wins); returns the response as A2aEndpointUnregisterResponse."""
@@ -361,7 +353,7 @@ class IshClient:
 
     def a2a_message_send(self, _request: dto.A2aMessageSendRequest | Mapping[str, Any] | None = None, /, *, handle: str, message: dict[str, Any], handlers: HostHandlers, cancellation: CancellationToken | None = None) -> dto.A2aMessageSendResponse:
         """Calls Rust operation Op.A2aMessageSend with the host handlers Rust dispatches to (ish_ffi_call_with_handlers). The fields are keyword arguments and/or a request object (a keyword wins); returns the response as A2aMessageSendResponse. Blocking: a handler answers synchronously."""
-        return dto.A2aMessageSendResponse(_ish_core._call_with_handlers_blocking('IshClient.a2a_message_send', Op.A2aMessageSend, _ish_core._drop({**(_request or {}), **_ish_core._drop({'handle': handle, 'message': message})}), handlers._table, cancellation))
+        return dto.A2aMessageSendResponse(_ish_core._call_with_handlers_blocking(Op.A2aMessageSend, _ish_core._drop({**(_request or {}), **_ish_core._drop({'handle': handle, 'message': message})}), handlers._table, cancellation))
 
     async def a2a_message_send_async(self, _request: dto.A2aMessageSendRequest | Mapping[str, Any] | None = None, /, *, handle: str, message: dict[str, Any], handlers: HostHandlers, cancellation: CancellationToken | None = None) -> dto.A2aMessageSendResponse:
         """a2a_message_send for a coroutine caller: a handler may return an awaitable; cancelling the awaiting task cancels the call."""
@@ -417,7 +409,7 @@ class IshClient:
 
     def acp_serve_rpc(self, _request: dto.AcpServeRpcRequest | Mapping[str, Any] | None = None, /, *, handle: str, request: str, handlers: HostHandlers, cancellation: CancellationToken | None = None) -> dto.AcpServeRpcResponse:
         """Calls Rust operation Op.AcpServeRpc with the host handlers Rust dispatches to (ish_ffi_call_with_handlers). The fields are keyword arguments and/or a request object (a keyword wins); returns the response as AcpServeRpcResponse. Blocking: a handler answers synchronously."""
-        return dto.AcpServeRpcResponse(_ish_core._call_with_handlers_blocking('IshClient.acp_serve_rpc', Op.AcpServeRpc, _ish_core._drop({**(_request or {}), **_ish_core._drop({'handle': handle, 'request': request})}), handlers._table, cancellation))
+        return dto.AcpServeRpcResponse(_ish_core._call_with_handlers_blocking(Op.AcpServeRpc, _ish_core._drop({**(_request or {}), **_ish_core._drop({'handle': handle, 'request': request})}), handlers._table, cancellation))
 
     async def acp_serve_rpc_async(self, _request: dto.AcpServeRpcRequest | Mapping[str, Any] | None = None, /, *, handle: str, request: str, handlers: HostHandlers, cancellation: CancellationToken | None = None) -> dto.AcpServeRpcResponse:
         """acp_serve_rpc for a coroutine caller: a handler may return an awaitable; cancelling the awaiting task cancels the call."""
@@ -518,6 +510,14 @@ class IshClient:
     async def agent_stream_result_async(self, _request: dto.AgentStreamResultRequest | Mapping[str, Any] | None = None, /, *, stream: str) -> dto.AgentStreamResultResponse:
         """agent_stream_result for a coroutine caller: the call runs on a worker thread."""
         return dto.AgentStreamResultResponse(await _ish_core._in_thread(_ish_core._call, Op.AgentStreamResult, _ish_core._drop({**(_request or {}), **_ish_core._drop({'stream': stream})})))
+
+    def agent_subagent_require_executor(self, _request: dto.AgentSubagentRequireExecutorRequest | Mapping[str, Any] | None = None, /, *, execute: bool, agent: bool) -> dto.AgentSubagentRequireExecutorResponse:
+        """Calls Rust operation Op.AgentSubagentRequireExecutor. The host reports whether a host subagent has an execute handler and whether it has an agent instance; Rust decides: one with neither fails with code invalid_argument and the message 'a subagent needs an execute handler or an agent instance', the same in every SDK. The fields are keyword arguments and/or a request object (a keyword wins); returns the response as AgentSubagentRequireExecutorResponse."""
+        return dto.AgentSubagentRequireExecutorResponse(_ish_core._call(Op.AgentSubagentRequireExecutor, _ish_core._drop({**(_request or {}), **_ish_core._drop({'execute': execute, 'agent': agent})})))
+
+    async def agent_subagent_require_executor_async(self, _request: dto.AgentSubagentRequireExecutorRequest | Mapping[str, Any] | None = None, /, *, execute: bool, agent: bool) -> dto.AgentSubagentRequireExecutorResponse:
+        """agent_subagent_require_executor for a coroutine caller: the call runs on a worker thread."""
+        return dto.AgentSubagentRequireExecutorResponse(await _ish_core._in_thread(_ish_core._call, Op.AgentSubagentRequireExecutor, _ish_core._drop({**(_request or {}), **_ish_core._drop({'execute': execute, 'agent': agent})})))
 
     def agents_md_append(self, _request: dto.AgentsMdAppendRequest | Mapping[str, Any] | None = None, /, *, handle: str, content: str | None = None) -> dto.AgentsMdAppendResponse:
         """Calls Rust operation Op.AgentsMdAppend. The fields are keyword arguments and/or a request object (a keyword wins); returns the response as AgentsMdAppendResponse."""
@@ -1537,7 +1537,7 @@ class IshClient:
 
     def data_policy_engine_check(self, _request: dto.DataPolicyEngineCheckRequest | Mapping[str, Any] | None = None, /, *, handle: str, agent_name: str | None = None, source_tool: str | None = None, target_tool: str | None = None, payload: str | None = None, handlers: HostHandlers, cancellation: CancellationToken | None = None) -> dto.DataPolicyEngineCheckResponse:
         """Calls Rust operation Op.DataPolicyEngineCheck with the host handlers Rust dispatches to (ish_ffi_call_with_handlers). data_policy.check decided by the host policy engine when it is registered (request {action:'authorize', calling_agent, source_tool, target_tool, payload_length}; Rust normalizes the answer as data_policy.normalize_callback_result does). The fields are keyword arguments and/or a request object (a keyword wins); returns the response as DataPolicyEngineCheckResponse. Blocking: a handler answers synchronously."""
-        return dto.DataPolicyEngineCheckResponse(_ish_core._call_with_handlers_blocking('IshClient.data_policy_engine_check', Op.DataPolicyEngineCheck, _ish_core._drop({**(_request or {}), **_ish_core._drop({'handle': handle, 'agent_name': agent_name, 'source_tool': source_tool, 'target_tool': target_tool, 'payload': payload})}), handlers._table, cancellation))
+        return dto.DataPolicyEngineCheckResponse(_ish_core._call_with_handlers_blocking(Op.DataPolicyEngineCheck, _ish_core._drop({**(_request or {}), **_ish_core._drop({'handle': handle, 'agent_name': agent_name, 'source_tool': source_tool, 'target_tool': target_tool, 'payload': payload})}), handlers._table, cancellation))
 
     async def data_policy_engine_check_async(self, _request: dto.DataPolicyEngineCheckRequest | Mapping[str, Any] | None = None, /, *, handle: str, agent_name: str | None = None, source_tool: str | None = None, target_tool: str | None = None, payload: str | None = None, handlers: HostHandlers, cancellation: CancellationToken | None = None) -> dto.DataPolicyEngineCheckResponse:
         """data_policy_engine_check for a coroutine caller: a handler may return an awaitable; cancelling the awaiting task cancels the call."""
@@ -1545,7 +1545,7 @@ class IshClient:
 
     def data_policy_engine_sanitize(self, _request: dto.DataPolicyEngineSanitizeRequest | Mapping[str, Any] | None = None, /, *, handle: str, payload: str | None = None, agent_name: str | None = None, source_tool: str | None = None, target_tool: str | None = None, handlers: HostHandlers, cancellation: CancellationToken | None = None) -> dto.DataPolicyEngineSanitizeResponse:
         """Calls Rust operation Op.DataPolicyEngineSanitize with the host handlers Rust dispatches to (ish_ffi_call_with_handlers). data_policy.sanitize with the host policy engine first when it is registered (request {action:'sanitize', calling_agent, source_tool, target_tool, payload}): a denial fails with permission_denied (its reason), a sanitized_payload is returned as it is, otherwise the data policy sanitizes. The fields are keyword arguments and/or a request object (a keyword wins); returns the response as DataPolicyEngineSanitizeResponse. Blocking: a handler answers synchronously."""
-        return dto.DataPolicyEngineSanitizeResponse(_ish_core._call_with_handlers_blocking('IshClient.data_policy_engine_sanitize', Op.DataPolicyEngineSanitize, _ish_core._drop({**(_request or {}), **_ish_core._drop({'handle': handle, 'payload': payload, 'agent_name': agent_name, 'source_tool': source_tool, 'target_tool': target_tool})}), handlers._table, cancellation))
+        return dto.DataPolicyEngineSanitizeResponse(_ish_core._call_with_handlers_blocking(Op.DataPolicyEngineSanitize, _ish_core._drop({**(_request or {}), **_ish_core._drop({'handle': handle, 'payload': payload, 'agent_name': agent_name, 'source_tool': source_tool, 'target_tool': target_tool})}), handlers._table, cancellation))
 
     async def data_policy_engine_sanitize_async(self, _request: dto.DataPolicyEngineSanitizeRequest | Mapping[str, Any] | None = None, /, *, handle: str, payload: str | None = None, agent_name: str | None = None, source_tool: str | None = None, target_tool: str | None = None, handlers: HostHandlers, cancellation: CancellationToken | None = None) -> dto.DataPolicyEngineSanitizeResponse:
         """data_policy_engine_sanitize for a coroutine caller: a handler may return an awaitable; cancelling the awaiting task cancels the call."""
@@ -1553,7 +1553,7 @@ class IshClient:
 
     def data_policy_engine_unmask(self, _request: dto.DataPolicyEngineUnmaskRequest | Mapping[str, Any] | None = None, /, *, handle: str, masker_handle: str, value: Any | None = None, principal: str | None = None, target_tool: str | None = None, argument_path: str | None = None, fail_closed: bool | None = None, handlers: HostHandlers, cancellation: CancellationToken | None = None) -> dto.DataPolicyEngineUnmaskResponse:
         """Calls Rust operation Op.DataPolicyEngineUnmask with the host handlers Rust dispatches to (ish_ffi_call_with_handlers). security.masker.unmask_nested under this data policy: every unmasked string is sanitized as data_policy.engine.sanitize does (source_tool 'unknown'). The fields are keyword arguments and/or a request object (a keyword wins); returns the response as DataPolicyEngineUnmaskResponse. Blocking: a handler answers synchronously."""
-        return dto.DataPolicyEngineUnmaskResponse(_ish_core._call_with_handlers_blocking('IshClient.data_policy_engine_unmask', Op.DataPolicyEngineUnmask, _ish_core._drop({**(_request or {}), **_ish_core._drop({'handle': handle, 'masker_handle': masker_handle, 'value': value, 'principal': principal, 'target_tool': target_tool, 'argument_path': argument_path, 'fail_closed': fail_closed})}), handlers._table, cancellation))
+        return dto.DataPolicyEngineUnmaskResponse(_ish_core._call_with_handlers_blocking(Op.DataPolicyEngineUnmask, _ish_core._drop({**(_request or {}), **_ish_core._drop({'handle': handle, 'masker_handle': masker_handle, 'value': value, 'principal': principal, 'target_tool': target_tool, 'argument_path': argument_path, 'fail_closed': fail_closed})}), handlers._table, cancellation))
 
     async def data_policy_engine_unmask_async(self, _request: dto.DataPolicyEngineUnmaskRequest | Mapping[str, Any] | None = None, /, *, handle: str, masker_handle: str, value: Any | None = None, principal: str | None = None, target_tool: str | None = None, argument_path: str | None = None, fail_closed: bool | None = None, handlers: HostHandlers, cancellation: CancellationToken | None = None) -> dto.DataPolicyEngineUnmaskResponse:
         """data_policy_engine_unmask for a coroutine caller: a handler may return an awaitable; cancelling the awaiting task cancels the call."""
@@ -2079,14 +2079,6 @@ class IshClient:
         """handle_close for a coroutine caller: the call runs on a worker thread."""
         return dto.HandleCloseResponse(await _ish_core._in_thread(_ish_core._call, Op.HandleClose, _ish_core._drop({**(_request or {}), **_ish_core._drop({'handle': handle})})))
 
-    def host_blocking_call_in_async_context(self, _request: dto.HostBlockingCallInAsyncContextRequest | Mapping[str, Any] | None = None, /, *, call: str) -> dto.HostBlockingCallInAsyncContextResponse:
-        """Calls Rust operation Op.HostBlockingCallInAsyncContext. The SDK found a blocking call on a thread running an asynchronous event loop. The operation always fails with code blocking_call_in_async_context and Rust's message, so every SDK raises the same typed error. The fields are keyword arguments and/or a request object (a keyword wins); returns the response as HostBlockingCallInAsyncContextResponse."""
-        return dto.HostBlockingCallInAsyncContextResponse(_ish_core._call(Op.HostBlockingCallInAsyncContext, _ish_core._drop({**(_request or {}), **_ish_core._drop({'call': call})})))
-
-    async def host_blocking_call_in_async_context_async(self, _request: dto.HostBlockingCallInAsyncContextRequest | Mapping[str, Any] | None = None, /, *, call: str) -> dto.HostBlockingCallInAsyncContextResponse:
-        """host_blocking_call_in_async_context for a coroutine caller: the call runs on a worker thread."""
-        return dto.HostBlockingCallInAsyncContextResponse(await _ish_core._in_thread(_ish_core._call, Op.HostBlockingCallInAsyncContext, _ish_core._drop({**(_request or {}), **_ish_core._drop({'call': call})})))
-
     def host_handlers_add(self, _request: dto.HostHandlersAddRequest | Mapping[str, Any] | None = None, /, *, table: list[Any] | None = None, names: list[Any]) -> dto.HostHandlersAddResponse:
         """Calls Rust operation Op.HostHandlersAdd. Registers host handler names in a handler table (HostHandlers in every SDK): the ordered names a host-handler call registers (registered_handlers). The host keeps the handler behind each name. The fields are keyword arguments and/or a request object (a keyword wins); returns the response as HostHandlersAddResponse."""
         return dto.HostHandlersAddResponse(_ish_core._call(Op.HostHandlersAdd, _ish_core._drop({**(_request or {}), **_ish_core._drop({'table': table, 'names': names})})))
@@ -2094,6 +2086,22 @@ class IshClient:
     async def host_handlers_add_async(self, _request: dto.HostHandlersAddRequest | Mapping[str, Any] | None = None, /, *, table: list[Any] | None = None, names: list[Any]) -> dto.HostHandlersAddResponse:
         """host_handlers_add for a coroutine caller: the call runs on a worker thread."""
         return dto.HostHandlersAddResponse(await _ish_core._in_thread(_ish_core._call, Op.HostHandlersAdd, _ish_core._drop({**(_request or {}), **_ish_core._drop({'table': table, 'names': names})})))
+
+    def host_options_validate(self, _request: dto.HostOptionsValidateRequest | Mapping[str, Any] | None = None, /, *, kind: str, options: list[Any]) -> dto.HostOptionsValidateResponse:
+        """Calls Rust operation Op.HostOptionsValidate. The host reports the option names it was given for a host primitive; Rust decides: a name the primitive does not take fails with code invalid_argument and the message "unknown option '<name>'; options are [<sorted names>]", the same in every SDK. The fields are keyword arguments and/or a request object (a keyword wins); returns the response as HostOptionsValidateResponse."""
+        return dto.HostOptionsValidateResponse(_ish_core._call(Op.HostOptionsValidate, _ish_core._drop({**(_request or {}), **_ish_core._drop({'kind': kind, 'options': options})})))
+
+    async def host_options_validate_async(self, _request: dto.HostOptionsValidateRequest | Mapping[str, Any] | None = None, /, *, kind: str, options: list[Any]) -> dto.HostOptionsValidateResponse:
+        """host_options_validate for a coroutine caller: the call runs on a worker thread."""
+        return dto.HostOptionsValidateResponse(await _ish_core._in_thread(_ish_core._call, Op.HostOptionsValidate, _ish_core._drop({**(_request or {}), **_ish_core._drop({'kind': kind, 'options': options})})))
+
+    def host_value_require(self, _request: dto.HostValueRequireRequest | Mapping[str, Any] | None = None, /, *, rule: str, kind: str, name: str | None = None, matches: bool | None = None) -> dto.HostValueRequireResponse:
+        """Calls Rust operation Op.HostValueRequire. The host reports the neutral kind of a value it holds for a rule (and, for a value of its own classes, whether it is one the rule accepts); Rust decides: a value the rule refuses fails with code invalid_argument and the message '<subject> is required' for null, else '<subject> must be <expected>, not <kind>', the same in every SDK. The fields are keyword arguments and/or a request object (a keyword wins); returns the response as HostValueRequireResponse."""
+        return dto.HostValueRequireResponse(_ish_core._call(Op.HostValueRequire, _ish_core._drop({**(_request or {}), **_ish_core._drop({'rule': rule, 'kind': kind, 'name': name, 'matches': matches})})))
+
+    async def host_value_require_async(self, _request: dto.HostValueRequireRequest | Mapping[str, Any] | None = None, /, *, rule: str, kind: str, name: str | None = None, matches: bool | None = None) -> dto.HostValueRequireResponse:
+        """host_value_require for a coroutine caller: the call runs on a worker thread."""
+        return dto.HostValueRequireResponse(await _ish_core._in_thread(_ish_core._call, Op.HostValueRequire, _ish_core._drop({**(_request or {}), **_ish_core._drop({'rule': rule, 'kind': kind, 'name': name, 'matches': matches})})))
 
     def http_server_address(self, _request: dto.HttpServerAddressRequest | Mapping[str, Any] | None = None, /, *, handle: str) -> dto.HttpServerAddressResponse:
         """Calls Rust operation Op.HttpServerAddress. The bound address of the agent HTTP server; listening is false before http_server.start. The fields are keyword arguments and/or a request object (a keyword wins); returns the response as HttpServerAddressResponse."""
@@ -2233,15 +2241,23 @@ class IshClient:
 
     def mcp_server_handle(self, _request: dto.McpServerHandleRequest | Mapping[str, Any] | None = None, /, *, request: Any, server_name: str | None = None, server_version: str | None = None, tools: list[Any] | None = None, resources: list[Any] | None = None, resource_templates: list[Any] | None = None, prompts: list[Any] | None = None, instructions: str | None = None, catalog_page_size: int | None = None, handlers: HostHandlers, cancellation: CancellationToken | None = None) -> dto.McpServerHandleResponse:
         """Calls Rust operation Op.McpServerHandle with the host handlers Rust dispatches to (ish_ffi_call_with_handlers). The fields are keyword arguments and/or a request object (a keyword wins); returns the response as McpServerHandleResponse. Blocking: a handler answers synchronously."""
-        return dto.McpServerHandleResponse(_ish_core._call_with_handlers_blocking('IshClient.mcp_server_handle', Op.McpServerHandle, _ish_core._drop({**(_request or {}), **_ish_core._drop({'request': request, 'server_name': server_name, 'server_version': server_version, 'tools': tools, 'resources': resources, 'resource_templates': resource_templates, 'prompts': prompts, 'instructions': instructions, 'catalog_page_size': catalog_page_size})}), handlers._table, cancellation))
+        return dto.McpServerHandleResponse(_ish_core._call_with_handlers_blocking(Op.McpServerHandle, _ish_core._drop({**(_request or {}), **_ish_core._drop({'request': request, 'server_name': server_name, 'server_version': server_version, 'tools': tools, 'resources': resources, 'resource_templates': resource_templates, 'prompts': prompts, 'instructions': instructions, 'catalog_page_size': catalog_page_size})}), handlers._table, cancellation))
 
     async def mcp_server_handle_async(self, _request: dto.McpServerHandleRequest | Mapping[str, Any] | None = None, /, *, request: Any, server_name: str | None = None, server_version: str | None = None, tools: list[Any] | None = None, resources: list[Any] | None = None, resource_templates: list[Any] | None = None, prompts: list[Any] | None = None, instructions: str | None = None, catalog_page_size: int | None = None, handlers: HostHandlers, cancellation: CancellationToken | None = None) -> dto.McpServerHandleResponse:
         """mcp_server_handle for a coroutine caller: a handler may return an awaitable; cancelling the awaiting task cancels the call."""
         return dto.McpServerHandleResponse(await _ish_core._call_with_handlers(Op.McpServerHandle, _ish_core._drop({**(_request or {}), **_ish_core._drop({'request': request, 'server_name': server_name, 'server_version': server_version, 'tools': tools, 'resources': resources, 'resource_templates': resource_templates, 'prompts': prompts, 'instructions': instructions, 'catalog_page_size': catalog_page_size})}), handlers._table, cancellation))
 
+    def mcp_server_register(self, _request: dto.McpServerRegisterRequest | Mapping[str, Any] | None = None, /, *, kind: str, descriptor: Any, has_handler: bool) -> dto.McpServerRegisterResponse:
+        """Calls Rust operation Op.McpServerRegister. The fields are keyword arguments and/or a request object (a keyword wins); returns the response as McpServerRegisterResponse."""
+        return dto.McpServerRegisterResponse(_ish_core._call(Op.McpServerRegister, _ish_core._drop({**(_request or {}), **_ish_core._drop({'kind': kind, 'descriptor': descriptor, 'has_handler': has_handler})})))
+
+    async def mcp_server_register_async(self, _request: dto.McpServerRegisterRequest | Mapping[str, Any] | None = None, /, *, kind: str, descriptor: Any, has_handler: bool) -> dto.McpServerRegisterResponse:
+        """mcp_server_register for a coroutine caller: the call runs on a worker thread."""
+        return dto.McpServerRegisterResponse(await _ish_core._in_thread(_ish_core._call, Op.McpServerRegister, _ish_core._drop({**(_request or {}), **_ish_core._drop({'kind': kind, 'descriptor': descriptor, 'has_handler': has_handler})})))
+
     def mcp_server_serve_stdio(self, _request: dto.McpServerServeStdioRequest | Mapping[str, Any] | None = None, /, *, server_name: str | None = None, server_version: str | None = None, tools: list[Any] | None = None, resources: list[Any] | None = None, resource_templates: list[Any] | None = None, prompts: list[Any] | None = None, instructions: str | None = None, max_line_bytes: int | None = None, catalog_page_size: int | None = None, handlers: HostHandlers, cancellation: CancellationToken | None = None) -> dto.McpServerServeStdioResponse:
         """Calls Rust operation Op.McpServerServeStdio with the host handlers Rust dispatches to (ish_ffi_call_with_handlers). The fields are keyword arguments and/or a request object (a keyword wins); returns the response as McpServerServeStdioResponse. Blocking: a handler answers synchronously."""
-        return dto.McpServerServeStdioResponse(_ish_core._call_with_handlers_blocking('IshClient.mcp_server_serve_stdio', Op.McpServerServeStdio, _ish_core._drop({**(_request or {}), **_ish_core._drop({'server_name': server_name, 'server_version': server_version, 'tools': tools, 'resources': resources, 'resource_templates': resource_templates, 'prompts': prompts, 'instructions': instructions, 'max_line_bytes': max_line_bytes, 'catalog_page_size': catalog_page_size})}), handlers._table, cancellation))
+        return dto.McpServerServeStdioResponse(_ish_core._call_with_handlers_blocking(Op.McpServerServeStdio, _ish_core._drop({**(_request or {}), **_ish_core._drop({'server_name': server_name, 'server_version': server_version, 'tools': tools, 'resources': resources, 'resource_templates': resource_templates, 'prompts': prompts, 'instructions': instructions, 'max_line_bytes': max_line_bytes, 'catalog_page_size': catalog_page_size})}), handlers._table, cancellation))
 
     async def mcp_server_serve_stdio_async(self, _request: dto.McpServerServeStdioRequest | Mapping[str, Any] | None = None, /, *, server_name: str | None = None, server_version: str | None = None, tools: list[Any] | None = None, resources: list[Any] | None = None, resource_templates: list[Any] | None = None, prompts: list[Any] | None = None, instructions: str | None = None, max_line_bytes: int | None = None, catalog_page_size: int | None = None, handlers: HostHandlers, cancellation: CancellationToken | None = None) -> dto.McpServerServeStdioResponse:
         """mcp_server_serve_stdio for a coroutine caller: a handler may return an awaitable; cancelling the awaiting task cancels the call."""
@@ -2471,6 +2487,14 @@ class IshClient:
         """metrics_snapshot for a coroutine caller: the call runs on a worker thread."""
         return dto.MetricsSnapshotResponse(await _ish_core._in_thread(_ish_core._call, Op.MetricsSnapshot, _ish_core._drop({**(_request or {}), **_ish_core._drop({'handle': handle})})))
 
+    def model_argument_check(self, _request: dto.ModelArgumentCheckRequest | Mapping[str, Any] | None = None, /, *, field: str, host_provider: bool, config: bool) -> dto.ModelArgumentCheckResponse:
+        """Calls Rust operation Op.ModelArgumentCheck. The host reports what kind of value it was given for a model argument (a HostModelProvider, a model configuration or name); Rust decides: a wire field (model, speculative_draft_model) refuses a host provider or anything that is not a configuration or name, a host field (model_provider, draft_model_provider) refuses a value that is neither a host provider nor a configuration. Both fail with code invalid_argument and one message in every SDK. The fields are keyword arguments and/or a request object (a keyword wins); returns the response as ModelArgumentCheckResponse."""
+        return dto.ModelArgumentCheckResponse(_ish_core._call(Op.ModelArgumentCheck, _ish_core._drop({**(_request or {}), **_ish_core._drop({'field': field, 'host_provider': host_provider, 'config': config})})))
+
+    async def model_argument_check_async(self, _request: dto.ModelArgumentCheckRequest | Mapping[str, Any] | None = None, /, *, field: str, host_provider: bool, config: bool) -> dto.ModelArgumentCheckResponse:
+        """model_argument_check for a coroutine caller: the call runs on a worker thread."""
+        return dto.ModelArgumentCheckResponse(await _ish_core._in_thread(_ish_core._call, Op.ModelArgumentCheck, _ish_core._drop({**(_request or {}), **_ish_core._drop({'field': field, 'host_provider': host_provider, 'config': config})})))
+
     def model_cacheable_text(self, _request: dto.ModelCacheableTextRequest | Mapping[str, Any] | None = None, /, *, content: str) -> dto.ModelCacheableTextResponse:
         """Calls Rust operation Op.ModelCacheableText. The fields are keyword arguments and/or a request object (a keyword wins); returns the response as ModelCacheableTextResponse."""
         return dto.ModelCacheableTextResponse(_ish_core._call(Op.ModelCacheableText, _ish_core._drop({**(_request or {}), **_ish_core._drop({'content': content})})))
@@ -2662,6 +2686,14 @@ class IshClient:
     async def permissions_remove_async(self, _request: dto.PermissionsRemoveRequest | Mapping[str, Any] | None = None, /, *, handle: str) -> dto.PermissionsRemoveResponse:
         """permissions_remove for a coroutine caller: the call runs on a worker thread."""
         return dto.PermissionsRemoveResponse(await _ish_core._in_thread(_ish_core._call, Op.PermissionsRemove, _ish_core._drop({**(_request or {}), **_ish_core._drop({'handle': handle})})))
+
+    def persistence_argument_check(self, _request: dto.PersistenceArgumentCheckRequest | Mapping[str, Any] | None = None, /, *, argument: str, kind: str) -> dto.PersistenceArgumentCheckResponse:
+        """Calls Rust operation Op.PersistenceArgumentCheck. The host reports the kind of a persistence argument it was given; Rust decides whether that argument accepts it and words the error (code invalid_argument), the same in every SDK. resolve: null, a path string or a Rust store; store: a Rust store is required; persistence_handle: null, a handle string or a Rust store; host_persistence: anything but a Rust store. The fields are keyword arguments and/or a request object (a keyword wins); returns the response as PersistenceArgumentCheckResponse."""
+        return dto.PersistenceArgumentCheckResponse(_ish_core._call(Op.PersistenceArgumentCheck, _ish_core._drop({**(_request or {}), **_ish_core._drop({'argument': argument, 'kind': kind})})))
+
+    async def persistence_argument_check_async(self, _request: dto.PersistenceArgumentCheckRequest | Mapping[str, Any] | None = None, /, *, argument: str, kind: str) -> dto.PersistenceArgumentCheckResponse:
+        """persistence_argument_check for a coroutine caller: the call runs on a worker thread."""
+        return dto.PersistenceArgumentCheckResponse(await _ish_core._in_thread(_ish_core._call, Op.PersistenceArgumentCheck, _ish_core._drop({**(_request or {}), **_ish_core._drop({'argument': argument, 'kind': kind})})))
 
     def persistence_await_durable_ack(self, _request: dto.PersistenceAwaitDurableAckRequest | Mapping[str, Any] | None = None, /, *, handle: str, seq: int, timeout_ms: float | None = None) -> dto.PersistenceAwaitDurableAckResponse:
         """Calls Rust operation Op.PersistenceAwaitDurableAck. The fields are keyword arguments and/or a request object (a keyword wins); returns the response as PersistenceAwaitDurableAckResponse."""
@@ -3615,6 +3647,14 @@ class IshClient:
         """sqlite_path_is_memory for a coroutine caller: the call runs on a worker thread."""
         return dto.SqlitePathIsMemoryResponse(await _ish_core._in_thread(_ish_core._call, Op.SqlitePathIsMemory, _ish_core._drop({**(_request or {}), **_ish_core._drop({'path': path})})))
 
+    def stream_demand_validate(self, _request: dto.StreamDemandValidateRequest | Mapping[str, Any] | None = None, /, *, demand: int) -> dto.StreamDemandValidateResponse:
+        """Calls Rust operation Op.StreamDemandValidate. Rust decides whether a host stream consumer's demand is valid: a demand that is not positive fails with code invalid_argument and the message 'request must be positive', which every SDK reports as its stream's error. The fields are keyword arguments and/or a request object (a keyword wins); returns the response as StreamDemandValidateResponse."""
+        return dto.StreamDemandValidateResponse(_ish_core._call(Op.StreamDemandValidate, _ish_core._drop({**(_request or {}), **_ish_core._drop({'demand': demand})})))
+
+    async def stream_demand_validate_async(self, _request: dto.StreamDemandValidateRequest | Mapping[str, Any] | None = None, /, *, demand: int) -> dto.StreamDemandValidateResponse:
+        """stream_demand_validate for a coroutine caller: the call runs on a worker thread."""
+        return dto.StreamDemandValidateResponse(await _ish_core._in_thread(_ish_core._call, Op.StreamDemandValidate, _ish_core._drop({**(_request or {}), **_ish_core._drop({'demand': demand})})))
+
     def subagent_definition_normalize(self, _request: dto.SubagentDefinitionNormalizeRequest | Mapping[str, Any] | None = None, /, *, definition: dict[str, Any]) -> dto.SubagentDefinitionNormalizeResponse:
         """Calls Rust operation Op.SubagentDefinitionNormalize. A portable subagent definition as an agent.run `subagents` item: unset (null) members, return_direct false and an empty subagents are left out; children are normalized the same way. The fields are keyword arguments and/or a request object (a keyword wins); returns the response as SubagentDefinitionNormalizeResponse."""
         return dto.SubagentDefinitionNormalizeResponse(_ish_core._call(Op.SubagentDefinitionNormalize, _ish_core._drop({**(_request or {}), **_ish_core._drop({'definition': definition})})))
@@ -3942,29 +3982,28 @@ class AgentRequest(dto.AgentRunRequest):
         return getattr(agent, form)(prompt, *args, **run, **options)
 
 
-def _check_wire_model(fields: dict[str, Any], wire_key: str, host_key: str) -> None:
+def _check_wire_model(fields: dict[str, Any], wire_key: str) -> None:
     value = fields.get(wire_key)
-    if value is not None and not isinstance(value, (str, Mapping)) and not hasattr(value, 'providers'):
-        raise TypeError(f"{wire_key} accepts a model config or name; pass host model providers via {host_key}")
+    if value is not None:
+        from ish.integrations.models import HostModelProvider
+
+        config = isinstance(value, (str, Mapping)) or hasattr(value, 'providers')
+        _ish_core._call(Op.ModelArgumentCheck, {'field': wire_key, 'host_provider': isinstance(value, HostModelProvider), 'config': config})
 
 
 def _apply_model_provider(fields: dict[str, Any], host_key: str, wire_key: str) -> None:
-    _check_wire_model(fields, wire_key, host_key)
+    _check_wire_model(fields, wire_key)
     provider = fields.pop(host_key, None)
     if provider is not None:
         fields[wire_key] = provider
 
 
-def _check_persistence_handle(fields: dict[str, Any]) -> None:
-    raw_handle = fields.get("persistence_handle")
-    if raw_handle is not None and not isinstance(raw_handle, str) and not hasattr(raw_handle, "_handle"):
-        raise TypeError("persistence_handle accepts a Rust persistence handle; pass host persistence via host_persistence")
-
-
-def _check_host_persistence(fields: dict[str, Any]) -> None:
-    host_p = fields.get("host_persistence")
-    if host_p is not None and hasattr(host_p, "_handle"):
-        raise TypeError("host_persistence accepts a host persistence object; pass Rust handles via persistence_handle")
+def _check_persistence(fields: dict[str, Any], argument: str) -> None:
+    value = fields.get(argument)
+    if value is not None:
+        # the kind of the value is the host fact; Rust refuses a kind the argument does not accept
+        kind = "string" if isinstance(value, str) else "rust_store" if hasattr(value, "_handle") else "host_object"
+        _ish_core._call(Op.PersistenceArgumentCheck, {'argument': argument, 'kind': kind})
 
 
 def _pop_handle_alias(fields: dict[str, Any], name: str, alias: str) -> None:
@@ -3985,8 +4024,8 @@ def _prepare_host_fields(fields: dict[str, Any]) -> None:
     _pop_all(fields, ("host_subagents", "registered_tools", "stream_handle"))
     _apply_model_provider(fields, "model_provider", "model")
     _apply_model_provider(fields, "draft_model_provider", "speculative_draft_model")
-    _check_persistence_handle(fields)
-    _check_host_persistence(fields)
+    _check_persistence(fields, "persistence_handle")
+    _check_persistence(fields, "host_persistence")
     _HANDLE_ALIASES = (("host_persistence", "persistence"), ("persistence_handle", "persistence"),
                        ("skill_catalog_handle", "skills"), ("object_table_handle", "object_table"),
                        ("blob_table_handle", "blob_table"), ("secret_masker_handle", "secret_masker"),

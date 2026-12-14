@@ -21,8 +21,9 @@ def test_rust_keeps_the_names_and_the_table_is_read_only():
     assert raised.value.code == "invalid_argument"
     with pytest.raises(IshError):
         HostHandlers({"": lambda args: 1})
-    with pytest.raises(TypeError):
+    with pytest.raises(IshError, match="handler must be callable") as refused:
         table.add("c", "not callable")
+    assert refused.value.code == "invalid_argument"
     with pytest.raises(TypeError):
         table["c"] = lambda args: 1  # no setter: add registers
     assert table.names == ("b", "a")

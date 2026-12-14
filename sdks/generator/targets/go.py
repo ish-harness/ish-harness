@@ -69,6 +69,10 @@ def header_functions(header_text, names):
     return out
 
 
+# The role Rust's host.value.require names for a handler argument (the same words the other SDKs report).
+HANDLER_ROLES = {"policyEngine": "policy engine", "onEvent": "event handler", "onFrame": "frame handler", "execute": "execute handler"}
+
+
 def gen_native(header_text):
     plain = header_functions(header_text, GO_PLAIN + ["ish_ffi_free"])
     comp = header_functions(header_text, GO_COMPLETIONS)
@@ -656,7 +660,7 @@ def gen_facade_graph(cls, f, hc, T, fill):
          f"func (s {W}) RaiseOnPendingApproval(enabled bool) {W} {{", "\ts.raiseOnPendingApproval = &enabled", "\treturn s", "}", "",
          "// node registers the node's callback under the node id and appends the node.",
          f"func (s {W}) node(id string, kind GraphNodeKind, step StepHandler, options *WorkflowStepOptions, set func(*GraphNode)) {W} {{",
-         "\tif absent(step) {", '\t\tpanic(requiredHandler("ish: a workflow step needs a handler"))', "\t}",
+         "\tif err := requireCallable(\"handler\", !absent(step)); err != nil {", "\t\tpanic(err)", "\t}",
          "\ts.steps[id] = step", "\tn := GraphNode{Id: id, Kind: &kind, Handler: id}",
          "\tif options != nil {", "\t\tn.MaxVisits, n.RequiresApproval, n.Compensate, n.OutputKey = options.MaxVisits, options.RequiresApproval, options.Compensate, options.OutputKey", "\t}",
          "\tif set != nil {", "\t\tset(&n)", "\t}", "\ts.graph.AddNode(n)", "\treturn s", "}", "",
@@ -908,7 +912,7 @@ def gen_facades(spec, schemas, typed, T, hc):
             if handlers:
                 fail = ("\t\treturn " if res is None else "\t\treturn nil, " if res == "*" else f"\t\tvar zero {ret}\n\t\treturn zero, ")
                 for h in handlers:
-                    L += [f"\tif wrappedNil({camel(h)}) {{", f"{fail}nilHandler({camel(h)!r})".replace("'", '"'), "\t}"]
+                    L += [f"\tif wrappedNil({camel(h)}) {{", f"{fail}nilHandler({HANDLER_ROLES.get(camel(h), camel(h))!r})".replace("'", '"'), "\t}"]
                 L.append("\thandlers := HostHandlers{}")
                 fail = ["\t\t\treturn err"] if res is None else ["\t\t\treturn nil, err"] if res == "*" else [f"\t\t\tvar zero {ret}", "\t\t\treturn zero, err"]
                 for h in handlers:
@@ -958,9 +962,9 @@ def gen_facades(spec, schemas, typed, T, hc):
             fill(L, "req", erf)
             if reserved:
                 reg = erf[d["registered_field"]][0]
-                L += ["\tif absent(execute) {", '\t\treturn nil, requiredHandler("execute callback is required")', "\t}",
+                L += ["\tif absent(execute) {", '\t\treturn nil, requiredHandler("execute handler")', "\t}",
                       *[line for r in reserved for line in (f"\tif wrappedNil({go_ident(camel(r.removeprefix('__ish_')))}) {{",
-                        f"\t\treturn nil, nilHandler({json.dumps(go_ident(camel(r.removeprefix('__ish_'))))})", "\t}")],
+                        f"\t\treturn nil, nilHandler({json.dumps(HANDLER_ROLES.get(go_ident(camel(r.removeprefix('__ish_'))), go_ident(camel(r.removeprefix('__ish_')))))})", "\t}")],
                       "\tif err := ctx.Err(); err != nil {", "\t\treturn nil, err", "\t}",
                       "\thandlers := map[string]StepHandler{}", f"\tlisted := req.{reg} != nil", "\tif !listed {",
                       f"\t\treq.{reg} = []string{{req.{erf[d['by']][0]}}}", "\t}"]
@@ -1059,6 +1063,9 @@ func jsonHandler(fn func(context.Context, map[string]any) (any, error)) Handler 
 
 // runEntry runs a completion entry point with handlers (bits: its handler bits) and returns the envelope's data.
 func (c *Client) runEntry(ctx context.Context, entry kernel.Entry, req any, handlers kernelHandlers, bits uint32) (json.RawMessage, error) {{
+	if c == nil {{
+		return nil, requireClient()
+	}}
 	payload, err := encodeJSON(req)
 	if err != nil {{
 		return nil, err
@@ -1088,6 +1095,9 @@ func awaitIn(h Handler) Handler {{
 // retainEntry runs a completion entry point whose handlers outlive the call: they stay registered until Rust's closed
 // notice. A rejected call keeps nothing.
 func retainEntry[T any](c *Client, entry kernel.Entry, req any, handlers kernelHandlers) (*T, error) {{
+	if c == nil {{
+		return nil, requireClient()
+	}}
 	payload, err := encodeJSON(req)
 	if err != nil {{
 		return nil, err
@@ -1222,8 +1232,15 @@ func (c *Client) Close() error {{ return c.k.Close() }}
 // ABIVersion returns the loaded library's encoded ABI version.
 func (c *Client) ABIVersion() uint32 {{ return c.k.ABIVersion() }}
 
+// requireClient is the error of a missing client: a nil *Client has no native library to ask Rust, so the SDK's one error
+// type reports it (plumbing, not a portable rule).
+func requireClient() error {{ return NewError("client is required", "", nil, nil) }}
+
 // Invoke calls any operation by name and returns the envelope's data. Prefer the typed methods.
 func (c *Client) Invoke(operation string, payload any) (json.RawMessage, error) {{
+	if c == nil {{
+		return nil, requireClient()
+	}}
 	body, err := encodeJSON(payload)
 	if err != nil {{
 		return nil, err
@@ -1364,8 +1381,8 @@ def gen_unions(T):
         L += [f"// {gname} is one of the closed variants of the Rust schema definition {defname!r}. Build it with the",
               f"// constructors below; Rust validates and evaluates it.",
               f"type {gname} struct{{ v map[string]any }}", "",
-              f"func (c {gname}) MarshalJSON() ([]byte, error) {{", "\tif c.v == nil {",
-              f'\t\treturn nil, errors.New("{gname} is empty; build it with a {gname} constructor")', "\t}", "\treturn encodeJSON(c.v)", "}", "",
+              f"// MarshalJSON encodes the value; an empty {gname} (not built by a constructor) encodes as null, which Rust refuses.",
+              f"func (c {gname}) MarshalJSON() ([]byte, error) {{", "\treturn encodeJSON(c.v)", "}", "",
               f"func (c *{gname}) UnmarshalJSON(data []byte) error {{ return decodeJSON(data, &c.v) }}", "",
               f"// Value returns the JSON value of the {gname}.", f"func (c {gname}) Value() map[string]any {{ return c.v }}", ""]
         for branch in definition["oneOf"]:
@@ -1484,7 +1501,7 @@ def gen_host_entries(T, hc):
           "\t\treturn string(encoded), nil", "\t}}", "}", "",
           "// checkSteps rejects a step handler or fallback that is a nil func held in StepHandler: it is no handler.",
           "func checkSteps(handlers map[string]StepHandler, fallback StepHandler) error {",
-          "\tfor name, handler := range handlers {", "\t\tif absent(handler) {", '\t\t\treturn nilHandler("the step handler " + name)', "\t\t}", "\t}",
+          "\tfor _, handler := range handlers {", "\t\tif absent(handler) {", '\t\t\treturn nilHandler("handler")', "\t\t}", "\t}",
           "\tif wrappedNil(fallback) {", '\t\treturn nilHandler("fallback")', "\t}", "\treturn nil", "}", "",
           f"// WorkflowGraphRunHandlers runs a graph and serves its steps from handlers (by handler name) and fallback. Without a",
           f"// fallback the handler names are sent as {d['registered_field']!r} unless req already sets them, so Rust fails before running",
@@ -1505,7 +1522,7 @@ def gen_host_entries(T, hc):
           f"// WorkflowCallbackStepRunHandler runs one durable callback step; execute receives the step input. When execute's error",
           f"// fails the step, the returned *Error carries it as Cause (errors.Is / errors.As).",
           f"func (c *Client) WorkflowCallbackStepRunHandler(ctx context.Context, req {step['req']}, execute ExecutorHandler) (*{step['resp']}, error) {{",
-          "\tif absent(execute) {", '\t\treturn nil, requiredHandler("execute callback is required")', "\t}",
+          "\tif absent(execute) {", '\t\treturn nil, requiredHandler("execute handler")', "\t}",
           f"\treturn c.{raw_name(step['base'])}(ctx, req, stepHandlers(nil, stepOf(execute)))", "}", ""]
     return L
 
@@ -1692,15 +1709,14 @@ def gen_connector_open(T, hc, spec):
     entry = hc.entries["ish_ffi_persistence_open_connector"]
     req, resp, base = entry["req"], entry["resp"], entry["base"]
     queriers = [iface for iface, _ in OPTIONAL_STORAGE.values()]
-    cond = " || ".join(f"!is{q}" for q in queriers)
     L = [f"// OpenStorageConnector opens a Rust persistence handle backed by a host connector (ish_ffi_persistence_open_connector).",
          f"// A connector that implements only StorageConnector (or a request with ScanMode true) is opened in scan mode: Rust",
          f"// applies filters, ordering and limits to what Scan returns. A connector that also implements {' / '.join(queriers)} gets",
-         f"// the filters, ordering and limit pushed down. Closing the returned store releases the connector.",
-         f"func (c *Client) OpenStorageConnector(ctx context.Context, req {req}, connector StorageConnector) (*PersistenceStore, error) {{",
-         "\tif connector == nil {", '\t\treturn nil, &Error{message: "StorageConnector is required"}', "\t}"]
+         f"// the filters, ordering and limit pushed down. Closing the returned store releases the connector. The methods the",
+         f"// connector implements are host facts; Rust decides between pushdown and scan mode.",
+         f"func (c *Client) OpenStorageConnector(ctx context.Context, req {req}, connector StorageConnector) (*PersistenceStore, error) {{"]
     L += [f"\t_, is{q} := connector.({q})" for q in queriers]
-    L += [f"\treq.ScanMode = ref((req.ScanMode != nil && *req.ScanMode) || {cond})",
+    L += [f"\treq.ConnectorQuery = ref({' && '.join(f'is{q}' for q in queriers)})", "\treq.ConnectorScan = ref(connector != nil)",
          f"\tout, err := c.{camel(base)}(req, storageHandlers(connector, nil))",
          "\tif err != nil {", "\t\treturn nil, err", "\t}",
          "\treturn &PersistenceStore{c: c, Handle: out.Handle}, nil", "}", "",

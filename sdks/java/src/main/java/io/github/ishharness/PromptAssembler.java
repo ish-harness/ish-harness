@@ -10,7 +10,7 @@ public final class PromptAssembler {
   private final IshClient client;
 
   public PromptAssembler(IshClient client) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
   }
 
   /** Calls Rust operation 'prompt.assemble'. Returns the response's 'prompt' field. */

@@ -10,7 +10,7 @@ public final class WebTools {
   private final IshClient client;
 
   public WebTools(IshClient client) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
   }
 
   /** Calls Rust operation 'web.fetch_page'. Returns the response's 'output' field. */

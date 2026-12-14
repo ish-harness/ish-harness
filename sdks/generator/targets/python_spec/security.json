@@ -160,11 +160,7 @@
           "payload": {
             "payload": "payload"
           },
-          "ret": "r['sanitized']",
-          "pre": [
-            "if not isinstance(payload, str):",
-            "    raise TypeError(f\"argument 'payload': '{type(payload).__name__}' object cannot be converted to 'PyString'\")"
-          ]
+          "ret": "r['sanitized']"
         },
         "mask_secrets": {
           "sig": "self",

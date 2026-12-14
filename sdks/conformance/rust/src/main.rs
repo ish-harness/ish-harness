@@ -7021,6 +7021,13 @@ fn run_case() -> Result<Value, InvokeError> {
                 "max_bytes": cap_err("a2a.create", json!({"max_bytes": 1.5})),
                 "history_limit": cap_err("a2a.history", json!({"handle": def_a2a, "limit": 1.5})),
             },
+            "protocol_registration_errors": {
+                "mcp_tool_without_name": cap_err("mcp.server.register", json!({"kind": "tool", "descriptor": {"description": "no name"}, "has_handler": true})),
+                "mcp_resource_with_numeric_uri": cap_err("mcp.server.register", json!({"kind": "resource", "descriptor": {"uri": 1}, "has_handler": true})),
+                "mcp_template_without_handler": cap_err("mcp.server.register", json!({"kind": "template", "descriptor": {"uriTemplate": "file:///{id}"}, "has_handler": false})),
+                "mcp_prompt_without_handler": cap_err("mcp.server.register", json!({"kind": "prompt", "descriptor": {"name": "greet"}, "has_handler": false})),
+                "a2a_endpoint_without_handler": cap_err("a2a.endpoint.register", json!({"handle": def_a2a, "name": "worker", "has_handler": false})),
+            },
         });
         for h in [def_mb, z_mb, def_a2a, z_cap_a2a, z_hist_a2a] {
             invoke("handle.close", json!({"handle": h}))?;
@@ -8192,6 +8199,7 @@ fn run_case() -> Result<Value, InvokeError> {
             "route_lookup": norm_route("GET", "/v1/approvals/snap-1", "")?,
             "route_resume": norm_route("POST", "/resume/snap-2", "{\"approved\":false,\"feedback\":\"retry\"}")?,
             "route_not_found": norm_route("GET", "/missing", "")?,
+            "invalid_enum_error": invoke("server.stream_plan", json!({"format": "bogus"})).err().map(|error| error.message),
             "invalid_route_body_rejected": invoke("server.route", json!({"method": "POST", "target": "/run", "body": "not-json", "accept": ""})).is_err(),
             "response_outcome_statuses": response_statuses,
             "response_ok_body": response_ok["body"],
@@ -8325,7 +8333,8 @@ fn run_case() -> Result<Value, InvokeError> {
         "agent_stream_forms" => leftovers::agent_stream_forms(),
         "agent_policy_forms" => leftovers::agent_policy_forms(),
         "host_handler_forms" => leftovers::host_handler_forms(),
-        "blocking_call_in_async_context" => leftovers::blocking_call_in_async_context(),
+        "callable_requirements" => leftovers::callable_requirements(),
+        "host_argument_checks" => leftovers::host_argument_checks(),
         _ => Value::Null,
     };
     let leftover_result = |name: &str| {
@@ -8407,7 +8416,8 @@ fn run_case() -> Result<Value, InvokeError> {
         "agent_stream_forms_results": leftover_result("agent_stream_forms"),
         "agent_policy_forms_results": leftover_result("agent_policy_forms"),
         "host_handler_forms_results": leftover_result("host_handler_forms"),
-        "blocking_call_in_async_context_results": leftover_result("blocking_call_in_async_context"),
+        "callable_requirements_results": leftover_result("callable_requirements"),
+        "host_argument_checks_results": leftover_result("host_argument_checks"),
         "prompt_tokens": prompt_tokens,
         "completion_tokens": completion_tokens,
         "total_tokens": total_tokens,

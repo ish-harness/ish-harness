@@ -20,6 +20,7 @@ class ConveniencesTest {
       }
       try (SkillCatalog catalog = new SkillCatalog(ops)) {
         assertFalse(catalog.agentTools().isEmpty());
+        assertNull(catalog.get(SkillsGetRequest.builder().name("missing").filePath("references/a.md").build()), "a reference of an unknown skill is the null Rust answers");
       }
       try (Sandbox sandbox = new Sandbox(ops, SandboxCreateRequest.builder().rootDir(dir.toString()).build())) {
         assertTrue(sandbox.agentTools().stream().anyMatch(tool -> "read_file".equals(tool.get("name"))));

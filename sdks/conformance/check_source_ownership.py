@@ -1393,8 +1393,8 @@ def python_completion_entry_call(item: dict) -> str | None:
         return None
     target, args = ast.unparse(value.func), value.args
     literal = lambda arg: arg.value if isinstance(arg, ast.Constant) and isinstance(arg.value, str) else None  # noqa: E731
-    if target == "_ish_core._run_entry" and len(args) >= 2 and literal(args[0]) == f"{item.get('type')}.{name}":
-        return literal(args[1])
+    if target == "_ish_core._run_entry" and args and not name.endswith("_async"):
+        return literal(args[0])
     if target == "_ish_core._run_entry_async" and args and name.endswith("_async"):
         return literal(args[0])
     return None
@@ -1858,11 +1858,11 @@ def check_call_path_records(
                 facade = source_text(ROOT / source)
                 body = python_named_callable([facade], item.get("name", ""), item.get("name", ""), item.get("type"))
                 # The blocking form runs the same entry through _run_entry_blocking -> _blocking -> _kernel.run.
-                blocking = f"_run_entry_blocking('{item.get('type')}.{item.get('name')}', '{entry}'"
+                blocking = f"_run_entry_blocking('{entry}'"
                 helpers = [python_named_callable([facade], name, name, None) for name in ("_run_entry_blocking", "_blocking")]
                 runs_blocking = bool(
                     body is not None and blocking in body[0] and all(helpers)
-                    and "_blocking(call, entry + \"_completion\"," in helpers[0][0]
+                    and "_blocking(entry + \"_completion\"," in helpers[0][0]
                     and "_kernel.run, entry, request, handlers" in helpers[1][0]
                 )
                 if body is None or not (f"_run_entry('{entry}'" in body[0] or runs_blocking):

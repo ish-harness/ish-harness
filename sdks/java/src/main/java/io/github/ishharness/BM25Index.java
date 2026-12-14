@@ -22,7 +22,7 @@ public final class BM25Index implements AutoCloseable, RustHandle {
   }
 
   private BM25Index(IshClient client, String handle) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.handle = handle;
   }
 

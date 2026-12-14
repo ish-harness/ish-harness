@@ -5,17 +5,24 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum OtelExporterObserverRequestEntityTypesItem {
-  AGENT("agent"),
-  MODEL("model"),
-  TOOL("tool"),
-  SUBAGENT("subagent"),
-  WORKFLOW("workflow");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class OtelExporterObserverRequestEntityTypesItem {
+  /** The schema string "agent". */
+  public static final OtelExporterObserverRequestEntityTypesItem AGENT = new OtelExporterObserverRequestEntityTypesItem("agent");
+  /** The schema string "model". */
+  public static final OtelExporterObserverRequestEntityTypesItem MODEL = new OtelExporterObserverRequestEntityTypesItem("model");
+  /** The schema string "tool". */
+  public static final OtelExporterObserverRequestEntityTypesItem TOOL = new OtelExporterObserverRequestEntityTypesItem("tool");
+  /** The schema string "subagent". */
+  public static final OtelExporterObserverRequestEntityTypesItem SUBAGENT = new OtelExporterObserverRequestEntityTypesItem("subagent");
+  /** The schema string "workflow". */
+  public static final OtelExporterObserverRequestEntityTypesItem WORKFLOW = new OtelExporterObserverRequestEntityTypesItem("workflow");
+
+  private static final List<OtelExporterObserverRequestEntityTypesItem> VALUES = List.of(AGENT, MODEL, TOOL, SUBAGENT, WORKFLOW);
 
   private final String value;
 
-  OtelExporterObserverRequestEntityTypesItem(String value) {
+  private OtelExporterObserverRequestEntityTypesItem(String value) {
     this.value = value;
   }
 
@@ -25,10 +32,30 @@ public enum OtelExporterObserverRequestEntityTypesItem {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static OtelExporterObserverRequestEntityTypesItem[] values() {
+    return VALUES.toArray(new OtelExporterObserverRequestEntityTypesItem[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static OtelExporterObserverRequestEntityTypesItem fromValue(String value) {
-    for (OtelExporterObserverRequestEntityTypesItem candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown OtelExporterObserverRequestEntityTypesItem value: " + value);
+    for (OtelExporterObserverRequestEntityTypesItem candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new OtelExporterObserverRequestEntityTypesItem(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof OtelExporterObserverRequestEntityTypesItem that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

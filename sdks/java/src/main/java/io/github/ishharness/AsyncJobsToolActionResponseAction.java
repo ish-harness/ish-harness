@@ -5,30 +5,53 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. A value a newer Rust adds decodes as UNKNOWN_VALUE. */
-public enum AsyncJobsToolActionResponseAction {
-  LAUNCH("launch"),
-  CANCEL("cancel"),
-  RESPOND("respond"),
-  /** A value this SDK does not know, sent by a newer Rust; it has no schema string. */
-  UNKNOWN_VALUE(null);
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class AsyncJobsToolActionResponseAction {
+  /** The schema string "launch". */
+  public static final AsyncJobsToolActionResponseAction LAUNCH = new AsyncJobsToolActionResponseAction("launch");
+  /** The schema string "cancel". */
+  public static final AsyncJobsToolActionResponseAction CANCEL = new AsyncJobsToolActionResponseAction("cancel");
+  /** The schema string "respond". */
+  public static final AsyncJobsToolActionResponseAction RESPOND = new AsyncJobsToolActionResponseAction("respond");
+
+  private static final List<AsyncJobsToolActionResponseAction> VALUES = List.of(LAUNCH, CANCEL, RESPOND);
 
   private final String value;
 
-  AsyncJobsToolActionResponseAction(String value) {
+  private AsyncJobsToolActionResponseAction(String value) {
     this.value = value;
   }
 
-  /** The schema string (null for UNKNOWN_VALUE). */
+  /** The schema string. */
   @JsonValue
   public String value() {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is UNKNOWN_VALUE. */
+  /** The known values, in schema order. */
+  public static AsyncJobsToolActionResponseAction[] values() {
+    return VALUES.toArray(new AsyncJobsToolActionResponseAction[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static AsyncJobsToolActionResponseAction fromValue(String value) {
-    for (AsyncJobsToolActionResponseAction candidate : values()) if (candidate.value != null && candidate.value.equals(value)) return candidate;
-    return UNKNOWN_VALUE;
+    for (AsyncJobsToolActionResponseAction candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new AsyncJobsToolActionResponseAction(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof AsyncJobsToolActionResponseAction that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

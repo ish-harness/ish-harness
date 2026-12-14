@@ -47,7 +47,7 @@ budget in `sdks/conformance/wrapper_allowlist.json`; each remaining one carries 
 |---|---|---|---|
 | `NativeCancellationToken.*` | 0 | glue | native token lifetime |
 | `NativeRegisterScopes.*` | 0-1 | glue | live Python dict snapshots under a lock |
-| `prepare_runner_trace_context_py` | 1 | glue (+1 portable check) | `isinstance(raw, dict)` guard before JSON; parsing is `trace.context.parse_headers` |
+| `prepare_runner_trace_context_py` | 0 | glue | parsing and every refusal is `trace.context.parse_headers` |
 | `runner_cache_identity_py` | 2 | glue | canonical JSON text of a host value (not moved: see below) |
 | `runner_checkpoint_execution_fingerprint_py` | 4 | glue | calls the model object's config getter; fingerprint is `runner.checkpoint.fingerprint` (public function, no private budget) |
 | `_split_opaque` | 6 | glue | holds back non-JSON host objects; budget kept |
@@ -98,7 +98,5 @@ All glue: library loading (`_library_path` 3, `lib` 3), byte bridge (`_take` 2, 
 - `_loop_sync_allowed`, `_execute`, `_await_value`, `_captured_loop`: asyncio/threading.
 - `runner_cache_identity_py`: canonical JSON of host values for a Python-side object cache key; the identity is only
   used by the Python runner cache.
-- `prepare_runner_trace_context_py`'s `isinstance(raw, dict)` guard (one branch): a non-dict cannot always be
-  serialised to JSON, so the check happens before marshalling.
 - Spec bodies (`python_spec/*.json`) are outside the template budget; `execute_transactional_side_effect_sync`
   still normalises `capability_tier` and three `eval.*` bodies map `invalid_argument` by hand. Not touched here.

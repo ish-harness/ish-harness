@@ -5,15 +5,20 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum AsyncJobsReconcileRequestOutcome {
-  COMPLETED("completed"),
-  FAILED("failed"),
-  CANCELLED("cancelled");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class AsyncJobsReconcileRequestOutcome {
+  /** The schema string "completed". */
+  public static final AsyncJobsReconcileRequestOutcome COMPLETED = new AsyncJobsReconcileRequestOutcome("completed");
+  /** The schema string "failed". */
+  public static final AsyncJobsReconcileRequestOutcome FAILED = new AsyncJobsReconcileRequestOutcome("failed");
+  /** The schema string "cancelled". */
+  public static final AsyncJobsReconcileRequestOutcome CANCELLED = new AsyncJobsReconcileRequestOutcome("cancelled");
+
+  private static final List<AsyncJobsReconcileRequestOutcome> VALUES = List.of(COMPLETED, FAILED, CANCELLED);
 
   private final String value;
 
-  AsyncJobsReconcileRequestOutcome(String value) {
+  private AsyncJobsReconcileRequestOutcome(String value) {
     this.value = value;
   }
 
@@ -23,10 +28,30 @@ public enum AsyncJobsReconcileRequestOutcome {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static AsyncJobsReconcileRequestOutcome[] values() {
+    return VALUES.toArray(new AsyncJobsReconcileRequestOutcome[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static AsyncJobsReconcileRequestOutcome fromValue(String value) {
-    for (AsyncJobsReconcileRequestOutcome candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown AsyncJobsReconcileRequestOutcome value: " + value);
+    for (AsyncJobsReconcileRequestOutcome candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new AsyncJobsReconcileRequestOutcome(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof AsyncJobsReconcileRequestOutcome that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

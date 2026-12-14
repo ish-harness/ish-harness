@@ -5,34 +5,61 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. A value a newer Rust adds decodes as UNKNOWN_VALUE. */
-public enum LifecycleObserverEventsItem {
-  BEFORE_MODEL("before_model"),
-  AFTER_MODEL("after_model"),
-  MODEL_ERROR("model_error"),
-  MODEL_CHUNK("model_chunk"),
-  BEFORE_TOOL("before_tool"),
-  AFTER_TOOL("after_tool"),
-  TOOL_ERROR("tool_error"),
-  /** A value this SDK does not know, sent by a newer Rust; it has no schema string. */
-  UNKNOWN_VALUE(null);
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class LifecycleObserverEventsItem {
+  /** The schema string "before_model". */
+  public static final LifecycleObserverEventsItem BEFORE_MODEL = new LifecycleObserverEventsItem("before_model");
+  /** The schema string "after_model". */
+  public static final LifecycleObserverEventsItem AFTER_MODEL = new LifecycleObserverEventsItem("after_model");
+  /** The schema string "model_error". */
+  public static final LifecycleObserverEventsItem MODEL_ERROR = new LifecycleObserverEventsItem("model_error");
+  /** The schema string "model_chunk". */
+  public static final LifecycleObserverEventsItem MODEL_CHUNK = new LifecycleObserverEventsItem("model_chunk");
+  /** The schema string "before_tool". */
+  public static final LifecycleObserverEventsItem BEFORE_TOOL = new LifecycleObserverEventsItem("before_tool");
+  /** The schema string "after_tool". */
+  public static final LifecycleObserverEventsItem AFTER_TOOL = new LifecycleObserverEventsItem("after_tool");
+  /** The schema string "tool_error". */
+  public static final LifecycleObserverEventsItem TOOL_ERROR = new LifecycleObserverEventsItem("tool_error");
+
+  private static final List<LifecycleObserverEventsItem> VALUES = List.of(BEFORE_MODEL, AFTER_MODEL, MODEL_ERROR, MODEL_CHUNK, BEFORE_TOOL, AFTER_TOOL, TOOL_ERROR);
 
   private final String value;
 
-  LifecycleObserverEventsItem(String value) {
+  private LifecycleObserverEventsItem(String value) {
     this.value = value;
   }
 
-  /** The schema string (null for UNKNOWN_VALUE). */
+  /** The schema string. */
   @JsonValue
   public String value() {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is UNKNOWN_VALUE. */
+  /** The known values, in schema order. */
+  public static LifecycleObserverEventsItem[] values() {
+    return VALUES.toArray(new LifecycleObserverEventsItem[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static LifecycleObserverEventsItem fromValue(String value) {
-    for (LifecycleObserverEventsItem candidate : values()) if (candidate.value != null && candidate.value.equals(value)) return candidate;
-    return UNKNOWN_VALUE;
+    for (LifecycleObserverEventsItem candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new LifecycleObserverEventsItem(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof LifecycleObserverEventsItem that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

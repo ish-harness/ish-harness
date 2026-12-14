@@ -12,7 +12,7 @@ final class Bm25Handle implements AutoCloseable {
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
   Bm25Handle(IshClient client, String id) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.id = id;
   }
 

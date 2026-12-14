@@ -61,8 +61,6 @@ class AgentHttpServer:
         """Opens a Rust agent HTTP server serving `agent`. `options` are Rust's (every unset field takes Rust's default:
         host 127.0.0.1, port 8000, ...); the handlers Rust may call are the agent's set callbacks. Handlers run as tasks on
         the event loop that created the server. Nothing listens until start()."""
-        if client is None:
-            raise ValueError("client must not be None")
         self._client, self._producers = client, {}
         handlers = self._handlers(agent)
         names = ("run", "stream", "events", "approval_lookup", "approval_resume",

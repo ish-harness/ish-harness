@@ -76,6 +76,32 @@ class WrapperOnlyRuleTests(unittest.TestCase):
                     rows = checker.tree_sitter_private_callable_branches(sdk, source)
                     self.assertTrue(any(name.startswith("anonymous_function_at_") and branches > 3 for name, _, branches in rows))
 
+    def test_constructed_errors_are_found_in_every_sdk(self):
+        samples = {
+            "python": ("wrapper.py", "def f():\n    raise ValueError('owned')\n"),
+            "typescript": ("wrapper.ts", "function f() { throw new Error('owned'); }\n"),
+            "go": ("wrapper.go", 'package wrapper\nimport "errors"\nfunc f() error { return errors.New("owned") }\n'),
+            "csharp": ("Wrapper.cs", 'class Wrapper { void F() => throw new System.Exception("owned"); }\n'),
+            "java": ("Wrapper.java", 'class Wrapper { void f() { throw new RuntimeException("owned"); } }\n'),
+        }
+        with tempfile.TemporaryDirectory(dir=checker.ROOT) as directory:
+            for sdk, (name, source_text) in samples.items():
+                with self.subTest(sdk=sdk):
+                    source = Path(directory) / name
+                    source.write_text(source_text)
+                    rows = checker.constructed_error_sites(sdk, source)
+                    self.assertEqual(len(rows), 1)
+                    self.assertIn("owned", rows[0]["snippet"])
+
+    def test_existing_error_rethrows_are_not_construction_sites(self):
+        with tempfile.TemporaryDirectory(dir=checker.ROOT) as directory:
+            python = Path(directory) / "wrapper.py"
+            python.write_text("def f(error):\n    raise error\n")
+            java = Path(directory) / "Wrapper.java"
+            java.write_text("class Wrapper { void f(RuntimeException error) { throw error; } }\n")
+            self.assertEqual(checker.constructed_error_sites("python", python), [])
+            self.assertEqual(checker.constructed_error_sites("java", java), [])
+
     def test_python_branch_budget_uses_python_ast(self):
         tree = __import__("ast").parse("def f(value):\n    if value is None:\n        return 0\n    if value == 2:\n        return 1\n")
         self.assertEqual(checker.python_ast_branch_count(tree), 1)
@@ -182,6 +208,12 @@ class WrapperOnlyRuleTests(unittest.TestCase):
             source = Path(directory) / "module.ts"
             source.write_text("const clientHandles = new WeakMap<object, string>();\n")
             self.assertEqual(checker.module_mutable_state_names(source, "typescript"), ["clientHandles"])
+
+    def test_module_mutable_state_ignores_java_final_list_of(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "Wrapper.java"
+            source.write_text('class Wrapper { static final java.util.List<String> HANDLER_NAMES = java.util.List.of("x"); }\n')
+            self.assertEqual(checker.module_mutable_state_names(source, "java"), [])
 
     def test_python_snapshot_property_projection_is_a_native_accessor(self):
         source = (

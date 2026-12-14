@@ -5,14 +5,18 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum WorkflowReconcileClaimRequestResolution {
-  COMPLETED("completed"),
-  RETRY("retry");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class WorkflowReconcileClaimRequestResolution {
+  /** The schema string "completed". */
+  public static final WorkflowReconcileClaimRequestResolution COMPLETED = new WorkflowReconcileClaimRequestResolution("completed");
+  /** The schema string "retry". */
+  public static final WorkflowReconcileClaimRequestResolution RETRY = new WorkflowReconcileClaimRequestResolution("retry");
+
+  private static final List<WorkflowReconcileClaimRequestResolution> VALUES = List.of(COMPLETED, RETRY);
 
   private final String value;
 
-  WorkflowReconcileClaimRequestResolution(String value) {
+  private WorkflowReconcileClaimRequestResolution(String value) {
     this.value = value;
   }
 
@@ -22,10 +26,30 @@ public enum WorkflowReconcileClaimRequestResolution {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static WorkflowReconcileClaimRequestResolution[] values() {
+    return VALUES.toArray(new WorkflowReconcileClaimRequestResolution[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static WorkflowReconcileClaimRequestResolution fromValue(String value) {
-    for (WorkflowReconcileClaimRequestResolution candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown WorkflowReconcileClaimRequestResolution value: " + value);
+    for (WorkflowReconcileClaimRequestResolution candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new WorkflowReconcileClaimRequestResolution(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof WorkflowReconcileClaimRequestResolution that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

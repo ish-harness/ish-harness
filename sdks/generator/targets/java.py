@@ -321,8 +321,9 @@ class Types:
             vals = schema.get("enum", [])
             enum = [v for v in vals if isinstance(v, str)]
             if enum and all(isinstance(v, str) or v is None for v in vals):
-                # a newer Rust may add a value to a response enum (or a shared $defs one): decode it as UNKNOWN_VALUE
-                return self.enum(hint, enum, tolerant=self.direction != "request" or self.shared > 0), "scalar"
+                # one way for every enum, request or response: a value class that carries any string unchanged, so Rust (not the SDK)
+                # judges a value it does not know and its error names the value exactly as every other SDK's does
+                return self.enum(hint, enum), "scalar"
             return "String", "scalar"
         if k == "integer":
             return "Long", "scalar"
@@ -343,7 +344,7 @@ class Types:
     def element(self, schema, hint):
         return self.java_type(schema, hint)[0]
 
-    def enum(self, name, values, tolerant=False):
+    def enum(self, name, values):
         name = self.unique(name)
         derived = name
         name = canonical_enum_names().get(derived, derived)
@@ -361,25 +362,28 @@ class Types:
             seen.add(member)
             rows.append((member, v))
         self.enum_members[name] = {v: m for m, v in rows}
-        members = [f"{m}({json.dumps(v)})" for m, v in rows]
-        if tolerant:
-            unknown = "UNKNOWN_VALUE"
-            while unknown in seen:
-                unknown += "_"
-            members.append(f"/** A value this SDK does not know, sent by a newer Rust; it has no schema string. */\n  {unknown}(null)")
-        doc = ("Generated from the Rust JSON Schema. A value a newer Rust adds decodes as UNKNOWN_VALUE." if tolerant
-               else "Generated from the Rust JSON Schema (closed set of strings).")
-        L = [javadoc(doc), f"public enum {name} {{"]
-        L += ["  " + ",\n  ".join(members) + ";", "", "  private final String value;", "",
-              f"  {name}(String value) {{", "    this.value = value;", "  }", "",
-              "  /** The schema string" + (" (null for UNKNOWN_VALUE)" if tolerant else "") + ". */", "  @JsonValue", "  public String value() {",
-              "    return value;", "  }", "",
-              "  /** Decodes a schema string; " + ("an unknown value is UNKNOWN_VALUE. */" if tolerant else "an unknown value is refused. */"), "  @JsonCreator",
-              f"  public static {name} fromValue(String value) {{",
-              f"    for ({name} candidate : values()) if ({'candidate.value != null && ' if tolerant else ''}candidate.value.equals(value)) return candidate;",
-              f"    return {unknown};" if tolerant else f'    throw new IllegalArgumentException("unknown {name} value: " + value);', "  }", "}"]
-        self.add_file(name, L)
+        self.add_file(name, self.open_enum(name, rows))
         return name
+
+    @staticmethod
+    def open_enum(name, rows):
+        """A set of strings as a value class (a request enum and a response enum alike): the known members are constants, and any
+        other string is carried unchanged (to Rust, which validates it, or back to the caller from a newer Rust); it never fails here."""
+        L = [javadoc("Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string "
+                     "unchanged and Rust validates it."), f"public final class {name} {{"]
+        for m, v in rows:
+            L += [f"  /** The schema string {json.dumps(v)}. */", f"  public static final {name} {m} = new {name}({json.dumps(v)});"]
+        L += ["", f"  private static final List<{name}> VALUES = List.of(" + ", ".join(m for m, _ in rows) + ");", "",
+              "  private final String value;", "", f"  private {name}(String value) {{", "    this.value = value;", "  }", "",
+              "  /** The schema string. */", "  @JsonValue", "  public String value() {", "    return value;", "  }", "",
+              "  /** The known values, in schema order. */", f"  public static {name}[] values() {{", f"    return VALUES.toArray(new {name}[0]);", "  }", "",
+              "  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */",
+              "  @JsonCreator", f"  public static {name} fromValue(String value) {{",
+              f"    for ({name} candidate : VALUES) if (candidate.value.equals(value)) return candidate;", f"    return new {name}(value);", "  }", "",
+              "  @Override", "  public boolean equals(Object other) {", f"    return other instanceof {name} that && Objects.equals(value, that.value);", "  }", "",
+              "  @Override", "  public int hashCode() {", "    return Objects.hashCode(value);", "  }", "",
+              "  @Override", "  public String toString() {", "    return value;", "  }", "}"]
+        return L
 
     def record(self, name, schema, reserved=False):
         if not reserved:
@@ -437,7 +441,7 @@ class Types:
             L += ["  /**", f"   * The value naming only its {shorthand} (the schema's string shorthand): Rust resolves the rest.", "   *",
                   f"   * @param {member} the {shorthand}", f"   * @return the value naming only that {shorthand}", "   */",
                   f"  public static {name} from{pascal(shorthand)}(String {member}) {{",
-                  f"    return builder().{member}(java.util.Objects.requireNonNull({member}, \"{member}\")).build();", "  }", ""]
+                  f"    return builder().{member}(IshClient.AgentRules.required(\"{member}\", {member})).build();", "  }", ""]
         L += [f"  /** Builder of {{@link {name}}}. */", "  public static final class Builder {"]
         for c, jt, d in rows:
             L.append(f"    private {jt} {c}" + (f" = {d}" if d else "") + ";")
@@ -478,8 +482,8 @@ final class IshJson {
   private IshJson() {}
 
   /** Unset optional members are omitted per property, enums travel as their schema strings and closed request schemas
-   * refuse unknown members and values. Responses are forward compatible: a member a newer Rust adds is ignored and a new
-   * enum value decodes as UNKNOWN_VALUE. Integers keep every digit (BigInteger beyond long); a non-finite double is written
+   * refuse unknown members. Responses are forward compatible: a member a newer Rust adds is ignored and a new
+   * enum value is carried as its string. Integers keep every digit (BigInteger beyond long); a non-finite double is written
    * as the bare token NaN, Infinity or -Infinity, which Rust rejects with invalid_argument. */
   public static final ObjectMapper MAPPER = new ObjectMapper(JsonFactory.builder().disable(JsonWriteFeature.WRITE_NAN_AS_STRINGS).build())
       .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true)
@@ -768,7 +772,7 @@ POM = """\
   <modelVersion>4.0.0</modelVersion>
   <groupId>io.github.ish-harness</groupId>
   <artifactId>ish-harness</artifactId>
-  <version>0.1.4</version>
+  <version>0.1.5</version>
   <name>ISH Java SDK</name>
   <description>Java FFM bindings for the ISH Rust C ABI.</description>
   <url>https://github.com/ish-harness/ish-harness/tree/main/sdks/java</url>
@@ -977,7 +981,7 @@ def gen_handles(spec, typed, T):
         L = [javadoc(f"A Rust-owned {prefix} handle; close releases it in Rust (operation {HANDLE_CLOSE_OP!r})."),
              f"final class {tname} implements AutoCloseable {{", "  private final IshClient client;", "  private final String id;",
              "  private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();", "",
-             f"  {tname}(IshClient client, String id) {{", "    this.client = client;", "    this.id = id;", "  }", "",
+             f"  {tname}(IshClient client, String id) {{", "    this.client = Functions.requireClient(client);", "    this.id = id;", "  }", "",
              "  /** The handle id Rust issued. */", "  public String id() {", "    return id;", "  }", "",
              "  /** Releases the handle in Rust; later calls are no-ops. */", "  @Override", "  public void close() {",
              "    if (closed.compareAndSet(false, true)) client.closeHandle(id);", "  }"]
@@ -1079,7 +1083,7 @@ def facade_uses_handle(cls, f, uk, owner_cls, typed, schemas, T, cinfo, doc):
          "  private final boolean ownsHandle;"] + [f"  private final {t} {c};" for _, c, t, _ in cinfo]
     L += ["  private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();", ""]
     cparams = "".join(f", {t} {c}" for _, c, t, _ in cinfo)
-    L += [f"  private {cls}(boolean ownsHandle, IshClient client, String handle{cparams}) {{", '    this.client = Objects.requireNonNull(client, "client");',
+    L += [f"  private {cls}(boolean ownsHandle, IshClient client, String handle{cparams}) {{", '    this.client = Functions.requireClient(client);',
           "    this.handle = handle;", "    this.ownsHandle = ownsHandle;"] + [f"    this.{c} = {c};" for _, c, _, _ in cinfo] + ["  }"]
     full = "".join(f", {c}" for _, c, _, _ in cinfo)
     if uses["create"]:
@@ -1105,9 +1109,9 @@ def facade_uses_handle(cls, f, uk, owner_cls, typed, schemas, T, cinfo, doc):
         own = ident(camel(kind))
         if uses["create"]:  # a facade that only borrows has one borrowing constructor: the owner's client is its client
             L += ["", javadoc(f"Borrows the {kind} handle of {own}; close leaves it open.", "  "),
-                  f"  public {cls}(Ops client{vparams}, {owner_cls} {own}) {{", f'    this(false, client, Objects.requireNonNull({own}, "{own}").handle(){fwd});', "  }"]
+                  f"  public {cls}(Ops client{vparams}, {owner_cls} {own}) {{", f'    this(false, client, IshClient.AgentRules.required("{own}", {own}).handle(){fwd});', "  }"]
         L += ["", javadoc(f"Borrows the {kind} handle of {own} and calls through its client; close leaves the handle open.", "  "),
-              f"  public {cls}({owner_cls} {own}{vparams}) {{", f'    this(false, Objects.requireNonNull({own}, "{own}").ops(), {own}.handle(){fwd});', "  }",
+              f"  public {cls}({owner_cls} {own}{vparams}) {{", f'    this(false, IshClient.AgentRules.required("{own}", {own}).ops(), {own}.handle(){fwd});', "  }",
               "", javadoc(f"Wraps a {kind} handle Rust already issued; close releases it.", "  "),
               f"  public static {cls} fromHandle(IshClient client, String handle{vparams}) {{", f"    return new {cls}(true, client, handle{fwd});", "  }"]
     L += ["", "  /** The Rust handle id. */", "  @Override", "  public String handle() {", "    return handle;", "  }", "",
@@ -1157,7 +1161,7 @@ def facade_callback_method(c, entry, hk, cinfo, T, taken, helpers):
                   "(cancelled with the given token or when Rust abandons the request); a stage still pending in a blocking call is refused by Rust "
                   "(async_handler_in_sync_call). Cancelling the token (may be null) cancels the step in Rust and execute's stage.", "  "),
           f"  public {ret} {name}({rq} req, IshClient.HostStepExecutor execute, {CT} cancellation) {{",
-          '    Objects.requireNonNull(execute, "execute");', f"    {CT} token = cancellation == null ? new {CT}() : cancellation;",
+          '    IshClient.AgentRules.required("execute", execute);', f"    {CT} token = cancellation == null ? new {CT}() : cancellation;",
           f"    return {native}(req, (step, args, request) -> {{", f"      {CT} attempt = new {CT}();",
           "      AutoCloseable link = token.onCancel(attempt::cancel);", "      Runnable unlink = request.register(attempt::cancel);", "      try {",
           "        return IshJson.text(IshClient.awaitStage(execute.execute(IshJson.parse(args), attempt), attempt));", "      } finally {",
@@ -1166,7 +1170,7 @@ def facade_callback_method(c, entry, hk, cinfo, T, taken, helpers):
           f"  public {ret} {name}({rq} req, IshClient.HostStepExecutor execute) {{", f"    return {name}(req, execute, null);", "  }", "",
           javadoc("Runs the step on this thread; execute receives the step input. Cancelling the token (may be null) cancels the Rust step.", "  "),
           f"  public {ret} {name}({rq} req, Callbacks.JsonHandler execute, {CT} cancellation) {{",
-          '    Objects.requireNonNull(execute, "execute");', f"    return {native}(req, IshJson.handler(execute), cancellation);", "  }", "",
+          '    IshClient.AgentRules.required("execute", execute);', f"    return {native}(req, IshJson.handler(execute), cancellation);", "  }", "",
           javadoc(f"{name} without a cancellation token.", "  "),
           f"  public {ret} {name}({rq} req, Callbacks.JsonHandler execute) {{", f"    return {name}(req, execute, null);", "  }", ""]
     for cb in ("IshClient.HostStepExecutor", "Callbacks.JsonHandler"):
@@ -1199,7 +1203,7 @@ def facade_reserved_callback_method(c, entry, hk, cinfo, T, taken, helpers):
     params = [(r, camel(r.removeprefix("__ish_"))) for r in c["reserved"]]
     names = ", ".join(n for _, n in params)
     cancel = entry["cancelable"]
-    body = ['    Objects.requireNonNull(execute, "execute");', "    Map<String, Callbacks.Handler> handlers = new HashMap<>();",
+    body = ['    IshClient.AgentRules.required("execute", execute);', "    Map<String, Callbacks.Handler> handlers = new HashMap<>();",
             '    handlers.put("*", IshJson.handler(execute));', f"    boolean listed = req.{reg}() != null;",
             f"    List<String> registered = listed ? new ArrayList<>(req.{reg}()) : new ArrayList<>(List.of(req.{by}()));"]
     for r, n in params:
@@ -1221,7 +1225,7 @@ def facade_reserved_callback_method(c, entry, hk, cinfo, T, taken, helpers):
                   "of the same name; their stages are awaited there (a stage still pending in a blocking call is refused by Rust)."
                   + (" Cancelling the token (may be null) cancels the stages and the call in Rust." if cancel else ""), "  "),
           f"  public {ret} {name}({rq} req, IshClient.HostStepExecutor execute, {ep}{CT} cancellation) {{",
-          '    Objects.requireNonNull(execute, "execute");', f"    {CT} token = cancellation == null ? new {CT}() : cancellation;",
+          '    IshClient.AgentRules.required("execute", execute);', f"    {CT} token = cancellation == null ? new {CT}() : cancellation;",
           f"    return {native}(req, input -> IshClient.awaitStage(execute.execute(input, token), token), {ex_fns}{', ' if ex_fns else ''}token);", "  }", "",
           javadoc(f"{name} without a cancellation token.", "  "),
           f"  public {ret} {name}({rq} req, IshClient.HostStepExecutor execute" + "".join(f", IshClient.HostStepExecutor {n}" for _, n in params) + ") {",
@@ -1291,14 +1295,14 @@ def facade_graph(g, hc, typed, hk, cinfo, T, taken, helpers):
          "  private final Map<String, StepHandler> stepHandlers = new java.util.concurrent.ConcurrentHashMap<>();",
          "  private volatile Boolean raiseOnPendingApproval;", "",
          f"  private SELF node(String id, {kind_t} kind, StepHandler handler, {opt}, {unary} fields) {{",
-         '    Objects.requireNonNull(handler, "handler");', "    stepHandlers.put(id, handler);",
+         '    HostHandlers.callable("handler", handler);', "    stepHandlers.put(id, handler);",
          f"    {ntype}.Builder node = {ntype}.builder().{F['id']}(id).{F['kind']}(kind).{F['handler']}(id);",
          f"    if (options != null) node = node.{F['max_visits']}(options.maxVisits()).{F['requires_approval']}(options.requiresApproval())"
          f".{F['compensate']}(options.compensate()).{F['output_key']}(options.outputKey());",
          "    graph.addNode(fields.apply(node).build());", "    return this;", "  }", "",
-         "  private static StepHandler blocking(Callbacks.JsonHandler handler) {", '    Objects.requireNonNull(handler, "handler");',
+         "  private static StepHandler blocking(Callbacks.JsonHandler handler) {", '    IshClient.AgentRules.required("handler", handler);',
          "    return (name, input) -> IshClient.settle(handler.handle(input), null);", "  }", "",
-         "  private static StepHandler async(Callbacks.AsyncJsonHandler handler) {", '    Objects.requireNonNull(handler, "handler");',
+         "  private static StepHandler async(Callbacks.AsyncJsonHandler handler) {", '    IshClient.AgentRules.required("handler", handler);',
          "    return (name, input) -> IshClient.settle(handler.handle(input), null);", "  }", "",
          "  /** Sets the entry node. */", "  public SELF entry(String stepId) {", "    graph.entry(stepId);", "    return this;", "  }", ""]
     for suffix, cb, wrap in (("", "Callbacks.JsonHandler", "blocking"), ("Async", "Callbacks.AsyncJsonHandler", "async")):
@@ -1351,7 +1355,9 @@ def gen_functions(spec, typed, T):
     T.lower.add("functions")
     L = [javadoc("The stateless module functions: one Rust operation each, on the process-wide native library."), "public final class Functions {",
          "  private Functions() {}", "", "  private static final class Process {", "    static final IshClient CLIENT = new IshClient();", "  }", "",
-         "  /** The client of the process-wide native library (opened on first use). */", "  static IshClient processClient() {", "    return Process.CLIENT;", "  }", ""]
+         "  /** The client of the process-wide native library (opened on first use). */", "  static IshClient processClient() {", "    return Process.CLIENT;", "  }", "",
+         "  /** A host object that is no client has no native library to ask Rust: the SDK's one error type reports it (plumbing, not a portable rule). */",
+         "  static IshClient requireClient(IshClient client) {", "    if (client == null) throw new IshException(\"client is required\");", "    return client;", "  }", ""]
     for fn in surface_functions():
         op, res = fn["op"], fn["result"]
         if op is None:  # the generic entry point
@@ -1433,7 +1439,7 @@ def gen_facades(spec, typed, T, hc):
             for variant in constructor_variants(cinfo):
                 params = "".join(f", {t} {c}" for _, c, t, _ in variant)
                 if len(variant) == len(cinfo):
-                    L += ["", f"  public {cls}(Ops client{params}) {{", '    this.client = Objects.requireNonNull(client, "client");']
+                    L += ["", f"  public {cls}(Ops client{params}) {{", '    this.client = Functions.requireClient(client);']
                     L += [f"    this.{c} = {c};" for _, c, _, _ in cinfo] + ["  }"]
                 else:
                     L += ["", f"  public {cls}(Ops client{params}) {{", f"    this(client{constructor_args(cinfo, variant)});", "  }"]
@@ -1441,10 +1447,10 @@ def gen_facades(spec, typed, T, hc):
             L = [javadoc(doc + " It holds no Rust handle."), f"public final class {cls} {{", "  private final IshClient client;"]
             if defaults:
                 L += [f"  private final {dtype} defaults;"]
-            L += ["", f"  public {cls}(IshClient client) {{", f"    this(client, {dtype}.builder().build());" if defaults else "    this.client = client;", "  }"]
+            L += ["", f"  public {cls}(IshClient client) {{", f"    this(client, {dtype}.builder().build());" if defaults else "    this.client = Functions.requireClient(client);", "  }"]
             if defaults:
                 L += ["", javadoc("Request members this facade fills in when a request leaves them unset.", "  "),
-                      f"  public {cls}(IshClient client, {dtype} defaults) {{", "    this.client = client;",
+                      f"  public {cls}(IshClient client, {dtype} defaults) {{", "    this.client = Functions.requireClient(client);",
                       f"    this.defaults = defaults == null ? {dtype}.builder().build() : defaults;", "  }"]
         else:
             op = k["creator"]
@@ -1478,14 +1484,14 @@ def gen_facades(spec, typed, T, hc):
                  f"  {'private' if not schemas[op]['request_schema'].get('properties') else 'public'} {cls}(IshClient client, {rq} req{oparams}) {{",
                  f"    this(client, open(client, req{ocall}));", "  }", ""]
             if props_out:
-                L += ["  private " + f"{cls}(IshClient client, {rs} created) {{", "    this.client = client;", f"    this.handle = {opened_handle};"]
+                L += ["  private " + f"{cls}(IshClient client, {rs} created) {{", "    this.client = Functions.requireClient(client);", f"    this.handle = {opened_handle};"]
                 L += [f"    this.{ident(prop)} = created.{T.fields[rs][field][0]}();" for prop, field in props_out.items()] + ["  }", ""]
             if not needs_req:
                 L += [javadoc(f"Calls Rust operation {op!r} with an empty request and owns the returned handle.", "  "),
                       f"  public {cls}(IshClient client) {{", f"    this(client, ({rq}) null" + "".join(f", ({oc}) null" for _, oc, _ in others) + ");", "  }", ""]
             # Private, so a String second argument (new Sandbox(ops, "dir")) cannot silently bind to handle wrapping.
             L += [f"  private {cls}(IshClient client, String handle) {{",
-                  "    this.client = client;", "    this.handle = handle;"] + [f"    this.{ident(prop)} = null;" for prop in props_out] + ["  }", "",
+                  "    this.client = Functions.requireClient(client);", "    this.handle = handle;"] + [f"    this.{ident(prop)} = null;" for prop in props_out] + ["  }", "",
                   javadoc("Wraps a handle Rust already issued; close releases it.", "  "),
                   f"  public static {cls} fromHandle(IshClient client, String handle) {{", f"    return new {cls}(client, handle);", "  }", "",
                   f"  private static {rs if props_out else 'String'} open(IshClient client, {rq} source{oparams}) {{",
@@ -1504,7 +1510,7 @@ def gen_facades(spec, typed, T, hc):
                 eng = f["host_engine"]
                 L += ["", javadoc("Installs the host policy engine (answering a Boolean, a decision object, or a CompletionStage of either): Rust keeps it "
                                   "on this handle (ish_ffi_host_callback_open) and the *WithEngine methods ask it when given no handler. Returns this policy.", "  "),
-                      "  public " + cls + " withEngine(IshClient.PolicyEvaluator engine) {", '    Objects.requireNonNull(engine, "engine");',
+                      "  public " + cls + " withEngine(IshClient.PolicyEvaluator engine) {", '    IshClient.AgentRules.required("engine", engine);',
                       f'    client.hostCallbackOpen(HostCallbackOpenRequest.builder().owner(handle).handler("{eng}").build(),',
                       f'        Map.of("{eng}", (name, args, cancellation) -> IshJson.text(IshClient.settle(engine.evaluate(IshJson.parse(args)), null))));',
                       "    return this;", "  }"]
@@ -1915,7 +1921,7 @@ def gen_host_entries(T, hc):
                                "    java.util.concurrent.CompletionStage<?> handle(String name, com.fasterxml.jackson.databind.JsonNode input) throws Exception;", "  }", "",
                                "  /** Adapts an asynchronous handler: the handler thread waits for the stage. A failed stage",
                                "   * is the handler's failure, with its cause unwrapped. */", "  static StepHandler async(Async handler) {",
-                               '    java.util.Objects.requireNonNull(handler, "handler");', "    return (name, input) -> {", "      try {",
+                               '    IshClient.AgentRules.required("handler", handler);', "    return (name, input) -> {", "      try {",
                                "        return handler.handle(name, input).toCompletableFuture().get();", "      } catch (java.util.concurrent.ExecutionException failure) {",
                                "        Throwable cause = failure.getCause();", "        if (cause instanceof Exception exception) throw exception;", "        throw failure;", "      }", "    };", "  }", "}"])
     return [
@@ -2073,6 +2079,7 @@ def gen_storage(T, spec, hc):
     if f'("{STORAGE_REQUEST}", request_json)' not in spec.header_text:
         raise SystemExit(f"ish.h no longer sends storage requests as {STORAGE_REQUEST!r}")
     scan = T.fields[req]["scan_mode"][0]
+    cquery, cscan = T.fields[req]["connector_query"][0], T.fields[req]["connector_scan"][0]
     adapter_flag = T.fields[req]["workflow_adapter"][0]
     M = ["  // Dispatches Rust's storage requests to a connector or a workflow step store.",
          "  private static Callbacks.JsonHandler storageHandler(StorageConnector connector, WorkflowStepStore steps) {", "    return request -> {",
@@ -2106,9 +2113,11 @@ def gen_storage(T, spec, hc):
                 f"{scan} to true; any other connector is opened in scan mode and Rust applies filters, ordering and limits to what scan returns. "
                 "Closing the returned store releases the connector.", "  "),
         f"  public PersistenceStore openStorageConnector({req} req, StorageConnector connector) {{",
-        "    Objects.requireNonNull(connector);",
-        f"    boolean scan = !(connector instanceof StorageQuerier) || Boolean.TRUE.equals(req.{scan}());",
-        f"    return PersistenceStore.fromHandle(this, {camel(base)}(req.toBuilder().{scan}(scan).build(), Map.of(STORAGE_REQUEST, IshJson.handler(storageHandler(connector, null)))).handle());",
+        "    return openStorageConnector(req, connector, connector instanceof StorageQuerier);",
+        "  }", "",
+        "  // The methods the connector implements are host facts; Rust decides between pushdown and scan mode.",
+        f"  private PersistenceStore openStorageConnector({req} req, StorageConnector connector, boolean query) {{",
+        f"    return PersistenceStore.fromHandle(this, {camel(base)}(req.toBuilder().{cquery}(query).{cscan}(connector != null).build(), Map.of(STORAGE_REQUEST, IshJson.handler(storageHandler(connector, null)))).handle());",
         "  }", "",
         javadoc("Opens a host connector with default options; see openStorageConnector(req, connector).", "  "),
         "  public PersistenceStore openStorageConnector(StorageConnector connector) {",
@@ -2117,8 +2126,7 @@ def gen_storage(T, spec, hc):
         javadoc("openStorageConnector with an asynchronous connector (query pushdown when it also implements AsyncStorageQuerier); "
                 "a stage still pending when Rust calls from a blocking call fails with async_handler_in_sync_call.", "  "),
         f"  public PersistenceStore openStorageConnector({req} req, AsyncStorageConnector connector) {{",
-        "    Objects.requireNonNull(connector);",
-        f"    return openStorageConnector(connector instanceof AsyncStorageQuerier ? req : req.toBuilder().{scan}(true).build(), new AsyncStorage(connector, null));",
+        f"    return openStorageConnector(req, connector == null ? null : new AsyncStorage(connector, null), connector instanceof AsyncStorageQuerier);",
         "  }", "",
         javadoc("Opens an asynchronous host connector with default options.", "  "),
         "  public PersistenceStore openStorageConnector(AsyncStorageConnector connector) {",
@@ -2126,7 +2134,7 @@ def gen_storage(T, spec, hc):
         "  }", "",
         javadoc("openWorkflowStepStore with an asynchronous step store.", "  "),
         "  public PersistenceStore openWorkflowStepStore(AsyncWorkflowStepStore steps) {",
-        "    return openWorkflowStepStore((WorkflowStepStore) new AsyncStorage(null, Objects.requireNonNull(steps)));",
+        "    return openWorkflowStepStore((WorkflowStepStore) new AsyncStorage(null, IshClient.AgentRules.required(\"steps\", steps)));",
         "  }", "",
         "  // The blocking view of an asynchronous connector or step store: each call awaits its stage (IshClient.awaitStage).",
         "  private record AsyncStorage(AsyncStorageConnector connector, AsyncWorkflowStepStore steps) implements StorageConnector, StorageQuerier, WorkflowStepStore {",
@@ -2152,7 +2160,7 @@ def gen_storage(T, spec, hc):
         M.append(f"    @Override public {result} {camel(row['method'])}(JsonNode request) throws Exception {{ {call if result == 'void' else 'return ' + call}; }}")
     M += ["  }", "",
         javadoc("Registers an WorkflowStepStore as a handle for the durable callback step.", "  "),
-        "  public PersistenceStore openWorkflowStepStore(WorkflowStepStore steps) {", "    Objects.requireNonNull(steps);",
+        "  public PersistenceStore openWorkflowStepStore(WorkflowStepStore steps) {", "    IshClient.AgentRules.required(\"steps\", steps);",
         f"    return PersistenceStore.fromHandle(this, {camel(base)}({req}.builder().{adapter_flag}(true).build(), Map.of(STORAGE_REQUEST, IshJson.handler(storageHandler(null, steps)))).handle());",
         "  }", ""]
     return M

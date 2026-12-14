@@ -156,6 +156,11 @@ const ish.GuardrailCheckAllRequestStageToolOutput GuardrailCheckAllRequestStage 
 const ish.GuardrailCheckResponseViolationTypePermissionError GuardrailCheckResponseViolationType = "PermissionError"
 const ish.GuardrailCheckResponseViolationTypeValueError GuardrailCheckResponseViolationType = "ValueError"
 const ish.HasRustCore = true
+const ish.HostOptionsValidateRequestKindHostSubagent HostOptionsValidateRequestKind = "host_subagent"
+const ish.HostOptionsValidateRequestKindPrimitive HostOptionsValidateRequestKind = "primitive"
+const ish.HostOptionsValidateRequestKindSubagent HostOptionsValidateRequestKind = "subagent"
+const ish.HostOptionsValidateRequestKindSubagentDefinition HostOptionsValidateRequestKind = "subagent_definition"
+const ish.HostOptionsValidateRequestKindWorkflow HostOptionsValidateRequestKind = "workflow"
 const ish.HostPersistenceRequestEntityTypeModel HostPersistenceRequestEntityType = "model"
 const ish.HostPersistenceRequestEntityTypeTool HostPersistenceRequestEntityType = "tool"
 const ish.HostPersistenceRequestHookEndTrace HostPersistenceRequestHook = "end_trace"
@@ -232,6 +237,10 @@ const ish.MetricsObserverRequestEventsItemBeforeTool MetricsObserverRequestEvent
 const ish.MetricsObserverRequestEventsItemModelChunk MetricsObserverRequestEventsItem = "model_chunk"
 const ish.MetricsObserverRequestEventsItemModelError MetricsObserverRequestEventsItem = "model_error"
 const ish.MetricsObserverRequestEventsItemToolError MetricsObserverRequestEventsItem = "tool_error"
+const ish.ModelArgumentCheckRequestFieldDraftModelProvider ModelArgumentCheckRequestField = "draft_model_provider"
+const ish.ModelArgumentCheckRequestFieldModel ModelArgumentCheckRequestField = "model"
+const ish.ModelArgumentCheckRequestFieldModelProvider ModelArgumentCheckRequestField = "model_provider"
+const ish.ModelArgumentCheckRequestFieldSpeculativeDraftModel ModelArgumentCheckRequestField = "speculative_draft_model"
 const ish.ModelConfigProviderAnthropic ModelConfigProvider = "anthropic"
 const ish.ModelConfigProviderGemini ModelConfigProvider = "gemini"
 const ish.ModelConfigProviderOpenaiChat ModelConfigProvider = "openai_chat"
@@ -260,6 +269,15 @@ const ish.OtelExporterObserverRequestEventsItemBeforeTool OtelExporterObserverRe
 const ish.OtelExporterObserverRequestEventsItemModelChunk OtelExporterObserverRequestEventsItem = "model_chunk"
 const ish.OtelExporterObserverRequestEventsItemModelError OtelExporterObserverRequestEventsItem = "model_error"
 const ish.OtelExporterObserverRequestEventsItemToolError OtelExporterObserverRequestEventsItem = "tool_error"
+const ish.PersistenceArgumentCheckRequestArgumentHostPersistence PersistenceArgumentCheckRequestArgument = "host_persistence"
+const ish.PersistenceArgumentCheckRequestArgumentPersistenceHandle PersistenceArgumentCheckRequestArgument = "persistence_handle"
+const ish.PersistenceArgumentCheckRequestArgumentResolve PersistenceArgumentCheckRequestArgument = "resolve"
+const ish.PersistenceArgumentCheckRequestArgumentStore PersistenceArgumentCheckRequestArgument = "store"
+const ish.PersistenceArgumentCheckRequestKindHostObject PersistenceArgumentCheckRequestKind = "host_object"
+const ish.PersistenceArgumentCheckRequestKindNone PersistenceArgumentCheckRequestKind = "none"
+const ish.PersistenceArgumentCheckRequestKindOther PersistenceArgumentCheckRequestKind = "other"
+const ish.PersistenceArgumentCheckRequestKindRustStore PersistenceArgumentCheckRequestKind = "rust_store"
+const ish.PersistenceArgumentCheckRequestKindString PersistenceArgumentCheckRequestKind = "string"
 const ish.PersistenceCreateRequestModeDiskSync PersistenceCreateRequestMode = "DiskSync"
 const ish.PersistenceCreateRequestModeMemory PersistenceCreateRequestMode = "Memory"
 const ish.PersistenceCreateRequestModeTiered PersistenceCreateRequestMode = "Tiered"
@@ -391,7 +409,7 @@ const ish.SubagentGuardCheckResponseReasonDepth SubagentGuardCheckResponseReason
 const ish.TransactionalSideEffectRunRequestCapabilityTierNeither TransactionalSideEffectRunRequestCapabilityTier = "Neither"
 const ish.TransactionalSideEffectRunRequestCapabilityTierStableIdempotency TransactionalSideEffectRunRequestCapabilityTier = "StableIdempotency"
 const ish.TransactionalSideEffectRunRequestCapabilityTierStatusLookup TransactionalSideEffectRunRequestCapabilityTier = "StatusLookup"
-const ish.Version = "0.1.4"
+const ish.Version = "0.1.5"
 const ish.WorkflowGraphRunResponseStatusCompleted WorkflowGraphRunResponseStatus = "completed"
 const ish.WorkflowGraphRunResponseStatusPendingApproval WorkflowGraphRunResponseStatus = "pending_approval"
 const ish.WorkflowReconcileClaimRequestResolutionCompleted WorkflowReconcileClaimRequestResolution = "completed"
@@ -414,6 +432,7 @@ field ish.A2aCreateRequest.MaxMessages *int64 `json:"max_messages,omitzero"`
 field ish.A2aCreateResponse.Handle string `json:"handle"`
 field ish.A2aEndpointRegisterRequest.Extra map[string]any `json:"-"`
 field ish.A2aEndpointRegisterRequest.Handle string `json:"handle"`
+field ish.A2aEndpointRegisterRequest.HasHandler *bool `json:"has_handler,omitzero"`
 field ish.A2aEndpointRegisterRequest.Name string `json:"name"`
 field ish.A2aEndpointRegisterResponse.Extra map[string]any `json:"-"`
 field ish.A2aEndpointRegisterResponse.Registered *bool `json:"registered,omitzero"`
@@ -881,6 +900,10 @@ field ish.AgentStreamEventResponse.Event map[string]any `json:"event"`
 field ish.AgentStreamOpenResponse.Stream string `json:"stream"`
 field ish.AgentStreamResultRequest.Stream string `json:"stream"`
 field ish.AgentStreamResultResponse.Result map[string]any `json:"result"`
+field ish.AgentSubagentRequireExecutorRequest.Agent bool `json:"agent"`
+field ish.AgentSubagentRequireExecutorRequest.Execute bool `json:"execute"`
+field ish.AgentSubagentRequireExecutorResponse.Agent bool `json:"agent"`
+field ish.AgentSubagentRequireExecutorResponse.Execute bool `json:"execute"`
 field ish.AgentsMdAppendPitfallRequest.Context *string `json:"context,omitzero"`
 field ish.AgentsMdAppendPitfallRequest.Handle string `json:"handle"`
 field ish.AgentsMdAppendPitfallRequest.Pitfall *string `json:"pitfall,omitzero"`
@@ -1361,10 +1384,6 @@ field ish.BlobNotFoundError.CallbackID uint64 `json:"callback_id"`
 field ish.BlobNotFoundError.CallbackKind string `json:"callback_kind"`
 field ish.BlobNotFoundError.CallbackName string `json:"callback_name"`
 field ish.BlobTable.Handle string
-field ish.BlockingCallInAsyncContextError.Call string `json:"call"`
-field ish.BlockingCallInAsyncContextError.CallbackID uint64 `json:"callback_id"`
-field ish.BlockingCallInAsyncContextError.CallbackKind string `json:"callback_kind"`
-field ish.BlockingCallInAsyncContextError.CallbackName string `json:"callback_name"`
 field ish.Bm25AddRequest.Handle string `json:"handle"`
 field ish.Bm25AddRequest.Metadata any `json:"metadata,omitzero"`
 field ish.Bm25AddRequest.Text string `json:"text"`
@@ -2522,7 +2541,6 @@ field ish.HandleCloseResponse.Closed bool `json:"closed"`
 field ish.HandlerTimeoutError.CallbackID uint64 `json:"callback_id"`
 field ish.HandlerTimeoutError.CallbackKind string `json:"callback_kind"`
 field ish.HandlerTimeoutError.CallbackName string `json:"callback_name"`
-field ish.HostBlockingCallInAsyncContextRequest.Call string `json:"call"`
 field ish.HostCallbackFailedError.CallbackID uint64 `json:"callback_id"`
 field ish.HostCallbackFailedError.CallbackKind string `json:"callback_kind"`
 field ish.HostCallbackFailedError.CallbackName string `json:"callback_name"`
@@ -2548,6 +2566,9 @@ field ish.HostModelRequest.Messages []ChatMessage `json:"messages"`
 field ish.HostModelRequest.Options map[string]any `json:"options"`
 field ish.HostModelRequest.OutputSchema map[string]any `json:"output_schema,omitzero"`
 field ish.HostModelRequest.Tools []map[string]any `json:"tools"`
+field ish.HostOptionsValidateRequest.Kind HostOptionsValidateRequestKind `json:"kind"`
+field ish.HostOptionsValidateRequest.Options []string `json:"options"`
+field ish.HostOptionsValidateResponse.Kind string `json:"kind"`
 field ish.HostPersistence.EndTrace func(ctx context.Context, request HostPersistenceRequest) error
 field ish.HostPersistence.EndTraceAsync func(ctx context.Context, request HostPersistenceRequest) *Future[any]
 field ish.HostPersistence.GetSessionHistory func(ctx context.Context, request HostPersistenceRequest) ([]map[string]any, error)
@@ -2584,6 +2605,12 @@ field ish.HostSubagent.Description string
 field ish.HostSubagent.Name string
 field ish.HostSubagent.RequiresApproval *bool
 field ish.HostSubagent.ReturnDirect *bool
+field ish.HostValueRequireRequest.Kind string `json:"kind"`
+field ish.HostValueRequireRequest.Matches *bool `json:"matches,omitzero"`
+field ish.HostValueRequireRequest.Name *string `json:"name,omitzero"`
+field ish.HostValueRequireRequest.Rule string `json:"rule"`
+field ish.HostValueRequireResponse.Kind string `json:"kind"`
+field ish.HostValueRequireResponse.Rule string `json:"rule"`
 field ish.HttpRoutePlan.Action ServerRouteResponseAction `json:"action"`
 field ish.HttpRoutePlan.Approved *bool `json:"approved,omitzero"`
 field ish.HttpRoutePlan.Feedback any `json:"feedback,omitzero"`
@@ -2781,6 +2808,11 @@ field ish.McpServerHandleRequest.ServerName *string `json:"server_name,omitzero"
 field ish.McpServerHandleRequest.ServerVersion *string `json:"server_version,omitzero"`
 field ish.McpServerHandleRequest.Tools []map[string]any `json:"tools,omitzero"`
 field ish.McpServerHandleResponse.Response map[string]any `json:"response"`
+field ish.McpServerRegisterRequest.Descriptor any `json:"descriptor"`
+field ish.McpServerRegisterRequest.HasHandler bool `json:"has_handler"`
+field ish.McpServerRegisterRequest.Kind string `json:"kind"`
+field ish.McpServerRegisterResponse.Extra map[string]any `json:"-"`
+field ish.McpServerRegisterResponse.Handler string `json:"handler"`
 field ish.McpServerServeStdioRequest.CatalogPageSize *int64 `json:"catalog_page_size,omitzero"`
 field ish.McpServerServeStdioRequest.Instructions *string `json:"instructions,omitzero"`
 field ish.McpServerServeStdioRequest.MaxLineBytes *int64 `json:"max_line_bytes,omitzero"`
@@ -2936,6 +2968,10 @@ field ish.MissingHandleError.Kind string `json:"kind"`
 field ish.MissingHandleError.Reference string `json:"reference"`
 field ish.MissingHandleError.Resolution string `json:"resolution"`
 field ish.MissingHandleError.TargetTool string `json:"target_tool"`
+field ish.ModelArgumentCheckRequest.Config bool `json:"config"`
+field ish.ModelArgumentCheckRequest.Field ModelArgumentCheckRequestField `json:"field"`
+field ish.ModelArgumentCheckRequest.HostProvider bool `json:"host_provider"`
+field ish.ModelArgumentCheckResponse.Field string `json:"field"`
 field ish.ModelCacheableTextRequest.Content string `json:"content"`
 field ish.ModelCacheableTextResponse.Block ModelCacheableTextResponseBlock `json:"block"`
 field ish.ModelCacheableTextResponseBlock.CacheControl ModelCacheableTextResponseBlockCacheControl `json:"cache_control"`
@@ -3272,6 +3308,9 @@ field ish.PermissionsExplainFileToolResponse.Decision map[string]any `json:"deci
 field ish.PermissionsManager.Handle string
 field ish.PermissionsRemoveRequest.Handle string `json:"handle"`
 field ish.PermissionsRemoveResponse.Removed bool `json:"removed"`
+field ish.PersistenceArgumentCheckRequest.Argument PersistenceArgumentCheckRequestArgument `json:"argument"`
+field ish.PersistenceArgumentCheckRequest.Kind PersistenceArgumentCheckRequestKind `json:"kind"`
+field ish.PersistenceArgumentCheckResponse.Argument string `json:"argument"`
 field ish.PersistenceAwaitDurableAckRequest.Handle string `json:"handle"`
 field ish.PersistenceAwaitDurableAckRequest.Seq int64 `json:"seq"`
 field ish.PersistenceAwaitDurableAckRequest.TimeoutMs *float64 `json:"timeout_ms,omitzero"`
@@ -3354,6 +3393,8 @@ field ish.PersistenceIntentUpdateResponse.Sequence int64 `json:"sequence"`
 field ish.PersistenceLatencySamplesRequest.Handle string `json:"handle"`
 field ish.PersistenceLatencySamplesResponse.Samples []float64 `json:"samples"`
 field ish.PersistenceOpenConnectorRequest.Capacity *int64 `json:"capacity,omitzero"`
+field ish.PersistenceOpenConnectorRequest.ConnectorQuery *bool `json:"connector_query,omitzero"`
+field ish.PersistenceOpenConnectorRequest.ConnectorScan *bool `json:"connector_scan,omitzero"`
 field ish.PersistenceOpenConnectorRequest.Mode *PersistenceOpenConnectorRequestMode `json:"mode,omitzero"`
 field ish.PersistenceOpenConnectorRequest.OverflowPolicy *PersistenceOpenConnectorRequestOverflowPolicy `json:"overflow_policy,omitzero"`
 field ish.PersistenceOpenConnectorRequest.ScanMode *bool `json:"scan_mode,omitzero"`
@@ -4273,6 +4314,8 @@ field ish.StatisticsPercentilesResponse.P99 float64 `json:"p99"`
 field ish.StatusLookupNotProvidedError.CallbackID uint64 `json:"callback_id"`
 field ish.StatusLookupNotProvidedError.CallbackKind string `json:"callback_kind"`
 field ish.StatusLookupNotProvidedError.CallbackName string `json:"callback_name"`
+field ish.StreamDemandValidateRequest.Demand int64 `json:"demand"`
+field ish.StreamDemandValidateResponse.Demand int64 `json:"demand"`
 field ish.StreamEvent.Data any `json:"data"`
 field ish.StreamEvent.EventId *string `json:"event_id,omitzero"`
 field ish.StreamEvent.EventType string `json:"event_type"`
@@ -4813,6 +4856,8 @@ func ish.(*AgentStreamOpenRequest) UnmarshalJSON(data []byte) error
 func ish.(*AgentStreamOpenResponse) UnmarshalJSON(data []byte) error
 func ish.(*AgentStreamResultRequest) UnmarshalJSON(data []byte) error
 func ish.(*AgentStreamResultResponse) UnmarshalJSON(data []byte) error
+func ish.(*AgentSubagentRequireExecutorRequest) UnmarshalJSON(data []byte) error
+func ish.(*AgentSubagentRequireExecutorResponse) UnmarshalJSON(data []byte) error
 func ish.(*AgentsMdAppendPitfallRequest) UnmarshalJSON(data []byte) error
 func ish.(*AgentsMdAppendPitfallResponse) UnmarshalJSON(data []byte) error
 func ish.(*AgentsMdAppendRequest) UnmarshalJSON(data []byte) error
@@ -5025,11 +5070,6 @@ func ish.(*BlobTable) Len() (int64, error)
 func ish.(*BlobTable) Metadata(req DataBlobMetadataRequest) (*DataBlobMetadataResponseMetadata, error)
 func ish.(*BlobTable) Purge() error
 func ish.(*BlobTable) Store(req DataBlobStoreRequest) (*DataBlobStoreResponse, error)
-func ish.(*BlockingCallInAsyncContextError) Code() string
-func ish.(*BlockingCallInAsyncContextError) Details() json.RawMessage
-func ish.(*BlockingCallInAsyncContextError) Error() string
-func ish.(*BlockingCallInAsyncContextError) Is(target error) bool
-func ish.(*BlockingCallInAsyncContextError) Unwrap() error
 func ish.(*Bm25AddRequest) UnmarshalJSON(data []byte) error
 func ish.(*Bm25AddResponse) UnmarshalJSON(data []byte) error
 func ish.(*Bm25CreateRequest) UnmarshalJSON(data []byte) error
@@ -5134,6 +5174,8 @@ func ish.(*Client) AgentStreamOpen(request AgentStreamOpenRequest) (*AgentStream
 func ish.(*Client) AgentStreamOpenAsync(request AgentStreamOpenRequest) *Future[*AgentStreamOpenResponse]
 func ish.(*Client) AgentStreamResult(request AgentStreamResultRequest) (*AgentStreamResultResponse, error)
 func ish.(*Client) AgentStreamResultAsync(request AgentStreamResultRequest) *Future[*AgentStreamResultResponse]
+func ish.(*Client) AgentSubagentRequireExecutor(request AgentSubagentRequireExecutorRequest) (*AgentSubagentRequireExecutorResponse, error)
+func ish.(*Client) AgentSubagentRequireExecutorAsync(request AgentSubagentRequireExecutorRequest) *Future[*AgentSubagentRequireExecutorResponse]
 func ish.(*Client) AgentsMdAppend(request AgentsMdAppendRequest) (*AgentsMdAppendResponse, error)
 func ish.(*Client) AgentsMdAppendAsync(request AgentsMdAppendRequest) *Future[*AgentsMdAppendResponse]
 func ish.(*Client) AgentsMdAppendPitfall(request AgentsMdAppendPitfallRequest) (*AgentsMdAppendPitfallResponse, error)
@@ -5527,10 +5569,12 @@ func ish.(*Client) GuardrailCreate(request GuardrailCreateRequest) (*GuardrailCr
 func ish.(*Client) GuardrailCreateAsync(request GuardrailCreateRequest) *Future[*GuardrailCreateResponse]
 func ish.(*Client) HandleClose(request HandleCloseRequest) (*HandleCloseResponse, error)
 func ish.(*Client) HandleCloseAsync(request HandleCloseRequest) *Future[*HandleCloseResponse]
-func ish.(*Client) HostBlockingCallInAsyncContext(request HostBlockingCallInAsyncContextRequest) (*HostBlockingCallInAsyncContextResponse, error)
-func ish.(*Client) HostBlockingCallInAsyncContextAsync(request HostBlockingCallInAsyncContextRequest) *Future[*HostBlockingCallInAsyncContextResponse]
 func ish.(*Client) HostHandlersAdd(request HostHandlersAddRequest) (*HostHandlersAddResponse, error)
 func ish.(*Client) HostHandlersAddAsync(request HostHandlersAddRequest) *Future[*HostHandlersAddResponse]
+func ish.(*Client) HostOptionsValidate(request HostOptionsValidateRequest) (*HostOptionsValidateResponse, error)
+func ish.(*Client) HostOptionsValidateAsync(request HostOptionsValidateRequest) *Future[*HostOptionsValidateResponse]
+func ish.(*Client) HostValueRequire(request HostValueRequireRequest) (*HostValueRequireResponse, error)
+func ish.(*Client) HostValueRequireAsync(request HostValueRequireRequest) *Future[*HostValueRequireResponse]
 func ish.(*Client) HttpServerAddress(request HttpServerAddressRequest) (*HttpServerAddressResponse, error)
 func ish.(*Client) HttpServerAddressAsync(request HttpServerAddressRequest) *Future[*HttpServerAddressResponse]
 func ish.(*Client) HttpServerStart(request HttpServerStartRequest) (*HttpServerStartResponse, error)
@@ -5569,6 +5613,8 @@ func ish.(*Client) McpServerError(request McpServerErrorRequest) (*McpServerErro
 func ish.(*Client) McpServerErrorAsync(request McpServerErrorRequest) *Future[*McpServerErrorResponse]
 func ish.(*Client) McpServerHandle(ctx context.Context, request McpServerHandleRequest, handlers HostHandlers) (*McpServerHandleResponse, error)
 func ish.(*Client) McpServerHandleAsync(ctx context.Context, request McpServerHandleRequest, handlers HostHandlers) *Future[*McpServerHandleResponse]
+func ish.(*Client) McpServerRegister(request McpServerRegisterRequest) (*McpServerRegisterResponse, error)
+func ish.(*Client) McpServerRegisterAsync(request McpServerRegisterRequest) *Future[*McpServerRegisterResponse]
 func ish.(*Client) McpServerServeStdio(ctx context.Context, request McpServerServeStdioRequest, handlers HostHandlers) (*McpServerServeStdioResponse, error)
 func ish.(*Client) McpServerServeStdioAsync(ctx context.Context, request McpServerServeStdioRequest, handlers HostHandlers) *Future[*McpServerServeStdioResponse]
 func ish.(*Client) McpTransportAgentTools(request McpTransportAgentToolsRequest) (*McpTransportAgentToolsResponse, error)
@@ -5627,6 +5673,8 @@ func ish.(*Client) MetricsRecordError(request MetricsRecordErrorRequest) (*Metri
 func ish.(*Client) MetricsRecordErrorAsync(request MetricsRecordErrorRequest) *Future[*MetricsRecordErrorResponse]
 func ish.(*Client) MetricsSnapshot(request MetricsSnapshotRequest) (*MetricsSnapshotResponse, error)
 func ish.(*Client) MetricsSnapshotAsync(request MetricsSnapshotRequest) *Future[*MetricsSnapshotResponse]
+func ish.(*Client) ModelArgumentCheck(request ModelArgumentCheckRequest) (*ModelArgumentCheckResponse, error)
+func ish.(*Client) ModelArgumentCheckAsync(request ModelArgumentCheckRequest) *Future[*ModelArgumentCheckResponse]
 func ish.(*Client) ModelCacheableText(request ModelCacheableTextRequest) (*ModelCacheableTextResponse, error)
 func ish.(*Client) ModelCacheableTextAsync(request ModelCacheableTextRequest) *Future[*ModelCacheableTextResponse]
 func ish.(*Client) ModelCascadeNormalize(request ModelCascadeNormalizeRequest) (*ModelCascadeNormalizeResponse, error)
@@ -5679,6 +5727,8 @@ func ish.(*Client) PermissionsExplainFileTool(request PermissionsExplainFileTool
 func ish.(*Client) PermissionsExplainFileToolAsync(request PermissionsExplainFileToolRequest) *Future[*PermissionsExplainFileToolResponse]
 func ish.(*Client) PermissionsRemove(request PermissionsRemoveRequest) (*PermissionsRemoveResponse, error)
 func ish.(*Client) PermissionsRemoveAsync(request PermissionsRemoveRequest) *Future[*PermissionsRemoveResponse]
+func ish.(*Client) PersistenceArgumentCheck(request PersistenceArgumentCheckRequest) (*PersistenceArgumentCheckResponse, error)
+func ish.(*Client) PersistenceArgumentCheckAsync(request PersistenceArgumentCheckRequest) *Future[*PersistenceArgumentCheckResponse]
 func ish.(*Client) PersistenceAwaitDurableAck(request PersistenceAwaitDurableAckRequest) (*PersistenceAwaitDurableAckResponse, error)
 func ish.(*Client) PersistenceAwaitDurableAckAsync(request PersistenceAwaitDurableAckRequest) *Future[*PersistenceAwaitDurableAckResponse]
 func ish.(*Client) PersistenceCreate(request PersistenceCreateRequest) (*PersistenceCreateResponse, error)
@@ -5923,6 +5973,8 @@ func ish.(*Client) SqlitePathIsMemory(request SqlitePathIsMemoryRequest) (*Sqlit
 func ish.(*Client) SqlitePathIsMemoryAsync(request SqlitePathIsMemoryRequest) *Future[*SqlitePathIsMemoryResponse]
 func ish.(*Client) Stream(ctx context.Context, r AgentRequest) *AgentStream
 func ish.(*Client) StreamAsync(ctx context.Context, r AgentRequest) *AsyncAgentStream
+func ish.(*Client) StreamDemandValidate(request StreamDemandValidateRequest) (*StreamDemandValidateResponse, error)
+func ish.(*Client) StreamDemandValidateAsync(request StreamDemandValidateRequest) *Future[*StreamDemandValidateResponse]
 func ish.(*Client) StreamSse(ctx context.Context, r AgentRequest) *SseStream
 func ish.(*Client) StreamSseAsync(ctx context.Context, r AgentRequest) *AsyncSseStream
 func ish.(*Client) StreamSseTo(ctx context.Context, r AgentRequest, onFrame FrameHandler) (*AgentRunResponse, error)
@@ -6542,8 +6594,6 @@ func ish.(*HandlerTimeoutError) Details() json.RawMessage
 func ish.(*HandlerTimeoutError) Error() string
 func ish.(*HandlerTimeoutError) Is(target error) bool
 func ish.(*HandlerTimeoutError) Unwrap() error
-func ish.(*HostBlockingCallInAsyncContextRequest) UnmarshalJSON(data []byte) error
-func ish.(*HostBlockingCallInAsyncContextResponse) UnmarshalJSON(data []byte) error
 func ish.(*HostCallbackFailedError) Code() string
 func ish.(*HostCallbackFailedError) Details() json.RawMessage
 func ish.(*HostCallbackFailedError) Error() string
@@ -6561,9 +6611,13 @@ func ish.(*HostHandlers) Add(name string, handler HostHandler) error
 func ish.(*HostHandlersAddRequest) UnmarshalJSON(data []byte) error
 func ish.(*HostHandlersAddResponse) UnmarshalJSON(data []byte) error
 func ish.(*HostModelRequest) UnmarshalJSON(data []byte) error
+func ish.(*HostOptionsValidateRequest) UnmarshalJSON(data []byte) error
+func ish.(*HostOptionsValidateResponse) UnmarshalJSON(data []byte) error
 func ish.(*HostPersistenceRequest) UnmarshalJSON(data []byte) error
 func ish.(*HostSubagent) InvokeTask(ctx context.Context, task string, context *string) (any, error)
 func ish.(*HostSubagent) ToTool() (*Tool, error)
+func ish.(*HostValueRequireRequest) UnmarshalJSON(data []byte) error
+func ish.(*HostValueRequireResponse) UnmarshalJSON(data []byte) error
 func ish.(*HttpRoutePlan) UnmarshalJSON(data []byte) error
 func ish.(*HttpServerAddressRequest) UnmarshalJSON(data []byte) error
 func ish.(*HttpServerAddressResponse) UnmarshalJSON(data []byte) error
@@ -6696,6 +6750,8 @@ func ish.(*McpServerErrorRequest) UnmarshalJSON(data []byte) error
 func ish.(*McpServerErrorResponse) UnmarshalJSON(data []byte) error
 func ish.(*McpServerHandleRequest) UnmarshalJSON(data []byte) error
 func ish.(*McpServerHandleResponse) UnmarshalJSON(data []byte) error
+func ish.(*McpServerRegisterRequest) UnmarshalJSON(data []byte) error
+func ish.(*McpServerRegisterResponse) UnmarshalJSON(data []byte) error
 func ish.(*McpServerServeStdioRequest) UnmarshalJSON(data []byte) error
 func ish.(*McpServerServeStdioResponse) UnmarshalJSON(data []byte) error
 func ish.(*McpToolSet) Close() error
@@ -6782,6 +6838,8 @@ func ish.(*MissingHandleError) Details() json.RawMessage
 func ish.(*MissingHandleError) Error() string
 func ish.(*MissingHandleError) Is(target error) bool
 func ish.(*MissingHandleError) Unwrap() error
+func ish.(*ModelArgumentCheckRequest) UnmarshalJSON(data []byte) error
+func ish.(*ModelArgumentCheckResponse) UnmarshalJSON(data []byte) error
 func ish.(*ModelCacheableTextRequest) UnmarshalJSON(data []byte) error
 func ish.(*ModelCacheableTextResponse) UnmarshalJSON(data []byte) error
 func ish.(*ModelCacheableTextResponseBlock) UnmarshalJSON(data []byte) error
@@ -6893,6 +6951,8 @@ func ish.(*PermissionsManager) Explain(req PermissionsCheckRequest) (*Permission
 func ish.(*PermissionsManager) ExplainFileTool(req PermissionsExplainFileToolRequest) (map[string]any, error)
 func ish.(*PermissionsRemoveRequest) UnmarshalJSON(data []byte) error
 func ish.(*PermissionsRemoveResponse) UnmarshalJSON(data []byte) error
+func ish.(*PersistenceArgumentCheckRequest) UnmarshalJSON(data []byte) error
+func ish.(*PersistenceArgumentCheckResponse) UnmarshalJSON(data []byte) error
 func ish.(*PersistenceAwaitDurableAckRequest) UnmarshalJSON(data []byte) error
 func ish.(*PersistenceAwaitDurableAckResponse) UnmarshalJSON(data []byte) error
 func ish.(*PersistenceCreateRequest) UnmarshalJSON(data []byte) error
@@ -7339,6 +7399,8 @@ func ish.(*StatusLookupNotProvidedError) Details() json.RawMessage
 func ish.(*StatusLookupNotProvidedError) Error() string
 func ish.(*StatusLookupNotProvidedError) Is(target error) bool
 func ish.(*StatusLookupNotProvidedError) Unwrap() error
+func ish.(*StreamDemandValidateRequest) UnmarshalJSON(data []byte) error
+func ish.(*StreamDemandValidateResponse) UnmarshalJSON(data []byte) error
 func ish.(*StreamHandlerFailedError) Code() string
 func ish.(*StreamHandlerFailedError) Details() json.RawMessage
 func ish.(*StreamHandlerFailedError) Error() string
@@ -7647,6 +7709,7 @@ func ish.(McpServerCompleteResultResponse) MarshalJSON() ([]byte, error)
 func ish.(McpServerCompleteToolResponse) MarshalJSON() ([]byte, error)
 func ish.(McpServerDispatchResponse) MarshalJSON() ([]byte, error)
 func ish.(McpServerErrorResponse) MarshalJSON() ([]byte, error)
+func ish.(McpServerRegisterResponse) MarshalJSON() ([]byte, error)
 func ish.(McpTransportCallResponse) MarshalJSON() ([]byte, error)
 func ish.(MetricsCreateResponse) MarshalJSON() ([]byte, error)
 func ish.(MetricsRecordCallResponse) MarshalJSON() ([]byte, error)
@@ -7828,7 +7891,6 @@ func ish.NewBM25Index(c *Client, req Bm25CreateRequest) (*BM25Index, error)
 func ish.NewBasePrimitive(execute any, options map[string]any) (*BasePrimitive, error)
 func ish.NewBlobNotFoundError(message string, details map[string]any, cause error) *BlobNotFoundError
 func ish.NewBlobTable(c *Client, req DataBlobCreateRequest) (*BlobTable, error)
-func ish.NewBlockingCallInAsyncContextError(message string, details map[string]any, cause error) *BlockingCallInAsyncContextError
 func ish.NewBoundedMailbox(c *Client, req EventsMailboxCreateRequest) (*BoundedMailbox, error)
 func ish.NewBudgetExceededError(message string, details map[string]any, cause error) *BudgetExceededError
 func ish.NewCancelledError(message string, details map[string]any, cause error) *CancelledError
@@ -8080,6 +8142,8 @@ type ish.AgentStreamOpenRequest struct
 type ish.AgentStreamOpenResponse struct
 type ish.AgentStreamResultRequest struct
 type ish.AgentStreamResultResponse struct
+type ish.AgentSubagentRequireExecutorRequest struct
+type ish.AgentSubagentRequireExecutorResponse struct
 type ish.AgentsMdAppendPitfallRequest struct
 type ish.AgentsMdAppendPitfallResponse struct
 type ish.AgentsMdAppendRequest struct
@@ -8254,7 +8318,6 @@ type ish.BM25Index struct
 type ish.BasePrimitive struct
 type ish.BlobNotFoundError struct
 type ish.BlobTable struct
-type ish.BlockingCallInAsyncContextError struct
 type ish.Bm25AddRequest struct
 type ish.Bm25AddResponse struct
 type ish.Bm25CreateRequest struct
@@ -8659,8 +8722,6 @@ type ish.HandleCloseRequest struct
 type ish.HandleCloseResponse struct
 type ish.Handler = func(ctx context.Context, name, args string) (string, error)
 type ish.HandlerTimeoutError struct
-type ish.HostBlockingCallInAsyncContextRequest struct
-type ish.HostBlockingCallInAsyncContextResponse struct
 type ish.HostCallbackFailedError struct
 type ish.HostCallbackNotRegisteredError struct
 type ish.HostCallbackOpenRequest struct
@@ -8675,6 +8736,9 @@ type ish.HostModelFunc func(ctx context.Context, request HostModelRequest) (Mode
 type ish.HostModelHandler interface
 type ish.HostModelProvider struct
 type ish.HostModelRequest struct
+type ish.HostOptionsValidateRequest struct
+type ish.HostOptionsValidateRequestKind string
+type ish.HostOptionsValidateResponse struct
 type ish.HostPersistence struct
 type ish.HostPersistenceRequest struct
 type ish.HostPersistenceRequestEntityType string
@@ -8682,6 +8746,8 @@ type ish.HostPersistenceRequestHook string
 type ish.HostSubagent struct
 type ish.HostSubagentFunc func(ctx context.Context, task string, context *string) (any, error)
 type ish.HostSubagentHandler interface
+type ish.HostValueRequireRequest struct
+type ish.HostValueRequireResponse struct
 type ish.HttpRoutePlan struct
 type ish.HttpServerAddressRequest struct
 type ish.HttpServerAddressResponse struct
@@ -8748,6 +8814,8 @@ type ish.McpServerErrorRequestFailureKind string
 type ish.McpServerErrorResponse struct
 type ish.McpServerHandleRequest struct
 type ish.McpServerHandleResponse struct
+type ish.McpServerRegisterRequest struct
+type ish.McpServerRegisterResponse struct
 type ish.McpServerServeStdioRequest struct
 type ish.McpServerServeStdioResponse struct
 type ish.McpToolSet struct
@@ -8818,6 +8886,9 @@ type ish.MetricsRecordErrorResponse struct
 type ish.MetricsSnapshotRequest struct
 type ish.MetricsSnapshotResponse struct
 type ish.MissingHandleError struct
+type ish.ModelArgumentCheckRequest struct
+type ish.ModelArgumentCheckRequestField string
+type ish.ModelArgumentCheckResponse struct
 type ish.ModelCacheableTextRequest struct
 type ish.ModelCacheableTextResponse struct
 type ish.ModelCacheableTextResponseBlock struct
@@ -8901,6 +8972,10 @@ type ish.PermissionsExplainFileToolResponse struct
 type ish.PermissionsManager struct
 type ish.PermissionsRemoveRequest struct
 type ish.PermissionsRemoveResponse struct
+type ish.PersistenceArgumentCheckRequest struct
+type ish.PersistenceArgumentCheckRequestArgument string
+type ish.PersistenceArgumentCheckRequestKind string
+type ish.PersistenceArgumentCheckResponse struct
 type ish.PersistenceAwaitDurableAckRequest struct
 type ish.PersistenceAwaitDurableAckResponse struct
 type ish.PersistenceCreateRequest struct
@@ -9242,6 +9317,8 @@ type ish.StepFunc func(ctx context.Context, name string, input any) (any, error)
 type ish.StepHandler interface
 type ish.StorageConnector interface
 type ish.StorageQuerier interface
+type ish.StreamDemandValidateRequest struct
+type ish.StreamDemandValidateResponse struct
 type ish.StreamEvent struct
 type ish.StreamHandlerFailedError struct
 type ish.StructuredOutputConfigurationError struct
@@ -9368,7 +9445,6 @@ var ish.ErrAmbiguity = errors.New("ish: ambiguity")
 var ish.ErrApprovalRequired = errors.New("ish: approval required")
 var ish.ErrAsyncHandlerInSyncCall = errors.New("ish: async handler in sync call")
 var ish.ErrBlobNotFound = errors.New("ish: blob not found")
-var ish.ErrBlockingCallInAsyncContext = errors.New("ish: blocking call in async context")
 var ish.ErrBudgetExceeded = errors.New("ish: budget exceeded")
 var ish.ErrCancelled = errors.New("ish: cancelled")
 var ish.ErrCheckpoint = errors.New("ish: checkpoint")

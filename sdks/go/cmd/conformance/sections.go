@@ -3414,6 +3414,7 @@ func runMailboxA2ALimitSection(client *IshClient) (any, error) {
 			"max_bytes":     capErr("a2a.create", map[string]any{"max_bytes": 1.5}),
 			"history_limit": capErr("a2a.history", map[string]any{"handle": defA2A, "limit": 1.5}),
 		},
+		"protocol_registration_errors": protocolRegistrationErrors(client),
 	}
 	for _, h := range []string{defMb, zMb, defA2A, zCapA2A, zHistA2A} {
 		if _, err := invoke(client, "handle.close", map[string]any{"handle": h}); err != nil {
@@ -4416,7 +4417,13 @@ func runHttpServerPolicySection(client *IshClient) (any, error) {
 		statusPathBodies = append(statusPathBodies, plan["body"])
 	}
 
+	_, invalidEnumErr := client.c.ServerStreamPlan(gen.ServerStreamPlanRequest{Format: gen.ServerStreamPlanRequestFormat("bogus")})
+	invalidEnumError := ""
+	if invalidEnumErr != nil {
+		invalidEnumError = invalidEnumErr.Error()
+	}
 	return map[string]any{
+		"invalid_enum_error":                invalidEnumError,
 		"bind_default_allowed":              bindDefErr == nil,
 		"bind_remote_with_auth_allowed":     bindRemAuthErr == nil,
 		"bind_remote_without_auth_rejected": bindRemNoAuthErr != nil,
@@ -4590,4 +4597,30 @@ func httpSocketResults(client *IshClient, spec map[string]any) (map[string]any, 
 		"stopped":                     stopped.Stopped,
 		"stopped_again":               stoppedAgain.Stopped,
 	}, nil
+}
+
+// protocolRegistrationErrors reports the error text of each refused MCP or A2A registration: Rust decides every one.
+func protocolRegistrationErrors(client *IshClient) map[string]any {
+	text := func(err error) string {
+		if err == nil {
+			return "accepted"
+		}
+		return err.Error()
+	}
+	handler := gen.HostFunc(func(context.Context, map[string]any) (any, error) { return "x", nil })
+	server := func() *gen.McpServer { return gen.NewMcpServer(client.c, "", "") }
+	out := map[string]any{
+		"mcp_tool_without_name":         text(server().AddTool(map[string]any{"description": "no name"}, handler)),
+		"mcp_resource_with_numeric_uri": text(server().AddResource(map[string]any{"uri": 1}, handler)),
+		"mcp_template_without_handler":  text(server().AddTemplate(map[string]any{"uriTemplate": "file:///{id}"}, nil)),
+		"mcp_prompt_without_handler":    text(server().AddPrompt(map[string]any{"name": "greet"}, nil)),
+	}
+	router, err := gen.NewA2ARouter(client.c, gen.A2aCreateRequest{})
+	if err != nil {
+		out["a2a_endpoint_without_handler"] = err.Error()
+		return out
+	}
+	defer router.Close()
+	out["a2a_endpoint_without_handler"] = text(router.RegisterEndpoint("worker", nil))
+	return out
 }

@@ -24,7 +24,7 @@ public final class McpServer {
 
   /** Creates a server. name and version are reported by initialize; null or empty values leave Rust's defaults (Rust treats an empty value as unset). */
   public McpServer(IshClient client, String name, String version) {
-    this.client = Objects.requireNonNull(client, "client");
+    this.client = Functions.requireClient(client);
     this.serverName = name;
     this.serverVersion = version;
   }
@@ -50,13 +50,10 @@ public final class McpServer {
 
   /** Lists a tool descriptor (name is required) and serves it with handler, which receives Rust's input object. The first descriptor of a name wins. */
   public McpServer addTool(Map<String, Object> descriptor, HostHandler handler) {
-    Object key = descriptor == null ? null : descriptor.get("name");
-    if (!(key instanceof String) || handler == null) {
-      throw new IshException("tool needs a string name and a handler");
-    }
+    String registered = client.mcpServerRegister(McpServerRegisterRequest.builder().kind("tool").descriptor(descriptor).hasHandler(handler != null).build()).handler();
     synchronized (lock) {
       tools.add(new LinkedHashMap<>(descriptor));
-      handlers.putIfAbsent("tool:" + key, handler);
+      handlers.putIfAbsent(registered, handler);
     }
     return this;
   }
@@ -68,14 +65,11 @@ public final class McpServer {
 
   /** Lists a resource descriptor (uri is required) and serves it with handler, which receives Rust's input object; a byte[] result is binary content (Rust applies the descriptor's mimeType). The first descriptor of a uri wins. */
   public McpServer addResource(Map<String, Object> descriptor, HostHandler handler) {
-    Object key = descriptor == null ? null : descriptor.get("uri");
-    if (!(key instanceof String) || handler == null) {
-      throw new IshException("resource needs a string uri and a handler");
-    }
+    String registered = client.mcpServerRegister(McpServerRegisterRequest.builder().kind("resource").descriptor(descriptor).hasHandler(handler != null).build()).handler();
     HostHandler served = input -> binary(handler.handle(input));
     synchronized (lock) {
       resources.add(new LinkedHashMap<>(descriptor));
-      handlers.putIfAbsent("resource:" + key, served);
+      handlers.putIfAbsent(registered, served);
     }
     return this;
   }
@@ -87,14 +81,11 @@ public final class McpServer {
 
   /** Lists a template descriptor (uriTemplate is required) and serves it with handler, which receives Rust's input object; a byte[] result is binary content (Rust applies the descriptor's mimeType). The first descriptor of a uriTemplate wins. */
   public McpServer addTemplate(Map<String, Object> descriptor, HostHandler handler) {
-    Object key = descriptor == null ? null : descriptor.get("uriTemplate");
-    if (!(key instanceof String) || handler == null) {
-      throw new IshException("template needs a string uriTemplate and a handler");
-    }
+    String registered = client.mcpServerRegister(McpServerRegisterRequest.builder().kind("template").descriptor(descriptor).hasHandler(handler != null).build()).handler();
     HostHandler served = input -> binary(handler.handle(input));
     synchronized (lock) {
       resourceTemplates.add(new LinkedHashMap<>(descriptor));
-      handlers.putIfAbsent("template:" + key, served);
+      handlers.putIfAbsent(registered, served);
     }
     return this;
   }
@@ -106,13 +97,10 @@ public final class McpServer {
 
   /** Lists a prompt descriptor (name is required) and serves it with handler, which receives Rust's input object. The first descriptor of a name wins. */
   public McpServer addPrompt(Map<String, Object> descriptor, HostHandler handler) {
-    Object key = descriptor == null ? null : descriptor.get("name");
-    if (!(key instanceof String) || handler == null) {
-      throw new IshException("prompt needs a string name and a handler");
-    }
+    String registered = client.mcpServerRegister(McpServerRegisterRequest.builder().kind("prompt").descriptor(descriptor).hasHandler(handler != null).build()).handler();
     synchronized (lock) {
       prompts.add(new LinkedHashMap<>(descriptor));
-      handlers.putIfAbsent("prompt:" + key, handler);
+      handlers.putIfAbsent(registered, handler);
     }
     return this;
   }

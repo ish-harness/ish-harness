@@ -115,7 +115,7 @@ def render(spec) -> dict[str, str]:
     add("  cancelCancellationToken(token: bigint): void;", "  cancelCancellationToken: (token) => kernel().cancelToken(token),")
     add("  freeCancellationToken(token: bigint): void;", "  freeCancellationToken: (token) => kernel().freeToken(token),")
     add(f"  invokeJsonWithStorageCallback(operation: string, payloadJson: string, storageHandle: string,\n"
-        f"    syncCallback: (requestJson: string) => string): string;",
+        f"    syncCallback: (requestJson: string) => string | Promise<string>): string;",
         "  invokeJsonWithStorageCallback: (operation, payloadJson, storageHandle, syncCallback) =>\n"
         "    kernel().callWithStorage(operation, payloadJson, storageHandle, syncCallback),")
     add(f"  createStorageConnector(optionsJson: string, asyncCallback: (requestJson: string) => Promise<string>): string;",

@@ -162,7 +162,7 @@ type hostSubagentOptions struct {
 // options are return_direct and requires_approval.
 func NewHostSubagent(name string, description string, execute HostSubagentHandler, options map[string]any) (*HostSubagent, error) {
 	if absent(execute) {
-		return nil, requiredHandler("a host subagent needs an execute handler")
+		return nil, requiredHandler("execute handler")
 	}
 	var o hostSubagentOptions
 	if err := decodeOptions(options, &o); err != nil {
@@ -236,12 +236,23 @@ type subagentOptions struct {
 	Parameters       map[string]any `json:"parameters"`
 }
 
+// requireExecutor reports to Rust whether a subagent has an execute handler and an agent instance (agent.subagent.require_executor);
+// Rust refuses a subagent with neither and words the error.
+func requireExecutor(execute, agent bool) error {
+	c, err := processClient()
+	if err != nil {
+		return err
+	}
+	_, err = c.AgentSubagentRequireExecutor(AgentSubagentRequireExecutorRequest{Execute: execute, Agent: agent})
+	return err
+}
+
 // NewSubagent is a subagent served by execute (a HostSubagentHandler) or by agentInstance (its run's content answers the
 // task); options are name, description, requires_approval, return_direct and parameters. An agent supplies its own name
 // unless options name the subagent.
 func NewSubagent(execute HostSubagentHandler, agentInstance *Agent, options map[string]any) (*Subagent, error) {
 	if wrappedNil(execute) {
-		return nil, nilHandler("execute")
+		return nil, nilHandler("execute handler")
 	}
 	var o subagentOptions
 	if err := decodeOptions(options, &o); err != nil {
@@ -265,7 +276,7 @@ func NewSubagent(execute HostSubagentHandler, agentInstance *Agent, options map[
 		})
 	}
 	if absent(execute) {
-		return nil, requiredHandler("a subagent needs an execute handler or an agent instance")
+		return nil, requireExecutor(false, false) // Rust refuses a subagent with neither
 	}
 	host, err := NewHostSubagent(o.Name, o.Description, execute, map[string]any{})
 	if err != nil {
@@ -312,7 +323,7 @@ func NewWorkflow(execute ToolHandler, options map[string]any) (*Workflow, error)
 		return nil, err
 	}
 	if absent(execute) {
-		return nil, requiredHandler("a workflow needs an execute handler")
+		return nil, requiredHandler("execute handler")
 	}
 	// Rust reads the workflow's tool descriptor (tool.from_descriptors), as for every Tool.
 	tool, err := NewTool(o.Name, execute, map[string]any{"description": o.Description, "parameters": o.Parameters, "entity_type": "workflow",

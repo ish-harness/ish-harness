@@ -49,6 +49,9 @@ func jsonHandler(fn func(context.Context, map[string]any) (any, error)) Handler 
 
 // runEntry runs a completion entry point with handlers (bits: its handler bits) and returns the envelope's data.
 func (c *Client) runEntry(ctx context.Context, entry kernel.Entry, req any, handlers kernelHandlers, bits uint32) (json.RawMessage, error) {
+	if c == nil {
+		return nil, requireClient()
+	}
 	payload, err := encodeJSON(req)
 	if err != nil {
 		return nil, err
@@ -78,6 +81,9 @@ func awaitIn(h Handler) Handler {
 // retainEntry runs a completion entry point whose handlers outlive the call: they stay registered until Rust's closed
 // notice. A rejected call keeps nothing.
 func retainEntry[T any](c *Client, entry kernel.Entry, req any, handlers kernelHandlers) (*T, error) {
+	if c == nil {
+		return nil, requireClient()
+	}
 	payload, err := encodeJSON(req)
 	if err != nil {
 		return nil, err

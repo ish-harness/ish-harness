@@ -5,14 +5,18 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum GuardrailCheckAllRequestStage {
-  TOOL_INPUT("tool_input"),
-  TOOL_OUTPUT("tool_output");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class GuardrailCheckAllRequestStage {
+  /** The schema string "tool_input". */
+  public static final GuardrailCheckAllRequestStage TOOL_INPUT = new GuardrailCheckAllRequestStage("tool_input");
+  /** The schema string "tool_output". */
+  public static final GuardrailCheckAllRequestStage TOOL_OUTPUT = new GuardrailCheckAllRequestStage("tool_output");
+
+  private static final List<GuardrailCheckAllRequestStage> VALUES = List.of(TOOL_INPUT, TOOL_OUTPUT);
 
   private final String value;
 
-  GuardrailCheckAllRequestStage(String value) {
+  private GuardrailCheckAllRequestStage(String value) {
     this.value = value;
   }
 
@@ -22,10 +26,30 @@ public enum GuardrailCheckAllRequestStage {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static GuardrailCheckAllRequestStage[] values() {
+    return VALUES.toArray(new GuardrailCheckAllRequestStage[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static GuardrailCheckAllRequestStage fromValue(String value) {
-    for (GuardrailCheckAllRequestStage candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown GuardrailCheckAllRequestStage value: " + value);
+    for (GuardrailCheckAllRequestStage candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new GuardrailCheckAllRequestStage(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof GuardrailCheckAllRequestStage that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

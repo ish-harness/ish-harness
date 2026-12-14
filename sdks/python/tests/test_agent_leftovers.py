@@ -20,7 +20,7 @@ from ish import (
     tool,
     workflow,
 )
-from ish.errors import BlockingCallInAsyncContextError, IshError
+from ish.errors import IshError
 from mock_model import host_model, host_of, with_request
 
 VALUE = {"type": "object", "properties": {"value": {"type": "string"}}}
@@ -173,8 +173,7 @@ async def test_stream_with_policy_denial_and_cancellation_come_from_rust():
     with pytest.raises(IshError, match="denied"):
         await client.stream_with_policy_async(_policy_request(calls), lambda e: None, lambda request: False)
     assert calls == []
-    with pytest.raises(BlockingCallInAsyncContextError):  # the sync form blocks: never on a running event loop
-        client.stream_with_policy(_policy_request([]), lambda e: None, lambda request: True)
+    client.stream_with_policy(_policy_request([]), lambda e: None, lambda request: True)  # the sync form blocks the loop and runs
 
     started = asyncio.Event()
     loop = asyncio.get_running_loop()

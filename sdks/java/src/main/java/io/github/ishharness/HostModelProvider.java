@@ -26,7 +26,7 @@ public final class HostModelProvider {
 
   /** A provider answering each model request with generate; options is the model configuration of the run (null: Rust's default). */
   public HostModelProvider(HostModelHandler generate, ModelConfig options) {
-    this(blocking(Objects.requireNonNull(generate, "generate")), options);
+    this(blocking(HostHandlers.callable("generate", generate)), options);
   }
 
   /** A provider answering each model request with an asynchronous generate. */
@@ -36,7 +36,7 @@ public final class HostModelProvider {
 
   /** A provider answering each model request with an asynchronous generate and the model configuration of the run. */
   public HostModelProvider(AsyncHostModelHandler generate, ModelConfig options) {
-    this(async(Objects.requireNonNull(generate, "generate")), options);
+    this(async(HostHandlers.callable("generate", generate)), options);
   }
 
   private static Serve blocking(HostModelHandler generate) {
@@ -59,7 +59,7 @@ public final class HostModelProvider {
 
   /** of with the model configuration of the run. */
   public static HostModelProvider of(ModelProvider provider, ModelConfig options) {
-    Objects.requireNonNull(provider, "provider");
+    HostHandlers.callable("generate", provider);
     return new HostModelProvider((request, chunks, cancellation) -> provider.generate(request.messages(), request.tools(), chunks, cancellation), options);
   }
 
@@ -70,7 +70,7 @@ public final class HostModelProvider {
 
   /** ofAsync with the model configuration of the run. */
   public static HostModelProvider ofAsync(AsyncModelProvider provider, ModelConfig options) {
-    Objects.requireNonNull(provider, "provider");
+    HostHandlers.callable("generate", provider);
     return new HostModelProvider((request, chunks, cancellation) -> provider.generateAsync(request.messages(), request.tools(), chunks, cancellation), options);
   }
 

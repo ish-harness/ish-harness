@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "feature_count": 3122,
+  "feature_count": 3136,
   "one_sdk_feature_count": 0,
   "removed_alias_or_noop_count": 0,
   "removed_aliases_or_noops": [],
@@ -3432,7 +3432,7 @@
           "Functions.g/Functions: public const string Version"
         ],
         "go": [
-          "const ish.Version = \"0.1.4\""
+          "const ish.Version = \"0.1.5\""
         ],
         "java": [
           "Functions: public static final String VERSION"
@@ -4550,10 +4550,13 @@
           "type ish.A2aMessageRouteResponseStatus string"
         ],
         "java": [
-          "A2aMessageRouteResponseStatus: enum-member UNKNOWN_VALUE",
+          "A2aMessageRouteResponseStatus: public String toString()",
           "A2aMessageRouteResponseStatus: public String value()",
-          "A2aMessageRouteResponseStatus: public enum A2aMessageRouteResponseStatus",
-          "A2aMessageRouteResponseStatus: public static A2aMessageRouteResponseStatus fromValue(String value)"
+          "A2aMessageRouteResponseStatus: public boolean equals(Object other)",
+          "A2aMessageRouteResponseStatus: public final class A2aMessageRouteResponseStatus",
+          "A2aMessageRouteResponseStatus: public int hashCode()",
+          "A2aMessageRouteResponseStatus: public static A2aMessageRouteResponseStatus fromValue(String value)",
+          "A2aMessageRouteResponseStatus: public static A2aMessageRouteResponseStatus[] values()"
         ],
         "python": [
           "ish.dto: class A2aMessageRouteResponseStatus(StrEnum)"
@@ -4700,10 +4703,13 @@
           "type ish.A2aMessageSendResponseStatus string"
         ],
         "java": [
-          "A2aMessageSendResponseStatus: enum-member UNKNOWN_VALUE",
+          "A2aMessageSendResponseStatus: public String toString()",
           "A2aMessageSendResponseStatus: public String value()",
-          "A2aMessageSendResponseStatus: public enum A2aMessageSendResponseStatus",
-          "A2aMessageSendResponseStatus: public static A2aMessageSendResponseStatus fromValue(String value)"
+          "A2aMessageSendResponseStatus: public boolean equals(Object other)",
+          "A2aMessageSendResponseStatus: public final class A2aMessageSendResponseStatus",
+          "A2aMessageSendResponseStatus: public int hashCode()",
+          "A2aMessageSendResponseStatus: public static A2aMessageSendResponseStatus fromValue(String value)",
+          "A2aMessageSendResponseStatus: public static A2aMessageSendResponseStatus[] values()"
         ],
         "python": [
           "ish.dto: class A2aMessageSendResponseStatus(StrEnum)"
@@ -14025,9 +14031,13 @@
           "type ish.AgentRunRequestOnBudgetExceeded string"
         ],
         "java": [
+          "AgentRunRequestOnBudgetExceeded: public String toString()",
           "AgentRunRequestOnBudgetExceeded: public String value()",
-          "AgentRunRequestOnBudgetExceeded: public enum AgentRunRequestOnBudgetExceeded",
-          "AgentRunRequestOnBudgetExceeded: public static AgentRunRequestOnBudgetExceeded fromValue(String value)"
+          "AgentRunRequestOnBudgetExceeded: public boolean equals(Object other)",
+          "AgentRunRequestOnBudgetExceeded: public final class AgentRunRequestOnBudgetExceeded",
+          "AgentRunRequestOnBudgetExceeded: public int hashCode()",
+          "AgentRunRequestOnBudgetExceeded: public static AgentRunRequestOnBudgetExceeded fromValue(String value)",
+          "AgentRunRequestOnBudgetExceeded: public static AgentRunRequestOnBudgetExceeded[] values()"
         ],
         "python": [
           "ish.dto: class AgentRunRequestOnBudgetExceeded(StrEnum)"
@@ -14123,9 +14133,13 @@
           "type ish.AgentRunRequestToolErrors string"
         ],
         "java": [
+          "AgentRunRequestToolErrors: public String toString()",
           "AgentRunRequestToolErrors: public String value()",
-          "AgentRunRequestToolErrors: public enum AgentRunRequestToolErrors",
-          "AgentRunRequestToolErrors: public static AgentRunRequestToolErrors fromValue(String value)"
+          "AgentRunRequestToolErrors: public boolean equals(Object other)",
+          "AgentRunRequestToolErrors: public final class AgentRunRequestToolErrors",
+          "AgentRunRequestToolErrors: public int hashCode()",
+          "AgentRunRequestToolErrors: public static AgentRunRequestToolErrors fromValue(String value)",
+          "AgentRunRequestToolErrors: public static AgentRunRequestToolErrors[] values()"
         ],
         "python": [
           "ish.dto: class AgentRunRequestToolErrors(StrEnum)"
@@ -14222,9 +14236,13 @@
           "type ish.AgentRunRequestToolsItemUnfoldStrategy string"
         ],
         "java": [
+          "AgentRunRequestToolsItemUnfoldStrategy: public String toString()",
           "AgentRunRequestToolsItemUnfoldStrategy: public String value()",
-          "AgentRunRequestToolsItemUnfoldStrategy: public enum AgentRunRequestToolsItemUnfoldStrategy",
-          "AgentRunRequestToolsItemUnfoldStrategy: public static AgentRunRequestToolsItemUnfoldStrategy fromValue(String value)"
+          "AgentRunRequestToolsItemUnfoldStrategy: public boolean equals(Object other)",
+          "AgentRunRequestToolsItemUnfoldStrategy: public final class AgentRunRequestToolsItemUnfoldStrategy",
+          "AgentRunRequestToolsItemUnfoldStrategy: public int hashCode()",
+          "AgentRunRequestToolsItemUnfoldStrategy: public static AgentRunRequestToolsItemUnfoldStrategy fromValue(String value)",
+          "AgentRunRequestToolsItemUnfoldStrategy: public static AgentRunRequestToolsItemUnfoldStrategy[] values()"
         ],
         "python": [
           "ish.dto: class AgentRunRequestToolsItemUnfoldStrategy(StrEnum)"
@@ -14372,9 +14390,13 @@
           "type ish.AgentRunRequestWorkflowsItemUnfoldStrategy string"
         ],
         "java": [
+          "AgentRunRequestWorkflowsItemUnfoldStrategy: public String toString()",
           "AgentRunRequestWorkflowsItemUnfoldStrategy: public String value()",
-          "AgentRunRequestWorkflowsItemUnfoldStrategy: public enum AgentRunRequestWorkflowsItemUnfoldStrategy",
-          "AgentRunRequestWorkflowsItemUnfoldStrategy: public static AgentRunRequestWorkflowsItemUnfoldStrategy fromValue(String value)"
+          "AgentRunRequestWorkflowsItemUnfoldStrategy: public boolean equals(Object other)",
+          "AgentRunRequestWorkflowsItemUnfoldStrategy: public final class AgentRunRequestWorkflowsItemUnfoldStrategy",
+          "AgentRunRequestWorkflowsItemUnfoldStrategy: public int hashCode()",
+          "AgentRunRequestWorkflowsItemUnfoldStrategy: public static AgentRunRequestWorkflowsItemUnfoldStrategy fromValue(String value)",
+          "AgentRunRequestWorkflowsItemUnfoldStrategy: public static AgentRunRequestWorkflowsItemUnfoldStrategy[] values()"
         ],
         "python": [
           "ish.dto: class AgentRunRequestWorkflowsItemUnfoldStrategy(StrEnum)"
@@ -16471,6 +16493,108 @@
       }
     },
     {
+      "id": "agent_subagent_require_executor_request",
+      "parity_id": "agentsubagentrequireexecutorrequest",
+      "canonical_name": "agent_subagent_require_executor_request",
+      "object": "agent_subagent_require_executor_request",
+      "kind": "type",
+      "description": "Declares the canonical agentsubagentrequireexecutorrequest value, callback, error, or handle contract.",
+      "present_in_sdks": [
+        "csharp",
+        "go",
+        "java",
+        "python",
+        "typescript"
+      ],
+      "classification": "shared",
+      "behavior": {
+        "owner": "host_adapter_or_data_contract",
+        "operations": [],
+        "evidence": {
+          "csharp": [],
+          "go": [],
+          "java": [],
+          "python": [],
+          "typescript": []
+        },
+        "constraint": "No portable decisions, validation, or defaults may be implemented here."
+      },
+      "declaration_evidence": {
+        "csharp": [
+          "Types.g: public sealed record AgentSubagentRequireExecutorRequest"
+        ],
+        "go": [
+          "func ish.(*AgentSubagentRequireExecutorRequest) UnmarshalJSON(data []byte) error",
+          "type ish.AgentSubagentRequireExecutorRequest struct"
+        ],
+        "java": [
+          "AgentSubagentRequireExecutorRequest.Builder: public AgentSubagentRequireExecutorRequest build()",
+          "AgentSubagentRequireExecutorRequest: public Builder toBuilder()",
+          "AgentSubagentRequireExecutorRequest: public record AgentSubagentRequireExecutorRequest",
+          "AgentSubagentRequireExecutorRequest: public static Builder builder()",
+          "AgentSubagentRequireExecutorRequest: public static final class Builder"
+        ],
+        "python": [
+          "ish.dto: attribute AgentSubagentRequireExecutorRequest.__slots__",
+          "ish.dto: class AgentSubagentRequireExecutorRequest(_Dto)"
+        ],
+        "typescript": [
+          "index: export interface AgentSubagentRequireExecutorRequest"
+        ]
+      }
+    },
+    {
+      "id": "agent_subagent_require_executor_response",
+      "parity_id": "agentsubagentrequireexecutorresponse",
+      "canonical_name": "agent_subagent_require_executor_response",
+      "object": "agent_subagent_require_executor_response",
+      "kind": "type",
+      "description": "Declares the canonical agentsubagentrequireexecutorresponse value, callback, error, or handle contract.",
+      "present_in_sdks": [
+        "csharp",
+        "go",
+        "java",
+        "python",
+        "typescript"
+      ],
+      "classification": "shared",
+      "behavior": {
+        "owner": "host_adapter_or_data_contract",
+        "operations": [],
+        "evidence": {
+          "csharp": [],
+          "go": [],
+          "java": [],
+          "python": [],
+          "typescript": []
+        },
+        "constraint": "No portable decisions, validation, or defaults may be implemented here."
+      },
+      "declaration_evidence": {
+        "csharp": [
+          "Types.g: public sealed record AgentSubagentRequireExecutorResponse"
+        ],
+        "go": [
+          "func ish.(*AgentSubagentRequireExecutorResponse) UnmarshalJSON(data []byte) error",
+          "type ish.AgentSubagentRequireExecutorResponse struct"
+        ],
+        "java": [
+          "AgentSubagentRequireExecutorResponse.Builder: public AgentSubagentRequireExecutorResponse build()",
+          "AgentSubagentRequireExecutorResponse: public Builder toBuilder()",
+          "AgentSubagentRequireExecutorResponse: public record AgentSubagentRequireExecutorResponse",
+          "AgentSubagentRequireExecutorResponse: public static Builder builder()",
+          "AgentSubagentRequireExecutorResponse: public static final class Builder"
+        ],
+        "python": [
+          "ish.dto: attribute AgentSubagentRequireExecutorResponse.__slots__",
+          "ish.dto: class AgentSubagentRequireExecutorResponse(_Dto)"
+        ],
+        "typescript": [
+          "index: export interface AgentSubagentRequireExecutorResponse"
+        ]
+      }
+    },
+    {
       "id": "agui_event",
       "parity_id": "aguievent",
       "canonical_name": "agui_event",
@@ -16928,9 +17052,13 @@
           "type ish.AguiEventSseRequestEventType string"
         ],
         "java": [
+          "AguiEventSseRequestEventType: public String toString()",
           "AguiEventSseRequestEventType: public String value()",
-          "AguiEventSseRequestEventType: public enum AguiEventSseRequestEventType",
-          "AguiEventSseRequestEventType: public static AguiEventSseRequestEventType fromValue(String value)"
+          "AguiEventSseRequestEventType: public boolean equals(Object other)",
+          "AguiEventSseRequestEventType: public final class AguiEventSseRequestEventType",
+          "AguiEventSseRequestEventType: public int hashCode()",
+          "AguiEventSseRequestEventType: public static AguiEventSseRequestEventType fromValue(String value)",
+          "AguiEventSseRequestEventType: public static AguiEventSseRequestEventType[] values()"
         ],
         "python": [
           "ish.dto: class AguiEventSseRequestEventType(StrEnum)"
@@ -17077,9 +17205,13 @@
           "type ish.AguiEventValidateRequestEventType string"
         ],
         "java": [
+          "AguiEventValidateRequestEventType: public String toString()",
           "AguiEventValidateRequestEventType: public String value()",
-          "AguiEventValidateRequestEventType: public enum AguiEventValidateRequestEventType",
-          "AguiEventValidateRequestEventType: public static AguiEventValidateRequestEventType fromValue(String value)"
+          "AguiEventValidateRequestEventType: public boolean equals(Object other)",
+          "AguiEventValidateRequestEventType: public final class AguiEventValidateRequestEventType",
+          "AguiEventValidateRequestEventType: public int hashCode()",
+          "AguiEventValidateRequestEventType: public static AguiEventValidateRequestEventType fromValue(String value)",
+          "AguiEventValidateRequestEventType: public static AguiEventValidateRequestEventType[] values()"
         ],
         "python": [
           "ish.dto: class AguiEventValidateRequestEventType(StrEnum)"
@@ -17908,9 +18040,13 @@
           "type ish.AguiStreamEmitRequestEventType string"
         ],
         "java": [
+          "AguiStreamEmitRequestEventType: public String toString()",
           "AguiStreamEmitRequestEventType: public String value()",
-          "AguiStreamEmitRequestEventType: public enum AguiStreamEmitRequestEventType",
-          "AguiStreamEmitRequestEventType: public static AguiStreamEmitRequestEventType fromValue(String value)"
+          "AguiStreamEmitRequestEventType: public boolean equals(Object other)",
+          "AguiStreamEmitRequestEventType: public final class AguiStreamEmitRequestEventType",
+          "AguiStreamEmitRequestEventType: public int hashCode()",
+          "AguiStreamEmitRequestEventType: public static AguiStreamEmitRequestEventType fromValue(String value)",
+          "AguiStreamEmitRequestEventType: public static AguiStreamEmitRequestEventType[] values()"
         ],
         "python": [
           "ish.dto: class AguiStreamEmitRequestEventType(StrEnum)"
@@ -18159,10 +18295,13 @@
           "type ish.AguiStreamReceiveResponseEventEventType string"
         ],
         "java": [
-          "AguiStreamReceiveResponseEventEventType: enum-member UNKNOWN_VALUE",
+          "AguiStreamReceiveResponseEventEventType: public String toString()",
           "AguiStreamReceiveResponseEventEventType: public String value()",
-          "AguiStreamReceiveResponseEventEventType: public enum AguiStreamReceiveResponseEventEventType",
-          "AguiStreamReceiveResponseEventEventType: public static AguiStreamReceiveResponseEventEventType fromValue(String value)"
+          "AguiStreamReceiveResponseEventEventType: public boolean equals(Object other)",
+          "AguiStreamReceiveResponseEventEventType: public final class AguiStreamReceiveResponseEventEventType",
+          "AguiStreamReceiveResponseEventEventType: public int hashCode()",
+          "AguiStreamReceiveResponseEventEventType: public static AguiStreamReceiveResponseEventEventType fromValue(String value)",
+          "AguiStreamReceiveResponseEventEventType: public static AguiStreamReceiveResponseEventEventType[] values()"
         ],
         "python": [
           "ish.dto: class AguiStreamReceiveResponseEventEventType(StrEnum)"
@@ -18207,10 +18346,13 @@
           "type ish.AguiStreamReceiveResponseStatus string"
         ],
         "java": [
-          "AguiStreamReceiveResponseStatus: enum-member UNKNOWN_VALUE",
+          "AguiStreamReceiveResponseStatus: public String toString()",
           "AguiStreamReceiveResponseStatus: public String value()",
-          "AguiStreamReceiveResponseStatus: public enum AguiStreamReceiveResponseStatus",
-          "AguiStreamReceiveResponseStatus: public static AguiStreamReceiveResponseStatus fromValue(String value)"
+          "AguiStreamReceiveResponseStatus: public boolean equals(Object other)",
+          "AguiStreamReceiveResponseStatus: public final class AguiStreamReceiveResponseStatus",
+          "AguiStreamReceiveResponseStatus: public int hashCode()",
+          "AguiStreamReceiveResponseStatus: public static AguiStreamReceiveResponseStatus fromValue(String value)",
+          "AguiStreamReceiveResponseStatus: public static AguiStreamReceiveResponseStatus[] values()"
         ],
         "python": [
           "ish.dto: class AguiStreamReceiveResponseStatus(StrEnum)"
@@ -20070,9 +20212,13 @@
           "type ish.ApprovalResumeSessionFinishRequestStatus string"
         ],
         "java": [
+          "ApprovalResumeSessionFinishRequestStatus: public String toString()",
           "ApprovalResumeSessionFinishRequestStatus: public String value()",
-          "ApprovalResumeSessionFinishRequestStatus: public enum ApprovalResumeSessionFinishRequestStatus",
-          "ApprovalResumeSessionFinishRequestStatus: public static ApprovalResumeSessionFinishRequestStatus fromValue(String value)"
+          "ApprovalResumeSessionFinishRequestStatus: public boolean equals(Object other)",
+          "ApprovalResumeSessionFinishRequestStatus: public final class ApprovalResumeSessionFinishRequestStatus",
+          "ApprovalResumeSessionFinishRequestStatus: public int hashCode()",
+          "ApprovalResumeSessionFinishRequestStatus: public static ApprovalResumeSessionFinishRequestStatus fromValue(String value)",
+          "ApprovalResumeSessionFinishRequestStatus: public static ApprovalResumeSessionFinishRequestStatus[] values()"
         ],
         "python": [
           "ish.dto: class ApprovalResumeSessionFinishRequestStatus(StrEnum)"
@@ -20219,9 +20365,13 @@
           "type ish.ApprovalResumeSessionInspectRequestOnDrift string"
         ],
         "java": [
+          "ApprovalResumeSessionInspectRequestOnDrift: public String toString()",
           "ApprovalResumeSessionInspectRequestOnDrift: public String value()",
-          "ApprovalResumeSessionInspectRequestOnDrift: public enum ApprovalResumeSessionInspectRequestOnDrift",
-          "ApprovalResumeSessionInspectRequestOnDrift: public static ApprovalResumeSessionInspectRequestOnDrift fromValue(String value)"
+          "ApprovalResumeSessionInspectRequestOnDrift: public boolean equals(Object other)",
+          "ApprovalResumeSessionInspectRequestOnDrift: public final class ApprovalResumeSessionInspectRequestOnDrift",
+          "ApprovalResumeSessionInspectRequestOnDrift: public int hashCode()",
+          "ApprovalResumeSessionInspectRequestOnDrift: public static ApprovalResumeSessionInspectRequestOnDrift fromValue(String value)",
+          "ApprovalResumeSessionInspectRequestOnDrift: public static ApprovalResumeSessionInspectRequestOnDrift[] values()"
         ],
         "python": [
           "ish.dto: class ApprovalResumeSessionInspectRequestOnDrift(StrEnum)"
@@ -20470,9 +20620,13 @@
           "type ish.ApprovalResumeSessionSettleRequestOutcome string"
         ],
         "java": [
+          "ApprovalResumeSessionSettleRequestOutcome: public String toString()",
           "ApprovalResumeSessionSettleRequestOutcome: public String value()",
-          "ApprovalResumeSessionSettleRequestOutcome: public enum ApprovalResumeSessionSettleRequestOutcome",
-          "ApprovalResumeSessionSettleRequestOutcome: public static ApprovalResumeSessionSettleRequestOutcome fromValue(String value)"
+          "ApprovalResumeSessionSettleRequestOutcome: public boolean equals(Object other)",
+          "ApprovalResumeSessionSettleRequestOutcome: public final class ApprovalResumeSessionSettleRequestOutcome",
+          "ApprovalResumeSessionSettleRequestOutcome: public int hashCode()",
+          "ApprovalResumeSessionSettleRequestOutcome: public static ApprovalResumeSessionSettleRequestOutcome fromValue(String value)",
+          "ApprovalResumeSessionSettleRequestOutcome: public static ApprovalResumeSessionSettleRequestOutcome[] values()"
         ],
         "python": [
           "ish.dto: class ApprovalResumeSessionSettleRequestOutcome(StrEnum)"
@@ -20723,9 +20877,13 @@
           "type ish.ApprovalResumeSettleRequestOutcome string"
         ],
         "java": [
+          "ApprovalResumeSettleRequestOutcome: public String toString()",
           "ApprovalResumeSettleRequestOutcome: public String value()",
-          "ApprovalResumeSettleRequestOutcome: public enum ApprovalResumeSettleRequestOutcome",
-          "ApprovalResumeSettleRequestOutcome: public static ApprovalResumeSettleRequestOutcome fromValue(String value)"
+          "ApprovalResumeSettleRequestOutcome: public boolean equals(Object other)",
+          "ApprovalResumeSettleRequestOutcome: public final class ApprovalResumeSettleRequestOutcome",
+          "ApprovalResumeSettleRequestOutcome: public int hashCode()",
+          "ApprovalResumeSettleRequestOutcome: public static ApprovalResumeSettleRequestOutcome fromValue(String value)",
+          "ApprovalResumeSettleRequestOutcome: public static ApprovalResumeSettleRequestOutcome[] values()"
         ],
         "python": [
           "ish.dto: class ApprovalResumeSettleRequestOutcome(StrEnum)"
@@ -22083,10 +22241,13 @@
           "type ish.AsyncFleetCancelResponseAction string"
         ],
         "java": [
-          "AsyncFleetCancelResponseAction: enum-member UNKNOWN_VALUE",
+          "AsyncFleetCancelResponseAction: public String toString()",
           "AsyncFleetCancelResponseAction: public String value()",
-          "AsyncFleetCancelResponseAction: public enum AsyncFleetCancelResponseAction",
-          "AsyncFleetCancelResponseAction: public static AsyncFleetCancelResponseAction fromValue(String value)"
+          "AsyncFleetCancelResponseAction: public boolean equals(Object other)",
+          "AsyncFleetCancelResponseAction: public final class AsyncFleetCancelResponseAction",
+          "AsyncFleetCancelResponseAction: public int hashCode()",
+          "AsyncFleetCancelResponseAction: public static AsyncFleetCancelResponseAction fromValue(String value)",
+          "AsyncFleetCancelResponseAction: public static AsyncFleetCancelResponseAction[] values()"
         ],
         "python": [
           "ish.dto: class AsyncFleetCancelResponseAction(StrEnum)"
@@ -22951,10 +23112,13 @@
           "type ish.AsyncFleetToolActionResponseAction string"
         ],
         "java": [
-          "AsyncFleetToolActionResponseAction: enum-member UNKNOWN_VALUE",
+          "AsyncFleetToolActionResponseAction: public String toString()",
           "AsyncFleetToolActionResponseAction: public String value()",
-          "AsyncFleetToolActionResponseAction: public enum AsyncFleetToolActionResponseAction",
-          "AsyncFleetToolActionResponseAction: public static AsyncFleetToolActionResponseAction fromValue(String value)"
+          "AsyncFleetToolActionResponseAction: public boolean equals(Object other)",
+          "AsyncFleetToolActionResponseAction: public final class AsyncFleetToolActionResponseAction",
+          "AsyncFleetToolActionResponseAction: public int hashCode()",
+          "AsyncFleetToolActionResponseAction: public static AsyncFleetToolActionResponseAction fromValue(String value)",
+          "AsyncFleetToolActionResponseAction: public static AsyncFleetToolActionResponseAction[] values()"
         ],
         "python": [
           "ish.dto: class AsyncFleetToolActionResponseAction(StrEnum)"
@@ -23409,10 +23573,13 @@
           "type ish.AsyncJobsCallbackResultResponseStatus string"
         ],
         "java": [
-          "AsyncJobsCallbackResultResponseStatus: enum-member UNKNOWN_VALUE",
+          "AsyncJobsCallbackResultResponseStatus: public String toString()",
           "AsyncJobsCallbackResultResponseStatus: public String value()",
-          "AsyncJobsCallbackResultResponseStatus: public enum AsyncJobsCallbackResultResponseStatus",
-          "AsyncJobsCallbackResultResponseStatus: public static AsyncJobsCallbackResultResponseStatus fromValue(String value)"
+          "AsyncJobsCallbackResultResponseStatus: public boolean equals(Object other)",
+          "AsyncJobsCallbackResultResponseStatus: public final class AsyncJobsCallbackResultResponseStatus",
+          "AsyncJobsCallbackResultResponseStatus: public int hashCode()",
+          "AsyncJobsCallbackResultResponseStatus: public static AsyncJobsCallbackResultResponseStatus fromValue(String value)",
+          "AsyncJobsCallbackResultResponseStatus: public static AsyncJobsCallbackResultResponseStatus[] values()"
         ],
         "python": [
           "ish.dto: class AsyncJobsCallbackResultResponseStatus(StrEnum)"
@@ -25054,9 +25221,13 @@
           "type ish.AsyncJobsReconcileRequestOutcome string"
         ],
         "java": [
+          "AsyncJobsReconcileRequestOutcome: public String toString()",
           "AsyncJobsReconcileRequestOutcome: public String value()",
-          "AsyncJobsReconcileRequestOutcome: public enum AsyncJobsReconcileRequestOutcome",
-          "AsyncJobsReconcileRequestOutcome: public static AsyncJobsReconcileRequestOutcome fromValue(String value)"
+          "AsyncJobsReconcileRequestOutcome: public boolean equals(Object other)",
+          "AsyncJobsReconcileRequestOutcome: public final class AsyncJobsReconcileRequestOutcome",
+          "AsyncJobsReconcileRequestOutcome: public int hashCode()",
+          "AsyncJobsReconcileRequestOutcome: public static AsyncJobsReconcileRequestOutcome fromValue(String value)",
+          "AsyncJobsReconcileRequestOutcome: public static AsyncJobsReconcileRequestOutcome[] values()"
         ],
         "python": [
           "ish.dto: class AsyncJobsReconcileRequestOutcome(StrEnum)"
@@ -25462,9 +25633,13 @@
           "type ish.AsyncJobsToolActionRequestToolName string"
         ],
         "java": [
+          "AsyncJobsToolActionRequestToolName: public String toString()",
           "AsyncJobsToolActionRequestToolName: public String value()",
-          "AsyncJobsToolActionRequestToolName: public enum AsyncJobsToolActionRequestToolName",
-          "AsyncJobsToolActionRequestToolName: public static AsyncJobsToolActionRequestToolName fromValue(String value)"
+          "AsyncJobsToolActionRequestToolName: public boolean equals(Object other)",
+          "AsyncJobsToolActionRequestToolName: public final class AsyncJobsToolActionRequestToolName",
+          "AsyncJobsToolActionRequestToolName: public int hashCode()",
+          "AsyncJobsToolActionRequestToolName: public static AsyncJobsToolActionRequestToolName fromValue(String value)",
+          "AsyncJobsToolActionRequestToolName: public static AsyncJobsToolActionRequestToolName[] values()"
         ],
         "python": [
           "ish.dto: class AsyncJobsToolActionRequestToolName(StrEnum)"
@@ -25560,10 +25735,13 @@
           "type ish.AsyncJobsToolActionResponseAction string"
         ],
         "java": [
-          "AsyncJobsToolActionResponseAction: enum-member UNKNOWN_VALUE",
+          "AsyncJobsToolActionResponseAction: public String toString()",
           "AsyncJobsToolActionResponseAction: public String value()",
-          "AsyncJobsToolActionResponseAction: public enum AsyncJobsToolActionResponseAction",
-          "AsyncJobsToolActionResponseAction: public static AsyncJobsToolActionResponseAction fromValue(String value)"
+          "AsyncJobsToolActionResponseAction: public boolean equals(Object other)",
+          "AsyncJobsToolActionResponseAction: public final class AsyncJobsToolActionResponseAction",
+          "AsyncJobsToolActionResponseAction: public int hashCode()",
+          "AsyncJobsToolActionResponseAction: public static AsyncJobsToolActionResponseAction fromValue(String value)",
+          "AsyncJobsToolActionResponseAction: public static AsyncJobsToolActionResponseAction[] values()"
         ],
         "python": [
           "ish.dto: class AsyncJobsToolActionResponseAction(StrEnum)"
@@ -32312,9 +32490,13 @@
           "type ish.CallWithHandlersRequestOperation string"
         ],
         "java": [
+          "CallWithHandlersRequestOperation: public String toString()",
           "CallWithHandlersRequestOperation: public String value()",
-          "CallWithHandlersRequestOperation: public enum CallWithHandlersRequestOperation",
-          "CallWithHandlersRequestOperation: public static CallWithHandlersRequestOperation fromValue(String value)"
+          "CallWithHandlersRequestOperation: public boolean equals(Object other)",
+          "CallWithHandlersRequestOperation: public final class CallWithHandlersRequestOperation",
+          "CallWithHandlersRequestOperation: public int hashCode()",
+          "CallWithHandlersRequestOperation: public static CallWithHandlersRequestOperation fromValue(String value)",
+          "CallWithHandlersRequestOperation: public static CallWithHandlersRequestOperation[] values()"
         ],
         "python": [
           "ish.dto: class CallWithHandlersRequestOperation(StrEnum)"
@@ -33830,9 +34012,13 @@
           "type ish.ContextBlackboardActionRequestAction string"
         ],
         "java": [
+          "ContextBlackboardActionRequestAction: public String toString()",
           "ContextBlackboardActionRequestAction: public String value()",
-          "ContextBlackboardActionRequestAction: public enum ContextBlackboardActionRequestAction",
-          "ContextBlackboardActionRequestAction: public static ContextBlackboardActionRequestAction fromValue(String value)"
+          "ContextBlackboardActionRequestAction: public boolean equals(Object other)",
+          "ContextBlackboardActionRequestAction: public final class ContextBlackboardActionRequestAction",
+          "ContextBlackboardActionRequestAction: public int hashCode()",
+          "ContextBlackboardActionRequestAction: public static ContextBlackboardActionRequestAction fromValue(String value)",
+          "ContextBlackboardActionRequestAction: public static ContextBlackboardActionRequestAction[] values()"
         ],
         "python": [
           "ish.dto: class ContextBlackboardActionRequestAction(StrEnum)"
@@ -40471,9 +40657,13 @@
           "type ish.ContextToolActionRequestTool string"
         ],
         "java": [
+          "ContextToolActionRequestTool: public String toString()",
           "ContextToolActionRequestTool: public String value()",
-          "ContextToolActionRequestTool: public enum ContextToolActionRequestTool",
-          "ContextToolActionRequestTool: public static ContextToolActionRequestTool fromValue(String value)"
+          "ContextToolActionRequestTool: public boolean equals(Object other)",
+          "ContextToolActionRequestTool: public final class ContextToolActionRequestTool",
+          "ContextToolActionRequestTool: public int hashCode()",
+          "ContextToolActionRequestTool: public static ContextToolActionRequestTool fromValue(String value)",
+          "ContextToolActionRequestTool: public static ContextToolActionRequestTool[] values()"
         ],
         "python": [
           "ish.dto: class ContextToolActionRequestTool(StrEnum)"
@@ -41772,9 +41962,13 @@
           "type ish.CryptoSha256RequestForcedBackend string"
         ],
         "java": [
+          "CryptoSha256RequestForcedBackend: public String toString()",
           "CryptoSha256RequestForcedBackend: public String value()",
-          "CryptoSha256RequestForcedBackend: public enum CryptoSha256RequestForcedBackend",
-          "CryptoSha256RequestForcedBackend: public static CryptoSha256RequestForcedBackend fromValue(String value)"
+          "CryptoSha256RequestForcedBackend: public boolean equals(Object other)",
+          "CryptoSha256RequestForcedBackend: public final class CryptoSha256RequestForcedBackend",
+          "CryptoSha256RequestForcedBackend: public int hashCode()",
+          "CryptoSha256RequestForcedBackend: public static CryptoSha256RequestForcedBackend fromValue(String value)",
+          "CryptoSha256RequestForcedBackend: public static CryptoSha256RequestForcedBackend[] values()"
         ],
         "python": [
           "ish.dto: class CryptoSha256RequestForcedBackend(StrEnum)"
@@ -46873,9 +47067,13 @@
           "type ish.DataPolicyNormalizeCallbackResultRequestAction string"
         ],
         "java": [
+          "DataPolicyNormalizeCallbackResultRequestAction: public String toString()",
           "DataPolicyNormalizeCallbackResultRequestAction: public String value()",
-          "DataPolicyNormalizeCallbackResultRequestAction: public enum DataPolicyNormalizeCallbackResultRequestAction",
-          "DataPolicyNormalizeCallbackResultRequestAction: public static DataPolicyNormalizeCallbackResultRequestAction fromValue(String value)"
+          "DataPolicyNormalizeCallbackResultRequestAction: public boolean equals(Object other)",
+          "DataPolicyNormalizeCallbackResultRequestAction: public final class DataPolicyNormalizeCallbackResultRequestAction",
+          "DataPolicyNormalizeCallbackResultRequestAction: public int hashCode()",
+          "DataPolicyNormalizeCallbackResultRequestAction: public static DataPolicyNormalizeCallbackResultRequestAction fromValue(String value)",
+          "DataPolicyNormalizeCallbackResultRequestAction: public static DataPolicyNormalizeCallbackResultRequestAction[] values()"
         ],
         "python": [
           "ish.dto: class DataPolicyNormalizeCallbackResultRequestAction(StrEnum)"
@@ -51573,10 +51771,13 @@
           "type ish.EntityType string"
         ],
         "java": [
-          "EntityType: enum-member UNKNOWN_VALUE",
+          "EntityType: public String toString()",
           "EntityType: public String value()",
-          "EntityType: public enum EntityType",
-          "EntityType: public static EntityType fromValue(String value)"
+          "EntityType: public boolean equals(Object other)",
+          "EntityType: public final class EntityType",
+          "EntityType: public int hashCode()",
+          "EntityType: public static EntityType fromValue(String value)",
+          "EntityType: public static EntityType[] values()"
         ],
         "python": [
           "ish.dto: class EntityType(StrEnum)"
@@ -53767,371 +53968,6 @@
         ],
         "typescript": [
           "index: BlobNotFoundError.constructor(message: string, details?: JsonObject, cause?: unknown)"
-        ]
-      }
-    },
-    {
-      "id": "error_blockingcallinasynccontext",
-      "parity_id": "error:blockingcallinasynccontext",
-      "canonical_name": "error_blockingcallinasynccontext",
-      "object": "error_blockingcallinasynccontext",
-      "kind": "type",
-      "description": "Declares the canonical error:blockingcallinasynccontext value, callback, error, or handle contract.",
-      "present_in_sdks": [
-        "csharp",
-        "go",
-        "java",
-        "python",
-        "typescript"
-      ],
-      "classification": "shared",
-      "behavior": {
-        "owner": "host_adapter_or_data_contract",
-        "operations": [],
-        "evidence": {
-          "csharp": [],
-          "go": [],
-          "java": [],
-          "python": [],
-          "typescript": []
-        },
-        "constraint": "No portable decisions, validation, or defaults may be implemented here."
-      },
-      "declaration_evidence": {
-        "csharp": [
-          "Errors.g: public sealed class BlockingCallInAsyncContextException : IshException"
-        ],
-        "go": [
-          "func ish.(*BlockingCallInAsyncContextError) Error() string",
-          "func ish.(*BlockingCallInAsyncContextError) Is(target error) bool",
-          "func ish.(*BlockingCallInAsyncContextError) Unwrap() error",
-          "type ish.BlockingCallInAsyncContextError struct",
-          "var ish.ErrBlockingCallInAsyncContext = errors.New(\"ish: blocking call in async context\")"
-        ],
-        "java": [
-          "BlockingCallInAsyncContextException: public final class BlockingCallInAsyncContextException extends IshException"
-        ],
-        "python": [
-          "ish.errors: class BlockingCallInAsyncContextError(IshError)"
-        ],
-        "typescript": [
-          "index: export declare class BlockingCallInAsyncContextError extends IshError"
-        ]
-      }
-    },
-    {
-      "id": "error_blockingcallinasynccontext.call",
-      "parity_id": "error:blockingcallinasynccontext.call",
-      "canonical_name": "call",
-      "object": "error_blockingcallinasynccontext",
-      "kind": "field",
-      "description": "Carries the canonical error:blockingcallinasynccontext.call value without SDK-owned normalization or defaults.",
-      "present_in_sdks": [
-        "csharp",
-        "go",
-        "java",
-        "python",
-        "typescript"
-      ],
-      "classification": "shared",
-      "behavior": {
-        "owner": "host_adapter_or_data_contract",
-        "operations": [],
-        "evidence": {
-          "csharp": [],
-          "go": [],
-          "java": [],
-          "python": [],
-          "typescript": []
-        },
-        "constraint": "No portable decisions, validation, or defaults may be implemented here."
-      },
-      "declaration_evidence": {
-        "csharp": [
-          "Errors.g/BlockingCallInAsyncContextException: public string? Call"
-        ],
-        "go": [
-          "field ish.BlockingCallInAsyncContextError.Call string `json:\"call\"`"
-        ],
-        "java": [
-          "BlockingCallInAsyncContextException: public String call()"
-        ],
-        "python": [
-          "ish.errors: @property def BlockingCallInAsyncContextError.call(self) -> str | None"
-        ],
-        "typescript": [
-          "index: BlockingCallInAsyncContextError.get call(): string | undefined"
-        ]
-      }
-    },
-    {
-      "id": "error_blockingcallinasynccontext.callback_id",
-      "parity_id": "error:blockingcallinasynccontext.callbackid",
-      "canonical_name": "callback_id",
-      "object": "error_blockingcallinasynccontext",
-      "kind": "field",
-      "description": "Carries the canonical error:blockingcallinasynccontext.callbackid value without SDK-owned normalization or defaults.",
-      "present_in_sdks": [
-        "csharp",
-        "go",
-        "java",
-        "python",
-        "typescript"
-      ],
-      "classification": "shared",
-      "behavior": {
-        "owner": "host_adapter_or_data_contract",
-        "operations": [],
-        "evidence": {
-          "csharp": [],
-          "go": [],
-          "java": [],
-          "python": [],
-          "typescript": []
-        },
-        "constraint": "No portable decisions, validation, or defaults may be implemented here."
-      },
-      "declaration_evidence": {
-        "csharp": [
-          "Client.g/IshException: public long? CallbackId"
-        ],
-        "go": [
-          "field ish.BlockingCallInAsyncContextError.CallbackID uint64 `json:\"callback_id\"`"
-        ],
-        "java": [
-          "IshException: public Long callbackId()"
-        ],
-        "python": [
-          "ish.errors: @property def IshError.callback_id(self) -> int | None"
-        ],
-        "typescript": [
-          "index: IshError.get callbackId(): number | undefined"
-        ]
-      }
-    },
-    {
-      "id": "error_blockingcallinasynccontext.callback_kind",
-      "parity_id": "error:blockingcallinasynccontext.callbackkind",
-      "canonical_name": "callback_kind",
-      "object": "error_blockingcallinasynccontext",
-      "kind": "field",
-      "description": "Carries the canonical error:blockingcallinasynccontext.callbackkind value without SDK-owned normalization or defaults.",
-      "present_in_sdks": [
-        "csharp",
-        "go",
-        "java",
-        "python",
-        "typescript"
-      ],
-      "classification": "shared",
-      "behavior": {
-        "owner": "host_adapter_or_data_contract",
-        "operations": [],
-        "evidence": {
-          "csharp": [],
-          "go": [],
-          "java": [],
-          "python": [],
-          "typescript": []
-        },
-        "constraint": "No portable decisions, validation, or defaults may be implemented here."
-      },
-      "declaration_evidence": {
-        "csharp": [
-          "Client.g/IshException: public string? CallbackKind"
-        ],
-        "go": [
-          "field ish.BlockingCallInAsyncContextError.CallbackKind string `json:\"callback_kind\"`"
-        ],
-        "java": [
-          "IshException: public String callbackKind()"
-        ],
-        "python": [
-          "ish.errors: @property def IshError.callback_kind(self) -> str | None"
-        ],
-        "typescript": [
-          "index: IshError.get callbackKind(): string | undefined"
-        ]
-      }
-    },
-    {
-      "id": "error_blockingcallinasynccontext.callback_name",
-      "parity_id": "error:blockingcallinasynccontext.callbackname",
-      "canonical_name": "callback_name",
-      "object": "error_blockingcallinasynccontext",
-      "kind": "field",
-      "description": "Carries the canonical error:blockingcallinasynccontext.callbackname value without SDK-owned normalization or defaults.",
-      "present_in_sdks": [
-        "csharp",
-        "go",
-        "java",
-        "python",
-        "typescript"
-      ],
-      "classification": "shared",
-      "behavior": {
-        "owner": "host_adapter_or_data_contract",
-        "operations": [],
-        "evidence": {
-          "csharp": [],
-          "go": [],
-          "java": [],
-          "python": [],
-          "typescript": []
-        },
-        "constraint": "No portable decisions, validation, or defaults may be implemented here."
-      },
-      "declaration_evidence": {
-        "csharp": [
-          "Client.g/IshException: public string? CallbackName"
-        ],
-        "go": [
-          "field ish.BlockingCallInAsyncContextError.CallbackName string `json:\"callback_name\"`"
-        ],
-        "java": [
-          "IshException: public String callbackName()"
-        ],
-        "python": [
-          "ish.errors: @property def IshError.callback_name(self) -> str | None"
-        ],
-        "typescript": [
-          "index: IshError.get callbackName(): string | null | undefined"
-        ]
-      }
-    },
-    {
-      "id": "error_blockingcallinasynccontext.code",
-      "parity_id": "error:blockingcallinasynccontext.code",
-      "canonical_name": "code",
-      "object": "error_blockingcallinasynccontext",
-      "kind": "field",
-      "description": "Carries the canonical error:blockingcallinasynccontext.code value without SDK-owned normalization or defaults.",
-      "present_in_sdks": [
-        "csharp",
-        "go",
-        "java",
-        "python",
-        "typescript"
-      ],
-      "classification": "shared",
-      "behavior": {
-        "owner": "host_adapter_or_data_contract",
-        "operations": [],
-        "evidence": {
-          "csharp": [],
-          "go": [],
-          "java": [],
-          "python": [],
-          "typescript": []
-        },
-        "constraint": "No portable decisions, validation, or defaults may be implemented here."
-      },
-      "declaration_evidence": {
-        "csharp": [
-          "Client.g/IshException: public string? Code { get; init; }"
-        ],
-        "go": [
-          "func ish.(*BlockingCallInAsyncContextError) Code() string"
-        ],
-        "java": [
-          "IshException: public String code()"
-        ],
-        "python": [
-          "ish.errors: field IshError.code: str | None"
-        ],
-        "typescript": [
-          "index: BlockingCallInAsyncContextError.readonly code: \"blocking_call_in_async_context\""
-        ]
-      }
-    },
-    {
-      "id": "error_blockingcallinasynccontext.details",
-      "parity_id": "error:blockingcallinasynccontext.details",
-      "canonical_name": "details",
-      "object": "error_blockingcallinasynccontext",
-      "kind": "field",
-      "description": "Carries the canonical error:blockingcallinasynccontext.details value without SDK-owned normalization or defaults.",
-      "present_in_sdks": [
-        "csharp",
-        "go",
-        "java",
-        "python",
-        "typescript"
-      ],
-      "classification": "shared",
-      "behavior": {
-        "owner": "host_adapter_or_data_contract",
-        "operations": [],
-        "evidence": {
-          "csharp": [],
-          "go": [],
-          "java": [],
-          "python": [],
-          "typescript": []
-        },
-        "constraint": "No portable decisions, validation, or defaults may be implemented here."
-      },
-      "declaration_evidence": {
-        "csharp": [
-          "Client.g/IshException: public JsonElement? Details { get; init; }"
-        ],
-        "go": [
-          "func ish.(*BlockingCallInAsyncContextError) Details() json.RawMessage"
-        ],
-        "java": [
-          "IshException: public JsonNode details()"
-        ],
-        "python": [
-          "ish.errors: field IshError.details: dict[str, Any]"
-        ],
-        "typescript": [
-          "index: IshError.details?: JsonValue"
-        ]
-      }
-    },
-    {
-      "id": "error_blockingcallinasynccontext.new",
-      "parity_id": "error:blockingcallinasynccontext.new",
-      "canonical_name": "new",
-      "object": "error_blockingcallinasynccontext",
-      "kind": "member",
-      "description": "Exposes error:blockingcallinasynccontext.new; host code may only marshal values, callbacks, cancellation, streams, or handles.",
-      "present_in_sdks": [
-        "csharp",
-        "go",
-        "java",
-        "python",
-        "typescript"
-      ],
-      "classification": "shared",
-      "behavior": {
-        "owner": "host_adapter_or_data_contract",
-        "operations": [],
-        "evidence": {
-          "csharp": [],
-          "go": [],
-          "java": [],
-          "python": [],
-          "typescript": []
-        },
-        "constraint": "No portable decisions, validation, or defaults may be implemented here."
-      },
-      "declaration_evidence": {
-        "csharp": [
-          "Errors.g/BlockingCallInAsyncContextException: public BlockingCallInAsyncContextException(string message, object? details = default, Exception? cause = default)"
-        ],
-        "go": [
-          "func ish.NewBlockingCallInAsyncContextError(message string, details map[string]any, cause error) *BlockingCallInAsyncContextError"
-        ],
-        "java": [
-          "BlockingCallInAsyncContextException: public BlockingCallInAsyncContextException(String message, JsonNode details)",
-          "BlockingCallInAsyncContextException: public BlockingCallInAsyncContextException(String message, JsonNode details, Throwable cause)"
-        ],
-        "python": [
-          "ish.errors: def BlockingCallInAsyncContextError.__init__(self, message: str, details: dict[str, Any] | None=None, cause: BaseException | None=None) -> None"
-        ],
-        "typescript": [
-          "index: BlockingCallInAsyncContextError.constructor(message: string, details?: JsonObject, cause?: unknown)"
         ]
       }
     },
@@ -71015,9 +70851,13 @@
           "type ish.EvalRunFinishRequestStatus string"
         ],
         "java": [
+          "EvalRunFinishRequestStatus: public String toString()",
           "EvalRunFinishRequestStatus: public String value()",
-          "EvalRunFinishRequestStatus: public enum EvalRunFinishRequestStatus",
-          "EvalRunFinishRequestStatus: public static EvalRunFinishRequestStatus fromValue(String value)"
+          "EvalRunFinishRequestStatus: public boolean equals(Object other)",
+          "EvalRunFinishRequestStatus: public final class EvalRunFinishRequestStatus",
+          "EvalRunFinishRequestStatus: public int hashCode()",
+          "EvalRunFinishRequestStatus: public static EvalRunFinishRequestStatus fromValue(String value)",
+          "EvalRunFinishRequestStatus: public static EvalRunFinishRequestStatus[] values()"
         ],
         "python": [
           "ish.dto: class EvalRunFinishRequestStatus(StrEnum)"
@@ -71114,10 +70954,13 @@
           "type ish.EvalRunFinishResponseStatus string"
         ],
         "java": [
-          "EvalRunFinishResponseStatus: enum-member UNKNOWN_VALUE",
+          "EvalRunFinishResponseStatus: public String toString()",
           "EvalRunFinishResponseStatus: public String value()",
-          "EvalRunFinishResponseStatus: public enum EvalRunFinishResponseStatus",
-          "EvalRunFinishResponseStatus: public static EvalRunFinishResponseStatus fromValue(String value)"
+          "EvalRunFinishResponseStatus: public boolean equals(Object other)",
+          "EvalRunFinishResponseStatus: public final class EvalRunFinishResponseStatus",
+          "EvalRunFinishResponseStatus: public int hashCode()",
+          "EvalRunFinishResponseStatus: public static EvalRunFinishResponseStatus fromValue(String value)",
+          "EvalRunFinishResponseStatus: public static EvalRunFinishResponseStatus[] values()"
         ],
         "python": [
           "ish.dto: class EvalRunFinishResponseStatus(StrEnum)"
@@ -76096,10 +75939,13 @@
           "type ish.EventsCreateResponseGrammar string"
         ],
         "java": [
-          "EventsCreateResponseGrammar: enum-member UNKNOWN_VALUE",
+          "EventsCreateResponseGrammar: public String toString()",
           "EventsCreateResponseGrammar: public String value()",
-          "EventsCreateResponseGrammar: public enum EventsCreateResponseGrammar",
-          "EventsCreateResponseGrammar: public static EventsCreateResponseGrammar fromValue(String value)"
+          "EventsCreateResponseGrammar: public boolean equals(Object other)",
+          "EventsCreateResponseGrammar: public final class EventsCreateResponseGrammar",
+          "EventsCreateResponseGrammar: public int hashCode()",
+          "EventsCreateResponseGrammar: public static EventsCreateResponseGrammar fromValue(String value)",
+          "EventsCreateResponseGrammar: public static EventsCreateResponseGrammar[] values()"
         ],
         "python": [
           "ish.dto: class EventsCreateResponseGrammar(StrEnum)"
@@ -77526,9 +77372,13 @@
           "type ish.EventsMailboxCreateRequestOverflowPolicy string"
         ],
         "java": [
+          "EventsMailboxCreateRequestOverflowPolicy: public String toString()",
           "EventsMailboxCreateRequestOverflowPolicy: public String value()",
-          "EventsMailboxCreateRequestOverflowPolicy: public enum EventsMailboxCreateRequestOverflowPolicy",
-          "EventsMailboxCreateRequestOverflowPolicy: public static EventsMailboxCreateRequestOverflowPolicy fromValue(String value)"
+          "EventsMailboxCreateRequestOverflowPolicy: public boolean equals(Object other)",
+          "EventsMailboxCreateRequestOverflowPolicy: public final class EventsMailboxCreateRequestOverflowPolicy",
+          "EventsMailboxCreateRequestOverflowPolicy: public int hashCode()",
+          "EventsMailboxCreateRequestOverflowPolicy: public static EventsMailboxCreateRequestOverflowPolicy fromValue(String value)",
+          "EventsMailboxCreateRequestOverflowPolicy: public static EventsMailboxCreateRequestOverflowPolicy[] values()"
         ],
         "python": [
           "ish.dto: class EventsMailboxCreateRequestOverflowPolicy(StrEnum)"
@@ -77981,10 +77831,13 @@
           "type ish.EventsMailboxPopResponseMessageClass string"
         ],
         "java": [
-          "EventsMailboxPopResponseMessageClass: enum-member UNKNOWN_VALUE",
+          "EventsMailboxPopResponseMessageClass: public String toString()",
           "EventsMailboxPopResponseMessageClass: public String value()",
-          "EventsMailboxPopResponseMessageClass: public enum EventsMailboxPopResponseMessageClass",
-          "EventsMailboxPopResponseMessageClass: public static EventsMailboxPopResponseMessageClass fromValue(String value)"
+          "EventsMailboxPopResponseMessageClass: public boolean equals(Object other)",
+          "EventsMailboxPopResponseMessageClass: public final class EventsMailboxPopResponseMessageClass",
+          "EventsMailboxPopResponseMessageClass: public int hashCode()",
+          "EventsMailboxPopResponseMessageClass: public static EventsMailboxPopResponseMessageClass fromValue(String value)",
+          "EventsMailboxPopResponseMessageClass: public static EventsMailboxPopResponseMessageClass[] values()"
         ],
         "python": [
           "ish.dto: class EventsMailboxPopResponseMessageClass(StrEnum)"
@@ -78233,10 +78086,13 @@
           "type ish.EventsMailboxStatsResponseOverflowPolicy string"
         ],
         "java": [
-          "EventsMailboxStatsResponseOverflowPolicy: enum-member UNKNOWN_VALUE",
+          "EventsMailboxStatsResponseOverflowPolicy: public String toString()",
           "EventsMailboxStatsResponseOverflowPolicy: public String value()",
-          "EventsMailboxStatsResponseOverflowPolicy: public enum EventsMailboxStatsResponseOverflowPolicy",
-          "EventsMailboxStatsResponseOverflowPolicy: public static EventsMailboxStatsResponseOverflowPolicy fromValue(String value)"
+          "EventsMailboxStatsResponseOverflowPolicy: public boolean equals(Object other)",
+          "EventsMailboxStatsResponseOverflowPolicy: public final class EventsMailboxStatsResponseOverflowPolicy",
+          "EventsMailboxStatsResponseOverflowPolicy: public int hashCode()",
+          "EventsMailboxStatsResponseOverflowPolicy: public static EventsMailboxStatsResponseOverflowPolicy fromValue(String value)",
+          "EventsMailboxStatsResponseOverflowPolicy: public static EventsMailboxStatsResponseOverflowPolicy[] values()"
         ],
         "python": [
           "ish.dto: class EventsMailboxStatsResponseOverflowPolicy(StrEnum)"
@@ -79506,10 +79362,13 @@
           "type ish.GraphNodeKind string"
         ],
         "java": [
-          "GraphNodeKind: enum-member UNKNOWN_VALUE",
+          "GraphNodeKind: public String toString()",
           "GraphNodeKind: public String value()",
-          "GraphNodeKind: public enum GraphNodeKind",
-          "GraphNodeKind: public static GraphNodeKind fromValue(String value)"
+          "GraphNodeKind: public boolean equals(Object other)",
+          "GraphNodeKind: public final class GraphNodeKind",
+          "GraphNodeKind: public int hashCode()",
+          "GraphNodeKind: public static GraphNodeKind fromValue(String value)",
+          "GraphNodeKind: public static GraphNodeKind[] values()"
         ],
         "python": [
           "ish.dto: class GraphNodeKind(StrEnum)"
@@ -79605,9 +79464,13 @@
           "type ish.GuardrailCheckAllRequestStage string"
         ],
         "java": [
+          "GuardrailCheckAllRequestStage: public String toString()",
           "GuardrailCheckAllRequestStage: public String value()",
-          "GuardrailCheckAllRequestStage: public enum GuardrailCheckAllRequestStage",
-          "GuardrailCheckAllRequestStage: public static GuardrailCheckAllRequestStage fromValue(String value)"
+          "GuardrailCheckAllRequestStage: public boolean equals(Object other)",
+          "GuardrailCheckAllRequestStage: public final class GuardrailCheckAllRequestStage",
+          "GuardrailCheckAllRequestStage: public int hashCode()",
+          "GuardrailCheckAllRequestStage: public static GuardrailCheckAllRequestStage fromValue(String value)",
+          "GuardrailCheckAllRequestStage: public static GuardrailCheckAllRequestStage[] values()"
         ],
         "python": [
           "ish.dto: class GuardrailCheckAllRequestStage(StrEnum)"
@@ -80319,10 +80182,13 @@
           "type ish.GuardrailCheckResponseViolationType string"
         ],
         "java": [
-          "GuardrailCheckResponseViolationType: enum-member UNKNOWN_VALUE",
+          "GuardrailCheckResponseViolationType: public String toString()",
           "GuardrailCheckResponseViolationType: public String value()",
-          "GuardrailCheckResponseViolationType: public enum GuardrailCheckResponseViolationType",
-          "GuardrailCheckResponseViolationType: public static GuardrailCheckResponseViolationType fromValue(String value)"
+          "GuardrailCheckResponseViolationType: public boolean equals(Object other)",
+          "GuardrailCheckResponseViolationType: public final class GuardrailCheckResponseViolationType",
+          "GuardrailCheckResponseViolationType: public int hashCode()",
+          "GuardrailCheckResponseViolationType: public static GuardrailCheckResponseViolationType fromValue(String value)",
+          "GuardrailCheckResponseViolationType: public static GuardrailCheckResponseViolationType[] values()"
         ],
         "python": [
           "ish.dto: class GuardrailCheckResponseViolationType(StrEnum)"
@@ -80534,108 +80400,6 @@
         ],
         "typescript": [
           "index: export interface HandleCloseResponse"
-        ]
-      }
-    },
-    {
-      "id": "host_blocking_call_in_async_context_request",
-      "parity_id": "hostblockingcallinasynccontextrequest",
-      "canonical_name": "host_blocking_call_in_async_context_request",
-      "object": "host_blocking_call_in_async_context_request",
-      "kind": "type",
-      "description": "Declares the canonical hostblockingcallinasynccontextrequest value, callback, error, or handle contract.",
-      "present_in_sdks": [
-        "csharp",
-        "go",
-        "java",
-        "python",
-        "typescript"
-      ],
-      "classification": "shared",
-      "behavior": {
-        "owner": "host_adapter_or_data_contract",
-        "operations": [],
-        "evidence": {
-          "csharp": [],
-          "go": [],
-          "java": [],
-          "python": [],
-          "typescript": []
-        },
-        "constraint": "No portable decisions, validation, or defaults may be implemented here."
-      },
-      "declaration_evidence": {
-        "csharp": [
-          "Types.g: public sealed record HostBlockingCallInAsyncContextRequest"
-        ],
-        "go": [
-          "func ish.(*HostBlockingCallInAsyncContextRequest) UnmarshalJSON(data []byte) error",
-          "type ish.HostBlockingCallInAsyncContextRequest struct"
-        ],
-        "java": [
-          "HostBlockingCallInAsyncContextRequest.Builder: public HostBlockingCallInAsyncContextRequest build()",
-          "HostBlockingCallInAsyncContextRequest: public Builder toBuilder()",
-          "HostBlockingCallInAsyncContextRequest: public record HostBlockingCallInAsyncContextRequest",
-          "HostBlockingCallInAsyncContextRequest: public static Builder builder()",
-          "HostBlockingCallInAsyncContextRequest: public static final class Builder"
-        ],
-        "python": [
-          "ish.dto: attribute HostBlockingCallInAsyncContextRequest.__slots__",
-          "ish.dto: class HostBlockingCallInAsyncContextRequest(_Dto)"
-        ],
-        "typescript": [
-          "index: export interface HostBlockingCallInAsyncContextRequest"
-        ]
-      }
-    },
-    {
-      "id": "host_blocking_call_in_async_context_response",
-      "parity_id": "hostblockingcallinasynccontextresponse",
-      "canonical_name": "host_blocking_call_in_async_context_response",
-      "object": "host_blocking_call_in_async_context_response",
-      "kind": "type",
-      "description": "Declares the canonical hostblockingcallinasynccontextresponse value, callback, error, or handle contract.",
-      "present_in_sdks": [
-        "csharp",
-        "go",
-        "java",
-        "python",
-        "typescript"
-      ],
-      "classification": "shared",
-      "behavior": {
-        "owner": "host_adapter_or_data_contract",
-        "operations": [],
-        "evidence": {
-          "csharp": [],
-          "go": [],
-          "java": [],
-          "python": [],
-          "typescript": []
-        },
-        "constraint": "No portable decisions, validation, or defaults may be implemented here."
-      },
-      "declaration_evidence": {
-        "csharp": [
-          "Types.g: public sealed record HostBlockingCallInAsyncContextResponse"
-        ],
-        "go": [
-          "func ish.(*HostBlockingCallInAsyncContextResponse) UnmarshalJSON(data []byte) error",
-          "type ish.HostBlockingCallInAsyncContextResponse struct"
-        ],
-        "java": [
-          "HostBlockingCallInAsyncContextResponse.Builder: public HostBlockingCallInAsyncContextResponse build()",
-          "HostBlockingCallInAsyncContextResponse: public Builder toBuilder()",
-          "HostBlockingCallInAsyncContextResponse: public record HostBlockingCallInAsyncContextResponse",
-          "HostBlockingCallInAsyncContextResponse: public static Builder builder()",
-          "HostBlockingCallInAsyncContextResponse: public static final class Builder"
-        ],
-        "python": [
-          "ish.dto: attribute HostBlockingCallInAsyncContextResponse.__slots__",
-          "ish.dto: class HostBlockingCallInAsyncContextResponse(_Dto)"
-        ],
-        "typescript": [
-          "index: export interface HostBlockingCallInAsyncContextResponse"
         ]
       }
     },
@@ -81347,6 +81111,159 @@
       }
     },
     {
+      "id": "host_options_validate_request",
+      "parity_id": "hostoptionsvalidaterequest",
+      "canonical_name": "host_options_validate_request",
+      "object": "host_options_validate_request",
+      "kind": "type",
+      "description": "Declares the canonical hostoptionsvalidaterequest value, callback, error, or handle contract.",
+      "present_in_sdks": [
+        "csharp",
+        "go",
+        "java",
+        "python",
+        "typescript"
+      ],
+      "classification": "shared",
+      "behavior": {
+        "owner": "host_adapter_or_data_contract",
+        "operations": [],
+        "evidence": {
+          "csharp": [],
+          "go": [],
+          "java": [],
+          "python": [],
+          "typescript": []
+        },
+        "constraint": "No portable decisions, validation, or defaults may be implemented here."
+      },
+      "declaration_evidence": {
+        "csharp": [
+          "Types.g: public sealed record HostOptionsValidateRequest"
+        ],
+        "go": [
+          "func ish.(*HostOptionsValidateRequest) UnmarshalJSON(data []byte) error",
+          "type ish.HostOptionsValidateRequest struct"
+        ],
+        "java": [
+          "HostOptionsValidateRequest.Builder: public HostOptionsValidateRequest build()",
+          "HostOptionsValidateRequest: public Builder toBuilder()",
+          "HostOptionsValidateRequest: public record HostOptionsValidateRequest",
+          "HostOptionsValidateRequest: public static Builder builder()",
+          "HostOptionsValidateRequest: public static final class Builder"
+        ],
+        "python": [
+          "ish.dto: attribute HostOptionsValidateRequest.__slots__",
+          "ish.dto: class HostOptionsValidateRequest(_Dto)"
+        ],
+        "typescript": [
+          "index: export interface HostOptionsValidateRequest"
+        ]
+      }
+    },
+    {
+      "id": "host_options_validate_request_kind",
+      "parity_id": "hostoptionsvalidaterequestkind",
+      "canonical_name": "host_options_validate_request_kind",
+      "object": "host_options_validate_request_kind",
+      "kind": "type",
+      "description": "Declares the canonical hostoptionsvalidaterequestkind value, callback, error, or handle contract.",
+      "present_in_sdks": [
+        "csharp",
+        "go",
+        "java",
+        "python",
+        "typescript"
+      ],
+      "classification": "shared",
+      "behavior": {
+        "owner": "host_adapter_or_data_contract",
+        "operations": [],
+        "evidence": {
+          "csharp": [],
+          "go": [],
+          "java": [],
+          "python": [],
+          "typescript": []
+        },
+        "constraint": "No portable decisions, validation, or defaults may be implemented here."
+      },
+      "declaration_evidence": {
+        "csharp": [
+          "Types.g: public enum HostOptionsValidateRequestKind"
+        ],
+        "go": [
+          "type ish.HostOptionsValidateRequestKind string"
+        ],
+        "java": [
+          "HostOptionsValidateRequestKind: public String toString()",
+          "HostOptionsValidateRequestKind: public String value()",
+          "HostOptionsValidateRequestKind: public boolean equals(Object other)",
+          "HostOptionsValidateRequestKind: public final class HostOptionsValidateRequestKind",
+          "HostOptionsValidateRequestKind: public int hashCode()",
+          "HostOptionsValidateRequestKind: public static HostOptionsValidateRequestKind fromValue(String value)",
+          "HostOptionsValidateRequestKind: public static HostOptionsValidateRequestKind[] values()"
+        ],
+        "python": [
+          "ish.dto: class HostOptionsValidateRequestKind(StrEnum)"
+        ],
+        "typescript": [
+          "index: export type HostOptionsValidateRequestKind = (typeof HostOptionsValidateRequestKind)[keyof typeof HostOptionsValidateRequestKind]"
+        ]
+      }
+    },
+    {
+      "id": "host_options_validate_response",
+      "parity_id": "hostoptionsvalidateresponse",
+      "canonical_name": "host_options_validate_response",
+      "object": "host_options_validate_response",
+      "kind": "type",
+      "description": "Declares the canonical hostoptionsvalidateresponse value, callback, error, or handle contract.",
+      "present_in_sdks": [
+        "csharp",
+        "go",
+        "java",
+        "python",
+        "typescript"
+      ],
+      "classification": "shared",
+      "behavior": {
+        "owner": "host_adapter_or_data_contract",
+        "operations": [],
+        "evidence": {
+          "csharp": [],
+          "go": [],
+          "java": [],
+          "python": [],
+          "typescript": []
+        },
+        "constraint": "No portable decisions, validation, or defaults may be implemented here."
+      },
+      "declaration_evidence": {
+        "csharp": [
+          "Types.g: public sealed record HostOptionsValidateResponse"
+        ],
+        "go": [
+          "func ish.(*HostOptionsValidateResponse) UnmarshalJSON(data []byte) error",
+          "type ish.HostOptionsValidateResponse struct"
+        ],
+        "java": [
+          "HostOptionsValidateResponse.Builder: public HostOptionsValidateResponse build()",
+          "HostOptionsValidateResponse: public Builder toBuilder()",
+          "HostOptionsValidateResponse: public record HostOptionsValidateResponse",
+          "HostOptionsValidateResponse: public static Builder builder()",
+          "HostOptionsValidateResponse: public static final class Builder"
+        ],
+        "python": [
+          "ish.dto: attribute HostOptionsValidateResponse.__slots__",
+          "ish.dto: class HostOptionsValidateResponse(_Dto)"
+        ],
+        "typescript": [
+          "index: export interface HostOptionsValidateResponse"
+        ]
+      }
+    },
+    {
       "id": "host_persistence",
       "parity_id": "hostpersistence",
       "canonical_name": "host_persistence",
@@ -81477,10 +81394,13 @@
           "type ish.HostPersistenceRequestEntityType string"
         ],
         "java": [
-          "HostPersistenceRequestEntityType: enum-member UNKNOWN_VALUE",
+          "HostPersistenceRequestEntityType: public String toString()",
           "HostPersistenceRequestEntityType: public String value()",
-          "HostPersistenceRequestEntityType: public enum HostPersistenceRequestEntityType",
-          "HostPersistenceRequestEntityType: public static HostPersistenceRequestEntityType fromValue(String value)"
+          "HostPersistenceRequestEntityType: public boolean equals(Object other)",
+          "HostPersistenceRequestEntityType: public final class HostPersistenceRequestEntityType",
+          "HostPersistenceRequestEntityType: public int hashCode()",
+          "HostPersistenceRequestEntityType: public static HostPersistenceRequestEntityType fromValue(String value)",
+          "HostPersistenceRequestEntityType: public static HostPersistenceRequestEntityType[] values()"
         ],
         "python": [
           "ish.dto: class HostPersistenceRequestEntityType(StrEnum)"
@@ -81525,10 +81445,13 @@
           "type ish.HostPersistenceRequestHook string"
         ],
         "java": [
-          "HostPersistenceRequestHook: enum-member UNKNOWN_VALUE",
+          "HostPersistenceRequestHook: public String toString()",
           "HostPersistenceRequestHook: public String value()",
-          "HostPersistenceRequestHook: public enum HostPersistenceRequestHook",
-          "HostPersistenceRequestHook: public static HostPersistenceRequestHook fromValue(String value)"
+          "HostPersistenceRequestHook: public boolean equals(Object other)",
+          "HostPersistenceRequestHook: public final class HostPersistenceRequestHook",
+          "HostPersistenceRequestHook: public int hashCode()",
+          "HostPersistenceRequestHook: public static HostPersistenceRequestHook fromValue(String value)",
+          "HostPersistenceRequestHook: public static HostPersistenceRequestHook[] values()"
         ],
         "python": [
           "ish.dto: class HostPersistenceRequestHook(StrEnum)"
@@ -81903,6 +81826,108 @@
       }
     },
     {
+      "id": "host_value_require_request",
+      "parity_id": "hostvaluerequirerequest",
+      "canonical_name": "host_value_require_request",
+      "object": "host_value_require_request",
+      "kind": "type",
+      "description": "Declares the canonical hostvaluerequirerequest value, callback, error, or handle contract.",
+      "present_in_sdks": [
+        "csharp",
+        "go",
+        "java",
+        "python",
+        "typescript"
+      ],
+      "classification": "shared",
+      "behavior": {
+        "owner": "host_adapter_or_data_contract",
+        "operations": [],
+        "evidence": {
+          "csharp": [],
+          "go": [],
+          "java": [],
+          "python": [],
+          "typescript": []
+        },
+        "constraint": "No portable decisions, validation, or defaults may be implemented here."
+      },
+      "declaration_evidence": {
+        "csharp": [
+          "Types.g: public sealed record HostValueRequireRequest"
+        ],
+        "go": [
+          "func ish.(*HostValueRequireRequest) UnmarshalJSON(data []byte) error",
+          "type ish.HostValueRequireRequest struct"
+        ],
+        "java": [
+          "HostValueRequireRequest.Builder: public HostValueRequireRequest build()",
+          "HostValueRequireRequest: public Builder toBuilder()",
+          "HostValueRequireRequest: public record HostValueRequireRequest",
+          "HostValueRequireRequest: public static Builder builder()",
+          "HostValueRequireRequest: public static final class Builder"
+        ],
+        "python": [
+          "ish.dto: attribute HostValueRequireRequest.__slots__",
+          "ish.dto: class HostValueRequireRequest(_Dto)"
+        ],
+        "typescript": [
+          "index: export interface HostValueRequireRequest"
+        ]
+      }
+    },
+    {
+      "id": "host_value_require_response",
+      "parity_id": "hostvaluerequireresponse",
+      "canonical_name": "host_value_require_response",
+      "object": "host_value_require_response",
+      "kind": "type",
+      "description": "Declares the canonical hostvaluerequireresponse value, callback, error, or handle contract.",
+      "present_in_sdks": [
+        "csharp",
+        "go",
+        "java",
+        "python",
+        "typescript"
+      ],
+      "classification": "shared",
+      "behavior": {
+        "owner": "host_adapter_or_data_contract",
+        "operations": [],
+        "evidence": {
+          "csharp": [],
+          "go": [],
+          "java": [],
+          "python": [],
+          "typescript": []
+        },
+        "constraint": "No portable decisions, validation, or defaults may be implemented here."
+      },
+      "declaration_evidence": {
+        "csharp": [
+          "Types.g: public sealed record HostValueRequireResponse"
+        ],
+        "go": [
+          "func ish.(*HostValueRequireResponse) UnmarshalJSON(data []byte) error",
+          "type ish.HostValueRequireResponse struct"
+        ],
+        "java": [
+          "HostValueRequireResponse.Builder: public HostValueRequireResponse build()",
+          "HostValueRequireResponse: public Builder toBuilder()",
+          "HostValueRequireResponse: public record HostValueRequireResponse",
+          "HostValueRequireResponse: public static Builder builder()",
+          "HostValueRequireResponse: public static final class Builder"
+        ],
+        "python": [
+          "ish.dto: attribute HostValueRequireResponse.__slots__",
+          "ish.dto: class HostValueRequireResponse(_Dto)"
+        ],
+        "typescript": [
+          "index: export interface HostValueRequireResponse"
+        ]
+      }
+    },
+    {
       "id": "http_agent_adapter",
       "parity_id": "httpagentadapter",
       "canonical_name": "http_agent_adapter",
@@ -82186,9 +82211,13 @@
           "type ish.HttpServerOpenRequestHandlersItem string"
         ],
         "java": [
+          "HttpServerOpenRequestHandlersItem: public String toString()",
           "HttpServerOpenRequestHandlersItem: public String value()",
-          "HttpServerOpenRequestHandlersItem: public enum HttpServerOpenRequestHandlersItem",
-          "HttpServerOpenRequestHandlersItem: public static HttpServerOpenRequestHandlersItem fromValue(String value)"
+          "HttpServerOpenRequestHandlersItem: public boolean equals(Object other)",
+          "HttpServerOpenRequestHandlersItem: public final class HttpServerOpenRequestHandlersItem",
+          "HttpServerOpenRequestHandlersItem: public int hashCode()",
+          "HttpServerOpenRequestHandlersItem: public static HttpServerOpenRequestHandlersItem fromValue(String value)",
+          "HttpServerOpenRequestHandlersItem: public static HttpServerOpenRequestHandlersItem[] values()"
         ],
         "python": [
           "ish.dto: class HttpServerOpenRequestHandlersItem(StrEnum)"
@@ -83683,8 +83712,8 @@
           "IshClient: public java.util.concurrent.CompletableFuture<A2aEndpointRegisterResponse> a2aEndpointRegisterAsync(A2aEndpointRegisterRequest request)"
         ],
         "python": [
-          "ish.client: async def IshClient.a2a_endpoint_register_async(self, _request: dto.A2aEndpointRegisterRequest | Mapping[str, Any] | None=None, /, *, handle: str, name: str, **extra: Any) -> dto.A2aEndpointRegisterResponse",
-          "ish.client: def IshClient.a2a_endpoint_register(self, _request: dto.A2aEndpointRegisterRequest | Mapping[str, Any] | None=None, /, *, handle: str, name: str, **extra: Any) -> dto.A2aEndpointRegisterResponse"
+          "ish.client: async def IshClient.a2a_endpoint_register_async(self, _request: dto.A2aEndpointRegisterRequest | Mapping[str, Any] | None=None, /, *, handle: str, has_handler: bool | None=None, name: str, **extra: Any) -> dto.A2aEndpointRegisterResponse",
+          "ish.client: def IshClient.a2a_endpoint_register(self, _request: dto.A2aEndpointRegisterRequest | Mapping[str, Any] | None=None, /, *, handle: str, has_handler: bool | None=None, name: str, **extra: Any) -> dto.A2aEndpointRegisterResponse"
         ],
         "typescript": [
           "index: IshClient.a2aEndpointRegister(request: ops.A2aEndpointRegisterRequest): ops.A2aEndpointRegisterResponse",
@@ -86042,6 +86071,81 @@
         "typescript": [
           "index: IshClient.agentStreamResult(request: ops.AgentStreamResultRequest): ops.AgentStreamResultResponse",
           "index: IshClient.agentStreamResultAsync(request: ops.AgentStreamResultRequest): Promise<ops.AgentStreamResultResponse>"
+        ]
+      }
+    },
+    {
+      "id": "ish_client.agent_subagent_require_executor",
+      "parity_id": "ishclient.agentsubagentrequireexecutor",
+      "canonical_name": "agent_subagent_require_executor",
+      "object": "ish_client",
+      "kind": "member",
+      "description": "Exposes ishclient.agentsubagentrequireexecutor through Rust operation(s) agent.subagent.require_executor.",
+      "present_in_sdks": [
+        "csharp",
+        "go",
+        "java",
+        "python",
+        "typescript"
+      ],
+      "classification": "shared",
+      "behavior": {
+        "owner": "rust",
+        "operations": [
+          "agent.subagent.require_executor"
+        ],
+        "evidence": {
+          "csharp": [],
+          "go": [],
+          "java": [],
+          "python": [
+            {
+              "operation": "agent.subagent.require_executor",
+              "public_path": "ish.client.IshClient.agent_subagent_require_executor",
+              "sdk_sources": [
+                "sdks/python/src/ish/client.py"
+              ],
+              "rust_sources": [
+                "crates/ish-core/src/ffi/agent_runner_rules.rs"
+              ],
+              "evidence_kind": "audited_declaration_to_implementation_path"
+            }
+          ],
+          "typescript": [
+            {
+              "operation": "agent.subagent.require_executor",
+              "public_path": "ish.IshClient.agentSubagentRequireExecutor",
+              "sdk_sources": [
+                "sdks/typescript/src/index.ts"
+              ],
+              "rust_sources": [
+                "crates/ish-core/src/ffi/agent_runner_rules.rs"
+              ],
+              "evidence_kind": "audited_declaration_to_implementation_path"
+            }
+          ]
+        }
+      },
+      "declaration_evidence": {
+        "csharp": [
+          "Ops.g/IshClient: public AgentSubagentRequireExecutorResponse AgentSubagentRequireExecutor(AgentSubagentRequireExecutorRequest request)",
+          "Ops.g/IshClient: public Task<AgentSubagentRequireExecutorResponse> AgentSubagentRequireExecutorAsync(AgentSubagentRequireExecutorRequest request)"
+        ],
+        "go": [
+          "func ish.(*Client) AgentSubagentRequireExecutor(request AgentSubagentRequireExecutorRequest) (*AgentSubagentRequireExecutorResponse, error)",
+          "func ish.(*Client) AgentSubagentRequireExecutorAsync(request AgentSubagentRequireExecutorRequest) *Future[*AgentSubagentRequireExecutorResponse]"
+        ],
+        "java": [
+          "IshClient: public AgentSubagentRequireExecutorResponse agentSubagentRequireExecutor(AgentSubagentRequireExecutorRequest request)",
+          "IshClient: public java.util.concurrent.CompletableFuture<AgentSubagentRequireExecutorResponse> agentSubagentRequireExecutorAsync(AgentSubagentRequireExecutorRequest request)"
+        ],
+        "python": [
+          "ish.client: async def IshClient.agent_subagent_require_executor_async(self, _request: dto.AgentSubagentRequireExecutorRequest | Mapping[str, Any] | None=None, /, *, execute: bool, agent: bool) -> dto.AgentSubagentRequireExecutorResponse",
+          "ish.client: def IshClient.agent_subagent_require_executor(self, _request: dto.AgentSubagentRequireExecutorRequest | Mapping[str, Any] | None=None, /, *, execute: bool, agent: bool) -> dto.AgentSubagentRequireExecutorResponse"
+        ],
+        "typescript": [
+          "index: IshClient.agentSubagentRequireExecutor(request: ops.AgentSubagentRequireExecutorRequest): ops.AgentSubagentRequireExecutorResponse",
+          "index: IshClient.agentSubagentRequireExecutorAsync(request: ops.AgentSubagentRequireExecutorRequest): Promise<ops.AgentSubagentRequireExecutorResponse>"
         ]
       }
     },
@@ -100657,83 +100761,6 @@
       }
     },
     {
-      "id": "ish_client.host_blocking_call_in_async_context",
-      "parity_id": "ishclient.hostblockingcallinasynccontext",
-      "canonical_name": "host_blocking_call_in_async_context",
-      "object": "ish_client",
-      "kind": "member",
-      "description": "Exposes ishclient.hostblockingcallinasynccontext through Rust operation(s) host.blocking_call_in_async_context.",
-      "present_in_sdks": [
-        "csharp",
-        "go",
-        "java",
-        "python",
-        "typescript"
-      ],
-      "classification": "shared",
-      "behavior": {
-        "owner": "rust",
-        "operations": [
-          "host.blocking_call_in_async_context"
-        ],
-        "evidence": {
-          "csharp": [],
-          "go": [],
-          "java": [],
-          "python": [
-            {
-              "operation": "host.blocking_call_in_async_context",
-              "public_path": "ish.client.IshClient.host_blocking_call_in_async_context",
-              "sdk_sources": [
-                "sdks/python/src/ish/client.py"
-              ],
-              "rust_sources": [
-                "crates/ish-core/src/ffi.rs",
-                "crates/ish-core/src/ffi/completion_v2_tests.rs"
-              ],
-              "evidence_kind": "audited_declaration_to_implementation_path"
-            }
-          ],
-          "typescript": [
-            {
-              "operation": "host.blocking_call_in_async_context",
-              "public_path": "ish.IshClient.hostBlockingCallInAsyncContext",
-              "sdk_sources": [
-                "sdks/typescript/src/index.ts"
-              ],
-              "rust_sources": [
-                "crates/ish-core/src/ffi.rs",
-                "crates/ish-core/src/ffi/completion_v2_tests.rs"
-              ],
-              "evidence_kind": "audited_declaration_to_implementation_path"
-            }
-          ]
-        }
-      },
-      "declaration_evidence": {
-        "csharp": [
-          "Ops.g/IshClient: public HostBlockingCallInAsyncContextResponse HostBlockingCallInAsyncContext(HostBlockingCallInAsyncContextRequest request)",
-          "Ops.g/IshClient: public Task<HostBlockingCallInAsyncContextResponse> HostBlockingCallInAsyncContextAsync(HostBlockingCallInAsyncContextRequest request)"
-        ],
-        "go": [
-          "func ish.(*Client) HostBlockingCallInAsyncContext(request HostBlockingCallInAsyncContextRequest) (*HostBlockingCallInAsyncContextResponse, error)",
-          "func ish.(*Client) HostBlockingCallInAsyncContextAsync(request HostBlockingCallInAsyncContextRequest) *Future[*HostBlockingCallInAsyncContextResponse]"
-        ],
-        "java": [
-          "IshClient: public HostBlockingCallInAsyncContextResponse hostBlockingCallInAsyncContext(HostBlockingCallInAsyncContextRequest request)",
-          "IshClient: public java.util.concurrent.CompletableFuture<HostBlockingCallInAsyncContextResponse> hostBlockingCallInAsyncContextAsync(HostBlockingCallInAsyncContextRequest request)"
-        ],
-        "python": [
-          "ish.client: async def IshClient.host_blocking_call_in_async_context_async(self, _request: dto.HostBlockingCallInAsyncContextRequest | Mapping[str, Any] | None=None, /, *, call: str) -> dto.HostBlockingCallInAsyncContextResponse",
-          "ish.client: def IshClient.host_blocking_call_in_async_context(self, _request: dto.HostBlockingCallInAsyncContextRequest | Mapping[str, Any] | None=None, /, *, call: str) -> dto.HostBlockingCallInAsyncContextResponse"
-        ],
-        "typescript": [
-          "index: IshClient.hostBlockingCallInAsyncContext(request: ops.HostBlockingCallInAsyncContextRequest): ops.HostBlockingCallInAsyncContextResponse",
-          "index: IshClient.hostBlockingCallInAsyncContextAsync(request: ops.HostBlockingCallInAsyncContextRequest): Promise<ops.HostBlockingCallInAsyncContextResponse>"
-        ]
-      }
-    },
-    {
       "id": "ish_client.host_handlers_add",
       "parity_id": "ishclient.hosthandlersadd",
       "canonical_name": "host_handlers_add",
@@ -100807,6 +100834,156 @@
         "typescript": [
           "index: IshClient.hostHandlersAdd(request: ops.HostHandlersAddRequest): ops.HostHandlersAddResponse",
           "index: IshClient.hostHandlersAddAsync(request: ops.HostHandlersAddRequest): Promise<ops.HostHandlersAddResponse>"
+        ]
+      }
+    },
+    {
+      "id": "ish_client.host_options_validate",
+      "parity_id": "ishclient.hostoptionsvalidate",
+      "canonical_name": "host_options_validate",
+      "object": "ish_client",
+      "kind": "member",
+      "description": "Exposes ishclient.hostoptionsvalidate through Rust operation(s) host.options.validate.",
+      "present_in_sdks": [
+        "csharp",
+        "go",
+        "java",
+        "python",
+        "typescript"
+      ],
+      "classification": "shared",
+      "behavior": {
+        "owner": "rust",
+        "operations": [
+          "host.options.validate"
+        ],
+        "evidence": {
+          "csharp": [],
+          "go": [],
+          "java": [],
+          "python": [
+            {
+              "operation": "host.options.validate",
+              "public_path": "ish.client.IshClient.host_options_validate",
+              "sdk_sources": [
+                "sdks/python/src/ish/client.py"
+              ],
+              "rust_sources": [
+                "crates/ish-core/src/ffi/host_argument_checks.rs"
+              ],
+              "evidence_kind": "audited_declaration_to_implementation_path"
+            }
+          ],
+          "typescript": [
+            {
+              "operation": "host.options.validate",
+              "public_path": "ish.IshClient.hostOptionsValidate",
+              "sdk_sources": [
+                "sdks/typescript/src/index.ts"
+              ],
+              "rust_sources": [
+                "crates/ish-core/src/ffi/host_argument_checks.rs"
+              ],
+              "evidence_kind": "audited_declaration_to_implementation_path"
+            }
+          ]
+        }
+      },
+      "declaration_evidence": {
+        "csharp": [
+          "Ops.g/IshClient: public HostOptionsValidateResponse HostOptionsValidate(HostOptionsValidateRequest request)",
+          "Ops.g/IshClient: public Task<HostOptionsValidateResponse> HostOptionsValidateAsync(HostOptionsValidateRequest request)"
+        ],
+        "go": [
+          "func ish.(*Client) HostOptionsValidate(request HostOptionsValidateRequest) (*HostOptionsValidateResponse, error)",
+          "func ish.(*Client) HostOptionsValidateAsync(request HostOptionsValidateRequest) *Future[*HostOptionsValidateResponse]"
+        ],
+        "java": [
+          "IshClient: public HostOptionsValidateResponse hostOptionsValidate(HostOptionsValidateRequest request)",
+          "IshClient: public java.util.concurrent.CompletableFuture<HostOptionsValidateResponse> hostOptionsValidateAsync(HostOptionsValidateRequest request)"
+        ],
+        "python": [
+          "ish.client: async def IshClient.host_options_validate_async(self, _request: dto.HostOptionsValidateRequest | Mapping[str, Any] | None=None, /, *, kind: str, options: list[Any]) -> dto.HostOptionsValidateResponse",
+          "ish.client: def IshClient.host_options_validate(self, _request: dto.HostOptionsValidateRequest | Mapping[str, Any] | None=None, /, *, kind: str, options: list[Any]) -> dto.HostOptionsValidateResponse"
+        ],
+        "typescript": [
+          "index: IshClient.hostOptionsValidate(request: ops.HostOptionsValidateRequest): ops.HostOptionsValidateResponse",
+          "index: IshClient.hostOptionsValidateAsync(request: ops.HostOptionsValidateRequest): Promise<ops.HostOptionsValidateResponse>"
+        ]
+      }
+    },
+    {
+      "id": "ish_client.host_value_require",
+      "parity_id": "ishclient.hostvaluerequire",
+      "canonical_name": "host_value_require",
+      "object": "ish_client",
+      "kind": "member",
+      "description": "Exposes ishclient.hostvaluerequire through Rust operation(s) host.value.require.",
+      "present_in_sdks": [
+        "csharp",
+        "go",
+        "java",
+        "python",
+        "typescript"
+      ],
+      "classification": "shared",
+      "behavior": {
+        "owner": "rust",
+        "operations": [
+          "host.value.require"
+        ],
+        "evidence": {
+          "csharp": [],
+          "go": [],
+          "java": [],
+          "python": [
+            {
+              "operation": "host.value.require",
+              "public_path": "ish.client.IshClient.host_value_require",
+              "sdk_sources": [
+                "sdks/python/src/ish/client.py"
+              ],
+              "rust_sources": [
+                "crates/ish-core/src/ffi/host_argument_checks.rs"
+              ],
+              "evidence_kind": "audited_declaration_to_implementation_path"
+            }
+          ],
+          "typescript": [
+            {
+              "operation": "host.value.require",
+              "public_path": "ish.IshClient.hostValueRequire",
+              "sdk_sources": [
+                "sdks/typescript/src/index.ts"
+              ],
+              "rust_sources": [
+                "crates/ish-core/src/ffi/host_argument_checks.rs"
+              ],
+              "evidence_kind": "audited_declaration_to_implementation_path"
+            }
+          ]
+        }
+      },
+      "declaration_evidence": {
+        "csharp": [
+          "Ops.g/IshClient: public HostValueRequireResponse HostValueRequire(HostValueRequireRequest request)",
+          "Ops.g/IshClient: public Task<HostValueRequireResponse> HostValueRequireAsync(HostValueRequireRequest request)"
+        ],
+        "go": [
+          "func ish.(*Client) HostValueRequire(request HostValueRequireRequest) (*HostValueRequireResponse, error)",
+          "func ish.(*Client) HostValueRequireAsync(request HostValueRequireRequest) *Future[*HostValueRequireResponse]"
+        ],
+        "java": [
+          "IshClient: public HostValueRequireResponse hostValueRequire(HostValueRequireRequest request)",
+          "IshClient: public java.util.concurrent.CompletableFuture<HostValueRequireResponse> hostValueRequireAsync(HostValueRequireRequest request)"
+        ],
+        "python": [
+          "ish.client: async def IshClient.host_value_require_async(self, _request: dto.HostValueRequireRequest | Mapping[str, Any] | None=None, /, *, rule: str, kind: str, name: str | None=None, matches: bool | None=None) -> dto.HostValueRequireResponse",
+          "ish.client: def IshClient.host_value_require(self, _request: dto.HostValueRequireRequest | Mapping[str, Any] | None=None, /, *, rule: str, kind: str, name: str | None=None, matches: bool | None=None) -> dto.HostValueRequireResponse"
+        ],
+        "typescript": [
+          "index: IshClient.hostValueRequire(request: ops.HostValueRequireRequest): ops.HostValueRequireResponse",
+          "index: IshClient.hostValueRequireAsync(request: ops.HostValueRequireRequest): Promise<ops.HostValueRequireResponse>"
         ]
       }
     },
@@ -102224,6 +102401,81 @@
         "typescript": [
           "index: IshClient.mcpServerHandle(request: ops.McpServerHandleRequest, handlers: HostHandlers, token?: bigint): ops.McpServerHandleResponse",
           "index: IshClient.mcpServerHandleAsync(request: ops.McpServerHandleRequest, handlers: HostHandlers, signal?: AbortSignal): Promise<ops.McpServerHandleResponse>"
+        ]
+      }
+    },
+    {
+      "id": "ish_client.mcp_server_register",
+      "parity_id": "ishclient.mcpserverregister",
+      "canonical_name": "mcp_server_register",
+      "object": "ish_client",
+      "kind": "member",
+      "description": "Exposes ishclient.mcpserverregister through Rust operation(s) mcp.server.register.",
+      "present_in_sdks": [
+        "csharp",
+        "go",
+        "java",
+        "python",
+        "typescript"
+      ],
+      "classification": "shared",
+      "behavior": {
+        "owner": "rust",
+        "operations": [
+          "mcp.server.register"
+        ],
+        "evidence": {
+          "csharp": [],
+          "go": [],
+          "java": [],
+          "python": [
+            {
+              "operation": "mcp.server.register",
+              "public_path": "ish.client.IshClient.mcp_server_register",
+              "sdk_sources": [
+                "sdks/python/src/ish/client.py"
+              ],
+              "rust_sources": [
+                "crates/ish-core/src/ffi/mcp.rs"
+              ],
+              "evidence_kind": "audited_declaration_to_implementation_path"
+            }
+          ],
+          "typescript": [
+            {
+              "operation": "mcp.server.register",
+              "public_path": "ish.IshClient.mcpServerRegister",
+              "sdk_sources": [
+                "sdks/typescript/src/index.ts"
+              ],
+              "rust_sources": [
+                "crates/ish-core/src/ffi/mcp.rs"
+              ],
+              "evidence_kind": "audited_declaration_to_implementation_path"
+            }
+          ]
+        }
+      },
+      "declaration_evidence": {
+        "csharp": [
+          "Ops.g/IshClient: public McpServerRegisterResponse McpServerRegister(McpServerRegisterRequest request)",
+          "Ops.g/IshClient: public Task<McpServerRegisterResponse> McpServerRegisterAsync(McpServerRegisterRequest request)"
+        ],
+        "go": [
+          "func ish.(*Client) McpServerRegister(request McpServerRegisterRequest) (*McpServerRegisterResponse, error)",
+          "func ish.(*Client) McpServerRegisterAsync(request McpServerRegisterRequest) *Future[*McpServerRegisterResponse]"
+        ],
+        "java": [
+          "IshClient: public McpServerRegisterResponse mcpServerRegister(McpServerRegisterRequest request)",
+          "IshClient: public java.util.concurrent.CompletableFuture<McpServerRegisterResponse> mcpServerRegisterAsync(McpServerRegisterRequest request)"
+        ],
+        "python": [
+          "ish.client: async def IshClient.mcp_server_register_async(self, _request: dto.McpServerRegisterRequest | Mapping[str, Any] | None=None, /, *, kind: str, descriptor: Any, has_handler: bool) -> dto.McpServerRegisterResponse",
+          "ish.client: def IshClient.mcp_server_register(self, _request: dto.McpServerRegisterRequest | Mapping[str, Any] | None=None, /, *, kind: str, descriptor: Any, has_handler: bool) -> dto.McpServerRegisterResponse"
+        ],
+        "typescript": [
+          "index: IshClient.mcpServerRegister(request: ops.McpServerRegisterRequest): ops.McpServerRegisterResponse",
+          "index: IshClient.mcpServerRegisterAsync(request: ops.McpServerRegisterRequest): Promise<ops.McpServerRegisterResponse>"
         ]
       }
     },
@@ -104426,6 +104678,81 @@
       }
     },
     {
+      "id": "ish_client.model_argument_check",
+      "parity_id": "ishclient.modelargumentcheck",
+      "canonical_name": "model_argument_check",
+      "object": "ish_client",
+      "kind": "member",
+      "description": "Exposes ishclient.modelargumentcheck through Rust operation(s) model.argument.check.",
+      "present_in_sdks": [
+        "csharp",
+        "go",
+        "java",
+        "python",
+        "typescript"
+      ],
+      "classification": "shared",
+      "behavior": {
+        "owner": "rust",
+        "operations": [
+          "model.argument.check"
+        ],
+        "evidence": {
+          "csharp": [],
+          "go": [],
+          "java": [],
+          "python": [
+            {
+              "operation": "model.argument.check",
+              "public_path": "ish.client.IshClient.model_argument_check",
+              "sdk_sources": [
+                "sdks/python/src/ish/client.py"
+              ],
+              "rust_sources": [
+                "crates/ish-core/src/ffi/host_argument_checks.rs"
+              ],
+              "evidence_kind": "audited_declaration_to_implementation_path"
+            }
+          ],
+          "typescript": [
+            {
+              "operation": "model.argument.check",
+              "public_path": "ish.IshClient.modelArgumentCheck",
+              "sdk_sources": [
+                "sdks/typescript/src/index.ts"
+              ],
+              "rust_sources": [
+                "crates/ish-core/src/ffi/host_argument_checks.rs"
+              ],
+              "evidence_kind": "audited_declaration_to_implementation_path"
+            }
+          ]
+        }
+      },
+      "declaration_evidence": {
+        "csharp": [
+          "Ops.g/IshClient: public ModelArgumentCheckResponse ModelArgumentCheck(ModelArgumentCheckRequest request)",
+          "Ops.g/IshClient: public Task<ModelArgumentCheckResponse> ModelArgumentCheckAsync(ModelArgumentCheckRequest request)"
+        ],
+        "go": [
+          "func ish.(*Client) ModelArgumentCheck(request ModelArgumentCheckRequest) (*ModelArgumentCheckResponse, error)",
+          "func ish.(*Client) ModelArgumentCheckAsync(request ModelArgumentCheckRequest) *Future[*ModelArgumentCheckResponse]"
+        ],
+        "java": [
+          "IshClient: public ModelArgumentCheckResponse modelArgumentCheck(ModelArgumentCheckRequest request)",
+          "IshClient: public java.util.concurrent.CompletableFuture<ModelArgumentCheckResponse> modelArgumentCheckAsync(ModelArgumentCheckRequest request)"
+        ],
+        "python": [
+          "ish.client: async def IshClient.model_argument_check_async(self, _request: dto.ModelArgumentCheckRequest | Mapping[str, Any] | None=None, /, *, field: str, host_provider: bool, config: bool) -> dto.ModelArgumentCheckResponse",
+          "ish.client: def IshClient.model_argument_check(self, _request: dto.ModelArgumentCheckRequest | Mapping[str, Any] | None=None, /, *, field: str, host_provider: bool, config: bool) -> dto.ModelArgumentCheckResponse"
+        ],
+        "typescript": [
+          "index: IshClient.modelArgumentCheck(request: ops.ModelArgumentCheckRequest): ops.ModelArgumentCheckResponse",
+          "index: IshClient.modelArgumentCheckAsync(request: ops.ModelArgumentCheckRequest): Promise<ops.ModelArgumentCheckResponse>"
+        ]
+      }
+    },
+    {
       "id": "ish_client.model_cacheable_text",
       "parity_id": "ishclient.modelcacheabletext",
       "canonical_name": "model_cacheable_text",
@@ -106386,6 +106713,81 @@
         "typescript": [
           "index: IshClient.permissionsRemove(request: ops.PermissionsRemoveRequest): ops.PermissionsRemoveResponse",
           "index: IshClient.permissionsRemoveAsync(request: ops.PermissionsRemoveRequest): Promise<ops.PermissionsRemoveResponse>"
+        ]
+      }
+    },
+    {
+      "id": "ish_client.persistence_argument_check",
+      "parity_id": "ishclient.persistenceargumentcheck",
+      "canonical_name": "persistence_argument_check",
+      "object": "ish_client",
+      "kind": "member",
+      "description": "Exposes ishclient.persistenceargumentcheck through Rust operation(s) persistence.argument.check.",
+      "present_in_sdks": [
+        "csharp",
+        "go",
+        "java",
+        "python",
+        "typescript"
+      ],
+      "classification": "shared",
+      "behavior": {
+        "owner": "rust",
+        "operations": [
+          "persistence.argument.check"
+        ],
+        "evidence": {
+          "csharp": [],
+          "go": [],
+          "java": [],
+          "python": [
+            {
+              "operation": "persistence.argument.check",
+              "public_path": "ish.client.IshClient.persistence_argument_check",
+              "sdk_sources": [
+                "sdks/python/src/ish/client.py"
+              ],
+              "rust_sources": [
+                "crates/ish-core/src/ffi/storage_rules.rs"
+              ],
+              "evidence_kind": "audited_declaration_to_implementation_path"
+            }
+          ],
+          "typescript": [
+            {
+              "operation": "persistence.argument.check",
+              "public_path": "ish.IshClient.persistenceArgumentCheck",
+              "sdk_sources": [
+                "sdks/typescript/src/index.ts"
+              ],
+              "rust_sources": [
+                "crates/ish-core/src/ffi/storage_rules.rs"
+              ],
+              "evidence_kind": "audited_declaration_to_implementation_path"
+            }
+          ]
+        }
+      },
+      "declaration_evidence": {
+        "csharp": [
+          "Ops.g/IshClient: public PersistenceArgumentCheckResponse PersistenceArgumentCheck(PersistenceArgumentCheckRequest request)",
+          "Ops.g/IshClient: public Task<PersistenceArgumentCheckResponse> PersistenceArgumentCheckAsync(PersistenceArgumentCheckRequest request)"
+        ],
+        "go": [
+          "func ish.(*Client) PersistenceArgumentCheck(request PersistenceArgumentCheckRequest) (*PersistenceArgumentCheckResponse, error)",
+          "func ish.(*Client) PersistenceArgumentCheckAsync(request PersistenceArgumentCheckRequest) *Future[*PersistenceArgumentCheckResponse]"
+        ],
+        "java": [
+          "IshClient: public PersistenceArgumentCheckResponse persistenceArgumentCheck(PersistenceArgumentCheckRequest request)",
+          "IshClient: public java.util.concurrent.CompletableFuture<PersistenceArgumentCheckResponse> persistenceArgumentCheckAsync(PersistenceArgumentCheckRequest request)"
+        ],
+        "python": [
+          "ish.client: async def IshClient.persistence_argument_check_async(self, _request: dto.PersistenceArgumentCheckRequest | Mapping[str, Any] | None=None, /, *, argument: str, kind: str) -> dto.PersistenceArgumentCheckResponse",
+          "ish.client: def IshClient.persistence_argument_check(self, _request: dto.PersistenceArgumentCheckRequest | Mapping[str, Any] | None=None, /, *, argument: str, kind: str) -> dto.PersistenceArgumentCheckResponse"
+        ],
+        "typescript": [
+          "index: IshClient.persistenceArgumentCheck(request: ops.PersistenceArgumentCheckRequest): ops.PersistenceArgumentCheckResponse",
+          "index: IshClient.persistenceArgumentCheckAsync(request: ops.PersistenceArgumentCheckRequest): Promise<ops.PersistenceArgumentCheckResponse>"
         ]
       }
     },
@@ -115712,6 +116114,83 @@
       }
     },
     {
+      "id": "ish_client.stream_demand_validate",
+      "parity_id": "ishclient.streamdemandvalidate",
+      "canonical_name": "stream_demand_validate",
+      "object": "ish_client",
+      "kind": "member",
+      "description": "Exposes ishclient.streamdemandvalidate through Rust operation(s) stream.demand.validate.",
+      "present_in_sdks": [
+        "csharp",
+        "go",
+        "java",
+        "python",
+        "typescript"
+      ],
+      "classification": "shared",
+      "behavior": {
+        "owner": "rust",
+        "operations": [
+          "stream.demand.validate"
+        ],
+        "evidence": {
+          "csharp": [],
+          "go": [],
+          "java": [],
+          "python": [
+            {
+              "operation": "stream.demand.validate",
+              "public_path": "ish.client.IshClient.stream_demand_validate",
+              "sdk_sources": [
+                "sdks/python/src/ish/client.py"
+              ],
+              "rust_sources": [
+                "crates/ish-core/src/ffi/portable_helpers.rs",
+                "crates/ish-core/src/ffi/portable_helpers_tests.rs"
+              ],
+              "evidence_kind": "audited_declaration_to_implementation_path"
+            }
+          ],
+          "typescript": [
+            {
+              "operation": "stream.demand.validate",
+              "public_path": "ish.IshClient.streamDemandValidate",
+              "sdk_sources": [
+                "sdks/typescript/src/index.ts"
+              ],
+              "rust_sources": [
+                "crates/ish-core/src/ffi/portable_helpers.rs",
+                "crates/ish-core/src/ffi/portable_helpers_tests.rs"
+              ],
+              "evidence_kind": "audited_declaration_to_implementation_path"
+            }
+          ]
+        }
+      },
+      "declaration_evidence": {
+        "csharp": [
+          "Ops.g/IshClient: public StreamDemandValidateResponse StreamDemandValidate(StreamDemandValidateRequest request)",
+          "Ops.g/IshClient: public Task<StreamDemandValidateResponse> StreamDemandValidateAsync(StreamDemandValidateRequest request)"
+        ],
+        "go": [
+          "func ish.(*Client) StreamDemandValidate(request StreamDemandValidateRequest) (*StreamDemandValidateResponse, error)",
+          "func ish.(*Client) StreamDemandValidateAsync(request StreamDemandValidateRequest) *Future[*StreamDemandValidateResponse]"
+        ],
+        "java": [
+          "IshClient: public StreamDemandValidateResponse streamDemandValidate(StreamDemandValidateRequest request)",
+          "IshClient: public java.util.concurrent.CompletableFuture<StreamDemandValidateResponse> streamDemandValidateAsync(StreamDemandValidateRequest request)"
+        ],
+        "python": [
+          "ish.client: async def IshClient.stream_demand_validate_async(self, _request: dto.StreamDemandValidateRequest | Mapping[str, Any] | None=None, /, *, demand: int) -> dto.StreamDemandValidateResponse",
+          "ish.client: def IshClient.stream_demand_validate(self, _request: dto.StreamDemandValidateRequest | Mapping[str, Any] | None=None, /, *, demand: int) -> dto.StreamDemandValidateResponse"
+        ],
+        "typescript": [
+          "index: IshClient.streamDemandValidate(request: ops.StreamDemandValidateRequest): ops.StreamDemandValidateResponse",
+          "index: IshClient.streamDemandValidateAsync(request: ops.StreamDemandValidateRequest): Promise<ops.StreamDemandValidateResponse>"
+        ]
+      }
+    },
+    {
       "id": "ish_client.stream_sse_async",
       "parity_id": "ishclient.streamsse",
       "canonical_name": "stream_sse_async",
@@ -119861,10 +120340,13 @@
           "type ish.LifecycleEvent string"
         ],
         "java": [
-          "LifecycleEvent: enum-member UNKNOWN_VALUE",
+          "LifecycleEvent: public String toString()",
           "LifecycleEvent: public String value()",
-          "LifecycleEvent: public enum LifecycleEvent",
-          "LifecycleEvent: public static LifecycleEvent fromValue(String value)"
+          "LifecycleEvent: public boolean equals(Object other)",
+          "LifecycleEvent: public final class LifecycleEvent",
+          "LifecycleEvent: public int hashCode()",
+          "LifecycleEvent: public static LifecycleEvent fromValue(String value)",
+          "LifecycleEvent: public static LifecycleEvent[] values()"
         ],
         "python": [
           "ish.dto: class LifecycleEvent(StrEnum)"
@@ -119962,10 +120444,13 @@
           "type ish.LifecycleObserverEntityTypesItem string"
         ],
         "java": [
-          "LifecycleObserverEntityTypesItem: enum-member UNKNOWN_VALUE",
+          "LifecycleObserverEntityTypesItem: public String toString()",
           "LifecycleObserverEntityTypesItem: public String value()",
-          "LifecycleObserverEntityTypesItem: public enum LifecycleObserverEntityTypesItem",
-          "LifecycleObserverEntityTypesItem: public static LifecycleObserverEntityTypesItem fromValue(String value)"
+          "LifecycleObserverEntityTypesItem: public boolean equals(Object other)",
+          "LifecycleObserverEntityTypesItem: public final class LifecycleObserverEntityTypesItem",
+          "LifecycleObserverEntityTypesItem: public int hashCode()",
+          "LifecycleObserverEntityTypesItem: public static LifecycleObserverEntityTypesItem fromValue(String value)",
+          "LifecycleObserverEntityTypesItem: public static LifecycleObserverEntityTypesItem[] values()"
         ],
         "python": [
           "ish.dto: class LifecycleObserverEntityTypesItem(StrEnum)"
@@ -120010,10 +120495,13 @@
           "type ish.LifecycleObserverEventsItem string"
         ],
         "java": [
-          "LifecycleObserverEventsItem: enum-member UNKNOWN_VALUE",
+          "LifecycleObserverEventsItem: public String toString()",
           "LifecycleObserverEventsItem: public String value()",
-          "LifecycleObserverEventsItem: public enum LifecycleObserverEventsItem",
-          "LifecycleObserverEventsItem: public static LifecycleObserverEventsItem fromValue(String value)"
+          "LifecycleObserverEventsItem: public boolean equals(Object other)",
+          "LifecycleObserverEventsItem: public final class LifecycleObserverEventsItem",
+          "LifecycleObserverEventsItem: public int hashCode()",
+          "LifecycleObserverEventsItem: public static LifecycleObserverEventsItem fromValue(String value)",
+          "LifecycleObserverEventsItem: public static LifecycleObserverEventsItem[] values()"
         ],
         "python": [
           "ish.dto: class LifecycleObserverEventsItem(StrEnum)"
@@ -120058,10 +120546,13 @@
           "type ish.LifecycleObserverKind string"
         ],
         "java": [
-          "LifecycleObserverKind: enum-member UNKNOWN_VALUE",
+          "LifecycleObserverKind: public String toString()",
           "LifecycleObserverKind: public String value()",
-          "LifecycleObserverKind: public enum LifecycleObserverKind",
-          "LifecycleObserverKind: public static LifecycleObserverKind fromValue(String value)"
+          "LifecycleObserverKind: public boolean equals(Object other)",
+          "LifecycleObserverKind: public final class LifecycleObserverKind",
+          "LifecycleObserverKind: public int hashCode()",
+          "LifecycleObserverKind: public static LifecycleObserverKind fromValue(String value)",
+          "LifecycleObserverKind: public static LifecycleObserverKind[] values()"
         ],
         "python": [
           "ish.dto: class LifecycleObserverKind(StrEnum)"
@@ -122030,9 +122521,13 @@
           "type ish.McpClientCatalogPageRequestKind string"
         ],
         "java": [
+          "McpClientCatalogPageRequestKind: public String toString()",
           "McpClientCatalogPageRequestKind: public String value()",
-          "McpClientCatalogPageRequestKind: public enum McpClientCatalogPageRequestKind",
-          "McpClientCatalogPageRequestKind: public static McpClientCatalogPageRequestKind fromValue(String value)"
+          "McpClientCatalogPageRequestKind: public boolean equals(Object other)",
+          "McpClientCatalogPageRequestKind: public final class McpClientCatalogPageRequestKind",
+          "McpClientCatalogPageRequestKind: public int hashCode()",
+          "McpClientCatalogPageRequestKind: public static McpClientCatalogPageRequestKind fromValue(String value)",
+          "McpClientCatalogPageRequestKind: public static McpClientCatalogPageRequestKind[] values()"
         ],
         "python": [
           "ish.dto: class McpClientCatalogPageRequestKind(StrEnum)"
@@ -122179,9 +122674,13 @@
           "type ish.McpClientCatalogRequestKind string"
         ],
         "java": [
+          "McpClientCatalogRequestKind: public String toString()",
           "McpClientCatalogRequestKind: public String value()",
-          "McpClientCatalogRequestKind: public enum McpClientCatalogRequestKind",
-          "McpClientCatalogRequestKind: public static McpClientCatalogRequestKind fromValue(String value)"
+          "McpClientCatalogRequestKind: public boolean equals(Object other)",
+          "McpClientCatalogRequestKind: public final class McpClientCatalogRequestKind",
+          "McpClientCatalogRequestKind: public int hashCode()",
+          "McpClientCatalogRequestKind: public static McpClientCatalogRequestKind fromValue(String value)",
+          "McpClientCatalogRequestKind: public static McpClientCatalogRequestKind[] values()"
         ],
         "python": [
           "ish.dto: class McpClientCatalogRequestKind(StrEnum)"
@@ -123534,9 +124033,13 @@
           "type ish.McpServerCompleteResultRequestActionAction string"
         ],
         "java": [
+          "McpServerCompleteResultRequestActionAction: public String toString()",
           "McpServerCompleteResultRequestActionAction: public String value()",
-          "McpServerCompleteResultRequestActionAction: public enum McpServerCompleteResultRequestActionAction",
-          "McpServerCompleteResultRequestActionAction: public static McpServerCompleteResultRequestActionAction fromValue(String value)"
+          "McpServerCompleteResultRequestActionAction: public boolean equals(Object other)",
+          "McpServerCompleteResultRequestActionAction: public final class McpServerCompleteResultRequestActionAction",
+          "McpServerCompleteResultRequestActionAction: public int hashCode()",
+          "McpServerCompleteResultRequestActionAction: public static McpServerCompleteResultRequestActionAction fromValue(String value)",
+          "McpServerCompleteResultRequestActionAction: public static McpServerCompleteResultRequestActionAction[] values()"
         ],
         "python": [
           "ish.dto: class McpServerCompleteResultRequestActionAction(StrEnum)"
@@ -123581,9 +124084,13 @@
           "type ish.McpServerCompleteResultRequestKind string"
         ],
         "java": [
+          "McpServerCompleteResultRequestKind: public String toString()",
           "McpServerCompleteResultRequestKind: public String value()",
-          "McpServerCompleteResultRequestKind: public enum McpServerCompleteResultRequestKind",
-          "McpServerCompleteResultRequestKind: public static McpServerCompleteResultRequestKind fromValue(String value)"
+          "McpServerCompleteResultRequestKind: public boolean equals(Object other)",
+          "McpServerCompleteResultRequestKind: public final class McpServerCompleteResultRequestKind",
+          "McpServerCompleteResultRequestKind: public int hashCode()",
+          "McpServerCompleteResultRequestKind: public static McpServerCompleteResultRequestKind fromValue(String value)",
+          "McpServerCompleteResultRequestKind: public static McpServerCompleteResultRequestKind[] values()"
         ],
         "python": [
           "ish.dto: class McpServerCompleteResultRequestKind(StrEnum)"
@@ -123988,9 +124495,13 @@
           "type ish.McpServerErrorRequestFailureKind string"
         ],
         "java": [
+          "McpServerErrorRequestFailureKind: public String toString()",
           "McpServerErrorRequestFailureKind: public String value()",
-          "McpServerErrorRequestFailureKind: public enum McpServerErrorRequestFailureKind",
-          "McpServerErrorRequestFailureKind: public static McpServerErrorRequestFailureKind fromValue(String value)"
+          "McpServerErrorRequestFailureKind: public boolean equals(Object other)",
+          "McpServerErrorRequestFailureKind: public final class McpServerErrorRequestFailureKind",
+          "McpServerErrorRequestFailureKind: public int hashCode()",
+          "McpServerErrorRequestFailureKind: public static McpServerErrorRequestFailureKind fromValue(String value)",
+          "McpServerErrorRequestFailureKind: public static McpServerErrorRequestFailureKind[] values()"
         ],
         "python": [
           "ish.dto: class McpServerErrorRequestFailureKind(StrEnum)"
@@ -124151,6 +124662,109 @@
         ],
         "typescript": [
           "index: export interface McpServerHandleResponse"
+        ]
+      }
+    },
+    {
+      "id": "mcp_server_register_request",
+      "parity_id": "mcpserverregisterrequest",
+      "canonical_name": "mcp_server_register_request",
+      "object": "mcp_server_register_request",
+      "kind": "type",
+      "description": "Declares the canonical mcpserverregisterrequest value, callback, error, or handle contract.",
+      "present_in_sdks": [
+        "csharp",
+        "go",
+        "java",
+        "python",
+        "typescript"
+      ],
+      "classification": "shared",
+      "behavior": {
+        "owner": "host_adapter_or_data_contract",
+        "operations": [],
+        "evidence": {
+          "csharp": [],
+          "go": [],
+          "java": [],
+          "python": [],
+          "typescript": []
+        },
+        "constraint": "No portable decisions, validation, or defaults may be implemented here."
+      },
+      "declaration_evidence": {
+        "csharp": [
+          "Types.g: public sealed record McpServerRegisterRequest"
+        ],
+        "go": [
+          "func ish.(*McpServerRegisterRequest) UnmarshalJSON(data []byte) error",
+          "type ish.McpServerRegisterRequest struct"
+        ],
+        "java": [
+          "McpServerRegisterRequest.Builder: public McpServerRegisterRequest build()",
+          "McpServerRegisterRequest: public Builder toBuilder()",
+          "McpServerRegisterRequest: public record McpServerRegisterRequest",
+          "McpServerRegisterRequest: public static Builder builder()",
+          "McpServerRegisterRequest: public static final class Builder"
+        ],
+        "python": [
+          "ish.dto: attribute McpServerRegisterRequest.__slots__",
+          "ish.dto: class McpServerRegisterRequest(_Dto)"
+        ],
+        "typescript": [
+          "index: export interface McpServerRegisterRequest"
+        ]
+      }
+    },
+    {
+      "id": "mcp_server_register_response",
+      "parity_id": "mcpserverregisterresponse",
+      "canonical_name": "mcp_server_register_response",
+      "object": "mcp_server_register_response",
+      "kind": "type",
+      "description": "Declares the canonical mcpserverregisterresponse value, callback, error, or handle contract.",
+      "present_in_sdks": [
+        "csharp",
+        "go",
+        "java",
+        "python",
+        "typescript"
+      ],
+      "classification": "shared",
+      "behavior": {
+        "owner": "host_adapter_or_data_contract",
+        "operations": [],
+        "evidence": {
+          "csharp": [],
+          "go": [],
+          "java": [],
+          "python": [],
+          "typescript": []
+        },
+        "constraint": "No portable decisions, validation, or defaults may be implemented here."
+      },
+      "declaration_evidence": {
+        "csharp": [
+          "Types.g: public sealed record McpServerRegisterResponse"
+        ],
+        "go": [
+          "func ish.(*McpServerRegisterResponse) UnmarshalJSON(data []byte) error",
+          "func ish.(McpServerRegisterResponse) MarshalJSON() ([]byte, error)",
+          "type ish.McpServerRegisterResponse struct"
+        ],
+        "java": [
+          "McpServerRegisterResponse.Builder: public McpServerRegisterResponse build()",
+          "McpServerRegisterResponse: public Builder toBuilder()",
+          "McpServerRegisterResponse: public record McpServerRegisterResponse",
+          "McpServerRegisterResponse: public static Builder builder()",
+          "McpServerRegisterResponse: public static final class Builder"
+        ],
+        "python": [
+          "ish.dto: attribute McpServerRegisterResponse.__slots__",
+          "ish.dto: class McpServerRegisterResponse(_Dto)"
+        ],
+        "typescript": [
+          "index: export interface McpServerRegisterResponse"
         ]
       }
     },
@@ -124826,9 +125440,13 @@
           "type ish.McpTransportCallRequestAction string"
         ],
         "java": [
+          "McpTransportCallRequestAction: public String toString()",
           "McpTransportCallRequestAction: public String value()",
-          "McpTransportCallRequestAction: public enum McpTransportCallRequestAction",
-          "McpTransportCallRequestAction: public static McpTransportCallRequestAction fromValue(String value)"
+          "McpTransportCallRequestAction: public boolean equals(Object other)",
+          "McpTransportCallRequestAction: public final class McpTransportCallRequestAction",
+          "McpTransportCallRequestAction: public int hashCode()",
+          "McpTransportCallRequestAction: public static McpTransportCallRequestAction fromValue(String value)",
+          "McpTransportCallRequestAction: public static McpTransportCallRequestAction[] values()"
         ],
         "python": [
           "ish.dto: class McpTransportCallRequestAction(StrEnum)"
@@ -126047,10 +126665,13 @@
           "type ish.McpTransportStartResponseTransport string"
         ],
         "java": [
-          "McpTransportStartResponseTransport: enum-member UNKNOWN_VALUE",
+          "McpTransportStartResponseTransport: public String toString()",
           "McpTransportStartResponseTransport: public String value()",
-          "McpTransportStartResponseTransport: public enum McpTransportStartResponseTransport",
-          "McpTransportStartResponseTransport: public static McpTransportStartResponseTransport fromValue(String value)"
+          "McpTransportStartResponseTransport: public boolean equals(Object other)",
+          "McpTransportStartResponseTransport: public final class McpTransportStartResponseTransport",
+          "McpTransportStartResponseTransport: public int hashCode()",
+          "McpTransportStartResponseTransport: public static McpTransportStartResponseTransport fromValue(String value)",
+          "McpTransportStartResponseTransport: public static McpTransportStartResponseTransport[] values()"
         ],
         "python": [
           "ish.dto: class McpTransportStartResponseTransport(StrEnum)"
@@ -127887,9 +128508,13 @@
           "type ish.MessageClass string"
         ],
         "java": [
+          "MessageClass: public String toString()",
           "MessageClass: public String value()",
-          "MessageClass: public enum MessageClass",
-          "MessageClass: public static MessageClass fromValue(String value)"
+          "MessageClass: public boolean equals(Object other)",
+          "MessageClass: public final class MessageClass",
+          "MessageClass: public int hashCode()",
+          "MessageClass: public static MessageClass fromValue(String value)",
+          "MessageClass: public static MessageClass[] values()"
         ],
         "python": [
           "ish.dto: class MessageClass(StrEnum)"
@@ -128987,9 +129612,13 @@
           "type ish.MetricsObserverRequestEntityTypesItem string"
         ],
         "java": [
+          "MetricsObserverRequestEntityTypesItem: public String toString()",
           "MetricsObserverRequestEntityTypesItem: public String value()",
-          "MetricsObserverRequestEntityTypesItem: public enum MetricsObserverRequestEntityTypesItem",
-          "MetricsObserverRequestEntityTypesItem: public static MetricsObserverRequestEntityTypesItem fromValue(String value)"
+          "MetricsObserverRequestEntityTypesItem: public boolean equals(Object other)",
+          "MetricsObserverRequestEntityTypesItem: public final class MetricsObserverRequestEntityTypesItem",
+          "MetricsObserverRequestEntityTypesItem: public int hashCode()",
+          "MetricsObserverRequestEntityTypesItem: public static MetricsObserverRequestEntityTypesItem fromValue(String value)",
+          "MetricsObserverRequestEntityTypesItem: public static MetricsObserverRequestEntityTypesItem[] values()"
         ],
         "python": [
           "ish.dto: class MetricsObserverRequestEntityTypesItem(StrEnum)"
@@ -129034,9 +129663,13 @@
           "type ish.MetricsObserverRequestEventsItem string"
         ],
         "java": [
+          "MetricsObserverRequestEventsItem: public String toString()",
           "MetricsObserverRequestEventsItem: public String value()",
-          "MetricsObserverRequestEventsItem: public enum MetricsObserverRequestEventsItem",
-          "MetricsObserverRequestEventsItem: public static MetricsObserverRequestEventsItem fromValue(String value)"
+          "MetricsObserverRequestEventsItem: public boolean equals(Object other)",
+          "MetricsObserverRequestEventsItem: public final class MetricsObserverRequestEventsItem",
+          "MetricsObserverRequestEventsItem: public int hashCode()",
+          "MetricsObserverRequestEventsItem: public static MetricsObserverRequestEventsItem fromValue(String value)",
+          "MetricsObserverRequestEventsItem: public static MetricsObserverRequestEventsItem[] values()"
         ],
         "python": [
           "ish.dto: class MetricsObserverRequestEventsItem(StrEnum)"
@@ -129505,6 +130138,159 @@
         ],
         "typescript": [
           "index: export interface MetricsSnapshotResponse"
+        ]
+      }
+    },
+    {
+      "id": "model_argument_check_request",
+      "parity_id": "modelargumentcheckrequest",
+      "canonical_name": "model_argument_check_request",
+      "object": "model_argument_check_request",
+      "kind": "type",
+      "description": "Declares the canonical modelargumentcheckrequest value, callback, error, or handle contract.",
+      "present_in_sdks": [
+        "csharp",
+        "go",
+        "java",
+        "python",
+        "typescript"
+      ],
+      "classification": "shared",
+      "behavior": {
+        "owner": "host_adapter_or_data_contract",
+        "operations": [],
+        "evidence": {
+          "csharp": [],
+          "go": [],
+          "java": [],
+          "python": [],
+          "typescript": []
+        },
+        "constraint": "No portable decisions, validation, or defaults may be implemented here."
+      },
+      "declaration_evidence": {
+        "csharp": [
+          "Types.g: public sealed record ModelArgumentCheckRequest"
+        ],
+        "go": [
+          "func ish.(*ModelArgumentCheckRequest) UnmarshalJSON(data []byte) error",
+          "type ish.ModelArgumentCheckRequest struct"
+        ],
+        "java": [
+          "ModelArgumentCheckRequest.Builder: public ModelArgumentCheckRequest build()",
+          "ModelArgumentCheckRequest: public Builder toBuilder()",
+          "ModelArgumentCheckRequest: public record ModelArgumentCheckRequest",
+          "ModelArgumentCheckRequest: public static Builder builder()",
+          "ModelArgumentCheckRequest: public static final class Builder"
+        ],
+        "python": [
+          "ish.dto: attribute ModelArgumentCheckRequest.__slots__",
+          "ish.dto: class ModelArgumentCheckRequest(_Dto)"
+        ],
+        "typescript": [
+          "index: export interface ModelArgumentCheckRequest"
+        ]
+      }
+    },
+    {
+      "id": "model_argument_check_request_field",
+      "parity_id": "modelargumentcheckrequestfield",
+      "canonical_name": "model_argument_check_request_field",
+      "object": "model_argument_check_request_field",
+      "kind": "type",
+      "description": "Declares the canonical modelargumentcheckrequestfield value, callback, error, or handle contract.",
+      "present_in_sdks": [
+        "csharp",
+        "go",
+        "java",
+        "python",
+        "typescript"
+      ],
+      "classification": "shared",
+      "behavior": {
+        "owner": "host_adapter_or_data_contract",
+        "operations": [],
+        "evidence": {
+          "csharp": [],
+          "go": [],
+          "java": [],
+          "python": [],
+          "typescript": []
+        },
+        "constraint": "No portable decisions, validation, or defaults may be implemented here."
+      },
+      "declaration_evidence": {
+        "csharp": [
+          "Types.g: public enum ModelArgumentCheckRequestField"
+        ],
+        "go": [
+          "type ish.ModelArgumentCheckRequestField string"
+        ],
+        "java": [
+          "ModelArgumentCheckRequestField: public String toString()",
+          "ModelArgumentCheckRequestField: public String value()",
+          "ModelArgumentCheckRequestField: public boolean equals(Object other)",
+          "ModelArgumentCheckRequestField: public final class ModelArgumentCheckRequestField",
+          "ModelArgumentCheckRequestField: public int hashCode()",
+          "ModelArgumentCheckRequestField: public static ModelArgumentCheckRequestField fromValue(String value)",
+          "ModelArgumentCheckRequestField: public static ModelArgumentCheckRequestField[] values()"
+        ],
+        "python": [
+          "ish.dto: class ModelArgumentCheckRequestField(StrEnum)"
+        ],
+        "typescript": [
+          "index: export type ModelArgumentCheckRequestField = (typeof ModelArgumentCheckRequestField)[keyof typeof ModelArgumentCheckRequestField]"
+        ]
+      }
+    },
+    {
+      "id": "model_argument_check_response",
+      "parity_id": "modelargumentcheckresponse",
+      "canonical_name": "model_argument_check_response",
+      "object": "model_argument_check_response",
+      "kind": "type",
+      "description": "Declares the canonical modelargumentcheckresponse value, callback, error, or handle contract.",
+      "present_in_sdks": [
+        "csharp",
+        "go",
+        "java",
+        "python",
+        "typescript"
+      ],
+      "classification": "shared",
+      "behavior": {
+        "owner": "host_adapter_or_data_contract",
+        "operations": [],
+        "evidence": {
+          "csharp": [],
+          "go": [],
+          "java": [],
+          "python": [],
+          "typescript": []
+        },
+        "constraint": "No portable decisions, validation, or defaults may be implemented here."
+      },
+      "declaration_evidence": {
+        "csharp": [
+          "Types.g: public sealed record ModelArgumentCheckResponse"
+        ],
+        "go": [
+          "func ish.(*ModelArgumentCheckResponse) UnmarshalJSON(data []byte) error",
+          "type ish.ModelArgumentCheckResponse struct"
+        ],
+        "java": [
+          "ModelArgumentCheckResponse.Builder: public ModelArgumentCheckResponse build()",
+          "ModelArgumentCheckResponse: public Builder toBuilder()",
+          "ModelArgumentCheckResponse: public record ModelArgumentCheckResponse",
+          "ModelArgumentCheckResponse: public static Builder builder()",
+          "ModelArgumentCheckResponse: public static final class Builder"
+        ],
+        "python": [
+          "ish.dto: attribute ModelArgumentCheckResponse.__slots__",
+          "ish.dto: class ModelArgumentCheckResponse(_Dto)"
+        ],
+        "typescript": [
+          "index: export interface ModelArgumentCheckResponse"
         ]
       }
     },
@@ -131460,10 +132246,13 @@
           "type ish.ModelConfigProvider string"
         ],
         "java": [
-          "ModelConfigProvider: enum-member UNKNOWN_VALUE",
+          "ModelConfigProvider: public String toString()",
           "ModelConfigProvider: public String value()",
-          "ModelConfigProvider: public enum ModelConfigProvider",
-          "ModelConfigProvider: public static ModelConfigProvider fromValue(String value)"
+          "ModelConfigProvider: public boolean equals(Object other)",
+          "ModelConfigProvider: public final class ModelConfigProvider",
+          "ModelConfigProvider: public int hashCode()",
+          "ModelConfigProvider: public static ModelConfigProvider fromValue(String value)",
+          "ModelConfigProvider: public static ModelConfigProvider[] values()"
         ],
         "python": [
           "ish.dto: class ModelConfigProvider(StrEnum)"
@@ -131560,10 +132349,13 @@
           "type ish.ModelConfigProvidersItemProvider string"
         ],
         "java": [
-          "ModelConfigProvidersItemProvider: enum-member UNKNOWN_VALUE",
+          "ModelConfigProvidersItemProvider: public String toString()",
           "ModelConfigProvidersItemProvider: public String value()",
-          "ModelConfigProvidersItemProvider: public enum ModelConfigProvidersItemProvider",
-          "ModelConfigProvidersItemProvider: public static ModelConfigProvidersItemProvider fromValue(String value)"
+          "ModelConfigProvidersItemProvider: public boolean equals(Object other)",
+          "ModelConfigProvidersItemProvider: public final class ModelConfigProvidersItemProvider",
+          "ModelConfigProvidersItemProvider: public int hashCode()",
+          "ModelConfigProvidersItemProvider: public static ModelConfigProvidersItemProvider fromValue(String value)",
+          "ModelConfigProvidersItemProvider: public static ModelConfigProvidersItemProvider[] values()"
         ],
         "python": [
           "ish.dto: class ModelConfigProvidersItemProvider(StrEnum)"
@@ -131659,9 +132451,13 @@
           "type ish.ModelConfigRequestProvider string"
         ],
         "java": [
+          "ModelConfigRequestProvider: public String toString()",
           "ModelConfigRequestProvider: public String value()",
-          "ModelConfigRequestProvider: public enum ModelConfigRequestProvider",
-          "ModelConfigRequestProvider: public static ModelConfigRequestProvider fromValue(String value)"
+          "ModelConfigRequestProvider: public boolean equals(Object other)",
+          "ModelConfigRequestProvider: public final class ModelConfigRequestProvider",
+          "ModelConfigRequestProvider: public int hashCode()",
+          "ModelConfigRequestProvider: public static ModelConfigRequestProvider fromValue(String value)",
+          "ModelConfigRequestProvider: public static ModelConfigRequestProvider[] values()"
         ],
         "python": [
           "ish.dto: class ModelConfigRequestProvider(StrEnum)"
@@ -131859,9 +132655,13 @@
           "type ish.ModelDecideRequestQuestionsItemType string"
         ],
         "java": [
+          "ModelDecideRequestQuestionsItemType: public String toString()",
           "ModelDecideRequestQuestionsItemType: public String value()",
-          "ModelDecideRequestQuestionsItemType: public enum ModelDecideRequestQuestionsItemType",
-          "ModelDecideRequestQuestionsItemType: public static ModelDecideRequestQuestionsItemType fromValue(String value)"
+          "ModelDecideRequestQuestionsItemType: public boolean equals(Object other)",
+          "ModelDecideRequestQuestionsItemType: public final class ModelDecideRequestQuestionsItemType",
+          "ModelDecideRequestQuestionsItemType: public int hashCode()",
+          "ModelDecideRequestQuestionsItemType: public static ModelDecideRequestQuestionsItemType fromValue(String value)",
+          "ModelDecideRequestQuestionsItemType: public static ModelDecideRequestQuestionsItemType[] values()"
         ],
         "python": [
           "ish.dto: class ModelDecideRequestQuestionsItemType(StrEnum)"
@@ -134265,9 +135065,13 @@
           "type ish.OtelExporterObserverRequestEntityTypesItem string"
         ],
         "java": [
+          "OtelExporterObserverRequestEntityTypesItem: public String toString()",
           "OtelExporterObserverRequestEntityTypesItem: public String value()",
-          "OtelExporterObserverRequestEntityTypesItem: public enum OtelExporterObserverRequestEntityTypesItem",
-          "OtelExporterObserverRequestEntityTypesItem: public static OtelExporterObserverRequestEntityTypesItem fromValue(String value)"
+          "OtelExporterObserverRequestEntityTypesItem: public boolean equals(Object other)",
+          "OtelExporterObserverRequestEntityTypesItem: public final class OtelExporterObserverRequestEntityTypesItem",
+          "OtelExporterObserverRequestEntityTypesItem: public int hashCode()",
+          "OtelExporterObserverRequestEntityTypesItem: public static OtelExporterObserverRequestEntityTypesItem fromValue(String value)",
+          "OtelExporterObserverRequestEntityTypesItem: public static OtelExporterObserverRequestEntityTypesItem[] values()"
         ],
         "python": [
           "ish.dto: class OtelExporterObserverRequestEntityTypesItem(StrEnum)"
@@ -134312,9 +135116,13 @@
           "type ish.OtelExporterObserverRequestEventsItem string"
         ],
         "java": [
+          "OtelExporterObserverRequestEventsItem: public String toString()",
           "OtelExporterObserverRequestEventsItem: public String value()",
-          "OtelExporterObserverRequestEventsItem: public enum OtelExporterObserverRequestEventsItem",
-          "OtelExporterObserverRequestEventsItem: public static OtelExporterObserverRequestEventsItem fromValue(String value)"
+          "OtelExporterObserverRequestEventsItem: public boolean equals(Object other)",
+          "OtelExporterObserverRequestEventsItem: public final class OtelExporterObserverRequestEventsItem",
+          "OtelExporterObserverRequestEventsItem: public int hashCode()",
+          "OtelExporterObserverRequestEventsItem: public static OtelExporterObserverRequestEventsItem fromValue(String value)",
+          "OtelExporterObserverRequestEventsItem: public static OtelExporterObserverRequestEventsItem[] values()"
         ],
         "python": [
           "ish.dto: class OtelExporterObserverRequestEventsItem(StrEnum)"
@@ -137633,6 +138441,210 @@
       }
     },
     {
+      "id": "persistence_argument_check_request",
+      "parity_id": "persistenceargumentcheckrequest",
+      "canonical_name": "persistence_argument_check_request",
+      "object": "persistence_argument_check_request",
+      "kind": "type",
+      "description": "Declares the canonical persistenceargumentcheckrequest value, callback, error, or handle contract.",
+      "present_in_sdks": [
+        "csharp",
+        "go",
+        "java",
+        "python",
+        "typescript"
+      ],
+      "classification": "shared",
+      "behavior": {
+        "owner": "host_adapter_or_data_contract",
+        "operations": [],
+        "evidence": {
+          "csharp": [],
+          "go": [],
+          "java": [],
+          "python": [],
+          "typescript": []
+        },
+        "constraint": "No portable decisions, validation, or defaults may be implemented here."
+      },
+      "declaration_evidence": {
+        "csharp": [
+          "Types.g: public sealed record PersistenceArgumentCheckRequest"
+        ],
+        "go": [
+          "func ish.(*PersistenceArgumentCheckRequest) UnmarshalJSON(data []byte) error",
+          "type ish.PersistenceArgumentCheckRequest struct"
+        ],
+        "java": [
+          "PersistenceArgumentCheckRequest.Builder: public PersistenceArgumentCheckRequest build()",
+          "PersistenceArgumentCheckRequest: public Builder toBuilder()",
+          "PersistenceArgumentCheckRequest: public record PersistenceArgumentCheckRequest",
+          "PersistenceArgumentCheckRequest: public static Builder builder()",
+          "PersistenceArgumentCheckRequest: public static final class Builder"
+        ],
+        "python": [
+          "ish.dto: attribute PersistenceArgumentCheckRequest.__slots__",
+          "ish.dto: class PersistenceArgumentCheckRequest(_Dto)"
+        ],
+        "typescript": [
+          "index: export interface PersistenceArgumentCheckRequest"
+        ]
+      }
+    },
+    {
+      "id": "persistence_argument_check_request_argument",
+      "parity_id": "persistenceargumentcheckrequestargument",
+      "canonical_name": "persistence_argument_check_request_argument",
+      "object": "persistence_argument_check_request_argument",
+      "kind": "type",
+      "description": "Declares the canonical persistenceargumentcheckrequestargument value, callback, error, or handle contract.",
+      "present_in_sdks": [
+        "csharp",
+        "go",
+        "java",
+        "python",
+        "typescript"
+      ],
+      "classification": "shared",
+      "behavior": {
+        "owner": "host_adapter_or_data_contract",
+        "operations": [],
+        "evidence": {
+          "csharp": [],
+          "go": [],
+          "java": [],
+          "python": [],
+          "typescript": []
+        },
+        "constraint": "No portable decisions, validation, or defaults may be implemented here."
+      },
+      "declaration_evidence": {
+        "csharp": [
+          "Types.g: public enum PersistenceArgumentCheckRequestArgument"
+        ],
+        "go": [
+          "type ish.PersistenceArgumentCheckRequestArgument string"
+        ],
+        "java": [
+          "PersistenceArgumentCheckRequestArgument: public String toString()",
+          "PersistenceArgumentCheckRequestArgument: public String value()",
+          "PersistenceArgumentCheckRequestArgument: public boolean equals(Object other)",
+          "PersistenceArgumentCheckRequestArgument: public final class PersistenceArgumentCheckRequestArgument",
+          "PersistenceArgumentCheckRequestArgument: public int hashCode()",
+          "PersistenceArgumentCheckRequestArgument: public static PersistenceArgumentCheckRequestArgument fromValue(String value)",
+          "PersistenceArgumentCheckRequestArgument: public static PersistenceArgumentCheckRequestArgument[] values()"
+        ],
+        "python": [
+          "ish.dto: class PersistenceArgumentCheckRequestArgument(StrEnum)"
+        ],
+        "typescript": [
+          "index: export type PersistenceArgumentCheckRequestArgument = (typeof PersistenceArgumentCheckRequestArgument)[keyof typeof PersistenceArgumentCheckRequestArgument]"
+        ]
+      }
+    },
+    {
+      "id": "persistence_argument_check_request_kind",
+      "parity_id": "persistenceargumentcheckrequestkind",
+      "canonical_name": "persistence_argument_check_request_kind",
+      "object": "persistence_argument_check_request_kind",
+      "kind": "type",
+      "description": "Declares the canonical persistenceargumentcheckrequestkind value, callback, error, or handle contract.",
+      "present_in_sdks": [
+        "csharp",
+        "go",
+        "java",
+        "python",
+        "typescript"
+      ],
+      "classification": "shared",
+      "behavior": {
+        "owner": "host_adapter_or_data_contract",
+        "operations": [],
+        "evidence": {
+          "csharp": [],
+          "go": [],
+          "java": [],
+          "python": [],
+          "typescript": []
+        },
+        "constraint": "No portable decisions, validation, or defaults may be implemented here."
+      },
+      "declaration_evidence": {
+        "csharp": [
+          "Types.g: public enum PersistenceArgumentCheckRequestKind"
+        ],
+        "go": [
+          "type ish.PersistenceArgumentCheckRequestKind string"
+        ],
+        "java": [
+          "PersistenceArgumentCheckRequestKind: public String toString()",
+          "PersistenceArgumentCheckRequestKind: public String value()",
+          "PersistenceArgumentCheckRequestKind: public boolean equals(Object other)",
+          "PersistenceArgumentCheckRequestKind: public final class PersistenceArgumentCheckRequestKind",
+          "PersistenceArgumentCheckRequestKind: public int hashCode()",
+          "PersistenceArgumentCheckRequestKind: public static PersistenceArgumentCheckRequestKind fromValue(String value)",
+          "PersistenceArgumentCheckRequestKind: public static PersistenceArgumentCheckRequestKind[] values()"
+        ],
+        "python": [
+          "ish.dto: class PersistenceArgumentCheckRequestKind(StrEnum)"
+        ],
+        "typescript": [
+          "index: export type PersistenceArgumentCheckRequestKind = (typeof PersistenceArgumentCheckRequestKind)[keyof typeof PersistenceArgumentCheckRequestKind]"
+        ]
+      }
+    },
+    {
+      "id": "persistence_argument_check_response",
+      "parity_id": "persistenceargumentcheckresponse",
+      "canonical_name": "persistence_argument_check_response",
+      "object": "persistence_argument_check_response",
+      "kind": "type",
+      "description": "Declares the canonical persistenceargumentcheckresponse value, callback, error, or handle contract.",
+      "present_in_sdks": [
+        "csharp",
+        "go",
+        "java",
+        "python",
+        "typescript"
+      ],
+      "classification": "shared",
+      "behavior": {
+        "owner": "host_adapter_or_data_contract",
+        "operations": [],
+        "evidence": {
+          "csharp": [],
+          "go": [],
+          "java": [],
+          "python": [],
+          "typescript": []
+        },
+        "constraint": "No portable decisions, validation, or defaults may be implemented here."
+      },
+      "declaration_evidence": {
+        "csharp": [
+          "Types.g: public sealed record PersistenceArgumentCheckResponse"
+        ],
+        "go": [
+          "func ish.(*PersistenceArgumentCheckResponse) UnmarshalJSON(data []byte) error",
+          "type ish.PersistenceArgumentCheckResponse struct"
+        ],
+        "java": [
+          "PersistenceArgumentCheckResponse.Builder: public PersistenceArgumentCheckResponse build()",
+          "PersistenceArgumentCheckResponse: public Builder toBuilder()",
+          "PersistenceArgumentCheckResponse: public record PersistenceArgumentCheckResponse",
+          "PersistenceArgumentCheckResponse: public static Builder builder()",
+          "PersistenceArgumentCheckResponse: public static final class Builder"
+        ],
+        "python": [
+          "ish.dto: attribute PersistenceArgumentCheckResponse.__slots__",
+          "ish.dto: class PersistenceArgumentCheckResponse(_Dto)"
+        ],
+        "typescript": [
+          "index: export interface PersistenceArgumentCheckResponse"
+        ]
+      }
+    },
+    {
       "id": "persistence_await_durable_ack_request",
       "parity_id": "persistenceawaitdurableackrequest",
       "canonical_name": "persistence_await_durable_ack_request",
@@ -137820,9 +138832,13 @@
           "type ish.PersistenceCreateRequestMode string"
         ],
         "java": [
+          "PersistenceCreateRequestMode: public String toString()",
           "PersistenceCreateRequestMode: public String value()",
-          "PersistenceCreateRequestMode: public enum PersistenceCreateRequestMode",
-          "PersistenceCreateRequestMode: public static PersistenceCreateRequestMode fromValue(String value)"
+          "PersistenceCreateRequestMode: public boolean equals(Object other)",
+          "PersistenceCreateRequestMode: public final class PersistenceCreateRequestMode",
+          "PersistenceCreateRequestMode: public int hashCode()",
+          "PersistenceCreateRequestMode: public static PersistenceCreateRequestMode fromValue(String value)",
+          "PersistenceCreateRequestMode: public static PersistenceCreateRequestMode[] values()"
         ],
         "python": [
           "ish.dto: class PersistenceCreateRequestMode(StrEnum)"
@@ -137867,9 +138883,13 @@
           "type ish.PersistenceCreateRequestOverflowPolicy string"
         ],
         "java": [
+          "PersistenceCreateRequestOverflowPolicy: public String toString()",
           "PersistenceCreateRequestOverflowPolicy: public String value()",
-          "PersistenceCreateRequestOverflowPolicy: public enum PersistenceCreateRequestOverflowPolicy",
-          "PersistenceCreateRequestOverflowPolicy: public static PersistenceCreateRequestOverflowPolicy fromValue(String value)"
+          "PersistenceCreateRequestOverflowPolicy: public boolean equals(Object other)",
+          "PersistenceCreateRequestOverflowPolicy: public final class PersistenceCreateRequestOverflowPolicy",
+          "PersistenceCreateRequestOverflowPolicy: public int hashCode()",
+          "PersistenceCreateRequestOverflowPolicy: public static PersistenceCreateRequestOverflowPolicy fromValue(String value)",
+          "PersistenceCreateRequestOverflowPolicy: public static PersistenceCreateRequestOverflowPolicy[] values()"
         ],
         "python": [
           "ish.dto: class PersistenceCreateRequestOverflowPolicy(StrEnum)"
@@ -137965,10 +138985,13 @@
           "type ish.PersistenceCreateResponseWalMode string"
         ],
         "java": [
-          "PersistenceCreateResponseWalMode: enum-member UNKNOWN_VALUE",
+          "PersistenceCreateResponseWalMode: public String toString()",
           "PersistenceCreateResponseWalMode: public String value()",
-          "PersistenceCreateResponseWalMode: public enum PersistenceCreateResponseWalMode",
-          "PersistenceCreateResponseWalMode: public static PersistenceCreateResponseWalMode fromValue(String value)"
+          "PersistenceCreateResponseWalMode: public boolean equals(Object other)",
+          "PersistenceCreateResponseWalMode: public final class PersistenceCreateResponseWalMode",
+          "PersistenceCreateResponseWalMode: public int hashCode()",
+          "PersistenceCreateResponseWalMode: public static PersistenceCreateResponseWalMode fromValue(String value)",
+          "PersistenceCreateResponseWalMode: public static PersistenceCreateResponseWalMode[] values()"
         ],
         "python": [
           "ish.dto: class PersistenceCreateResponseWalMode(StrEnum)"
@@ -138217,10 +139240,13 @@
           "type ish.PersistenceInfoResponseWalMode string"
         ],
         "java": [
-          "PersistenceInfoResponseWalMode: enum-member UNKNOWN_VALUE",
+          "PersistenceInfoResponseWalMode: public String toString()",
           "PersistenceInfoResponseWalMode: public String value()",
-          "PersistenceInfoResponseWalMode: public enum PersistenceInfoResponseWalMode",
-          "PersistenceInfoResponseWalMode: public static PersistenceInfoResponseWalMode fromValue(String value)"
+          "PersistenceInfoResponseWalMode: public boolean equals(Object other)",
+          "PersistenceInfoResponseWalMode: public final class PersistenceInfoResponseWalMode",
+          "PersistenceInfoResponseWalMode: public int hashCode()",
+          "PersistenceInfoResponseWalMode: public static PersistenceInfoResponseWalMode fromValue(String value)",
+          "PersistenceInfoResponseWalMode: public static PersistenceInfoResponseWalMode[] values()"
         ],
         "python": [
           "ish.dto: class PersistenceInfoResponseWalMode(StrEnum)"
@@ -138368,9 +139394,13 @@
           "type ish.PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier string"
         ],
         "java": [
+          "PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier: public String toString()",
           "PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier: public String value()",
-          "PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier: public enum PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier",
-          "PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier: public static PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier fromValue(String value)"
+          "PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier: public boolean equals(Object other)",
+          "PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier: public final class PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier",
+          "PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier: public int hashCode()",
+          "PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier: public static PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier fromValue(String value)",
+          "PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier: public static PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier[] values()"
         ],
         "python": [
           "ish.dto: class PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier(StrEnum)"
@@ -138621,10 +139651,13 @@
           "type ish.PersistenceIntentGetByKeyResponseIntentCapabilityTier string"
         ],
         "java": [
-          "PersistenceIntentGetByKeyResponseIntentCapabilityTier: enum-member UNKNOWN_VALUE",
+          "PersistenceIntentGetByKeyResponseIntentCapabilityTier: public String toString()",
           "PersistenceIntentGetByKeyResponseIntentCapabilityTier: public String value()",
-          "PersistenceIntentGetByKeyResponseIntentCapabilityTier: public enum PersistenceIntentGetByKeyResponseIntentCapabilityTier",
-          "PersistenceIntentGetByKeyResponseIntentCapabilityTier: public static PersistenceIntentGetByKeyResponseIntentCapabilityTier fromValue(String value)"
+          "PersistenceIntentGetByKeyResponseIntentCapabilityTier: public boolean equals(Object other)",
+          "PersistenceIntentGetByKeyResponseIntentCapabilityTier: public final class PersistenceIntentGetByKeyResponseIntentCapabilityTier",
+          "PersistenceIntentGetByKeyResponseIntentCapabilityTier: public int hashCode()",
+          "PersistenceIntentGetByKeyResponseIntentCapabilityTier: public static PersistenceIntentGetByKeyResponseIntentCapabilityTier fromValue(String value)",
+          "PersistenceIntentGetByKeyResponseIntentCapabilityTier: public static PersistenceIntentGetByKeyResponseIntentCapabilityTier[] values()"
         ],
         "python": [
           "ish.dto: class PersistenceIntentGetByKeyResponseIntentCapabilityTier(StrEnum)"
@@ -138669,10 +139702,13 @@
           "type ish.PersistenceIntentGetByKeyResponseIntentStatus string"
         ],
         "java": [
-          "PersistenceIntentGetByKeyResponseIntentStatus: enum-member UNKNOWN_VALUE",
+          "PersistenceIntentGetByKeyResponseIntentStatus: public String toString()",
           "PersistenceIntentGetByKeyResponseIntentStatus: public String value()",
-          "PersistenceIntentGetByKeyResponseIntentStatus: public enum PersistenceIntentGetByKeyResponseIntentStatus",
-          "PersistenceIntentGetByKeyResponseIntentStatus: public static PersistenceIntentGetByKeyResponseIntentStatus fromValue(String value)"
+          "PersistenceIntentGetByKeyResponseIntentStatus: public boolean equals(Object other)",
+          "PersistenceIntentGetByKeyResponseIntentStatus: public final class PersistenceIntentGetByKeyResponseIntentStatus",
+          "PersistenceIntentGetByKeyResponseIntentStatus: public int hashCode()",
+          "PersistenceIntentGetByKeyResponseIntentStatus: public static PersistenceIntentGetByKeyResponseIntentStatus fromValue(String value)",
+          "PersistenceIntentGetByKeyResponseIntentStatus: public static PersistenceIntentGetByKeyResponseIntentStatus[] values()"
         ],
         "python": [
           "ish.dto: class PersistenceIntentGetByKeyResponseIntentStatus(StrEnum)"
@@ -138872,10 +139908,13 @@
           "type ish.PersistenceIntentGetResponseIntentCapabilityTier string"
         ],
         "java": [
-          "PersistenceIntentGetResponseIntentCapabilityTier: enum-member UNKNOWN_VALUE",
+          "PersistenceIntentGetResponseIntentCapabilityTier: public String toString()",
           "PersistenceIntentGetResponseIntentCapabilityTier: public String value()",
-          "PersistenceIntentGetResponseIntentCapabilityTier: public enum PersistenceIntentGetResponseIntentCapabilityTier",
-          "PersistenceIntentGetResponseIntentCapabilityTier: public static PersistenceIntentGetResponseIntentCapabilityTier fromValue(String value)"
+          "PersistenceIntentGetResponseIntentCapabilityTier: public boolean equals(Object other)",
+          "PersistenceIntentGetResponseIntentCapabilityTier: public final class PersistenceIntentGetResponseIntentCapabilityTier",
+          "PersistenceIntentGetResponseIntentCapabilityTier: public int hashCode()",
+          "PersistenceIntentGetResponseIntentCapabilityTier: public static PersistenceIntentGetResponseIntentCapabilityTier fromValue(String value)",
+          "PersistenceIntentGetResponseIntentCapabilityTier: public static PersistenceIntentGetResponseIntentCapabilityTier[] values()"
         ],
         "python": [
           "ish.dto: class PersistenceIntentGetResponseIntentCapabilityTier(StrEnum)"
@@ -138920,10 +139959,13 @@
           "type ish.PersistenceIntentGetResponseIntentStatus string"
         ],
         "java": [
-          "PersistenceIntentGetResponseIntentStatus: enum-member UNKNOWN_VALUE",
+          "PersistenceIntentGetResponseIntentStatus: public String toString()",
           "PersistenceIntentGetResponseIntentStatus: public String value()",
-          "PersistenceIntentGetResponseIntentStatus: public enum PersistenceIntentGetResponseIntentStatus",
-          "PersistenceIntentGetResponseIntentStatus: public static PersistenceIntentGetResponseIntentStatus fromValue(String value)"
+          "PersistenceIntentGetResponseIntentStatus: public boolean equals(Object other)",
+          "PersistenceIntentGetResponseIntentStatus: public final class PersistenceIntentGetResponseIntentStatus",
+          "PersistenceIntentGetResponseIntentStatus: public int hashCode()",
+          "PersistenceIntentGetResponseIntentStatus: public static PersistenceIntentGetResponseIntentStatus fromValue(String value)",
+          "PersistenceIntentGetResponseIntentStatus: public static PersistenceIntentGetResponseIntentStatus[] values()"
         ],
         "python": [
           "ish.dto: class PersistenceIntentGetResponseIntentStatus(StrEnum)"
@@ -139122,9 +140164,13 @@
           "type ish.PersistenceIntentUpdateRequestStatus string"
         ],
         "java": [
+          "PersistenceIntentUpdateRequestStatus: public String toString()",
           "PersistenceIntentUpdateRequestStatus: public String value()",
-          "PersistenceIntentUpdateRequestStatus: public enum PersistenceIntentUpdateRequestStatus",
-          "PersistenceIntentUpdateRequestStatus: public static PersistenceIntentUpdateRequestStatus fromValue(String value)"
+          "PersistenceIntentUpdateRequestStatus: public boolean equals(Object other)",
+          "PersistenceIntentUpdateRequestStatus: public final class PersistenceIntentUpdateRequestStatus",
+          "PersistenceIntentUpdateRequestStatus: public int hashCode()",
+          "PersistenceIntentUpdateRequestStatus: public static PersistenceIntentUpdateRequestStatus fromValue(String value)",
+          "PersistenceIntentUpdateRequestStatus: public static PersistenceIntentUpdateRequestStatus[] values()"
         ],
         "python": [
           "ish.dto: class PersistenceIntentUpdateRequestStatus(StrEnum)"
@@ -139373,9 +140419,13 @@
           "type ish.PersistenceOpenConnectorRequestMode string"
         ],
         "java": [
+          "PersistenceOpenConnectorRequestMode: public String toString()",
           "PersistenceOpenConnectorRequestMode: public String value()",
-          "PersistenceOpenConnectorRequestMode: public enum PersistenceOpenConnectorRequestMode",
-          "PersistenceOpenConnectorRequestMode: public static PersistenceOpenConnectorRequestMode fromValue(String value)"
+          "PersistenceOpenConnectorRequestMode: public boolean equals(Object other)",
+          "PersistenceOpenConnectorRequestMode: public final class PersistenceOpenConnectorRequestMode",
+          "PersistenceOpenConnectorRequestMode: public int hashCode()",
+          "PersistenceOpenConnectorRequestMode: public static PersistenceOpenConnectorRequestMode fromValue(String value)",
+          "PersistenceOpenConnectorRequestMode: public static PersistenceOpenConnectorRequestMode[] values()"
         ],
         "python": [
           "ish.dto: class PersistenceOpenConnectorRequestMode(StrEnum)"
@@ -139420,9 +140470,13 @@
           "type ish.PersistenceOpenConnectorRequestOverflowPolicy string"
         ],
         "java": [
+          "PersistenceOpenConnectorRequestOverflowPolicy: public String toString()",
           "PersistenceOpenConnectorRequestOverflowPolicy: public String value()",
-          "PersistenceOpenConnectorRequestOverflowPolicy: public enum PersistenceOpenConnectorRequestOverflowPolicy",
-          "PersistenceOpenConnectorRequestOverflowPolicy: public static PersistenceOpenConnectorRequestOverflowPolicy fromValue(String value)"
+          "PersistenceOpenConnectorRequestOverflowPolicy: public boolean equals(Object other)",
+          "PersistenceOpenConnectorRequestOverflowPolicy: public final class PersistenceOpenConnectorRequestOverflowPolicy",
+          "PersistenceOpenConnectorRequestOverflowPolicy: public int hashCode()",
+          "PersistenceOpenConnectorRequestOverflowPolicy: public static PersistenceOpenConnectorRequestOverflowPolicy fromValue(String value)",
+          "PersistenceOpenConnectorRequestOverflowPolicy: public static PersistenceOpenConnectorRequestOverflowPolicy[] values()"
         ],
         "python": [
           "ish.dto: class PersistenceOpenConnectorRequestOverflowPolicy(StrEnum)"
@@ -139673,9 +140727,13 @@
           "type ish.PersistenceResolveRequestMode string"
         ],
         "java": [
+          "PersistenceResolveRequestMode: public String toString()",
           "PersistenceResolveRequestMode: public String value()",
-          "PersistenceResolveRequestMode: public enum PersistenceResolveRequestMode",
-          "PersistenceResolveRequestMode: public static PersistenceResolveRequestMode fromValue(String value)"
+          "PersistenceResolveRequestMode: public boolean equals(Object other)",
+          "PersistenceResolveRequestMode: public final class PersistenceResolveRequestMode",
+          "PersistenceResolveRequestMode: public int hashCode()",
+          "PersistenceResolveRequestMode: public static PersistenceResolveRequestMode fromValue(String value)",
+          "PersistenceResolveRequestMode: public static PersistenceResolveRequestMode[] values()"
         ],
         "python": [
           "ish.dto: class PersistenceResolveRequestMode(StrEnum)"
@@ -139720,9 +140778,13 @@
           "type ish.PersistenceResolveRequestOverflowPolicy string"
         ],
         "java": [
+          "PersistenceResolveRequestOverflowPolicy: public String toString()",
           "PersistenceResolveRequestOverflowPolicy: public String value()",
-          "PersistenceResolveRequestOverflowPolicy: public enum PersistenceResolveRequestOverflowPolicy",
-          "PersistenceResolveRequestOverflowPolicy: public static PersistenceResolveRequestOverflowPolicy fromValue(String value)"
+          "PersistenceResolveRequestOverflowPolicy: public boolean equals(Object other)",
+          "PersistenceResolveRequestOverflowPolicy: public final class PersistenceResolveRequestOverflowPolicy",
+          "PersistenceResolveRequestOverflowPolicy: public int hashCode()",
+          "PersistenceResolveRequestOverflowPolicy: public static PersistenceResolveRequestOverflowPolicy fromValue(String value)",
+          "PersistenceResolveRequestOverflowPolicy: public static PersistenceResolveRequestOverflowPolicy[] values()"
         ],
         "python": [
           "ish.dto: class PersistenceResolveRequestOverflowPolicy(StrEnum)"
@@ -139818,10 +140880,13 @@
           "type ish.PersistenceResolveResponseWalMode string"
         ],
         "java": [
-          "PersistenceResolveResponseWalMode: enum-member UNKNOWN_VALUE",
+          "PersistenceResolveResponseWalMode: public String toString()",
           "PersistenceResolveResponseWalMode: public String value()",
-          "PersistenceResolveResponseWalMode: public enum PersistenceResolveResponseWalMode",
-          "PersistenceResolveResponseWalMode: public static PersistenceResolveResponseWalMode fromValue(String value)"
+          "PersistenceResolveResponseWalMode: public boolean equals(Object other)",
+          "PersistenceResolveResponseWalMode: public final class PersistenceResolveResponseWalMode",
+          "PersistenceResolveResponseWalMode: public int hashCode()",
+          "PersistenceResolveResponseWalMode: public static PersistenceResolveResponseWalMode fromValue(String value)",
+          "PersistenceResolveResponseWalMode: public static PersistenceResolveResponseWalMode[] values()"
         ],
         "python": [
           "ish.dto: class PersistenceResolveResponseWalMode(StrEnum)"
@@ -140427,10 +141492,13 @@
           "type ish.PersistenceSideEffectPrepareResponseAction string"
         ],
         "java": [
-          "PersistenceSideEffectPrepareResponseAction: enum-member UNKNOWN_VALUE",
+          "PersistenceSideEffectPrepareResponseAction: public String toString()",
           "PersistenceSideEffectPrepareResponseAction: public String value()",
-          "PersistenceSideEffectPrepareResponseAction: public enum PersistenceSideEffectPrepareResponseAction",
-          "PersistenceSideEffectPrepareResponseAction: public static PersistenceSideEffectPrepareResponseAction fromValue(String value)"
+          "PersistenceSideEffectPrepareResponseAction: public boolean equals(Object other)",
+          "PersistenceSideEffectPrepareResponseAction: public final class PersistenceSideEffectPrepareResponseAction",
+          "PersistenceSideEffectPrepareResponseAction: public int hashCode()",
+          "PersistenceSideEffectPrepareResponseAction: public static PersistenceSideEffectPrepareResponseAction fromValue(String value)",
+          "PersistenceSideEffectPrepareResponseAction: public static PersistenceSideEffectPrepareResponseAction[] values()"
         ],
         "python": [
           "ish.dto: class PersistenceSideEffectPrepareResponseAction(StrEnum)"
@@ -140577,10 +141645,13 @@
           "type ish.PersistenceSideEffectResolveStatusResponseAction string"
         ],
         "java": [
-          "PersistenceSideEffectResolveStatusResponseAction: enum-member UNKNOWN_VALUE",
+          "PersistenceSideEffectResolveStatusResponseAction: public String toString()",
           "PersistenceSideEffectResolveStatusResponseAction: public String value()",
-          "PersistenceSideEffectResolveStatusResponseAction: public enum PersistenceSideEffectResolveStatusResponseAction",
-          "PersistenceSideEffectResolveStatusResponseAction: public static PersistenceSideEffectResolveStatusResponseAction fromValue(String value)"
+          "PersistenceSideEffectResolveStatusResponseAction: public boolean equals(Object other)",
+          "PersistenceSideEffectResolveStatusResponseAction: public final class PersistenceSideEffectResolveStatusResponseAction",
+          "PersistenceSideEffectResolveStatusResponseAction: public int hashCode()",
+          "PersistenceSideEffectResolveStatusResponseAction: public static PersistenceSideEffectResolveStatusResponseAction fromValue(String value)",
+          "PersistenceSideEffectResolveStatusResponseAction: public static PersistenceSideEffectResolveStatusResponseAction[] values()"
         ],
         "python": [
           "ish.dto: class PersistenceSideEffectResolveStatusResponseAction(StrEnum)"
@@ -140778,9 +141849,13 @@
           "type ish.PersistenceSnapshotFinishResumeRequestStatus string"
         ],
         "java": [
+          "PersistenceSnapshotFinishResumeRequestStatus: public String toString()",
           "PersistenceSnapshotFinishResumeRequestStatus: public String value()",
-          "PersistenceSnapshotFinishResumeRequestStatus: public enum PersistenceSnapshotFinishResumeRequestStatus",
-          "PersistenceSnapshotFinishResumeRequestStatus: public static PersistenceSnapshotFinishResumeRequestStatus fromValue(String value)"
+          "PersistenceSnapshotFinishResumeRequestStatus: public boolean equals(Object other)",
+          "PersistenceSnapshotFinishResumeRequestStatus: public final class PersistenceSnapshotFinishResumeRequestStatus",
+          "PersistenceSnapshotFinishResumeRequestStatus: public int hashCode()",
+          "PersistenceSnapshotFinishResumeRequestStatus: public static PersistenceSnapshotFinishResumeRequestStatus fromValue(String value)",
+          "PersistenceSnapshotFinishResumeRequestStatus: public static PersistenceSnapshotFinishResumeRequestStatus[] values()"
         ],
         "python": [
           "ish.dto: class PersistenceSnapshotFinishResumeRequestStatus(StrEnum)"
@@ -141182,9 +142257,13 @@
           "type ish.PersistenceSnapshotReconcileResumeRequestResolution string"
         ],
         "java": [
+          "PersistenceSnapshotReconcileResumeRequestResolution: public String toString()",
           "PersistenceSnapshotReconcileResumeRequestResolution: public String value()",
-          "PersistenceSnapshotReconcileResumeRequestResolution: public enum PersistenceSnapshotReconcileResumeRequestResolution",
-          "PersistenceSnapshotReconcileResumeRequestResolution: public static PersistenceSnapshotReconcileResumeRequestResolution fromValue(String value)"
+          "PersistenceSnapshotReconcileResumeRequestResolution: public boolean equals(Object other)",
+          "PersistenceSnapshotReconcileResumeRequestResolution: public final class PersistenceSnapshotReconcileResumeRequestResolution",
+          "PersistenceSnapshotReconcileResumeRequestResolution: public int hashCode()",
+          "PersistenceSnapshotReconcileResumeRequestResolution: public static PersistenceSnapshotReconcileResumeRequestResolution fromValue(String value)",
+          "PersistenceSnapshotReconcileResumeRequestResolution: public static PersistenceSnapshotReconcileResumeRequestResolution[] values()"
         ],
         "python": [
           "ish.dto: class PersistenceSnapshotReconcileResumeRequestResolution(StrEnum)"
@@ -141688,10 +142767,13 @@
           "type ish.PersistenceSpanListAllResponseTracesItemSpansItemStatus string"
         ],
         "java": [
-          "PersistenceSpanListAllResponseTracesItemSpansItemStatus: enum-member UNKNOWN_VALUE",
+          "PersistenceSpanListAllResponseTracesItemSpansItemStatus: public String toString()",
           "PersistenceSpanListAllResponseTracesItemSpansItemStatus: public String value()",
-          "PersistenceSpanListAllResponseTracesItemSpansItemStatus: public enum PersistenceSpanListAllResponseTracesItemSpansItemStatus",
-          "PersistenceSpanListAllResponseTracesItemSpansItemStatus: public static PersistenceSpanListAllResponseTracesItemSpansItemStatus fromValue(String value)"
+          "PersistenceSpanListAllResponseTracesItemSpansItemStatus: public boolean equals(Object other)",
+          "PersistenceSpanListAllResponseTracesItemSpansItemStatus: public final class PersistenceSpanListAllResponseTracesItemSpansItemStatus",
+          "PersistenceSpanListAllResponseTracesItemSpansItemStatus: public int hashCode()",
+          "PersistenceSpanListAllResponseTracesItemSpansItemStatus: public static PersistenceSpanListAllResponseTracesItemSpansItemStatus fromValue(String value)",
+          "PersistenceSpanListAllResponseTracesItemSpansItemStatus: public static PersistenceSpanListAllResponseTracesItemSpansItemStatus[] values()"
         ],
         "python": [
           "ish.dto: class PersistenceSpanListAllResponseTracesItemSpansItemStatus(StrEnum)"
@@ -141889,10 +142971,13 @@
           "type ish.PersistenceSpanListResponseSpansItemStatus string"
         ],
         "java": [
-          "PersistenceSpanListResponseSpansItemStatus: enum-member UNKNOWN_VALUE",
+          "PersistenceSpanListResponseSpansItemStatus: public String toString()",
           "PersistenceSpanListResponseSpansItemStatus: public String value()",
-          "PersistenceSpanListResponseSpansItemStatus: public enum PersistenceSpanListResponseSpansItemStatus",
-          "PersistenceSpanListResponseSpansItemStatus: public static PersistenceSpanListResponseSpansItemStatus fromValue(String value)"
+          "PersistenceSpanListResponseSpansItemStatus: public boolean equals(Object other)",
+          "PersistenceSpanListResponseSpansItemStatus: public final class PersistenceSpanListResponseSpansItemStatus",
+          "PersistenceSpanListResponseSpansItemStatus: public int hashCode()",
+          "PersistenceSpanListResponseSpansItemStatus: public static PersistenceSpanListResponseSpansItemStatus fromValue(String value)",
+          "PersistenceSpanListResponseSpansItemStatus: public static PersistenceSpanListResponseSpansItemStatus[] values()"
         ],
         "python": [
           "ish.dto: class PersistenceSpanListResponseSpansItemStatus(StrEnum)"
@@ -145434,9 +146519,13 @@
           "type ish.PersistenceTelemetryRequestAction string"
         ],
         "java": [
+          "PersistenceTelemetryRequestAction: public String toString()",
           "PersistenceTelemetryRequestAction: public String value()",
-          "PersistenceTelemetryRequestAction: public enum PersistenceTelemetryRequestAction",
-          "PersistenceTelemetryRequestAction: public static PersistenceTelemetryRequestAction fromValue(String value)"
+          "PersistenceTelemetryRequestAction: public boolean equals(Object other)",
+          "PersistenceTelemetryRequestAction: public final class PersistenceTelemetryRequestAction",
+          "PersistenceTelemetryRequestAction: public int hashCode()",
+          "PersistenceTelemetryRequestAction: public static PersistenceTelemetryRequestAction fromValue(String value)",
+          "PersistenceTelemetryRequestAction: public static PersistenceTelemetryRequestAction[] values()"
         ],
         "python": [
           "ish.dto: class PersistenceTelemetryRequestAction(StrEnum)"
@@ -147408,10 +148497,13 @@
           "type ish.PlanStepsResponseStepsItemStatus string"
         ],
         "java": [
-          "PlanStepsResponseStepsItemStatus: enum-member UNKNOWN_VALUE",
+          "PlanStepsResponseStepsItemStatus: public String toString()",
           "PlanStepsResponseStepsItemStatus: public String value()",
-          "PlanStepsResponseStepsItemStatus: public enum PlanStepsResponseStepsItemStatus",
-          "PlanStepsResponseStepsItemStatus: public static PlanStepsResponseStepsItemStatus fromValue(String value)"
+          "PlanStepsResponseStepsItemStatus: public boolean equals(Object other)",
+          "PlanStepsResponseStepsItemStatus: public final class PlanStepsResponseStepsItemStatus",
+          "PlanStepsResponseStepsItemStatus: public int hashCode()",
+          "PlanStepsResponseStepsItemStatus: public static PlanStepsResponseStepsItemStatus fromValue(String value)",
+          "PlanStepsResponseStepsItemStatus: public static PlanStepsResponseStepsItemStatus[] values()"
         ],
         "python": [
           "ish.dto: class PlanStepsResponseStepsItemStatus(StrEnum)"
@@ -159824,9 +160916,13 @@
           "type ish.ServerResponsePlanRequestOutcome string"
         ],
         "java": [
+          "ServerResponsePlanRequestOutcome: public String toString()",
           "ServerResponsePlanRequestOutcome: public String value()",
-          "ServerResponsePlanRequestOutcome: public enum ServerResponsePlanRequestOutcome",
-          "ServerResponsePlanRequestOutcome: public static ServerResponsePlanRequestOutcome fromValue(String value)"
+          "ServerResponsePlanRequestOutcome: public boolean equals(Object other)",
+          "ServerResponsePlanRequestOutcome: public final class ServerResponsePlanRequestOutcome",
+          "ServerResponsePlanRequestOutcome: public int hashCode()",
+          "ServerResponsePlanRequestOutcome: public static ServerResponsePlanRequestOutcome fromValue(String value)",
+          "ServerResponsePlanRequestOutcome: public static ServerResponsePlanRequestOutcome[] values()"
         ],
         "python": [
           "ish.dto: class ServerResponsePlanRequestOutcome(StrEnum)"
@@ -159974,10 +161070,13 @@
           "type ish.ServerRouteResponseAction string"
         ],
         "java": [
-          "ServerRouteResponseAction: enum-member UNKNOWN_VALUE",
+          "ServerRouteResponseAction: public String toString()",
           "ServerRouteResponseAction: public String value()",
-          "ServerRouteResponseAction: public enum ServerRouteResponseAction",
-          "ServerRouteResponseAction: public static ServerRouteResponseAction fromValue(String value)"
+          "ServerRouteResponseAction: public boolean equals(Object other)",
+          "ServerRouteResponseAction: public final class ServerRouteResponseAction",
+          "ServerRouteResponseAction: public int hashCode()",
+          "ServerRouteResponseAction: public static ServerRouteResponseAction fromValue(String value)",
+          "ServerRouteResponseAction: public static ServerRouteResponseAction[] values()"
         ],
         "python": [
           "ish.dto: class ServerRouteResponseAction(StrEnum)"
@@ -160176,9 +161275,13 @@
           "type ish.ServerStreamPlanRequestFormat string"
         ],
         "java": [
+          "ServerStreamPlanRequestFormat: public String toString()",
           "ServerStreamPlanRequestFormat: public String value()",
-          "ServerStreamPlanRequestFormat: public enum ServerStreamPlanRequestFormat",
-          "ServerStreamPlanRequestFormat: public static ServerStreamPlanRequestFormat fromValue(String value)"
+          "ServerStreamPlanRequestFormat: public boolean equals(Object other)",
+          "ServerStreamPlanRequestFormat: public final class ServerStreamPlanRequestFormat",
+          "ServerStreamPlanRequestFormat: public int hashCode()",
+          "ServerStreamPlanRequestFormat: public static ServerStreamPlanRequestFormat fromValue(String value)",
+          "ServerStreamPlanRequestFormat: public static ServerStreamPlanRequestFormat[] values()"
         ],
         "python": [
           "ish.dto: class ServerStreamPlanRequestFormat(StrEnum)"
@@ -160274,10 +161377,13 @@
           "type ish.ServerStreamPlanResponseConnection string"
         ],
         "java": [
-          "ServerStreamPlanResponseConnection: enum-member UNKNOWN_VALUE",
+          "ServerStreamPlanResponseConnection: public String toString()",
           "ServerStreamPlanResponseConnection: public String value()",
-          "ServerStreamPlanResponseConnection: public enum ServerStreamPlanResponseConnection",
-          "ServerStreamPlanResponseConnection: public static ServerStreamPlanResponseConnection fromValue(String value)"
+          "ServerStreamPlanResponseConnection: public boolean equals(Object other)",
+          "ServerStreamPlanResponseConnection: public final class ServerStreamPlanResponseConnection",
+          "ServerStreamPlanResponseConnection: public int hashCode()",
+          "ServerStreamPlanResponseConnection: public static ServerStreamPlanResponseConnection fromValue(String value)",
+          "ServerStreamPlanResponseConnection: public static ServerStreamPlanResponseConnection[] values()"
         ],
         "python": [
           "ish.dto: class ServerStreamPlanResponseConnection(StrEnum)"
@@ -160322,10 +161428,13 @@
           "type ish.ServerStreamPlanResponseContentType string"
         ],
         "java": [
-          "ServerStreamPlanResponseContentType: enum-member UNKNOWN_VALUE",
+          "ServerStreamPlanResponseContentType: public String toString()",
           "ServerStreamPlanResponseContentType: public String value()",
-          "ServerStreamPlanResponseContentType: public enum ServerStreamPlanResponseContentType",
-          "ServerStreamPlanResponseContentType: public static ServerStreamPlanResponseContentType fromValue(String value)"
+          "ServerStreamPlanResponseContentType: public boolean equals(Object other)",
+          "ServerStreamPlanResponseContentType: public final class ServerStreamPlanResponseContentType",
+          "ServerStreamPlanResponseContentType: public int hashCode()",
+          "ServerStreamPlanResponseContentType: public static ServerStreamPlanResponseContentType fromValue(String value)",
+          "ServerStreamPlanResponseContentType: public static ServerStreamPlanResponseContentType[] values()"
         ],
         "python": [
           "ish.dto: class ServerStreamPlanResponseContentType(StrEnum)"
@@ -160421,9 +161530,13 @@
           "type ish.ServerStreamRecordRequestEventSource string"
         ],
         "java": [
+          "ServerStreamRecordRequestEventSource: public String toString()",
           "ServerStreamRecordRequestEventSource: public String value()",
-          "ServerStreamRecordRequestEventSource: public enum ServerStreamRecordRequestEventSource",
-          "ServerStreamRecordRequestEventSource: public static ServerStreamRecordRequestEventSource fromValue(String value)"
+          "ServerStreamRecordRequestEventSource: public boolean equals(Object other)",
+          "ServerStreamRecordRequestEventSource: public final class ServerStreamRecordRequestEventSource",
+          "ServerStreamRecordRequestEventSource: public int hashCode()",
+          "ServerStreamRecordRequestEventSource: public static ServerStreamRecordRequestEventSource fromValue(String value)",
+          "ServerStreamRecordRequestEventSource: public static ServerStreamRecordRequestEventSource[] values()"
         ],
         "python": [
           "ish.dto: class ServerStreamRecordRequestEventSource(StrEnum)"
@@ -160468,9 +161581,13 @@
           "type ish.ServerStreamRecordRequestFormat string"
         ],
         "java": [
+          "ServerStreamRecordRequestFormat: public String toString()",
           "ServerStreamRecordRequestFormat: public String value()",
-          "ServerStreamRecordRequestFormat: public enum ServerStreamRecordRequestFormat",
-          "ServerStreamRecordRequestFormat: public static ServerStreamRecordRequestFormat fromValue(String value)"
+          "ServerStreamRecordRequestFormat: public boolean equals(Object other)",
+          "ServerStreamRecordRequestFormat: public final class ServerStreamRecordRequestFormat",
+          "ServerStreamRecordRequestFormat: public int hashCode()",
+          "ServerStreamRecordRequestFormat: public static ServerStreamRecordRequestFormat fromValue(String value)",
+          "ServerStreamRecordRequestFormat: public static ServerStreamRecordRequestFormat[] values()"
         ],
         "python": [
           "ish.dto: class ServerStreamRecordRequestFormat(StrEnum)"
@@ -160772,9 +161889,13 @@
           "type ish.SideEffectCapabilityTier string"
         ],
         "java": [
+          "SideEffectCapabilityTier: public String toString()",
           "SideEffectCapabilityTier: public String value()",
-          "SideEffectCapabilityTier: public enum SideEffectCapabilityTier",
-          "SideEffectCapabilityTier: public static SideEffectCapabilityTier fromValue(String value)"
+          "SideEffectCapabilityTier: public boolean equals(Object other)",
+          "SideEffectCapabilityTier: public final class SideEffectCapabilityTier",
+          "SideEffectCapabilityTier: public int hashCode()",
+          "SideEffectCapabilityTier: public static SideEffectCapabilityTier fromValue(String value)",
+          "SideEffectCapabilityTier: public static SideEffectCapabilityTier[] values()"
         ],
         "python": [
           "ish.dto: class SideEffectCapabilityTier(StrEnum)"
@@ -160870,9 +161991,13 @@
           "type ish.SideEffectStatus string"
         ],
         "java": [
+          "SideEffectStatus: public String toString()",
           "SideEffectStatus: public String value()",
-          "SideEffectStatus: public enum SideEffectStatus",
-          "SideEffectStatus: public static SideEffectStatus fromValue(String value)"
+          "SideEffectStatus: public boolean equals(Object other)",
+          "SideEffectStatus: public final class SideEffectStatus",
+          "SideEffectStatus: public int hashCode()",
+          "SideEffectStatus: public static SideEffectStatus fromValue(String value)",
+          "SideEffectStatus: public static SideEffectStatus[] values()"
         ],
         "python": [
           "ish.dto: class SideEffectStatus(StrEnum)"
@@ -162987,9 +164112,13 @@
           "type ish.SkillsActivationTransitionRequestAction string"
         ],
         "java": [
+          "SkillsActivationTransitionRequestAction: public String toString()",
           "SkillsActivationTransitionRequestAction: public String value()",
-          "SkillsActivationTransitionRequestAction: public enum SkillsActivationTransitionRequestAction",
-          "SkillsActivationTransitionRequestAction: public static SkillsActivationTransitionRequestAction fromValue(String value)"
+          "SkillsActivationTransitionRequestAction: public boolean equals(Object other)",
+          "SkillsActivationTransitionRequestAction: public final class SkillsActivationTransitionRequestAction",
+          "SkillsActivationTransitionRequestAction: public int hashCode()",
+          "SkillsActivationTransitionRequestAction: public static SkillsActivationTransitionRequestAction fromValue(String value)",
+          "SkillsActivationTransitionRequestAction: public static SkillsActivationTransitionRequestAction[] values()"
         ],
         "python": [
           "ish.dto: class SkillsActivationTransitionRequestAction(StrEnum)"
@@ -164361,9 +165490,13 @@
           "type ish.SkillsPromptRequestCatalogFormat string"
         ],
         "java": [
+          "SkillsPromptRequestCatalogFormat: public String toString()",
           "SkillsPromptRequestCatalogFormat: public String value()",
-          "SkillsPromptRequestCatalogFormat: public enum SkillsPromptRequestCatalogFormat",
-          "SkillsPromptRequestCatalogFormat: public static SkillsPromptRequestCatalogFormat fromValue(String value)"
+          "SkillsPromptRequestCatalogFormat: public boolean equals(Object other)",
+          "SkillsPromptRequestCatalogFormat: public final class SkillsPromptRequestCatalogFormat",
+          "SkillsPromptRequestCatalogFormat: public int hashCode()",
+          "SkillsPromptRequestCatalogFormat: public static SkillsPromptRequestCatalogFormat fromValue(String value)",
+          "SkillsPromptRequestCatalogFormat: public static SkillsPromptRequestCatalogFormat[] values()"
         ],
         "python": [
           "ish.dto: class SkillsPromptRequestCatalogFormat(StrEnum)"
@@ -165535,10 +166668,13 @@
           "type ish.StateReducer string"
         ],
         "java": [
-          "StateReducer: enum-member UNKNOWN_VALUE",
+          "StateReducer: public String toString()",
           "StateReducer: public String value()",
-          "StateReducer: public enum StateReducer",
-          "StateReducer: public static StateReducer fromValue(String value)"
+          "StateReducer: public boolean equals(Object other)",
+          "StateReducer: public final class StateReducer",
+          "StateReducer: public int hashCode()",
+          "StateReducer: public static StateReducer fromValue(String value)",
+          "StateReducer: public static StateReducer[] values()"
         ],
         "python": [
           "ish.dto: class StateReducer(StrEnum)"
@@ -165918,6 +167054,108 @@
         ],
         "typescript": [
           "index: StorageConnector.scan(collection: string): StorageJsonObject[]"
+        ]
+      }
+    },
+    {
+      "id": "stream_demand_validate_request",
+      "parity_id": "streamdemandvalidaterequest",
+      "canonical_name": "stream_demand_validate_request",
+      "object": "stream_demand_validate_request",
+      "kind": "type",
+      "description": "Declares the canonical streamdemandvalidaterequest value, callback, error, or handle contract.",
+      "present_in_sdks": [
+        "csharp",
+        "go",
+        "java",
+        "python",
+        "typescript"
+      ],
+      "classification": "shared",
+      "behavior": {
+        "owner": "host_adapter_or_data_contract",
+        "operations": [],
+        "evidence": {
+          "csharp": [],
+          "go": [],
+          "java": [],
+          "python": [],
+          "typescript": []
+        },
+        "constraint": "No portable decisions, validation, or defaults may be implemented here."
+      },
+      "declaration_evidence": {
+        "csharp": [
+          "Types.g: public sealed record StreamDemandValidateRequest"
+        ],
+        "go": [
+          "func ish.(*StreamDemandValidateRequest) UnmarshalJSON(data []byte) error",
+          "type ish.StreamDemandValidateRequest struct"
+        ],
+        "java": [
+          "StreamDemandValidateRequest.Builder: public StreamDemandValidateRequest build()",
+          "StreamDemandValidateRequest: public Builder toBuilder()",
+          "StreamDemandValidateRequest: public record StreamDemandValidateRequest",
+          "StreamDemandValidateRequest: public static Builder builder()",
+          "StreamDemandValidateRequest: public static final class Builder"
+        ],
+        "python": [
+          "ish.dto: attribute StreamDemandValidateRequest.__slots__",
+          "ish.dto: class StreamDemandValidateRequest(_Dto)"
+        ],
+        "typescript": [
+          "index: export interface StreamDemandValidateRequest"
+        ]
+      }
+    },
+    {
+      "id": "stream_demand_validate_response",
+      "parity_id": "streamdemandvalidateresponse",
+      "canonical_name": "stream_demand_validate_response",
+      "object": "stream_demand_validate_response",
+      "kind": "type",
+      "description": "Declares the canonical streamdemandvalidateresponse value, callback, error, or handle contract.",
+      "present_in_sdks": [
+        "csharp",
+        "go",
+        "java",
+        "python",
+        "typescript"
+      ],
+      "classification": "shared",
+      "behavior": {
+        "owner": "host_adapter_or_data_contract",
+        "operations": [],
+        "evidence": {
+          "csharp": [],
+          "go": [],
+          "java": [],
+          "python": [],
+          "typescript": []
+        },
+        "constraint": "No portable decisions, validation, or defaults may be implemented here."
+      },
+      "declaration_evidence": {
+        "csharp": [
+          "Types.g: public sealed record StreamDemandValidateResponse"
+        ],
+        "go": [
+          "func ish.(*StreamDemandValidateResponse) UnmarshalJSON(data []byte) error",
+          "type ish.StreamDemandValidateResponse struct"
+        ],
+        "java": [
+          "StreamDemandValidateResponse.Builder: public StreamDemandValidateResponse build()",
+          "StreamDemandValidateResponse: public Builder toBuilder()",
+          "StreamDemandValidateResponse: public record StreamDemandValidateResponse",
+          "StreamDemandValidateResponse: public static Builder builder()",
+          "StreamDemandValidateResponse: public static final class Builder"
+        ],
+        "python": [
+          "ish.dto: attribute StreamDemandValidateResponse.__slots__",
+          "ish.dto: class StreamDemandValidateResponse(_Dto)"
+        ],
+        "typescript": [
+          "index: export interface StreamDemandValidateResponse"
         ]
       }
     },
@@ -167688,10 +168926,13 @@
           "type ish.SubagentGuardCheckResponseReason string"
         ],
         "java": [
-          "SubagentGuardCheckResponseReason: enum-member UNKNOWN_VALUE",
+          "SubagentGuardCheckResponseReason: public String toString()",
           "SubagentGuardCheckResponseReason: public String value()",
-          "SubagentGuardCheckResponseReason: public enum SubagentGuardCheckResponseReason",
-          "SubagentGuardCheckResponseReason: public static SubagentGuardCheckResponseReason fromValue(String value)"
+          "SubagentGuardCheckResponseReason: public boolean equals(Object other)",
+          "SubagentGuardCheckResponseReason: public final class SubagentGuardCheckResponseReason",
+          "SubagentGuardCheckResponseReason: public int hashCode()",
+          "SubagentGuardCheckResponseReason: public static SubagentGuardCheckResponseReason fromValue(String value)",
+          "SubagentGuardCheckResponseReason: public static SubagentGuardCheckResponseReason[] values()"
         ],
         "python": [
           "ish.dto: class SubagentGuardCheckResponseReason(StrEnum)"
@@ -172705,9 +173946,13 @@
           "type ish.TransactionalSideEffectRunRequestCapabilityTier string"
         ],
         "java": [
+          "TransactionalSideEffectRunRequestCapabilityTier: public String toString()",
           "TransactionalSideEffectRunRequestCapabilityTier: public String value()",
-          "TransactionalSideEffectRunRequestCapabilityTier: public enum TransactionalSideEffectRunRequestCapabilityTier",
-          "TransactionalSideEffectRunRequestCapabilityTier: public static TransactionalSideEffectRunRequestCapabilityTier fromValue(String value)"
+          "TransactionalSideEffectRunRequestCapabilityTier: public boolean equals(Object other)",
+          "TransactionalSideEffectRunRequestCapabilityTier: public final class TransactionalSideEffectRunRequestCapabilityTier",
+          "TransactionalSideEffectRunRequestCapabilityTier: public int hashCode()",
+          "TransactionalSideEffectRunRequestCapabilityTier: public static TransactionalSideEffectRunRequestCapabilityTier fromValue(String value)",
+          "TransactionalSideEffectRunRequestCapabilityTier: public static TransactionalSideEffectRunRequestCapabilityTier[] values()"
         ],
         "python": [
           "ish.dto: class TransactionalSideEffectRunRequestCapabilityTier(StrEnum)"
@@ -174898,10 +176143,13 @@
           "type ish.WorkflowGraphRunResponseStatus string"
         ],
         "java": [
-          "WorkflowGraphRunResponseStatus: enum-member UNKNOWN_VALUE",
+          "WorkflowGraphRunResponseStatus: public String toString()",
           "WorkflowGraphRunResponseStatus: public String value()",
-          "WorkflowGraphRunResponseStatus: public enum WorkflowGraphRunResponseStatus",
-          "WorkflowGraphRunResponseStatus: public static WorkflowGraphRunResponseStatus fromValue(String value)"
+          "WorkflowGraphRunResponseStatus: public boolean equals(Object other)",
+          "WorkflowGraphRunResponseStatus: public final class WorkflowGraphRunResponseStatus",
+          "WorkflowGraphRunResponseStatus: public int hashCode()",
+          "WorkflowGraphRunResponseStatus: public static WorkflowGraphRunResponseStatus fromValue(String value)",
+          "WorkflowGraphRunResponseStatus: public static WorkflowGraphRunResponseStatus[] values()"
         ],
         "python": [
           "ish.dto: class WorkflowGraphRunResponseStatus(StrEnum)"
@@ -175307,9 +176555,13 @@
           "type ish.WorkflowReconcileClaimRequestResolution string"
         ],
         "java": [
+          "WorkflowReconcileClaimRequestResolution: public String toString()",
           "WorkflowReconcileClaimRequestResolution: public String value()",
-          "WorkflowReconcileClaimRequestResolution: public enum WorkflowReconcileClaimRequestResolution",
-          "WorkflowReconcileClaimRequestResolution: public static WorkflowReconcileClaimRequestResolution fromValue(String value)"
+          "WorkflowReconcileClaimRequestResolution: public boolean equals(Object other)",
+          "WorkflowReconcileClaimRequestResolution: public final class WorkflowReconcileClaimRequestResolution",
+          "WorkflowReconcileClaimRequestResolution: public int hashCode()",
+          "WorkflowReconcileClaimRequestResolution: public static WorkflowReconcileClaimRequestResolution fromValue(String value)",
+          "WorkflowReconcileClaimRequestResolution: public static WorkflowReconcileClaimRequestResolution[] values()"
         ],
         "python": [
           "ish.dto: class WorkflowReconcileClaimRequestResolution(StrEnum)"
@@ -175405,10 +176657,13 @@
           "type ish.WorkflowReconcileClaimResponseResolution string"
         ],
         "java": [
-          "WorkflowReconcileClaimResponseResolution: enum-member UNKNOWN_VALUE",
+          "WorkflowReconcileClaimResponseResolution: public String toString()",
           "WorkflowReconcileClaimResponseResolution: public String value()",
-          "WorkflowReconcileClaimResponseResolution: public enum WorkflowReconcileClaimResponseResolution",
-          "WorkflowReconcileClaimResponseResolution: public static WorkflowReconcileClaimResponseResolution fromValue(String value)"
+          "WorkflowReconcileClaimResponseResolution: public boolean equals(Object other)",
+          "WorkflowReconcileClaimResponseResolution: public final class WorkflowReconcileClaimResponseResolution",
+          "WorkflowReconcileClaimResponseResolution: public int hashCode()",
+          "WorkflowReconcileClaimResponseResolution: public static WorkflowReconcileClaimResponseResolution fromValue(String value)",
+          "WorkflowReconcileClaimResponseResolution: public static WorkflowReconcileClaimResponseResolution[] values()"
         ],
         "python": [
           "ish.dto: class WorkflowReconcileClaimResponseResolution(StrEnum)"
@@ -175967,10 +177222,13 @@
           "type ish.WorkflowStepDecisionResponseDecision string"
         ],
         "java": [
-          "WorkflowStepDecisionResponseDecision: enum-member UNKNOWN_VALUE",
+          "WorkflowStepDecisionResponseDecision: public String toString()",
           "WorkflowStepDecisionResponseDecision: public String value()",
-          "WorkflowStepDecisionResponseDecision: public enum WorkflowStepDecisionResponseDecision",
-          "WorkflowStepDecisionResponseDecision: public static WorkflowStepDecisionResponseDecision fromValue(String value)"
+          "WorkflowStepDecisionResponseDecision: public boolean equals(Object other)",
+          "WorkflowStepDecisionResponseDecision: public final class WorkflowStepDecisionResponseDecision",
+          "WorkflowStepDecisionResponseDecision: public int hashCode()",
+          "WorkflowStepDecisionResponseDecision: public static WorkflowStepDecisionResponseDecision fromValue(String value)",
+          "WorkflowStepDecisionResponseDecision: public static WorkflowStepDecisionResponseDecision[] values()"
         ],
         "python": [
           "ish.dto: class WorkflowStepDecisionResponseDecision(StrEnum)"

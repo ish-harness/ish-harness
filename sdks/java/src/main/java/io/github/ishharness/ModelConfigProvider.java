@@ -5,31 +5,55 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. A value a newer Rust adds decodes as UNKNOWN_VALUE. */
-public enum ModelConfigProvider {
-  OPENAI_CHAT("openai_chat"),
-  OPENAI_RESPONSES("openai_responses"),
-  ANTHROPIC("anthropic"),
-  GEMINI("gemini"),
-  /** A value this SDK does not know, sent by a newer Rust; it has no schema string. */
-  UNKNOWN_VALUE(null);
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class ModelConfigProvider {
+  /** The schema string "openai_chat". */
+  public static final ModelConfigProvider OPENAI_CHAT = new ModelConfigProvider("openai_chat");
+  /** The schema string "openai_responses". */
+  public static final ModelConfigProvider OPENAI_RESPONSES = new ModelConfigProvider("openai_responses");
+  /** The schema string "anthropic". */
+  public static final ModelConfigProvider ANTHROPIC = new ModelConfigProvider("anthropic");
+  /** The schema string "gemini". */
+  public static final ModelConfigProvider GEMINI = new ModelConfigProvider("gemini");
+
+  private static final List<ModelConfigProvider> VALUES = List.of(OPENAI_CHAT, OPENAI_RESPONSES, ANTHROPIC, GEMINI);
 
   private final String value;
 
-  ModelConfigProvider(String value) {
+  private ModelConfigProvider(String value) {
     this.value = value;
   }
 
-  /** The schema string (null for UNKNOWN_VALUE). */
+  /** The schema string. */
   @JsonValue
   public String value() {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is UNKNOWN_VALUE. */
+  /** The known values, in schema order. */
+  public static ModelConfigProvider[] values() {
+    return VALUES.toArray(new ModelConfigProvider[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static ModelConfigProvider fromValue(String value) {
-    for (ModelConfigProvider candidate : values()) if (candidate.value != null && candidate.value.equals(value)) return candidate;
-    return UNKNOWN_VALUE;
+    for (ModelConfigProvider candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new ModelConfigProvider(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof ModelConfigProvider that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

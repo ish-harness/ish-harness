@@ -10,7 +10,7 @@ public final class CodeEvaluator {
   private final IshClient client;
 
   public CodeEvaluator(IshClient client) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
   }
 
   /** Calls Rust operation 'sandbox.eval_expression'. Returns the response's 'output' field. */

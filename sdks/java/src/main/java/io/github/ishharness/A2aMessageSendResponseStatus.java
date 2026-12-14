@@ -5,30 +5,53 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. A value a newer Rust adds decodes as UNKNOWN_VALUE. */
-public enum A2aMessageSendResponseStatus {
-  DISPATCHED("dispatched"),
-  UNKNOWN_RECIPIENT("unknown_recipient"),
-  HISTORY_FULL("history_full"),
-  /** A value this SDK does not know, sent by a newer Rust; it has no schema string. */
-  UNKNOWN_VALUE(null);
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class A2aMessageSendResponseStatus {
+  /** The schema string "dispatched". */
+  public static final A2aMessageSendResponseStatus DISPATCHED = new A2aMessageSendResponseStatus("dispatched");
+  /** The schema string "unknown_recipient". */
+  public static final A2aMessageSendResponseStatus UNKNOWN_RECIPIENT = new A2aMessageSendResponseStatus("unknown_recipient");
+  /** The schema string "history_full". */
+  public static final A2aMessageSendResponseStatus HISTORY_FULL = new A2aMessageSendResponseStatus("history_full");
+
+  private static final List<A2aMessageSendResponseStatus> VALUES = List.of(DISPATCHED, UNKNOWN_RECIPIENT, HISTORY_FULL);
 
   private final String value;
 
-  A2aMessageSendResponseStatus(String value) {
+  private A2aMessageSendResponseStatus(String value) {
     this.value = value;
   }
 
-  /** The schema string (null for UNKNOWN_VALUE). */
+  /** The schema string. */
   @JsonValue
   public String value() {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is UNKNOWN_VALUE. */
+  /** The known values, in schema order. */
+  public static A2aMessageSendResponseStatus[] values() {
+    return VALUES.toArray(new A2aMessageSendResponseStatus[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static A2aMessageSendResponseStatus fromValue(String value) {
-    for (A2aMessageSendResponseStatus candidate : values()) if (candidate.value != null && candidate.value.equals(value)) return candidate;
-    return UNKNOWN_VALUE;
+    for (A2aMessageSendResponseStatus candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new A2aMessageSendResponseStatus(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof A2aMessageSendResponseStatus that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

@@ -18,7 +18,7 @@ public final class McpClient implements AutoCloseable, RustHandle {
   }
 
   private McpClient(IshClient client, McpTransportStartResponse created) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.handle = created.handle();
     this.transport = created.transport();
   }
@@ -29,7 +29,7 @@ public final class McpClient implements AutoCloseable, RustHandle {
   }
 
   private McpClient(IshClient client, String handle) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.handle = handle;
     this.transport = null;
   }

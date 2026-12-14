@@ -112,8 +112,9 @@ async def test_close_cancels_running_jobs_and_register_subagent_adds_a_handler()
     fleet = AsyncDelegationFleet()
     fleet.register_subagent("slow", slow)
     fleet.register_subagent("sync", lambda prompt: f"sync:{prompt}")
-    with pytest.raises(TypeError):
+    with pytest.raises(IshError, match="subagent callback must be callable") as refused:
         fleet.register_subagent("bad", "not callable")
+    assert refused.value.code == "invalid_argument"
     with pytest.raises(IshError, match="subagent name must not be blank"):
         fleet.register_subagent("", lambda prompt: prompt)
     done = fleet.launch("sync", "x")["job"]["job_id"]

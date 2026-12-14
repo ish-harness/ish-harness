@@ -5,14 +5,18 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum SkillsActivationTransitionRequestAction {
-  ACTIVATE("activate"),
-  DEACTIVATE("deactivate");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class SkillsActivationTransitionRequestAction {
+  /** The schema string "activate". */
+  public static final SkillsActivationTransitionRequestAction ACTIVATE = new SkillsActivationTransitionRequestAction("activate");
+  /** The schema string "deactivate". */
+  public static final SkillsActivationTransitionRequestAction DEACTIVATE = new SkillsActivationTransitionRequestAction("deactivate");
+
+  private static final List<SkillsActivationTransitionRequestAction> VALUES = List.of(ACTIVATE, DEACTIVATE);
 
   private final String value;
 
-  SkillsActivationTransitionRequestAction(String value) {
+  private SkillsActivationTransitionRequestAction(String value) {
     this.value = value;
   }
 
@@ -22,10 +26,30 @@ public enum SkillsActivationTransitionRequestAction {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static SkillsActivationTransitionRequestAction[] values() {
+    return VALUES.toArray(new SkillsActivationTransitionRequestAction[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static SkillsActivationTransitionRequestAction fromValue(String value) {
-    for (SkillsActivationTransitionRequestAction candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown SkillsActivationTransitionRequestAction value: " + value);
+    for (SkillsActivationTransitionRequestAction candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new SkillsActivationTransitionRequestAction(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof SkillsActivationTransitionRequestAction that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

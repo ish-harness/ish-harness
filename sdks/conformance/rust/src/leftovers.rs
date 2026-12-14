@@ -681,22 +681,38 @@ pub fn host_handler_forms() -> Value {
     out
 }
 
-/// `blocking_call_in_async_context`: Rust's refusal of a blocking call made on a thread running an
-/// asynchronous event loop (operation host.blocking_call_in_async_context).
-pub fn blocking_call_in_async_context() -> Value {
-    let refused = call(
-        "host.blocking_call_in_async_context",
-        json!({"call": "Agent.run"}),
-    );
-    let catalog: Value = serde_json::from_str(include_str!(
-        "../../../../crates/ish-core/schemas/error-codes.json"
-    ))
-    .unwrap();
-    let code = refused["code"].as_str().unwrap_or_default().to_owned();
+/// `callable_requirements`: what Rust answers when the host reports it was given no callable handler or generate
+/// function (operation host.value.require, rule callable); every SDK reports the same fact and raises this error.
+pub fn callable_requirements() -> Value {
+    let refused = |role: &str| {
+        let out = call(
+            "host.value.require",
+            json!({"rule": "callable", "name": role, "kind": "null"}),
+        );
+        json!({"code": out["code"], "message": out["error"]})
+    };
+    json!({"handler": refused("handler"), "generate": refused("generate")})
+}
+
+/// `host_argument_checks`: what Rust answers when the host reports a value it cannot hand over (a wrong sandbox, a host
+/// provider given as a model, an option no primitive takes); every SDK reports the same facts and raises these errors.
+pub fn host_argument_checks() -> Value {
+    let refused = |op: &str, payload: Value| {
+        let out = call(op, payload);
+        json!({"code": out["code"], "message": out["error"]})
+    };
     json!({
-        "code": code,
-        "type": catalog["codes"][&code]["type"],
-        "message": refused["error"],
-        "details": refused["details"],
+        "sandbox_or_path": refused(
+            "host.value.require",
+            json!({"rule": "sandbox_or_path", "kind": "number", "matches": false}),
+        ),
+        "model_argument": refused(
+            "model.argument.check",
+            json!({"field": "model", "host_provider": true, "config": false}),
+        ),
+        "options": refused(
+            "host.options.validate",
+            json!({"kind": "host_subagent", "options": ["bogus"]}),
+        ),
     })
 }

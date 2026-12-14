@@ -4828,94 +4828,6 @@
           }
         },
         {
-          "id": "8cf0f448c3cdbd140ea1994134235e248c21efb3286266518295adb07b03b5b8",
-          "sdk": "python",
-          "public_path": "ish.errors.BlockingCallInAsyncContextError",
-          "audit": {
-            "sdk": "python",
-            "public_path": "ish.errors.BlockingCallInAsyncContextError",
-            "kind": "type",
-            "exclusion": "non_callable_surface_member"
-          }
-        },
-        {
-          "id": "c35a071ba5235044035d0a089035765060250efbc88712d781dd2d4c430da22c",
-          "sdk": "python",
-          "public_path": "ish.errors.BlockingCallInAsyncContextError.call",
-          "audit": {
-            "sdk": "python",
-            "public_path": "ish.errors.BlockingCallInAsyncContextError.call",
-            "kind": "property",
-            "exclusion": "dto"
-          }
-        },
-        {
-          "id": "58a7457b4662311f609adca1b34f1e56b1fa8f3d773e9791d0e1da73eb52de8d",
-          "sdk": "python",
-          "public_path": "ish.errors.BlockingCallInAsyncContextError.callback_id",
-          "audit": {
-            "sdk": "python",
-            "public_path": "ish.errors.BlockingCallInAsyncContextError.callback_id",
-            "kind": "property",
-            "exclusion": "dto"
-          }
-        },
-        {
-          "id": "7e2b65fc0c87e903f079f79da24b7c2282a77b3dae0cf432c529be9094dd9650",
-          "sdk": "python",
-          "public_path": "ish.errors.BlockingCallInAsyncContextError.callback_kind",
-          "audit": {
-            "sdk": "python",
-            "public_path": "ish.errors.BlockingCallInAsyncContextError.callback_kind",
-            "kind": "property",
-            "exclusion": "dto"
-          }
-        },
-        {
-          "id": "b7c17f9bf9a2af9d28860d3238498483ed4b2ce4f9f3f446c2422aa1e99bfe3d",
-          "sdk": "python",
-          "public_path": "ish.errors.BlockingCallInAsyncContextError.callback_name",
-          "audit": {
-            "sdk": "python",
-            "public_path": "ish.errors.BlockingCallInAsyncContextError.callback_name",
-            "kind": "property",
-            "exclusion": "dto"
-          }
-        },
-        {
-          "id": "00af76d176fc11826dbe2fec72eb9fde2f7b2d7acf44d14ef5b4dd9bbcfd21aa",
-          "sdk": "typescript",
-          "public_path": "ish.BlockingCallInAsyncContextError",
-          "audit": {
-            "sdk": "typescript",
-            "public_path": "ish.BlockingCallInAsyncContextError",
-            "kind": "type",
-            "exclusion": "non_callable_surface_member"
-          }
-        },
-        {
-          "id": "4d0467427d6b302848bd97b64c127e819b0d645d26b6216bbe653b4554ca96e4",
-          "sdk": "typescript",
-          "public_path": "ish.BlockingCallInAsyncContextError.call",
-          "audit": {
-            "sdk": "typescript",
-            "public_path": "ish.BlockingCallInAsyncContextError.call",
-            "kind": "GetAccessor",
-            "exclusion": "dto"
-          }
-        },
-        {
-          "id": "66a3d4d0b9c8ec669787e65b4d760e01a8d1a795cdb171511f07fa1b1930b79f",
-          "sdk": "typescript",
-          "public_path": "ish.BlockingCallInAsyncContextError.code",
-          "audit": {
-            "sdk": "typescript",
-            "public_path": "ish.BlockingCallInAsyncContextError.code",
-            "kind": "PropertyDeclaration",
-            "exclusion": "non_callable_surface_member"
-          }
-        },
-        {
           "id": "f404332156695f2977f7aec36e2915d2bac065f83c78dd4bbff026e831ee00de",
           "sdk": "python",
           "public_path": "ish.errors.AmbiguityError.__init__",
@@ -4966,17 +4878,6 @@
           "audit": {
             "sdk": "python",
             "public_path": "ish.errors.BlobNotFoundError.__init__",
-            "kind": "constructor",
-            "exclusion": "non_callable_surface_member"
-          }
-        },
-        {
-          "id": "3c544809956159f31b3f7662236ecd94186ca2651bbb0f86766af3e10e305ab4",
-          "sdk": "python",
-          "public_path": "ish.errors.BlockingCallInAsyncContextError.__init__",
-          "audit": {
-            "sdk": "python",
-            "public_path": "ish.errors.BlockingCallInAsyncContextError.__init__",
             "kind": "constructor",
             "exclusion": "non_callable_surface_member"
           }
@@ -5692,17 +5593,6 @@
           "audit": {
             "sdk": "typescript",
             "public_path": "ish.BlobNotFoundError.<call-signature>",
-            "kind": "Constructor",
-            "exclusion": "non_callable_surface_member"
-          }
-        },
-        {
-          "id": "2078e34d94be4d697fff611391546a7ac6902297e27c02783bc11dcd2a229472",
-          "sdk": "typescript",
-          "public_path": "ish.BlockingCallInAsyncContextError.<call-signature>",
-          "audit": {
-            "sdk": "typescript",
-            "public_path": "ish.BlockingCallInAsyncContextError.<call-signature>",
             "kind": "Constructor",
             "exclusion": "non_callable_surface_member"
           }
@@ -8559,7 +8449,7 @@
             "public_path": "ish.filesystem_tools",
             "kind": "function-export",
             "source_path": "sdks/python/src/ish/integrations/sandbox.py",
-            "body_sha256": "d29e22ebac573d1da0092b5c940149ece6f22b384ab80ba50e83284607b2b0a8",
+            "body_sha256": "23f743228104056a1408b6296e23e63b32c74717785332895c607517f0dd72ce",
             "classification": "rust_call_path"
           }
         },
@@ -9054,8 +8944,8 @@
             "public_path": "ish.integrations.models.HostModelProvider.of",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/models.py",
-            "body_sha256": "aedeb3ebd417097c3fa4c5531cbe33002a02bb12562def7c3eec74ddc61a75db",
-            "classification": "host_adapter:async_callback"
+            "body_sha256": "b84aed63ee14b3ce874a055ec57466187cb4e5be1e70fb8a8b9c4d6f04e34753",
+            "classification": "rust_call_path"
           }
         },
         {
@@ -9157,7 +9047,7 @@
             "public_path": "ish.HostModelProvider.of",
             "kind": "MethodDeclaration",
             "source_path": "sdks/typescript/src/index.ts",
-            "body_sha256": "440f358228372c0b8f5fde4e69101c7653ffab3bebe444bf5960e5805fde3987",
+            "body_sha256": "1244d2f6acc189e95c1ae65dbf774767b748f9ea6a4c9a0bdd5685fbfa2899da",
             "classification": "rust_call_path"
           }
         },
@@ -9464,7 +9354,7 @@
             "public_path": "ish.integrations.protocols.hosts.A2ARouter.register_endpoint",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/protocols/hosts.py",
-            "body_sha256": "1f345f1ad02c4c1c674cce1234856ecdc9f1009d5f9a448dac2e8c7f54ea711d",
+            "body_sha256": "33127794a17920c508b9bcd933ced9433df8f63d87951e051b9dae34f1ec383d",
             "classification": "rust_call_path"
           }
         },
@@ -9503,7 +9393,7 @@
             "public_path": "ish.integrations.protocols.hosts.A2ARouter.send",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/protocols/hosts.py",
-            "body_sha256": "f078d27bc58edf9fc01843cd180730c1f12adcd6176b50d1264efd2ae2b588c6",
+            "body_sha256": "d86cac3c595a1ed53a0f45248d35c2a1fcfd436cb2911860b960ac597732a515",
             "classification": "rust_call_path"
           }
         },
@@ -9577,7 +9467,7 @@
             "public_path": "ish.integrations.protocols.hosts.ACPServer.handle_rpc",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/protocols/hosts.py",
-            "body_sha256": "e7929faf27d34498fbe0915ebe13608740f9ecaac1e830e893d2fca9c515c7c9",
+            "body_sha256": "02baf8bf9c4c5e0f2aead61bdc6f79882119b05962692ba3a6124c1af01a860b",
             "classification": "rust_call_path"
           }
         },
@@ -9614,8 +9504,8 @@
             "public_path": "ish.integrations.protocols.hosts.McpServer.add_prompt",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/protocols/hosts.py",
-            "body_sha256": "ba83c5f034ae43174e27f8b4d5cf564628c720d147e246da35fc81ac36ef4ec1",
-            "classification": "host_adapter:host_callback_registration"
+            "body_sha256": "5acf6e94f50e3a6a481b1bee1cab0df2c6798eaf3deb846bf349c56741c072b8",
+            "classification": "rust_call_path"
           }
         },
         {
@@ -9627,7 +9517,7 @@
             "public_path": "ish.integrations.protocols.hosts.McpServer.add_resource",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/protocols/hosts.py",
-            "body_sha256": "bf5eae4ca656650d1c395001b62336dc354d9a4200682b8da9845ce59962dbb9",
+            "body_sha256": "4642e7cda5c3605b1bc9bee4fd303442166db0f08e952c6d77df8513dea7ed90",
             "classification": "rust_call_path"
           }
         },
@@ -9640,7 +9530,7 @@
             "public_path": "ish.integrations.protocols.hosts.McpServer.add_template",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/protocols/hosts.py",
-            "body_sha256": "4e31e3094f570d16a224c8c8ec91ec6472b19ec3c4a159174ab3db811a32755e",
+            "body_sha256": "be1117438bfc9449217f59c06c0cbb4a225fcc2c1216678c17348a13859b067f",
             "classification": "rust_call_path"
           }
         },
@@ -9653,8 +9543,8 @@
             "public_path": "ish.integrations.protocols.hosts.McpServer.add_tool",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/protocols/hosts.py",
-            "body_sha256": "8043d41edf85e5d3a6ac5beea30a749a677631d58d2d31ee92cd876fb0552010",
-            "classification": "host_adapter:host_callback_registration"
+            "body_sha256": "ccfad1a02d866c4ecb60d542af14cf36b9a3f345bc69dfdb620fd2757f2035a4",
+            "classification": "rust_call_path"
           }
         },
         {
@@ -9677,7 +9567,7 @@
             "public_path": "ish.integrations.protocols.hosts.McpServer.handle_request",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/protocols/hosts.py",
-            "body_sha256": "6eb2402599c74479fbd500112f885afd0d0de60dd092f175b68dd4c90ec72bfc",
+            "body_sha256": "ea9a4e0a572d5cad0e3af6e631fba80a3b5954011d2bc2896def85f7d05048b6",
             "classification": "rust_call_path"
           }
         },
@@ -9690,7 +9580,7 @@
             "public_path": "ish.integrations.protocols.hosts.McpServer.serve_stdio",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/protocols/hosts.py",
-            "body_sha256": "d780766d7384109687a7430efa2b71bfc0d2fcba2a8c46104997d671d93484ba",
+            "body_sha256": "e818223cb305cdf0dcf55b39eda466e7a3a0d4bbde8e58b39ae2ac5602a7940f",
             "classification": "rust_call_path"
           }
         },
@@ -9788,8 +9678,8 @@
             "public_path": "ish.McpServer.addPrompt",
             "kind": "MethodDeclaration",
             "source_path": "sdks/typescript/src/index.ts",
-            "body_sha256": "9b70a8fc0b0b0cc9d2d28eeaf8280acbe208b1db3b474e696f28a3defa6db584",
-            "classification": "host_adapter:host_callback_registration"
+            "body_sha256": "682c2d89db09783a9c870aa4ec4e225e66e4cfa51c39ed16fadfb754de6b0d4b",
+            "classification": "rust_call_path"
           }
         },
         {
@@ -9801,8 +9691,8 @@
             "public_path": "ish.McpServer.addResource",
             "kind": "MethodDeclaration",
             "source_path": "sdks/typescript/src/index.ts",
-            "body_sha256": "45a276cc3581f96d40fb493818f2e0d5ce9f205bf4c2a966c4899ad7f076c1da",
-            "classification": "host_adapter:host_callback_registration"
+            "body_sha256": "2554baac7699ac62814cd9dd5243869c1e10688d2168c88a1c9b621de04014bd",
+            "classification": "rust_call_path"
           }
         },
         {
@@ -9814,8 +9704,8 @@
             "public_path": "ish.McpServer.addTemplate",
             "kind": "MethodDeclaration",
             "source_path": "sdks/typescript/src/index.ts",
-            "body_sha256": "cb4115f2cbeb9a1aac43fab810a7548931334aead9f16e9f744f92cd18cdc771",
-            "classification": "host_adapter:host_callback_registration"
+            "body_sha256": "957ed3d9a5cf9e8741863085783a1545a060d2e2e0106e45c0d6de673501b723",
+            "classification": "rust_call_path"
           }
         },
         {
@@ -9827,8 +9717,8 @@
             "public_path": "ish.McpServer.addTool",
             "kind": "MethodDeclaration",
             "source_path": "sdks/typescript/src/index.ts",
-            "body_sha256": "534da7fca23ab5e3a33e5bd269d35cac969832875e27767216911893a82d1b63",
-            "classification": "host_adapter:host_callback_registration"
+            "body_sha256": "2ca73cb0ea5cabcf3d7f80b0d05cdd7762e2bde0840ca7ddc0340234bdd9f267",
+            "classification": "rust_call_path"
           }
         },
         {
@@ -12261,7 +12151,7 @@
       "category": "async_callback",
       "reason": "Reviewed exact method body: host-side work is restricted to argument/result serialization or the declared callback/runtime boundary; Rust owns portable decisions and state transitions.",
       "body_hashes": {
-        "8ea993928460593403db636f7a5b41ad6417f5364299616013806a462e51d1aa": "600daa186b531ad386a33571e445ef80a7b64345d01a7d9fd72548800130975a"
+        "8ea993928460593403db636f7a5b41ad6417f5364299616013806a462e51d1aa": "a63adfa692ce4b843de783fcfd05a802f506f642d427242bfed793b90c21118c"
       },
       "abstract_member_ids": {}
     },
@@ -12357,7 +12247,7 @@
       "reason": "Generated protocol host (host-callbacks.json): records the descriptor and the host handler Rust dispatches to; Rust owns listing, dispatch and first-registration-wins.",
       "mode": "host_callback_registration",
       "body_hashes": {
-        "e2b2fbec46026926b5b0cd7cf9214fe0740951ab4b59a3aaf0afe3fe43642751": "ba83c5f034ae43174e27f8b4d5cf564628c720d147e246da35fc81ac36ef4ec1"
+        "e2b2fbec46026926b5b0cd7cf9214fe0740951ab4b59a3aaf0afe3fe43642751": "5acf6e94f50e3a6a481b1bee1cab0df2c6798eaf3deb846bf349c56741c072b8"
       },
       "abstract_member_ids": {}
     },
@@ -12369,7 +12259,7 @@
       "reason": "Generated protocol host (host-callbacks.json): records the descriptor and the host handler Rust dispatches to; Rust owns listing, dispatch and first-registration-wins.",
       "mode": "host_callback_registration",
       "body_hashes": {
-        "2755bf3d791fc92ba081731f878dff90583d6deaf13920b784dc44ea89207800": "8043d41edf85e5d3a6ac5beea30a749a677631d58d2d31ee92cd876fb0552010"
+        "2755bf3d791fc92ba081731f878dff90583d6deaf13920b784dc44ea89207800": "ccfad1a02d866c4ecb60d542af14cf36b9a3f345bc69dfdb620fd2757f2035a4"
       },
       "abstract_member_ids": {}
     },
@@ -12441,7 +12331,7 @@
       "reason": "Generated protocol host (host-callbacks.json): records the descriptor and the host handler Rust dispatches to; Rust owns listing, dispatch and first-registration-wins.",
       "mode": "host_callback_registration",
       "body_hashes": {
-        "1dd0473da3f3b4cdd72c182e31b9feaee6613ff05065677183ce0c73e9d63876": "9b70a8fc0b0b0cc9d2d28eeaf8280acbe208b1db3b474e696f28a3defa6db584"
+        "1dd0473da3f3b4cdd72c182e31b9feaee6613ff05065677183ce0c73e9d63876": "682c2d89db09783a9c870aa4ec4e225e66e4cfa51c39ed16fadfb754de6b0d4b"
       },
       "abstract_member_ids": {}
     },
@@ -12453,7 +12343,7 @@
       "reason": "Generated protocol host (host-callbacks.json): records the descriptor and the host handler Rust dispatches to; Rust owns listing, dispatch and first-registration-wins.",
       "mode": "host_callback_registration",
       "body_hashes": {
-        "557943c35c81d64e4481bfe5e46986f379834e6dbb65c142eaa671f321b7bd91": "45a276cc3581f96d40fb493818f2e0d5ce9f205bf4c2a966c4899ad7f076c1da"
+        "557943c35c81d64e4481bfe5e46986f379834e6dbb65c142eaa671f321b7bd91": "2554baac7699ac62814cd9dd5243869c1e10688d2168c88a1c9b621de04014bd"
       },
       "abstract_member_ids": {}
     },
@@ -12465,7 +12355,7 @@
       "reason": "Generated protocol host (host-callbacks.json): records the descriptor and the host handler Rust dispatches to; Rust owns listing, dispatch and first-registration-wins.",
       "mode": "host_callback_registration",
       "body_hashes": {
-        "c0d8804b015b02a82a9b21d4760f8072918f20d73e1d339038e286e89fae8038": "cb4115f2cbeb9a1aac43fab810a7548931334aead9f16e9f744f92cd18cdc771"
+        "c0d8804b015b02a82a9b21d4760f8072918f20d73e1d339038e286e89fae8038": "957ed3d9a5cf9e8741863085783a1545a060d2e2e0106e45c0d6de673501b723"
       },
       "abstract_member_ids": {}
     },
@@ -12477,7 +12367,7 @@
       "reason": "Generated protocol host (host-callbacks.json): records the descriptor and the host handler Rust dispatches to; Rust owns listing, dispatch and first-registration-wins.",
       "mode": "host_callback_registration",
       "body_hashes": {
-        "3abcaea9df2ef7c1449827dcbc545789cf55b75d326e5da4aa7b9325a929be0c": "534da7fca23ab5e3a33e5bd269d35cac969832875e27767216911893a82d1b63"
+        "3abcaea9df2ef7c1449827dcbc545789cf55b75d326e5da4aa7b9325a929be0c": "2ca73cb0ea5cabcf3d7f80b0d05cdd7762e2bde0840ca7ddc0340234bdd9f267"
       },
       "abstract_member_ids": {}
     },
@@ -12919,6 +12809,34 @@
       "name": "contextStoreAgentMetadata",
       "category": "ffi_lifecycle",
       "reason": "Weak-key host metadata adapter keeps Rust-owned ContextStore handles associated with their invocation payload."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ish/types_gen.go",
+      "name": "dataBlobCacheStatsRequestKeys",
+      "category": "ffi_lifecycle",
+      "reason": "Generated fixed JSON-object key metadata used only to marshal the DataBlobCacheStats request across the Rust ABI."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ish/types_gen.go",
+      "name": "dataBlobCacheStatsResponseKeys",
+      "category": "ffi_lifecycle",
+      "reason": "Generated fixed JSON-object key metadata used only to decode the DataBlobCacheStats response from the Rust ABI."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ish/types_gen.go",
+      "name": "skillsActivateStatelessResponseKeys",
+      "category": "ffi_lifecycle",
+      "reason": "Generated fixed JSON-object key metadata used only to decode the SkillsActivateStateless response from the Rust ABI."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ish/types_gen.go",
+      "name": "callWithHandlersResponseKeys",
+      "category": "ffi_lifecycle",
+      "reason": "Generated fixed JSON-object key metadata used only to decode the CallWithHandlers response from the Rust ABI."
     }
   ],
   "dto_members": [
@@ -15422,41 +15340,6 @@
       "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
     },
     {
-      "id": "58a7457b4662311f609adca1b34f1e56b1fa8f3d773e9791d0e1da73eb52de8d",
-      "sdk": "python",
-      "type": "BlockingCallInAsyncContextError",
-      "public_path": "ish.errors.BlockingCallInAsyncContextError.callback_id",
-      "reason": "Typed view of a failed Rust envelope: the accessor reads one member of the error's Rust-reported `details` (code catalogue crates/ish-core/schemas/error-codes.json); no Rust call, policy or state transition."
-    },
-    {
-      "id": "7e2b65fc0c87e903f079f79da24b7c2282a77b3dae0cf432c529be9094dd9650",
-      "sdk": "python",
-      "type": "BlockingCallInAsyncContextError",
-      "public_path": "ish.errors.BlockingCallInAsyncContextError.callback_kind",
-      "reason": "Typed view of a failed Rust envelope: the accessor reads one member of the error's Rust-reported `details` (code catalogue crates/ish-core/schemas/error-codes.json); no Rust call, policy or state transition."
-    },
-    {
-      "id": "b7c17f9bf9a2af9d28860d3238498483ed4b2ce4f9f3f446c2422aa1e99bfe3d",
-      "sdk": "python",
-      "type": "BlockingCallInAsyncContextError",
-      "public_path": "ish.errors.BlockingCallInAsyncContextError.callback_name",
-      "reason": "Typed view of a failed Rust envelope: the accessor reads one member of the error's Rust-reported `details` (code catalogue crates/ish-core/schemas/error-codes.json); no Rust call, policy or state transition."
-    },
-    {
-      "id": "c35a071ba5235044035d0a089035765060250efbc88712d781dd2d4c430da22c",
-      "sdk": "python",
-      "type": "BlockingCallInAsyncContextError",
-      "public_path": "ish.errors.BlockingCallInAsyncContextError.call",
-      "reason": "Typed view of a failed Rust envelope: the accessor reads one member of the error's Rust-reported `details` (code catalogue crates/ish-core/schemas/error-codes.json); no Rust call, policy or state transition."
-    },
-    {
-      "id": "4d0467427d6b302848bd97b64c127e819b0d645d26b6216bbe653b4554ca96e4",
-      "sdk": "typescript",
-      "type": "BlockingCallInAsyncContextError",
-      "public_path": "ish.BlockingCallInAsyncContextError.call",
-      "reason": "Typed view of a failed Rust envelope: the accessor reads one member of the error's Rust-reported `details` (code catalogue crates/ish-core/schemas/error-codes.json); no Rust call, policy or state transition."
-    },
-    {
       "id": "d66c5ea55520d33a46228af6439f9a537a1b160787272ca0391e22bd3ab60e4d",
       "sdk": "python",
       "type": "Condition",
@@ -16332,6 +16215,1386 @@
       "reason": "The synchronous push form of Rust's pull stream: pulls each event (agent.stream.advance), hands it to the host callback, and reports a callback failure through agent.stream.close; Rust decides the run's outcome.",
       "branch_budget": 4,
       "branch_reason": "The pull loop, skipping events after a consumer failure, and attaching the consumer's error as the cause of Rust's stream_handler_failed error."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Agent.g.cs",
+      "name": "ToolTable",
+      "category": "async_callback",
+      "reason": "Collects host tool and subagent callback objects so Rust can call them by name; Rust rejects duplicate portable declarations.",
+      "branch_budget": 4,
+      "branch_reason": "Two host callback kinds are collected and the generated callback table exposes empty-state facts; no portable routing decision is made."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Client.g.cs",
+      "name": "DecodeEnvelope",
+      "category": "ffi_lifecycle",
+      "reason": "Decodes the Rust response envelope and attaches the original host callback exception as its cause.",
+      "branch_budget": 4,
+      "branch_reason": "JSON decode, envelope shape, success data, and Rust failure are the four C-ABI marshalling outcomes."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Server.g.cs",
+      "name": "Lifted",
+      "category": "http_server",
+      "reason": "Lifts each optional blocking HTTP adapter callback into its host async-runtime form; Rust still owns routing and results.",
+      "branch_budget": 6,
+      "branch_reason": "One presence check for each optional host transport callback."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Server.g.cs",
+      "name": "Register",
+      "category": "http_server",
+      "reason": "Registers only the HTTP transport callbacks supplied by the host so Rust can dispatch them.",
+      "branch_budget": 6,
+      "branch_reason": "One registration check for each optional host transport callback."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/kernel/Kernel.cs",
+      "name": "Notify",
+      "category": "async_callback",
+      "reason": "Receives Rust completion notifications and dispatches them onto the host task runtime.",
+      "branch_budget": 6,
+      "branch_reason": "Notification kind, callback presence, cancellation, and task completion are host async-runtime plumbing."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/kernel/Kernel.cs",
+      "name": "anonymous_function_at_139",
+      "category": "async_callback",
+      "reason": "Runs a Rust-requested host callback on the .NET task runtime and returns its completion to Rust.",
+      "branch_budget": 4,
+      "branch_reason": "Host handler lookup and task success/failure completion paths only."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ish/agent_gen.go",
+      "name": "settle",
+      "category": "async_callback",
+      "reason": "Waits for a host Future or returns a synchronous host callback result, honoring host context cancellation.",
+      "branch_budget": 4,
+      "branch_reason": "Synchronous result, future result, callback failure, and cancellation are host async bridging."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ish/agent_gen.go",
+      "name": "serve",
+      "category": "async_callback",
+      "reason": "Dispatches callback names requested by Rust to the corresponding host model, event, tool, subagent, or persistence handler.",
+      "branch_budget": 5,
+      "branch_reason": "The branches are the host callback kinds published by Rust, not SDK-owned portable policy."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ish/host_gen.go",
+      "name": "anonymous_function_at_339",
+      "category": "ffi_lifecycle",
+      "reason": "Reads bytes from the host stdio transport and base64-encodes them for Rust's protocol server.",
+      "branch_budget": 4,
+      "branch_reason": "Read bytes, EOF, host I/O failure, and retry are native transport I/O outcomes."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ish/runtime_gen.go",
+      "name": "markNonFinite",
+      "category": "ffi_lifecycle",
+      "reason": "Marshals host non-finite floating-point values into JSON markers so Rust can apply the portable JSON rule.",
+      "branch_budget": 8,
+      "branch_reason": "The branches distinguish host reflection kinds and IEEE non-finite representations during JSON encoding."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ish/server_gen.go",
+      "name": "blocking",
+      "category": "http_server",
+      "reason": "Adapts optional asynchronous HTTP transport callbacks to the blocking host form while Rust owns server routing.",
+      "branch_budget": 6,
+      "branch_reason": "One presence check per optional host HTTP callback."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ish/workflow_gen.go",
+      "name": "anonymous_function_at_463",
+      "category": "storage_connector",
+      "reason": "Dispatches storage and workflow-persistence callback requests from Rust to the attached Go host interfaces.",
+      "branch_budget": 6,
+      "branch_reason": "The branches select host interface methods named by Rust and marshal their results."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/AsyncDelegationFleet.java",
+      "name": "anonymous_function_at_34",
+      "category": "async_callback",
+      "reason": "Waits for a host CompletionStage and bridges interruption, cancellation, and its cause to Rust.",
+      "branch_budget": 4,
+      "branch_reason": "Completion, interruption, cancellation, and exceptional completion are Java async-runtime plumbing."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "name": "awaitStage",
+      "category": "async_callback",
+      "reason": "Waits for a host CompletionStage with cancellation and blocking-call detection before returning the host result to Rust.",
+      "branch_budget": 4,
+      "branch_reason": "Pending-stage refusal, completion, cancellation, and exceptional completion are host async-runtime outcomes."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "name": "dispatch",
+      "category": "async_callback",
+      "reason": "Dispatches callback names requested by Rust to attached Java tool, subagent, and persistence handlers.",
+      "branch_budget": 6,
+      "branch_reason": "The branches are host callback kinds published by Rust and callback presence facts."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "name": "finish",
+      "category": "ffi_lifecycle",
+      "reason": "Decodes the Rust completion outcome and reconstructs its typed envelope error with the original host cause.",
+      "branch_budget": 5,
+      "branch_reason": "Native result presence, JSON decoding, success, Rust failure, and callback cause attachment are C-ABI marshalling."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "name": "kindOf",
+      "category": "ffi_lifecycle",
+      "reason": "Reports the neutral kind of a host value (null, bool, number, string, array, object, other) to Rust host.value.require; never a Java class name.",
+      "branch_budget": 7,
+      "branch_reason": "One branch per neutral kind; Rust words every message."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ish/agent_gen.go",
+      "name": "addSubagents",
+      "category": "ffi_lifecycle",
+      "reason": "Sorts the request's subagents into the portable and the host lists of the agent.run payload and registers the host callbacks; a value of no subagent kind is reported to Rust (host.value.require), which raises the error.",
+      "branch_budget": 4,
+      "branch_reason": "The loop, the kind fact, the entry error and the portable-or-host split are marshalling."
+    }
+  ],
+  "constructed_errors": [
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Agent.g.cs",
+      "line": 230,
+      "snippet_sha256": "3e88daa3c35e43d0def7d1c894ac2514aa5f52c608574c2ef2788a459d59f0eb",
+      "category": "ffi_lifecycle",
+      "reason": "Encodes a host request or decodes the Rust ABI response envelope; this site reports malformed or unrepresentable boundary data."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Agent.g.cs",
+      "line": 421,
+      "snippet_sha256": "aa7239289e69163a5b623cd6601b64f4113c1897b68f0bc619d1513e159be380",
+      "category": "ffi_lifecycle",
+      "reason": "Encodes a host request or decodes the Rust ABI response envelope; this site reports malformed or unrepresentable boundary data."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Agent.g.cs",
+      "line": 1089,
+      "snippet_sha256": "1cb5b0605005c9691d96a5e5ac60639a1cf634907f157331034f7aa8a1c998e6",
+      "category": "storage_connector",
+      "reason": "Dispatches a Rust storage or workflow-persistence callback to the attached host adapter and reports a missing host hook through that callback boundary."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Agent.g.cs",
+      "line": 1090,
+      "snippet_sha256": "5de2d3f8a675cb8839c468e1017adbb6583ff8cfca68a3fa04a94993bf578ab3",
+      "category": "storage_connector",
+      "reason": "Dispatches a Rust storage or workflow-persistence callback to the attached host adapter and reports a missing host hook through that callback boundary."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Agent.g.cs",
+      "line": 1098,
+      "snippet_sha256": "ed8954cef4aa51bbdc784de89af2f24789361462b3190fa41f2784e2877853ab",
+      "category": "async_callback",
+      "reason": "Bridges a host callback, thread, event loop, cancellation, or callback result across the native completion boundary; the host failure is returned to Rust."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Agent.g.cs",
+      "line": 1100,
+      "snippet_sha256": "0c0c8a37508b86e3eeb36a76fa871f189cd5d98823cf59c25465b33193dc6e2d",
+      "category": "async_callback",
+      "reason": "Bridges a host callback, thread, event loop, cancellation, or callback result across the native completion boundary; the host failure is returned to Rust."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Agent.g.cs",
+      "line": 1140,
+      "snippet_sha256": "2a720d4eb82ee505af402a7404413585cf17ddec379c60ada194a75ea9776a38",
+      "category": "async_callback",
+      "reason": "Reports that a host callback returned an incomplete Task during a blocking call; Rust classifies the async-handler failure."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Agent.g.cs",
+      "line": 1145,
+      "snippet_sha256": "199dc83eb40ed68586df631bc1a362a38b9cb57cf9a8d2fbd663bf82ea343e2f",
+      "category": "async_callback",
+      "reason": "Reports that a host callback returned an incomplete Task during a blocking call; Rust classifies the async-handler failure."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Agent.g.cs",
+      "line": 1354,
+      "snippet_sha256": "c3355d5f8801b3b3917d52ab237b605bf24df6570fea2f14fc34c70e69146dfb",
+      "category": "async_callback",
+      "reason": "Bridges a host callback, thread, event loop, cancellation, or callback result across the native completion boundary; the host failure is returned to Rust."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Client.g.cs",
+      "line": 133,
+      "snippet_sha256": "ba123f40b85bf91d29a5599ddc640634013e1696dd69381f5441351028d98db6",
+      "category": "ffi_lifecycle",
+      "reason": "Encodes a host request or decodes the Rust ABI response envelope; this site reports malformed or unrepresentable boundary data."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Client.g.cs",
+      "line": 148,
+      "snippet_sha256": "454b85837f7a120354ad43b7c0eec609c857385b1d216355cbcd95f4855b149c",
+      "category": "ffi_lifecycle",
+      "reason": "Encodes a host request or decodes the Rust ABI response envelope; this site reports malformed or unrepresentable boundary data."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Client.g.cs",
+      "line": 155,
+      "snippet_sha256": "0935cbdd41ebc6fbc36a75e9893ee646ed499810557c403134872f3803762846",
+      "category": "ffi_lifecycle",
+      "reason": "Encodes a host request or decodes the Rust ABI response envelope; this site reports malformed or unrepresentable boundary data."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Facades.g.cs",
+      "line": 326,
+      "snippet_sha256": "9ae760cb4ad936ce515afc067243a0966b5e5c3f596695d32c3d12267c6a0459",
+      "category": "ffi_lifecycle",
+      "reason": "Encodes a host request or decodes the Rust ABI response envelope; this site reports malformed or unrepresentable boundary data."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Fleet.g.cs",
+      "line": 57,
+      "snippet_sha256": "97d64b6255e0547611d977c00a6b86285a98800a8302606618d23bcb83668586",
+      "category": "async_callback",
+      "reason": "Bridges a host callback, thread, event loop, cancellation, or callback result across the native completion boundary; the host failure is returned to Rust."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Functions.g.cs",
+      "line": 17,
+      "snippet_sha256": "953d0952756d6886141ee6315de2b3e59e59dea7e357e6d189009b3e4a7c3b4d",
+      "category": "ffi_lifecycle",
+      "reason": "A missing client object: the one standard ish error type with the same message in every SDK (client is required); nothing portable is decided, there is no Rust to ask without a client."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Handles.g.cs",
+      "line": 1220,
+      "snippet_sha256": "9ae760cb4ad936ce515afc067243a0966b5e5c3f596695d32c3d12267c6a0459",
+      "category": "ffi_lifecycle",
+      "reason": "Encodes a host request or decodes the Rust ABI response envelope; this site reports malformed or unrepresentable boundary data."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Handles.g.cs",
+      "line": 1286,
+      "snippet_sha256": "5e203d58bcffd1fdcd6e48312534b77b0e170ac059b38c884a1faf1d801645fc",
+      "category": "ffi_lifecycle",
+      "reason": "Encodes a host request or decodes the Rust ABI response envelope; this site reports malformed or unrepresentable boundary data."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/HostEntries.g.cs",
+      "line": 25,
+      "snippet_sha256": "bf83a5c7103c3e8bd1971de7a921094acaf9b89955526e49740beb47227568da",
+      "category": "async_callback",
+      "reason": "Bridges a host callback, thread, event loop, cancellation, or callback result across the native completion boundary; the host failure is returned to Rust."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/HostPersistence.g.cs",
+      "line": 161,
+      "snippet_sha256": "dde242cfa6b65bc4b5ad7386e3255aa10cebbb18dd790580e569bec1fb960677",
+      "category": "storage_connector",
+      "reason": "Dispatches a Rust storage or workflow-persistence callback to the attached host adapter and reports a missing host hook through that callback boundary."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Runner.g.cs",
+      "line": 397,
+      "snippet_sha256": "f17fd212b4dd632d839197c5aede2661ef782f704ca2224da04f996d351a8835",
+      "category": "ffi_lifecycle",
+      "reason": "Owns and closes a native handle or cancellation token and reports host-side lifetime/allocation failure."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Runner.g.cs",
+      "line": 404,
+      "snippet_sha256": "0a665ccb051bbe7c3248bce8cdd2fa55c310563f1ba310251c7ab64845d60adf",
+      "category": "ffi_lifecycle",
+      "reason": "Encodes a host request or decodes the Rust ABI response envelope; this site reports malformed or unrepresentable boundary data."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Server.g.cs",
+      "line": 138,
+      "snippet_sha256": "5a0019f66640f42386740abad1bcd5b38392ec7f2276066f28e5a813d5223679",
+      "category": "async_callback",
+      "reason": "Bridges a host callback, thread, event loop, cancellation, or callback result across the native completion boundary; the host failure is returned to Rust."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Server.g.cs",
+      "line": 199,
+      "snippet_sha256": "f98cb92188a90ef3000be15ef1b95b9923c1cccc3ad5e5b2b1cd4df612d5a870",
+      "category": "http_server",
+      "reason": "Owns the host HTTP/SSE stream selected by a Rust request; this site reports a missing or closed transport stream."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Workflow.g.cs",
+      "line": 266,
+      "snippet_sha256": "04b6319029981949b7e5e79b8edbdd580f30d1f18aea04643fa98b60820738ce",
+      "category": "storage_connector",
+      "reason": "Dispatches a Rust storage or workflow-persistence callback to the attached host adapter and reports a missing host hook through that callback boundary."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Workflow.g.cs",
+      "line": 394,
+      "snippet_sha256": "4bff2bfe3ed835618647a082dbb57a9f1e0d1f67ebf12cd1012b646731c20ea2",
+      "category": "storage_connector",
+      "reason": "Dispatches a Rust storage or workflow-persistence callback to the attached host adapter and reports a missing host hook through that callback boundary."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Workflow.g.cs",
+      "line": 396,
+      "snippet_sha256": "0804efbe69fb5186561c75117fd364de969e79a1876af7ad3614846b516095b3",
+      "category": "storage_connector",
+      "reason": "Dispatches a Rust storage or workflow-persistence callback to the attached host adapter and reports a missing host hook through that callback boundary."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Workflow.g.cs",
+      "line": 408,
+      "snippet_sha256": "dfb51b831fe288d9f7716b4675558e73d7cd8001b7d63b0372b08bd95143411a",
+      "category": "storage_connector",
+      "reason": "Dispatches a Rust storage or workflow-persistence callback to the attached host adapter and reports a missing host hook through that callback boundary."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Workflow.g.cs",
+      "line": 410,
+      "snippet_sha256": "397a77de3ad87da4814c82bcd6549a0b0e396f636f209acab70b19746a9bf349",
+      "category": "storage_connector",
+      "reason": "Dispatches a Rust storage or workflow-persistence callback to the attached host adapter and reports a missing host hook through that callback boundary."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Workflow.g.cs",
+      "line": 430,
+      "snippet_sha256": "b274e4f35c780719a057596dd15c0d9ae103c82a25e2a5dcbe1cc13e0a63ba1f",
+      "category": "storage_connector",
+      "reason": "Dispatches a Rust storage or workflow-persistence callback to the attached host adapter and reports a missing host hook through that callback boundary."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Workflow.g.cs",
+      "line": 432,
+      "snippet_sha256": "4da76a8d017159fc615089e2cc96e581bce2abc11d5beceaeba5d3993efe4923",
+      "category": "storage_connector",
+      "reason": "Dispatches a Rust storage or workflow-persistence callback to the attached host adapter and reports a missing host hook through that callback boundary."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Workflow.g.cs",
+      "line": 444,
+      "snippet_sha256": "dfb51b831fe288d9f7716b4675558e73d7cd8001b7d63b0372b08bd95143411a",
+      "category": "storage_connector",
+      "reason": "Dispatches a Rust storage or workflow-persistence callback to the attached host adapter and reports a missing host hook through that callback boundary."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/ish/Workflow.g.cs",
+      "line": 446,
+      "snippet_sha256": "397a77de3ad87da4814c82bcd6549a0b0e396f636f209acab70b19746a9bf349",
+      "category": "storage_connector",
+      "reason": "Dispatches a Rust storage or workflow-persistence callback to the attached host adapter and reports a missing host hook through that callback boundary."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/kernel/Kernel.cs",
+      "line": 42,
+      "snippet_sha256": "4a8e1e14f642b0fcf91f6a1225a90af939168d09cc880116deacbf7c7eafc4a2",
+      "category": "ffi_lifecycle",
+      "reason": "Use of a disposed native kernel handle is a host lifecycle fact; no portable policy."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/native/NativeLib.g.cs",
+      "line": 96,
+      "snippet_sha256": "6a8c98bbc0cbb30cdb03f0fe3e6703ee30d7838e122e426e5295df7b53669a93",
+      "category": "ffi_lifecycle",
+      "reason": "Encodes a host request or decodes the Rust ABI response envelope; this site reports malformed or unrepresentable boundary data."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/native/NativeLoader.g.cs",
+      "line": 27,
+      "snippet_sha256": "583ecefe6d5405bba62bd6afa16237e8cfdd49a46dcbd2c588b214fee4a8b614",
+      "category": "ffi_lifecycle",
+      "reason": "Loads/checks the native library or translates an ABI pointer, cancellation-token, or native-call transport failure."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/native/NativeLoader.g.cs",
+      "line": 40,
+      "snippet_sha256": "ff4b6a79b67fa005356a553e831ae73166ce28b4853709c0711f5fbb299d27b2",
+      "category": "ffi_lifecycle",
+      "reason": "Loads/checks the native library or translates an ABI pointer, cancellation-token, or native-call transport failure."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/native/NativeLoader.g.cs",
+      "line": 48,
+      "snippet_sha256": "6877abad3811d23d54d1a909075f88c46fa67b3caec6ed0d38a303be77533383",
+      "category": "ffi_lifecycle",
+      "reason": "Loads/checks the native library or translates an ABI pointer, cancellation-token, or native-call transport failure."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/native/NativeLoader.g.cs",
+      "line": 52,
+      "snippet_sha256": "c246c0400fe1f8d7b9254b6d5a4864765a45d1fbc6587b8b744c22f7e5de430b",
+      "category": "ffi_lifecycle",
+      "reason": "Loads/checks the native library or translates an ABI pointer, cancellation-token, or native-call transport failure."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/internal/kernel/kernel.go",
+      "line": 46,
+      "snippet_sha256": "e0aa281c34b96c2c8b323cf66710e38ecb63b50fcad4a852af28574e386886eb",
+      "category": "ffi_lifecycle",
+      "reason": "Owns and closes a native handle or cancellation token and reports host-side lifetime/allocation failure."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/internal/kernel/kernel.go",
+      "line": 138,
+      "snippet_sha256": "43226e5d3786d483601161a9f4ead44774def2eb278755a22be4f6b068fb3f8c",
+      "category": "ffi_lifecycle",
+      "reason": "Owns and closes a native handle or cancellation token and reports host-side lifetime/allocation failure."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ish/agent_gen.go",
+      "line": 998,
+      "snippet_sha256": "3a92c67f6033fd17c999e41b06f809d4911767eb6b9559f45a73d5a66fc468ed",
+      "category": "async_callback",
+      "reason": "Bridges a host callback, thread, event loop, cancellation, or callback result across the native completion boundary; the host failure is returned to Rust."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ish/agent_gen.go",
+      "line": 1006,
+      "snippet_sha256": "edf0fa392bf6dda1c6e2d9136c0a54476a0dd02c85c1b0e3be90d2234f9371ee",
+      "category": "async_callback",
+      "reason": "Bridges a host callback, thread, event loop, cancellation, or callback result across the native completion boundary; the host failure is returned to Rust."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ish/agent_gen.go",
+      "line": 1028,
+      "snippet_sha256": "2be36e7e545dd70fc374e8cc8f32b629c315e23b6073dc456eb5ae8639c4564a",
+      "category": "storage_connector",
+      "reason": "Dispatches a Rust storage or workflow-persistence callback to the attached host adapter and reports a missing host hook through that callback boundary."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ish/agent_gen.go",
+      "line": 1417,
+      "snippet_sha256": "16b2a23b15a93fbc8f02d75f4e51c3da4e7c45e29f9c70272d120e94d9d46582",
+      "category": "ffi_lifecycle",
+      "reason": "Encodes a host request or decodes the Rust ABI response envelope; this site reports malformed or unrepresentable boundary data."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ish/client_gen.go",
+      "line": 56,
+      "snippet_sha256": "03b459854b31a4108a89186bc3724da0694a208e18c682d51bed7210bc77fbd3",
+      "category": "ffi_lifecycle",
+      "reason": "A missing client object: the one standard ish error type with the same message in every SDK (client is required); there is no Rust to ask without a client."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ish/fleet_gen.go",
+      "line": 82,
+      "snippet_sha256": "c7561281e3e27f8c310cec20711be2d6dc4909110cb580c373c44616bf8f95d3",
+      "category": "async_callback",
+      "reason": "Bridges a host callback, thread, event loop, cancellation, or callback result across the native completion boundary; the host failure is returned to Rust."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ish/host_gen.go",
+      "line": 110,
+      "snippet_sha256": "edf0fa392bf6dda1c6e2d9136c0a54476a0dd02c85c1b0e3be90d2234f9371ee",
+      "category": "async_callback",
+      "reason": "Bridges a host callback, thread, event loop, cancellation, or callback result across the native completion boundary; the host failure is returned to Rust."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ish/host_gen.go",
+      "line": 122,
+      "snippet_sha256": "0822005d193191a1ab4891fdb2eedfdac0fffe50005742b7499b1169f1935d5d",
+      "category": "async_callback",
+      "reason": "Bridges a host callback, thread, event loop, cancellation, or callback result across the native completion boundary; the host failure is returned to Rust."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ish/host_gen.go",
+      "line": 252,
+      "snippet_sha256": "2369e447337e25576d1f1b6e05ba9c0f840c3c78a0f791c38b1a8af29d8e8882",
+      "category": "ffi_lifecycle",
+      "reason": "Go cannot test a nil func held in an interface with ==; the SDK reports the fact and panics with the invalid-argument error whose text Rust words (host.value.require)."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ish/runner_gen.go",
+      "line": 34,
+      "snippet_sha256": "16b2a23b15a93fbc8f02d75f4e51c3da4e7c45e29f9c70272d120e94d9d46582",
+      "category": "ffi_lifecycle",
+      "reason": "Encodes a host request or decodes the Rust ABI response envelope; this site reports malformed or unrepresentable boundary data."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ish/runner_gen.go",
+      "line": 366,
+      "snippet_sha256": "d0ab6b13f2e6c93bbb47979b6223c2afcc75b4ce3f9b97c1bbaf754c17cbc405",
+      "category": "ffi_lifecycle",
+      "reason": "Owns and closes a native handle or cancellation token and reports host-side lifetime/allocation failure."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ish/server_gen.go",
+      "line": 110,
+      "snippet_sha256": "f9fe3c0d98ee29e8509be6d1a1358e5ca204f30a4839ca86e10fe7576ad560a0",
+      "category": "http_server",
+      "reason": "Owns the host HTTP/SSE stream selected by a Rust request; this site reports a missing or closed transport stream."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ish/server_gen.go",
+      "line": 126,
+      "snippet_sha256": "54cb863db4cc3f214c0c1bc2619a99eebacd7f7168a4ad79b56b6a706eb76e9a",
+      "category": "async_callback",
+      "reason": "Bridges a host callback, thread, event loop, cancellation, or callback result across the native completion boundary; the host failure is returned to Rust."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ish/server_gen.go",
+      "line": 225,
+      "snippet_sha256": "de1d2e0e00c648ff164dcc5e6cd21f05e4a9f9ffd3d26024fbc33aab5bb5f41f",
+      "category": "http_server",
+      "reason": "Rebuilds the approval-required error from the fields of the Rust-owned HTTP response so the Go host receives the typed error; no decision is taken."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ish/server_gen.go",
+      "line": 286,
+      "snippet_sha256": "ec1f20b7f7c3afb1dc4f678991d657eb32919e923f0a80a463369346bb0fb3b4",
+      "category": "http_server",
+      "reason": "Owns the host HTTP/SSE stream selected by a Rust request; this site reports a missing or closed transport stream."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ish/subagents_gen.go",
+      "line": 209,
+      "snippet_sha256": "53c06cdb205f257e1fd1f260c8ad9602757c78220ef440033faa564d6fe76328",
+      "category": "ffi_lifecycle",
+      "reason": "Encodes a host request or decodes the Rust ABI response envelope; this site reports malformed or unrepresentable boundary data."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ish/workflow_gen.go",
+      "line": 295,
+      "snippet_sha256": "33e655bcebb32259d7b5caed7606197db8c15a6b0aa6d1b527a8b1536e943db7",
+      "category": "storage_connector",
+      "reason": "Dispatches a Rust storage or workflow-persistence callback to the attached host adapter and reports a missing host hook through that callback boundary."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ish/workflow_gen.go",
+      "line": 309,
+      "snippet_sha256": "041e078f0aa2291e508dce1a93a9c864c76b7849c3e7ee16286b9070a0c1b3d5",
+      "category": "async_callback",
+      "reason": "Bridges a host callback, thread, event loop, cancellation, or callback result across the native completion boundary; the host failure is returned to Rust."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ish/workflow_gen.go",
+      "line": 486,
+      "snippet_sha256": "84ddd63a2a3d05d5df4ec479ee8d4ccdd0383d293425914cf36199c5dc10d1a4",
+      "category": "storage_connector",
+      "reason": "Dispatches a Rust storage or workflow-persistence callback to the attached host adapter and reports a missing host hook through that callback boundary."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ish/workflow_gen.go",
+      "line": 495,
+      "snippet_sha256": "0fe0bc39f65b819f103c5bfc5f8611933dc40904ce50cf1b40d3fa70c68fe09f",
+      "category": "storage_connector",
+      "reason": "Dispatches a Rust storage or workflow-persistence callback to the attached host adapter and reports a missing host hook through that callback boundary."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ish/workflow_gen.go",
+      "line": 506,
+      "snippet_sha256": "6edd6ff4ed3b7b0201de17f44f6ffb1708a1161797dc73d66997519475870b35",
+      "category": "storage_connector",
+      "reason": "Dispatches a Rust storage or workflow-persistence callback to the attached host adapter and reports a missing host hook through that callback boundary."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ish/workflow_gen.go",
+      "line": 508,
+      "snippet_sha256": "6cd77b00570862785f1aedddb724c78b4fc0bafc0c496274cb0cb0b081ca959e",
+      "category": "storage_connector",
+      "reason": "Dispatches a Rust storage or workflow-persistence callback to the attached host adapter and reports a missing host hook through that callback boundary."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/native/library_gen.go",
+      "line": 45,
+      "snippet_sha256": "f3bf00179db4fb0122fd160e316e892698567b72a56867b39a947efbc6531da6",
+      "category": "ffi_lifecycle",
+      "reason": "Loads/checks the native library or translates an ABI pointer, cancellation-token, or native-call transport failure."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/native/library_gen.go",
+      "line": 58,
+      "snippet_sha256": "d455ef17559555f970b154ebf4adb31b14280f84e317368e94a22674a1673edd",
+      "category": "ffi_lifecycle",
+      "reason": "Loads/checks the native library or translates an ABI pointer, cancellation-token, or native-call transport failure."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/native/library_gen.go",
+      "line": 68,
+      "snippet_sha256": "2b902574a6ff80543a6df582a7c10a6897a4182e1d3c8acc9cf874ebecf6856a",
+      "category": "ffi_lifecycle",
+      "reason": "Loads/checks the native library or translates an ABI pointer, cancellation-token, or native-call transport failure."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/native/library_gen.go",
+      "line": 72,
+      "snippet_sha256": "a773ba8795cc5dc790c6d4944c6703658525b140c036f259b483fc2f0e8f0b58",
+      "category": "ffi_lifecycle",
+      "reason": "Loads/checks the native library or translates an ABI pointer, cancellation-token, or native-call transport failure."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/native/marshal_gen.go",
+      "line": 39,
+      "snippet_sha256": "067475f8b629a139ecd03a031cec538c30e65ab07de6ba977ede77e7b29b4e9e",
+      "category": "async_callback",
+      "reason": "Bridges a host callback, thread, event loop, cancellation, or callback result across the native completion boundary; the host failure is returned to Rust."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/native/marshal_gen.go",
+      "line": 68,
+      "snippet_sha256": "82b8e09970832dc6754f50fc25e31cd6cd66540c7c804fbe32d1a4b36c4f3812",
+      "category": "async_callback",
+      "reason": "Bridges a host callback, thread, event loop, cancellation, or callback result across the native completion boundary; the host failure is returned to Rust."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/native/marshal_gen.go",
+      "line": 72,
+      "snippet_sha256": "7260ec1568bffab13fb8fef81cc0fb0e3fa454a557280cc2b03ee093061ca31b",
+      "category": "async_callback",
+      "reason": "Bridges a host callback, thread, event loop, cancellation, or callback result across the native completion boundary; the host failure is returned to Rust."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/native/native.go",
+      "line": 60,
+      "snippet_sha256": "a8c5c0e85642304b94ffa2c9de4360ca7ffbeb599adb08ea183b5131f49c944b",
+      "category": "ffi_lifecycle",
+      "reason": "Encodes a host request or decodes the Rust ABI response envelope; this site reports malformed or unrepresentable boundary data."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/AgentHttpServer.java",
+      "line": 202,
+      "snippet_sha256": "28e4c2972508ecc7268df35a7ad127e17ce459fdf5d448f500e273197d4017ee",
+      "category": "http_server",
+      "reason": "Owns the host HTTP/SSE stream selected by a Rust request; this site reports a missing or closed transport stream."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/AsyncDelegationFleet.java",
+      "line": 36,
+      "snippet_sha256": "c530b83809dc1199ab00de25d798d018d1b1763aa2722c4a931b094ae5d8ba44",
+      "category": "async_callback",
+      "reason": "A host subagent handler returned no CompletionStage: a host-result presence fact reported as a callback failure to Rust."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/AsyncDelegationFleet.java",
+      "line": 99,
+      "snippet_sha256": "2416531fe82da37977654518a91971b15927eb5c81b091d4026c7bfa7aba519b",
+      "category": "async_callback",
+      "reason": "Bridges a host callback, thread, event loop, cancellation, or callback result across the native completion boundary; the host failure is returned to Rust."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/Functions.java",
+      "line": 23,
+      "snippet_sha256": "f7dd4d2405fe2ec2ecd5f7cc0b1e8e415345f620fdf164cd48be51e9e1b0a7a7",
+      "category": "ffi_lifecycle",
+      "reason": "A missing client object: the one standard ish error type with the same message in every SDK (client is required); there is no Rust to ask without a client."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "line": 123,
+      "snippet_sha256": "c586d029b8b89457c7a8f3ab12fa83f54b07af4635f0de0644fff0bf5f13ab9f",
+      "category": "async_callback",
+      "reason": "Bridges a host callback, thread, event loop, cancellation, or callback result across the native completion boundary; the host failure is returned to Rust."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "line": 139,
+      "snippet_sha256": "b279585e356abfa0e5e157e3df10d304ea6502b9561120048294aa907b819ac6",
+      "category": "async_callback",
+      "reason": "Bridges a host callback, thread, event loop, cancellation, or callback result across the native completion boundary; the host failure is returned to Rust."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "line": 226,
+      "snippet_sha256": "a3f3fdb021b2d77bafc0bf070bd0c2af177d613de0f95dab6393e37aa360b797",
+      "category": "ffi_lifecycle",
+      "reason": "Owns and closes a native handle or cancellation token and reports host-side lifetime/allocation failure."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "line": 239,
+      "snippet_sha256": "add88faa44a9fa1523ae9d1af949d97085c53563e5295a0dae868498427e9ecc",
+      "category": "async_callback",
+      "reason": "Bridges a host callback, thread, event loop, cancellation, or callback result across the native completion boundary; the host failure is returned to Rust."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "line": 271,
+      "snippet_sha256": "fca4e499cb68840141393df9758da6aa547826243a60b3f995d6ba2875c5fa66",
+      "category": "async_callback",
+      "reason": "A host callback returned no CompletionStage: a host-result presence fact reported as a callback failure to Rust."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "line": 274,
+      "snippet_sha256": "67448112c0ffffc72165cdeea5c3bff070f2b15679b75b123c2ae72fe61f8527",
+      "category": "async_callback",
+      "reason": "Bridges a host callback, thread, event loop, cancellation, or callback result across the native completion boundary; the host failure is returned to Rust."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "line": 408,
+      "snippet_sha256": "ac9b6593b63a91e1bd4b6484283a95f1f4c645cdb060e455ae781f3628835f23",
+      "category": "async_callback",
+      "reason": "Bridges a host callback, thread, event loop, cancellation, or callback result across the native completion boundary; the host failure is returned to Rust."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "line": 500,
+      "snippet_sha256": "e0e8644107260c9097a63f48093919f7f3b48319072d7f06e5dbee8412ddf169",
+      "category": "async_callback",
+      "reason": "Preserves a checked host callback exception while bridging Java consumer or CompletionStage plumbing."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "line": 512,
+      "snippet_sha256": "e0e8644107260c9097a63f48093919f7f3b48319072d7f06e5dbee8412ddf169",
+      "category": "async_callback",
+      "reason": "Preserves a checked host callback exception while bridging Java consumer or CompletionStage plumbing."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "line": 1063,
+      "snippet_sha256": "906024942c3d536e0c17b05441b0d10761887b9e4522a8e99ef008966fb76f98",
+      "category": "ffi_lifecycle",
+      "reason": "Rust response lacked a field it documents; malformed boundary data, not a decision."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "line": 2029,
+      "snippet_sha256": "3fb23fafd01cf6c3f3e3f68a687feb5158a48d210ae03dc2f79d754ef7854e39",
+      "category": "async_callback",
+      "reason": "A host model callback returned no response: a host-result presence fact reported as a callback failure to Rust."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "line": 2032,
+      "snippet_sha256": "26717d982f0246b9d2604c3fdbd517e45453a7b8ce9733dc44951bad67a32374",
+      "category": "async_callback",
+      "reason": "A host draft-model callback returned no response: a host-result presence fact reported as a callback failure to Rust."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "line": 2077,
+      "snippet_sha256": "07a333239ec8bf46ed962fc69294a473f43b70640bc97569993e3de8eca5f63c",
+      "category": "async_callback",
+      "reason": "Bridges a host callback, thread, event loop, cancellation, or callback result across the native completion boundary; the host failure is returned to Rust."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "line": 2083,
+      "snippet_sha256": "4a6ee62504dcf9754afcfa8568398f9174c294054a0b8a45514297cc8dbaba4b",
+      "category": "storage_connector",
+      "reason": "Dispatches a Rust storage or workflow-persistence callback to the attached host adapter and reports a missing host hook through that callback boundary."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "line": 2091,
+      "snippet_sha256": "b1745a3ef635dc83cb21d2825044e5538b910524b4a7754ae77db8e3a5f721da",
+      "category": "storage_connector",
+      "reason": "Dispatches a Rust storage or workflow-persistence callback to the attached host adapter and reports a missing host hook through that callback boundary."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "line": 2097,
+      "snippet_sha256": "421331bd58a066e3728a8faea42526739c8d5eb87e16a01b5c51de743d6c5d50",
+      "category": "storage_connector",
+      "reason": "Dispatches a Rust storage or workflow-persistence callback to the attached host adapter and reports a missing host hook through that callback boundary."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "line": 2355,
+      "snippet_sha256": "95be1194ccc5eeca452bf53e297d45df703a4135e5182141ed07c1f7cbabd40f",
+      "category": "ffi_lifecycle",
+      "reason": "Encodes a host request or decodes the Rust ABI response envelope; this site reports malformed or unrepresentable boundary data."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "line": 2381,
+      "snippet_sha256": "3b5a17a000485ade6513df79a51545e9723b839f85c2ad69f2925d26e77539dc",
+      "category": "ffi_lifecycle",
+      "reason": "Encodes a host request or decodes the Rust ABI response envelope; this site reports malformed or unrepresentable boundary data."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "line": 2384,
+      "snippet_sha256": "d933f2e70ca3f7a39af7207aebc0f38c6f7d98469d8d8d5b1930cb8bc59ffeeb",
+      "category": "ffi_lifecycle",
+      "reason": "Encodes a host request or decodes the Rust ABI response envelope; this site reports malformed or unrepresentable boundary data."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "line": 7485,
+      "snippet_sha256": "ba48ef4ff87d371a729e6214b541c64faf4ed4c6eafec10d7b949d519a4a32c5",
+      "category": "async_callback",
+      "reason": "Bridges a host callback, thread, event loop, cancellation, or callback result across the native completion boundary; the host failure is returned to Rust."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "line": 7506,
+      "snippet_sha256": "382515d72654d1fa423efdec35b6e1a19ac3b752c9cf4a152efe1fd9e154a049",
+      "category": "ffi_lifecycle",
+      "reason": "Encodes a host request or decodes the Rust ABI response envelope; this site reports malformed or unrepresentable boundary data."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "line": 7985,
+      "snippet_sha256": "51682c04fa2a39cd5deeaac95fe8c3efeb1344181f691d91bb8a30a942d93e98",
+      "category": "storage_connector",
+      "reason": "Dispatches a Rust storage or workflow-persistence callback to the attached host adapter and reports a missing host hook through that callback boundary."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "line": 8117,
+      "snippet_sha256": "7e6a330faf4292d47836bf30cecdb77ce5963e2fc5e546d4e94e41c2a35aaa22",
+      "category": "storage_connector",
+      "reason": "Dispatches a Rust storage or workflow-persistence callback to the attached host adapter and reports a missing host hook through that callback boundary."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "line": 8121,
+      "snippet_sha256": "68ac0631769f7197bcc31e00c46f4dace7b703ab270bd7006383ebc2f8f13776",
+      "category": "storage_connector",
+      "reason": "Dispatches a Rust storage or workflow-persistence callback to the attached host adapter and reports a missing host hook through that callback boundary."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "line": 8137,
+      "snippet_sha256": "92b59f43ebc8c7a3d7e450cf8250c22aea06b5bf34bc617b93e358aa497fd1ae",
+      "category": "storage_connector",
+      "reason": "Dispatches a Rust storage or workflow-persistence callback to the attached host adapter and reports a missing host hook through that callback boundary."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "line": 8142,
+      "snippet_sha256": "55e196482fec2fca330b5b244d2025973f4414523be7ae00acf1fdcb2bfeb5a4",
+      "category": "storage_connector",
+      "reason": "Dispatches a Rust storage or workflow-persistence callback to the attached host adapter and reports a missing host hook through that callback boundary."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "line": 8219,
+      "snippet_sha256": "7e6a330faf4292d47836bf30cecdb77ce5963e2fc5e546d4e94e41c2a35aaa22",
+      "category": "storage_connector",
+      "reason": "Dispatches a Rust storage or workflow-persistence callback to the attached host adapter and reports a missing host hook through that callback boundary."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshJson.java",
+      "line": 35,
+      "snippet_sha256": "a8151f8cc6b44e78200923e3be7b34a4893fb6b9a1cd9c8c95d58ffcb9b1028d",
+      "category": "ffi_lifecycle",
+      "reason": "Encodes a host request or decodes the Rust ABI response envelope; this site reports malformed or unrepresentable boundary data."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshJson.java",
+      "line": 49,
+      "snippet_sha256": "09218dcb7af981d373f3d603fef0d973fcef7f578d49a88b628d479ca3ff1c73",
+      "category": "ffi_lifecycle",
+      "reason": "Encodes a host request or decodes the Rust ABI response envelope; this site reports malformed or unrepresentable boundary data."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/Kernel.java",
+      "line": 70,
+      "snippet_sha256": "65aa147db0361a9cb080d6ec7102dc2b790429c7de9f497a802c88bff9d2fb15",
+      "category": "ffi_lifecycle",
+      "reason": "Owns and closes a native handle or cancellation token and reports host-side lifetime/allocation failure."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/Kernel.java",
+      "line": 92,
+      "snippet_sha256": "66cfa7943547094cec74888d6c3fd43b59ed70130c826a79476b7782d6d5b8ec",
+      "category": "ffi_lifecycle",
+      "reason": "Owns and closes a native handle or cancellation token and reports host-side lifetime/allocation failure."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/Kernel.java",
+      "line": 125,
+      "snippet_sha256": "b286886be44ad013c7a7d9827da4e2dddffabfc9d2758f24035a497b328f2218",
+      "category": "async_callback",
+      "reason": "Bridges a host callback, thread, event loop, cancellation, or callback result across the native completion boundary; the host failure is returned to Rust."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/NativeLib.java",
+      "line": 59,
+      "snippet_sha256": "0367a6f95eb00a0b07163bef3d66d626f6cdd248e2540555bf612f4cc34d5c59",
+      "category": "ffi_lifecycle",
+      "reason": "Loads/checks the native library or translates an ABI pointer, cancellation-token, or native-call transport failure."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/NativeLib.java",
+      "line": 106,
+      "snippet_sha256": "8e1a5b446ca154f8a966e84e9109f1dab24c8c45d16e10bc5215251a8aa9e240",
+      "category": "ffi_lifecycle",
+      "reason": "Loads/checks the native library or translates an ABI pointer, cancellation-token, or native-call transport failure."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/NativeLib.java",
+      "line": 126,
+      "snippet_sha256": "ec74bc50c4bd17e47bbe6b07b406fce778304e4a6ea2b12dce6d63ef5b8f65df",
+      "category": "ffi_lifecycle",
+      "reason": "Encodes a host request or decodes the Rust ABI response envelope; this site reports malformed or unrepresentable boundary data."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/NativeLocator.java",
+      "line": 47,
+      "snippet_sha256": "423db39a501a07df50e975f956fb93250f8ecf38c2dbea6e41cdfe88b5cba9f8",
+      "category": "ffi_lifecycle",
+      "reason": "Loads/checks the native library or translates an ABI pointer, cancellation-token, or native-call transport failure."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/NativeLocator.java",
+      "line": 58,
+      "snippet_sha256": "367fb814ed3dceee7542ee07db391c832a6bd5c3f4ca2b8ecfc5ade9ed1ed860",
+      "category": "ffi_lifecycle",
+      "reason": "Loads/checks the native library or translates an ABI pointer, cancellation-token, or native-call transport failure."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/NativeLocator.java",
+      "line": 66,
+      "snippet_sha256": "1da2826cf5457939ca342534bbb6a490c8c29d8410649b585770f58c10159467",
+      "category": "ffi_lifecycle",
+      "reason": "Loads/checks the native library or translates an ABI pointer, cancellation-token, or native-call transport failure."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/NativeLocator.java",
+      "line": 70,
+      "snippet_sha256": "37a57d5a5ba9ac1d7c1c724d0d793b6105dff38508c729b03b3fa41a6dbc2d41",
+      "category": "ffi_lifecycle",
+      "reason": "Loads/checks the native library or translates an ABI pointer, cancellation-token, or native-call transport failure."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/NativeLocator.java",
+      "line": 103,
+      "snippet_sha256": "64c9be9014c5418d3fc6479a0365ecd9872028bf035bcdc41d7a2e8cc4ef0046",
+      "category": "ffi_lifecycle",
+      "reason": "Loads/checks the native library or translates an ABI pointer, cancellation-token, or native-call transport failure."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/Runner.java",
+      "line": 98,
+      "snippet_sha256": "837a418071531e4a6d8c75cc542b1af6f7fa8e54f31243c3a1df4debb513269a",
+      "category": "ffi_lifecycle",
+      "reason": "Owns and closes a native handle or cancellation token and reports host-side lifetime/allocation failure."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/_ish_core.py",
+      "line": 135,
+      "snippet_sha256": "fee95392985bfba975761bac8cc328ca66378bc65c5617e99127633f8802d9f7",
+      "category": "async_callback",
+      "reason": "Wraps a host callback marshalling failure or bridges an awaitable onto the captured host event loop."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/_ish_core.py",
+      "line": 141,
+      "snippet_sha256": "297a91bcfb55c8c323eab5fdb5c5e038f9e70fa1169fee5df599559bd79c8140",
+      "category": "ffi_lifecycle",
+      "reason": "Owns and closes the generated Python facade's native handle and reports host-side use after close."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/_ish_core.py",
+      "line": 251,
+      "snippet_sha256": "9dffb0a7421baece520b9fac407827b5f64114df0fde750529d3b86e29203efe",
+      "category": "async_callback",
+      "reason": "Bridges a host callback, thread, event loop, cancellation, or callback result across the native completion boundary; the host failure is returned to Rust."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/_ish_core.py",
+      "line": 254,
+      "snippet_sha256": "3007e845f1284f80ca6943308bbc69135e07f4a3eb7e9576c9b955b0a0978743",
+      "category": "async_callback",
+      "reason": "Bridges a host callback, thread, event loop, cancellation, or callback result across the native completion boundary; the host failure is returned to Rust."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/_ish_core.py",
+      "line": 359,
+      "snippet_sha256": "5db621e07bffd498ab15c657185d5e70f6aea8135fc2768221ba1fa126c90eb6",
+      "category": "async_callback",
+      "reason": "Wraps a host callback marshalling failure or bridges an awaitable onto the captured host event loop."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/_ish_core.py",
+      "line": 1398,
+      "snippet_sha256": "44b4d9a48c406073b1cbeff30087ec10e8db117a36e4d24b687be1223d3f9279",
+      "category": "async_callback",
+      "reason": "Bridges a host callback, thread, event loop, cancellation, or callback result across the native completion boundary; the host failure is returned to Rust."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/_ish_core.py",
+      "line": 1721,
+      "snippet_sha256": "02bef6a29dc98abe7a5d669f898b99307fb99965dfe3d2a7e20320ec7b6ddfaf",
+      "category": "ffi_lifecycle",
+      "reason": "Python module attribute protocol: a name Rust does not publish is an AttributeError for hasattr and from-imports."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/_ish_core.py",
+      "line": 1893,
+      "snippet_sha256": "44b4d9a48c406073b1cbeff30087ec10e8db117a36e4d24b687be1223d3f9279",
+      "category": "async_callback",
+      "reason": "Bridges a host callback, thread, event loop, cancellation, or callback result across the native completion boundary; the host failure is returned to Rust."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/_ish_core.py",
+      "line": 2052,
+      "snippet_sha256": "747b141335db92489ecdc46b057db6de1320b699760dde72bf10a4577ef3fdad",
+      "category": "async_callback",
+      "reason": "Bridges a host callback, thread, event loop, cancellation, or callback result across the native completion boundary; the host failure is returned to Rust."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/_native.py",
+      "line": 45,
+      "snippet_sha256": "d77ecc63f51d6c189a1ee87acf046150b247592fec69f90d0b97648c7de24ba5",
+      "category": "ffi_lifecycle",
+      "reason": "Loads/checks the native library or translates an ABI pointer, cancellation-token, or native-call transport failure."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/_native.py",
+      "line": 56,
+      "snippet_sha256": "25df4629779b0841390dff01bf175648898017cb6357157678652b0345b15029",
+      "category": "ffi_lifecycle",
+      "reason": "Loads/checks the native library or translates an ABI pointer, cancellation-token, or native-call transport failure."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/_native.py",
+      "line": 62,
+      "snippet_sha256": "536895af25575fbb1f3872fbc31f7ab9c8909bd99bdb4f9cdb3b5ebb31aac0c8",
+      "category": "ffi_lifecycle",
+      "reason": "Loads/checks the native library or translates an ABI pointer, cancellation-token, or native-call transport failure."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/_native.py",
+      "line": 66,
+      "snippet_sha256": "a0b247600da378dec636bde8d1dd2d6be344a34525ab29c455e17eb94f07ab67",
+      "category": "ffi_lifecycle",
+      "reason": "Loads/checks the native library or translates an ABI pointer, cancellation-token, or native-call transport failure."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/_native.py",
+      "line": 78,
+      "snippet_sha256": "d756ee58e3c030eac4ba6d6d5b838f47cb47f6d7fba7b90d2bb02491a2505c7f",
+      "category": "ffi_lifecycle",
+      "reason": "Encodes a host request or decodes the Rust ABI response envelope; this site reports malformed or unrepresentable boundary data."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/dto.py",
+      "line": 30,
+      "snippet_sha256": "2209a766e0f1e5dd6bb005e2b655b56080b4b3c4f6998d4d202053b010b7c4c9",
+      "category": "ffi_lifecycle",
+      "reason": "Python attribute protocol of the generated DTO classes: an unknown attribute name is an AttributeError (the fields come from the Rust schema)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/facades.py",
+      "line": 141,
+      "snippet_sha256": "9c02dbd37c2190cc483c2ee63ce0c2cbd1fe88c63856354e1ed1288a947f7b15",
+      "category": "async_callback",
+      "reason": "Step callback dispatch: the host reports that no handler is registered under the name Rust asked for; the text is the Rust-owned missing_handler_error and Rust receives it as a callback failure."
+    },
+    {
+      "sdk": "typescript",
+      "path": "sdks/typescript/src/generated/library.ts",
+      "line": 30,
+      "snippet_sha256": "d634f79435b75a2c0207c00d1bb6813c3847560658d155839432ac301598188b",
+      "category": "ffi_lifecycle",
+      "reason": "Loads/checks the native library or translates an ABI pointer, cancellation-token, or native-call transport failure."
+    },
+    {
+      "sdk": "typescript",
+      "path": "sdks/typescript/src/generated/library.ts",
+      "line": 45,
+      "snippet_sha256": "9a2c01b337d4b3d22c6fa4f7978ae749fd999b0a750cb7839317f99701242def",
+      "category": "ffi_lifecycle",
+      "reason": "Loads/checks the native library or translates an ABI pointer, cancellation-token, or native-call transport failure."
+    },
+    {
+      "sdk": "typescript",
+      "path": "sdks/typescript/src/generated/library.ts",
+      "line": 51,
+      "snippet_sha256": "a5daaa52f662a01d549aee43cf2c5df945b5330ca280b85754fc6a281f4912fa",
+      "category": "ffi_lifecycle",
+      "reason": "Loads/checks the native library or translates an ABI pointer, cancellation-token, or native-call transport failure."
+    },
+    {
+      "sdk": "typescript",
+      "path": "sdks/typescript/src/generated/library.ts",
+      "line": 54,
+      "snippet_sha256": "edb3b32a94984dbd2b96cc9bb2ac3329df672bd85416192ea4c863fe5d157e80",
+      "category": "ffi_lifecycle",
+      "reason": "Loads/checks the native library or translates an ABI pointer, cancellation-token, or native-call transport failure."
+    },
+    {
+      "sdk": "typescript",
+      "path": "sdks/typescript/src/glue/server.ts",
+      "line": 57,
+      "snippet_sha256": "8e5ecbe05847412434ffa1ea3246dc77f3767041caa9b8a78ce200d694795676",
+      "category": "http_server",
+      "reason": "Owns the host HTTP/SSE stream selected by a Rust request; this site reports a missing or closed transport stream."
+    },
+    {
+      "sdk": "typescript",
+      "path": "sdks/typescript/src/glue/server.ts",
+      "line": 78,
+      "snippet_sha256": "56634d3c9f92d9ff7fddcbdc539e1a53634196cb49481c1c151de4c3a8519c0e",
+      "category": "async_callback",
+      "reason": "Bridges a host callback, thread, event loop, cancellation, or callback result across the native completion boundary; the host failure is returned to Rust."
+    },
+    {
+      "sdk": "typescript",
+      "path": "sdks/typescript/src/glue/storage.ts",
+      "line": 22,
+      "snippet_sha256": "fd4a0c93de00bac22ef9e5dd5aac4880de0cbff0c4a621f4fa19e02e6364dbab",
+      "category": "storage_connector",
+      "reason": "Node capability fact: this runtime lacks JSON.parse reviver source support, so large integers cannot be read exactly; reported, not decided."
+    },
+    {
+      "sdk": "typescript",
+      "path": "sdks/typescript/src/glue/storage.ts",
+      "line": 37,
+      "snippet_sha256": "a179e1c3ceb5a0cb734214515fecbe84849406bc8c2ce46bac3252a6ca0c4d2b",
+      "category": "storage_connector",
+      "reason": "Node capability fact: this runtime lacks JSON.rawJSON, so exact integers cannot be written; reported, not decided."
+    },
+    {
+      "sdk": "typescript",
+      "path": "sdks/typescript/src/glue/storage.ts",
+      "line": 93,
+      "snippet_sha256": "0fe6ba9628435e619d82813727da59ade78471a0c9c59e5d3663233491a39127",
+      "category": "storage_connector",
+      "reason": "Dispatches a Rust storage or workflow-persistence callback to the attached host adapter and reports a missing host hook through that callback boundary."
+    },
+    {
+      "sdk": "typescript",
+      "path": "sdks/typescript/src/glue/storage.ts",
+      "line": 108,
+      "snippet_sha256": "6cddc1c23bd1ac9f7b4bdd8e15beb8f83efd4260d15e06dd3ab577714dfdf69e",
+      "category": "storage_connector",
+      "reason": "Dispatches a Rust storage or workflow-persistence callback to the attached host adapter and reports a missing host hook through that callback boundary."
+    },
+    {
+      "sdk": "typescript",
+      "path": "sdks/typescript/src/index.ts",
+      "line": 1199,
+      "snippet_sha256": "bb4d3b3fb8276fa45a84e54573e48c876b4cfbd93a85934ece5466a82d54ae62",
+      "category": "async_callback",
+      "reason": "Supplies a never-invoked host callback placeholder while Rust owns the actual model callback dispatch."
+    },
+    {
+      "sdk": "typescript",
+      "path": "sdks/typescript/src/index.ts",
+      "line": 1421,
+      "snippet_sha256": "64ff5cf088a576a41db343638e44c1dfbead2750744e90a551b73f2e54082d13",
+      "category": "ffi_lifecycle",
+      "reason": "A missing client object: the one standard ish error type with the same message in every SDK (client is required); there is no Rust to ask without a client."
+    },
+    {
+      "sdk": "typescript",
+      "path": "sdks/typescript/src/index.ts",
+      "line": 6580,
+      "snippet_sha256": "5e62e6f558e0a9c4f170fd3e872a64a9c48b9d1fe17a3c58365fa41c5a7876f7",
+      "category": "async_callback",
+      "reason": "Bridges a host callback, thread, event loop, cancellation, or callback result across the native completion boundary; the host failure is returned to Rust."
+    },
+    {
+      "sdk": "typescript",
+      "path": "sdks/typescript/src/index.ts",
+      "line": 11007,
+      "snippet_sha256": "789d29c2a2e52a97d0c06f1f1489592afe61b5f2a522bba23999cb4d43366919",
+      "category": "ffi_lifecycle",
+      "reason": "Owns and closes a native handle or cancellation token and reports host-side lifetime/allocation failure."
+    },
+    {
+      "sdk": "typescript",
+      "path": "sdks/typescript/src/kernel.ts",
+      "line": 47,
+      "snippet_sha256": "769b705f058d2f8afabf35941ddb5ea4b5a57f725691dc9654c3670d4de1ef73",
+      "category": "ffi_lifecycle",
+      "reason": "Loads/checks the native library or translates an ABI pointer, cancellation-token, or native-call transport failure."
+    },
+    {
+      "sdk": "typescript",
+      "path": "sdks/typescript/src/kernel.ts",
+      "line": 68,
+      "snippet_sha256": "e26195ef81ef9cb2e0ab3b20e2c4a02b5f884edf52923055ce12886e647f75a6",
+      "category": "ffi_lifecycle",
+      "reason": "Loads/checks the native library or translates an ABI pointer, cancellation-token, or native-call transport failure."
+    },
+    {
+      "sdk": "typescript",
+      "path": "sdks/typescript/src/kernel.ts",
+      "line": 69,
+      "snippet_sha256": "dc4e703e4e1f8831fad55b557c76ffd95e8243bac6a79d4d456e4ef5ac653ab5",
+      "category": "ffi_lifecycle",
+      "reason": "Loads/checks the native library or translates an ABI pointer, cancellation-token, or native-call transport failure."
+    },
+    {
+      "sdk": "typescript",
+      "path": "sdks/typescript/src/kernel.ts",
+      "line": 74,
+      "snippet_sha256": "fa4d6aec8df72a03e7c31038a11be5769bec38fa131bad37f82fdeb95f323bb6",
+      "category": "ffi_lifecycle",
+      "reason": "Reraises the typed error Rust returned for a failed host callback with its original host cause; nothing is decided."
+    },
+    {
+      "sdk": "typescript",
+      "path": "sdks/typescript/src/kernel.ts",
+      "line": 179,
+      "snippet_sha256": "3412536a1408d6bdc503e2157ffa02601d498889d96fbb1fa8dd3bea19c9146f",
+      "category": "ffi_lifecycle",
+      "reason": "Loads/checks the native library or translates an ABI pointer, cancellation-token, or native-call transport failure."
+    },
+    {
+      "sdk": "typescript",
+      "path": "sdks/typescript/src/kernel.ts",
+      "line": 242,
+      "snippet_sha256": "a9657004ab37ce28e676001f7b3f6a876293b49c039db7b71722aed3a6076291",
+      "category": "ffi_lifecycle",
+      "reason": "Encodes a host request or decodes the Rust ABI response envelope; this site reports malformed or unrepresentable boundary data."
+    },
+    {
+      "sdk": "typescript",
+      "path": "sdks/typescript/src/kernel.ts",
+      "line": 247,
+      "snippet_sha256": "fbee5ffd3f75504d383c8b2757bd50425a4f471e0d83bdea29fa571bacb075b5",
+      "category": "async_callback",
+      "reason": "Bridges a host callback, thread, event loop, cancellation, or callback result across the native completion boundary; the host failure is returned to Rust."
     }
   ]
 }

@@ -60,16 +60,6 @@ pub fn async_handler_in_sync_call_report() -> String {
     .to_string()
 }
 
-/// The code of a blocking call refused because it was made on a thread running an asynchronous event loop.
-pub const BLOCKING_CALL_IN_ASYNC_CONTEXT: &str = "blocking_call_in_async_context";
-
-/// The message of a blocking call `call` refused on a thread running an asynchronous event loop.
-pub fn blocking_call_in_async_context_message(call: &str) -> String {
-    format!(
-        "{call} is a blocking call and was made on a thread running an asynchronous event loop; use the asynchronous form of the call"
-    )
-}
-
 /// The code of a cancelled call.
 pub const STREAM_CANCELLED: &str = "stream_cancelled";
 

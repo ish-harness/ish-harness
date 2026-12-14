@@ -237,6 +237,7 @@ test("resolvePersistence opens a SQLite store or returns an existing one", () =>
   const named = resolvePersistence(":memory:", { mode: "Memory" });
   assert.notEqual(named.handle, opened.handle);
   assert.throws(() => resolvePersistence("postgres://db/x"), /not implemented/i);
+  assert.throws(() => resolvePersistence(42), /persistence must be null, a path string or a PersistenceStore/);
   named.close();
   opened.close();
 });

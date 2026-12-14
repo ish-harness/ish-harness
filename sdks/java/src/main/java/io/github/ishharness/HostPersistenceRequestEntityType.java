@@ -5,29 +5,51 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. A value a newer Rust adds decodes as UNKNOWN_VALUE. */
-public enum HostPersistenceRequestEntityType {
-  MODEL("model"),
-  TOOL("tool"),
-  /** A value this SDK does not know, sent by a newer Rust; it has no schema string. */
-  UNKNOWN_VALUE(null);
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class HostPersistenceRequestEntityType {
+  /** The schema string "model". */
+  public static final HostPersistenceRequestEntityType MODEL = new HostPersistenceRequestEntityType("model");
+  /** The schema string "tool". */
+  public static final HostPersistenceRequestEntityType TOOL = new HostPersistenceRequestEntityType("tool");
+
+  private static final List<HostPersistenceRequestEntityType> VALUES = List.of(MODEL, TOOL);
 
   private final String value;
 
-  HostPersistenceRequestEntityType(String value) {
+  private HostPersistenceRequestEntityType(String value) {
     this.value = value;
   }
 
-  /** The schema string (null for UNKNOWN_VALUE). */
+  /** The schema string. */
   @JsonValue
   public String value() {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is UNKNOWN_VALUE. */
+  /** The known values, in schema order. */
+  public static HostPersistenceRequestEntityType[] values() {
+    return VALUES.toArray(new HostPersistenceRequestEntityType[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static HostPersistenceRequestEntityType fromValue(String value) {
-    for (HostPersistenceRequestEntityType candidate : values()) if (candidate.value != null && candidate.value.equals(value)) return candidate;
-    return UNKNOWN_VALUE;
+    for (HostPersistenceRequestEntityType candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new HostPersistenceRequestEntityType(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof HostPersistenceRequestEntityType that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

@@ -5,22 +5,34 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum AguiEventValidateRequestEventType {
-  THOUGHT("thought"),
-  TOKEN("token"),
-  TOOL_CALL("tool_call"),
-  TOOL_RESULT("tool_result"),
-  TODOS_UPDATED("todos_updated"),
-  SUBAGENT_EVENT("subagent_event"),
-  APPROVAL_REQUIRED("approval_required"),
-  WIDGET("widget"),
-  STATUS("status"),
-  DONE("done");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class AguiEventValidateRequestEventType {
+  /** The schema string "thought". */
+  public static final AguiEventValidateRequestEventType THOUGHT = new AguiEventValidateRequestEventType("thought");
+  /** The schema string "token". */
+  public static final AguiEventValidateRequestEventType TOKEN = new AguiEventValidateRequestEventType("token");
+  /** The schema string "tool_call". */
+  public static final AguiEventValidateRequestEventType TOOL_CALL = new AguiEventValidateRequestEventType("tool_call");
+  /** The schema string "tool_result". */
+  public static final AguiEventValidateRequestEventType TOOL_RESULT = new AguiEventValidateRequestEventType("tool_result");
+  /** The schema string "todos_updated". */
+  public static final AguiEventValidateRequestEventType TODOS_UPDATED = new AguiEventValidateRequestEventType("todos_updated");
+  /** The schema string "subagent_event". */
+  public static final AguiEventValidateRequestEventType SUBAGENT_EVENT = new AguiEventValidateRequestEventType("subagent_event");
+  /** The schema string "approval_required". */
+  public static final AguiEventValidateRequestEventType APPROVAL_REQUIRED = new AguiEventValidateRequestEventType("approval_required");
+  /** The schema string "widget". */
+  public static final AguiEventValidateRequestEventType WIDGET = new AguiEventValidateRequestEventType("widget");
+  /** The schema string "status". */
+  public static final AguiEventValidateRequestEventType STATUS = new AguiEventValidateRequestEventType("status");
+  /** The schema string "done". */
+  public static final AguiEventValidateRequestEventType DONE = new AguiEventValidateRequestEventType("done");
+
+  private static final List<AguiEventValidateRequestEventType> VALUES = List.of(THOUGHT, TOKEN, TOOL_CALL, TOOL_RESULT, TODOS_UPDATED, SUBAGENT_EVENT, APPROVAL_REQUIRED, WIDGET, STATUS, DONE);
 
   private final String value;
 
-  AguiEventValidateRequestEventType(String value) {
+  private AguiEventValidateRequestEventType(String value) {
     this.value = value;
   }
 
@@ -30,10 +42,30 @@ public enum AguiEventValidateRequestEventType {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static AguiEventValidateRequestEventType[] values() {
+    return VALUES.toArray(new AguiEventValidateRequestEventType[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static AguiEventValidateRequestEventType fromValue(String value) {
-    for (AguiEventValidateRequestEventType candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown AguiEventValidateRequestEventType value: " + value);
+    for (AguiEventValidateRequestEventType candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new AguiEventValidateRequestEventType(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof AguiEventValidateRequestEventType that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

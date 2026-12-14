@@ -30,6 +30,7 @@ pub(super) const OPERATIONS: &[&str] = &[
     "schema.minify",
     "output.extract_structured_json",
     "trace.context.parse_headers",
+    "stream.demand.validate",
     "workflow.step_cache_key",
     "workflow.step_input_matches",
     "guardrail.check_all",
@@ -281,9 +282,17 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
             let content = required_str(args, op, "content")?;
             Ok(json!({"json": crate::engine::extract_structured_json(content)?}))
         }
+        "stream.demand.validate" => {
+            let demand = required(args, op, "demand")?;
+            match demand.as_i64() {
+                Some(demand) if demand > 0 => Ok(json!({"demand": demand})),
+                _ => Err(super::invalid_argument("request must be positive")),
+            }
+        }
         "trace.context.parse_headers" => {
             let value = required(args, op, "trace_context")?;
-            let context = crate::interceptors::TraceContext::parse_headers(value)?;
+            let context = crate::interceptors::TraceContext::parse_headers(value)
+                .map_err(super::invalid_argument)?;
             Ok(json!({
                 "trace_id": context.traceparent.trace_id,
                 "trace_context": value,

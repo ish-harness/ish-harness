@@ -87,11 +87,22 @@ public abstract class AsyncStream<T> implements AutoCloseable {
     @Override
     public void request(long n) {
       if (n <= 0) {
-        if (ended.compareAndSet(false, true)) subscriber.onError(new IllegalArgumentException("request must be positive"));
+        if (ended.compareAndSet(false, true)) subscriber.onError(refusedDemand(n));
         return;
       }
       demand.accumulateAndGet(n, (a, b) -> a + b < 0 ? Long.MAX_VALUE : a + b);
       drain();
+    }
+
+    /** Reactive Streams 3.9 asks for onError with an IllegalArgumentException when n is not positive; Rust decides that
+     * and words the error (stream.demand.validate), which is the exception's message and cause. */
+    private static Throwable refusedDemand(long n) {
+      try {
+        Functions.processClient().streamDemandValidate(StreamDemandValidateRequest.builder().demand(n).build());
+      } catch (IshException refused) {
+        return new IllegalArgumentException(refused.getMessage(), refused);
+      }
+      return new IllegalStateException();
     }
 
     @Override

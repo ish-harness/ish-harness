@@ -5,14 +5,18 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum AgentRunRequestWorkflowsItemUnfoldStrategy {
-  ZIP("zip"),
-  CARTESIAN_PRODUCT("cartesian_product");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class AgentRunRequestWorkflowsItemUnfoldStrategy {
+  /** The schema string "zip". */
+  public static final AgentRunRequestWorkflowsItemUnfoldStrategy ZIP = new AgentRunRequestWorkflowsItemUnfoldStrategy("zip");
+  /** The schema string "cartesian_product". */
+  public static final AgentRunRequestWorkflowsItemUnfoldStrategy CARTESIAN_PRODUCT = new AgentRunRequestWorkflowsItemUnfoldStrategy("cartesian_product");
+
+  private static final List<AgentRunRequestWorkflowsItemUnfoldStrategy> VALUES = List.of(ZIP, CARTESIAN_PRODUCT);
 
   private final String value;
 
-  AgentRunRequestWorkflowsItemUnfoldStrategy(String value) {
+  private AgentRunRequestWorkflowsItemUnfoldStrategy(String value) {
     this.value = value;
   }
 
@@ -22,10 +26,30 @@ public enum AgentRunRequestWorkflowsItemUnfoldStrategy {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static AgentRunRequestWorkflowsItemUnfoldStrategy[] values() {
+    return VALUES.toArray(new AgentRunRequestWorkflowsItemUnfoldStrategy[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static AgentRunRequestWorkflowsItemUnfoldStrategy fromValue(String value) {
-    for (AgentRunRequestWorkflowsItemUnfoldStrategy candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown AgentRunRequestWorkflowsItemUnfoldStrategy value: " + value);
+    for (AgentRunRequestWorkflowsItemUnfoldStrategy candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new AgentRunRequestWorkflowsItemUnfoldStrategy(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof AgentRunRequestWorkflowsItemUnfoldStrategy that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

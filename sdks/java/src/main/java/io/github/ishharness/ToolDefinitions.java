@@ -10,7 +10,7 @@ public final class ToolDefinitions {
   private final IshClient client;
 
   public ToolDefinitions(IshClient client) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
   }
 
   /** Calls Rust operation 'tool.openai_tool'. Returns the response's 'tool' field. */

@@ -26,7 +26,7 @@ class HostHandlersTest {
     assertEquals(List.of("b", "a"), table.names());
     assertThrows(InvalidArgumentException.class, () -> table.add("", args -> 1));
     assertThrows(InvalidArgumentException.class, () -> new HostHandlers(Map.of("", args -> 1)));
-    assertThrows(NullPointerException.class, () -> table.add("c", null));
+    assertEquals("handler is required", assertThrows(InvalidArgumentException.class, () -> table.add("c", null)).getMessage());
     assertThrows(UnsupportedOperationException.class, () -> table.table().put("c", args -> 1));
     assertEquals(List.of("b", "a"), new HostHandlers(table.table()).names());
   }

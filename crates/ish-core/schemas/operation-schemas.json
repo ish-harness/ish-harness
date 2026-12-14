@@ -1,8 +1,8 @@
 {
-  "abi_version": "2.0",
+  "abi_version": "3.0",
   "schema_dialect": "https://json-schema.org/draft/2020-12/schema",
   "coverage": "complete",
-  "covered_operation_count": 467,
+  "covered_operation_count": 473,
   "enforcement": "request validation is available through abi.validate; normal calls retain compatibility defaults",
   "operations": {
     "a2a.clear": {
@@ -86,6 +86,9 @@
         "properties": {
           "handle": {
             "type": "string"
+          },
+          "has_handler": {
+            "type": "boolean"
           },
           "name": {
             "type": "string"
@@ -2869,6 +2872,47 @@
         "required": [
           "result"
         ],
+        "additionalProperties": false
+      }
+    },
+    "agent.subagent.require_executor": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH agent.subagent.require_executor request payload",
+        "description": "The host reports whether a host subagent has an execute handler and whether it has an agent instance; Rust decides: one with neither fails with code invalid_argument and the message 'a subagent needs an execute handler or an agent instance', the same in every SDK.",
+        "type": "object",
+        "required": [
+          "execute",
+          "agent"
+        ],
+        "properties": {
+          "execute": {
+            "type": "boolean",
+            "description": "The host fact: whether the subagent has an execute handler."
+          },
+          "agent": {
+            "type": "boolean",
+            "description": "The host fact: whether the subagent has an agent instance."
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH agent.subagent.require_executor response data",
+        "type": "object",
+        "required": [
+          "execute",
+          "agent"
+        ],
+        "properties": {
+          "execute": {
+            "type": "boolean"
+          },
+          "agent": {
+            "type": "boolean"
+          }
+        },
         "additionalProperties": false
       }
     },
@@ -13759,6 +13803,101 @@
         "additionalProperties": false
       }
     },
+    "model.argument.check": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH model.argument.check request payload",
+        "description": "The host reports what kind of value it was given for a model argument (a HostModelProvider, a model configuration or name); Rust decides: a wire field (model, speculative_draft_model) refuses a host provider or anything that is not a configuration or name, a host field (model_provider, draft_model_provider) refuses a value that is neither a host provider nor a configuration. Both fail with code invalid_argument and one message in every SDK.",
+        "type": "object",
+        "required": [
+          "field",
+          "host_provider",
+          "config"
+        ],
+        "properties": {
+          "field": {
+            "type": "string",
+            "enum": [
+              "model",
+              "speculative_draft_model",
+              "model_provider",
+              "draft_model_provider"
+            ],
+            "description": "The model argument the value was given for."
+          },
+          "host_provider": {
+            "type": "boolean",
+            "description": "The host fact: the value is a HostModelProvider."
+          },
+          "config": {
+            "type": "boolean",
+            "description": "The host fact: the value is a model configuration or name."
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH model.argument.check response data",
+        "type": "object",
+        "required": [
+          "field"
+        ],
+        "properties": {
+          "field": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "host.options.validate": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH host.options.validate request payload",
+        "description": "The host reports the option names it was given for a host primitive; Rust decides: a name the primitive does not take fails with code invalid_argument and the message \"unknown option '<name>'; options are [<sorted names>]\", the same in every SDK.",
+        "type": "object",
+        "required": [
+          "kind",
+          "options"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "primitive",
+              "subagent_definition",
+              "host_subagent",
+              "workflow",
+              "subagent"
+            ],
+            "description": "The primitive the options are for."
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The option names the host was given."
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH host.options.validate response data",
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
     "http_server.address": {
       "request_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -13922,32 +14061,6 @@
             "description": "True when every open connection ended within timeout_ms."
           }
         },
-        "additionalProperties": false
-      }
-    },
-    "host.blocking_call_in_async_context": {
-      "request_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH host.blocking_call_in_async_context request payload",
-        "description": "The SDK found a blocking call on a thread running an asynchronous event loop. The operation always fails with code blocking_call_in_async_context and Rust's message, so every SDK raises the same typed error.",
-        "type": "object",
-        "required": [
-          "call"
-        ],
-        "properties": {
-          "call": {
-            "type": "string",
-            "minLength": 1,
-            "description": "The public name of the refused blocking call, for example Agent.run."
-          }
-        },
-        "additionalProperties": false
-      },
-      "response_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH host.blocking_call_in_async_context response data",
-        "description": "Never returned: the operation always fails.",
-        "type": "object",
         "additionalProperties": false
       }
     },
@@ -17277,6 +17390,56 @@
           "wal_mode",
           "db_path"
         ],
+        "additionalProperties": false
+      }
+    },
+    "persistence.argument.check": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH persistence.argument.check request payload",
+        "description": "The host reports the kind of a persistence argument it was given; Rust decides whether that argument accepts it and words the error (code invalid_argument), the same in every SDK. resolve: null, a path string or a Rust store; store: a Rust store is required; persistence_handle: null, a handle string or a Rust store; host_persistence: anything but a Rust store.",
+        "type": "object",
+        "required": [
+          "argument",
+          "kind"
+        ],
+        "properties": {
+          "argument": {
+            "type": "string",
+            "enum": [
+              "resolve",
+              "store",
+              "persistence_handle",
+              "host_persistence"
+            ],
+            "description": "Which persistence argument the host is checking."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "none",
+              "string",
+              "rust_store",
+              "host_object",
+              "other"
+            ],
+            "description": "The host fact: what the value is. none is null/None/undefined/nil, string a string, rust_store a Rust persistence store or handle object, host_object a host persistence implementation, other anything else."
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH persistence.argument.check response data",
+        "type": "object",
+        "required": [
+          "argument"
+        ],
+        "properties": {
+          "argument": {
+            "type": "string"
+          }
+        },
         "additionalProperties": false
       }
     },
@@ -23954,6 +24117,38 @@
         "additionalProperties": true
       }
     },
+    "stream.demand.validate": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH stream.demand.validate request payload",
+        "description": "Rust decides whether a host stream consumer's demand is valid: a demand that is not positive fails with code invalid_argument and the message 'request must be positive', which every SDK reports as its stream's error.",
+        "type": "object",
+        "required": [
+          "demand"
+        ],
+        "properties": {
+          "demand": {
+            "type": "integer",
+            "description": "The number of items a host stream consumer asks for (a Reactive Streams request(n))."
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH stream.demand.validate response data",
+        "type": "object",
+        "required": [
+          "demand"
+        ],
+        "properties": {
+          "demand": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
     "subagent.definition.normalize": {
       "request_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -26187,6 +26382,47 @@
         "additionalProperties": true
       }
     },
+    "mcp.server.register": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH mcp.server.register request payload",
+        "type": "object",
+        "required": [
+          "kind",
+          "descriptor",
+          "has_handler"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "tool, resource, template or prompt; Rust refuses any other value."
+          },
+          "descriptor": {
+            "description": "The entry's descriptor; Rust requires a string name (tool, prompt), uri (resource) or uriTemplate (template)."
+          },
+          "has_handler": {
+            "type": "boolean",
+            "description": "Host fact: whether the host supplied the handler that serves the entry; Rust refuses an entry without one."
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH mcp.server.register response data",
+        "type": "object",
+        "required": [
+          "handler"
+        ],
+        "properties": {
+          "handler": {
+            "type": "string",
+            "description": "The host handler name (<kind>:<key>) that serves the entry in mcp.server.handle and mcp.server.serve_stdio."
+          }
+        },
+        "additionalProperties": true
+      }
+    },
     "mcp.server.serve_stdio": {
       "request_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -28009,6 +28245,55 @@
             "additionalProperties": false
           }
         }
+      }
+    },
+    "host.value.require": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH host.value.require request payload",
+        "description": "The host reports the neutral kind of a value it holds for a rule (and, for a value of its own classes, whether it is one the rule accepts); Rust decides: a value the rule refuses fails with code invalid_argument and the message '<subject> is required' for null, else '<subject> must be <expected>, not <kind>', the same in every SDK.",
+        "type": "object",
+        "required": [
+          "rule",
+          "kind"
+        ],
+        "properties": {
+          "rule": {
+            "type": "string",
+            "description": "What the value is for: present, callable, string, sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table or blob_table; Rust rejects any other rule."
+          },
+          "kind": {
+            "type": "string",
+            "description": "The host fact, in Rust's neutral kinds, never a language type name: null, bool, number, string, array, object, callable, handle or other."
+          },
+          "name": {
+            "type": "string",
+            "description": "The argument or registered primitive the message names; required by the present, callable, string and runner_primitive rules."
+          },
+          "matches": {
+            "type": "boolean",
+            "description": "The host fact for a value of the host's own classes (sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table rules): whether the value is one the rule accepts."
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH host.value.require response data",
+        "type": "object",
+        "required": [
+          "rule",
+          "kind"
+        ],
+        "properties": {
+          "rule": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       }
     }
   }

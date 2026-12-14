@@ -127,6 +127,84 @@ impl Callbacks {
             }
         }
     }
+
+    /// [`Self::call`] for a stream producer's open (`stream` / `events`). The request never
+    /// waits longer than for any other call: when `token` fires (the client left, or the hard
+    /// handler timeout) the open is abandoned and the request returns at once. The open itself
+    /// runs on a thread Rust owns, which outlives the request: if the abandoned open later returns
+    /// OK, the host did create a producer, and that thread sends its one `stream_close` (under
+    /// `shutdown`, as the request's own close would). A call that was never dispatched (`token`
+    /// already fired) or that failed created nothing and closes nothing.
+    fn call_open(
+        self: &Arc<Self>,
+        name: &str,
+        args: &Value,
+        token: &CancellationToken,
+        shutdown: &CancellationToken,
+    ) -> Result<Value, String> {
+        if token.is_cancelled() {
+            return Err(server_host::CANCELLED.into());
+        }
+        #[derive(Default)]
+        struct Handoff {
+            /// The request stopped waiting: the owner of a late result is the background thread.
+            abandoned: bool,
+            /// The result was sent to the request.
+            delivered: bool,
+        }
+        let handoff = Arc::new(Mutex::new(Handoff::default()));
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let callbacks = Arc::clone(self);
+        let (owned_name, owned_args) = (name.to_owned(), args.clone());
+        let (owned_handoff, owned_token, owned_shutdown) =
+            (Arc::clone(&handoff), token.clone(), shutdown.clone());
+        std::thread::spawn(move || {
+            let result = if callbacks.sync_form {
+                callbacks.host.call(&owned_name, &owned_args)
+            } else {
+                // The host is told when the token fires; this thread still waits for its answer.
+                callbacks
+                    .host
+                    .call_cancelable_awaited(&owned_name, &owned_args, &owned_token)
+            };
+            let mut state = owned_handoff.lock();
+            if state.abandoned {
+                drop(state);
+                if result.is_ok() {
+                    let close = json!({"request_id": owned_args.get("request_id").cloned()});
+                    let _ = callbacks.call(server_host::STREAM_CLOSE, &close, &owned_shutdown);
+                }
+            } else {
+                state.delivered = true;
+                let _ = sender.send(result);
+            }
+        });
+        loop {
+            match receiver.recv_timeout(POLL) {
+                Ok(result) => return result,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) if token.is_cancelled() => {
+                    {
+                        let mut state = handoff.lock();
+                        if !state.delivered {
+                            state.abandoned = true;
+                        }
+                    }
+                    if let Ok(result) = receiver.try_recv() {
+                        return result;
+                    }
+                    if self.sync_form {
+                        let notice = json!({"request_id": args.get("request_id").cloned()});
+                        let _ = self.host.call(CANCEL_HANDLER, &notice);
+                    }
+                    return Err(server_host::CANCELLED.into());
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err(format!("host handler '{name}' ended without a result"))
+                }
+            }
+        }
+    }
 }
 
 /// One open server (`ish_ffi_http_server_open`).
@@ -749,6 +827,13 @@ impl HostCall for RequestHost<'_> {
             // The producer is released whatever ended the stream, the client leaving included.
             return self.callbacks.call(name, &args, self.shutdown);
         }
+        if matches!(name, "stream" | "events") {
+            // The host may open a producer even as the client leaves or the hard timeout fires:
+            // the request does not wait for it, but the producer is still released.
+            return self
+                .callbacks
+                .call_open(name, &args, self.token, self.shutdown);
+        }
         self.callbacks.call(name, &args, self.token)
     }
 
@@ -1035,9 +1120,23 @@ mod tests {
         pulls: AtomicUsize,
         /// `stream_next` yields large items forever.
         endless: AtomicBool,
+        /// `stream` does not return while this is set.
+        hold_open: AtomicBool,
+        /// Opens made through the completion form's awaited call.
+        awaited_opens: AtomicUsize,
     }
 
     impl HostCall for Host {
+        fn call_cancelable_awaited(
+            &self,
+            name: &str,
+            args: &Value,
+            _cancel: &CancellationToken,
+        ) -> Result<Value, String> {
+            self.awaited_opens.fetch_add(1, Ordering::SeqCst);
+            self.call(name, args)
+        }
+
         fn call(&self, name: &str, args: &Value) -> Result<Value, String> {
             self.calls.lock().push((name.to_owned(), args.clone()));
             match name {
@@ -1062,7 +1161,14 @@ mod tests {
                     self.cancelled.store(true, Ordering::SeqCst);
                     Ok(Value::Null)
                 }
-                "stream" | "stream_close" => Ok(Value::Null),
+                "stream" => {
+                    // A host whose open is slow: it returns once the test lets it.
+                    while self.hold_open.load(Ordering::SeqCst) {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Ok(Value::Null)
+                }
+                "stream_close" => Ok(Value::Null),
                 "stream_next" if self.endless.load(Ordering::SeqCst) => {
                     Ok(json!({"events": [{"pad": "x".repeat(64 * 1024)}], "done": false}))
                 }
@@ -1083,12 +1189,17 @@ mod tests {
     }
 
     fn running(options: Value) -> Running {
+        running_in(options, true)
+    }
+
+    /// `sync_form` false is the completion form: opens go through the awaited call.
+    fn running_in(options: Value, sync_form: bool) -> Running {
         let host = Arc::new(Host::default());
         let closed = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&closed);
         let callbacks = Callbacks::new(
             Arc::clone(&host) as Arc<dyn HostCall + Send>,
-            true,
+            sync_form,
             Box::new(move || flag.store(true, Ordering::SeqCst)),
         );
         let mut options = options;
@@ -1296,6 +1407,22 @@ mod tests {
             .unwrap();
         let mut first = [0u8; 1024];
         let _ = socket.read(&mut first).unwrap();
+        // The stream head is written before the producer is opened. A client that left in between
+        // makes the request fail before any `stream` call: no producer exists and nothing is
+        // released. Leave only once the producer is open and has been pulled from.
+        let pulled = || {
+            server
+                .host
+                .calls
+                .lock()
+                .iter()
+                .any(|(name, _)| name == "stream_next")
+        };
+        let opened_by = Instant::now() + Duration::from_secs(10);
+        while !pulled() && Instant::now() < opened_by {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(pulled(), "the producer was never pulled from");
         // Leave with a reset, so the server's next write fails on every platform (a plain close with
         // unread data resets on Linux and macOS, but Windows may close gracefully and keep accepting
         // the server's writes into its buffers for a while).
@@ -1317,6 +1444,117 @@ mod tests {
         }
         assert!(closed(), "stream_close never reached the host");
         server.stop();
+    }
+
+    fn stream_calls(server: &Running, wanted: &str) -> usize {
+        server
+            .host
+            .calls
+            .lock()
+            .iter()
+            .filter(|(name, _)| name == wanted)
+            .count()
+    }
+
+    fn wait_until(condition: &dyn Fn() -> bool, what: &str) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !condition() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(condition(), "{what}");
+    }
+
+    fn a_client_leaves_during_the_open(sync_form: bool) {
+        let server = running_in(json!({}), sync_form);
+        server.host.hold_open.store(true, Ordering::SeqCst);
+        let mut socket = server.connect();
+        socket
+            .write_all(b"GET /stream?prompt=p HTTP/1.1\r\nConnection: close\r\n\r\n")
+            .unwrap();
+        // The host is inside its open call: the client leaves now.
+        wait_until(
+            &|| stream_calls(&server, "stream") == 1,
+            "the open never started",
+        );
+        socket2::SockRef::from(&socket)
+            .set_linger(Some(Duration::ZERO))
+            .unwrap();
+        drop(socket);
+        // The request is abandoned while the open is still running: nothing is closed yet.
+        if sync_form {
+            wait_until(
+                &|| server.host.cancelled.load(Ordering::SeqCst),
+                "the host was never told the request was cancelled",
+            );
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(
+            stream_calls(&server, "stream_close"),
+            0,
+            "nothing is open yet"
+        );
+        // The open returns after the client left: the producer it made is released, once.
+        server.host.hold_open.store(false, Ordering::SeqCst);
+        wait_until(
+            &|| stream_calls(&server, "stream_close") == 1,
+            "stream_close never reached the host",
+        );
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(stream_calls(&server, "stream_close"), 1, "exactly one");
+        assert_eq!(
+            server.host.awaited_opens.load(Ordering::SeqCst),
+            usize::from(!sync_form)
+        );
+        server.stop();
+    }
+
+    #[test]
+    fn a_client_leaving_during_the_open_still_releases_the_producer_the_host_opened() {
+        a_client_leaves_during_the_open(true);
+    }
+
+    #[test]
+    fn a_client_leaving_during_the_open_releases_the_producer_in_the_completion_form() {
+        a_client_leaves_during_the_open(false);
+    }
+
+    fn a_hung_open_does_not_delay_the_hard_timeout(sync_form: bool) {
+        let server = running_in(json!({"handler_timeout_ms": 200}), sync_form);
+        server.host.hold_open.store(true, Ordering::SeqCst);
+        let started = Instant::now();
+        let answer = server.exchange("GET /stream?prompt=p HTTP/1.1\r\nConnection: close\r\n\r\n");
+        // The connection ends at the hard timeout though the host's open is still hung.
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "{:?}",
+            started.elapsed()
+        );
+        // The head was already written (200): the hard timeout ends the stream, it cannot be a 504.
+        assert!(answer.starts_with("HTTP/1.1 200 OK\r\n"), "{answer}");
+        assert_eq!(stream_calls(&server, "stream"), 1);
+        assert_eq!(
+            stream_calls(&server, "stream_close"),
+            0,
+            "nothing is open yet"
+        );
+        server.host.hold_open.store(false, Ordering::SeqCst);
+        wait_until(
+            &|| stream_calls(&server, "stream_close") == 1,
+            "stream_close never reached the host",
+        );
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(stream_calls(&server, "stream_close"), 1, "exactly one");
+        server.stop();
+    }
+
+    #[test]
+    fn a_hung_open_does_not_delay_the_hard_timeout_and_is_released_when_it_returns() {
+        a_hung_open_does_not_delay_the_hard_timeout(true);
+    }
+
+    #[test]
+    fn a_hung_open_does_not_delay_the_hard_timeout_in_the_completion_form() {
+        a_hung_open_does_not_delay_the_hard_timeout(false);
     }
 
     #[test]

@@ -13,7 +13,7 @@ public final class McpToolSet implements AutoCloseable, RustHandle {
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
   private McpToolSet(boolean ownsHandle, IshClient client, String handle) {
-    this.client = Objects.requireNonNull(client, "client");
+    this.client = Functions.requireClient(client);
     this.handle = handle;
     this.ownsHandle = ownsHandle;
   }
@@ -35,12 +35,12 @@ public final class McpToolSet implements AutoCloseable, RustHandle {
 
   /** Borrows the mcp_transport handle of mcpTransport; close leaves it open. */
   public McpToolSet(IshClient client, McpClient mcpTransport) {
-    this(false, client, Objects.requireNonNull(mcpTransport, "mcpTransport").handle());
+    this(false, client, IshClient.AgentRules.required("mcpTransport", mcpTransport).handle());
   }
 
   /** Borrows the mcp_transport handle of mcpTransport and calls through its client; close leaves the handle open. */
   public McpToolSet(McpClient mcpTransport) {
-    this(false, Objects.requireNonNull(mcpTransport, "mcpTransport").ops(), mcpTransport.handle());
+    this(false, IshClient.AgentRules.required("mcpTransport", mcpTransport).ops(), mcpTransport.handle());
   }
 
   /** Wraps a mcp_transport handle Rust already issued; close releases it. */

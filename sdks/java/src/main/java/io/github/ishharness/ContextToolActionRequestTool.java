@@ -5,17 +5,24 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum ContextToolActionRequestTool {
-  WRITE_CONTEXT("write_context"),
-  READ_CONTEXT("read_context"),
-  LIST_CONTEXT("list_context"),
-  GREP_CONTEXT("grep_context"),
-  READ_CONTEXT_SLICE("read_context_slice");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class ContextToolActionRequestTool {
+  /** The schema string "write_context". */
+  public static final ContextToolActionRequestTool WRITE_CONTEXT = new ContextToolActionRequestTool("write_context");
+  /** The schema string "read_context". */
+  public static final ContextToolActionRequestTool READ_CONTEXT = new ContextToolActionRequestTool("read_context");
+  /** The schema string "list_context". */
+  public static final ContextToolActionRequestTool LIST_CONTEXT = new ContextToolActionRequestTool("list_context");
+  /** The schema string "grep_context". */
+  public static final ContextToolActionRequestTool GREP_CONTEXT = new ContextToolActionRequestTool("grep_context");
+  /** The schema string "read_context_slice". */
+  public static final ContextToolActionRequestTool READ_CONTEXT_SLICE = new ContextToolActionRequestTool("read_context_slice");
+
+  private static final List<ContextToolActionRequestTool> VALUES = List.of(WRITE_CONTEXT, READ_CONTEXT, LIST_CONTEXT, GREP_CONTEXT, READ_CONTEXT_SLICE);
 
   private final String value;
 
-  ContextToolActionRequestTool(String value) {
+  private ContextToolActionRequestTool(String value) {
     this.value = value;
   }
 
@@ -25,10 +32,30 @@ public enum ContextToolActionRequestTool {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static ContextToolActionRequestTool[] values() {
+    return VALUES.toArray(new ContextToolActionRequestTool[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static ContextToolActionRequestTool fromValue(String value) {
-    for (ContextToolActionRequestTool candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown ContextToolActionRequestTool value: " + value);
+    for (ContextToolActionRequestTool candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new ContextToolActionRequestTool(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof ContextToolActionRequestTool that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

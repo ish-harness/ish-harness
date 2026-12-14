@@ -18,7 +18,7 @@ public final class ContextStore implements AutoCloseable, RustHandle {
   }
 
   private ContextStore(IshClient client, ContextCreateResponse created) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.handle = created.handle();
     this.storageDirectory = created.storageDir();
   }
@@ -29,7 +29,7 @@ public final class ContextStore implements AutoCloseable, RustHandle {
   }
 
   private ContextStore(IshClient client, String handle) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.handle = handle;
     this.storageDirectory = null;
   }

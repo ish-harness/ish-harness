@@ -291,7 +291,8 @@ public sealed partial class IshClient
     /// <summary>Runs one durable callback step (ish_ffi_workflow_callback_step_run_completion); execute receives the step input and the request's token. Cancelling cancellationToken cancels the run in Rust and reaches execute.</summary>
     public WorkflowCallbackStepRunResponse WorkflowCallbackStepRunHandler(WorkflowCallbackStepRunRequest req, Func<JsonElement, CancellationToken, ValueTask<object?>> execute, CancellationToken cancellationToken = default)
     {
-        var payload = execute is null ? throw new ArgumentNullException(nameof(execute)) : IshJson.Bytes(req);
+        HostHandlers.Callable("execute", execute);
+        var payload = IshJson.Bytes(req);
         return Decode<WorkflowCallbackStepRunResponse>(Complete(Steps(null, (_, input, token) => execute(input, token)), cancellationToken, (user, token) => K.Lib.WorkflowCallbackStepRunCompletion(payload, user, token, 0)));
     }
 
@@ -461,32 +462,32 @@ public sealed partial class IshClient
     /// <summary>Opens a Rust persistence handle backed by a host connector (ish_ffi_persistence_open_connector_completion). A connector that implements only IStorageConnector (or a request with ScanMode = true) is opened in scan mode: Rust applies filters, ordering and limits to what Scan returns. A connector that also implements IStorageQuerier gets the filters, ordering and limit pushed down. Disposing the returned store releases the connector.</summary>
     public PersistenceStore OpenStorageConnector(PersistenceOpenConnectorRequest req, IStorageConnector connector)
     {
-        ArgumentNullException.ThrowIfNull(req);
-        ArgumentNullException.ThrowIfNull(connector);
-        var scanMode = req.ScanMode == true || connector is not IStorageQuerier;
-        return OpenConnector(req with { ScanMode = scanMode }, Lift(StorageHandler(connector, null)));
+        AgentRules.Required(nameof(req), req);
+        AgentRules.Required(nameof(connector), connector);
+        // The methods the connector implements are host facts; Rust decides between pushdown and scan mode.
+        return OpenConnector(req with { ConnectorQuery = connector is IStorageQuerier, ConnectorScan = true }, Lift(StorageHandler(connector, null)));
     }
 
     /// <summary>Registers an IWorkflowStepStore as a handle for ish_ffi_workflow_callback_step_run.</summary>
     public PersistenceStore OpenWorkflowStepStore(IWorkflowStepStore steps)
     {
-        ArgumentNullException.ThrowIfNull(steps);
+        AgentRules.Required(nameof(steps), steps);
         return OpenConnector(new PersistenceOpenConnectorRequest { WorkflowAdapter = true }, Lift(StorageHandler(null, steps)));
     }
 
     /// <summary>Opens a Rust persistence handle backed by a host connector (ish_ffi_persistence_open_connector_completion). A connector that implements only IAsyncStorageConnector (or a request with ScanMode = true) is opened in scan mode: Rust applies filters, ordering and limits to what Scan returns. A connector that also implements IAsyncStorageQuerier gets the filters, ordering and limit pushed down. Disposing the returned store releases the connector.</summary>
     public PersistenceStore OpenStorageConnector(PersistenceOpenConnectorRequest req, IAsyncStorageConnector connector)
     {
-        ArgumentNullException.ThrowIfNull(req);
-        ArgumentNullException.ThrowIfNull(connector);
-        var scanMode = req.ScanMode == true || connector is not IAsyncStorageQuerier;
-        return OpenConnector(req with { ScanMode = scanMode }, StorageHandlerAsync(connector, null));
+        AgentRules.Required(nameof(req), req);
+        AgentRules.Required(nameof(connector), connector);
+        // The methods the connector implements are host facts; Rust decides between pushdown and scan mode.
+        return OpenConnector(req with { ConnectorQuery = connector is IAsyncStorageQuerier, ConnectorScan = true }, StorageHandlerAsync(connector, null));
     }
 
     /// <summary>Registers an IAsyncWorkflowStepStore as a handle for ish_ffi_workflow_callback_step_run.</summary>
     public PersistenceStore OpenWorkflowStepStore(IAsyncWorkflowStepStore steps)
     {
-        ArgumentNullException.ThrowIfNull(steps);
+        AgentRules.Required(nameof(steps), steps);
         return OpenConnector(new PersistenceOpenConnectorRequest { WorkflowAdapter = true }, StorageHandlerAsync(null, steps));
     }
 

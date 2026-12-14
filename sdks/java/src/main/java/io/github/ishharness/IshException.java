@@ -127,7 +127,6 @@ public class IshException extends RuntimeException {
       case "stream_cancelled" -> new CancelledException(message, responseJson, code, details, cause);
       case "handler_timeout" -> new HandlerTimeoutException(message, responseJson, code, details, cause);
       case "async_handler_in_sync_call" -> new AsyncHandlerInSyncCallException(message, responseJson, code, details, cause);
-      case "blocking_call_in_async_context" -> new BlockingCallInAsyncContextException(message, responseJson, code, details, cause);
       case "stream_handler_failed" -> new StreamHandlerFailedException(message, responseJson, code, details, cause);
       case "host_callback_failed" -> new HostCallbackFailedException(message, responseJson, code, details, cause);
       case "host_callback_not_registered" -> new HostCallbackNotRegisteredException(message, responseJson, code, details, cause);

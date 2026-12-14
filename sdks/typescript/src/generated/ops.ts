@@ -377,6 +377,17 @@ export const GuardrailCheckResponseViolationType = {
 /** The values of GuardrailCheckResponseViolationType (a string the Rust schema restricts to these). */
 export type GuardrailCheckResponseViolationType = (typeof GuardrailCheckResponseViolationType)[keyof typeof GuardrailCheckResponseViolationType];
 
+/** The values of HostOptionsValidateRequestKind (a string the Rust schema restricts to these). */
+export const HostOptionsValidateRequestKind = {
+  Primitive: "primitive",
+  SubagentDefinition: "subagent_definition",
+  HostSubagent: "host_subagent",
+  Workflow: "workflow",
+  Subagent: "subagent",
+} as const;
+/** The values of HostOptionsValidateRequestKind (a string the Rust schema restricts to these). */
+export type HostOptionsValidateRequestKind = (typeof HostOptionsValidateRequestKind)[keyof typeof HostOptionsValidateRequestKind];
+
 /** The values of HostPersistenceRequestEntityType (a string the Rust schema restricts to these). */
 export const HostPersistenceRequestEntityType = {
   Model: "model",
@@ -555,6 +566,16 @@ export const MetricsObserverRequestEventsItem = {
 /** The values of MetricsObserverRequestEventsItem (a string the Rust schema restricts to these). */
 export type MetricsObserverRequestEventsItem = (typeof MetricsObserverRequestEventsItem)[keyof typeof MetricsObserverRequestEventsItem];
 
+/** The values of ModelArgumentCheckRequestField (a string the Rust schema restricts to these). */
+export const ModelArgumentCheckRequestField = {
+  Model: "model",
+  SpeculativeDraftModel: "speculative_draft_model",
+  ModelProvider: "model_provider",
+  DraftModelProvider: "draft_model_provider",
+} as const;
+/** The values of ModelArgumentCheckRequestField (a string the Rust schema restricts to these). */
+export type ModelArgumentCheckRequestField = (typeof ModelArgumentCheckRequestField)[keyof typeof ModelArgumentCheckRequestField];
+
 /** The values of ModelConfigProvider (a string the Rust schema restricts to these). */
 export const ModelConfigProvider = {
   OpenaiChat: "openai_chat",
@@ -618,6 +639,27 @@ export const OtelExporterObserverRequestEventsItem = {
 } as const;
 /** The values of OtelExporterObserverRequestEventsItem (a string the Rust schema restricts to these). */
 export type OtelExporterObserverRequestEventsItem = (typeof OtelExporterObserverRequestEventsItem)[keyof typeof OtelExporterObserverRequestEventsItem];
+
+/** The values of PersistenceArgumentCheckRequestArgument (a string the Rust schema restricts to these). */
+export const PersistenceArgumentCheckRequestArgument = {
+  Resolve: "resolve",
+  Store: "store",
+  PersistenceHandle: "persistence_handle",
+  HostPersistence: "host_persistence",
+} as const;
+/** The values of PersistenceArgumentCheckRequestArgument (a string the Rust schema restricts to these). */
+export type PersistenceArgumentCheckRequestArgument = (typeof PersistenceArgumentCheckRequestArgument)[keyof typeof PersistenceArgumentCheckRequestArgument];
+
+/** The values of PersistenceArgumentCheckRequestKind (a string the Rust schema restricts to these). */
+export const PersistenceArgumentCheckRequestKind = {
+  None: "none",
+  String: "string",
+  RustStore: "rust_store",
+  HostObject: "host_object",
+  Other: "other",
+} as const;
+/** The values of PersistenceArgumentCheckRequestKind (a string the Rust schema restricts to these). */
+export type PersistenceArgumentCheckRequestKind = (typeof PersistenceArgumentCheckRequestKind)[keyof typeof PersistenceArgumentCheckRequestKind];
 
 /** The values of PersistenceCreateRequestMode (a string the Rust schema restricts to these). */
 export const PersistenceCreateRequestMode = {
@@ -1034,6 +1076,7 @@ export interface A2aCreateResponse {
 /** The request of Rust operation a2a.endpoint.register. */
 export interface A2aEndpointRegisterRequest {
   handle: string;
+  has_handler?: boolean;
   name: string;
   /** The members the Rust schema does not name (kept as received and sent as given). */
   [key: string]: unknown;
@@ -1797,6 +1840,20 @@ export interface AgentStreamResultRequest {
 export interface AgentStreamResultResponse {
   /** The run's result (the agent.run response), or null. */
   result: { [key: string]: JsonValue } | null;
+}
+
+/** The request of Rust operation agent.subagent.require_executor. */
+export interface AgentSubagentRequireExecutorRequest {
+  /** The host fact: whether the subagent has an execute handler. */
+  execute: boolean;
+  /** The host fact: whether the subagent has an agent instance. */
+  agent: boolean;
+}
+
+/** The response of Rust operation agent.subagent.require_executor. */
+export interface AgentSubagentRequireExecutorResponse {
+  execute: boolean;
+  agent: boolean;
 }
 
 /** The request of Rust operation agents_md.append_pitfall. */
@@ -5513,16 +5570,6 @@ export interface HandleCloseResponse {
   closed: boolean;
 }
 
-/** The request of Rust operation host.blocking_call_in_async_context. */
-export interface HostBlockingCallInAsyncContextRequest {
-  /** The public name of the refused blocking call, for example Agent.run. */
-  call: string;
-}
-
-/** The response of Rust operation host.blocking_call_in_async_context. */
-export interface HostBlockingCallInAsyncContextResponse {
-}
-
 /** The request of host entry point ish_ffi_host_callback_open. */
 export interface HostCallbackOpenRequest {
   /** The handle that keeps the callback: a data policy handle of data_policy.create. */
@@ -5571,6 +5618,19 @@ export interface HostModelRequest {
   options: { [key: string]: JsonValue };
 }
 
+/** The request of Rust operation host.options.validate. */
+export interface HostOptionsValidateRequest {
+  /** The primitive the options are for. */
+  kind: HostOptionsValidateRequestKind;
+  /** The option names the host was given. */
+  options: string[];
+}
+
+/** The response of Rust operation host.options.validate. */
+export interface HostOptionsValidateResponse {
+  kind: string;
+}
+
 /** Fields by hook (trace_id on every hook except get_session_history and save_session_message). start_trace: trace_id, agent_name, input_prompt, start_time. get_session_history: session_id (no trace_id). log_span: trace_id, span_id, parent_span_id (null), entity_type, entity_name, input_payload ({}), output_payload. end_trace: trace_id, end_time, duration_ms and output_response (a completed run) or error and status 'cancelled' (a cancelled stream). save_session_message: session_id, role, content, tool_calls, tool_call_id, name (no trace_id). Times are seconds since the Unix epoch. */
 export interface HostPersistenceRequest {
   hook: HostPersistenceRequestHook;
@@ -5595,6 +5655,24 @@ export interface HostPersistenceRequest {
   tool_calls?: { [key: string]: JsonValue }[] | null;
   tool_call_id?: string | null;
   name?: string | null;
+}
+
+/** The request of Rust operation host.value.require. */
+export interface HostValueRequireRequest {
+  /** What the value is for: present, callable, string, sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table or blob_table; Rust rejects any other rule. */
+  rule: string;
+  /** The host fact, in Rust's neutral kinds, never a language type name: null, bool, number, string, array, object, callable, handle or other. */
+  kind: string;
+  /** The argument or registered primitive the message names; required by the present, callable, string and runner_primitive rules. */
+  name?: string;
+  /** The host fact for a value of the host's own classes (sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table rules): whether the value is one the rule accepts. */
+  matches?: boolean;
+}
+
+/** The response of Rust operation host.value.require. */
+export interface HostValueRequireResponse {
+  rule: string;
+  kind: string;
 }
 
 /** The response of Rust operation server.route. */
@@ -6012,6 +6090,24 @@ export interface McpServerHandleRequest {
 export interface McpServerHandleResponse {
   /** The JSON-RPC response to write, or null when the message needs none (a notification). */
   response: { [key: string]: JsonValue } | null;
+}
+
+/** The request of Rust operation mcp.server.register. */
+export interface McpServerRegisterRequest {
+  /** tool, resource, template or prompt; Rust refuses any other value. */
+  kind: string;
+  /** The entry's descriptor; Rust requires a string name (tool, prompt), uri (resource) or uriTemplate (template). */
+  descriptor: JsonValue;
+  /** Host fact: whether the host supplied the handler that serves the entry; Rust refuses an entry without one. */
+  has_handler: boolean;
+}
+
+/** The response of Rust operation mcp.server.register. */
+export interface McpServerRegisterResponse {
+  /** The host handler name (<kind>:<key>) that serves the entry in mcp.server.handle and mcp.server.serve_stdio. */
+  handler: string;
+  /** The members the Rust schema does not name (kept as received and sent as given). */
+  [key: string]: unknown;
 }
 
 /** The request of Rust operation mcp.server.serve_stdio. */
@@ -6440,6 +6536,21 @@ export interface MetricsSnapshotResponse {
   total_duration_ms: number;
   /** The members the Rust schema does not name (kept as received and sent as given). */
   [key: string]: unknown;
+}
+
+/** The request of Rust operation model.argument.check. */
+export interface ModelArgumentCheckRequest {
+  /** The model argument the value was given for. */
+  field: ModelArgumentCheckRequestField;
+  /** The host fact: the value is a HostModelProvider. */
+  host_provider: boolean;
+  /** The host fact: the value is a model configuration or name. */
+  config: boolean;
+}
+
+/** The response of Rust operation model.argument.check. */
+export interface ModelArgumentCheckResponse {
+  field: string;
 }
 
 /** The request of Rust operation model.cacheable_text. */
@@ -7102,6 +7213,19 @@ export interface PermissionsRemoveResponse {
   removed: boolean;
 }
 
+/** The request of Rust operation persistence.argument.check. */
+export interface PersistenceArgumentCheckRequest {
+  /** Which persistence argument the host is checking. */
+  argument: PersistenceArgumentCheckRequestArgument;
+  /** The host fact: what the value is. none is null/None/undefined/nil, string a string, rust_store a Rust persistence store or handle object, host_object a host persistence implementation, other anything else. */
+  kind: PersistenceArgumentCheckRequestKind;
+}
+
+/** The response of Rust operation persistence.argument.check. */
+export interface PersistenceArgumentCheckResponse {
+  argument: string;
+}
+
 /** The request of Rust operation persistence.await_durable_ack. */
 export interface PersistenceAwaitDurableAckRequest {
   handle: string;
@@ -7305,8 +7429,12 @@ export interface PersistenceOpenConnectorRequest {
   capacity?: number;
   mode?: PersistenceOpenConnectorRequestMode;
   overflow_policy?: PersistenceOpenConnectorRequestOverflowPolicy;
-  /** When true Rust never sends op "query": it sends op "scan" for a whole collection and applies filters, ordering and limits itself (ish_storage::connector::apply_query). The host then implements only get, put, put_if, scan and delete. When false (pushdown) the host implements query and applies the semantics itself. An SDK opens with pushdown when the host connector implements query and with scan_mode otherwise. */
+  /** When true Rust never sends op "query": it sends op "scan" for a whole collection and applies filters, ordering and limits itself (ish_storage::connector::apply_query). The host then implements only get, put, put_if, scan and delete. When false (pushdown) the host implements query and applies the semantics itself. With connector_query/connector_scan reported, Rust decides: scan_mode is true when requested or when the connector does not implement query. */
   scan_mode?: boolean;
+  /** Host fact: the host connector implements query. Report it with connector_scan and Rust chooses pushdown or scan mode (scan_mode true when the connector has no query); a connector with neither is refused with invalid_argument 'StorageConnector must implement query(collection, filters, order_by, descending, limit) or scan(collection)'. */
+  connector_query?: boolean;
+  /** Host fact: the host connector implements scan. Required when the handle is opened in scan mode. */
+  connector_scan?: boolean;
   /** When true the handle is a workflow step store served by op "workflow_adapter" requests instead of a persistence handle; the other options are ignored. */
   workflow_adapter?: boolean;
 }
@@ -9328,6 +9456,17 @@ export interface StatisticsPercentilesResponse {
   [key: string]: unknown;
 }
 
+/** The request of Rust operation stream.demand.validate. */
+export interface StreamDemandValidateRequest {
+  /** The number of items a host stream consumer asks for (a Reactive Streams request(n)). */
+  demand: number;
+}
+
+/** The response of Rust operation stream.demand.validate. */
+export interface StreamDemandValidateResponse {
+  demand: number;
+}
+
 /** The request of Rust operation subagent.definition.normalize. */
 export interface SubagentDefinitionNormalizeRequest {
   /** A portable subagent definition: name, description, instructions, tools, max_turns, max_depth, pass_by_reference, model, return_direct, subagents (child definitions); null members are unset. */
@@ -10143,6 +10282,7 @@ export const RequestTypes: Readonly<Record<string, string>> = {
   [Op.AgentStreamEvent]: "AgentStreamEventRequest",
   [Op.AgentStreamOpen]: "AgentStreamOpenRequest",
   [Op.AgentStreamResult]: "AgentStreamResultRequest",
+  [Op.AgentSubagentRequireExecutor]: "AgentSubagentRequireExecutorRequest",
   [Op.AgentsMdAppend]: "AgentsMdAppendRequest",
   [Op.AgentsMdAppendPitfall]: "AgentsMdAppendPitfallRequest",
   [Op.AgentsMdCreate]: "AgentsMdCreateRequest",
@@ -10338,8 +10478,9 @@ export const RequestTypes: Readonly<Record<string, string>> = {
   [Op.GuardrailCheckAll]: "GuardrailCheckAllRequest",
   [Op.GuardrailCreate]: "GuardrailCreateRequest",
   [Op.HandleClose]: "HandleCloseRequest",
-  [Op.HostBlockingCallInAsyncContext]: "HostBlockingCallInAsyncContextRequest",
   [Op.HostHandlersAdd]: "HostHandlersAddRequest",
+  [Op.HostOptionsValidate]: "HostOptionsValidateRequest",
+  [Op.HostValueRequire]: "HostValueRequireRequest",
   [Op.HttpServerAddress]: "HttpServerAddressRequest",
   [Op.HttpServerStart]: "HttpServerStartRequest",
   [Op.HttpServerStop]: "HttpServerStopRequest",
@@ -10358,6 +10499,7 @@ export const RequestTypes: Readonly<Record<string, string>> = {
   [Op.McpServerDispatch]: "McpServerDispatchRequest",
   [Op.McpServerError]: "McpServerErrorRequest",
   [Op.McpServerHandle]: "McpServerHandleRequest",
+  [Op.McpServerRegister]: "McpServerRegisterRequest",
   [Op.McpServerServeStdio]: "McpServerServeStdioRequest",
   [Op.McpTransportAgentTools]: "McpTransportAgentToolsRequest",
   [Op.McpTransportCall]: "McpTransportCallRequest",
@@ -10387,6 +10529,7 @@ export const RequestTypes: Readonly<Record<string, string>> = {
   [Op.MetricsRecordCall]: "MetricsRecordCallRequest",
   [Op.MetricsRecordError]: "MetricsRecordErrorRequest",
   [Op.MetricsSnapshot]: "MetricsSnapshotRequest",
+  [Op.ModelArgumentCheck]: "ModelArgumentCheckRequest",
   [Op.ModelCacheableText]: "ModelCacheableTextRequest",
   [Op.ModelCascadeNormalize]: "ModelCascadeNormalizeRequest",
   [Op.ModelConfig]: "ModelConfigRequest",
@@ -10411,6 +10554,7 @@ export const RequestTypes: Readonly<Record<string, string>> = {
   [Op.PermissionsDescribe]: "PermissionsDescribeRequest",
   [Op.PermissionsExplainFileTool]: "PermissionsExplainFileToolRequest",
   [Op.PermissionsRemove]: "PermissionsRemoveRequest",
+  [Op.PersistenceArgumentCheck]: "PersistenceArgumentCheckRequest",
   [Op.PersistenceAwaitDurableAck]: "PersistenceAwaitDurableAckRequest",
   [Op.PersistenceCreate]: "PersistenceCreateRequest",
   [Op.PersistenceFlush]: "PersistenceFlushRequest",
@@ -10530,6 +10674,7 @@ export const RequestTypes: Readonly<Record<string, string>> = {
   [Op.SkillsSearch]: "SkillsSearchRequest",
   [Op.SqliteDsnParse]: "SqliteDsnParseRequest",
   [Op.SqlitePathIsMemory]: "SqlitePathIsMemoryRequest",
+  [Op.StreamDemandValidate]: "StreamDemandValidateRequest",
   [Op.SubagentDefinitionNormalize]: "SubagentDefinitionNormalizeRequest",
   [Op.SubagentGuardCheck]: "SubagentGuardCheckRequest",
   [Op.SubagentTaskNormalize]: "SubagentTaskNormalizeRequest",
@@ -10596,6 +10741,7 @@ export const ResponseTypes: Readonly<Record<string, string>> = {
   [Op.AgentStreamEvent]: "AgentStreamEventResponse",
   [Op.AgentStreamOpen]: "AgentStreamOpenResponse",
   [Op.AgentStreamResult]: "AgentStreamResultResponse",
+  [Op.AgentSubagentRequireExecutor]: "AgentSubagentRequireExecutorResponse",
   [Op.AgentsMdAppend]: "AgentsMdAppendResponse",
   [Op.AgentsMdAppendPitfall]: "AgentsMdAppendPitfallResponse",
   [Op.AgentsMdCreate]: "AgentsMdCreateResponse",
@@ -10791,8 +10937,9 @@ export const ResponseTypes: Readonly<Record<string, string>> = {
   [Op.GuardrailCheckAll]: "GuardrailCheckAllResponse",
   [Op.GuardrailCreate]: "GuardrailCreateResponse",
   [Op.HandleClose]: "HandleCloseResponse",
-  [Op.HostBlockingCallInAsyncContext]: "HostBlockingCallInAsyncContextResponse",
   [Op.HostHandlersAdd]: "HostHandlersAddResponse",
+  [Op.HostOptionsValidate]: "HostOptionsValidateResponse",
+  [Op.HostValueRequire]: "HostValueRequireResponse",
   [Op.HttpServerAddress]: "HttpServerAddressResponse",
   [Op.HttpServerStart]: "HttpServerStartResponse",
   [Op.HttpServerStop]: "HttpServerStopResponse",
@@ -10811,6 +10958,7 @@ export const ResponseTypes: Readonly<Record<string, string>> = {
   [Op.McpServerDispatch]: "McpServerDispatchResponse",
   [Op.McpServerError]: "McpServerErrorResponse",
   [Op.McpServerHandle]: "McpServerHandleResponse",
+  [Op.McpServerRegister]: "McpServerRegisterResponse",
   [Op.McpServerServeStdio]: "McpServerServeStdioResponse",
   [Op.McpTransportAgentTools]: "McpTransportAgentToolsResponse",
   [Op.McpTransportCall]: "McpTransportCallResponse",
@@ -10840,6 +10988,7 @@ export const ResponseTypes: Readonly<Record<string, string>> = {
   [Op.MetricsRecordCall]: "MetricsRecordCallResponse",
   [Op.MetricsRecordError]: "MetricsRecordErrorResponse",
   [Op.MetricsSnapshot]: "MetricsSnapshotResponse",
+  [Op.ModelArgumentCheck]: "ModelArgumentCheckResponse",
   [Op.ModelCacheableText]: "ModelCacheableTextResponse",
   [Op.ModelCascadeNormalize]: "ModelCascadeNormalizeResponse",
   [Op.ModelConfig]: "ModelConfigResponse",
@@ -10864,6 +11013,7 @@ export const ResponseTypes: Readonly<Record<string, string>> = {
   [Op.PermissionsDescribe]: "PermissionsDescribeResponse",
   [Op.PermissionsExplainFileTool]: "PermissionsExplainFileToolResponse",
   [Op.PermissionsRemove]: "PermissionsRemoveResponse",
+  [Op.PersistenceArgumentCheck]: "PersistenceArgumentCheckResponse",
   [Op.PersistenceAwaitDurableAck]: "PersistenceAwaitDurableAckResponse",
   [Op.PersistenceCreate]: "PersistenceCreateResponse",
   [Op.PersistenceFlush]: "PersistenceFlushResponse",
@@ -10983,6 +11133,7 @@ export const ResponseTypes: Readonly<Record<string, string>> = {
   [Op.SkillsSearch]: "SkillsSearchResponse",
   [Op.SqliteDsnParse]: "SqliteDsnParseResponse",
   [Op.SqlitePathIsMemory]: "SqlitePathIsMemoryResponse",
+  [Op.StreamDemandValidate]: "StreamDemandValidateResponse",
   [Op.SubagentDefinitionNormalize]: "SubagentDefinitionNormalizeResponse",
   [Op.SubagentGuardCheck]: "SubagentGuardCheckResponse",
   [Op.SubagentTaskNormalize]: "SubagentTaskNormalizeResponse",

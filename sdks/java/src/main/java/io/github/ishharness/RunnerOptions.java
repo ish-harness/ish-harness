@@ -47,7 +47,7 @@ public final class RunnerOptions {
         case IshClient.SubagentDefinition subagent -> request.addSubagent(subagent);
         case IshClient.HostSubagent subagent -> request.addSubagent(subagent);
         case IshClient.Subagent subagent -> request.addSubagent(subagent);
-        default -> throw new IllegalArgumentException("primitive '" + name + "' is a Tool, SubagentDefinition, HostSubagent or Subagent");
+        default -> IshClient.AgentRules.rejectKind("runner_primitive", name, primitive);
       }
     });
     return this;

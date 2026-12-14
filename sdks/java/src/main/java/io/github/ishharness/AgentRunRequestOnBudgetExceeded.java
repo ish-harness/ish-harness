@@ -5,14 +5,18 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum AgentRunRequestOnBudgetExceeded {
-  RAISE("raise"),
-  SUMMARIZE_AND_EXIT("summarize_and_exit");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class AgentRunRequestOnBudgetExceeded {
+  /** The schema string "raise". */
+  public static final AgentRunRequestOnBudgetExceeded RAISE = new AgentRunRequestOnBudgetExceeded("raise");
+  /** The schema string "summarize_and_exit". */
+  public static final AgentRunRequestOnBudgetExceeded SUMMARIZE_AND_EXIT = new AgentRunRequestOnBudgetExceeded("summarize_and_exit");
+
+  private static final List<AgentRunRequestOnBudgetExceeded> VALUES = List.of(RAISE, SUMMARIZE_AND_EXIT);
 
   private final String value;
 
-  AgentRunRequestOnBudgetExceeded(String value) {
+  private AgentRunRequestOnBudgetExceeded(String value) {
     this.value = value;
   }
 
@@ -22,10 +26,30 @@ public enum AgentRunRequestOnBudgetExceeded {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static AgentRunRequestOnBudgetExceeded[] values() {
+    return VALUES.toArray(new AgentRunRequestOnBudgetExceeded[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static AgentRunRequestOnBudgetExceeded fromValue(String value) {
-    for (AgentRunRequestOnBudgetExceeded candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown AgentRunRequestOnBudgetExceeded value: " + value);
+    for (AgentRunRequestOnBudgetExceeded candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new AgentRunRequestOnBudgetExceeded(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof AgentRunRequestOnBudgetExceeded that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

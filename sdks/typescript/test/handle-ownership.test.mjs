@@ -20,5 +20,5 @@ test("a connector-backed handle used through another IshClient fails fast", () =
   const child = spawnSync(process.execPath, [fileURLToPath(new URL("./fixtures/foreign-connector-call.mjs", import.meta.url))],
     { encoding: "utf8", timeout: 20_000 });
   assert.equal(child.signal, null, "the call blocked instead of failing fast");
-  assert.match(child.stdout, /^BlockingCallInAsyncContextError blocking_call_in_async_context StorageConnector is a blocking call and was made on a thread running an asynchronous event loop/, child.stderr);
+  assert.match(child.stdout, /^AsyncHandlerInSyncCallError async_handler_in_sync_call /, child.stderr);
 });

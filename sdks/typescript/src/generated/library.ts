@@ -11,7 +11,7 @@ import { CALLBACKS, PROTOS } from "./ffi.js";
 /** The environment variable that names the native library. */
 export const LIBRARY_ENV = "ISH_NATIVE_LIBRARY";
 /** The ABI major of libish_core, and the minimum minor (sdks/c/abi/operations.json). */
-export const ABI_MAJOR = 2;
+export const ABI_MAJOR = 3;
 export const ABI_MINOR = 0;
 const FILE = process.platform === "win32" ? "ish_core.dll" : process.platform === "darwin" ? "libish_core.dylib" : "libish_core.so";
 /** A bound entry point of ish.h (koffi is dynamically typed). */

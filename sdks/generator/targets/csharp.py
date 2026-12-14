@@ -610,7 +610,7 @@ CSPROJ = """\
     <RootNamespace>Ish.Harness</RootNamespace>
     <AssemblyName>Ish.Harness</AssemblyName>
     <PackageId>Ish.Harness</PackageId>
-    <Version>0.1.4</Version>
+    <Version>0.1.5</Version>
     <Description>Native .NET bindings for the ISH agent runtime, generated from the Rust core's published specs.</Description>
     <Authors>ISH Contributors</Authors>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
@@ -805,6 +805,8 @@ def facade_uses_head(T, typed, schemas, cls, doc, uses, uk, owner_cls, cfields, 
                  "facade, and Dispose releases the handle only when this facade created it (or wraps it with FromHandle)."),
          f"public sealed partial class {cls} : IDisposable", "{", "    private readonly IshClient client;", "    private readonly bool _owned;",
          "    private int _disposed;", ""]
+    # A required persistence store is reported to Rust (persistence.argument.check); other owners keep the host null check.
+    required = f"Functions.RequirePersistence({own})" if owner_cls == "PersistenceStore" else f"AgentRules.Required(nameof({own}), {own})"
     if uses["create"]:
         op = uk["creator"]
         rq, rs = typed[op]
@@ -817,14 +819,15 @@ def facade_uses_head(T, typed, schemas, cls, doc, uses, uk, owner_cls, cfields, 
               f"    public {cls}({', '.join(params)}) : this(client, {created}, true{tail})", "    {", "    }", "",
               f"    /// <summary>Uses the handle {own} owns; Dispose leaves it open.</summary>",
               f"    public {cls}({', '.join(['IshClient client'] + req_p + [f'{owner_cls} {own}'] + opt_p)})",
-              f"        : this(client, ({own} ?? throw new ArgumentNullException(nameof({own}))).Handle, false{tail})", "    {", "    }", ""]
+              (f"        : this(client, {required}.Handle, false{tail})" if owner_cls == "PersistenceStore"
+               else f"        : this(client, {own}?.Handle ?? \"\", false{tail})"), "    {", "    }", ""]
     else:
         L += [f"    /// <summary>Uses the handle owner owns; Dispose leaves it open.</summary>",
               f"    public {cls}({', '.join([f'{owner_cls} {own}'] + req_p + opt_p)})",
-              f"        : this(({own} ?? throw new ArgumentNullException(nameof({own}))).Client, {own}.Handle, false{tail})", "    {", "    }", ""]
+              f"        : this({required}.Client, {own}.Handle, false{tail})", "    {", "    }", ""]
     private_params = ["IshClient client", "string handle", "bool owned"] + [c["type"] + " " + c["param"] for c in cfields.values()]
     L += [f"    private {cls}({', '.join(private_params)})",
-          "    {", "        this.client = client ?? throw new ArgumentNullException(nameof(client));", "        Handle = handle;", "        _owned = owned;"]
+          "    {", "        this.client = Functions.RequireClient(client);", "        Handle = handle;", "        _owned = owned;"]
     L += [f"        {c['prop']} = {c['param']};" for c in cfields.values()] + ["    }", ""]
     L += ["    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>",
           f"    public static {cls} FromHandle({', '.join(['IshClient client', 'string handle'] + req_p + opt_p)}) => new(client, handle, true{tail});", "",
@@ -877,7 +880,7 @@ def facade_reserved_callback_method(T, e, c, name, filled, tail, ret, asyncf):
     async_params = ", ".join(f"{asyncf}? {n} = null" for _, n in params)
     names = ", ".join(n for _, n in params)
     lift = lambda n: f"{n} is null ? null : new {asyncf}((input, _) => ValueTask.FromResult({n}(input)))"
-    body = ["    {", "        ArgumentNullException.ThrowIfNull(execute);", "        var handlers = new Dictionary<string, AsyncStepHandler>();",
+    body = ["    {", "        AgentRules.Required(nameof(execute), execute);", "        var handlers = new Dictionary<string, AsyncStepHandler>();",
             f"        var listed = req.{reg} is not null;",
             f"        var registered = listed ? new List<string>(req.{reg}!) : new List<string> {{ req.{by} }};"]
     for r, n in params:
@@ -941,7 +944,7 @@ def facade_graph(T, typed, hc, cls, g, hk, cprops, taken):
     L = ["", f"    private readonly {builder} _graph = new();",
          "    private readonly Dictionary<string, AsyncStepHandler> _steps = new(StringComparer.Ordinal);", "",
          f"    private {cls} Node(string id, {kind_type} kind, AsyncStepHandler handler, WorkflowStepOptions? options, Func<{node}, {node}> fields)", "    {",
-         "        ArgumentNullException.ThrowIfNull(handler);", "        lock (_steps) _steps[id] = handler;",
+         "        HostHandlers.Callable(\"handler\", handler);", "        lock (_steps) _steps[id] = handler;",
          f"        var node = new {node} {{ {F['id']} = id, {F['kind']} = kind, {F['handler']} = id, {F['max_visits']} = options?.MaxVisits,",
          f"            {F['requires_approval']} = options?.RequiresApproval, {F['compensate']} = options?.Compensate, {F['output_key']} = options?.OutputKey }};",
          "        _graph.AddNode(fields(node));", "        return this;", "    }", "",
@@ -1004,7 +1007,9 @@ def gen_functions(spec, typed, T):
     L = HEAD + ["using System.Text.Json;", "", f"namespace {NS};", "", summary("The stateless module functions: one Rust operation each, on the process-wide native library."),
                 "public static partial class Functions", "{",
                 "    private static readonly Lazy<IshClient> Shared = new(() => new IshClient());", "",
-                "    /// <summary>The client of the process-wide native library (opened on first use).</summary>", "    internal static IshClient ProcessClient => Shared.Value;", ""]
+                "    /// <summary>The client of the process-wide native library (opened on first use).</summary>", "    internal static IshClient ProcessClient => Shared.Value;", "",
+                "    /// <summary>A host object that is no client has no native library to ask Rust: the SDK's one error type reports it (plumbing, not a portable rule).</summary>",
+                "    internal static IshClient RequireClient(IshClient? client) => client ?? throw new IshException(\"client is required\");", ""]
     for fn in surface_functions():
         op, res = fn["op"], fn["result"]
         if op is None:  # the generic entry point
@@ -1072,7 +1077,7 @@ def gen_facades(spec, typed, T, hc):
                   "    private readonly IshClient client;"] + ([f"    private readonly {cls}Defaults? defaults;"] if defaults else []) + [""]
             L += ["    /// <summary>The facade over the client" + ("; defaults are request fields it fills in when a request leaves them unset" if defaults else "") + ".</summary>",
                   f"    public {cls}(" + ", ".join(["IshClient client"] + req_p + opt_p + ([f"{cls}Defaults? defaults = null"] if defaults else [])) + ")", "    {",
-                  "        this.client = client;"] + (["        this.defaults = defaults;"] if defaults else []) \
+                  "        this.client = Functions.RequireClient(client);"] + (["        this.defaults = defaults;"] if defaults else []) \
                  + [f"        {c['prop']} = {c['param']};" for c in cfields.values()] + ["    }", ""]
             for c in cfields.values():
                 L += [f"    /// <summary>The {c['field']!r} member every request gets unless it sets its own.</summary>",
@@ -1115,7 +1120,7 @@ def gen_facades(spec, typed, T, hc):
                   f"    /// <summary>Calls Rust operation {op!r} and owns the returned handle.</summary>",
                   *ctor,
                   # Private, so a string second argument (new Sandbox(client, "dir")) cannot silently bind to handle wrapping.
-                  f"    private {cls}(IshClient client, string handle)", "    {", "        this.client = client;", "        Handle = handle;", "    }", "",
+                  f"    private {cls}(IshClient client, string handle)", "    {", "        this.client = Functions.RequireClient(client);", "        Handle = handle;", "    }", "",
                   "    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>",
                   f"    public static {cls} FromHandle(IshClient client, string handle) => new(client, handle);", "",
                   "    /// <summary>The Rust handle id.</summary>", "    public string Handle { get; }", "",
@@ -1440,7 +1445,7 @@ def gen_host_entries(T, hc):
                 "request's token. Cancelling cancellationToken cancels the run in Rust and reaches execute.", "    "),
         f"    public {step['resp']} WorkflowCallbackStepRunHandler({step['req']} req, Func<JsonElement, CancellationToken, ValueTask<object?>> execute, CancellationToken cancellationToken = default)",
         "    {",
-        "        var payload = execute is null ? throw new ArgumentNullException(nameof(execute)) : IshJson.Bytes(req);",
+        "        HostHandlers.Callable(\"execute\", execute);", "        var payload = IshJson.Bytes(req);",
         f"        return Decode<{step['resp']}>({session.format(run=run_step, steps='null, (_, input, token) => execute(input, token)')});", "    }", "",
         summary("WorkflowCallbackStepRunHandler with an asynchronous execute, on the thread pool.", "    "),
         f"    public Task<{step['resp']}> WorkflowCallbackStepRunHandlerAsync({step['req']} req, Func<JsonElement, CancellationToken, ValueTask<object?>> execute, CancellationToken cancellationToken = default) =>",
@@ -1549,6 +1554,7 @@ def gen_storage(T, spec, hc):
     entry = hc["ish_ffi_persistence_open_connector"]
     req, base = entry["req"], entry["base"]
     scan = T.fields[req]["scan_mode"][0]
+    cquery, cscan = T.fields[req]["connector_query"][0], T.fields[req]["connector_scan"][0]
     adapter_flag = T.fields[req]["workflow_adapter"][0]
     L += ["public sealed partial class IshClient", "{"]
     for is_async in (False, True):
@@ -1585,14 +1591,14 @@ def gen_storage(T, spec, hc):
                       "ordering and limits to what Scan returns. A connector that also implements " + " / ".join(iface(o[3], is_async) for o in optional_rows)
                       + " gets the filters, ordering and limit pushed down. Disposing the returned store releases the connector.", "    "),
               f"    public PersistenceStore OpenStorageConnector({req} req, {con} connector)", "    {",
-              "        ArgumentNullException.ThrowIfNull(req);",
-              "        ArgumentNullException.ThrowIfNull(connector);",
-              f"        var scanMode = req.{scan} == true || " + (" || ".join(f"connector is not {iface(o[3], is_async)}" for o in optional_rows) or "true") + ";",
-              f"        return OpenConnector(req with {{ {scan} = scanMode }}, {handler}(connector, null){close});",
+              "        AgentRules.Required(nameof(req), req);",
+              "        AgentRules.Required(nameof(connector), connector);",
+              "        // The methods the connector implements are host facts; Rust decides between pushdown and scan mode.",
+              f"        return OpenConnector(req with {{ {cquery} = connector is {iface(optional_rows[0][3], is_async)}, {cscan} = true }}, {handler}(connector, null){close});",
               "    }", "",
               summary(f"Registers an {steps_t} as a handle for ish_ffi_workflow_callback_step_run.", "    "),
               f"    public PersistenceStore OpenWorkflowStepStore({steps_t} steps)", "    {",
-              "        ArgumentNullException.ThrowIfNull(steps);",
+              "        AgentRules.Required(nameof(steps), steps);",
               f"        return OpenConnector(new {req} {{ {adapter_flag} = true }}, {handler}(null, steps){close});",
               "    }", ""]
     L += ["    private static Func<JsonElement, ValueTask<object?>> Lift(Func<JsonElement, object?> storage) => request => ValueTask.FromResult(storage(request));", "",

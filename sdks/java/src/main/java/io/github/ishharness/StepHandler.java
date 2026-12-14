@@ -19,7 +19,7 @@ public interface StepHandler {
   /** Adapts an asynchronous handler: the handler thread waits for the stage. A failed stage
    * is the handler's failure, with its cause unwrapped. */
   static StepHandler async(Async handler) {
-    java.util.Objects.requireNonNull(handler, "handler");
+    IshClient.AgentRules.required("handler", handler);
     return (name, input) -> {
       try {
         return handler.handle(name, input).toCompletableFuture().get();

@@ -5,16 +5,22 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum McpServerCompleteResultRequestActionAction {
-  CALL_TOOL("call_tool"),
-  READ_RESOURCE("read_resource"),
-  GET_PROMPT("get_prompt"),
-  COMPLETE("complete");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class McpServerCompleteResultRequestActionAction {
+  /** The schema string "call_tool". */
+  public static final McpServerCompleteResultRequestActionAction CALL_TOOL = new McpServerCompleteResultRequestActionAction("call_tool");
+  /** The schema string "read_resource". */
+  public static final McpServerCompleteResultRequestActionAction READ_RESOURCE = new McpServerCompleteResultRequestActionAction("read_resource");
+  /** The schema string "get_prompt". */
+  public static final McpServerCompleteResultRequestActionAction GET_PROMPT = new McpServerCompleteResultRequestActionAction("get_prompt");
+  /** The schema string "complete". */
+  public static final McpServerCompleteResultRequestActionAction COMPLETE = new McpServerCompleteResultRequestActionAction("complete");
+
+  private static final List<McpServerCompleteResultRequestActionAction> VALUES = List.of(CALL_TOOL, READ_RESOURCE, GET_PROMPT, COMPLETE);
 
   private final String value;
 
-  McpServerCompleteResultRequestActionAction(String value) {
+  private McpServerCompleteResultRequestActionAction(String value) {
     this.value = value;
   }
 
@@ -24,10 +30,30 @@ public enum McpServerCompleteResultRequestActionAction {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static McpServerCompleteResultRequestActionAction[] values() {
+    return VALUES.toArray(new McpServerCompleteResultRequestActionAction[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static McpServerCompleteResultRequestActionAction fromValue(String value) {
-    for (McpServerCompleteResultRequestActionAction candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown McpServerCompleteResultRequestActionAction value: " + value);
+    for (McpServerCompleteResultRequestActionAction candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new McpServerCompleteResultRequestActionAction(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof McpServerCompleteResultRequestActionAction that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

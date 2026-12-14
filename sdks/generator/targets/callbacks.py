@@ -30,8 +30,7 @@ def python_host_handlers(_schemas=None) -> list[str]:
         "",
         "    def add(self, name: str, handler: Union[Callable[..., Any], Callable[..., Awaitable[Any]]]) -> None:",
         '        """Registers handler (blocking or asynchronous) under name; Rust checks the name (host.handlers.add)."""',
-        "        if not callable(handler):",
-        '            raise TypeError("handler must be callable")',
+        "        _ish_core._require_value('callable', handler, 'handler')",
         "        self._order(_ish_core._call(Op.HostHandlersAdd, {'table': list(self._names), 'names': [name]})['table'], {**self._table, name: handler})",
         "",
         "    @property",
@@ -78,6 +77,7 @@ export class HostHandlers {
 
   /** Registers `handler` (blocking, or answering with a promise) under `name`; Rust checks the name (host.handlers.add). */
   add(name: string, handler: HostHandler): this {
+    requireValue("callable", handler, "handler");
     this.registered = invokeRustOperation<{ table: string[] }>(Op.HostHandlersAdd, { table: this.registered, names: [name] }).table;
     this.served.set(name, handler);
     return this;
@@ -109,14 +109,14 @@ public final class HostHandlers {{
 
   /** A table of the handlers of other. */
   public HostHandlers(Map<String, ? extends HostHandler> other) {{
-    other.forEach((name, handler) -> handlers.put(Objects.requireNonNull(name, "name"), Objects.requireNonNull(handler, "handler")));
+    other.forEach((name, handler) -> handlers.put(IshClient.AgentRules.required("name", name), callable("handler", handler)));
     names = register(List.of(), List.copyOf(handlers.keySet()));
   }}
 
   /** Registers a blocking handler under name; Rust checks the name (host.handlers.add). */
   public HostHandlers add(String name, HostHandler handler) {{
-    Objects.requireNonNull(handler, "handler");
-    names = register(names, List.of(Objects.requireNonNull(name, "name")));
+    callable("handler", handler);
+    names = register(names, List.of(IshClient.AgentRules.required("name", name)));
     handlers.put(name, handler);
     return this;
   }}
@@ -144,6 +144,12 @@ public final class HostHandlers {{
   private static List<String> register(List<String> table, List<String> names) {{
     return Functions.processClient().hostHandlersAdd(HostHandlersAddRequest.builder().table(table).names(names).build()).table();
   }}
+
+  /** `value`, after reporting its kind to Rust for `role` (host.value.require, rule callable): Rust decides and words the error. */
+  static <T> T callable(String role, T value) {{
+    Functions.processClient().hostValueRequire(HostValueRequireRequest.builder().rule("callable").name(role).kind(value == null ? "null" : "callable").build());
+    return value;
+  }}
 }}
 """
 
@@ -161,8 +167,8 @@ type HostHandlers struct {
 func NewHostHandlers(other map[string]HostHandler) (HostHandlers, error) {
 	names := make([]string, 0, len(other))
 	for name, handler := range other {
-		if absent(handler) {
-			return HostHandlers{}, requiredHandler("ish: nil host handler " + name)
+		if err := requireCallable("handler", !absent(handler)); err != nil {
+			return HostHandlers{}, err
 		}
 		names = append(names, name)
 	}
@@ -177,8 +183,8 @@ func NewHostHandlers(other map[string]HostHandler) (HostHandlers, error) {
 
 // Add registers a blocking or an asynchronous handler under name; Rust checks the name (host.handlers.add).
 func (handlers *HostHandlers) Add(name string, handler HostHandler) error {
-	if absent(handler) {
-		return requiredHandler("ish: nil host handler " + name)
+	if err := requireCallable("handler", !absent(handler)); err != nil {
+		return err
 	}
 	if err := handlers.register([]string{name}); err != nil {
 		return err
@@ -190,6 +196,12 @@ func (handlers *HostHandlers) Add(name string, handler HostHandler) error {
 	table[name] = handler
 	handlers.handlers = table
 	return nil
+}
+
+// requireCallable reports to Rust the kind of a handler the host supplied for role (host.value.require); Rust decides
+// and words the error.
+func requireCallable(role string, callable bool) error {
+	return requireKind("callable", role, map[bool]string{true: "callable", false: "null"}[callable], callable)
 }
 
 // Names is the table's handler names, in order, as Rust keeps them (the registered_handlers of a call).
@@ -234,21 +246,20 @@ public sealed class HostHandlers
     /// <summary>A table of the given handlers.</summary>
     public HostHandlers(IReadOnlyDictionary<string, HostHandler> other)
     {
-        ArgumentNullException.ThrowIfNull(other);
-        foreach (var (name, handler) in other) handlers[name] = handler ?? throw new ArgumentNullException(nameof(other), "null host handler " + name);
+        foreach (var (name, handler) in other) handlers[name] = Callable("handler " + name, handler);
         names = Register([], [.. handlers.Keys]);
         Table = new System.Collections.ObjectModel.ReadOnlyDictionary<string, HostHandler>(handlers);
     }
 
     /// <summary>A table of the given asynchronous handlers (see Bridge).</summary>
     public HostHandlers(IReadOnlyDictionary<string, AsyncHostHandler> other)
-        : this((other ?? throw new ArgumentNullException(nameof(other))).ToDictionary(entry => entry.Key, entry => Bridge(entry.Value.Invoke))) { }
+        : this(other.ToDictionary(entry => entry.Key, entry => Bridge(entry.Value.Invoke))) { }
 
     /// <summary>Adapts an asynchronous handler to a HostHandler. A call serving it awaits its task in an asynchronous form;
     /// a blocking form refuses a task still pending (async_handler_in_sync_call, as in every SDK). Invoked directly, it
     /// waits for the task. The token is the request's own: cancelling the call, or Rust abandoning the request, reaches it.</summary>
     internal static HostHandler Bridge(Func<JsonElement, CancellationToken, ValueTask<object?>> handler) =>
-        new Asynchronous(handler ?? throw new ArgumentNullException(nameof(handler))).Wait;
+        new Asynchronous(Callable("handler", handler)).Wait;
 
     /// <summary>The asynchronous handler behind a Bridge HostHandler (its delegate target).</summary>
     internal sealed class Asynchronous(Func<JsonElement, CancellationToken, ValueTask<object?>> handler)
@@ -260,9 +271,9 @@ public sealed class HostHandlers
     /// <summary>Registers a blocking handler under name; Rust checks the name (host.handlers.add).</summary>
     public void Add(string name, HostHandler handler)
     {
-        ArgumentNullException.ThrowIfNull(handler);
+        var served = Callable("handler", handler);
         names = Register(names, [name]);
-        handlers[name] = handler;
+        handlers[name] = served;
     }
 
     /// <summary>Registers an asynchronous handler (see Bridge).</summary>
@@ -276,6 +287,13 @@ public sealed class HostHandlers
 
     private static IReadOnlyList<string> Register(IReadOnlyList<string> table, IReadOnlyList<string> names) =>
         Functions.ProcessClient.HostHandlersAdd(new HostHandlersAddRequest { Table = table, Names = names }).Table;
+
+    /// <summary>The value, after reporting its kind to Rust (host.value.require, rule callable): Rust decides and words the error.</summary>
+    internal static T Callable<T>(string role, T? value) where T : class
+    {
+        Functions.ProcessClient.HostValueRequire(new HostValueRequireRequest { Rule = "callable", Name = role, Kind = value is null ? "null" : "callable" });
+        return value!;
+    }
 }
 '''
 
@@ -343,8 +361,7 @@ def python_model_types(_schemas=None) -> list[str]:
         "    def __init__(self, generate: HostModelHandler, options: Optional[dict[str, Any]] = None):",
         '        """A provider answering each model request with generate (a function or a coroutine function); options is the',
         '        model configuration of the run."""',
-        "        if not callable(generate):",
-        '            raise TypeError("generate must be callable")',
+        "        _ish_core._require_value('callable', generate, 'generate')",
         "        self._serve: Callable[[HostModelRequest, Optional[ModelChunks]], Any] = lambda request, _chunks: generate(request)",
         "        self.options = options",
         "",
@@ -353,8 +370,7 @@ def python_model_types(_schemas=None) -> list[str]:
         '        """A provider answering each model request with a message-based model: its generate (or generate_async)',
         '        receives the messages, the tools and, on a streaming request, the ModelChunks."""',
         '        generate = getattr(provider, "generate_async", None) or getattr(provider, "generate", None)',
-        "        if not callable(generate):",
-        '            raise TypeError("provider must implement generate or generate_async")',
+        "        _ish_core._require_value('callable', generate, 'generate')",
         "        model = HostModelProvider(generate, options)",
         '        model._serve = lambda request, chunks: generate(request.messages, request.tools or [], chunks)',
         "        return model",
@@ -406,7 +422,7 @@ export class HostModelProvider {{
 
   /** A provider answering each model request with `generate` (blocking, or answering with a promise). */
   constructor(generate: HostModelHandler, options?: ops.ModelConfig) {{
-    if (typeof generate !== "function") throw new TypeError("generate must be a function");
+    requireValue("callable", generate, "generate");
     if (options !== undefined) this.options = options;
     hostModels.set(this, (request, signal) => generate(request, signal));
   }}
@@ -415,7 +431,7 @@ export class HostModelProvider {{
    * messages, the tools and, on a streaming request, the ModelChunks. */
   static of(provider: ModelProvider | AsyncModelProvider, options?: ops.ModelConfig): HostModelProvider {{
     const generateAsync = (provider as AsyncModelProvider).generateAsync, generate = (provider as ModelProvider).generate;
-    if (typeof generateAsync !== "function" && typeof generate !== "function") throw new TypeError("provider must implement generate or generateAsync");
+    requireValue("callable", typeof generateAsync === "function" ? generateAsync : generate, "generate");
     const model = new HostModelProvider(() => {{
       throw new TypeError("unreachable");
     }}, options);
@@ -463,8 +479,8 @@ type HostModelProvider struct {{
 
 // NewHostModelProvider answers each model request with generate (a HostModelFunc or an AsyncHostModelFunc).
 func NewHostModelProvider(generate HostModelHandler, options *ModelConfig) *HostModelProvider {{
-	if generate == nil {{
-		panic("ish: nil host model handler")
+	if err := requireCallable("generate", generate != nil); err != nil {{
+		panic(err)
 	}}
 	return &HostModelProvider{{Options: options, serve: func(ctx context.Context, request HostModelRequest, _ *ModelChunks) any {{
 		return generate.HandleHostModel(ctx, request)
@@ -474,8 +490,8 @@ func NewHostModelProvider(generate HostModelHandler, options *ModelConfig) *Host
 // HostModelProviderOf answers each model request with a message-based model, which receives the ModelChunks of a
 // streaming request.
 func HostModelProviderOf(provider ModelProvider, options *ModelConfig) *HostModelProvider {{
-	if provider == nil {{
-		panic("ish: nil model provider")
+	if err := requireCallable("generate", provider != nil); err != nil {{
+		panic(err)
 	}}
 	return &HostModelProvider{{Options: options, serve: func(ctx context.Context, request HostModelRequest, chunks *ModelChunks) any {{
 		v, err := provider.Generate(ctx, request.Messages, request.Tools, chunks)
@@ -485,8 +501,8 @@ func HostModelProviderOf(provider ModelProvider, options *ModelConfig) *HostMode
 
 // HostModelProviderOfAsync is HostModelProviderOf with an asynchronous model.
 func HostModelProviderOfAsync(provider AsyncModelProvider, options *ModelConfig) *HostModelProvider {{
-	if provider == nil {{
-		panic("ish: nil model provider")
+	if err := requireCallable("generate", provider != nil); err != nil {{
+		panic(err)
 	}}
 	return &HostModelProvider{{Options: options, serve: func(ctx context.Context, request HostModelRequest, chunks *ModelChunks) any {{
 		return provider.GenerateAsync(ctx, request.Messages, request.Tools, chunks)
@@ -562,11 +578,11 @@ public sealed class HostModelProvider
 
     /// <summary>A provider answering each model request with generate; options is the model configuration of the run.</summary>
     public HostModelProvider(HostModelHandler generate, ModelConfig? options = null)
-        : this(Blocking(generate ?? throw new ArgumentNullException(nameof(generate))), options) {{ }}
+        : this(Blocking(HostHandlers.Callable("generate", generate)), options) {{ }}
 
     /// <summary>A provider answering each model request with an asynchronous generate.</summary>
     public HostModelProvider(AsyncHostModelHandler generate, ModelConfig? options = null)
-        : this(Async(generate ?? throw new ArgumentNullException(nameof(generate))), options) {{ }}
+        : this(Async(HostHandlers.Callable("generate", generate)), options) {{ }}
 
     /// <summary>The model configuration of the run (null: Rust's default).</summary>
     public ModelConfig? Options {{ get; }}
@@ -575,14 +591,14 @@ public sealed class HostModelProvider
     /// streaming request.</summary>
     public static HostModelProvider Of(IModelProvider provider, ModelConfig? options = null)
     {{
-        ArgumentNullException.ThrowIfNull(provider);
+        HostHandlers.Callable("generate", provider);
         return new((request, chunks, token) => ValueTask.FromResult(provider.Generate(request.Messages, request.Tools, chunks, token)), options);
     }}
 
     /// <summary>A provider answering each model request with an asynchronous message-based model.</summary>
     public static HostModelProvider Of(IAsyncModelProvider provider, ModelConfig? options = null)
     {{
-        ArgumentNullException.ThrowIfNull(provider);
+        HostHandlers.Callable("generate", provider);
         return new((request, chunks, token) => provider.GenerateAsync(request.Messages, request.Tools, chunks, token), options);
     }}
 
@@ -681,7 +697,7 @@ public final class HostModelProvider {{
 
   /** A provider answering each model request with generate; options is the model configuration of the run (null: Rust's default). */
   public HostModelProvider(HostModelHandler generate, ModelConfig options) {{
-    this(blocking(Objects.requireNonNull(generate, "generate")), options);
+    this(blocking(HostHandlers.callable("generate", generate)), options);
   }}
 
   /** A provider answering each model request with an asynchronous generate. */
@@ -691,7 +707,7 @@ public final class HostModelProvider {{
 
   /** A provider answering each model request with an asynchronous generate and the model configuration of the run. */
   public HostModelProvider(AsyncHostModelHandler generate, ModelConfig options) {{
-    this(async(Objects.requireNonNull(generate, "generate")), options);
+    this(async(HostHandlers.callable("generate", generate)), options);
   }}
 
   private static Serve blocking(HostModelHandler generate) {{
@@ -714,7 +730,7 @@ public final class HostModelProvider {{
 
   /** of with the model configuration of the run. */
   public static HostModelProvider of(ModelProvider provider, ModelConfig options) {{
-    Objects.requireNonNull(provider, "provider");
+    HostHandlers.callable("generate", provider);
     return new HostModelProvider((request, chunks, cancellation) -> provider.generate(request.messages(), request.tools(), chunks, cancellation), options);
   }}
 
@@ -725,7 +741,7 @@ public final class HostModelProvider {{
 
   /** ofAsync with the model configuration of the run. */
   public static HostModelProvider ofAsync(AsyncModelProvider provider, ModelConfig options) {{
-    Objects.requireNonNull(provider, "provider");
+    HostHandlers.callable("generate", provider);
     return new HostModelProvider((request, chunks, cancellation) -> provider.generateAsync(request.messages(), request.tools(), chunks, cancellation), options);
   }}
 

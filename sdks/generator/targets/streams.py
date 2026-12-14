@@ -398,7 +398,7 @@ public sealed class AgentStream : IEnumerable<StreamEvent>, IDisposable
     /// </summary>
     public Exception Fail(Exception cause)
     {
-        ArgumentNullException.ThrowIfNull(cause);
+        AgentRules.Required(nameof(cause), cause);
         stream.Close(cause);
         return AgentStreamItems.Caused(stream.Failure(), cause);
     }
@@ -422,7 +422,7 @@ public sealed class SseStream : IEnumerable<string>, IDisposable
 
     internal SseStream(IshClient client, AgentStream events)
     {
-        this.client = client;
+        this.client = Functions.RequireClient(client);
         this.events = events;
     }
 

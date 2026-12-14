@@ -15,7 +15,7 @@ import threading
 from pathlib import Path
 
 ENV = "ISH_NATIVE_LIBRARY"
-ABI_MAJOR, ABI_MINOR = 2, 0
+ABI_MAJOR, ABI_MINOR = 3, 0
 FILE = {"darwin": "libish_core.dylib", "win32": "ish_core.dll"}.get(sys.platform, "libish_core.so")
 
 

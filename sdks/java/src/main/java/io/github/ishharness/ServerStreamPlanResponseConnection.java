@@ -5,29 +5,51 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. A value a newer Rust adds decodes as UNKNOWN_VALUE. */
-public enum ServerStreamPlanResponseConnection {
-  CLOSE("close"),
-  KEEP_ALIVE("keep-alive"),
-  /** A value this SDK does not know, sent by a newer Rust; it has no schema string. */
-  UNKNOWN_VALUE(null);
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class ServerStreamPlanResponseConnection {
+  /** The schema string "close". */
+  public static final ServerStreamPlanResponseConnection CLOSE = new ServerStreamPlanResponseConnection("close");
+  /** The schema string "keep-alive". */
+  public static final ServerStreamPlanResponseConnection KEEP_ALIVE = new ServerStreamPlanResponseConnection("keep-alive");
+
+  private static final List<ServerStreamPlanResponseConnection> VALUES = List.of(CLOSE, KEEP_ALIVE);
 
   private final String value;
 
-  ServerStreamPlanResponseConnection(String value) {
+  private ServerStreamPlanResponseConnection(String value) {
     this.value = value;
   }
 
-  /** The schema string (null for UNKNOWN_VALUE). */
+  /** The schema string. */
   @JsonValue
   public String value() {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is UNKNOWN_VALUE. */
+  /** The known values, in schema order. */
+  public static ServerStreamPlanResponseConnection[] values() {
+    return VALUES.toArray(new ServerStreamPlanResponseConnection[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static ServerStreamPlanResponseConnection fromValue(String value) {
-    for (ServerStreamPlanResponseConnection candidate : values()) if (candidate.value != null && candidate.value.equals(value)) return candidate;
-    return UNKNOWN_VALUE;
+    for (ServerStreamPlanResponseConnection candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new ServerStreamPlanResponseConnection(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof ServerStreamPlanResponseConnection that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

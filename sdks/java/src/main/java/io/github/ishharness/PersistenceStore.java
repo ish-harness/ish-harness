@@ -18,7 +18,7 @@ public final class PersistenceStore implements AutoCloseable, RustHandle {
   }
 
   private PersistenceStore(IshClient client, PersistenceCreateResponse created) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.handle = created.handle();
     this.dbPath = created.dbPath();
   }
@@ -29,7 +29,7 @@ public final class PersistenceStore implements AutoCloseable, RustHandle {
   }
 
   private PersistenceStore(IshClient client, String handle) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.handle = handle;
     this.dbPath = null;
   }

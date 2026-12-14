@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  Agent, AgentRequest, AsyncHandlerInSyncCallError, BlockingCallInAsyncContextError, DataPlanePolicy, DurableWorkflow,
+  Agent, AgentRequest, AsyncHandlerInSyncCallError, DataPlanePolicy, DurableWorkflow,
   HostSubagent, IshClient, PersistenceStore, TransactionalSideEffect,
 } from "../dist/index.js";
 import { hostModel } from "./fixtures/host-model.mjs";
@@ -220,13 +220,6 @@ test("callWithHandlers and the WithEngine calls have a blocking form and an Asyn
     policy.close?.();
     client.close();
   }
-});
-
-test("Rust's blocking_call_in_async_context error reaches the typed error", () => {
-  const client = new IshClient();
-  assert.throws(() => client.hostBlockingCallInAsyncContext({ call: "Agent.run" }), (error) => error instanceof BlockingCallInAsyncContextError
-    && error.code === "blocking_call_in_async_context" && error.details.call === "Agent.run");
-  client.close();
 });
 
 test("McpServer, A2ARouter and ACPServer calls have a blocking form and an Async form", async () => {

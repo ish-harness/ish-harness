@@ -595,7 +595,15 @@
           "scan_mode": {
             "type": "boolean",
             "default": false,
-            "description": "When true Rust never sends op \"query\": it sends op \"scan\" for a whole collection and applies filters, ordering and limits itself (ish_storage::connector::apply_query). The host then implements only get, put, put_if, scan and delete. When false (pushdown) the host implements query and applies the semantics itself. An SDK opens with pushdown when the host connector implements query and with scan_mode otherwise."
+            "description": "When true Rust never sends op \"query\": it sends op \"scan\" for a whole collection and applies filters, ordering and limits itself (ish_storage::connector::apply_query). The host then implements only get, put, put_if, scan and delete. When false (pushdown) the host implements query and applies the semantics itself. With connector_query/connector_scan reported, Rust decides: scan_mode is true when requested or when the connector does not implement query."
+          },
+          "connector_query": {
+            "type": "boolean",
+            "description": "Host fact: the host connector implements query. Report it with connector_scan and Rust chooses pushdown or scan mode (scan_mode true when the connector has no query); a connector with neither is refused with invalid_argument 'StorageConnector must implement query(collection, filters, order_by, descending, limit) or scan(collection)'."
+          },
+          "connector_scan": {
+            "type": "boolean",
+            "description": "Host fact: the host connector implements scan. Required when the handle is opened in scan mode."
           },
           "workflow_adapter": {
             "type": "boolean",

@@ -71,7 +71,7 @@ public final class SseStream implements Iterable<String>, AutoCloseable {
 
   /** An event consumer handing each event's frame to onFrame. */
   static Consumer<StreamEvent> frames(IshClient ops, Consumer<String> onFrame) {
-    Objects.requireNonNull(onFrame, "onFrame");
+    IshClient.AgentRules.required("onFrame", onFrame);
     return event -> onFrame.accept(frame(ops, event));
   }
 }

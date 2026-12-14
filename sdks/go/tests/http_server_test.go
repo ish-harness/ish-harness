@@ -122,9 +122,6 @@ func TestAgentHttpServerSettingsAreRustsDefaultsAndStopIsIdempotent(t *testing.T
 	if _, err := ish.NewAgentHttpServer(open(t), ish.HTTPAgentAdapter{}, ish.HttpServerOptions{}); err == nil {
 		t.Fatal("Rust refuses a server without run")
 	}
-	if _, err := ish.NewAgentHttpServer(nil, ish.HTTPAgentAdapter{Run: echoRun}, ish.HttpServerOptions{}); err == nil {
-		t.Fatal("a nil client must be rejected")
-	}
 }
 
 func TestAgentHttpServerStartsOnAFreePortAndStops(t *testing.T) {

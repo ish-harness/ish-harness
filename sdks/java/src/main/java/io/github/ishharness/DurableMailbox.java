@@ -17,7 +17,7 @@ public final class DurableMailbox implements AutoCloseable, RustHandle {
   }
 
   private DurableMailbox(IshClient client, String handle) {
-    this.client = client;
+    this.client = Functions.requireClient(client);
     this.handle = handle;
   }
 

@@ -405,7 +405,8 @@
       ],
       "excluded": {
         "persistence.plan_run_spans": "stateless span-planning helper, not a store method",
-        "persistence.resolve": "opens or reuses a store (like persistence.create): the generated client operation, Python resolve_persistence and TypeScript PersistenceStore.resolve, not a method of an open store"
+        "persistence.resolve": "opens or reuses a store (like persistence.create): the generated client operation, Python resolve_persistence and TypeScript PersistenceStore.resolve, not a method of an open store",
+        "persistence.argument.check": "a host-reported kind of a persistence argument judged by Rust (the generated client operation), not a method of an open store"
       },
       "constructor_response_properties": {
         "db_path": "db_path"

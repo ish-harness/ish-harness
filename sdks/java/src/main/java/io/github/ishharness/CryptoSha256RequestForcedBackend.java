@@ -5,15 +5,20 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum CryptoSha256RequestForcedBackend {
-  SOFTWARE_SCALAR("software-scalar"),
-  AARCH64_CRYPTO("aarch64-crypto"),
-  APPLE_COMMONCRYPTO("apple-commoncrypto");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class CryptoSha256RequestForcedBackend {
+  /** The schema string "software-scalar". */
+  public static final CryptoSha256RequestForcedBackend SOFTWARE_SCALAR = new CryptoSha256RequestForcedBackend("software-scalar");
+  /** The schema string "aarch64-crypto". */
+  public static final CryptoSha256RequestForcedBackend AARCH64_CRYPTO = new CryptoSha256RequestForcedBackend("aarch64-crypto");
+  /** The schema string "apple-commoncrypto". */
+  public static final CryptoSha256RequestForcedBackend APPLE_COMMONCRYPTO = new CryptoSha256RequestForcedBackend("apple-commoncrypto");
+
+  private static final List<CryptoSha256RequestForcedBackend> VALUES = List.of(SOFTWARE_SCALAR, AARCH64_CRYPTO, APPLE_COMMONCRYPTO);
 
   private final String value;
 
-  CryptoSha256RequestForcedBackend(String value) {
+  private CryptoSha256RequestForcedBackend(String value) {
     this.value = value;
   }
 
@@ -23,10 +28,30 @@ public enum CryptoSha256RequestForcedBackend {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static CryptoSha256RequestForcedBackend[] values() {
+    return VALUES.toArray(new CryptoSha256RequestForcedBackend[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static CryptoSha256RequestForcedBackend fromValue(String value) {
-    for (CryptoSha256RequestForcedBackend candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown CryptoSha256RequestForcedBackend value: " + value);
+    for (CryptoSha256RequestForcedBackend candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new CryptoSha256RequestForcedBackend(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof CryptoSha256RequestForcedBackend that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

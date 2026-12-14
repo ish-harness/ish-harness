@@ -30,7 +30,7 @@ public final class AsyncDelegationFleet implements AutoCloseable {
     /** Adapts an asynchronous handler: the job's thread waits for the stage. A cancel cancels the stage (with interruption);
      * a failed stage fails the job with its cause. */
     static SubagentHandler async(Async handler) {
-      Objects.requireNonNull(handler, "handler");
+      IshClient.AgentRules.required("handler", handler);
       return (prompt, cancellation) -> {
         java.util.concurrent.CompletableFuture<String> future =
             Objects.requireNonNull(handler.run(prompt, cancellation), "subagent handler returned a null CompletionStage").toCompletableFuture();
@@ -72,7 +72,7 @@ public final class AsyncDelegationFleet implements AutoCloseable {
   public AsyncDelegationFleet(Map<String, SubagentHandler> subagents, String databasePath, Long maxConcurrency,
       String sqliteSynchronous) {
     this.ops = Functions.processClient();
-    this.subagents.putAll(Map.copyOf(Objects.requireNonNull(subagents, "subagents")));
+    this.subagents.putAll(Map.copyOf(IshClient.AgentRules.required("subagents", subagents)));
     AsyncJobsOpenFleetRequest.Builder request = AsyncJobsOpenFleetRequest.builder().subagents(new ArrayList<>(this.subagents.keySet()));
     if (databasePath != null && !databasePath.isEmpty()) request.dbPath(databasePath);
     if (maxConcurrency != null) request.maxConcurrency(maxConcurrency);
@@ -104,8 +104,8 @@ public final class AsyncDelegationFleet implements AutoCloseable {
   /** Adds (or replaces) a subagent of the running fleet: Rust validates the name and serves it from then on
    * (async_fleet.register_subagent). The handler is in place before Rust can dispatch to it. */
   public void registerSubagent(String name, SubagentHandler handler) {
-    Objects.requireNonNull(name, "name");
-    Objects.requireNonNull(handler, "handler");
+    IshClient.AgentRules.required("name", name);
+    IshClient.AgentRules.required("handler", handler);
     synchronized (registration) {
       SubagentHandler previous = subagents.put(name, handler);
       try {

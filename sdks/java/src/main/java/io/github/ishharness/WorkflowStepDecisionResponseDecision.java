@@ -5,31 +5,55 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. A value a newer Rust adds decodes as UNKNOWN_VALUE. */
-public enum WorkflowStepDecisionResponseDecision {
-  REPLAY("replay"),
-  PENDING_APPROVAL("pending_approval"),
-  UNRESOLVED("unresolved"),
-  EXECUTE("execute"),
-  /** A value this SDK does not know, sent by a newer Rust; it has no schema string. */
-  UNKNOWN_VALUE(null);
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class WorkflowStepDecisionResponseDecision {
+  /** The schema string "replay". */
+  public static final WorkflowStepDecisionResponseDecision REPLAY = new WorkflowStepDecisionResponseDecision("replay");
+  /** The schema string "pending_approval". */
+  public static final WorkflowStepDecisionResponseDecision PENDING_APPROVAL = new WorkflowStepDecisionResponseDecision("pending_approval");
+  /** The schema string "unresolved". */
+  public static final WorkflowStepDecisionResponseDecision UNRESOLVED = new WorkflowStepDecisionResponseDecision("unresolved");
+  /** The schema string "execute". */
+  public static final WorkflowStepDecisionResponseDecision EXECUTE = new WorkflowStepDecisionResponseDecision("execute");
+
+  private static final List<WorkflowStepDecisionResponseDecision> VALUES = List.of(REPLAY, PENDING_APPROVAL, UNRESOLVED, EXECUTE);
 
   private final String value;
 
-  WorkflowStepDecisionResponseDecision(String value) {
+  private WorkflowStepDecisionResponseDecision(String value) {
     this.value = value;
   }
 
-  /** The schema string (null for UNKNOWN_VALUE). */
+  /** The schema string. */
   @JsonValue
   public String value() {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is UNKNOWN_VALUE. */
+  /** The known values, in schema order. */
+  public static WorkflowStepDecisionResponseDecision[] values() {
+    return VALUES.toArray(new WorkflowStepDecisionResponseDecision[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static WorkflowStepDecisionResponseDecision fromValue(String value) {
-    for (WorkflowStepDecisionResponseDecision candidate : values()) if (candidate.value != null && candidate.value.equals(value)) return candidate;
-    return UNKNOWN_VALUE;
+    for (WorkflowStepDecisionResponseDecision candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new WorkflowStepDecisionResponseDecision(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof WorkflowStepDecisionResponseDecision that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

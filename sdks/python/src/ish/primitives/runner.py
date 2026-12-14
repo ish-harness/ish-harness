@@ -33,9 +33,6 @@ def _run_python_awaitable(awaitable: Any) -> Any:
         return awaitable
     current, (bound, loop) = _ish_core._running_loop(), _bound_loop(awaitable)
     loop = _ish_core._or(loop, _ish_core._or(current, _current_callback_loop.get()))
-    if loop is current is not None:
-        awaitable.close() if inspect.iscoroutine(awaitable) else None
-        _ish_core._refuse_on_loop("Agent.run")
     stopped = RuntimeError("Async Python callback is bound to an event loop that is not running") if bound else None
     return _ish_core._await_on_loop(awaitable, loop, _current_native_cancellation.get(), stopped)
 # glue:end
@@ -49,6 +46,14 @@ def _bound_loop(awaitable: Any) -> tuple[bool, Any]:
         return callable(owner), owner() if callable(owner) else None
     except RuntimeError:
         return True, None
+# glue:end
+
+
+# glue:begin _require_table
+def _require_table(role, table, kind):
+    """Reports a table the host supplied to Rust (host.value.require): Rust decides whether the role accepts it."""
+    if table is not None:
+        _ish_core._require_value(role, table, matches=isinstance(table, kind))
 # glue:end
 
 
@@ -308,10 +313,8 @@ class Runner:
 
     # glue:begin Runner._init_host_state
     def _init_host_state(self, blob_table, object_table):
-        if object_table is not None and not isinstance(object_table, ObjectTable):
-            raise TypeError("object_table must be an ObjectTable")
-        if blob_table is not None and not isinstance(blob_table, BlobTable):
-            raise TypeError("blob_table must be a BlobTable")
+        _require_table("object_table", object_table, ObjectTable)
+        _require_table("blob_table", blob_table, BlobTable)
         self.blob_table = blob_table if blob_table is not None else BlobTable()
         self.object_table = object_table if object_table is not None else ObjectTable()
         self._register_scopes = _ish_core.NativeRegisterScopes()
@@ -513,7 +516,6 @@ class Runner:
     def run(self, request: RunnerRunRequest, cancellation: Optional[Any] = None) -> AgentResult:
         """The blocking form of run_async, the same request: host handlers answer synchronously on Rust's request threads (an
         awaitable answer ends the run with code async_handler_in_sync_call, as in every SDK)."""
-        _ish_core._refuse_on_loop("Runner.run")
         cancellation, context = _ish_core._or(cancellation, _ish_core.NativeCancellationToken()), _ish_core._call_context(True)
         fields, native = context.run(self._prepare_run, None, cancellation, *request._arguments())
         return self._result(context.run(native.run_sync, fields, cancellation))
@@ -531,7 +533,6 @@ class Runner:
     # glue:begin Runner.stream
     def stream(self, request: RunnerRunRequest, cancellation: Optional[Any] = None) -> AgentStream:
         """The blocking form of stream_async, the same request and events; host handlers answer synchronously (see run)."""
-        _ish_core._refuse_on_loop("Runner.stream")
         cancellation, context = _ish_core._or(cancellation, _ish_core.NativeCancellationToken()), _ish_core._call_context(True)
         fields, native = context.run(self._prepare_run, None, cancellation, *request._arguments())
         return AgentStream._of(context.run(native._stream, fields, cancellation), self._stream_event, self._result)
@@ -549,7 +550,6 @@ class Runner:
     # glue:begin Runner._stream_to
     def _stream_to(self, request: RunnerRunRequest, on_event: Any, cancellation: Optional[Any] = None) -> AgentResult:
         """The blocking form of _stream_to_async; host handlers and on_event answer synchronously (see run)."""
-        _ish_core._refuse_on_loop("Runner.stream")
         cancellation, context = _ish_core._or(cancellation, _ish_core.NativeCancellationToken()), _ish_core._call_context(True)
         fields, native = context.run(self._prepare_run, None, cancellation, *request._arguments())
         return self._result(context.run(native.run_sync, fields, cancellation, lambda event: on_event(self._stream_event(event))))

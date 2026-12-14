@@ -33,7 +33,7 @@ public sealed partial class IshClient
     /// <summary>Runs WorkflowGraphRun (the completion entry point) and serves its requests from handlers by handler name; cancelling cancellationToken cancels the call in Rust.</summary>
     public WorkflowGraphRunResponse WorkflowGraphRun(WorkflowGraphRunRequest req, HostHandlers handlers, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(handlers);
+        AgentRules.Required(nameof(handlers), handlers);
         req = req.RegisteredHandlers is null ? req with { RegisteredHandlers = handlers.Names } : req;
         var payload = IshJson.Bytes(req);
         return Decode<WorkflowGraphRunResponse>(Complete(Table(handlers), cancellationToken, (user, token) => K.Lib.WorkflowGraphRunCompletion(payload, user, token, 0)));
@@ -46,7 +46,7 @@ public sealed partial class IshClient
     /// <summary>Runs WorkflowCallbackStepRun (the completion entry point) and serves its requests from handlers by handler name; cancelling cancellationToken cancels the call in Rust.</summary>
     public WorkflowCallbackStepRunResponse WorkflowCallbackStepRun(WorkflowCallbackStepRunRequest req, HostHandlers handlers, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(handlers);
+        AgentRules.Required(nameof(handlers), handlers);
         var payload = IshJson.Bytes(req);
         return Decode<WorkflowCallbackStepRunResponse>(Complete(Table(handlers), cancellationToken, (user, token) => K.Lib.WorkflowCallbackStepRunCompletion(payload, user, token, 0)));
     }
@@ -58,7 +58,7 @@ public sealed partial class IshClient
     /// <summary>Runs TransactionalSideEffectRun (the completion entry point) and serves its requests from handlers by handler name; cancelling cancellationToken cancels the call in Rust.</summary>
     public JsonElement TransactionalSideEffectRun(TransactionalSideEffectRunRequest req, HostHandlers handlers, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(handlers);
+        AgentRules.Required(nameof(handlers), handlers);
         var payload = IshJson.Bytes(req);
         return Decode<JsonElement>(Complete(Table(handlers), cancellationToken, (user, token) => K.Lib.TransactionalSideEffectRunCompletion(payload, user, token, 0)));
     }
@@ -70,7 +70,7 @@ public sealed partial class IshClient
     /// <summary>Runs WorkflowSequenceRun (the completion entry point) and serves its requests from handlers by handler name; cancelling cancellationToken cancels the call in Rust.</summary>
     public JsonElement WorkflowSequenceRun(object req, HostHandlers handlers, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(handlers);
+        AgentRules.Required(nameof(handlers), handlers);
         var payload = IshJson.Bytes(req);
         return Complete(Table(handlers), cancellationToken, (user, token) => K.Lib.WorkflowSequenceRunCompletion(payload, user, token, 0));
     }

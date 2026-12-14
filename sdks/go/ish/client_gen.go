@@ -51,8 +51,15 @@ func (c *Client) Close() error { return c.k.Close() }
 // ABIVersion returns the loaded library's encoded ABI version.
 func (c *Client) ABIVersion() uint32 { return c.k.ABIVersion() }
 
+// requireClient is the error of a missing client: a nil *Client has no native library to ask Rust, so the SDK's one error
+// type reports it (plumbing, not a portable rule).
+func requireClient() error { return NewError("client is required", "", nil, nil) }
+
 // Invoke calls any operation by name and returns the envelope's data. Prefer the typed methods.
 func (c *Client) Invoke(operation string, payload any) (json.RawMessage, error) {
+	if c == nil {
+		return nil, requireClient()
+	}
 	body, err := encodeJSON(payload)
 	if err != nil {
 		return nil, err

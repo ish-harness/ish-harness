@@ -62,17 +62,6 @@ async def test_read_only_sync_tool_factory_can_return_loop_bound_awaitable():
     assert result.content == "done"
 
 
-@pytest.mark.asyncio
-async def test_sync_callback_cannot_block_its_own_running_loop():
-    from ish.primitives.runner import _run_python_awaitable
-
-    async def callback():
-        return "done"
-
-    with pytest.raises(RuntimeError, match="use the asynchronous form"):
-        _run_python_awaitable(callback())
-
-
 def test_sync_callback_without_running_loop_uses_asyncio_run():
     from ish.primitives.runner import _run_python_awaitable
 

@@ -5,15 +5,20 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum McpClientCatalogPageRequestKind {
-  TOOLS("tools"),
-  RESOURCES("resources"),
-  PROMPTS("prompts");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class McpClientCatalogPageRequestKind {
+  /** The schema string "tools". */
+  public static final McpClientCatalogPageRequestKind TOOLS = new McpClientCatalogPageRequestKind("tools");
+  /** The schema string "resources". */
+  public static final McpClientCatalogPageRequestKind RESOURCES = new McpClientCatalogPageRequestKind("resources");
+  /** The schema string "prompts". */
+  public static final McpClientCatalogPageRequestKind PROMPTS = new McpClientCatalogPageRequestKind("prompts");
+
+  private static final List<McpClientCatalogPageRequestKind> VALUES = List.of(TOOLS, RESOURCES, PROMPTS);
 
   private final String value;
 
-  McpClientCatalogPageRequestKind(String value) {
+  private McpClientCatalogPageRequestKind(String value) {
     this.value = value;
   }
 
@@ -23,10 +28,30 @@ public enum McpClientCatalogPageRequestKind {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static McpClientCatalogPageRequestKind[] values() {
+    return VALUES.toArray(new McpClientCatalogPageRequestKind[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static McpClientCatalogPageRequestKind fromValue(String value) {
-    for (McpClientCatalogPageRequestKind candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown McpClientCatalogPageRequestKind value: " + value);
+    for (McpClientCatalogPageRequestKind candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new McpClientCatalogPageRequestKind(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof McpClientCatalogPageRequestKind that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

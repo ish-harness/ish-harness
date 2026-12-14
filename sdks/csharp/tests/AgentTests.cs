@@ -467,7 +467,7 @@ public static class AgentTests
         agent.Run("first");
         agent.RunAsync("second").GetAwaiter().GetResult();
         Check.That(prompts.SequenceEqual(["first", "second"]), string.Join(",", prompts));
-        Check.Throws<ArgumentNullException>(() => _ = new Agent(null!, new AgentRequest()), "null client");
+        Check.Equal("client is required", Check.Throws<IshException>(() => _ = new Agent(null!, new AgentRequest()), "null client").Message, "the SDK's one error for a missing client");
     }
 
     [Test]

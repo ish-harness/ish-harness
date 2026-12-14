@@ -53,33 +53,17 @@ export function mapResult<T>(value: unknown, map: (value: unknown) => T): T | Pr
 export function jsonAnswer(value: unknown): string | Promise<string> {
   return mapResult(value, (result) => stringifyJson(result ?? null));
 }
-/** Encode a StorageConnector value: bigint within Rust's 64-bit range; with rejectUnsafeNumbers, no unsafe integer numbers. */
-export function stringifyStorageJson(value: unknown, rejectUnsafeNumbers = false): string {
-  return stringifyJson(value, (item) => {
-    if (rejectUnsafeNumbers && typeof item === "number" && Number.isInteger(item) && !Number.isSafeInteger(item)) {
-      throw new RangeError("StorageConnector integer numbers must be safe integers; use bigint or a decimal string");
-    }
-    if (typeof item === "bigint" && (item < -(1n << 63n) || item > (1n << 64n) - 1n)) {
-      throw new RangeError("StorageConnector integers must fit Rust JSON's signed or unsigned 64-bit range");
-    }
-    return item;
-  });
+/** Encode a StorageConnector value as JSON; bigint values are exact JSON integers of any size and Rust decides whether a
+ * stored integer is acceptable. */
+export function stringifyStorageJson(value: unknown): string {
+  return stringifyJson(value);
 }
 
-/** A u64 as a JavaScript value: a safe integer number, a bigint, or a decimal string (converted to bigint). */
-export function storageInteger(value: unknown, field: string): StorageInteger | undefined {
+/** A u64 request value as a JavaScript value: a number or bigint as Rust sent it, a decimal string converted to bigint. */
+export function storageInteger(value: unknown): StorageInteger | undefined {
   if (value == null) return undefined;
-  if (typeof value === "bigint") {
-    if (value < 0n || value > (1n << 64n) - 1n) throw new RangeError(`${field} must be an unsigned 64-bit integer`);
-    return value;
-  }
-  if (typeof value === "string" && value !== "" && [...value].every((char) => char >= "0" && char <= "9")) {
-    const parsed = BigInt(value);
-    if (parsed > (1n << 64n) - 1n) throw new RangeError(`${field} must be an unsigned 64-bit integer`);
-    return parsed;
-  }
-  if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) return value;
-  throw new RangeError(`${field} must be a non-negative safe integer, bigint, or decimal string`);
+  if (typeof value === "string" && value !== "" && [...value].every((char) => char >= "0" && char <= "9")) return BigInt(value);
+  return value as StorageInteger;
 }
 
 /** The host method serving `name`: `<name>Async` of an Async* interface, else `<name>` of the synchronous one. */
@@ -100,15 +84,15 @@ export function storageConnectorDispatch(
       switch (request.op) {
         case "{{storage.op.get}}": return call("get", key);
         case "{{storage.op.put}}": return call("put", key, request.record);
-        case "{{storage.op.put_if}}": return call("putIf", key, request.record, storageInteger(request.expected_revision, "expected_revision"));
+        case "{{storage.op.put_if}}": return call("putIf", key, request.record, storageInteger(request.expected_revision));
         case "{{storage.op.query}}": return call("query", request.filters, request.order_by == null ? undefined : String(request.order_by),
-          Boolean(request.descending), storageInteger(request.limit, "limit"));
+          Boolean(request.descending), storageInteger(request.limit));
         case "{{storage.op.scan}}": return call("scan");
         case "{{storage.op.delete}}": return call("delete", key);
         default: throw new Error(`Unknown storage connector operation '${String(request.op)}'`);
       }
     };
-    return mapResult(invoke(), (result) => stringifyStorageJson(result ?? null, true));
+    return mapResult(invoke(), (result) => stringifyStorageJson(result ?? null));
   };
 }
 

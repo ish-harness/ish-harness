@@ -271,19 +271,18 @@ public static class PortHostTests
     }
 
     [Test]
-    public static void PortMcpServerRejectsDescriptorsWithoutAKeyOrAHandler()
+    public static void PortMcpServerRefusesDescriptorsWithoutAKeyInRust()
     {
         using var client = new IshClient();
         var server = new McpServer(client);
         HostHandler handler = (_, _) => null;
-        Check.Throws<ArgumentException>(() => server.AddTool(new Dictionary<string, object?> { ["description"] = "no name" }, handler), "tool without a name");
-        Check.Throws<ArgumentException>(() => server.AddTool(new Dictionary<string, object?> { ["name"] = 1 }, handler), "tool with a numeric name");
-        Check.Throws<ArgumentException>(() => server.AddResource(new Dictionary<string, object?> { ["name"] = "r" }, handler), "resource without a uri");
-        Check.Throws<ArgumentException>(() => server.AddTemplate(new Dictionary<string, object?> { ["name"] = "t" }, handler), "template without a uriTemplate");
-        Check.Throws<ArgumentException>(() => server.AddPrompt(new Dictionary<string, object?> { ["description"] = "p" }, handler), "prompt without a name");
-        Check.Throws<ArgumentNullException>(() => server.AddTool(Tool("x"), null!), "tool without a handler");
-        Check.Throws<ArgumentNullException>(() => server.SetCompletion((HostHandler)null!), "completion without a handler");
-        Check.Equal(0, Rpc(server, """{"jsonrpc":"2.0","id":1,"method":"tools/list"}""").GetProperty("result").GetProperty("tools").GetArrayLength(), "rejected descriptors are not listed");
+        Check.Throws<InvalidArgumentException>(() => server.AddTool(new Dictionary<string, object?> { ["description"] = "no name" }, handler), "tool without a name");
+        Check.Throws<InvalidArgumentException>(() => server.AddTool(new Dictionary<string, object?> { ["name"] = 1 }, handler), "tool with a numeric name");
+        Check.Throws<InvalidArgumentException>(() => server.AddResource(new Dictionary<string, object?> { ["name"] = "r" }, handler), "resource without a uri");
+        Check.Throws<InvalidArgumentException>(() => server.AddTemplate(new Dictionary<string, object?> { ["name"] = "t" }, handler), "template without a uriTemplate");
+        Check.Throws<InvalidArgumentException>(() => server.AddPrompt(new Dictionary<string, object?> { ["description"] = "p" }, handler), "prompt without a name");
+        Check.Throws<InvalidArgumentException>(() => server.AddTool(Tool("x"), (HostHandler)null!), "tool without a handler");
+        Check.Throws<InvalidArgumentException>(() => server.SetCompletion((HostHandler)null!), "completion without a handler");
     }
 
     [Test]
@@ -453,6 +452,6 @@ public static class PortHostTests
         Check.That(error.GetProperty("message").GetString()!.Contains("agent exploded", StringComparison.Ordinal), $"failure text: {failed}");
         Check.That(!failed.TryGetProperty("result", out _), $"a failed turn has no result: {failed}");
         Check.That(acp.HandleRPC(prompt)!.Value.TryGetProperty("error", out _), "the server keeps serving");
-        Check.Throws<ArgumentNullException>(() => acp.SetRunner((ACPAgentRunner)null!), "runner is required");
+        Check.Throws<InvalidArgumentException>(() => acp.SetRunner((ACPAgentRunner)null!), "runner is required");
     }
 }

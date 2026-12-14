@@ -135,6 +135,9 @@ func TestFacadeASkillCatalogRegisterListPrompt(t *testing.T) {
 	if err := sc.Register(ish.SkillsRegisterRequest{Name: facAp("review-skill"), Description: facAp("Reviews code"), Content: facAp("Check errors")}); err != nil {
 		t.Fatal(err)
 	}
+	if ref, err := sc.Get(ish.SkillsGetRequest{Name: "missing", FilePath: facAp("references/a.md")}); err != nil || ref != nil {
+		t.Fatalf("a reference of an unknown skill is the nil Rust answers: %v %v", ref, err)
+	}
 	prompt, err := sc.GetCatalogPrompt(ish.SkillsPromptRequest{})
 	if err != nil || !strings.Contains(prompt, "review-skill") || !strings.Contains(prompt, "Reviews code") {
 		t.Fatalf("prompt=%q err=%v", prompt, err)

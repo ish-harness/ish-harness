@@ -32,7 +32,7 @@ def test_checked_in_surface_loads_and_matches_abi() -> None:
     assert surface.agent_contract.rust_planner_operation == "agent.request.plan"
     assert len(surface.agent_contract.call_forms) == 7
     assert len(surface.agent_contract.registrations) == 3
-    assert len(surface.error_records) == 41
+    assert len(surface.error_records) == 40
 
 
 def test_mechanical_naming_across_five_sdks() -> None:

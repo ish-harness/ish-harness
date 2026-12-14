@@ -5,17 +5,24 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema (closed set of strings). */
-public enum MetricsObserverRequestEntityTypesItem {
-  AGENT("agent"),
-  MODEL("model"),
-  TOOL("tool"),
-  SUBAGENT("subagent"),
-  WORKFLOW("workflow");
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class MetricsObserverRequestEntityTypesItem {
+  /** The schema string "agent". */
+  public static final MetricsObserverRequestEntityTypesItem AGENT = new MetricsObserverRequestEntityTypesItem("agent");
+  /** The schema string "model". */
+  public static final MetricsObserverRequestEntityTypesItem MODEL = new MetricsObserverRequestEntityTypesItem("model");
+  /** The schema string "tool". */
+  public static final MetricsObserverRequestEntityTypesItem TOOL = new MetricsObserverRequestEntityTypesItem("tool");
+  /** The schema string "subagent". */
+  public static final MetricsObserverRequestEntityTypesItem SUBAGENT = new MetricsObserverRequestEntityTypesItem("subagent");
+  /** The schema string "workflow". */
+  public static final MetricsObserverRequestEntityTypesItem WORKFLOW = new MetricsObserverRequestEntityTypesItem("workflow");
+
+  private static final List<MetricsObserverRequestEntityTypesItem> VALUES = List.of(AGENT, MODEL, TOOL, SUBAGENT, WORKFLOW);
 
   private final String value;
 
-  MetricsObserverRequestEntityTypesItem(String value) {
+  private MetricsObserverRequestEntityTypesItem(String value) {
     this.value = value;
   }
 
@@ -25,10 +32,30 @@ public enum MetricsObserverRequestEntityTypesItem {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is refused. */
+  /** The known values, in schema order. */
+  public static MetricsObserverRequestEntityTypesItem[] values() {
+    return VALUES.toArray(new MetricsObserverRequestEntityTypesItem[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static MetricsObserverRequestEntityTypesItem fromValue(String value) {
-    for (MetricsObserverRequestEntityTypesItem candidate : values()) if (candidate.value.equals(value)) return candidate;
-    throw new IllegalArgumentException("unknown MetricsObserverRequestEntityTypesItem value: " + value);
+    for (MetricsObserverRequestEntityTypesItem candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new MetricsObserverRequestEntityTypesItem(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof MetricsObserverRequestEntityTypesItem that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

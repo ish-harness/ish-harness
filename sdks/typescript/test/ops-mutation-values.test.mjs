@@ -227,6 +227,7 @@ test("PersistenceStore workflow list and intent update return Rust's values", wi
 test("void wrappers drive observable Rust state", withClient((ish) => {
   const skills = new SkillCatalog(ish);
   skills.register({ name: "skill-one", description: "first skill", content: "skill body" });
+  assert.equal(skills.get({ name: "missing", filePath: "references/a.md" }), null);
   assert.ok(JSON.stringify(skills.list()).includes("skill-one"));
   skills.close();
 

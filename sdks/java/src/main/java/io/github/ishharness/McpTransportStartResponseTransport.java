@@ -5,29 +5,51 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. A value a newer Rust adds decodes as UNKNOWN_VALUE. */
-public enum McpTransportStartResponseTransport {
-  STDIO("stdio"),
-  HTTP("http"),
-  /** A value this SDK does not know, sent by a newer Rust; it has no schema string. */
-  UNKNOWN_VALUE(null);
+/** Generated from the Rust JSON Schema (a set of strings). The constants are the values Rust knows; fromValue carries any other string unchanged and Rust validates it. */
+public final class McpTransportStartResponseTransport {
+  /** The schema string "stdio". */
+  public static final McpTransportStartResponseTransport STDIO = new McpTransportStartResponseTransport("stdio");
+  /** The schema string "http". */
+  public static final McpTransportStartResponseTransport HTTP = new McpTransportStartResponseTransport("http");
+
+  private static final List<McpTransportStartResponseTransport> VALUES = List.of(STDIO, HTTP);
 
   private final String value;
 
-  McpTransportStartResponseTransport(String value) {
+  private McpTransportStartResponseTransport(String value) {
     this.value = value;
   }
 
-  /** The schema string (null for UNKNOWN_VALUE). */
+  /** The schema string. */
   @JsonValue
   public String value() {
     return value;
   }
 
-  /** Decodes a schema string; an unknown value is UNKNOWN_VALUE. */
+  /** The known values, in schema order. */
+  public static McpTransportStartResponseTransport[] values() {
+    return VALUES.toArray(new McpTransportStartResponseTransport[0]);
+  }
+
+  /** The value for a schema string: the constant when it is a known value, else a value carrying the string for Rust to validate. */
   @JsonCreator
   public static McpTransportStartResponseTransport fromValue(String value) {
-    for (McpTransportStartResponseTransport candidate : values()) if (candidate.value != null && candidate.value.equals(value)) return candidate;
-    return UNKNOWN_VALUE;
+    for (McpTransportStartResponseTransport candidate : VALUES) if (candidate.value.equals(value)) return candidate;
+    return new McpTransportStartResponseTransport(value);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof McpTransportStartResponseTransport that && Objects.equals(value, that.value);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hashCode(value);
+  }
+
+  @Override
+  public String toString() {
+    return value;
   }
 }

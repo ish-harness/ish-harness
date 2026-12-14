@@ -39,23 +39,27 @@ class McpServer:
 
     def add_tool(self, descriptor: Mapping[str, Any], handler: Callable[..., Any]) -> None:
         """Lists a tool descriptor (name is required) and serves it with handler. The first descriptor of a name wins."""
+        name = _ish_core._call(Op.McpServerRegister, _ish_core._drop({'kind': "tool", 'descriptor': descriptor, 'has_handler': handler is not None}))["handler"]
         self._tools.append(dict(descriptor))
-        self._handlers.setdefault(f"tool:{descriptor['name']}", handler)
+        self._handlers.setdefault(name, handler)
 
     def add_resource(self, descriptor: Mapping[str, Any], handler: Callable[..., Any]) -> None:
         """Lists a resource descriptor (uri is required) and serves it with handler. The first descriptor of a uri wins."""
+        name = _ish_core._call(Op.McpServerRegister, _ish_core._drop({'kind': "resource", 'descriptor': descriptor, 'has_handler': handler is not None}))["handler"]
         self._resources.append(dict(descriptor))
-        self._handlers.setdefault(f"resource:{descriptor['uri']}", _ish_core._binary_result(handler))
+        self._handlers.setdefault(name, _ish_core._binary_result(handler))
 
     def add_template(self, descriptor: Mapping[str, Any], handler: Callable[..., Any]) -> None:
         """Lists a template descriptor (uriTemplate is required) and serves it with handler. The first descriptor of a uriTemplate wins."""
+        name = _ish_core._call(Op.McpServerRegister, _ish_core._drop({'kind': "template", 'descriptor': descriptor, 'has_handler': handler is not None}))["handler"]
         self._resource_templates.append(dict(descriptor))
-        self._handlers.setdefault(f"template:{descriptor['uriTemplate']}", _ish_core._binary_result(handler))
+        self._handlers.setdefault(name, _ish_core._binary_result(handler))
 
     def add_prompt(self, descriptor: Mapping[str, Any], handler: Callable[..., Any]) -> None:
         """Lists a prompt descriptor (name is required) and serves it with handler. The first descriptor of a name wins."""
+        name = _ish_core._call(Op.McpServerRegister, _ish_core._drop({'kind': "prompt", 'descriptor': descriptor, 'has_handler': handler is not None}))["handler"]
         self._prompts.append(dict(descriptor))
-        self._handlers.setdefault(f"prompt:{descriptor['name']}", handler)
+        self._handlers.setdefault(name, handler)
 
     def set_completion(self, handler: Callable[..., Any]) -> None:
         """Serves the completion handler."""
@@ -69,7 +73,7 @@ class McpServer:
     def handle_request(self, request: Mapping[str, Any] | str, cancellation: CancellationToken | None = None) -> Any:
         """Handles one JSON-RPC message (an object or a raw JSON line), blocking: the handlers answer synchronously;
         None when it needs no response."""
-        out = _ish_core._call_with_handlers_blocking('McpServer.handle_request', Op.McpServerHandle, _ish_core._drop({'request': request, 'tools': self._tools, 'resources': self._resources, 'resource_templates': self._resource_templates, 'prompts': self._prompts, 'server_name': self._name, 'server_version': self._version, 'instructions': self._instructions, 'catalog_page_size': self._catalog_page_size}), dict(self._handlers), cancellation)
+        out = _ish_core._call_with_handlers_blocking(Op.McpServerHandle, _ish_core._drop({'request': request, 'tools': self._tools, 'resources': self._resources, 'resource_templates': self._resource_templates, 'prompts': self._prompts, 'server_name': self._name, 'server_version': self._version, 'instructions': self._instructions, 'catalog_page_size': self._catalog_page_size}), dict(self._handlers), cancellation)
         return out["response"]
 
     async def handle_request_async(self, request: Mapping[str, Any] | str, cancellation: CancellationToken | None = None) -> Any:
@@ -83,7 +87,7 @@ class McpServer:
         synchronously; None is the process's standard input or output, read and written by Rust. Returns the number
         of messages handled."""
         table = {**self._handlers, **_ish_core._stdio_handlers(input, output)}
-        out = _ish_core._call_with_handlers_blocking('McpServer.serve_stdio', Op.McpServerServeStdio, _ish_core._drop({'tools': self._tools, 'resources': self._resources, 'resource_templates': self._resource_templates, 'prompts': self._prompts, 'server_name': self._name, 'server_version': self._version, 'instructions': self._instructions, 'catalog_page_size': self._catalog_page_size}), table, cancellation)
+        out = _ish_core._call_with_handlers_blocking(Op.McpServerServeStdio, _ish_core._drop({'tools': self._tools, 'resources': self._resources, 'resource_templates': self._resource_templates, 'prompts': self._prompts, 'server_name': self._name, 'server_version': self._version, 'instructions': self._instructions, 'catalog_page_size': self._catalog_page_size}), table, cancellation)
         return out["messages"]
 
     async def serve_stdio_async(self, input: Any = None, output: Any = None, cancellation: CancellationToken | None = None) -> int:
@@ -111,7 +115,7 @@ class A2ARouter:
 
     def register_endpoint(self, name: str, handler: Callable[..., Any]) -> None:
         """Registers the endpoint in Rust and serves it with handler, which receives the message."""
-        _ish_core._call(Op.A2aEndpointRegister, _ish_core._drop({'handle': self._handle, 'name': name}))
+        _ish_core._call(Op.A2aEndpointRegister, _ish_core._drop({'handle': self._handle, 'name': name, 'has_handler': handler is not None}))
         self._endpoints[name] = handler
 
     def unregister_endpoint(self, name: str) -> bool:
@@ -134,7 +138,7 @@ class A2ARouter:
     def send(self, message: Mapping[str, Any], cancellation: CancellationToken | None = None) -> dict[str, Any]:
         """Routes message through Rust, blocking (the recipient handler answers synchronously): {status: dispatched,
         result} with the recipient handler's result, or Rust's unknown_recipient / history_full answer."""
-        return _ish_core._call_with_handlers_blocking('A2ARouter.send', Op.A2aMessageSend, _ish_core._drop({'handle': self._handle, 'message': dict(message)}), dict(self._endpoints), cancellation)
+        return _ish_core._call_with_handlers_blocking(Op.A2aMessageSend, _ish_core._drop({'handle': self._handle, 'message': dict(message)}), dict(self._endpoints), cancellation)
 
     async def send_async(self, message: Mapping[str, Any], cancellation: CancellationToken | None = None) -> dict[str, Any]:
         """send for a coroutine caller: the recipient handler may be a coroutine function."""
@@ -190,7 +194,7 @@ class ACPServer:
     def handle_rpc(self, request: str, cancellation: CancellationToken | None = None) -> Any:
         """Handles one ACP JSON-RPC request line, blocking (the runner answers synchronously); returns Rust's JSON-RPC
         response (None when Rust sends none)."""
-        out = _ish_core._call_with_handlers_blocking('ACPServer.handle_rpc', Op.AcpServeRpc, _ish_core._drop({'handle': self._handle, 'request': request}), self._handlers, cancellation)
+        out = _ish_core._call_with_handlers_blocking(Op.AcpServeRpc, _ish_core._drop({'handle': self._handle, 'request': request}), self._handlers, cancellation)
         return out["response"]
 
     async def handle_rpc_async(self, request: str, cancellation: CancellationToken | None = None) -> Any:
