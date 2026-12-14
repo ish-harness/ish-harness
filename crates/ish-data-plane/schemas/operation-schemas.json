@@ -1161,6 +1161,16 @@
           },
           "skill_prompt": {
             "type": "string"
+          },
+          "host_warnings": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Warnings a host runner collected (agent.host_runner.prepare warnings); returned as warnings on the result."
           }
         },
         "additionalProperties": true,
@@ -1559,7 +1569,14 @@
               }
             }
           },
-          "data": {}
+          "data": {},
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The request's host_warnings (an empty array when none)."
+          }
         },
         "additionalProperties": true
       }

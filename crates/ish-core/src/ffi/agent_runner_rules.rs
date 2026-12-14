@@ -21,8 +21,15 @@ fn flag(args: &Value, op: &str, name: &str) -> Result<bool, String> {
 /// A host subagent runs through an execute handler or an agent instance; the host reports which it has.
 fn require_executor(args: &Value) -> Result<Value, String> {
     let op = "agent.subagent.require_executor";
-    if flag(args, op, "execute")? || flag(args, op, "agent")? {
-        Ok(json!({"execute": flag(args, op, "execute")?, "agent": flag(args, op, "agent")?}))
+    let (execute, agent) = (flag(args, op, "execute")?, flag(args, op, "agent")?);
+    require_executor_facts(execute, agent)?;
+    Ok(json!({"execute": execute, "agent": agent}))
+}
+
+/// The rule itself, for the operations that receive the same facts inside a larger request.
+pub(super) fn require_executor_facts(execute: bool, agent: bool) -> Result<(), String> {
+    if execute || agent {
+        Ok(())
     } else {
         Err(super::invalid_argument(
             "a subagent needs an execute handler or an agent instance",

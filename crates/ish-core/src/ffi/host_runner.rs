@@ -222,7 +222,9 @@ fn prepare(args: &Value) -> Result<Value, String> {
                 "agent.host_runner.prepare handles has unknown field {key:?}"
             ));
         }
-        if !handle.is_null() {
+        // A policy engine the host passes with the run answers the data policy: its native handle is not sent.
+        let superseded = key == "data_policy_handle" && truthy(args.get("has_policy_engine"));
+        if !handle.is_null() && !superseded {
             request.insert(key, handle);
         }
     }
@@ -234,13 +236,22 @@ fn prepare(args: &Value) -> Result<Value, String> {
         _ => Vec::new(),
     };
     let mut names = Vec::new();
-    for raw in args
+    // The order of the host's primitives is Rust's: sorted by name (a stable sort keeps same-named ones in
+    // the order given).
+    let mut host_tools: Vec<Value> = args
         .get("tools")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-    {
-        let descriptor = host_tool_descriptor(raw);
+        .map(host_tool_descriptor)
+        .collect();
+    host_tools.sort_by(|left, right| {
+        left["name"]
+            .as_str()
+            .unwrap_or("")
+            .cmp(right["name"].as_str().unwrap_or(""))
+    });
+    for descriptor in host_tools {
         names.push(descriptor["name"].clone());
         tools.push(descriptor);
     }
@@ -258,11 +269,11 @@ fn prepare(args: &Value) -> Result<Value, String> {
     tools.reverse();
     request.insert("tools".into(), Value::Array(tools));
     request.retain(|key, value| !value.is_null() || key == "system_prompt");
-    let mut prepared = json!({"request": request, "host_model": host_model, "tool_names": names});
-    if !warnings.is_empty() {
-        prepared["warnings"] = Value::Array(warnings);
-    }
-    Ok(prepared)
+    // The warnings always come back (an empty array when there are none): the host passes them on in its run
+    // request as `host_warnings` and Rust returns them as `warnings` on the run result.
+    Ok(
+        json!({"request": request, "host_model": host_model, "tool_names": names, "warnings": warnings}),
+    )
 }
 
 /// The top-level fields of `config` whose JSON type the `agent.run` request schema does not allow.
@@ -323,9 +334,11 @@ mod tests {
         .unwrap();
         let tools = prepared["request"]["tools"].as_array().unwrap();
         assert_eq!(tools.len(), 2);
-        assert_eq!(tools[0]["name"], "u");
-        assert_eq!(tools[1]["description"], "second");
-        assert_eq!(prepared["tool_names"], json!(["t", "u", "t"]));
+        assert_eq!(tools[0]["name"], "t");
+        assert_eq!(tools[0]["description"], "second");
+        assert_eq!(tools[1]["name"], "u");
+        // The host's primitives are in Rust's order: sorted by name.
+        assert_eq!(prepared["tool_names"], json!(["t", "t", "u"]));
     }
 
     #[test]
@@ -343,7 +356,8 @@ mod tests {
         let ok =
             prepare(&json!({"config_text": r#"{"max_turns": 3, "temperature": 0.1}"#})).unwrap();
         assert_eq!(ok["request"]["max_turns"], 3);
-        assert!(ok.get("warnings").is_none());
+        // Without warnings the member is still there, empty.
+        assert_eq!(ok["warnings"], json!([]));
     }
 
     #[test]
@@ -466,5 +480,32 @@ mod tests {
             json!({"handles": {"other": "x"}})
         )
         .is_err());
+    }
+
+    #[test]
+    fn host_primitives_are_sorted_and_a_policy_engine_supersedes_the_data_policy_handle() {
+        let prepared = prepare(&json!({
+            "tools": [{"name": "zeta"}, {"name": "alpha"}, {"name": "mid"}],
+            "handles": {"data_policy_handle": "dp1", "secret_masker_handle": "m1"},
+            "has_policy_engine": true,
+        }))
+        .unwrap();
+        assert_eq!(prepared["tool_names"], json!(["alpha", "mid", "zeta"]));
+        let request = &prepared["request"];
+        assert!(request.get("data_policy_handle").is_none());
+        assert_eq!(request["secret_masker_handle"], "m1");
+        let names: Vec<&str> = request["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["alpha", "mid", "zeta"]);
+        // Without a policy engine the handle is sent.
+        let prepared = prepare(&json!({
+            "handles": {"data_policy_handle": "dp1"}, "has_policy_engine": false
+        }))
+        .unwrap();
+        assert_eq!(prepared["request"]["data_policy_handle"], "dp1");
     }
 }

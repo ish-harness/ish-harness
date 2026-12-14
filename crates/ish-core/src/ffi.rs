@@ -272,6 +272,7 @@ fn normalize_webhook_timeout_seconds(timeout_seconds: Option<f64>) -> Result<f64
 }
 use uuid::Uuid;
 
+mod agent_host_facts;
 mod agent_request;
 #[cfg(test)]
 mod agent_run_host_tests;
@@ -1006,6 +1007,29 @@ struct HostCallbackTool {
 /// Reserved host tool callback / completion handler name of one stage of a staged host tool.
 pub const TOOL_STAGE_CALLBACK_NAME: &str = "__ish_tool_stage";
 
+/// The token of one staged tool invocation (`ish-inv-<n>`), unique within the process.
+pub(crate) fn mint_invocation_token() -> String {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    format!(
+        "ish-inv-{}",
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    )
+}
+
+/// The text of a host tool's result. A host completes a tool request with the JSON of the value its tool
+/// returned: a JSON string is the text itself, any other JSON value is its compact JSON text (`null`
+/// included), so every SDK encodes the same way and Rust decides what the model reads. Text that is not
+/// JSON is the host's bug and fails the call.
+pub(crate) fn tool_result_text(name: &str, completion: &str) -> Result<String, String> {
+    match serde_json::from_str::<Value>(completion) {
+        Ok(Value::String(text)) => Ok(text),
+        Ok(value) => Ok(value.to_string()),
+        Err(error) => Err(format!(
+            "Host tool callback '{name}' completed with text that is not JSON ({error}): a tool result is the JSON of its value"
+        )),
+    }
+}
+
 /// Classify the failure report `output` of host tool `tool` (callback `failure`, when the host named
 /// it), once for every SDK and both plain and staged tools: see
 /// [`ish_data_plane::host_error::classify_tool_failure`]. A request Rust abandoned because the run
@@ -1103,6 +1127,47 @@ impl HostCallbackTool {
 // The C ABI contract requires callback state to be safe for concurrent calls.
 unsafe impl Send for HostCallbackTool {}
 unsafe impl Sync for HostCallbackTool {}
+
+/// The context a lifecycle hook's result describes, or `None` when the result changes nothing. A hook returns the
+/// plain JSON of what it wants changed: `null` (or anything that is not an object) is no change, and an object
+/// overrides the members of `current` it names (members it leaves out keep their value), so a host never has to
+/// rebuild the whole context. A message in a payload (`messages`) without a role is a `user` message. Opaque
+/// markers a host left in a payload (`{"__ish_opaque__": ...}`) are plain JSON to Rust and come back unchanged.
+pub(crate) fn lifecycle_replacement(
+    current: &crate::interceptors::LifecycleContext,
+    result_text: &str,
+) -> Result<Option<crate::interceptors::LifecycleContext>, String> {
+    let result: Value = serde_json::from_str(result_text)
+        .map_err(|error| format!("Invalid lifecycle context JSON: {error}"))?;
+    let Value::Object(changes) = result else {
+        return Ok(None);
+    };
+    let mut merged = serde_json::to_value(current).map_err(|error| error.to_string())?;
+    if let Some(object) = merged.as_object_mut() {
+        for (key, value) in changes {
+            object.insert(key, value);
+        }
+        for payload in ["input_payload", "output_payload"] {
+            if let Some(Value::Array(messages)) = object
+                .get_mut(payload)
+                .and_then(|value| value.get_mut("messages"))
+            {
+                for message in messages.iter_mut().filter_map(Value::as_object_mut) {
+                    let missing = message
+                        .get("role")
+                        .and_then(Value::as_str)
+                        .is_none_or(str::is_empty);
+                    if missing {
+                        message.insert("role".into(), json!("user"));
+                    }
+                }
+            }
+        }
+    }
+    serde_json::from_value(merged)
+        .map(Some)
+        .map_err(|error| format!("Invalid lifecycle context JSON: {error}"))
+}
 
 /// Reserved host tool callback name for host-executed subagents.
 pub use crate::engine::subagents::HOST_SUBAGENT_CALLBACK_NAME;
@@ -1256,7 +1321,7 @@ impl crate::engine::subagents::HostSubagentInvoker for CHostSubagentInvoker {
         )
         .await?;
         if status == 0 {
-            Ok(output)
+            tool_result_text(HOST_SUBAGENT_CALLBACK_NAME, &output)
         } else {
             // Classified as every host tool failure; the `task` tool reads a fatal one by its
             // `FATAL:` prefix (the envelope takes the classified text, code and details).
@@ -1552,14 +1617,21 @@ impl ToolBackend for HostCallbackTool {
                 adapter_token: None,
             });
         }
-        let text = self.stage("prepare", None, Some(&arguments), None).await?;
+        // Rust names the invocation: the token is minted here and sent with the `prepare` request, and every
+        // later stage of this invocation carries it. The host keeps whatever state it needs under it.
+        let token = mint_invocation_token();
+        let text = self
+            .stage(
+                "prepare",
+                None,
+                Some(&arguments),
+                Some(("token", Value::String(token.clone()))),
+            )
+            .await?;
         let reply = serde_json::from_str::<Value>(&text).unwrap_or(Value::Null);
         Ok(PreparedToolInvocation {
             arguments: reply.get("arguments").cloned().unwrap_or(arguments),
-            adapter_token: reply
-                .get("token")
-                .and_then(Value::as_str)
-                .map(str::to_string),
+            adapter_token: Some(token),
         })
     }
 
@@ -1703,7 +1775,7 @@ impl HostCallbackTool {
         .await
         .map_err(ToolCallError::Fatal)?;
         if status == 0 {
-            Ok(output)
+            tool_result_text(&self.name, &output).map_err(ToolCallError::Fatal)
         } else if output.is_empty() && self.rust_owned_missing_callback_error {
             Err(ToolCallError::Recoverable(missing_tool_callback_error(
                 &self.name,
@@ -1991,7 +2063,8 @@ mod host_tool_callback_tests {
     ) -> i32 {
         let name = CStr::from_ptr(name).to_string_lossy();
         let arguments = CStr::from_ptr(arguments).to_string_lossy();
-        let output = CString::new(format!("{name}:{arguments}"))
+        // A tool result is the JSON of the value the tool returned.
+        let output = CString::new(json!(format!("{name}:{arguments}")).to_string())
             .unwrap()
             .into_raw();
         *result = output;
@@ -2014,7 +2087,7 @@ mod host_tool_callback_tests {
         state.max_active.fetch_max(active, Ordering::SeqCst);
         std::thread::sleep(Duration::from_millis(40));
         state.active.fetch_sub(1, Ordering::SeqCst);
-        *result = CString::new("ok").unwrap().into_raw();
+        *result = CString::new("\"ok\"").unwrap().into_raw();
         0
     }
 
@@ -3114,8 +3187,9 @@ impl crate::interceptors::LifecycleObserver for CJsonLifecycleObserver {
         if status == 0 {
             let result_text =
                 result_text.ok_or("C lifecycle callback returned success without a context")?;
-            *context = serde_json::from_str::<crate::interceptors::LifecycleContext>(&result_text)
-                .map_err(|error| format!("Invalid lifecycle context JSON: {error}"))?;
+            if let Some(replaced) = lifecycle_replacement(context, &result_text)? {
+                *context = replaced;
+            }
             Ok(())
         } else {
             if status == 1 {
@@ -3597,6 +3671,7 @@ fn run_agent(
         None => None,
     };
     validate_runner_execution_options(args.get("worker_id").unwrap_or(&Value::Null), timeout)?;
+    let warnings = host_warnings(args)?;
     let planned_run = plan_agent_run(&normalize_agent_request(args)?, reg)?;
     let args = &planned_run.request;
     let rust_owned_missing_callback_error = args
@@ -3909,7 +3984,9 @@ fn run_agent(
             parent_context,
         ))?
         .map_err(|error| typed_runner_error_text(&error))?;
-        return serde_json::to_value(result).map_err(|e| e.to_string());
+        return serde_json::to_value(result)
+            .map(|result| with_warnings(result, warnings))
+            .map_err(|e| e.to_string());
     };
     // A host persistence object owns the session: the runner gets the loaded history and no
     // session id (it has no Rust store to append to).
@@ -3951,7 +4028,27 @@ fn run_agent(
         &persisted,
         &caller_history,
     )?;
-    Ok(result)
+    Ok(with_warnings(result, warnings))
+}
+
+/// The warnings a host reports with a run request (`host_warnings`: what `agent.host_runner.prepare` returned
+/// as `warnings`): an array of strings. Rust returns them as data on the run result (`warnings`).
+fn host_warnings(args: &Value) -> Result<Vec<Value>, String> {
+    match args.get("host_warnings") {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(Value::Array(items)) if items.iter().all(Value::is_string) => Ok(items.clone()),
+        Some(_) => Err(invalid_argument(
+            "host_warnings must be an array of strings",
+        )),
+    }
+}
+
+/// `result` with its `warnings` member: the host's warnings (an empty array when it reported none).
+fn with_warnings(mut result: Value, warnings: Vec<Value>) -> Value {
+    if let Some(object) = result.as_object_mut() {
+        object.insert("warnings".into(), Value::Array(warnings));
+    }
+    result
 }
 
 /// `persistence.plan_run_spans`: the spans a host persistence store records for a run's new
@@ -4346,6 +4443,8 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
                 let mut function = json!({"name": name});
                 match args.get("description") {
                     None | Some(Value::Null) => {}
+                    // An empty description is left out, like an absent one.
+                    Some(Value::String(description)) if description.is_empty() => {}
                     Some(Value::String(description)) => {
                         function["description"] = json!(description);
                     }
@@ -6577,7 +6676,7 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
                         Ok((key.to_string(), value.to_string()))
                     })
                     .collect::<Result<_, String>>()?;
-                Ok(crate::subagents::prepare_task_prompt(
+                let mut prepared = crate::subagents::prepare_task_prompt(
                     prompt,
                     &source_data,
                     args.get("pass_by_reference")
@@ -6586,7 +6685,38 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
                     args.get("subagent_instructions")
                         .and_then(Value::as_str)
                         .unwrap_or(""),
-                ))
+                );
+                // The host reports how the subagent runs; Rust decides how the task is handed over.
+                if let Some(executor) = args.get("executor").filter(|value| !value.is_null()) {
+                    let fact = |name: &str| {
+                        executor.get(name).and_then(Value::as_bool).ok_or_else(|| {
+                            invalid_argument(format!(
+                                "subagent.task.prepare executor needs a boolean {name}"
+                            ))
+                        })
+                    };
+                    let (execute, agent) = (fact("execute")?, fact("agent")?);
+                    agent_runner_rules::require_executor_facts(execute, agent)?;
+                    let context = args
+                        .get("context")
+                        .and_then(Value::as_str)
+                        .is_some_and(|context| !context.is_empty());
+                    let accepts_context = executor
+                        .get("accepts_context")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    // An execute handler wins over an agent instance. A nested agent inherits the task's
+                    // source data; a handler gets the context only when it takes one and there is one.
+                    let run = if execute { "execute" } else { "agent" };
+                    prepared["run"] = json!(run);
+                    prepared["pass_context"] = json!(execute && accepts_context && context);
+                    prepared["inherited_source_data"] = if run == "agent" {
+                        prepared["source_data"].clone()
+                    } else {
+                        json!({})
+                    };
+                }
+                Ok(prepared)
             }
             "subagent.task.virtualized_reference" => {
                 let key = args.get("key").and_then(Value::as_str).unwrap_or("");
@@ -7724,6 +7854,12 @@ mod host_subagent_run_tests {
             .lock()
             .push((name.clone(), arguments.clone()));
         let (status, text) = (harness.tool_handler)(&name, &arguments);
+        // A completed tool result is the JSON of its value; a failure report is sent as is.
+        let text = if status == 0 {
+            json!(text).to_string()
+        } else {
+            text
+        };
         *result = CString::new(text).unwrap().into_raw();
         status
     }
