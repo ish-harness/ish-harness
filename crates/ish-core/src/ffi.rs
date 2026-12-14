@@ -1440,9 +1440,9 @@ fn host_served_operation_tools(args: &Value) -> Option<Value> {
 
 /// The JSON-RPC answer to an ACP prompt whose agent turn failed: an Internal error
 /// (-32603) naming the failure, so the host writes it and keeps serving. `error` is the host's
-/// failure report (`{type, message, code?, details?}`, or plain text): the message names the
-/// failure; `data` carries the host error's type and its catalogue code (`host_callback_failed`
-/// when the host error has none), the same in every SDK.
+/// failure report (`{message, code?, details?}`, or plain text): the message names the
+/// failure; `data` carries the host error's catalogue code (`host_callback_failed` when the host
+/// error has none), the same in every SDK. The host's class name is never surfaced.
 pub(crate) fn acp_turn_failed(id: Value, session_id: Value, error: &str) -> Value {
     let failure = ish_data_plane::host_error::HostError::parse(error);
     json!({
@@ -1453,7 +1453,6 @@ pub(crate) fn acp_turn_failed(id: Value, session_id: Value, error: &str) -> Valu
             "message": format!("Agent turn failed: {}", failure.message),
             "data": {
                 "sessionId": session_id,
-                "type": failure.type_name,
                 "code": failure.code.as_deref().unwrap_or(ish_data_plane::host_error::HOST_CALLBACK_FAILED),
             },
         },
@@ -2607,8 +2606,9 @@ fn typed_runner_error_text(error: &crate::runner::CoreRunnerError) -> String {
     )
 }
 
-/// The error envelope of a failed native call. An error that came from a failed host callback
-/// carries its id; the envelope names that callback and its text loses the marker (see
+/// The error envelope of a failed native call: `{"ok": false, "error", "code"?, "details"}` with
+/// `details` always a JSON object (`{}` when there is none). An error that came from a failed host
+/// callback carries its id; the envelope names that callback and its text loses the marker (see
 /// [`host_failure`]).
 fn error_envelope(error: String) -> Value {
     let (error, failure) = host_failure::split_envelope_error(error);
@@ -2631,6 +2631,11 @@ fn error_envelope(error: String) -> Value {
             None => "native call failed".to_string(),
         };
         envelope["error"] = json!(text);
+    }
+    // `details` is always an object (`{}` when the failure has none), so a host never branches on
+    // its presence or type.
+    if !envelope["details"].is_object() {
+        envelope["details"] = json!({});
     }
     envelope
 }
@@ -2849,8 +2854,8 @@ pub type IshStreamEventCallback =
 ///
 /// Host-language tool callback. Status 0 means success; a nonzero status makes
 /// the result text the failure report: compact JSON {"type", "message"} plus
-/// "code" and "details" for a typed ISH error (plain text reads as
-/// {"type": "Error", "message": text}). Rust classifies it once: code
+/// "code" and "details" (any JSON) for a typed ISH error ("type" only marks the report and is never
+/// read; plain text is the message). Rust classifies it once: code
 /// approval_required and the fatal codes end the run with that code,
 /// tool_errors "raise" ends it with host_callback_failed, otherwise the model
 /// sees "Error executing tool '<name>': <message>". The matching release
@@ -5349,11 +5354,6 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
                     "quota": quota_json(mailbox.quota())
                 }))
             }
-            "events.durable_mailbox.close" => {
-                let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let closed = reg.durable_mailboxes.remove(handle).is_some();
-                Ok(json!({"closed": closed}))
-            }
             // 2. Permissions & Security
             "bm25.create" => {
                 let k1 = args.get("k1").and_then(|v| v.as_f64()).unwrap_or(1.5);
@@ -7046,6 +7046,46 @@ pub mod c_api;
 pub use c_api::*;
 
 #[cfg(test)]
+mod error_details_tests {
+    use super::*;
+
+    /// Every failed envelope has `details`, always a JSON object.
+    #[test]
+    fn details_of_every_error_envelope_is_an_object() {
+        let typed = format!(
+            "{TYPED_RUNNER_ERROR_PREFIX}{}",
+            json!({"message": "m", "code": "budget_exceeded", "details": null})
+        );
+        for error in [
+            "boom".to_string(),
+            invalid_argument("bad"),
+            coded_error("revision_conflict", "lost"),
+            coded_error("invalid_type", "TypeError: nope"),
+            "operation cancelled".to_string(),
+            typed,
+            String::new(),
+        ] {
+            let envelope = error_envelope(error.clone());
+            assert_eq!(envelope["ok"], false);
+            assert!(envelope["details"].is_object(), "{error}: {envelope}");
+        }
+        assert_eq!(error_envelope("boom".into())["details"], json!({}));
+        // Through the ABI entry point, including a refused operation.
+        for (op, payload) in [("no.such.operation", "{}"), ("crypto.sha256", "not json")] {
+            let out: Value = serde_json::from_str(&ish_invoke_json(op, payload)).unwrap();
+            assert_eq!(out["ok"], false, "{op}");
+            assert_eq!(out["details"], json!({}), "{op}: {out}");
+        }
+        // A typed run error keeps its own details.
+        let typed = format!(
+            "{TYPED_RUNNER_ERROR_PREFIX}{}",
+            json!({"message": "m", "code": "budget_exceeded", "details": {"kind": "budget"}})
+        );
+        assert_eq!(error_envelope(typed)["details"], json!({"kind": "budget"}));
+    }
+}
+
+#[cfg(test)]
 mod subagent_abi_tests {
     use serde_json::{json, Value};
 
@@ -8668,7 +8708,7 @@ mod host_contract_tests {
         // Ordinary failures keep the bare envelope Python and TypeScript already see.
         assert_eq!(
             error_envelope("boom".into()),
-            json!({"ok": false, "error": "boom"})
+            json!({"ok": false, "error": "boom", "details": {}})
         );
     }
 

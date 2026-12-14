@@ -317,13 +317,15 @@ impl FleetInner {
             .record_callback_result(&job_id, &result, error.as_deref(), cancelled);
     }
 
-    /// Cancel every running job, wait for the job threads, then release the host callback.
-    /// Idempotent; a handler that closes its own fleet is not joined from its own thread.
-    fn shutdown(self: &Arc<Self>) {
+    /// Cancel every running job, wait for the job threads, then release the host callback: when it
+    /// returns no handler is running and `on_close` ran. The number of running jobs it cancelled
+    /// (0 when the fleet was closed already). Idempotent; a handler that closes its own fleet is
+    /// not joined from its own thread.
+    fn shutdown(self: &Arc<Self>) -> usize {
         let (running, threads) = {
             let mut state = self.state.lock();
             if state.closed {
-                return;
+                return 0;
             }
             state.closed = true;
             self.slots.notify_all();
@@ -332,6 +334,7 @@ impl FleetInner {
                 std::mem::take(&mut state.threads),
             )
         };
+        let cancelled = running.len();
         for job_id in running {
             let _ = self.store.cancel(&job_id);
             self.cancel_job(&job_id);
@@ -354,6 +357,7 @@ impl FleetInner {
         if let Some(on_close) = self.on_close.lock().take() {
             on_close();
         }
+        cancelled
     }
 }
 
@@ -362,8 +366,9 @@ impl AsyncFleet {
         &self.inner.store_handle
     }
 
-    pub(crate) fn shutdown(&self) {
-        self.inner.shutdown();
+    /// Close the fleet (see `FleetInner::shutdown`): the number of running jobs it cancelled.
+    pub(crate) fn shutdown(&self) -> usize {
+        self.inner.shutdown()
     }
 
     fn tool_action(
@@ -478,15 +483,14 @@ pub(crate) fn open_fleet(
     Ok(json!({"handle": handle, "store_handle": store_handle, "max_concurrency": max_concurrency}))
 }
 
-/// Close a fleet handle: cancel its running jobs, join them, call `on_close` and release the job
-/// store. `false` when the handle is not an open fleet.
-pub(super) fn close_fleet(reg: &UniversalHandleRegistry, handle: &str) -> bool {
-    let Some((_, fleet)) = reg.async_fleets.remove(handle) else {
-        return false;
-    };
-    fleet.shutdown();
+/// Close a fleet handle: cancel its running jobs, wait until every handler has returned, call `on_close`
+/// and release the job store. The number of running jobs it cancelled; `None` when the handle is not an
+/// open fleet (unknown, or closed by an earlier call).
+pub(super) fn close_fleet(reg: &UniversalHandleRegistry, handle: &str) -> Option<usize> {
+    let (_, fleet) = reg.async_fleets.remove(handle)?;
+    let cancelled = fleet.shutdown();
     reg.async_jobs.remove(fleet.store_handle());
-    true
+    Some(cancelled)
 }
 
 fn fleet(reg: &UniversalHandleRegistry, args: &Value) -> Result<Arc<AsyncFleet>, String> {
@@ -615,12 +619,12 @@ pub(super) fn dispatch(
             Ok(json!({"idle": idle, "running": fleet.inner.state.lock().running.len()}))
         }
         "async_fleet.close" => {
+            // Idempotent: closing a fleet that is closed or unknown is `closed: false`, not an error.
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-            if close_fleet(reg, handle) {
-                Ok(json!({"closed": true}))
-            } else {
-                Err(INVALID_HANDLE.into())
-            }
+            Ok(match close_fleet(reg, handle) {
+                Some(cancelled) => json!({"closed": true, "cancelled": cancelled}),
+                None => json!({"closed": false, "cancelled": 0}),
+            })
         }
         _ => unreachable!("operation name was checked above"),
     })())
@@ -1234,6 +1238,24 @@ mod tests {
     }
 
     #[test]
+    fn closing_an_idle_fleet_cancels_nothing_and_a_second_close_is_not_an_error() {
+        let fixture = open(json!({"subagents": ["worker"]}), echo).unwrap();
+        let id = fixture.launch("worker", "x");
+        fixture.drain();
+        assert_eq!(fixture.job(&id)["result"], "did x");
+        assert_eq!(
+            fixture.op("async_fleet.close", json!({})).unwrap(),
+            json!({"closed": true, "cancelled": 0})
+        );
+        assert_eq!(fixture.closed.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            fixture.op("async_fleet.close", json!({})).unwrap(),
+            json!({"closed": false, "cancelled": 0})
+        );
+        assert_eq!(fixture.closed.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
     fn close_cancels_running_jobs_joins_them_and_calls_on_close_once() {
         let fixture = blocking_fleet();
         let first = fixture.launch("slow", "a");
@@ -1242,7 +1264,7 @@ mod tests {
         fixture.wait_started(&second);
         assert_eq!(
             fixture.op("async_fleet.close", json!({})).unwrap(),
-            json!({"closed": true})
+            json!({"closed": true, "cancelled": 2})
         );
         assert_eq!(fixture.closed.load(Ordering::SeqCst), 1);
         assert!(fixture.reg.async_fleets.is_empty());
@@ -1254,12 +1276,16 @@ mod tests {
             .count();
         assert_eq!(cancels, 2);
         // The handle is gone, so every operation (and a second close) is refused.
-        for op in ["async_fleet.get", "async_fleet.list", "async_fleet.close"] {
+        for op in ["async_fleet.get", "async_fleet.list"] {
             assert_eq!(
                 fixture.op(op, json!({"job_id": first})).unwrap_err(),
                 INVALID_HANDLE
             );
         }
+        assert_eq!(
+            fixture.op("async_fleet.close", json!({})).unwrap(),
+            json!({"closed": false, "cancelled": 0})
+        );
         let _ = second;
     }
 
@@ -1519,12 +1545,22 @@ mod tests {
             "async_fleet.get",
             "async_fleet.list",
             "async_fleet.drain",
-            "async_fleet.close",
         ] {
             let error = dispatch(op, &json!({"handle": "async_fleet_x"}), &reg)
                 .unwrap()
                 .unwrap_err();
             assert_eq!(error, INVALID_HANDLE, "{op}");
         }
+        // Closing is idempotent: an unknown fleet is `closed: false`, never an error.
+        assert_eq!(
+            dispatch(
+                "async_fleet.close",
+                &json!({"handle": "async_fleet_x"}),
+                &reg
+            )
+            .unwrap()
+            .unwrap(),
+            json!({"closed": false, "cancelled": 0})
+        );
     }
 }

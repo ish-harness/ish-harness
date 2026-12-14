@@ -365,7 +365,6 @@ pub(super) fn dispatch(
             | "permissions.check_file_tool"
             | "permissions.explain_file_tool"
             | "permissions.check_tool_call"
-            | "permissions.remove"
             | "permissions.describe"
             | "data_policy.create"
             | "data_policy.describe"
@@ -512,10 +511,6 @@ pub(super) fn dispatch(
                 .map(|rule| json!({"paths": rule.paths, "operations": rule.operations, "mode": rule.mode}))
                 .collect::<Vec<_>>();
             Ok(json!({"rules": rules, "default_mode": pm.default_mode}))
-        }
-        "permissions.remove" => {
-            let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-            Ok(json!({"removed": reg.permissions.remove(handle).is_some()}))
         }
         "data_policy.create" => {
             let default_mode = args
@@ -953,10 +948,11 @@ mod tests {
         .expect("permissions operation")
         .expect("check permission");
         assert_eq!(allowed["allowed"], true);
-        let removed = dispatch("permissions.remove", &json!({"handle": handle}), &registry)
-            .expect("permissions operation")
-            .expect("remove permission manager");
-        assert_eq!(removed["removed"], true);
+        assert!(
+            super::super::handles::close_registered_handle(&registry, handle)
+                .expect("close permission manager")
+        );
+        assert!(!registry.permissions.contains_key(handle));
 
         let policy = dispatch(
             "data_policy.create",

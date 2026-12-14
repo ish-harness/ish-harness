@@ -69,8 +69,6 @@ struct Noted {
     /// id only to carry the outcome, and the envelope names no callback.
     named: bool,
     outcome: Option<Outcome>,
-    /// The error class the host reported (`ValueError`, `TypeError`, ...), when it was not plain text.
-    type_name: Option<String>,
 }
 
 static NOTED: Mutex<VecDeque<Noted>> = Mutex::new(VecDeque::new());
@@ -114,7 +112,6 @@ pub(crate) fn note(id: u64, kind: &'static str, name: Option<&str>) {
         name: name.map(str::to_owned),
         named: true,
         outcome: None,
-        type_name: None,
     });
 }
 
@@ -139,7 +136,6 @@ pub(crate) fn note_outcome(
             name: name.map(str::to_owned),
             named: true,
             outcome: Some(outcome),
-            type_name: None,
         });
         return id;
     }
@@ -150,7 +146,6 @@ pub(crate) fn note_outcome(
         name: name.map(str::to_owned),
         named: false,
         outcome: Some(outcome),
-        type_name: None,
     });
     id
 }
@@ -178,8 +173,10 @@ fn reported(id: Option<u64>, kind: &'static str, name: Option<&str>, raw: String
 }
 
 /// The host's message in report `raw` of failure `id` (noted already, when the host named it), and
-/// the id that names the failure: a code the host reported is kept for the envelope (a failure the
-/// host did not name gets a Rust id for it). The caller tags the error where it can end the call.
+/// the id that names the failure: a code the host reported is kept for the envelope with its details
+/// (any JSON; see [`ish_data_plane::host_error`]), and a failure the host did not name gets a Rust id
+/// for it. The host's class name (`type`) is never read. The caller tags the error where it can end
+/// the call.
 pub(crate) fn parse_reported(
     id: Option<u64>,
     kind: &'static str,
@@ -200,50 +197,22 @@ pub(crate) fn parse_reported(
         )),
         None => id,
     };
-    // A typed host error keeps its class, so an endpoint that answers the failure (an ACP turn)
-    // reports the host's type; an unnamed failure gets a Rust id that carries only the type.
-    let id = if parsed.type_name == "Error" {
-        id
-    } else {
-        let id = id.unwrap_or_else(|| {
-            let id = super::completion::allocate_id();
-            push(Noted {
-                id,
-                kind,
-                name: name.map(str::to_owned),
-                named: false,
-                outcome: None,
-                type_name: None,
-            });
-            id
-        });
-        if let Some(entry) = NOTED.lock().iter_mut().rev().find(|noted| noted.id == id) {
-            entry.type_name = Some(parsed.type_name);
-        }
-        Some(id)
-    };
     (id, parsed.message)
 }
 
-/// The failure report of the host failure the error `text` carries: the host's error class, its
-/// message (`text` without markers) and its code, as a host reports it to `ish_ffi_callback_fail`.
+/// The failure report of the host failure the error `text` carries: its message (`text` without
+/// markers) and its code, as a host reports it to `ish_ffi_callback_fail`. The report has no class
+/// name: Rust never surfaces the host's.
 pub(crate) fn report_of(text: &str) -> String {
-    let noted = ish_data_plane::callback_failure::first_id(text).and_then(|id| {
+    let code = ish_data_plane::callback_failure::first_id(text).and_then(|id| {
         NOTED
             .lock()
             .iter()
             .rev()
             .find(|noted| noted.id == id)
-            .map(|noted| {
-                (
-                    noted.type_name.clone(),
-                    noted.outcome.as_ref().map(|o| o.code.clone()),
-                )
-            })
+            .and_then(|noted| noted.outcome.as_ref().map(|outcome| outcome.code.clone()))
     });
-    let (type_name, code) = noted.unwrap_or_default();
     json!({
-        "type": type_name.unwrap_or_else(|| "Error".into()),
         "message": ish_data_plane::callback_failure::strip(text),
         "code": code,
     })
@@ -426,10 +395,49 @@ mod tests {
         // A recovered failure with this very text: the error carries no marker, so nothing is named.
         let built = envelope("Tool failed: stale failure".to_string());
         assert!(built.get("code").is_none(), "{built}");
-        assert!(built.get("details").is_none(), "{built}");
+        assert_eq!(built["details"], json!({}), "{built}");
         // A marker naming a failure Rust never noted names nothing, and is still removed.
         let built = envelope(tagged(9_100_999, "unknown"));
-        assert_eq!(built, json!({"ok": false, "error": "unknown"}));
+        assert_eq!(
+            built,
+            json!({"ok": false, "error": "unknown", "details": {}})
+        );
+    }
+
+    #[test]
+    fn the_host_class_name_never_surfaces_and_details_may_be_any_json() {
+        // A typed report names no callback just because it has a class name.
+        let (id, message) = parse_reported(
+            None,
+            "tool",
+            Some("t"),
+            r#"{"type":"ValueError","message":"bad"}"#,
+        );
+        assert_eq!((id, message.as_str()), (None, "bad"));
+        // A coded report with non-object details: the envelope carries them as {"value": ...}.
+        for (details, expected) in [
+            (json!([1, 2]), json!({"value": [1, 2]})),
+            (json!("why"), json!({"value": "why"})),
+            (json!({"reason": "r"}), json!({"reason": "r"})),
+        ] {
+            let raw = json!({"type": "HostError", "message": "m", "code": "approval_required",
+                             "details": details})
+            .to_string();
+            let failure = new_failure_id();
+            let text = record("tool", Some("t"), raw);
+            let built = envelope(text);
+            assert_eq!(built["code"], "approval_required", "{built}");
+            for (key, value) in expected.as_object().unwrap() {
+                assert_eq!(&built["details"][key], value, "{built}");
+            }
+            assert_eq!(built["details"]["callback_id"], json!(failure), "{built}");
+            assert!(built["details"].is_object());
+        }
+        // The report Rust hands back (an ACP turn) has a message and a code and no class name.
+        note(9_400_001, "handler", Some("agent_prompt"));
+        let report = report_of(&tagged(9_400_001, "turn failed"));
+        let report: Value = serde_json::from_str(&report).unwrap();
+        assert_eq!(report, json!({"message": "turn failed", "code": null}));
     }
 
     #[test]

@@ -46,7 +46,7 @@
     },
     "permissions": {
       "creator": "permissions.create",
-      "close": "permissions.remove",
+      "close": "handle.close",
       "owned_prefix": "permissions.",
       "request_field": "handle"
     },
@@ -70,7 +70,7 @@
     },
     "control_plane": {
       "creator": "control_plane.start",
-      "close": "control_plane.stop",
+      "close": "handle.close",
       "owned_prefix": "control_plane.",
       "request_field": "handle"
     },
@@ -124,7 +124,7 @@
     },
     "durable_mailbox": {
       "creator": "events.durable_mailbox.open",
-      "close": "events.durable_mailbox.close",
+      "close": "handle.close",
       "owned_prefix": "events.durable_mailbox.",
       "request_field": "handle"
     },
@@ -172,7 +172,7 @@
     },
     "mcp_transport": {
       "creator": "mcp.transport.start",
-      "close": "mcp.transport.close",
+      "close": "handle.close",
       "owned_prefix": "mcp.transport.",
       "request_field": "handle"
     }
@@ -1924,7 +1924,6 @@
         "events.mailbox.delivery_gaps": "a BoundedMailbox method",
         "events.mailbox.telemetry_tags": "a BoundedMailbox method",
         "events.durable_mailbox.open": "opens a DurableMailbox (its own handle kind), not a bus method",
-        "events.durable_mailbox.close": "closes a DurableMailbox, not a bus method",
         "events.durable_mailbox.send": "a DurableMailbox method",
         "events.durable_mailbox.pop": "a DurableMailbox method",
         "events.durable_mailbox.claim": "a DurableMailbox method",

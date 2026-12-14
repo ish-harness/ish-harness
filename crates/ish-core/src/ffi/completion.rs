@@ -981,4 +981,30 @@ mod tests {
         assert_eq!(call.join().unwrap().unwrap(), json!(7));
         assert!(!NOTICES.lock().iter().any(|n| n.1 == CANCEL_NOTICE));
     }
+
+    /// The notices host-callbacks.json publishes are the ones Rust sends.
+    #[test]
+    fn the_published_notices_are_the_constants_rust_sends() {
+        let spec: Value =
+            serde_json::from_str(include_str!("../../schemas/host-callbacks.json")).unwrap();
+        let notices = &spec["notices"];
+        assert_eq!(notices["cancel"]["name"], CANCEL_NOTICE);
+        let mut closed: Vec<&str> = notices["closed"]["names"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|name| name.as_str().unwrap())
+            .collect();
+        closed.sort_unstable();
+        let mut sent = vec![
+            FLEET_CLOSED_NOTICE,
+            HOST_CALLBACK_CLOSED_NOTICE,
+            STORAGE_CLOSED_NOTICE,
+            super::super::http_listener::CLOSED_NOTICE,
+        ];
+        sent.sort_unstable();
+        assert_eq!(closed, sent);
+        assert!(closed.iter().all(|name| name.ends_with("_closed")));
+        assert_eq!(notices["done"]["names"], serde_json::json!(["__ish_done"]));
+    }
 }

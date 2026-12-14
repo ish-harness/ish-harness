@@ -76,7 +76,9 @@ pub unsafe extern "C" fn ish_ffi_call(
             error_envelope("Rust core panicked during operation".to_string()).to_string()
         });
     CString::new(response)
-        .unwrap_or_else(|_| CString::new(r#"{"ok":false,"error":"CString null byte"}"#).unwrap())
+        .unwrap_or_else(|_| {
+            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
+        })
         .into_raw()
 }
 
@@ -330,10 +332,14 @@ pub unsafe extern "C" fn ish_ffi_workflow_graph_run_cancelable(
     let envelope = match result {
         Ok(Ok(data)) => json!({"ok":true,"data":data}),
         Ok(Err(error)) => super::error_envelope(error),
-        Err(_) => json!({"ok":false,"error":"Rust core panicked while running workflow graph"}),
+        Err(_) => {
+            super::error_envelope("Rust core panicked while running workflow graph".to_string())
+        }
     };
     CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(r#"{"ok":false,"error":"CString null byte"}"#).unwrap())
+        .unwrap_or_else(|_| {
+            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
+        })
         .into_raw()
 }
 
@@ -461,11 +467,13 @@ pub unsafe extern "C" fn ish_ffi_workflow_sequence_run(
         Ok(Ok(data)) => json!({"ok":true,"data":data}),
         Ok(Err(error)) => super::error_envelope(error),
         Err(_) => {
-            json!({"ok":false,"error":"Rust core panicked while running workflow sequence"})
+            super::error_envelope("Rust core panicked while running workflow sequence".to_string())
         }
     };
     CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(r#"{"ok":false,"error":"CString null byte"}"#).unwrap())
+        .unwrap_or_else(|_| {
+            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
+        })
         .into_raw()
 }
 
@@ -671,12 +679,14 @@ pub unsafe extern "C" fn ish_ffi_workflow_callback_step_run(
     let envelope = match result {
         Ok(Ok(data)) => json!({"ok":true,"data":data}),
         Ok(Err(error)) => super::error_envelope(error),
-        Err(_) => {
-            json!({"ok":false,"error":"Rust core panicked while running workflow callback step"})
-        }
+        Err(_) => super::error_envelope(
+            "Rust core panicked while running workflow callback step".to_string(),
+        ),
     };
     CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(r#"{"ok":false,"error":"CString null byte"}"#).unwrap())
+        .unwrap_or_else(|_| {
+            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
+        })
         .into_raw()
 }
 
@@ -896,12 +906,14 @@ pub unsafe extern "C" fn ish_ffi_transactional_side_effect_run(
     let envelope = match result {
         Ok(Ok(data)) => json!({"ok": true, "data": data}),
         Ok(Err(error)) => error_envelope(error),
-        Err(_) => {
-            json!({"ok": false, "error": "Rust core panicked while running transactional side effect"})
-        }
+        Err(_) => super::error_envelope(
+            "Rust core panicked while running transactional side effect".to_string(),
+        ),
     };
     CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(r#"{"ok":false,"error":"CString null byte"}"#).unwrap())
+        .unwrap_or_else(|_| {
+            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
+        })
         .into_raw()
 }
 
@@ -1144,12 +1156,14 @@ pub unsafe extern "C" fn ish_ffi_persistence_open_connector(
     let envelope = match result {
         Ok(Ok(data)) => json!({"ok":true,"data":data}),
         Ok(Err(error)) => error_envelope(error),
-        Err(_) => {
-            json!({"ok":false,"error":"Rust core panicked while registering storage connector"})
-        }
+        Err(_) => super::error_envelope(
+            "Rust core panicked while registering storage connector".to_string(),
+        ),
     };
     CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(r#"{"ok":false,"error":"CString null byte"}"#).unwrap())
+        .unwrap_or_else(|_| {
+            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
+        })
         .into_raw()
 }
 
@@ -1378,7 +1392,9 @@ fn response_envelope(response: Result<Value, String>) -> *mut c_char {
         Err(error) => error_envelope(error),
     };
     CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(r#"{"ok":false,"error":"CString null byte"}"#).unwrap())
+        .unwrap_or_else(|_| {
+            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
+        })
         .into_raw()
 }
 
@@ -2719,11 +2735,13 @@ unsafe fn open_fleet_envelope(
         Ok(Ok(data)) => json!({"ok":true,"data":data}),
         Ok(Err(error)) => super::error_envelope(error),
         Err(_) => {
-            json!({"ok":false,"error":"Rust core panicked while opening an async fleet"})
+            super::error_envelope("Rust core panicked while opening an async fleet".to_string())
         }
     };
     CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(r#"{"ok":false,"error":"CString null byte"}"#).unwrap())
+        .unwrap_or_else(|_| {
+            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
+        })
         .into_raw()
 }
 
@@ -2855,12 +2873,14 @@ unsafe fn open_host_callback_envelope(
     let envelope = match result {
         Ok(Ok(data)) => json!({"ok":true,"data":data}),
         Ok(Err(error)) => super::error_envelope(error),
-        Err(_) => {
-            json!({"ok":false,"error":"Rust core panicked while registering a host callback"})
-        }
+        Err(_) => super::error_envelope(
+            "Rust core panicked while registering a host callback".to_string(),
+        ),
     };
     CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(r#"{"ok":false,"error":"CString null byte"}"#).unwrap())
+        .unwrap_or_else(|_| {
+            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
+        })
         .into_raw()
 }
 
@@ -2998,11 +3018,13 @@ unsafe fn open_http_server_envelope(
         Ok(Ok(data)) => json!({"ok":true,"data":data}),
         Ok(Err(error)) => super::error_envelope(error),
         Err(_) => {
-            json!({"ok":false,"error":"Rust core panicked while opening an HTTP server"})
+            super::error_envelope("Rust core panicked while opening an HTTP server".to_string())
         }
     };
     CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(r#"{"ok":false,"error":"CString null byte"}"#).unwrap())
+        .unwrap_or_else(|_| {
+            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
+        })
         .into_raw()
 }
 
@@ -3080,12 +3102,14 @@ pub unsafe extern "C" fn ish_ffi_call_with_handlers(
     let envelope = match result {
         Ok(Ok(data)) => json!({"ok": true, "data": data}),
         Ok(Err(error)) => super::error_envelope(error),
-        Err(_) => {
-            json!({"ok": false, "error": "Rust core panicked while running a host-handler operation"})
-        }
+        Err(_) => super::error_envelope(
+            "Rust core panicked while running a host-handler operation".to_string(),
+        ),
     };
     CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(r#"{"ok":false,"error":"CString null byte"}"#).unwrap())
+        .unwrap_or_else(|_| {
+            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
+        })
         .into_raw()
 }
 
@@ -3227,19 +3251,21 @@ pub unsafe extern "C" fn ish_ffi_call_with_completion_handlers(
     if let (Ok(Ok(_)), Some(envelope)) = (&result, plain_envelope) {
         return CString::new(envelope)
             .unwrap_or_else(|_| {
-                CString::new(r#"{"ok":false,"error":"CString null byte"}"#).unwrap()
+                CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
             })
             .into_raw();
     }
     let envelope = match result {
         Ok(Ok(data)) => json!({"ok": true, "data": data}),
         Ok(Err(error)) => error_envelope(error),
-        Err(_) => {
-            json!({"ok": false, "error": "Rust core panicked while running a host-handler operation"})
-        }
+        Err(_) => super::error_envelope(
+            "Rust core panicked while running a host-handler operation".to_string(),
+        ),
     };
     CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(r#"{"ok":false,"error":"CString null byte"}"#).unwrap())
+        .unwrap_or_else(|_| {
+            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
+        })
         .into_raw()
 }
 
@@ -3858,8 +3884,8 @@ pub unsafe extern "C" fn ish_ffi_callback_complete(id: u64, result_json: *const 
 
 /// Fail a pending completion-mode callback: `error_text` is the handler's failure report, as the
 /// result text of a nonzero status of the synchronous callback: compact JSON `{"type", "message"}`
-/// plus `"code"` and `"details"` for a typed ISH error (plain text reads as `{"type": "Error",
-/// "message": text}`). Same return codes as `ish_ffi_callback_complete`.
+/// plus `"code"` and `"details"` (any JSON) for a typed ISH error (`"type"` only marks the report
+/// and is never read; plain text is the message). Same return codes as `ish_ffi_callback_complete`.
 ///
 /// # Safety
 /// `error_text` must be null or a valid NUL-terminated string.
@@ -3978,7 +4004,9 @@ unsafe fn fail_token(token: &IshCancellationToken, message: *const c_char) {
 
 fn ffi_error(error: String) -> *mut c_char {
     CString::new(error_envelope(error).to_string())
-        .unwrap_or_else(|_| CString::new(r#"{"ok":false,"error":"CString null byte"}"#).unwrap())
+        .unwrap_or_else(|_| {
+            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
+        })
         .into_raw()
 }
 
@@ -4858,7 +4886,7 @@ mod c_policy_callback_tests {
             let out: Value = serde_json::from_str(&text).unwrap();
             assert_eq!(
                 out,
-                json!({"ok":false,"error":"step_key is required","code":"invalid_argument"})
+                json!({"ok":false,"error":"step_key is required","code":"invalid_argument","details":{}})
             );
         }
         assert_eq!(state.0.load(Ordering::SeqCst), 0, "no step may run");
@@ -6161,7 +6189,7 @@ mod c_fleet_and_server_tests {
         let job_store = global_registry().async_jobs.get(&store).unwrap().clone();
         host.wait_started(&id);
         let closed = invoke("async_fleet.close", json!({"handle": handle}));
-        assert_eq!(closed["data"], json!({"closed": true}));
+        assert_eq!(closed["data"], json!({"closed": true, "cancelled": 1}));
         // close returned only after the handler's thread finished.
         assert_eq!(*host.cancelled.lock(), std::slice::from_ref(&id));
         assert_eq!(host.closed.load(Ordering::SeqCst), 1);

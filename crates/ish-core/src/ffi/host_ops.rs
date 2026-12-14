@@ -1510,7 +1510,7 @@ mod tests {
             json!({"jsonrpc": "2.0", "id": 7, "error": {
                 "code": -32603,
                 "message": "Agent turn failed: boom",
-                "data": {"sessionId": "sess_1", "type": "ValueError", "code": "invalid_argument"},
+                "data": {"sessionId": "sess_1", "code": "invalid_argument"},
             }})
         );
     }

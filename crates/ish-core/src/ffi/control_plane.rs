@@ -11,6 +11,21 @@ const DEFAULT_STOP_TIMEOUT_MS: u64 = 5_000;
 #[cfg(feature = "server")]
 const MAX_STOP_TIMEOUT_MS: u64 = 600_000;
 
+/// Prefix of a control plane handle (`control_plane.start`).
+pub(super) const HANDLE_PREFIX: &str = "cp_";
+
+/// `handle.close` of a control plane handle: stop the server like `control_plane.stop` with its default
+/// timeout. False when the handle is unknown or already stopped (and without the `server` feature).
+#[cfg(feature = "server")]
+pub(super) fn close_handle(handle: &str) -> bool {
+    enabled::stop_handle(handle, DEFAULT_STOP_TIMEOUT_MS).is_some()
+}
+
+#[cfg(not(feature = "server"))]
+pub(super) fn close_handle(_handle: &str) -> bool {
+    false
+}
+
 pub(super) fn dispatch(op: &str, args: &Value) -> Option<Result<Value, String>> {
     Some(match op {
         "control_plane.start" => start(args),
@@ -212,7 +227,7 @@ mod enabled {
                     other => other.to_string(),
                 }
             })?;
-        let handle = format!("cp_{}", uuid::Uuid::new_v4().simple());
+        let handle = format!("{}{}", super::HANDLE_PREFIX, uuid::Uuid::new_v4().simple());
         let mut response = describe(&handle, &server);
         response["database_path"] = json!(database_path.to_string_lossy());
         response["workspace"] = json!(workspace.to_string_lossy());
@@ -257,11 +272,18 @@ mod enabled {
                     ))
                 })?,
         };
-        let Some((_, server)) = servers().remove(handle) else {
-            return Ok(json!({"stopped": false, "drained": false}));
-        };
+        Ok(match stop_handle(handle, timeout_ms) {
+            Some(drained) => json!({"stopped": true, "drained": drained}),
+            None => json!({"stopped": false, "drained": false}),
+        })
+    }
+
+    /// Stop the control plane `handle`, letting open connections finish for `timeout_ms`: whether they
+    /// drained; `None` when the handle is unknown or already stopped.
+    pub(super) fn stop_handle(handle: &str, timeout_ms: u64) -> Option<bool> {
+        let (_, server) = servers().remove(handle)?;
         let drained = server.lock().shutdown(Duration::from_millis(timeout_ms));
-        Ok(json!({"stopped": true, "drained": drained}))
+        Some(drained)
     }
 }
 

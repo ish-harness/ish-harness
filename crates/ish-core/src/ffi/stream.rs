@@ -8,13 +8,19 @@
 //!   `agent.stream.advance`, or a pump forwarding the stream to its host) before it starts; it
 //!   blocks while the buffer is full (back-pressure); and it marks the stream done when it ends.
 //!   Its own result or error is the entry point's response, as without a stream.
-//! * `agent.stream.close` `{stream, failure?: {type, message}}` stops early: it discards the
+//! * `agent.stream.close` `{stream, failure?: {message}}` stops early: it discards the
 //!   buffered events and cancels the run (Rust-side); the run ends with `stream_cancelled`, or with
 //!   `stream_handler_failed` when `failure` (a consumer error) is given. After close, a pull blocks
 //!   until the run has ended and then reports the end. Close is idempotent.
 //!
 //! * `agent.stream.advance` `{stream}` -> `{"event": <event> | null}` takes the next event, one at a
 //!   time, as the stream's current event; `null` once the stream ended (every event taken, or closed).
+//! * `agent.stream.demand` `{stream, n}` -> `{requested, pending}` is a consumer's Reactive Streams
+//!   `request(n)`: Rust keeps the stream's outstanding demand (saturating at [`MAX_DEMAND`], the
+//!   largest signed 64-bit integer); `n` that is not a positive integer is `invalid_argument` with
+//!   the text of `stream.demand.validate`. `agent.stream.advance` with `demanded: true` takes one
+//!   unit of that demand first (no outstanding demand is `invalid_argument`) and answers the demand
+//!   still outstanding as `pending`; close discards it.
 //! * `agent.stream.event` `{stream}` -> `{"event": <event>}`: the current event (an error before the
 //!   first event, and after `agent.stream.advance` reported the end).
 //! * `agent.stream.result` `{stream}` -> `{"result": <run result> | null}`: `null` while the stream
@@ -32,6 +38,10 @@ use std::sync::{Arc, OnceLock};
 
 /// Events an agent stream buffers before the run blocks (back-pressure).
 pub const STREAM_CAPACITY: usize = 64;
+
+/// The most demand a stream keeps outstanding: `request(Long.MAX_VALUE)` is "unbounded" and later
+/// requests saturate there.
+pub const MAX_DEMAND: u64 = i64::MAX as u64;
 
 /// Prefix of an agent stream handle.
 pub(crate) const STREAM_HANDLE_PREFIX: &str = "agent_stream_";
@@ -59,6 +69,8 @@ struct State {
     ended: bool,
     /// The outcome of the run that took the stream, recorded by its entry point.
     outcome: Option<Result<Value, String>>,
+    /// Demand the consumer requested (`agent.stream.demand`) and has not taken yet.
+    demand: u64,
 }
 
 /// One agent stream.
@@ -96,6 +108,7 @@ pub(crate) fn dispatch(op: &str, args: &Value) -> Option<Result<Value, String>> 
         "agent.stream.open" => Ok(open()),
         "agent.stream.close" => close_op(args),
         "agent.stream.advance" => advance(args),
+        "agent.stream.demand" => demand(args),
         "agent.stream.event" => current_event(args),
         "agent.stream.result" => result(args),
         _ => return None,
@@ -154,10 +167,47 @@ pub(crate) fn next(args: &Value) -> Result<Value, String> {
 
 fn advance(args: &Value) -> Result<Value, String> {
     let handle = stream_field(args)?;
+    let demanded = match args.get("demanded") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(demanded)) => *demanded,
+        Some(_) => return Err(super::invalid_argument("demanded must be a boolean")),
+    };
+    let pending = if demanded {
+        let stream = lookup(handle)?;
+        let mut state = stream.state.lock();
+        if state.demand == 0 {
+            return Err(super::invalid_argument(
+                "no outstanding demand: request(n) with agent.stream.demand first",
+            ));
+        }
+        state.demand -= 1;
+        Some(state.demand)
+    } else {
+        None
+    };
     let page = next(&json!({"stream": handle, "max_events": 1}))?;
     let event = page["events"].get(0).cloned();
     take_current(handle, event.clone());
-    Ok(json!({ "event": event }))
+    Ok(match pending {
+        Some(pending) => json!({"event": event, "pending": pending}),
+        None => json!({ "event": event }),
+    })
+}
+
+/// `agent.stream.demand`: the consumer asks for `n` more events (a Reactive Streams `request(n)`).
+fn demand(args: &Value) -> Result<Value, String> {
+    let handle = stream_field(args)?;
+    let requested = match args.get("n") {
+        None => return Err(super::invalid_argument("agent.stream.demand requires n")),
+        Some(n) => super::portable_helpers::positive_demand(n)?,
+    };
+    let stream = lookup(handle)?;
+    let mut state = stream.state.lock();
+    state.demand = state
+        .demand
+        .saturating_add(requested.unsigned_abs())
+        .min(MAX_DEMAND);
+    Ok(json!({"requested": requested, "pending": state.demand}))
 }
 
 /// A consumer that pulls the stream through a pump took `event` (`None`: it reached the end), as
@@ -268,15 +318,10 @@ fn close_op(args: &Value) -> Result<Value, String> {
                 .get("message")
                 .and_then(Value::as_str)
                 .filter(|message| !message.is_empty())
-                .or_else(|| failure.get("type").and_then(Value::as_str))
                 .unwrap_or("stream handler failed");
             Some(message.to_string())
         }
-        Some(_) => {
-            return Err(super::invalid_type(
-                "failure must be an object {type, message}",
-            ))
-        }
+        Some(_) => return Err(super::invalid_type("failure must be an object {message}")),
     };
     let stream = lookup(handle)?;
     stream.close(failure);
@@ -298,6 +343,7 @@ impl AgentStream {
     fn close(&self, failure: Option<String>) {
         let mut state = self.state.lock();
         state.events.clear();
+        state.demand = 0;
         if let Some(failure) = failure {
             if !state.closed {
                 match &state.run {
@@ -656,5 +702,96 @@ mod tests {
         let page = next(&json!({"stream": handle})).unwrap();
         assert_eq!(page, json!({"events": [], "done": true}));
         assert!(attach(&handle, None).is_err());
+    }
+
+    #[test]
+    fn demand_is_kept_in_rust_saturates_and_is_taken_one_unit_per_pull() {
+        let handle = open()["stream"].as_str().unwrap().to_string();
+        let (stream, _run) = attach(&handle, None).unwrap();
+        // Nothing requested: a demanded pull is refused and takes no event.
+        let error = call(
+            "agent.stream.advance",
+            json!({"stream": handle, "demanded": true}),
+        )
+        .unwrap_err();
+        assert!(error.contains("no outstanding demand"), "{error}");
+        assert_eq!(
+            call("agent.stream.demand", json!({"stream": handle, "n": 2})).unwrap(),
+            json!({"requested": 2, "pending": 2})
+        );
+        assert_eq!(
+            call("agent.stream.demand", json!({"stream": handle, "n": 3})).unwrap(),
+            json!({"requested": 3, "pending": 5})
+        );
+        stream.push(json!({"n": 1}));
+        stream.push(json!({"n": 2}));
+        assert_eq!(
+            call(
+                "agent.stream.advance",
+                json!({"stream": handle, "demanded": true})
+            )
+            .unwrap(),
+            json!({"event": {"n": 1}, "pending": 4})
+        );
+        assert_eq!(
+            call(
+                "agent.stream.advance",
+                json!({"stream": handle, "demanded": false})
+            )
+            .unwrap(),
+            json!({"event": {"n": 2}})
+        );
+        // Saturation at the largest signed 64-bit integer.
+        assert_eq!(
+            call(
+                "agent.stream.demand",
+                json!({"stream": handle, "n": i64::MAX})
+            )
+            .unwrap(),
+            json!({"requested": i64::MAX, "pending": i64::MAX})
+        );
+        assert_eq!(
+            call("agent.stream.demand", json!({"stream": handle, "n": 9})).unwrap()["pending"],
+            json!(i64::MAX)
+        );
+        // Close discards the demand.
+        call("agent.stream.close", json!({"stream": handle})).unwrap();
+        assert!(call(
+            "agent.stream.advance",
+            json!({"stream": handle, "demanded": true})
+        )
+        .unwrap_err()
+        .contains("no outstanding demand"));
+    }
+
+    #[test]
+    fn demand_refuses_what_is_not_positive_and_unknown_streams() {
+        let handle = open()["stream"].as_str().unwrap().to_string();
+        for n in [json!(0), json!(-1), json!("2"), json!(1.5), json!(null)] {
+            let error = call("agent.stream.demand", json!({"stream": handle, "n": n})).unwrap_err();
+            assert!(error.contains("request must be positive"), "{n}: {error}");
+        }
+        let error = call("agent.stream.demand", json!({"stream": handle})).unwrap_err();
+        assert!(error.contains("requires n"), "{error}");
+        assert!(call("agent.stream.demand", json!({"n": 1})).is_err());
+        let error = call(
+            "agent.stream.demand",
+            json!({"stream": "agent_stream_nope", "n": 1}),
+        )
+        .unwrap_err();
+        assert!(error.contains("Invalid agent stream handle"), "{error}");
+        let error = call(
+            "agent.stream.advance",
+            json!({"stream": handle, "demanded": "yes"}),
+        )
+        .unwrap_err();
+        assert!(error.contains("demanded must be a boolean"), "{error}");
+        // A refused demand leaves none pending.
+        assert!(call(
+            "agent.stream.advance",
+            json!({"stream": handle, "demanded": true})
+        )
+        .unwrap_err()
+        .contains("no outstanding demand"));
     }
 }

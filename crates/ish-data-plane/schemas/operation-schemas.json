@@ -2,7 +2,7 @@
   "abi_version": "1.16",
   "schema_dialect": "https://json-schema.org/draft/2020-12/schema",
   "coverage": "partial",
-  "covered_operation_count": 79,
+  "covered_operation_count": 78,
   "enforcement": "request validation is available through abi.validate; normal calls retain compatibility defaults",
   "operations": {
     "abi.schema": {
@@ -3899,37 +3899,6 @@
           }
         },
         "additionalProperties": false
-      }
-    },
-    "events.durable_mailbox.close": {
-      "request_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH events.durable_mailbox.close request payload",
-        "type": "object",
-        "required": [
-          "handle"
-        ],
-        "properties": {
-          "handle": {
-            "type": "string",
-            "description": "Handle returned by events.durable_mailbox.open."
-          }
-        },
-        "additionalProperties": false
-      },
-      "response_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH events.durable_mailbox.close response data",
-        "type": "object",
-        "required": [
-          "closed"
-        ],
-        "properties": {
-          "closed": {
-            "type": "boolean"
-          }
-        },
-        "additionalProperties": true
       }
     },
     "events.durable_mailbox.open": {

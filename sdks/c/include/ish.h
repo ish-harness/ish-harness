@@ -43,8 +43,8 @@ typedef void (*ish_stream_callback)(const char *event_json, void *user_data);
  *
  * Host-language tool callback. Status 0 means success; a nonzero status makes
  * the result text the failure report: compact JSON {"type", "message"} plus
- * "code" and "details" for a typed ISH error (plain text reads as
- * {"type": "Error", "message": text}). Rust classifies it once: code
+ * "code" and "details" (any JSON) for a typed ISH error ("type" only marks the report and is never
+ * read; plain text is the message). Rust classifies it once: code
  * approval_required and the fatal codes end the run with that code,
  * tool_errors "raise" ends it with host_callback_failed, otherwise the model
  * sees "Error executing tool '<name>': <message>". The matching release
@@ -1155,8 +1155,8 @@ int32_t ish_ffi_spawn_completion(
 int32_t ish_ffi_callback_complete(uint64_t id, const char *result_json);
 /* Fail a pending completion-mode callback: `error_text` is the handler's failure report, as the
  * result text of a nonzero status of the synchronous callback: compact JSON `{"type", "message"}`
- * plus `"code"` and `"details"` for a typed ISH error (plain text reads as `{"type": "Error",
- * "message": text}`). Same return codes as `ish_ffi_callback_complete`.
+ * plus `"code"` and `"details"` (any JSON) for a typed ISH error (`"type"` only marks the report
+ * and is never read; plain text is the message). Same return codes as `ish_ffi_callback_complete`.
  *
  * # Safety
  * `error_text` must be null or a valid NUL-terminated string. */

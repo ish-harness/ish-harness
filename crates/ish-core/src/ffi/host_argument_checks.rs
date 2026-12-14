@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 
 pub(super) const OPERATIONS: &[&str] = &[
     "host.value.require",
+    "host.state.require",
     "model.argument.check",
     "host.options.validate",
 ];
@@ -223,6 +224,169 @@ pub(super) fn check_model_argument(
     Ok(())
 }
 
+/// What a host that found an object, handle or registration in a state it cannot proceed from reports to
+/// `host.state.require`: the subject, the state, the error code and the error text (`{name}` is the request's
+/// `name`). The text is Rust's, the same in every SDK; the host only reports the fact.
+struct StateRule {
+    subject: &'static str,
+    state: &'static str,
+    code: &'static str,
+    text: &'static str,
+}
+
+const STATE_RULES: &[StateRule] = &[
+    StateRule {
+        subject: "client",
+        state: "closed",
+        code: "client_closed",
+        text: "the ISH client is closed",
+    },
+    StateRule {
+        subject: "runner",
+        state: "closed",
+        code: "runner_closed",
+        text: "the runner is closed",
+    },
+    StateRule {
+        subject: "stream",
+        state: "closed",
+        code: "stream_closed",
+        text: "the stream is closed",
+    },
+    StateRule {
+        subject: "http_stream",
+        state: "closed",
+        code: "stream_closed",
+        text: "the HTTP stream is closed",
+    },
+    StateRule {
+        subject: "http_stream",
+        state: "missing",
+        code: "stream_not_open",
+        text: "no open stream for request {name}",
+    },
+    StateRule {
+        subject: "handle",
+        state: "closed",
+        code: "handle_closed",
+        text: "{name} is closed",
+    },
+    StateRule {
+        subject: "handler",
+        state: "not_registered",
+        code: "host_callback_not_registered",
+        text: "no host handler for {name}",
+    },
+    StateRule {
+        subject: "tool",
+        state: "not_registered",
+        code: "host_callback_not_registered",
+        text: "no callback registered for tool '{name}'",
+    },
+    StateRule {
+        subject: "workflow_step",
+        state: "not_registered",
+        code: "host_callback_not_registered",
+        text: "no callback registered for workflow step '{name}'",
+    },
+    StateRule {
+        subject: "workflow_step_store",
+        state: "not_registered",
+        code: "host_callback_not_registered",
+        text: "no WorkflowStepStore is registered for this handle",
+    },
+    StateRule {
+        subject: "subagent",
+        state: "not_registered",
+        code: "host_callback_not_registered",
+        text: "host subagent '{name}' is not registered",
+    },
+    StateRule {
+        subject: "host_persistence",
+        state: "missing",
+        code: "host_callback_not_registered",
+        text: "no host persistence object is attached",
+    },
+    StateRule {
+        subject: "host_persistence",
+        state: "not_implemented",
+        code: "host_callback_not_registered",
+        text: "host persistence does not implement {name}",
+    },
+    StateRule {
+        subject: "host_persistence",
+        state: "unknown",
+        code: "invalid_argument",
+        text: "unknown host persistence hook '{name}'",
+    },
+    StateRule {
+        subject: "storage_connector",
+        state: "not_implemented",
+        code: "host_callback_not_registered",
+        text: "the connector does not implement {name}",
+    },
+    StateRule {
+        subject: "storage_connector",
+        state: "unknown",
+        code: "invalid_argument",
+        text: "unknown storage connector operation '{name}'",
+    },
+];
+
+/// `host.state.require`: the host reports a state it found (a closed client, runner or stream, a handler or
+/// subagent that is not registered, a hook the host object does not implement, a stream that is not open) and
+/// Rust raises the error: the coded failure with Rust's text, the same in every SDK. The operation always
+/// fails; a pair Rust has no error for is `invalid_argument`.
+fn require_state(args: &Value) -> Result<Value, String> {
+    let op = "host.state.require";
+    let subject = text(args, op, "subject")?;
+    let state = text(args, op, "state")?;
+    let name = match args.get("name") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(name)) => Some(name.as_str()),
+        Some(_) => return Err(super::invalid_argument(format!("{op} needs a string name"))),
+    };
+    let rule = STATE_RULES
+        .iter()
+        .find(|rule| rule.subject == subject && rule.state == state)
+        .ok_or_else(|| {
+            if STATE_RULES.iter().any(|rule| rule.subject == subject) {
+                let mut states = STATE_RULES
+                    .iter()
+                    .filter(|rule| rule.subject == subject)
+                    .map(|rule| rule.state)
+                    .collect::<Vec<_>>();
+                states.sort_unstable();
+                super::invalid_argument(format!(
+                    "{op} does not know the state '{state}' of {subject}; states are [{}]",
+                    states.join(", ")
+                ))
+            } else {
+                let mut subjects = STATE_RULES
+                    .iter()
+                    .map(|rule| rule.subject)
+                    .collect::<Vec<_>>();
+                subjects.sort_unstable();
+                subjects.dedup();
+                super::invalid_argument(format!(
+                    "{op} does not know the subject '{subject}'; subjects are [{}]",
+                    subjects.join(", ")
+                ))
+            }
+        })?;
+    if rule.text.contains("{name}") && name.is_none() {
+        return Err(super::invalid_argument(format!(
+            "{op} {subject} {state} needs a name"
+        )));
+    }
+    let message = rule.text.replace("{name}", name.unwrap_or(""));
+    if rule.code == "invalid_argument" {
+        Err(super::invalid_argument(message))
+    } else {
+        Err(super::coded_error(rule.code, message))
+    }
+}
+
 pub(super) fn dispatch(op: &str, args: &Value) -> Option<Result<Value, String>> {
     if !OPERATIONS.contains(&op) {
         return None;
@@ -233,6 +397,7 @@ pub(super) fn dispatch(op: &str, args: &Value) -> Option<Result<Value, String>> 
 fn run(op: &str, args: &Value) -> Result<Value, String> {
     match op {
         "host.value.require" => require_value(args),
+        "host.state.require" => require_state(args),
         "model.argument.check" => {
             let field = text(args, op, "field")?;
             check_model_argument(
@@ -424,5 +589,166 @@ mod tests {
         assert!(require("tool_result", "string", None, None)
             .unwrap_err()
             .contains("needs a name"));
+    }
+
+    fn envelope(op: &str, args: Value) -> Value {
+        serde_json::from_str(&ish_invoke_json(op, &args.to_string())).unwrap()
+    }
+
+    #[test]
+    fn host_states_are_worded_and_coded_by_rust() {
+        let cases = [
+            (
+                "client",
+                "closed",
+                None,
+                "client_closed",
+                "the ISH client is closed",
+            ),
+            (
+                "runner",
+                "closed",
+                None,
+                "runner_closed",
+                "the runner is closed",
+            ),
+            (
+                "stream",
+                "closed",
+                None,
+                "stream_closed",
+                "the stream is closed",
+            ),
+            (
+                "http_stream",
+                "closed",
+                None,
+                "stream_closed",
+                "the HTTP stream is closed",
+            ),
+            (
+                "http_stream",
+                "missing",
+                Some("r1"),
+                "stream_not_open",
+                "no open stream for request r1",
+            ),
+            (
+                "handle",
+                "closed",
+                Some("the store"),
+                "handle_closed",
+                "the store is closed",
+            ),
+            (
+                "handler",
+                "not_registered",
+                Some("__ish_x"),
+                "host_callback_not_registered",
+                "no host handler for __ish_x",
+            ),
+            (
+                "tool",
+                "not_registered",
+                Some("t"),
+                "host_callback_not_registered",
+                "no callback registered for tool 't'",
+            ),
+            (
+                "workflow_step",
+                "not_registered",
+                Some("s"),
+                "host_callback_not_registered",
+                "no callback registered for workflow step 's'",
+            ),
+            (
+                "workflow_step_store",
+                "not_registered",
+                None,
+                "host_callback_not_registered",
+                "no WorkflowStepStore is registered for this handle",
+            ),
+            (
+                "subagent",
+                "not_registered",
+                Some("a"),
+                "host_callback_not_registered",
+                "host subagent 'a' is not registered",
+            ),
+            (
+                "host_persistence",
+                "missing",
+                None,
+                "host_callback_not_registered",
+                "no host persistence object is attached",
+            ),
+            (
+                "host_persistence",
+                "not_implemented",
+                Some("log_span"),
+                "host_callback_not_registered",
+                "host persistence does not implement log_span",
+            ),
+            (
+                "host_persistence",
+                "unknown",
+                Some("h"),
+                "invalid_argument",
+                "unknown host persistence hook 'h'",
+            ),
+            (
+                "storage_connector",
+                "not_implemented",
+                Some("StorageQuerier"),
+                "host_callback_not_registered",
+                "the connector does not implement StorageQuerier",
+            ),
+            (
+                "storage_connector",
+                "unknown",
+                Some("zap"),
+                "invalid_argument",
+                "unknown storage connector operation 'zap'",
+            ),
+        ];
+        for (subject, state, name, code, text) in cases {
+            let mut args = json!({"subject": subject, "state": state});
+            if let Some(name) = name {
+                args["name"] = json!(name);
+            }
+            let out = envelope("host.state.require", args);
+            assert_eq!(out["ok"], false, "{subject} {state}: {out}");
+            assert_eq!(out["code"], code, "{subject} {state}: {out}");
+            assert_eq!(out["error"], text, "{subject} {state}: {out}");
+            assert_eq!(out["details"], json!({}), "{out}");
+        }
+        // A name the text needs, a string name, known subjects and states, known pairs.
+        for (args, needle) in [
+            (
+                json!({"subject": "tool", "state": "not_registered"}),
+                "needs a name",
+            ),
+            (
+                json!({"subject": "tool", "state": "not_registered", "name": 3}),
+                "string name",
+            ),
+            (
+                json!({"subject": "tool", "state": "closed"}),
+                "states are [not_registered]",
+            ),
+            (
+                json!({"subject": "nothing", "state": "closed"}),
+                "does not know the subject",
+            ),
+            (json!({"state": "closed"}), "string subject"),
+            (json!({"subject": "client"}), "string state"),
+        ] {
+            let out = envelope("host.state.require", args.clone());
+            assert_eq!(out["code"], "invalid_argument", "{args}: {out}");
+            assert!(
+                out["error"].as_str().unwrap().contains(needle),
+                "{args}: {out}"
+            );
+        }
     }
 }
