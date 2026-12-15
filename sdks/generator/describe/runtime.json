@@ -1,0 +1,433 @@
+{
+  "runtime_spec_version": 1,
+  "description": "The authored part of the one SDK description: what the Rust schemas and specs cannot say. Everything here is data the emitters follow, identically in every language; the rest of the description (types, operations, facades, errors) is derived from the ABI manifest, operation-schemas.json, error-codes.json, facades.json and host-callbacks.json by sdks/generator/describe/build.py. Only casing, the async primitive and the cancellation primitive may differ between languages.",
+  "forms": {
+    "blocking_and_async": "Every operation method, facade method, callback method, entry method and stream method exists in a blocking form <name> and an async form <name>_async. No method has one form only.",
+    "request": "One typed request object in, one typed response out. Every request member is optional in every language (the SDK sends exactly the members that are set and never checks presence: Rust validates and refuses a missing required member with invalid_argument). An operation without request members still takes the (empty) request object; Go passes a pointer that may be nil, every other language a value that may be omitted where the language has a default argument.",
+    "response": "Responses are decoded verbatim: a member the schema requires and that is not nullable is non-optional, every other member is optional; no SDK default is ever filled in.",
+    "result": "A facade method whose facade result is a response field returns that field's typed value; '*' returns the whole typed response; null returns nothing (the call only succeeds or fails).",
+    "client": "An explicit client is required by every class and method; there is no process-global client."
+  },
+  "client": {
+    "type": "IshClient",
+    "options_type": "ClientOptions",
+    "options": [
+      {
+        "name": "native_library",
+        "type": {
+          "k": "string"
+        },
+        "doc": "Path of the native ISH library to load (all languages except Rust, which links the core in-process and ignores it)."
+      }
+    ],
+    "methods": [
+      "open",
+      "close",
+      "is_closed",
+      "abi_version"
+    ],
+    "close": "close() is idempotent and releases the client; every later call on the client, on a class made from it and on a stream made from it fails with the error Rust builds through host.state.require {subject: client, state: closed} (code client_closed). The check runs before any native call. Handles the client created are not closed by close(); each class closes its own handle."
+  },
+  "handlers": {
+    "description": "One handler type per host-callback kind (host-callbacks.json callback_kinds). A handler is a plain function value of the language (an async function in languages with one, where the async form of the call is used). Every handler also receives the cancellation primitive of its request (Rust abandons a request with the __ish_cancel notice). A handler that fails reports its own message verbatim (a typed ISH error also carries its code and details).",
+    "kinds": {
+      "tool": {
+        "callback_kind": "tool",
+        "params": [
+          {
+            "name": "name",
+            "type": {
+              "k": "string"
+            }
+          },
+          {
+            "name": "arguments",
+            "type": {
+              "k": "json"
+            }
+          }
+        ],
+        "returns": {
+          "k": "json"
+        },
+        "doc": "A host tool, workflow step, fleet subagent, MCP handler, HTTP server handler or side effect: receives the callback name and its JSON arguments, returns the JSON value Rust asked for."
+      },
+      "stream": {
+        "callback_kind": "stream",
+        "params": [
+          {
+            "name": "event",
+            "type": {
+              "k": "map",
+              "of": {
+                "k": "json"
+              }
+            }
+          }
+        ],
+        "returns": null,
+        "doc": "Receives each stream event of an agent run."
+      },
+      "lifecycle": {
+        "callback_kind": "lifecycle",
+        "params": [
+          {
+            "name": "request",
+            "type": {
+              "k": "type",
+              "name": "LifecycleRequest"
+            }
+          }
+        ],
+        "returns": {
+          "k": "json"
+        },
+        "doc": "Receives a lifecycle context and returns the replacement (null: no change)."
+      },
+      "model": {
+        "callback_kind": "model",
+        "params": [
+          {
+            "name": "request",
+            "type": {
+              "k": "type",
+              "name": "HostModelRequest"
+            }
+          },
+          {
+            "name": "chunks",
+            "type": {
+              "k": "chunk_sink"
+            }
+          }
+        ],
+        "returns": {
+          "k": "type",
+          "name": "ModelResponse"
+        },
+        "doc": "A host-defined model; chunks.send(text) streams a partial answer."
+      },
+      "policy_check": {
+        "callback_kind": "policy_check",
+        "params": [
+          {
+            "name": "request",
+            "type": {
+              "k": "json"
+            }
+          }
+        ],
+        "returns": {
+          "k": "json"
+        },
+        "doc": "A host policy check."
+      },
+      "policy_decision": {
+        "callback_kind": "policy_decision",
+        "params": [
+          {
+            "name": "request",
+            "type": {
+              "k": "json"
+            }
+          }
+        ],
+        "returns": {
+          "k": "json"
+        },
+        "doc": "A host policy decision."
+      },
+      "storage": {
+        "callback_kind": "storage",
+        "params": [
+          {
+            "name": "request",
+            "type": {
+              "k": "type",
+              "name": "StorageRequest"
+            }
+          }
+        ],
+        "returns": {
+          "k": "json"
+        },
+        "doc": "A storage connector: one request per storage operation."
+      },
+      "storage_close": {
+        "callback_kind": "storage_close",
+        "params": [],
+        "returns": null,
+        "doc": "Called once when the connector's handle is released."
+      }
+    },
+    "rules": [
+      "A handler that returns nothing where Rust expects a value returns JSON null.",
+      "A handler's result is sent as JSON text exactly as the language encodes it with the one JSON codec; a result the codec cannot encode fails the request with the encoder's message.",
+      "A handler given to a blocking call may be asynchronous only when the language runs it to completion on the call's thread; a blocking call whose handler returns a pending awaitable fails the request through ish_ffi_callback_reject_async (Rust words the error, code async_handler_in_sync_call).",
+      "A missing handler is never reported by the SDK: the SDK sends the names it serves (registered_tools, registered_handlers) and Rust refuses a name it was not given; a request for a name the SDK cannot serve (a table lookup that finds nothing) is failed through host.state.require {subject: handler|tool|workflow_step|subagent, state: not_registered}.",
+      "After close() every later call on an agent stream (next, result, close's own successors) fails through host.state.require {subject: stream, state: closed}: Rust words the error (code stream_closed, 'the stream is closed'); close itself stays idempotent.",
+      "A failing handler's failure report is {\"type\": <error class name>, \"message\": <message>} plus \"code\" and \"details\" when the error is a typed ISH error."
+    ]
+  },
+  "agent_handlers": {
+    "type": "AgentHandlers",
+    "description": "The handlers of one agent run or stream. Rust decides everything else (tool dispatch, host subagents, persistence hooks); the SDK only serves the names it was given and reports them as host facts to agent.request.compose.",
+    "fields": [
+      {
+        "name": "tools",
+        "kind": "tool",
+        "list": "HostTool",
+        "descriptor": "ToolDescriptor",
+        "fact": "tool",
+        "doc": "Host tools: each HostTool pairs the tool's descriptor (name, description, parameters, ... : Rust refuses a missing or blank name) with its handler. The model-facing callback name is the descriptor's name."
+      },
+      {
+        "name": "workflows",
+        "kind": "tool",
+        "list": "HostWorkflow",
+        "descriptor": "ToolDescriptor",
+        "fact": "workflow",
+        "doc": "Agent-callable workflows: each HostWorkflow pairs the workflow's descriptor (the same shape as a tool's) with the handler that runs it. Rust makes it a model tool of entity type workflow (the request's workflows member), reports its calls as workflow events and serves it by the descriptor's name."
+      },
+      {
+        "name": "host_subagents",
+        "kind": "tool",
+        "list": "HostSubagent",
+        "descriptor": "HostSubagentDescriptor",
+        "fact": "host_subagent",
+        "callback": "__ish_host_subagent",
+        "select": "subagent_name",
+        "doc": "Host subagents: each HostSubagent pairs the descriptor (name, description, return_direct, requires_approval) with its handler. The name is whatever the descriptor says, identically in every language; Rust decides its fallback ('subagent'), its refusals (a duplicate name) and the handler table order (agent.request.compose primitive_order). No SDK ever requires, derives or defaults a name."
+      },
+      {
+        "name": "host_persistence",
+        "kind": "tool",
+        "map": true,
+        "callback": "__ish_host_persistence",
+        "select": "hook",
+        "fact_field": "persistence_hooks",
+        "doc": "Host persistence hooks by hook name (host-callbacks.json callbacks.host_persistence): the names given are reported to agent.request.compose, which orders and validates them."
+      },
+      {
+        "name": "stream",
+        "kind": "stream",
+        "mask": 32,
+        "callback": "__ish_event",
+        "doc": "Receives every stream event."
+      },
+      {
+        "name": "lifecycle",
+        "kind": "lifecycle",
+        "mask": 2,
+        "callback": "__ish_lifecycle",
+        "doc": "Lifecycle hook."
+      },
+      {
+        "name": "model",
+        "kind": "model",
+        "mask": 4,
+        "callback": "__ish_model",
+        "doc": "Host-defined model."
+      },
+      {
+        "name": "draft_model",
+        "kind": "model",
+        "mask": 16,
+        "callback": "__ish_draft_model",
+        "doc": "Host-defined draft model of speculative decoding."
+      },
+      {
+        "name": "policy_decision",
+        "kind": "policy_decision",
+        "mask": 1,
+        "callback": "__ish_policy_decision",
+        "doc": "Host policy decision."
+      },
+      {
+        "name": "tool_stages",
+        "kind": "tool",
+        "mask": 8,
+        "callback": "__ish_tool_stage",
+        "doc": "Stages of staged host tools (prepare, normalize, before, invoke, after, discard, finish)."
+      }
+    ],
+    "entries": {
+      "run": "ish_ffi_agent_run_completion_v2",
+      "stream": "ish_ffi_agent_stream_completion_v2"
+    },
+    "compose": "Before the entry point the SDK reports to agent.request.compose {request, host: {primitives, persistence_hooks, model_arguments, model_provider_options}}: one primitive per HostTool {kind: tool, name: descriptor.name, has_executor: true, descriptor}, then one per HostWorkflow {kind: workflow, name: descriptor.name, has_executor: true, descriptor}, then one per HostSubagent {kind: host_subagent, name: descriptor.name, has_executor: true, descriptor}, in that order; a model/draft_model handler adds {field: model_provider|draft_model_provider, host_provider: true, config: <request.model set>}. The SDK runs the request Rust returns and builds its table of handlers by zipping the response's primitive_order with the primitives it sent; it never builds, merges, defaults or validates a request member itself."
+  },
+  "entry_classes": {
+    "description": "Public classes created by a completion entry point that keeps host callbacks beyond the call (a retained session). Each has the blocking and async open forms, the methods of its operations (typed request in, typed response out, handle filled by the class), close() and a read-only `opened` property holding the typed open response (an HTTP server: host, port, max_body_bytes, public_base_url, as Rust answered the open call).",
+    "classes": [
+      {
+        "name": "AsyncDelegationFleet",
+        "entry": "ish_ffi_async_jobs_open_fleet_completion",
+        "spec_entry": "ish_ffi_async_jobs_open_fleet",
+        "open": "open_async_fleet",
+        "handlers": {
+          "field": "subagents",
+          "kind": "tool",
+          "map": true,
+          "names_field": "subagents",
+          "doc": "Subagent handlers by name; their names are the request's subagents."
+        },
+        "prefix": "async_fleet.",
+        "close_notice": "__ish_fleet_closed",
+        "owns_handle": "async_fleet",
+        "creator_response": "handle",
+        "excluded": [
+          "async_fleet.close"
+        ],
+        "doc": "A fleet of asynchronous subagent jobs run by host handlers."
+      },
+      {
+        "name": "AgentHttpServer",
+        "entry": "ish_ffi_http_server_open_completion",
+        "spec_entry": "ish_ffi_http_server_open",
+        "open": "open_http_server",
+        "handlers": {
+          "field": "handlers",
+          "kind": "tool",
+          "map": true,
+          "fixed": [
+            "run",
+            "stream",
+            "events",
+            "stream_next",
+            "stream_close",
+            "approval_lookup",
+            "approval_resume",
+            "on_approval_required"
+          ],
+          "names_field": "handlers",
+          "unlisted": [
+            "stream_next",
+            "stream_close"
+          ],
+          "doc": "The HttpAgentAdapter: one handler per served route (run is required). stream_next and stream_close serve the producer a stream or events handler opened (Rust pulls it one item at a time and releases it): they are in the handler table but never in the request's handlers, which names only the routes."
+        },
+        "prefix": "http_server.",
+        "close_notice": "__ish_http_server_closed",
+        "owns_handle": "http_server",
+        "creator_response": "handle",
+        "excluded": [],
+        "methods_extra": [],
+        "doc": "The agent HTTP server: Rust owns the socket, the host serves the routes."
+      }
+    ],
+    "persistence_connector": {
+      "entry": "ish_ffi_persistence_open_connector_completion",
+      "spec_entry": "ish_ffi_persistence_open_connector",
+      "open": "open_persistence_connector",
+      "returns_facade": "PersistenceStore",
+      "handlers": [
+        {
+          "name": "storage",
+          "kind": "storage"
+        },
+        {
+          "name": "storage_close",
+          "kind": "storage_close"
+        }
+      ],
+      "close_notice": "__ish_storage_closed",
+      "doc": "A persistence store whose records the host stores (a storage connector)."
+    }
+  },
+  "streams": {
+    "type": "AgentStream",
+    "description": "One stream API in every language, over the Rust pull stream (agent.stream.*).",
+    "methods": [
+      {
+        "name": "next",
+        "doc": "Takes the next event (agent.stream.advance); the first call starts the run. None/null at the end."
+      },
+      {
+        "name": "request",
+        "doc": "Adds n to the stream's outstanding demand (agent.stream.demand); pulls with demanded true take one unit."
+      },
+      {
+        "name": "result",
+        "doc": "Waits for the run and returns its typed response (agent.stream.result); an early stop returns nothing."
+      },
+      {
+        "name": "close",
+        "doc": "Stops the stream early and releases it (agent.stream.close, handle.close). Idempotent."
+      }
+    ],
+    "iteration": "Synchronous iteration calls next until the end. Asynchronous iteration calls next_async. result() and result_async() are the typed run response. Dropping an iterated stream without close() releases it through the finalizer rule.",
+    "start": "agent_stream(request, handlers) opens the stream (agent.stream.open), sets stream_handle on the composed request, spawns the stream entry point (ish_ffi_spawn_completion) and returns at once; the run starts with the first pull."
+  },
+  "session": {
+    "description": "The completion session: how every SDK serves host callbacks. It is the same algorithm in every language.",
+    "algorithm": [
+      "A call that takes handlers starts a session: a table of the handlers by callback name, a table of the pending requests by id, the request's cancellation token, and the failure table (request id -> error object) for cause bookkeeping.",
+      "Rust sends each host request through the notifier (id, name, arguments_json). The notifier never blocks and never unwinds: it records the request, hands it to a worker (a goroutine/thread/task of the language) and returns.",
+      "The worker finds the handler by name in the table (a reserved name by its reserved table), decodes the arguments with the one JSON codec, runs the handler and completes the id with ish_ffi_callback_complete(id, result_json); a failure completes it with ish_ffi_callback_fail(id, failure_report); a handler that returned a pending awaitable to a blocking call is rejected with ish_ffi_callback_reject_async(id).",
+      "A request id is completed exactly once: a second completion, or a completion after cancellation, is a status code Rust returns and the SDK ignores.",
+      "Notices carry id 0: __ish_cancel {id, reason} cancels that request's handler (its cancellation primitive fires) and drops the pending entry; a *_closed notice ends a retained session and releases its table; __ish_done carries the response envelope of a spawned call and ends it. A notice never runs a handler.",
+      "A call needs no sweep of its pending requests when it ends: every request Rust abandoned has had its __ish_cancel notice.",
+      "A streamed model answer sends its chunks with ish_ffi_callback_chunk(id, text) before completing the id.",
+      "A retained session (storage connector, fleet, HTTP server, host callback owner) keeps its table alive until its *_closed notice; a failed open releases it at once; an open whose response cannot be decoded closes the returned handle first and then releases the session."
+    ],
+    "threads": "Handlers of one call run concurrently, each on its own worker with its own cancellation primitive; the number of workers is not limited by the SDK. callback_timeout_ms is passed to Rust unchanged; Rust alone arms the deadline.",
+    "failure_report": "The text of ish_ffi_callback_fail is compact JSON {\"type\": <class name>, \"message\": <message>}; a typed ISH error adds \"code\" and \"details\" (an object as given, any other JSON value as {\"value\": <it>}). An empty message is reported as 'host callback failed' by Rust. The SDK keeps the error object under the request id; when the call fails because of that request (details.callback_id), the error returned to the caller carries that object as its cause.",
+    "panics": "A handler failure of any kind (a panic or an exception included) is reported with its own message and no wrapper text. A notifier that cannot hand a request to a worker fails that request through ish_ffi_callback_fail."
+  },
+  "cancellation": {
+    "description": "One cancellation primitive per language (Rust: tokio_util CancellationToken; Go: context.Context; C#: CancellationToken; Java: a cancellation token; Python: asyncio cancellation / a threading.Event for blocking calls; TypeScript: AbortSignal). Every call that can run host callbacks, every blocking call and every async form accepts it as its last, optional argument.",
+    "rules": [
+      "A call with a cancellation primitive creates a native token (ish_ffi_cancellation_token_create) and passes its id to the entry point; the primitive firing calls ish_ffi_cancellation_token_cancel_id. The token is released (ish_ffi_cancellation_token_release) when the call ends, whether it succeeded or failed; cancelling after release is silent.",
+      "An already cancelled primitive cancels the token before the call starts; Rust then ends the run with the code stream_cancelled.",
+      "A handler's cancellation primitive fires on the __ish_cancel notice for its request, and when the call's primitive fires.",
+      "The SDK never interrupts a thread."
+    ]
+  },
+  "json_codec": {
+    "description": "One JSON codec per SDK, used for every request, response, handler argument and handler result.",
+    "rules": [
+      "Output is compact UTF-8 JSON; key order is the order of the typed members (Rust does not depend on order).",
+      "An unset member is not sent; null is never sent for a typed member (Rust treats null as omitted for every typed member).",
+      "Integers are exact up to 64 bits (a number that does not fit is sent as the language's big integer text, never rounded); a number that is not an integer is a 64-bit float written in the shortest form that round-trips.",
+      "A non-finite float (NaN, Infinity, -Infinity) is written as the bare token NaN, Infinity or -Infinity so that Rust refuses it with invalid_argument and its own message; the SDK never refuses it itself.",
+      "A value the codec cannot encode (an unserialisable handler result, a cyclic value) fails the call with the encoder's own message as an InvalidArgument error carrying code invalid_argument; nothing is sent.",
+      "Decoding is strict about syntax and lenient about members: an unknown member of a response is kept (open structs keep it in `extra`) or ignored, never an error; an unknown enum value is a valid value.",
+      "Responses are decoded verbatim; the SDK computes nothing from them.",
+      "Enums are open string-backed value types: any string is carried to Rust, which validates."
+    ]
+  },
+  "envelope": {
+    "description": "ish_ffi_call(operation, payload) answers {\"ok\": true, \"data\": <response>} or {\"ok\": false, \"error\": <message>, \"code\": <code>, \"details\": <object>}. A null native answer is the error 'native call returned NULL' (no code). The SDK maps a failure to the typed error of its code (error-codes.json), with Rust's message verbatim; an unknown code maps to the base error.",
+    "null_answer": "native call returned NULL"
+  },
+  "errors": {
+    "base": "IshError",
+    "rules": [
+      "One class per error `type` of error-codes.json, named <Type>Error (Rust, Python, TypeScript, Go) or <Type>Exception (C#, Java); each extends the base error (no language builtin exception base); several codes may share a class and a class's constructor uses its first code.",
+      "The base error carries `code` (a string, empty when the error has none), `message` (Rust's text verbatim, never prefixed, wrapped or extended) and `details` (a JSON object, {} when Rust sent none) and, where the language has one, the `cause`.",
+      "A class whose code documents details members has one typed accessor, `typedDetails()`, returning its Details type (a record of those members; a member that is absent or has another type reads as the language's absent value, no exception); a class without documented details members has none. The classes' constructors are (message, details?) and the base constructor is (message, code?, details?, cause?).",
+      "An error that does not come from Rust (library not found, ABI mismatch) is the base error with no code and the texts of the library rules."
+    ]
+  },
+  "library": {
+    "description": "The only language-specific code: loading the native library and the raw FFI binding (<= 150 counted lines per SDK). Rust has none.",
+    "lookup": [
+      "explicit path (trimmed)",
+      "environment ISH_NATIVE_LIBRARY (must name an existing regular file, else 'ISH_NATIVE_LIBRARY=<path> is not a file')",
+      "the copy bundled with the package",
+      "the platform file name for the system loader"
+    ],
+    "one_library": "A process loads one library: a later explicit path naming a different file (by resolved real path) fails with 'libish_core is already loaded from <path>; a process loads one library (asked for <path>)'.",
+    "abi": "ish_ffi_abi_version must have major 4 and minor >= 0; otherwise 'unsupported ISH ABI version 0x%08X; this SDK needs major 4, minor >= 0'. abi_version() returns {major, minor}.",
+    "load_failure": "<message>; set ISH_NATIVE_LIBRARY or pass the library path",
+    "missing_symbol": "missing ISH native symbol '<name>'"
+  },
+  "finalizers": {
+    "description": "Every class that owns a handle (facade, stream, fleet, server) releases it when it is garbage collected or dropped without close(): the finalizer/destructor/Cleaner/Drop calls handle.close once and never raises. close() is idempotent and detaches the finalizer. A class that borrows a handle never closes it."
+  },
+  "adapters": {
+    "stdio": "serve_stdio-style loops are Rust's (mcp.server.serve_stdio): the SDK passes the host's stdin and stdout as byte streams and max_line_bytes unchanged and flushes stdout after every message Rust writes.",
+    "http": "The agent HTTP server's socket is Rust's (http_server.*). The SDK serves only the routes of the HttpAgentAdapter handlers; a route that is not provided is not registered (Rust answers 501 not_configured)."
+  }
+}

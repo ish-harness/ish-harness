@@ -1,8 +1,8 @@
 {
-  "abi_version": "3.0",
+  "abi_version": "4.0",
   "schema_dialect": "https://json-schema.org/draft/2020-12/schema",
   "coverage": "complete",
-  "covered_operation_count": 473,
+  "covered_operation_count": 491,
   "enforcement": "request validation is available through abi.validate; normal calls retain compatibility defaults",
   "operations": {
     "a2a.clear": {
@@ -526,8 +526,7 @@
         "title": "ISH abi.validate request payload",
         "type": "object",
         "required": [
-          "operation",
-          "payload"
+          "operation"
         ],
         "properties": {
           "operation": {
@@ -600,7 +599,7 @@
               "string",
               "null"
             ],
-            "description": "The agent turn failed: the host's failure report ({type, message, code?, details?} as JSON text, or plain text). Rust answers a JSON-RPC error (code -32603, message 'Agent turn failed: <message>', data {sessionId, type, code}; code host_callback_failed when the error has none) instead of a result, and the server keeps serving."
+            "description": "The agent turn failed: the host's failure report ({type, message, code?, details?} as JSON text, or plain text; the type is never read). Rust answers a JSON-RPC error (code -32603, message 'Agent turn failed: <message>', data {sessionId, code}; code host_callback_failed when the error has none) instead of a result, and the server keeps serving."
           }
         },
         "additionalProperties": false
@@ -919,7 +918,7 @@
             "items": {
               "type": "object"
             },
-            "description": "Host tools in order, as read off the tool objects: name, description, openai_tool (to_openai_tool() when it returned an object), parameters_schema, requires_approval, raw_handles, exposed_to_model, return_direct, read_only, mutates, parallel_safe, secret_inputs, unfoldable, unfold_strategy, staged"
+            "description": "Host tools in order, as read off the tool objects: name, description, openai_tool (to_openai_tool() when it returned an object), parameters_schema, requires_approval, raw_handles, exposed_to_model, return_direct, read_only, mutates, parallel_safe, secret_inputs, unfoldable, unfold_strategy, staged The host's tools are sorted by name (stable)."
           },
           "config_text": {
             "type": [
@@ -927,6 +926,11 @@
               "null"
             ],
             "description": "Raw configuration text used instead of config; text that is not a JSON object configures nothing (0.1.2 NativeRunner config_json)"
+          },
+          "has_policy_engine": {
+            "type": "boolean",
+            "default": false,
+            "description": "The run is given a policy engine: it answers the data policy, so a data_policy_handle in handles is not sent."
           }
         },
         "additionalProperties": false,
@@ -939,7 +943,8 @@
         "required": [
           "request",
           "host_model",
-          "tool_names"
+          "tool_names",
+          "warnings"
         ],
         "properties": {
           "request": {
@@ -959,7 +964,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Present when config_text was ignored: it parsed as a JSON object, but a field has a JSON type the agent.run request schema does not allow (0.1.2 dropped such a configuration silently)"
+            "description": "Always present (empty when none): the host passes them in its run request as host_warnings and Rust returns them as warnings on the run result."
           }
         },
         "additionalProperties": false
@@ -1033,8 +1038,160 @@
               "object",
               "null"
             ],
-            "description": "Host-adapter metadata accepted by agent.request.plan. These fields override request fields for planning only.",
+            "description": "Host-adapter metadata (for example prompt previews) used for planning only. These fields override request fields for planning only.",
             "additionalProperties": true
+          },
+          "host": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The facts the host reports about what it was given; Rust decides from them. primitives: [{kind: tool|workflow|subagent_definition|host_subagent|other, name, has_executor (the host has a callable for a tool, workflow or host subagent), has_agent (a host subagent is an agent instance), accepts_context, function_name, agent_name, descriptor}] are partitioned into tools, workflows, subagents and host_subagents (a host subagent is named by its descriptor name, else name, function_name, agent_name, else 'subagent', and defaults description '', return_direct false, requires_approval false; a duplicate name, a name-less tool, a host subagent with neither an executor nor an agent and a kind 'other' are refused); registered_tools becomes the names the host serves, in Rust's order. model_arguments: [{field, host_provider, config}] (the facts of model.argument.check) with model_provider_options replace model by the provider's options and speculative_draft_model by {host:true} for a draft provider; an unset model is {}. persistence_hooks: the hooks a persistence object implements, sent as host_persistence.hooks in Rust's order. ambient_delegation fills an unset delegation. context {handle, storage_dir} fills unset context_handle and context_storage_dir. handles {<handle field>: handle} fill unset handle fields. system_prompt wins over its alias instructions.",
+            "properties": {
+              "primitives": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "tool",
+                        "workflow",
+                        "subagent_definition",
+                        "host_subagent",
+                        "other"
+                      ]
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "has_executor": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "has_agent": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "accepts_context": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "function_name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "agent_name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "descriptor": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "model_arguments": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "field": {
+                      "type": "string"
+                    },
+                    "host_provider": {
+                      "type": "boolean"
+                    },
+                    "config": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "field",
+                    "host_provider",
+                    "config"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "model_provider_options": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "persistence_hooks": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "ambient_delegation": {},
+              "context": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "handle": {
+                    "type": "string"
+                  },
+                  "storage_dir": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "handle"
+                ],
+                "additionalProperties": false
+              },
+              "handles": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "additionalProperties": false
           }
         },
         "additionalProperties": false
@@ -1046,7 +1203,9 @@
         "required": [
           "request",
           "host_subagent_names",
-          "context_tool_names"
+          "context_tool_names",
+          "primitive_order",
+          "subagent_runs"
         ],
         "properties": {
           "request": {
@@ -1065,176 +1224,41 @@
             "items": {
               "type": "string"
             }
-          }
-        },
-        "additionalProperties": false
-      }
-    },
-    "agent.request.plan": {
-      "request_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH agent.request.plan request payload",
-        "type": "object",
-        "properties": {
-          "agent_name": {
-            "type": "string"
           },
-          "instructions": {
-            "type": "string"
-          },
-          "system_prompt": {
-            "type": "string"
-          },
-          "tools": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            },
-            "description": "Host tool descriptors. An entry may carry `entity_type`; entries of type `subagent` are host primitives that are not model tools (they only take part in `host_tool_order`)."
-          },
-          "workflows": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "type": "object"
-            },
-            "description": "Agent-callable workflows (host tool descriptors): planned after `tools` as model tools that keep `entity_type: \"workflow\"`, so the run reports their lifecycle as workflow events."
-          },
-          "subagents": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            }
-          },
-          "host_subagents": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            }
-          },
-          "context_handle": {
-            "type": "string"
-          },
-          "context_keys": {
+          "primitive_order": {
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "The names of every primitive the host sent (subagents included) in Rust's order: the order of the host's table of callables."
           },
-          "context_host_entries": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            }
-          },
-          "context_projections": {
+          "subagent_runs": {
             "type": "array",
             "items": {
               "type": "object",
-              "required": [
-                "key",
-                "value"
-              ],
               "properties": {
-                "key": {
+                "name": {
                   "type": "string"
                 },
-                "value": {
-                  "type": "string"
+                "run": {
+                  "type": "string",
+                  "enum": [
+                    "execute",
+                    "agent"
+                  ]
+                },
+                "accepts_context": {
+                  "type": "boolean"
                 }
               },
+              "required": [
+                "name",
+                "run",
+                "accepts_context"
+              ],
               "additionalProperties": false
-            }
-          },
-          "context_tools": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            }
-          },
-          "context_prompt": {
-            "type": "string"
-          },
-          "skill_prompt": {
-            "type": "string"
-          },
-          "context_default_key": {
-            "type": "string"
-          },
-          "context_storage_dir": {
-            "type": "string"
-          },
-          "skill_catalog_handle": {
-            "type": "string"
-          },
-          "max_active_skills": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 0
-          },
-          "max_skill_prompt_items": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "catalog_format": {
-            "type": "string"
-          },
-          "order_host_tools": {
-            "type": "boolean",
-            "description": "Return `host_tool_order`: the order a host keeps its tool callbacks in."
-          }
-        },
-        "additionalProperties": false
-      },
-      "response_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH agent.request.plan response data",
-        "type": "object",
-        "required": [
-          "system_prompt",
-          "tools",
-          "subagents",
-          "host_subagent_names",
-          "context_tool_names"
-        ],
-        "properties": {
-          "system_prompt": {
-            "type": "string"
-          },
-          "tools": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            }
-          },
-          "subagents": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            }
-          },
-          "host_subagent_names": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "context_tool_names": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "host_tool_order": {
-            "type": "array",
-            "items": {
-              "type": "string"
             },
-            "description": "With `order_host_tools: true`: the names of the sent tools (every entity type) in Rust's precedence order, followed by the other sent names in request order."
+            "description": "How each host subagent runs: through its execute handler or its agent instance."
           }
         },
         "additionalProperties": false
@@ -1415,7 +1439,7 @@
                 "staged": {
                   "type": "boolean",
                   "default": false,
-                  "description": "Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after, discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`. Requires bit 8 of the `handlers` mask of ish_ffi_agent_*_completion_v2."
+                  "description": "Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after, discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`. Rust mints the invocation token (`ish-inv-<n>`) and sends it as `token` with the prepare request; the host keeps its invocation state under it and every later stage carries it (a token in the prepare answer is ignored); the prepare answer is {arguments?}. Requires bit 8 of the `handlers` mask of ish_ffi_agent_*_completion_v2."
                 },
                 "unfoldable": {
                   "type": "boolean",
@@ -1508,7 +1532,7 @@
                 "staged": {
                   "type": "boolean",
                   "default": false,
-                  "description": "Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after, discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`. Requires bit 8 of the `handlers` mask of ish_ffi_agent_*_completion_v2."
+                  "description": "Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after, discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`. Rust mints the invocation token (`ish-inv-<n>`) and sends it as `token` with the prepare request; the host keeps its invocation state under it and every later stage carries it (a token in the prepare answer is ignored); the prepare answer is {arguments?}. Requires bit 8 of the `handlers` mask of ish_ffi_agent_*_completion_v2."
                 },
                 "unfoldable": {
                   "type": "boolean",
@@ -2299,6 +2323,16 @@
           },
           "skill_prompt": {
             "type": "string"
+          },
+          "host_warnings": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Warnings a host runner collected (agent.host_runner.prepare warnings); returned as warnings on the result."
           }
         },
         "additionalProperties": true,
@@ -2697,7 +2731,14 @@
               }
             }
           },
-          "data": {}
+          "data": {},
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The request's host_warnings (an empty array when none)."
+          }
         },
         "additionalProperties": true
       }
@@ -2718,7 +2759,8 @@
             ],
             "properties": {
               "type": {
-                "type": "string"
+                "type": "string",
+                "description": "The host's error class name; informational, never read or shown."
               },
               "message": {
                 "type": "string"
@@ -2731,7 +2773,7 @@
           "stream"
         ],
         "additionalProperties": false,
-        "description": "Stop a stream early: discard the buffered events and cancel its run. Idempotent."
+        "description": "Stop a stream early: discard the buffered events and the outstanding demand, and cancel its run. Idempotent."
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2756,6 +2798,10 @@
         "properties": {
           "stream": {
             "type": "string"
+          },
+          "demanded": {
+            "type": "boolean",
+            "description": "Take one unit of the demand requested with agent.stream.demand before pulling (a consumer that serves a request(n) subscription). Fails with invalid_argument when no demand is outstanding. Default false."
           }
         },
         "required": [
@@ -2775,6 +2821,10 @@
               "null"
             ],
             "description": "A stream event, as Rust emits it."
+          },
+          "pending": {
+            "type": "integer",
+            "description": "The demand still outstanding after this pull; present only when the request set demanded."
           }
         },
         "required": [
@@ -4250,7 +4300,8 @@
         "required": [
           "handle"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "description": "Close the fleet: cancel every running job, wait until every job handler has returned (a handler that closes its own fleet is not waited for), then release the host callback (the host receives the __ish_fleet_closed notice once) and the job store; the job records survive in the store as cancelled. A close that arrives while another close of the same fleet is still running waits for it and answers the same (closed true, the same cancelled). Idempotent: a fleet whose close has finished or that is unknown answers closed false (cancelled 0), never an error."
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4258,11 +4309,17 @@
         "type": "object",
         "properties": {
           "closed": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "True when this call closed the fleet, or waited for the close that was already running; false when the fleet was closed before the call or the handle is unknown."
+          },
+          "cancelled": {
+            "type": "integer",
+            "description": "The number of running jobs the close cancelled."
           }
         },
         "required": [
-          "closed"
+          "closed",
+          "cancelled"
         ],
         "additionalProperties": false
       }
@@ -12253,37 +12310,6 @@
         "additionalProperties": false
       }
     },
-    "events.durable_mailbox.close": {
-      "request_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH events.durable_mailbox.close request payload",
-        "type": "object",
-        "required": [
-          "handle"
-        ],
-        "properties": {
-          "handle": {
-            "type": "string",
-            "description": "Handle returned by events.durable_mailbox.open."
-          }
-        },
-        "additionalProperties": false
-      },
-      "response_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH events.durable_mailbox.close response data",
-        "type": "object",
-        "required": [
-          "closed"
-        ],
-        "properties": {
-          "closed": {
-            "type": "boolean"
-          }
-        },
-        "additionalProperties": true
-      }
-    },
     "events.durable_mailbox.open": {
       "request_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -13785,7 +13811,8 @@
         "required": [
           "handle"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "description": "Close any handle: Rust performs the teardown of its kind (an agent stream is stopped, an async fleet cancels its jobs and waits for its handlers, an MCP client closes its transport, a control plane server stops with its default timeout, an HTTP server stops, a persistence store flushes, an event bus drops its subscriptions, an OTel exporter cancels its exports, permissions, mailboxes and every other store are dropped) so no SDK chooses a close operation per kind. Idempotent: an unknown or already closed handle is closed false."
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -14807,9 +14834,15 @@
         "title": "ISH mcp.server.handle request payload",
         "type": "object",
         "required": [
+          "handle",
           "request"
         ],
         "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "mcp_server handle of mcp.server.create: the catalog (tools, resources, resource templates, prompts), server name and version, instructions and catalog page size come from it."
+          },
           "request": {
             "type": [
               "object",
@@ -14817,62 +14850,12 @@
             ],
             "description": "JSON-RPC request object or raw JSON line; a malformed line gets a Rust-generated -32700 Parse error response."
           },
-          "server_name": {
-            "type": "string",
-            "description": "Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'."
-          },
-          "server_version": {
-            "type": "string",
-            "description": "Server version in the initialize result; omitted, null or empty selects the ISH core version."
-          },
-          "tools": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            },
-            "description": "Tool descriptors (name, description, inputSchema, outputSchema). The first descriptor of a name wins. Each is served by the host handler 'tool:<name>'."
-          },
-          "resources": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            },
-            "description": "Resource descriptors (uri, name, description, mimeType). Handler 'resource:<uri>'; the first descriptor of a uri wins."
-          },
-          "resource_templates": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            },
-            "description": "Resource templates (uriTemplate, name, description, mimeType). Handler 'template:<uriTemplate>'; the first of a uriTemplate wins."
-          },
-          "prompts": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            },
-            "description": "Prompt descriptors (name, description, arguments). Handler 'prompt:<name>'; the first of a name wins."
-          },
-          "instructions": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "registered_handlers": {
             "type": "array",
             "items": {
               "type": "string"
             },
             "description": "Handler names the host can service. When present, Rust never calls the host for another name. Omit it when the host answers every name."
-          },
-          "catalog_page_size": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 1,
-            "description": "Items per catalog list page; omitted/null keeps the Rust default (100)."
           }
         },
         "additionalProperties": false
@@ -15010,37 +14993,6 @@
         "title": "ISH mcp.transport.call response data",
         "type": "object",
         "additionalProperties": true
-      }
-    },
-    "mcp.transport.close": {
-      "request_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH mcp.transport.close request payload",
-        "type": "object",
-        "required": [
-          "handle"
-        ],
-        "properties": {
-          "handle": {
-            "type": "string",
-            "minLength": 1
-          }
-        },
-        "additionalProperties": false
-      },
-      "response_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH mcp.transport.close response data",
-        "type": "object",
-        "required": [
-          "closed"
-        ],
-        "properties": {
-          "closed": {
-            "type": "boolean"
-          }
-        },
-        "additionalProperties": false
       }
     },
     "mcp.transport.notify": {
@@ -17214,36 +17166,6 @@
             "description": "The shared permission decision, or null when the tool has no built-in file-operation mapping."
           }
         },
-        "additionalProperties": false
-      }
-    },
-    "permissions.remove": {
-      "request_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH permissions.remove request payload",
-        "type": "object",
-        "properties": {
-          "handle": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "handle"
-        ],
-        "additionalProperties": false
-      },
-      "response_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH permissions.remove response data",
-        "type": "object",
-        "properties": {
-          "removed": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "removed"
-        ],
         "additionalProperties": false
       }
     },
@@ -24369,6 +24291,36 @@
           "subagent_instructions": {
             "type": "string",
             "default": ""
+          },
+          "executor": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How the host runs the subagent: execute (it has an execute handler), agent (it has an agent instance), accepts_context. Neither execute nor agent is refused; an execute handler wins.",
+            "properties": {
+              "execute": {
+                "type": "boolean"
+              },
+              "agent": {
+                "type": "boolean"
+              },
+              "accepts_context": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "execute",
+              "agent"
+            ],
+            "additionalProperties": false
+          },
+          "context": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The context string of the task (with executor)."
           }
         },
         "additionalProperties": false
@@ -24396,9 +24348,26 @@
             "items": {
               "type": "string"
             }
+          },
+          "run": {
+            "type": "string",
+            "enum": [
+              "execute",
+              "agent"
+            ]
+          },
+          "pass_context": {
+            "type": "boolean"
+          },
+          "inherited_source_data": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "description": "With request executor facts also run (execute|agent), pass_context (an execute handler that accepts context and a non-empty context) and inherited_source_data (the source data a nested agent inherits; empty for a handler)."
       }
     },
     "subagent.task.schema": {
@@ -24999,7 +24968,13 @@
                         "string",
                         "null"
                       ],
-                      "description": "POSITIONAL_ONLY, POSITIONAL_OR_KEYWORD, VAR_POSITIONAL, KEYWORD_ONLY or VAR_KEYWORD"
+                      "enum": [
+                        "positional",
+                        "named",
+                        "variadic",
+                        null
+                      ],
+                      "description": "Language-neutral: positional (by position or name; the default), named (by name only) or variadic (collects the rest, skipped). Any other kind is refused."
                     },
                     "annotation": {
                       "$ref": "#/$defs/annotation"
@@ -25011,7 +24986,14 @@
                       ],
                       "default": false
                     },
-                    "default": {}
+                    "default": {},
+                    "default_repr": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "The text of a default the host cannot write as JSON; it becomes the property's default string when no default is given."
+                    }
                   },
                   "required": [
                     "name"
@@ -25556,9 +25538,6 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH workflow.graph.validate request payload",
         "type": "object",
-        "required": [
-          "graph"
-        ],
         "properties": {
           "graph": {
             "$ref": "#/$defs/WorkflowGraph"
@@ -25569,6 +25548,11 @@
               "type": "string"
             },
             "description": "The step handler names the host can service; a step whose handler is not listed is refused (host_callback_not_registered, the same refusal as the graph run). Omit it when the host answers every name."
+          },
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "workflow_graph handle of workflow.graph.create, instead of graph."
           }
         },
         "additionalProperties": false,
@@ -25868,7 +25852,8 @@
             },
             "additionalProperties": false
           }
-        }
+        },
+        "description": "Give exactly one of graph and handle."
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -26388,17 +26373,23 @@
         "title": "ISH mcp.server.register request payload",
         "type": "object",
         "required": [
+          "handle",
           "kind",
           "descriptor",
           "has_handler"
         ],
         "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "mcp_server handle of mcp.server.create."
+          },
           "kind": {
             "type": "string",
             "description": "tool, resource, template or prompt; Rust refuses any other value."
           },
           "descriptor": {
-            "description": "The entry's descriptor; Rust requires a string name (tool, prompt), uri (resource) or uriTemplate (template)."
+            "description": "The entry's descriptor object; Rust requires a string name (tool, prompt), uri (resource) or uriTemplate (template). Rust keeps it in the server's catalog; the first descriptor of a key wins."
           },
           "has_handler": {
             "type": "boolean",
@@ -26412,15 +26403,20 @@
         "title": "ISH mcp.server.register response data",
         "type": "object",
         "required": [
-          "handler"
+          "handler",
+          "added"
         ],
         "properties": {
           "handler": {
             "type": "string",
             "description": "The host handler name (<kind>:<key>) that serves the entry in mcp.server.handle and mcp.server.serve_stdio."
+          },
+          "added": {
+            "type": "boolean",
+            "description": "False when the key was already registered: the descriptor is not added and the host keeps the first handler."
           }
         },
-        "additionalProperties": true
+        "additionalProperties": false
       }
     },
     "mcp.server.serve_stdio": {
@@ -26428,49 +26424,14 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH mcp.server.serve_stdio request payload",
         "type": "object",
-        "required": [],
+        "required": [
+          "handle"
+        ],
         "properties": {
-          "server_name": {
+          "handle": {
             "type": "string",
-            "description": "Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'."
-          },
-          "server_version": {
-            "type": "string",
-            "description": "Server version in the initialize result; omitted, null or empty selects the ISH core version."
-          },
-          "tools": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            },
-            "description": "Tool descriptors (name, description, inputSchema, outputSchema). The first descriptor of a name wins. Each is served by the host handler 'tool:<name>'."
-          },
-          "resources": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            },
-            "description": "Resource descriptors (uri, name, description, mimeType). Handler 'resource:<uri>'; the first descriptor of a uri wins."
-          },
-          "resource_templates": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            },
-            "description": "Resource templates (uriTemplate, name, description, mimeType). Handler 'template:<uriTemplate>'; the first of a uriTemplate wins."
-          },
-          "prompts": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            },
-            "description": "Prompt descriptors (name, description, arguments). Handler 'prompt:<name>'; the first of a name wins."
-          },
-          "instructions": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "minLength": 1,
+            "description": "mcp_server handle of mcp.server.create: the catalog (tools, resources, resource templates, prompts), server name and version, instructions and catalog page size come from it."
           },
           "registered_handlers": {
             "type": "array",
@@ -26483,14 +26444,6 @@
             "type": "integer",
             "minimum": 1,
             "description": "Longest message line in bytes; a longer line is answered with a -32700 parse error and skipped. Omitted: 16777216 (16 MiB)."
-          },
-          "catalog_page_size": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 1,
-            "description": "Items per catalog list page; omitted/null keeps the Rust default (100)."
           }
         },
         "additionalProperties": false
@@ -26976,7 +26929,7 @@
               "string",
               "null"
             ],
-            "description": "Omitted from the tool when absent."
+            "description": "Omitted from the tool when absent or empty."
           },
           "parameters_schema": {
             "type": [
@@ -28260,7 +28213,7 @@
         "properties": {
           "rule": {
             "type": "string",
-            "description": "What the value is for: present, callable, string, sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table or blob_table; Rust rejects any other rule."
+            "description": "What the value is for: present, callable, string, sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table, client or tool_result; Rust rejects any other rule."
           },
           "kind": {
             "type": "string",
@@ -28268,11 +28221,11 @@
           },
           "name": {
             "type": "string",
-            "description": "The argument or registered primitive the message names; required by the present, callable, string and runner_primitive rules."
+            "description": "The argument or registered primitive the message names; required by the present, callable, string and runner_primitive and tool_result rules."
           },
           "matches": {
             "type": "boolean",
-            "description": "The host fact for a value of the host's own classes (sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table rules): whether the value is one the rule accepts."
+            "description": "The host fact for a value of the host's own classes (sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table, client rules): whether the value is one the rule accepts."
           }
         },
         "additionalProperties": false
@@ -28293,6 +28246,1280 @@
             "type": "string"
           }
         },
+        "additionalProperties": false
+      }
+    },
+    "agent.request.layer": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH agent.request.layer request payload",
+        "type": "object",
+        "required": [
+          "layers"
+        ],
+        "description": "Layers a host carries (a facade's constructor defaults, a runner's configuration, the run's own fields), lowest first. A member absent from a layer keeps the lower layers' value; a present member overrides it whatever its value (null, '', 0, false, empty array or object); arrays and objects replace as a whole. A null layer is empty.",
+        "properties": {
+          "layers": {
+            "type": "array",
+            "items": {
+              "type": [
+                "object",
+                "null"
+              ]
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH agent.request.layer response data",
+        "type": "object",
+        "required": [
+          "request"
+        ],
+        "properties": {
+          "request": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "agent.stream.demand": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH agent.stream.demand request payload",
+        "type": "object",
+        "description": "A host consumer's Reactive Streams request(n): add n to the stream's outstanding demand. Rust keeps the demand (saturating at 9223372036854775807) and discards it when the stream is closed; n that is not a positive integer fails with code invalid_argument and the message 'request must be positive' (as stream.demand.validate). agent.stream.advance with demanded true takes one unit.",
+        "required": [
+          "stream",
+          "n"
+        ],
+        "properties": {
+          "stream": {
+            "type": "string"
+          },
+          "n": {
+            "type": "integer",
+            "description": "The number of events the consumer asks for."
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH agent.stream.demand response data",
+        "type": "object",
+        "required": [
+          "requested",
+          "pending"
+        ],
+        "properties": {
+          "requested": {
+            "type": "integer",
+            "description": "n, as accepted."
+          },
+          "pending": {
+            "type": "integer",
+            "description": "The demand outstanding after this request, saturating at 9223372036854775807."
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "host.state.require": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH host.state.require request payload",
+        "description": "The host reports a state it found and cannot proceed from; Rust raises the error with its code and text, the same in every SDK, and the operation always fails. closed: client (client_closed 'the ISH client is closed'), runner (runner_closed 'the runner is closed'), stream (stream_closed 'the stream is closed'), http_stream (stream_closed 'the HTTP stream is closed'), handle (handle_closed '<name> is closed'). missing: http_stream (stream_not_open 'no open stream for request <name>'), host_persistence (host_callback_not_registered 'no host persistence object is attached'). not_registered: handler ('no host handler for <name>'), tool ('no callback registered for tool <name>'), workflow_step ('no callback registered for workflow step <name>'), workflow_step_store ('no WorkflowStepStore is registered for this handle'), subagent ('host subagent <name> is not registered'), all host_callback_not_registered. not_implemented: host_persistence ('host persistence does not implement <name>'), storage_connector ('the connector does not implement <name>'), host_callback_not_registered. unknown: host_persistence ('unknown host persistence hook <name>'), storage_connector ('unknown storage connector operation <name>'), invalid_argument. Any other subject/state pair, or a missing name where the text names one, is invalid_argument.",
+        "type": "object",
+        "required": [
+          "subject",
+          "state"
+        ],
+        "properties": {
+          "subject": {
+            "type": "string",
+            "enum": [
+              "client",
+              "runner",
+              "stream",
+              "http_stream",
+              "handle",
+              "handler",
+              "tool",
+              "workflow_step",
+              "workflow_step_store",
+              "subagent",
+              "host_persistence",
+              "storage_connector"
+            ],
+            "description": "What the host found in that state."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "closed",
+              "missing",
+              "not_registered",
+              "not_implemented",
+              "unknown"
+            ],
+            "description": "The state: closed, missing, not_registered, not_implemented or unknown."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name the error text mentions (a tool, step, handler, subagent, hook, connector method, request id or object); required where the text names one."
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH host.state.require response data",
+        "description": "Never returned: the operation always fails with the coded error of the reported state.",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    "runner.registers.create": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH runner.registers.create request payload",
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The root source register to start from; absent or null is empty."
+          },
+          "inherited": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The root inherited-source register to start from; absent or null is empty."
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH runner.registers.create response data",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The runner registers handle (close with handle.close)."
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "runner.registers.get": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH runner.registers.get request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "runner_registers handle of runner.registers.create."
+          },
+          "register": {
+            "type": "string",
+            "enum": [
+              "source",
+              "inherited"
+            ],
+            "description": "Which register."
+          },
+          "worker_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts from) the root's."
+          }
+        },
+        "required": [
+          "handle",
+          "register"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH runner.registers.get response data",
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "object",
+            "description": "The register as the worker sees it: its own scope, else the root's."
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "runner.registers.set": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH runner.registers.set request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "runner_registers handle of runner.registers.create."
+          },
+          "register": {
+            "type": "string",
+            "enum": [
+              "source",
+              "inherited"
+            ],
+            "description": "Which register."
+          },
+          "worker_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts from) the root's."
+          },
+          "value": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The scope's new contents; null empties it."
+          }
+        },
+        "required": [
+          "handle",
+          "register"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH runner.registers.set response data",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    "runner.registers.publish": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH runner.registers.publish request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "runner_registers handle of runner.registers.create."
+          },
+          "worker_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts from) the root's."
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The source register key (a tool name)."
+          },
+          "value": {
+            "description": "The published value; absent is null."
+          }
+        },
+        "required": [
+          "handle",
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH runner.registers.publish response data",
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Entries the worker's source register now holds."
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "runner.registers.defer": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH runner.registers.defer request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "runner_registers handle of runner.registers.create."
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The source register key (a tool name)."
+          },
+          "value": {
+            "description": "The output to hold back until finish; absent is null."
+          }
+        },
+        "required": [
+          "handle",
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH runner.registers.defer response data",
+        "type": "object",
+        "properties": {
+          "pending": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Outputs now held for the key, oldest first."
+          }
+        },
+        "required": [
+          "pending"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "runner.registers.finish": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH runner.registers.finish request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "runner_registers handle of runner.registers.create."
+          },
+          "worker_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts from) the root's."
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The source register key (a tool name)."
+          },
+          "publish": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "The `publish` flag of the tool's finish stage (agent.run __ish_tool_stage); absent or null is false."
+          }
+        },
+        "required": [
+          "handle",
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH runner.registers.finish response data",
+        "type": "object",
+        "properties": {
+          "published": {
+            "type": "boolean",
+            "description": "True when the oldest deferred output of the key was published to the worker's source register."
+          }
+        },
+        "required": [
+          "published"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "runner.registers.clone": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH runner.registers.clone request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "runner_registers handle of runner.registers.create."
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH runner.registers.clone response data",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A new runner registers handle holding a copy of both registers (every worker scope); deferred outputs are not copied."
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "mcp.server.create": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH mcp.server.create request payload",
+        "type": "object",
+        "properties": {
+          "server_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'."
+          },
+          "server_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Server version in the initialize result; omitted, null or empty selects the ISH core version."
+          },
+          "instructions": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "catalog_page_size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "Items per catalog list page; null keeps the Rust default (100)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH mcp.server.create response data",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The MCP server handle: Rust keeps its catalog (mcp.server.register) and identity (close with handle.close)."
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "mcp.server.configure": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH mcp.server.configure request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "mcp_server handle of mcp.server.create."
+          },
+          "server_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'."
+          },
+          "server_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Server version in the initialize result; omitted, null or empty selects the ISH core version."
+          },
+          "instructions": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "catalog_page_size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "Items per catalog list page; null keeps the Rust default (100)."
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH mcp.server.configure response data",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    "workflow.graph.create": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.graph.create request payload",
+        "type": "object",
+        "properties": {
+          "entry": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The entry node id."
+          },
+          "max_steps": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "compensate_on_failure": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.graph.create response data",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The workflow graph handle (close with handle.close)."
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "workflow.graph.configure": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.graph.configure request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "workflow_graph handle of workflow.graph.create."
+          },
+          "entry": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The entry node id."
+          },
+          "max_steps": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "compensate_on_failure": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.graph.configure response data",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    "workflow.graph.add_node": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.graph.add_node request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "workflow_graph handle of workflow.graph.create."
+          },
+          "node": {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "step",
+                  "map_fan_out"
+                ],
+                "default": "step"
+              },
+              "handler": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Host handler name Rust calls for this node; omitted: the node id."
+              },
+              "output_key": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "State key that receives a map_fan_out result."
+              },
+              "items_path": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Dotted state path of the items a map_fan_out node maps over."
+              },
+              "max_concurrency": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1
+              },
+              "max_visits": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1
+              },
+              "requires_approval": {
+                "type": "boolean",
+                "default": false
+              },
+              "compensate": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Handler name called to undo this node when compensate_on_failure is set."
+              },
+              "join": {
+                "type": "boolean",
+                "default": false,
+                "description": "Marks the join node of a parallel fan-out."
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "handle",
+          "node"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.graph.add_node response data",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "handler": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "handler"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "workflow.graph.add_edge": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.graph.add_edge request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "workflow_graph handle of workflow.graph.create."
+          },
+          "from": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Source node id."
+          },
+          "to": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Target node id or END."
+          }
+        },
+        "required": [
+          "handle",
+          "from",
+          "to"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.graph.add_edge response data",
+        "type": "object",
+        "properties": {
+          "targets": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Targets the source node now has."
+          }
+        },
+        "required": [
+          "targets"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "workflow.graph.add_parallel": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.graph.add_parallel request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "workflow_graph handle of workflow.graph.create."
+          },
+          "from": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Source node id."
+          },
+          "targets": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "The fan-out targets; replaces the source's earlier parallel edges."
+          }
+        },
+        "required": [
+          "handle",
+          "from",
+          "targets"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.graph.add_parallel response data",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    "workflow.graph.add_conditional": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.graph.add_conditional request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "workflow_graph handle of workflow.graph.create."
+          },
+          "from": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Source node id."
+          },
+          "branches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/ConditionalBranch"
+            },
+            "description": "First matching branch wins; replaces the source's earlier conditional edges."
+          },
+          "default": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Target when no branch matches."
+          }
+        },
+        "required": [
+          "handle",
+          "from",
+          "branches",
+          "default"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Condition": {
+            "description": "JSON predicate evaluated by Rust against the workflow state. Exactly one variant applies.",
+            "oneOf": [
+              {
+                "$ref": "#/$defs/ConditionAll"
+              },
+              {
+                "$ref": "#/$defs/ConditionAny"
+              },
+              {
+                "$ref": "#/$defs/ConditionNot"
+              },
+              {
+                "$ref": "#/$defs/ConditionCompare"
+              },
+              {
+                "$ref": "#/$defs/ConditionUnary"
+              }
+            ]
+          },
+          "ConditionAll": {
+            "type": "object",
+            "required": [
+              "all"
+            ],
+            "properties": {
+              "all": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Condition"
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "ConditionAny": {
+            "type": "object",
+            "required": [
+              "any"
+            ],
+            "properties": {
+              "any": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Condition"
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "ConditionNot": {
+            "type": "object",
+            "required": [
+              "not"
+            ],
+            "properties": {
+              "not": {
+                "$ref": "#/$defs/Condition"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ConditionCompare": {
+            "type": "object",
+            "description": "Compares the state value at a dotted path with a literal.",
+            "required": [
+              "op",
+              "path"
+            ],
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "eq",
+                  "ne",
+                  "gt",
+                  "gte",
+                  "lt",
+                  "lte",
+                  "in",
+                  "not_in",
+                  "contains",
+                  "starts_with"
+                ]
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "value": {
+                "description": "Literal to compare with; an absent value is the same as null."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ConditionUnary": {
+            "type": "object",
+            "description": "Tests the state value at a dotted path without a literal.",
+            "required": [
+              "op",
+              "path"
+            ],
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "exists",
+                  "is_empty"
+                ]
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "additionalProperties": false
+          },
+          "ConditionalBranch": {
+            "type": "object",
+            "required": [
+              "when",
+              "to"
+            ],
+            "properties": {
+              "when": {
+                "$ref": "#/$defs/Condition"
+              },
+              "to": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ConditionalEdges": {
+            "type": "object",
+            "description": "First matching branch wins; default is taken when none match.",
+            "required": [
+              "branches",
+              "default"
+            ],
+            "properties": {
+              "branches": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/ConditionalBranch"
+                }
+              },
+              "default": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.graph.add_conditional response data",
+        "type": "object",
+        "properties": {
+          "branches": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "branches"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "workflow.graph.set_reducer": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.graph.set_reducer request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "workflow_graph handle of workflow.graph.create."
+          },
+          "field": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The state field."
+          },
+          "reducer": {
+            "type": "string",
+            "enum": [
+              "replace",
+              "append",
+              "merge_object",
+              "sum",
+              "min",
+              "max"
+            ],
+            "default": "replace"
+          }
+        },
+        "required": [
+          "handle",
+          "field",
+          "reducer"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.graph.set_reducer response data",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    "workflow.graph.build": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.graph.build request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "workflow_graph handle of workflow.graph.create."
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.graph.build response data",
+        "type": "object",
+        "properties": {
+          "graph": {
+            "$ref": "#/$defs/WorkflowGraph"
+          },
+          "handlers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The distinct node handler names in node order (the registered_handlers of a run)."
+          }
+        },
+        "required": [
+          "graph",
+          "handlers"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "WorkflowGraph": {
+            "type": "object",
+            "description": "The normalized definition: only members that were set; every node carries kind and handler. Not validated (workflow.graph.validate takes the handle).",
+            "additionalProperties": true
+          }
+        }
+      }
+    },
+    "workflow.condition.build": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.condition.build request payload",
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "eq",
+              "ne",
+              "gt",
+              "gte",
+              "lt",
+              "lte",
+              "in",
+              "not_in",
+              "contains",
+              "starts_with",
+              "exists",
+              "is_empty",
+              "all",
+              "any",
+              "not"
+            ],
+            "description": "A comparison, a unary test (no value) or a combinator."
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Dotted state path (comparisons and unary tests)."
+          },
+          "value": {
+            "description": "The literal of a comparison; a present value is kept, null included; absent means null."
+          },
+          "conditions": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "all and any: the conditions."
+          },
+          "condition": {
+            "type": "object",
+            "description": "not: the condition."
+          }
+        },
+        "required": [
+          "op"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.condition.build response data",
+        "type": "object",
+        "properties": {
+          "condition": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "condition"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "storage.callback.plan": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH storage.callback.plan request payload",
+        "type": "object",
+        "properties": {
+          "request": {
+            "type": [
+              "object",
+              "string"
+            ],
+            "description": "The request Rust sent the host storage callback (an object or its JSON text)."
+          }
+        },
+        "required": [
+          "request"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH storage.callback.plan response data",
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "get",
+              "put",
+              "put_if",
+              "query",
+              "scan",
+              "delete",
+              "workflow_adapter"
+            ]
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "get",
+              "put",
+              "put_if",
+              "query",
+              "scan",
+              "delete",
+              "get_step_result",
+              "claim_workflow_step",
+              "save_step_result"
+            ],
+            "description": "The connector method to call."
+          },
+          "args": {
+            "type": "array",
+            "description": "Its positional arguments."
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "record_or_null",
+              "records",
+              "bool",
+              "ack"
+            ],
+            "description": "What the method returns; the host answers the callback with the JSON result untouched (a null records answer is an empty list)."
+          }
+        },
+        "required": [
+          "op",
+          "method",
+          "args",
+          "result"
+        ],
         "additionalProperties": false
       }
     }

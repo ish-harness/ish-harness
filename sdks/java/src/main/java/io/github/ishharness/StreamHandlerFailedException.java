@@ -2,23 +2,17 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) stream_handler_failed (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). The host reported through ish_ffi_cancellation_token_fail that a stream or event handler failed. The error text is 'StreamHandlerFailed: &lt;message&gt;'; the run was cancelled because of it. */
+/** The host reported through ish_ffi_cancellation_token_fail that a stream or event handler failed. The error text is 'StreamHandlerFailed: &lt;message&gt;'; the run was cancelled because of it. */
 public final class StreamHandlerFailedException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'stream_handler_failed': Rust reads the code and details from the failure report of the callback that throws it. */
-  public StreamHandlerFailedException(String message, JsonNode details) {
-    this(message, details, null);
+  /** A StreamHandlerFailed error (code stream_handler_failed). */
+  public StreamHandlerFailedException(String message) {
+    super(message, "stream_handler_failed");
   }
 
-  /** A host-raised failure with code 'stream_handler_failed' and a cause. */
-  public StreamHandlerFailedException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "stream_handler_failed", details, cause);
-  }
-
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  StreamHandlerFailedException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
+  StreamHandlerFailedException(String message, String code, Map<String, JsonNode> details) {
+    super(message, code, details);
   }
 }

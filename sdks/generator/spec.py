@@ -184,6 +184,18 @@ def singular(name: str) -> str:
     return name[:-1] if name.endswith("s") else name
 
 
+class RequestFields(dict):
+    """The fields of one generated request record (`{json property: spelling tuple}`). A host template that names a
+    property its operation does not take fails generation: there is no fallback spelling."""
+
+    def __init__(self, record, fallback=None):
+        super().__init__()
+        self.record = record
+
+    def __missing__(self, prop):
+        raise KeyError(f"generator: {self.record} has no property {prop!r}; fix the template or the Rust request")
+
+
 class Spec:
     """Every Rust-owned input, read once and normalised for the targets."""
 

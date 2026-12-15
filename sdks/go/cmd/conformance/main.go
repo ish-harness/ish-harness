@@ -206,7 +206,7 @@ func (s *agentCallbackState) configureHostSubagents(kind string, client *IshClie
 	case "host_subagent_unknown_name":
 		s.hostSubagentResults = map[string]any{"host_invocations": 0}
 		s.hostSubagents = []AgentSubagent{{
-			Name: "reviewer", Description: "Review source evidence",
+			Name: "reviewer", Description: "Review source evidence", ReturnDirect: ref(false),
 			HostExecute: func(context.Context, map[string]any) (any, error) {
 				s.mu.Lock()
 				defer s.mu.Unlock()
@@ -217,8 +217,8 @@ func (s *agentCallbackState) configureHostSubagents(kind string, client *IshClie
 	case "host_subagent_nested_depth":
 		s.hostSubagentResults = map[string]any{"outer_invocations": 0}
 		s.hostSubagents = []AgentSubagent{{
-			Name: "reviewer", Description: "Review source evidence",
-			HostExecute: func(ctx context.Context, _ map[string]any) (any, error) {
+			Name: "reviewer", Description: "Review source evidence", ReturnDirect: ref(false),
+			HostExecute: func(ctx context.Context, args map[string]any) (any, error) {
 				s.mu.Lock()
 				s.hostSubagentResults["outer_invocations"] = s.hostSubagentResults["outer_invocations"].(int) + 1
 				s.mu.Unlock()
@@ -227,14 +227,14 @@ func (s *agentCallbackState) configureHostSubagents(kind string, client *IshClie
 					AgentName: "reviewer",
 					AdditionalProperties: map[string]any{
 						"model": model, "system_prompt": "Follow the user instruction exactly.", "user_prompt": "nested",
+						"delegation": args["delegation"],
 					},
 				})
-				var ishErr *gen.Error
 				s.mu.Lock()
 				defer s.mu.Unlock()
-				if errors.As(err, &ishErr) {
-					s.hostSubagentResults["nested_error"] = ishErr.Error()
-					s.hostSubagentResults["nested_error_code"] = ishErr.Code
+				if err != nil {
+					s.hostSubagentResults["nested_error"] = err.Error()
+					s.hostSubagentResults["nested_error_code"] = errorCode(err)
 				}
 				return "nested run refused", nil
 			},
@@ -531,16 +531,8 @@ func callAgentSDK(
 		delete(req.AdditionalProperties, "reasoning_effort")
 	}
 	if hasPolicy {
-		// The run names a data policy that keeps the sanitizer as its engine (WithEngine); Rust asks it.
-		policy, err := gen.NewDataPlanePolicy(client.c, gen.DataPolicyCreateRequest{})
-		if err != nil {
-			return nil, err
-		}
-		defer closeInto(&closeErr, policy)
-		if _, err := policy.WithEngine(gen.PolicyDecisionFunc(state.onPolicyDecision)); err != nil {
-			return nil, err
-		}
-		req.AdditionalProperties["data_policy_handle"] = policy.Handle
+		// The run's host policy decision is the sanitizer (Rust asks it for every literal argument).
+		req.PolicyDecision = state.onPolicyDecision
 	}
 	if hasLifecycle {
 		req.Lifecycle = state.onLifecycle
@@ -557,7 +549,7 @@ func callAgentSDK(
 		if err != nil {
 			return nil, err
 		}
-		req.Model = &config
+		req.Model = &config.Config
 		delete(req.AdditionalProperties, "model")
 	}
 	ctx := context.Background()
@@ -813,10 +805,37 @@ func sequenceField(value any, path string) any {
 	return value
 }
 
-// runOperationSequence calls each operation_sequence step through the public Client.Invoke entry
+// openSequenceFleet is an open_async_fleet step: it opens an async delegation fleet whose host
+// subagents answer "echo" ("done: <prompt>") or fail ("fail"); the later steps address it by its handle.
+func openSequenceFleet(client *IshClient, spec map[string]any) (*gen.AsyncDelegationFleet, map[string]any, error) {
+	handlers := map[string]gen.ToolHandler{}
+	for name, behaviour := range asMap(spec["handlers"]) {
+		if behaviour == "echo" {
+			handlers[name] = hostToolHandler(func(_ context.Context, args map[string]any) (any, error) {
+				return "done: " + asString(args["prompt"]), nil
+			})
+		} else {
+			handlers[name] = hostToolHandler(func(_ context.Context, _ map[string]any) (any, error) {
+				return nil, errors.New("subagent failed")
+			})
+		}
+	}
+	fleet, err := client.c.OpenAsyncFleet(gen.AsyncJobsOpenFleetRequest{}, handlers)
+	if err != nil {
+		return nil, nil, err
+	}
+	handle, err := fleet.HandleID()
+	if err != nil {
+		return nil, nil, err
+	}
+	return fleet, map[string]any{"handle": handle}, nil
+}
+
+// runOperationSequence calls each operation_sequence step through the public IshClient.Invoke entry
 // point and records its answer. expect_error true records the error message; a string records
 // error_contains when the message contains it. fields records only those dotted paths;
-// record: false keeps a step for later $ref placeholders without recording it.
+// record: false keeps a step for later $ref placeholders without recording it. An open_async_fleet
+// step opens a fleet over host subagents (see openSequenceFleet) and answers its handle.
 func runOperationSequence(client *IshClient, testCase map[string]any) (any, error) {
 	steps, ok := testCase["operation_sequence"].([]any)
 	if !ok {
@@ -824,9 +843,27 @@ func runOperationSequence(client *IshClient, testCase map[string]any) (any, erro
 	}
 	results := map[string]any{}
 	recorded := map[string]any{}
+	var opened []*gen.AsyncDelegationFleet
+	defer func() {
+		for _, fleet := range opened {
+			_ = fleet.Close()
+		}
+	}()
 	for _, raw := range steps {
 		step := asMap(raw)
 		key := asString(step["key"])
+		if spec, isFleet := step["open_async_fleet"].(map[string]any); isFleet {
+			fleet, answer, err := openSequenceFleet(client, spec)
+			if err != nil {
+				return nil, err
+			}
+			opened = append(opened, fleet)
+			results[key] = answer
+			if record, isBool := step["record"].(bool); !isBool || record {
+				recorded[key] = answer
+			}
+			continue
+		}
 		operation := asString(step["operation"])
 		payload := asMap(sequenceRef(step["payload"], results, testCase))
 		expect := step["expect_error"]
@@ -899,6 +936,49 @@ func runCase() (_ map[string]any, closeErr error) {
 			_ = os.RemoveAll(d)
 		}
 	}()
+
+	if kind == "http_server_host_decisions" {
+		// Rust owns the HTTP server decisions hosts used to make: bind defaults and the stable error codes.
+		bind, err := invoke(client, "server.validate_bind", map[string]any{"host": "0.0.0.0", "has_auth_token": true, "port": 0, "max_body_bytes": 0,
+			"webhook_url": "", "public_base_url": "", "handler_timeout_ms": 1500})
+		if err != nil {
+			return nil, err
+		}
+		bindDefaults, err := invoke(client, "server.validate_bind", map[string]any{})
+		if err != nil {
+			return nil, err
+		}
+		_, negativeTimeout := invoke(client, "server.validate_bind", map[string]any{"handler_timeout_ms": -1})
+		var missingTool any
+		if _, err := invoke(client, "agent.run", map[string]any{"user_prompt": "x", "tools": []any{map[string]any{"name": "lookup"}}, "registered_tools": []any{}}); err != nil {
+			missingTool = map[string]any{"code": errorCode(err), "error": err.Error()}
+		}
+		mcpServer, err := gen.CreateMcpServer(client.c, gen.McpServerCreateRequest{ServerName: ref(""), ServerVersion: ref("")})
+		if err != nil {
+			return nil, err
+		}
+		mcpInfo, err := mcpServer.Handle(context.Background(), gen.McpServerHandleRequest{Request: map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize",
+			"params": map[string]any{"protocolVersion": "2024-11-05"}}}, nil)
+		if err != nil {
+			return nil, err
+		}
+		if err := mcpServer.Close(); err != nil {
+			return nil, err
+		}
+		abi, err := invoke(client, "abi.schema", map[string]any{})
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{
+			"content": nil, "stream_summary": nil, "error": false, "events": []any{}, "tool_arguments": []any{}, "tool_calls": 0,
+			"http_server_policy_results": map[string]any{
+				"bind_resolved": bind, "bind_defaults": bindDefaults, "bind_negative_handler_timeout_rejected": negativeTimeout != nil,
+				"missing_tool_code":    missingTool,
+				"mcp_default_identity": a_get(*mcpInfo.Response, "result", "serverInfo", "name"),
+			},
+			"abi": abi,
+		}, nil
+	}
 
 	if kind == "duplicate_tool_names" {
 		provider := asString(testCase["provider"])
@@ -1050,12 +1130,14 @@ func runCase() (_ map[string]any, closeErr error) {
 		storageConnectorTest, _ := asBool(testCase["storage_connector_test"])
 		if storageConnectorTest {
 			agentTraceConnector = newConformanceStorageConnector()
-			store, err := client.c.OpenStorageConnector(context.Background(), connectorOptions(), agentTraceConnector)
+			store, err := client.c.OpenPersistenceConnector(connectorOptions(), a_storageHandler(agentTraceConnector), nil)
 			if err != nil {
 				return nil, err
 			}
 			agentTraceStore = store
-			agentTraceHandle = store.Handle
+			agentTraceHandle = hid(store)
+			// The store object's own teardown: the host closes the handle it opened once the case is done.
+			defer func() { _ = store.Close() }()
 		} else {
 			res, err := invoke(client, "persistence.create", map[string]any{"mode": "Memory"})
 			if err != nil {
@@ -1096,9 +1178,29 @@ func runCase() (_ map[string]any, closeErr error) {
 		ownedHandles = append(ownedHandles, planningHandle)
 	}
 
+	var durableMemoryPersistence string
+	if v, ok := asBool(testCase["durable_memory"]); ok && v {
+		dbDir, err := uniqueTempDir("ish-conformance-memory-db-")
+		if err != nil {
+			return nil, err
+		}
+		tempDirs = append(tempDirs, dbDir)
+		res, err := invoke(client, "persistence.create", map[string]any{"path": filepath.Join(dbDir, "memory.sqlite3"), "mode": "DiskSync"})
+		if err != nil {
+			return nil, err
+		}
+		durableMemoryPersistence = asString(res["handle"])
+		ownedHandles = append(ownedHandles, durableMemoryPersistence)
+	}
+
 	var portableMemoryHandle string
 	if v, ok := asBool(testCase["memory_store"]); ok && v {
-		res, err := invoke(client, "memory.create", map[string]any{"default_scope": "team"})
+		memoryArgs := map[string]any{"default_scope": "team"}
+		if durableMemoryPersistence != "" {
+			memoryArgs["persistence_handle"] = durableMemoryPersistence
+			memoryArgs["namespace"] = "conformance-memory-user-a"
+		}
+		res, err := invoke(client, "memory.create", memoryArgs)
 		if err != nil {
 			return nil, err
 		}
@@ -2334,31 +2436,31 @@ func runCase() (_ map[string]any, closeErr error) {
 					if err := agentTraceStore.SaveSnapshot(gen.PersistenceSnapshotSaveRequest{SnapshotId: ptr("connector-cas"), Payload: map[string]any{"value": 1}, UpdatedAt: &initialAt}); err != nil {
 						return nil, err
 					}
-					approvalClaimed, err := agentTraceStore.ClaimResume(gen.PersistenceSnapshotClaimResumeRequest{SnapshotId: "connector-cas", ExpectedRevision: 1, ClaimToken: "connector-owner"})
+					approvalClaimed, err := agentTraceStore.ClaimResume(gen.PersistenceSnapshotClaimResumeRequest{SnapshotId: ref("connector-cas"), ExpectedRevision: ref(int64(1)), ClaimToken: ref("connector-owner")})
 					if err != nil {
 						return nil, err
 					}
-					first, err := agentTraceStore.SaveSnapshotClaimed(gen.PersistenceSnapshotSaveClaimedRequest{SnapshotId: "connector-cas", ExpectedRevision: 1, ClaimToken: "connector-owner", Payload: map[string]any{"value": 2}, UpdatedAt: &updatedAt})
+					first, err := agentTraceStore.SaveSnapshotClaimed(gen.PersistenceSnapshotSaveClaimedRequest{SnapshotId: ref("connector-cas"), ExpectedRevision: ref(int64(1)), ClaimToken: ref("connector-owner"), Payload: map[string]any{"value": 2}, UpdatedAt: &updatedAt})
 					if err != nil {
 						return nil, err
 					}
-					stale, err := agentTraceStore.SaveSnapshotClaimed(gen.PersistenceSnapshotSaveClaimedRequest{SnapshotId: "connector-cas", ExpectedRevision: 1, ClaimToken: "stale-owner", Payload: map[string]any{"value": 3}, UpdatedAt: &staleAt})
+					stale, err := agentTraceStore.SaveSnapshotClaimed(gen.PersistenceSnapshotSaveClaimedRequest{SnapshotId: ref("connector-cas"), ExpectedRevision: ref(int64(1)), ClaimToken: ref("stale-owner"), Payload: map[string]any{"value": 3}, UpdatedAt: &staleAt})
 					if err != nil {
 						return nil, err
 					}
-					approvalDuplicate, err := agentTraceStore.ClaimResume(gen.PersistenceSnapshotClaimResumeRequest{SnapshotId: "connector-cas", ExpectedRevision: 2, ClaimToken: "approval-duplicate"})
+					approvalDuplicate, err := agentTraceStore.ClaimResume(gen.PersistenceSnapshotClaimResumeRequest{SnapshotId: ref("connector-cas"), ExpectedRevision: ref(int64(2)), ClaimToken: ref("approval-duplicate")})
 					if err != nil {
 						return nil, err
 					}
-					approvalFinished, err := agentTraceStore.FinishResume(gen.PersistenceSnapshotFinishResumeRequest{SnapshotId: "connector-cas", ClaimToken: "connector-owner", Status: gen.PersistenceSnapshotFinishResumeRequestStatusCompleted})
+					approvalFinished, err := agentTraceStore.FinishResume(gen.PersistenceSnapshotFinishResumeRequest{SnapshotId: ref("connector-cas"), ClaimToken: ref("connector-owner"), Status: ref(gen.PersistenceSnapshotFinishResumeRequestStatusCompleted)})
 					if err != nil {
 						return nil, err
 					}
-					traces, err := agentTraceStore.ListTraces(gen.PersistenceTraceListRequest{})
+					traces, err := agentTraceStore.ListTraces(gen.PersistenceTraceListRequest{Limit: ref(int64(100))})
 					if err != nil {
 						return nil, err
 					}
-					storedSpans, err := agentTraceStore.ListSpans(gen.PersistenceSpanListRequest{TraceId: traceID})
+					storedSpans, err := agentTraceStore.ListSpans(gen.PersistenceSpanListRequest{TraceId: ref(traceID)})
 					if err != nil {
 						return nil, err
 					}
@@ -2368,10 +2470,10 @@ func runCase() (_ map[string]any, closeErr error) {
 						return nil, err
 					}
 					storageConnectorResults = map[string]any{
-						"trace_count": len(traces), "span_count": len(storedSpans), "session_message_count": len(messages),
+						"trace_count": len(traces.Traces), "span_count": len(storedSpans.Spans), "session_message_count": len(messages.Messages),
 						"snapshot_first_claim_saved": first.Saved, "snapshot_stale_claim_rejected": !stale.Saved,
-						"approval_resume_claimed": approvalClaimed, "approval_resume_duplicate_rejected": !approvalDuplicate,
-						"approval_resume_finished": approvalFinished,
+						"approval_resume_claimed": approvalClaimed.Claimed, "approval_resume_duplicate_rejected": !approvalDuplicate.Claimed,
+						"approval_resume_finished": approvalFinished.Finished,
 					}
 					runID := asString(asMap(testCase["agent_options"])["checkpoint_run_id"])
 					checkpoint, checkpointPresent, _ := agentTraceConnector.Get("runner_checkpoints", runID)
@@ -2382,10 +2484,10 @@ func runCase() (_ map[string]any, closeErr error) {
 						_, checkpointErr := invoke(client, "runner.checkpoint.get", map[string]any{"handle": agentTraceHandle, "run_id": runID})
 						checkpointDigestRejected = checkpointErr != nil
 					}
-					if err := agentTraceStore.Close(); err != nil {
+					if _, err := invoke(client, "handle.close", map[string]any{"handle": agentTraceHandle}); err != nil {
 						return nil, err
 					}
-					_, postCloseErr := agentTraceStore.ListTraces(gen.PersistenceTraceListRequest{})
+					_, postCloseErr := invoke(client, "persistence.trace.list", map[string]any{"handle": agentTraceHandle, "limit": 10})
 					storageConnectorResults.(map[string]any)["checkpoint_present"] = checkpointPresent
 					storageConnectorResults.(map[string]any)["checkpoint_digest_rejected"] = checkpointDigestRejected
 					storageConnectorResults.(map[string]any)["post_close_rejected"] = postCloseErr != nil
@@ -2407,7 +2509,7 @@ func runCase() (_ map[string]any, closeErr error) {
 		}
 	}
 
-	sec, err := runConformanceSections(client, testCase, kind, mockURL, planningHandle, portableMemoryHandle, skillCatalogHandle, isHostModel, state, &tempDirs)
+	sec, err := runConformanceSections(client, testCase, kind, mockURL, planningHandle, portableMemoryHandle, durableMemoryPersistence, skillCatalogHandle, isHostModel, state, &tempDirs)
 	if err != nil {
 		return nil, err
 	}

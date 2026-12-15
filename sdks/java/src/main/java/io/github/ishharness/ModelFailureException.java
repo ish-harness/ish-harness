@@ -2,33 +2,27 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) model_failure (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). agent.run: the model backend failed. details: kind, message. */
+/** agent.run: the model backend failed. details: kind, message. */
 public final class ModelFailureException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'model_failure': Rust reads the code and details from the failure report of the callback that throws it. */
-  public ModelFailureException(String message, JsonNode details) {
-    this(message, details, null);
+  /** A ModelFailure error (code model_failure). */
+  public ModelFailureException(String message) {
+    super(message, "model_failure");
   }
 
-  /** A host-raised failure with code 'model_failure' and a cause. */
-  public ModelFailureException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "model_failure", details, cause);
+  /** A ModelFailure error (code model_failure) with its details. */
+  public ModelFailureException(String message, ModelFailureDetails details) {
+    super(message, "model_failure", Json.readMap(Json::asJson).apply(ModelFailureDetails.encode(details)));
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  ModelFailureException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
+  ModelFailureException(String message, String code, Map<String, JsonNode> details) {
+    super(message, code, details);
   }
 
-  /** The details member 'kind', or null when the envelope has none. */
-  public String kind() {
-    return detailText("kind");
-  }
-
-  /** The details member 'message', or null when the envelope has none. */
-  public String detailMessage() {
-    return detailText("message");
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public ModelFailureDetails typedDetails() {
+    return ModelFailureDetails.decode(Json.mapOf(Json::same).apply(details));
   }
 }

@@ -8,7 +8,7 @@ paths, and the classification of every feature found in only one SDK.
 Regenerate both files with:
 
 ```bash
-python3 sdks/generator/surface/build_surface.py
+(surface.json is maintained by hand; build_surface.py was removed with the legacy source-ownership map)
 ```
 
 The builder imports `check_sdk_feature_parity.py`; canonicalization therefore
@@ -44,8 +44,8 @@ stream iterators, and manage handles.
 
 `agent_request_contract` fixes one request shape for `Agent` and `IshClient`
 across run, stream, SSE stream, and policy calls. The Rust
-`agent.request.compose` returns the ready-to-run request and delegates its
-portable planning and validation to `agent.request.plan`.
+`agent.request.compose` returns the ready-to-run request: it takes the facts the host reports about what was registered
+(the `host` member) and does the portable planning and validation itself.
 
 Errors use the stable codes in
 `crates/ish-core/schemas/error-codes.json`; bindings only select the generated

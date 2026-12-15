@@ -3,13 +3,27 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #ifdef _WIN32
 #include <windows.h>
 typedef HMODULE ish_dl_handle;
+static SRWLOCK ish_lock = SRWLOCK_INIT;
+#define ISH_LOCK() AcquireSRWLockExclusive(&ish_lock)
+#define ISH_UNLOCK() ReleaseSRWLockExclusive(&ish_lock)
+#define ISH_LIBRARY_FILE "ish_core.dll"
 #else
 #include <dlfcn.h>
+#include <pthread.h>
 typedef void *ish_dl_handle;
+static pthread_mutex_t ish_lock = PTHREAD_MUTEX_INITIALIZER;
+#define ISH_LOCK() pthread_mutex_lock(&ish_lock)
+#define ISH_UNLOCK() pthread_mutex_unlock(&ish_lock)
+#ifdef __APPLE__
+#define ISH_LIBRARY_FILE "libish_core.dylib"
+#else
+#define ISH_LIBRARY_FILE "libish_core.so"
+#endif
 #endif
 
 struct IshLib {
@@ -17,9 +31,6 @@ struct IshLib {
     __typeof__(&ish_ffi_free) ish_ffi_free;
     __typeof__(&ish_ffi_abi_version) ish_ffi_abi_version;
     __typeof__(&ish_ffi_call) ish_ffi_call;
-    __typeof__(&ish_ffi_cancellation_token_new) ish_ffi_cancellation_token_new;
-    __typeof__(&ish_ffi_cancellation_token_cancel) ish_ffi_cancellation_token_cancel;
-    __typeof__(&ish_ffi_cancellation_token_free) ish_ffi_cancellation_token_free;
     __typeof__(&ish_ffi_callback_complete) ish_ffi_callback_complete;
     __typeof__(&ish_ffi_callback_fail) ish_ffi_callback_fail;
     __typeof__(&ish_ffi_callback_reject_async) ish_ffi_callback_reject_async;
@@ -27,97 +38,160 @@ struct IshLib {
     __typeof__(&ish_ffi_cancellation_token_create) ish_ffi_cancellation_token_create;
     __typeof__(&ish_ffi_cancellation_token_cancel_id) ish_ffi_cancellation_token_cancel_id;
     __typeof__(&ish_ffi_cancellation_token_release) ish_ffi_cancellation_token_release;
-    __typeof__(&ish_ffi_agent_run_completion_v2) ish_ffi_agent_run_completion_v2;
-    __typeof__(&ish_ffi_workflow_graph_run_completion) ish_ffi_workflow_graph_run_completion;
-    __typeof__(&ish_ffi_workflow_sequence_run_completion) ish_ffi_workflow_sequence_run_completion;
-    __typeof__(&ish_ffi_workflow_callback_step_run_completion) ish_ffi_workflow_callback_step_run_completion;
-    __typeof__(&ish_ffi_transactional_side_effect_run_completion) ish_ffi_transactional_side_effect_run_completion;
-    __typeof__(&ish_ffi_persistence_open_connector_completion) ish_ffi_persistence_open_connector_completion;
+    __typeof__(&ish_ffi_spawn_completion) ish_ffi_spawn_completion;
     __typeof__(&ish_ffi_async_jobs_open_fleet_completion) ish_ffi_async_jobs_open_fleet_completion;
     __typeof__(&ish_ffi_http_server_open_completion) ish_ffi_http_server_open_completion;
-    __typeof__(&ish_ffi_host_callback_open_completion) ish_ffi_host_callback_open_completion;
-    __typeof__(&ish_ffi_call_with_completion_handlers) ish_ffi_call_with_completion_handlers;
+    __typeof__(&ish_ffi_persistence_open_connector_completion) ish_ffi_persistence_open_connector_completion;
 };
+
+#define ISH_ABI_MAJOR 4u
+#define ISH_ABI_MINOR 0u
+
+static IshLib *ish_loaded;
+static char ish_loaded_path[4096];
+
+static char *message(const char *format, const char *a, const char *b) {
+    size_t size = strlen(format) + strlen(a) + strlen(b) + 64;
+    char *text = malloc(size);
+    if (text) snprintf(text, size, format, a, b);
+    return text;
+}
 
 static void *load_symbol(ish_dl_handle handle, const char *name, char **error_out) {
 #ifdef _WIN32
-    void *sym = (void *)GetProcAddress(handle, name);
+    void *symbol = (void *)GetProcAddress(handle, name);
 #else
-    void *sym = dlsym(handle, name);
+    void *symbol = dlsym(handle, name);
 #endif
-    if (!sym && error_out && !*error_out) {
-        char buf[256];
-        snprintf(buf, sizeof(buf), "missing ISH native symbol '%s'", name);
-        *error_out = strdup(buf);
-    }
-    return sym;
+    if (!symbol && !*error_out) *error_out = message("missing ISH native symbol '%s'%s", name, "");
+    return symbol;
 }
 
-IshLib *ish_go_open(const char *path, char **error_out) {
-    *error_out = NULL;
+static void ish_go_unload(IshLib *lib, ish_dl_handle handle) {
+    (void)handle;
+    free(lib);
+}
+
+static const char *trimmed(const char *text, char *buffer, size_t size) {
+    while (*text == ' ' || *text == '\t' || *text == '\r' || *text == '\n') text++;
+    strncpy(buffer, text, size - 1);
+    buffer[size - 1] = 0;
+    size_t length = strlen(buffer);
+    while (length > 0 && (buffer[length - 1] == ' ' || buffer[length - 1] == '\t' || buffer[length - 1] == '\r' || buffer[length - 1] == '\n')) buffer[--length] = 0;
+    return buffer;
+}
+
+static int same_file(const char *a, const char *b) {
+    struct stat x, y;
+    if (strcmp(a, b) == 0) return 1;
+    return stat(a, &x) == 0 && stat(b, &y) == 0 && x.st_dev == y.st_dev && x.st_ino == y.st_ino;
+}
+
+/* The path to load: the explicit path, else the file ISH_NATIVE_LIBRARY names (it must exist), else the platform file name for
+ * the system loader. The package bundles no library. */
+static const char *locate(const char *explicit_path, char *buffer, size_t size, char **error_out) {
+    char given[4096];
+    trimmed(explicit_path ? explicit_path : "", given, sizeof given);
+    if (given[0]) {
+        strncpy(buffer, given, size - 1);
+        return buffer;
+    }
+    const char *configured = getenv("ISH_NATIVE_LIBRARY");
+    trimmed(configured ? configured : "", given, sizeof given);
+    struct stat info;
+    if (given[0]) {
+        if (stat(given, &info) != 0 || !S_ISREG(info.st_mode)) {
+            *error_out = message("ISH_NATIVE_LIBRARY=%s is not a file%s", given, "");
+            return NULL;
+        }
+        strncpy(buffer, given, size - 1);
+        return buffer;
+    }
+    strncpy(buffer, ISH_LIBRARY_FILE, size - 1);
+    return buffer;
+}
+
+static IshLib *open_library(const char *path, char **error_out) {
 #ifdef _WIN32
     ish_dl_handle handle = LoadLibraryA(path);
 #else
     ish_dl_handle handle = dlopen(path, RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE);
 #endif
     if (!handle) {
-        char buf[1024];
 #ifdef _WIN32
-        snprintf(buf, sizeof(buf), "could not load ISH native library: LoadLibraryA('%s') failed (error %lu)", path, GetLastError());
+        *error_out = message("could not load %s%s", path, "");
 #else
         const char *reason = dlerror();
-        snprintf(buf, sizeof(buf), "could not load ISH native library: %s", reason ? reason : "dlopen failed");
+        *error_out = message("%s%s", reason ? reason : "could not load ISH native library", "");
 #endif
-        *error_out = strdup(buf);
         return NULL;
     }
-    /* Never unload: Rust leaves threads and exception handlers inside the library (WASI epoch ticker). */
-#ifdef _WIN32
-    HMODULE pinned;
-    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCSTR)handle, &pinned);
-#endif
-    IshLib *lib = (IshLib *)calloc(1, sizeof(IshLib));
+    IshLib *lib = calloc(1, sizeof(IshLib));
     lib->handle = handle;
-    lib->ish_ffi_free = (__typeof__(&ish_ffi_free))load_symbol(handle, "ish_ffi_free", error_out);
-    lib->ish_ffi_abi_version = (__typeof__(&ish_ffi_abi_version))load_symbol(handle, "ish_ffi_abi_version", error_out);
-    lib->ish_ffi_call = (__typeof__(&ish_ffi_call))load_symbol(handle, "ish_ffi_call", error_out);
-    lib->ish_ffi_cancellation_token_new = (__typeof__(&ish_ffi_cancellation_token_new))load_symbol(handle, "ish_ffi_cancellation_token_new", error_out);
-    lib->ish_ffi_cancellation_token_cancel = (__typeof__(&ish_ffi_cancellation_token_cancel))load_symbol(handle, "ish_ffi_cancellation_token_cancel", error_out);
-    lib->ish_ffi_cancellation_token_free = (__typeof__(&ish_ffi_cancellation_token_free))load_symbol(handle, "ish_ffi_cancellation_token_free", error_out);
-    lib->ish_ffi_callback_complete = (__typeof__(&ish_ffi_callback_complete))load_symbol(handle, "ish_ffi_callback_complete", error_out);
-    lib->ish_ffi_callback_fail = (__typeof__(&ish_ffi_callback_fail))load_symbol(handle, "ish_ffi_callback_fail", error_out);
-    lib->ish_ffi_callback_reject_async = (__typeof__(&ish_ffi_callback_reject_async))load_symbol(handle, "ish_ffi_callback_reject_async", error_out);
-    lib->ish_ffi_callback_chunk = (__typeof__(&ish_ffi_callback_chunk))load_symbol(handle, "ish_ffi_callback_chunk", error_out);
-    lib->ish_ffi_cancellation_token_create = (__typeof__(&ish_ffi_cancellation_token_create))load_symbol(handle, "ish_ffi_cancellation_token_create", error_out);
-    lib->ish_ffi_cancellation_token_cancel_id = (__typeof__(&ish_ffi_cancellation_token_cancel_id))load_symbol(handle, "ish_ffi_cancellation_token_cancel_id", error_out);
-    lib->ish_ffi_cancellation_token_release = (__typeof__(&ish_ffi_cancellation_token_release))load_symbol(handle, "ish_ffi_cancellation_token_release", error_out);
-    lib->ish_ffi_agent_run_completion_v2 = (__typeof__(&ish_ffi_agent_run_completion_v2))load_symbol(handle, "ish_ffi_agent_run_completion_v2", error_out);
-    lib->ish_ffi_workflow_graph_run_completion = (__typeof__(&ish_ffi_workflow_graph_run_completion))load_symbol(handle, "ish_ffi_workflow_graph_run_completion", error_out);
-    lib->ish_ffi_workflow_sequence_run_completion = (__typeof__(&ish_ffi_workflow_sequence_run_completion))load_symbol(handle, "ish_ffi_workflow_sequence_run_completion", error_out);
-    lib->ish_ffi_workflow_callback_step_run_completion = (__typeof__(&ish_ffi_workflow_callback_step_run_completion))load_symbol(handle, "ish_ffi_workflow_callback_step_run_completion", error_out);
-    lib->ish_ffi_transactional_side_effect_run_completion = (__typeof__(&ish_ffi_transactional_side_effect_run_completion))load_symbol(handle, "ish_ffi_transactional_side_effect_run_completion", error_out);
-    lib->ish_ffi_persistence_open_connector_completion = (__typeof__(&ish_ffi_persistence_open_connector_completion))load_symbol(handle, "ish_ffi_persistence_open_connector_completion", error_out);
-    lib->ish_ffi_async_jobs_open_fleet_completion = (__typeof__(&ish_ffi_async_jobs_open_fleet_completion))load_symbol(handle, "ish_ffi_async_jobs_open_fleet_completion", error_out);
-    lib->ish_ffi_http_server_open_completion = (__typeof__(&ish_ffi_http_server_open_completion))load_symbol(handle, "ish_ffi_http_server_open_completion", error_out);
-    lib->ish_ffi_host_callback_open_completion = (__typeof__(&ish_ffi_host_callback_open_completion))load_symbol(handle, "ish_ffi_host_callback_open_completion", error_out);
-    lib->ish_ffi_call_with_completion_handlers = (__typeof__(&ish_ffi_call_with_completion_handlers))load_symbol(handle, "ish_ffi_call_with_completion_handlers", error_out);
-    if (*error_out) {
-        ish_go_close(lib);
-        return NULL;
-    }
+    if (!(lib->ish_ffi_free = (__typeof__(&ish_ffi_free))load_symbol(handle, "ish_ffi_free", error_out))) { ish_go_unload(lib, handle); return NULL; }
+    if (!(lib->ish_ffi_abi_version = (__typeof__(&ish_ffi_abi_version))load_symbol(handle, "ish_ffi_abi_version", error_out))) { ish_go_unload(lib, handle); return NULL; }
+    if (!(lib->ish_ffi_call = (__typeof__(&ish_ffi_call))load_symbol(handle, "ish_ffi_call", error_out))) { ish_go_unload(lib, handle); return NULL; }
+    if (!(lib->ish_ffi_callback_complete = (__typeof__(&ish_ffi_callback_complete))load_symbol(handle, "ish_ffi_callback_complete", error_out))) { ish_go_unload(lib, handle); return NULL; }
+    if (!(lib->ish_ffi_callback_fail = (__typeof__(&ish_ffi_callback_fail))load_symbol(handle, "ish_ffi_callback_fail", error_out))) { ish_go_unload(lib, handle); return NULL; }
+    if (!(lib->ish_ffi_callback_reject_async = (__typeof__(&ish_ffi_callback_reject_async))load_symbol(handle, "ish_ffi_callback_reject_async", error_out))) { ish_go_unload(lib, handle); return NULL; }
+    if (!(lib->ish_ffi_callback_chunk = (__typeof__(&ish_ffi_callback_chunk))load_symbol(handle, "ish_ffi_callback_chunk", error_out))) { ish_go_unload(lib, handle); return NULL; }
+    if (!(lib->ish_ffi_cancellation_token_create = (__typeof__(&ish_ffi_cancellation_token_create))load_symbol(handle, "ish_ffi_cancellation_token_create", error_out))) { ish_go_unload(lib, handle); return NULL; }
+    if (!(lib->ish_ffi_cancellation_token_cancel_id = (__typeof__(&ish_ffi_cancellation_token_cancel_id))load_symbol(handle, "ish_ffi_cancellation_token_cancel_id", error_out))) { ish_go_unload(lib, handle); return NULL; }
+    if (!(lib->ish_ffi_cancellation_token_release = (__typeof__(&ish_ffi_cancellation_token_release))load_symbol(handle, "ish_ffi_cancellation_token_release", error_out))) { ish_go_unload(lib, handle); return NULL; }
+    if (!(lib->ish_ffi_spawn_completion = (__typeof__(&ish_ffi_spawn_completion))load_symbol(handle, "ish_ffi_spawn_completion", error_out))) { ish_go_unload(lib, handle); return NULL; }
+    if (!(lib->ish_ffi_async_jobs_open_fleet_completion = (__typeof__(&ish_ffi_async_jobs_open_fleet_completion))load_symbol(handle, "ish_ffi_async_jobs_open_fleet_completion", error_out))) { ish_go_unload(lib, handle); return NULL; }
+    if (!(lib->ish_ffi_http_server_open_completion = (__typeof__(&ish_ffi_http_server_open_completion))load_symbol(handle, "ish_ffi_http_server_open_completion", error_out))) { ish_go_unload(lib, handle); return NULL; }
+    if (!(lib->ish_ffi_persistence_open_connector_completion = (__typeof__(&ish_ffi_persistence_open_connector_completion))load_symbol(handle, "ish_ffi_persistence_open_connector_completion", error_out))) { ish_go_unload(lib, handle); return NULL; }
     return lib;
 }
 
-void ish_go_close(IshLib *lib) {
-    if (!lib) {
-        return;
+static char *with_hint(char *error) {
+    char *text = message("%s; set ISH_NATIVE_LIBRARY or pass the library path%s", error, "");
+    free(error);
+    return text;
+}
+
+IshLib *ish_go_load(const char *explicit_path, char **error_out) {
+    *error_out = NULL;
+    ISH_LOCK();
+    char given[4096];
+    trimmed(explicit_path ? explicit_path : "", given, sizeof given);
+    if (ish_loaded) {
+        if (given[0] && !same_file(given, ish_loaded_path)) {
+            *error_out = message("libish_core is already loaded from %s; a process loads one library (asked for %s)", ish_loaded_path, given);
+            ISH_UNLOCK();
+            return NULL;
+        }
+        ISH_UNLOCK();
+        return ish_loaded;
     }
-#ifdef _WIN32
-    FreeLibrary(lib->handle);
-#else
-    dlclose(lib->handle);
-#endif
-    free(lib);
+    char path[4096];
+    const char *chosen = locate(explicit_path, path, sizeof path, error_out);
+    IshLib *lib = chosen ? open_library(chosen, error_out) : NULL;
+    if (!lib && chosen) *error_out = with_hint(*error_out);
+    if (lib) {
+        unsigned int abi = lib->ish_ffi_abi_version();
+        if ((abi >> 16) != ISH_ABI_MAJOR || (abi & 0xFFFFu) < ISH_ABI_MINOR) {
+            char hex[16];
+            snprintf(hex, sizeof hex, "%08X", abi);
+            *error_out = message("unsupported ISH ABI version 0x%s; this SDK needs major " "4" ", minor >= " "0" "%s", hex, "");
+            free(lib);
+            lib = NULL;
+        }
+    }
+    if (lib) {
+        ish_loaded = lib;
+        strncpy(ish_loaded_path, chosen, sizeof ish_loaded_path - 1);
+    }
+    ISH_UNLOCK();
+    return lib;
+}
+
+IshLib *ish_go_loaded(void) {
+    ISH_LOCK();
+    IshLib *lib = ish_loaded;
+    ISH_UNLOCK();
+    return lib;
 }
 
 void ish_go_free(IshLib *lib, char *response) {
@@ -128,35 +202,23 @@ uint32_t ish_go_abi_version(IshLib *lib) {
     return lib->ish_ffi_abi_version();
 }
 
-char * ish_go_call(IshLib *lib, const char * operation, const char * payload_json) {
-    return lib->ish_ffi_call(operation, payload_json);
+char *ish_go_call(IshLib *lib, const char *operation, const char *payload) {
+    return lib->ish_ffi_call(operation, payload);
 }
 
-IshCancellationToken * ish_go_cancellation_token_new(IshLib *lib) {
-    return lib->ish_ffi_cancellation_token_new();
+int32_t ish_go_callback_complete(IshLib *lib, uint64_t id, const char *result) {
+    return lib->ish_ffi_callback_complete(id, result);
 }
 
-void ish_go_cancellation_token_cancel(IshLib *lib, const IshCancellationToken * token) {
-    lib->ish_ffi_cancellation_token_cancel(token);
-}
-
-void ish_go_cancellation_token_free(IshLib *lib, IshCancellationToken * token) {
-    lib->ish_ffi_cancellation_token_free(token);
-}
-
-int32_t ish_go_callback_complete(IshLib *lib, uint64_t id, const char * result_json) {
-    return lib->ish_ffi_callback_complete(id, result_json);
-}
-
-int32_t ish_go_callback_fail(IshLib *lib, uint64_t id, const char * error_text) {
-    return lib->ish_ffi_callback_fail(id, error_text);
+int32_t ish_go_callback_fail(IshLib *lib, uint64_t id, const char *text) {
+    return lib->ish_ffi_callback_fail(id, text);
 }
 
 int32_t ish_go_callback_reject_async(IshLib *lib, uint64_t id) {
     return lib->ish_ffi_callback_reject_async(id);
 }
 
-int32_t ish_go_callback_chunk(IshLib *lib, uint64_t id, const char * text) {
+int32_t ish_go_callback_chunk(IshLib *lib, uint64_t id, const char *text) {
     return lib->ish_ffi_callback_chunk(id, text);
 }
 
@@ -172,43 +234,19 @@ int32_t ish_go_cancellation_token_release(IshLib *lib, uint64_t id) {
     return lib->ish_ffi_cancellation_token_release(id);
 }
 
-char *ish_go_agent_run_completion_v2(IshLib *lib, const char *payload, uintptr_t user, const IshCancellationToken *token, uint32_t callback_timeout_ms, uint32_t handlers) {
-    return lib->ish_ffi_agent_run_completion_v2(payload, (ish_completion_callback)goIshCompletion, (void *)user, token, callback_timeout_ms, handlers);
+int32_t ish_go_spawn_completion(IshLib *lib, const char *entry, const char *payload, uintptr_t user, uint64_t token_id, uint32_t timeout_ms, uint32_t handlers) {
+    return lib->ish_ffi_spawn_completion(entry, payload, NULL, (ish_completion_callback)goIshCompletion, (void *)user, token_id, timeout_ms, handlers);
 }
 
-char *ish_go_workflow_graph_run_completion(IshLib *lib, const char *payload, uintptr_t user, const IshCancellationToken *token, uint32_t callback_timeout_ms, uint32_t handlers) {
-    return lib->ish_ffi_workflow_graph_run_completion(payload, (ish_completion_callback)goIshCompletion, (void *)user, token, callback_timeout_ms);
+char *ish_go_async_jobs_open_fleet_completion(IshLib *lib, const char *payload, uintptr_t user, uint32_t timeout_ms) {
+    return lib->ish_ffi_async_jobs_open_fleet_completion(payload, (ish_completion_callback)goIshCompletion, (void *)user, timeout_ms);
 }
 
-char *ish_go_workflow_sequence_run_completion(IshLib *lib, const char *payload, uintptr_t user, const IshCancellationToken *token, uint32_t callback_timeout_ms, uint32_t handlers) {
-    return lib->ish_ffi_workflow_sequence_run_completion(payload, (ish_completion_callback)goIshCompletion, (void *)user, token, callback_timeout_ms);
+char *ish_go_http_server_open_completion(IshLib *lib, const char *payload, uintptr_t user, uint32_t timeout_ms) {
+    return lib->ish_ffi_http_server_open_completion(payload, (ish_completion_callback)goIshCompletion, (void *)user, timeout_ms);
 }
 
-char *ish_go_workflow_callback_step_run_completion(IshLib *lib, const char *payload, uintptr_t user, const IshCancellationToken *token, uint32_t callback_timeout_ms, uint32_t handlers) {
-    return lib->ish_ffi_workflow_callback_step_run_completion(payload, (ish_completion_callback)goIshCompletion, (void *)user, token, callback_timeout_ms);
-}
-
-char *ish_go_transactional_side_effect_run_completion(IshLib *lib, const char *payload, uintptr_t user, const IshCancellationToken *token, uint32_t callback_timeout_ms, uint32_t handlers) {
-    return lib->ish_ffi_transactional_side_effect_run_completion(payload, (ish_completion_callback)goIshCompletion, (void *)user, token, callback_timeout_ms);
-}
-
-char *ish_go_persistence_open_connector_completion(IshLib *lib, const char *payload, uintptr_t user, const IshCancellationToken *token, uint32_t callback_timeout_ms, uint32_t handlers) {
-    return lib->ish_ffi_persistence_open_connector_completion(payload, (ish_completion_callback)goIshCompletion, (void *)user, callback_timeout_ms);
-}
-
-char *ish_go_async_jobs_open_fleet_completion(IshLib *lib, const char *payload, uintptr_t user, const IshCancellationToken *token, uint32_t callback_timeout_ms, uint32_t handlers) {
-    return lib->ish_ffi_async_jobs_open_fleet_completion(payload, (ish_completion_callback)goIshCompletion, (void *)user, callback_timeout_ms);
-}
-
-char *ish_go_http_server_open_completion(IshLib *lib, const char *payload, uintptr_t user, const IshCancellationToken *token, uint32_t callback_timeout_ms, uint32_t handlers) {
-    return lib->ish_ffi_http_server_open_completion(payload, (ish_completion_callback)goIshCompletion, (void *)user, callback_timeout_ms);
-}
-
-char *ish_go_host_callback_open_completion(IshLib *lib, const char *payload, uintptr_t user, const IshCancellationToken *token, uint32_t callback_timeout_ms, uint32_t handlers) {
-    return lib->ish_ffi_host_callback_open_completion(payload, (ish_completion_callback)goIshCompletion, (void *)user, callback_timeout_ms);
-}
-
-char *ish_go_call_with_completion_handlers(IshLib *lib, const char *payload, uintptr_t user, const IshCancellationToken *token, uint32_t callback_timeout_ms, uint32_t handlers) {
-    return lib->ish_ffi_call_with_completion_handlers(payload, (ish_completion_callback)goIshCompletion, (void *)user, token);
+char *ish_go_persistence_open_connector_completion(IshLib *lib, const char *payload, uintptr_t user, uint32_t timeout_ms) {
+    return lib->ish_ffi_persistence_open_connector_completion(payload, (ish_completion_callback)goIshCompletion, (void *)user, timeout_ms);
 }
 

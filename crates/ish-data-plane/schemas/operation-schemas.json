@@ -2,7 +2,7 @@
   "abi_version": "1.16",
   "schema_dialect": "https://json-schema.org/draft/2020-12/schema",
   "coverage": "partial",
-  "covered_operation_count": 79,
+  "covered_operation_count": 78,
   "enforcement": "request validation is available through abi.validate; normal calls retain compatibility defaults",
   "operations": {
     "abi.schema": {
@@ -61,8 +61,7 @@
         "title": "ISH abi.validate request payload",
         "type": "object",
         "required": [
-          "operation",
-          "payload"
+          "operation"
         ],
         "properties": {
           "operation": {
@@ -277,7 +276,7 @@
                 "staged": {
                   "type": "boolean",
                   "default": false,
-                  "description": "Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after, discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`. Requires bit 8 of the `handlers` mask of ish_ffi_agent_*_completion_v2."
+                  "description": "Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after, discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`. Rust mints the invocation token (`ish-inv-<n>`) and sends it as `token` with the prepare request; the host keeps its invocation state under it and every later stage carries it (a token in the prepare answer is ignored); the prepare answer is {arguments?}. Requires bit 8 of the `handlers` mask of ish_ffi_agent_*_completion_v2."
                 },
                 "unfoldable": {
                   "type": "boolean",
@@ -370,7 +369,7 @@
                 "staged": {
                   "type": "boolean",
                   "default": false,
-                  "description": "Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after, discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`. Requires bit 8 of the `handlers` mask of ish_ffi_agent_*_completion_v2."
+                  "description": "Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after, discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`. Rust mints the invocation token (`ish-inv-<n>`) and sends it as `token` with the prepare request; the host keeps its invocation state under it and every later stage carries it (a token in the prepare answer is ignored); the prepare answer is {arguments?}. Requires bit 8 of the `handlers` mask of ish_ffi_agent_*_completion_v2."
                 },
                 "unfoldable": {
                   "type": "boolean",
@@ -1161,6 +1160,16 @@
           },
           "skill_prompt": {
             "type": "string"
+          },
+          "host_warnings": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Warnings a host runner collected (agent.host_runner.prepare warnings); returned as warnings on the result."
           }
         },
         "additionalProperties": true,
@@ -1559,7 +1568,14 @@
               }
             }
           },
-          "data": {}
+          "data": {},
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The request's host_warnings (an empty array when none)."
+          }
         },
         "additionalProperties": true
       }
@@ -3882,37 +3898,6 @@
           }
         },
         "additionalProperties": false
-      }
-    },
-    "events.durable_mailbox.close": {
-      "request_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH events.durable_mailbox.close request payload",
-        "type": "object",
-        "required": [
-          "handle"
-        ],
-        "properties": {
-          "handle": {
-            "type": "string",
-            "description": "Handle returned by events.durable_mailbox.open."
-          }
-        },
-        "additionalProperties": false
-      },
-      "response_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH events.durable_mailbox.close response data",
-        "type": "object",
-        "required": [
-          "closed"
-        ],
-        "properties": {
-          "closed": {
-            "type": "boolean"
-          }
-        },
-        "additionalProperties": true
       }
     },
     "events.durable_mailbox.open": {

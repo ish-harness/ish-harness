@@ -48,6 +48,15 @@ pub(super) const OPERATIONS: &[&str] = &[
     "sandbox.resolve",
 ];
 
+/// A host stream consumer's demand (a Reactive Streams `request(n)`): a positive integer, else
+/// `invalid_argument` with the message 'request must be positive'.
+pub(super) fn positive_demand(demand: &Value) -> Result<i64, String> {
+    match demand.as_i64() {
+        Some(demand) if demand > 0 => Ok(demand),
+        _ => Err(super::invalid_argument("request must be positive")),
+    }
+}
+
 fn handle(args: &Value) -> &str {
     args.get("handle").and_then(Value::as_str).unwrap_or("")
 }
@@ -283,11 +292,8 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
             Ok(json!({"json": crate::engine::extract_structured_json(content)?}))
         }
         "stream.demand.validate" => {
-            let demand = required(args, op, "demand")?;
-            match demand.as_i64() {
-                Some(demand) if demand > 0 => Ok(json!({"demand": demand})),
-                _ => Err(super::invalid_argument("request must be positive")),
-            }
+            let demand = positive_demand(required(args, op, "demand")?)?;
+            Ok(json!({"demand": demand}))
         }
         "trace.context.parse_headers" => {
             let value = required(args, op, "trace_context")?;

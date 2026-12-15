@@ -11,7 +11,7 @@
     <RootNamespace>Ish.Harness</RootNamespace>
     <AssemblyName>Ish.Harness</AssemblyName>
     <PackageId>Ish.Harness</PackageId>
-    <Version>0.1.5</Version>
+    <Version>0.1.6</Version>
     <Description>Native .NET bindings for the ISH agent runtime, generated from the Rust core's published specs.</Description>
     <Authors>ISH Contributors</Authors>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>

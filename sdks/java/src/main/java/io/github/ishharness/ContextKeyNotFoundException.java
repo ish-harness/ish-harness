@@ -2,28 +2,27 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) context_key_not_found (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). context.read_formatted, context.search_formatted: the context store has no such key. The error text is "Key '&lt;key&gt;' not found in context store"; details.message is "Key '&lt;key&gt;' not found.". */
+/** context.read_formatted, context.search_formatted: the context store has no such key. The error text is "Key '&lt;key&gt;' not found in context store"; details.message is "Key '&lt;key&gt;' not found.". */
 public final class ContextKeyNotFoundException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'context_key_not_found': Rust reads the code and details from the failure report of the callback that throws it. */
-  public ContextKeyNotFoundException(String message, JsonNode details) {
-    this(message, details, null);
+  /** A ContextKeyNotFound error (code context_key_not_found). */
+  public ContextKeyNotFoundException(String message) {
+    super(message, "context_key_not_found");
   }
 
-  /** A host-raised failure with code 'context_key_not_found' and a cause. */
-  public ContextKeyNotFoundException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "context_key_not_found", details, cause);
+  /** A ContextKeyNotFound error (code context_key_not_found) with its details. */
+  public ContextKeyNotFoundException(String message, ContextKeyNotFoundDetails details) {
+    super(message, "context_key_not_found", Json.readMap(Json::asJson).apply(ContextKeyNotFoundDetails.encode(details)));
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  ContextKeyNotFoundException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
+  ContextKeyNotFoundException(String message, String code, Map<String, JsonNode> details) {
+    super(message, code, details);
   }
 
-  /** The details member 'message', or null when the envelope has none. */
-  public String detailMessage() {
-    return detailText("message");
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public ContextKeyNotFoundDetails typedDetails() {
+    return ContextKeyNotFoundDetails.decode(Json.mapOf(Json::same).apply(details));
   }
 }

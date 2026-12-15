@@ -14,7 +14,7 @@ SPEC.loader.exec_module(checker)
 
 class PortableAbiParityTests(unittest.TestCase):
     def test_operation_in_comments_does_not_count_but_call_literal_does(self):
-        source = '// client.invoke("server.route", {})\nclient.invoke("server.response_plan", {});\n'
+        source = '// client.call("server.route", {})\nclient.call("server.response_plan", {});\n'
         cleaned = checker.without_comments("typescript", source)
         self.assertNotIn('"server.route"', cleaned)
         self.assertIn('"server.response_plan"', cleaned)
@@ -24,13 +24,13 @@ class PortableAbiParityTests(unittest.TestCase):
             root = Path(directory)
             (root / "wrapper.py").write_text(
                 'def unused():\n    return "server.route"\n'
-                'def invoke_core(name):\n    return _ish_core.invoke(name)\n'
+                'def invoke_core(name):\n    return _kernel.call(name)\n'
                 'def route(client):\n    return invoke_core("server.route")\n'
             )
             self.assertTrue(checker.operation_reaches_binding("python", root, "server.route"))
             (root / "wrapper.py").write_text(
                 'def unused():\n    return "server.route"\n'
-                'def invoke_core(name):\n    return _ish_core.invoke(name)\n'
+                'def invoke_core(name):\n    return _kernel.call(name)\n'
             )
             self.assertFalse(checker.operation_reaches_binding("python", root, "server.route"))
 

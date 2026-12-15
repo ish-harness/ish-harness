@@ -101,3 +101,4 @@ obj/
 # Generated SDK conformance run reports
 generated/conformance/results*.json
 .claude/worktrees/
+.ishlib/

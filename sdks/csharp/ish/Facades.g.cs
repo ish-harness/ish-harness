@@ -2,2694 +2,6722 @@
 #nullable enable
 
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace Ish.Harness;
 
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle.</summary>
-public sealed partial class AGUIEvent
+/// <summary>The PersistenceStore class: persistence.</summary>
+public sealed class PersistenceStore : IDisposable, IAsyncDisposable
 {
-    private readonly IshClient client;
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+    private readonly PersistenceCreateResponse? _created;
 
-    /// <summary>The facade over the client.</summary>
-    public AGUIEvent(IshClient client, AguiEventValidateRequestEventType eventType, object? data = null, double? timestamp = null)
+    private PersistenceStore(IshClient client, HandleCell handle, object? options, PersistenceCreateResponse? created)
     {
-        this.client = Functions.RequireClient(client);
-        EventType = eventType;
-        Data = data;
-        Timestamp = timestamp;
+        _client = client;
+        _handle = handle;
+        _created = created;
     }
 
-    /// <summary>The 'event_type' member every request gets unless it sets its own.</summary>
-    public AguiEventValidateRequestEventType EventType { get; }
-
-    /// <summary>The 'data' member every request gets unless it sets its own.</summary>
-    public object? Data { get; }
-
-    /// <summary>The 'timestamp' member every request gets unless it sets its own.</summary>
-    public double? Timestamp { get; }
-
-
-    /// <summary>Calls Rust operation 'agui.event.validate'.</summary>
-    public AguiEventValidateResponse Validate(AguiEventValidateRequest req)
+    /// <summary>Creates the handle (`persistence.create`) and owns it.</summary>
+    public static PersistenceStore Create(IshClient client, PersistenceCreateRequest request, CancellationToken cancellationToken = default)
     {
-        var r = req;
-        return client.AguiEventValidate(r with { EventType = EqualityComparer<AguiEventValidateRequestEventType>.Default.Equals(r.EventType, default) ? EventType : r.EventType, Data = r.Data ?? Data, Timestamp = r.Timestamp ?? Timestamp });
+        var response = client.Call<PersistenceCreateResponse>("persistence.create", request, cancellationToken);
+        return new PersistenceStore(client, new HandleCell(response.Handle, true, "PersistenceStore"), null, response);
     }
 
-    /// <summary>Calls Rust operation 'agui.event.sse'. Returns the response's 'sse' field.</summary>
-    public string? ToSse(AguiEventSseRequest req)
-    {
-        var r = req;
-        return client.AguiEventSse(r with { EventType = EqualityComparer<AguiEventSseRequestEventType>.Default.Equals(r.EventType, default) ? (AguiEventSseRequestEventType)EventType : r.EventType, Data = r.Data ?? Data, Timestamp = r.Timestamp ?? Timestamp }).Sse;
-    }
-}
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<PersistenceStore> CreateAsync(IshClient client, PersistenceCreateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
 
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust agui_stream handle: the handle member of every request is filled by the facade and Dispose releases it.</summary>
-public sealed partial class AGUIStream : IDisposable
-{
-    private readonly IshClient client;
-    private int _disposed;
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static PersistenceStore Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "PersistenceStore"), null, null);
 
-    /// <summary>Calls Rust operation 'agui.stream.create' and owns the returned handle.</summary>
-    public AGUIStream(IshClient client) : this(client, client.AguiStreamCreate(new AguiStreamCreateRequest()).Handle)
-    {
-    }
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
 
-    private AGUIStream(IshClient client, string handle)
-    {
-        this.client = Functions.RequireClient(client);
-        Handle = handle;
-    }
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
 
-    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>
-    public static AGUIStream FromHandle(IshClient client, string handle) => new(client, handle);
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
 
-    /// <summary>The Rust handle id.</summary>
-    public string Handle { get; }
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
 
-    // The client, for facades that borrow this facade's handle.
-    internal IshClient Client => client;
-
-    /// <summary>Releases the Rust handle (operation 'handle.close'); later calls are no-ops.</summary>
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.HandleClose(new HandleCloseRequest { Handle = Handle });
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
     }
 
-    /// <summary>Calls Rust operation 'agui.stream.emit'. The handle member of req is set by the facade. Returns the response's 'timestamp' field.</summary>
-    public double Emit(AguiStreamEmitRequest req) => client.AguiStreamEmit(req with { Handle = Handle }).Timestamp;
+    /// <summary>`db_path` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public string? DbPath => _created?.DbPath;
 
-    /// <summary>Calls Rust operation 'agui.stream.receive'. The handle member of req is set by the facade.</summary>
-    public AguiStreamReceiveResponse Receive(AguiStreamReceiveRequest? req = null) => client.AguiStreamReceive((req ?? new AguiStreamReceiveRequest()) with { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'agui.stream.close'. Returns the response's 'closed' field.</summary>
-    public bool CloseStream() => client.AguiStreamClose(new AguiStreamCloseRequest { Handle = Handle }).Closed;
-}
-
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust agents_md handle: the handle member of every request is filled by the facade and Dispose releases it.</summary>
-public sealed partial class AgentsMdMemory : IDisposable
-{
-    private readonly IshClient client;
-    private int _disposed;
-
-    /// <summary>Calls Rust operation 'agents_md.create' and owns the returned handle.</summary>
-    public AgentsMdMemory(IshClient client, AgentsMdCreateRequest? req = null) : this(client, client.AgentsMdCreate((req ?? new AgentsMdCreateRequest())))
+    public PersistenceAwaitDurableAckResponse AwaitDurableAck(PersistenceAwaitDurableAckRequest request, CancellationToken cancellationToken = default)
     {
-    }
-
-    private AgentsMdMemory(IshClient client, AgentsMdCreateResponse created) : this(client, created.Handle)
-    {
-        Path = created.Path;
-    }
-
-    private AgentsMdMemory(IshClient client, string handle)
-    {
-        this.client = Functions.RequireClient(client);
-        Handle = handle;
-    }
-
-    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>
-    public static AgentsMdMemory FromHandle(IshClient client, string handle) => new(client, handle);
-
-    /// <summary>The Rust handle id.</summary>
-    public string Handle { get; }
-
-    // The client, for facades that borrow this facade's handle.
-    internal IshClient Client => client;
-
-    /// <summary>The 'path' field of the creator's response; null when Rust returned none.</summary>
-    public string? Path { get; }
-
-    /// <summary>Releases the Rust handle (operation 'handle.close'); later calls are no-ops.</summary>
-    public void Dispose()
-    {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.HandleClose(new HandleCloseRequest { Handle = Handle });
-    }
-
-    /// <summary>Calls Rust operation 'agents_md.load'. Returns the response's 'content' field.</summary>
-    public string Load() => client.AgentsMdLoad(new AgentsMdLoadRequest { Handle = Handle }).Content;
-
-    /// <summary>Calls Rust operation 'agents_md.append'. The handle member of req is set by the facade.</summary>
-    public void Append(AgentsMdAppendRequest? req = null) => client.AgentsMdAppend((req ?? new AgentsMdAppendRequest()) with { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'agents_md.append_pitfall'. The handle member of req is set by the facade.</summary>
-    public void AppendPitfall(AgentsMdAppendPitfallRequest? req = null) => client.AgentsMdAppendPitfall((req ?? new AgentsMdAppendPitfallRequest()) with { Handle = Handle });
-}
-
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust approval_session handle: the handle member of every request is filled by the facade and Dispose releases it.</summary>
-public sealed partial class ApprovalResumeSession : IDisposable
-{
-    private readonly IshClient client;
-    private int _disposed;
-
-    /// <summary>Calls Rust operation 'approval.resume.session.begin' and owns the returned handle.</summary>
-    public ApprovalResumeSession(IshClient client, ApprovalResumeSessionBeginRequest req, PersistenceStore? persistence = null) : this(client, client.ApprovalResumeSessionBegin(req with { PersistenceHandle = persistence?.Handle ?? req.PersistenceHandle }).Handle)
-    {
-    }
-
-    private ApprovalResumeSession(IshClient client, string handle)
-    {
-        this.client = Functions.RequireClient(client);
-        Handle = handle;
-    }
-
-    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>
-    public static ApprovalResumeSession FromHandle(IshClient client, string handle) => new(client, handle);
-
-    /// <summary>The Rust handle id.</summary>
-    public string Handle { get; }
-
-    // The client, for facades that borrow this facade's handle.
-    internal IshClient Client => client;
-
-    /// <summary>Releases the Rust handle (operation 'handle.close'); later calls are no-ops.</summary>
-    public void Dispose()
-    {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.HandleClose(new HandleCloseRequest { Handle = Handle });
-    }
-
-    /// <summary>Calls Rust operation 'approval.resume.session.state'.</summary>
-    public ApprovalResumeSessionStateResponse State() => client.ApprovalResumeSessionState(new ApprovalResumeSessionStateRequest { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'approval.resume.session.save_progress'. The handle member of req is set by the facade.</summary>
-    public ApprovalResumeSessionSaveProgressResponse SaveProgress(ApprovalResumeSessionSaveProgressRequest req) => client.ApprovalResumeSessionSaveProgress(req with { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'approval.resume.session.finish'. The handle member of req is set by the facade. Returns the response's 'finished' field.</summary>
-    public bool Finish(ApprovalResumeSessionFinishRequest? req = null) => client.ApprovalResumeSessionFinish((req ?? new ApprovalResumeSessionFinishRequest()) with { Handle = Handle }).Finished;
-
-    /// <summary>Calls Rust operation 'approval.resume.session.inspect'. The handle member of req is set by the facade.</summary>
-    public ApprovalResumeSessionInspectResponse Inspect(ApprovalResumeSessionInspectRequest? req = null) => client.ApprovalResumeSessionInspect((req ?? new ApprovalResumeSessionInspectRequest()) with { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'approval.resume.session.settle'. The handle member of req is set by the facade.</summary>
-    public ApprovalResumeSessionSettleResponse Settle(ApprovalResumeSessionSettleRequest req) => client.ApprovalResumeSessionSettle(req with { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'approval.resume.history'. Returns the response's 'history' field.</summary>
-    public IReadOnlyList<object?> History(ApprovalResumeHistoryRequest req) => client.ApprovalResumeHistory(req).History;
-}
-
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust async_jobs handle: the handle member of every request is filled by the facade and Dispose releases it.</summary>
-public sealed partial class AsyncJobStore : IDisposable
-{
-    private readonly IshClient client;
-    private int _disposed;
-
-    /// <summary>Calls Rust operation 'async_jobs.create' and owns the returned handle.</summary>
-    public AsyncJobStore(IshClient client, AsyncJobsCreateRequest? req = null) : this(client, client.AsyncJobsCreate((req ?? new AsyncJobsCreateRequest())).Handle)
-    {
-    }
-
-    private AsyncJobStore(IshClient client, string handle)
-    {
-        this.client = Functions.RequireClient(client);
-        Handle = handle;
-    }
-
-    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>
-    public static AsyncJobStore FromHandle(IshClient client, string handle) => new(client, handle);
-
-    /// <summary>The Rust handle id.</summary>
-    public string Handle { get; }
-
-    // The client, for facades that borrow this facade's handle.
-    internal IshClient Client => client;
-
-    /// <summary>Releases the Rust handle (operation 'handle.close'); later calls are no-ops.</summary>
-    public void Dispose()
-    {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.HandleClose(new HandleCloseRequest { Handle = Handle });
-    }
-
-    /// <summary>Calls Rust operation 'async_jobs.launch'. The handle member of req is set by the facade. Returns the response's 'job' field.</summary>
-    public AsyncJobsLaunchResponseJob Launch(AsyncJobsLaunchRequest? req = null) => client.AsyncJobsLaunch((req ?? new AsyncJobsLaunchRequest()) with { Handle = Handle }).Job;
-
-    /// <summary>Calls Rust operation 'async_jobs.get'. The handle member of req is set by the facade. Returns the response's 'job' field.</summary>
-    public AsyncJobsGetResponseJob? Get(AsyncJobsGetRequest? req = null) => client.AsyncJobsGet((req ?? new AsyncJobsGetRequest()) with { Handle = Handle }).Job;
-
-    /// <summary>Calls Rust operation 'async_jobs.list'. Returns the response's 'jobs' field.</summary>
-    public IReadOnlyList<AsyncJobsListResponseJobsItem> List() => client.AsyncJobsList(new AsyncJobsListRequest { Handle = Handle }).Jobs;
-
-    /// <summary>Calls Rust operation 'async_jobs.update'. The handle member of req is set by the facade. Returns the response's 'job' field.</summary>
-    public AsyncJobsUpdateResponseJob Update(AsyncJobsUpdateRequest? req = null) => client.AsyncJobsUpdate((req ?? new AsyncJobsUpdateRequest()) with { Handle = Handle }).Job;
-
-    /// <summary>Calls Rust operation 'async_jobs.complete'. The handle member of req is set by the facade. Returns the response's 'job' field.</summary>
-    public AsyncJobsCompleteResponseJob Complete(AsyncJobsCompleteRequest? req = null) => client.AsyncJobsComplete((req ?? new AsyncJobsCompleteRequest()) with { Handle = Handle }).Job;
-
-    /// <summary>Calls Rust operation 'async_jobs.fail'. The handle member of req is set by the facade. Returns the response's 'job' field.</summary>
-    public AsyncJobsFailResponseJob Fail(AsyncJobsFailRequest? req = null) => client.AsyncJobsFail((req ?? new AsyncJobsFailRequest()) with { Handle = Handle }).Job;
-
-    /// <summary>Calls Rust operation 'async_jobs.cancel'. The handle member of req is set by the facade. Returns the response's 'job' field.</summary>
-    public AsyncJobsCancelResponseJob Cancel(AsyncJobsCancelRequest? req = null) => client.AsyncJobsCancel((req ?? new AsyncJobsCancelRequest()) with { Handle = Handle }).Job;
-
-    /// <summary>Calls Rust operation 'async_jobs.reconcile'. The handle member of req is set by the facade. Returns the response's 'job' field.</summary>
-    public AsyncJobsReconcileResponseJob Reconcile(AsyncJobsReconcileRequest req) => client.AsyncJobsReconcile(req with { Handle = Handle }).Job;
-
-    /// <summary>Calls Rust operation 'async_jobs.claim'. The handle member of req is set by the facade. Returns the response's 'job' field.</summary>
-    public IReadOnlyDictionary<string, object?>? Claim(AsyncJobsClaimRequest req) => client.AsyncJobsClaim(req with { Handle = Handle }).Job;
-
-    /// <summary>Calls Rust operation 'async_jobs.renew'. The handle member of req is set by the facade. Returns the response's 'job' field.</summary>
-    public IReadOnlyDictionary<string, object?> Renew(AsyncJobsRenewRequest req) => client.AsyncJobsRenew(req with { Handle = Handle }).Job;
-
-    /// <summary>Calls Rust operation 'async_jobs.release'. The handle member of req is set by the facade. Returns the response's 'released' field.</summary>
-    public bool ReleaseClaim(AsyncJobsReleaseRequest req) => client.AsyncJobsRelease(req with { Handle = Handle }).Released;
-
-    /// <summary>Calls Rust operation 'async_jobs.complete_claimed'. The handle member of req is set by the facade. Returns the response's 'job' field.</summary>
-    public IReadOnlyDictionary<string, object?> CompleteClaimed(AsyncJobsCompleteClaimedRequest req) => client.AsyncJobsCompleteClaimed(req with { Handle = Handle }).Job;
-
-    /// <summary>Calls Rust operation 'async_jobs.fail_claimed'. The handle member of req is set by the facade. Returns the response's 'job' field.</summary>
-    public IReadOnlyDictionary<string, object?> FailClaimed(AsyncJobsFailClaimedRequest req) => client.AsyncJobsFailClaimed(req with { Handle = Handle }).Job;
-
-    /// <summary>Calls Rust operation 'async_jobs.cancel_claimed'. The handle member of req is set by the facade. Returns the response's 'job' field.</summary>
-    public IReadOnlyDictionary<string, object?> CancelClaimed(AsyncJobsCancelClaimedRequest req) => client.AsyncJobsCancelClaimed(req with { Handle = Handle }).Job;
-
-    /// <summary>Calls Rust operation 'async_jobs.update_claimed'. The handle member of req is set by the facade. Returns the response's 'job' field.</summary>
-    public IReadOnlyDictionary<string, object?> UpdateClaimed(AsyncJobsUpdateClaimedRequest req) => client.AsyncJobsUpdateClaimed(req with { Handle = Handle }).Job;
-
-    /// <summary>Calls Rust operation 'async_jobs.callback_result'. The handle member of req is set by the facade.</summary>
-    public AsyncJobsCallbackResultResponse CallbackResult(AsyncJobsCallbackResultRequest req) => client.AsyncJobsCallbackResult(req with { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'async_jobs.tool_action'. The handle member of req is set by the facade.</summary>
-    public AsyncJobsToolActionResponse ToolAction(AsyncJobsToolActionRequest req) => client.AsyncJobsToolAction(req with { Handle = Handle });
-}
-
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust bm25 handle: the handle member of every request is filled by the facade and Dispose releases it.</summary>
-public sealed partial class BM25Index : IDisposable
-{
-    private readonly IshClient client;
-    private int _disposed;
-
-    /// <summary>Calls Rust operation 'bm25.create' and owns the returned handle.</summary>
-    public BM25Index(IshClient client, Bm25CreateRequest? req = null) : this(client, client.Bm25Create((req ?? new Bm25CreateRequest())).Handle)
-    {
-    }
-
-    private BM25Index(IshClient client, string handle)
-    {
-        this.client = Functions.RequireClient(client);
-        Handle = handle;
-    }
-
-    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>
-    public static BM25Index FromHandle(IshClient client, string handle) => new(client, handle);
-
-    /// <summary>The Rust handle id.</summary>
-    public string Handle { get; }
-
-    // The client, for facades that borrow this facade's handle.
-    internal IshClient Client => client;
-
-    /// <summary>Releases the Rust handle (operation 'handle.close'); later calls are no-ops.</summary>
-    public void Dispose()
-    {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.HandleClose(new HandleCloseRequest { Handle = Handle });
-    }
-
-    /// <summary>Calls Rust operation 'bm25.add'. The handle member of req is set by the facade. Returns the response's 'doc_id' field.</summary>
-    public long AddDocument(Bm25AddRequest req) => client.Bm25Add(req with { Handle = Handle }).DocId;
-
-    /// <summary>Calls Rust operation 'bm25.num_docs'. Returns the response's 'num_docs' field.</summary>
-    public long NumDocs() => client.Bm25NumDocs(new Bm25NumDocsRequest { Handle = Handle }).NumDocs;
-
-    /// <summary>Calls Rust operation 'bm25.search'. The handle member of req is set by the facade. Returns the response's 'results' field.</summary>
-    public IReadOnlyList<Bm25SearchResponseResultsItem> Search(Bm25SearchRequest req) => client.Bm25Search(req with { Handle = Handle }).Results;
-
-    /// <summary>Calls Rust operation 'bm25.tokenize'. The handle member of req is set by the facade. Returns the response's 'tokens' field.</summary>
-    public IReadOnlyList<string> Tokenize(Bm25TokenizeRequest req) => client.Bm25Tokenize(req with { Handle = Handle }).Tokens;
-}
-
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust blob_table handle: the handle member of every request is filled by the facade and Dispose releases it.</summary>
-public sealed partial class BlobTable : IDisposable
-{
-    private readonly IshClient client;
-    private int _disposed;
-
-    /// <summary>Calls Rust operation 'data.blob.create' and owns the returned handle.</summary>
-    public BlobTable(IshClient client, DataBlobCreateRequest? req = null) : this(client, client.DataBlobCreate((req ?? new DataBlobCreateRequest())).Handle ?? throw new IshException("data.blob.create returned no handle"))
-    {
-    }
-
-    private BlobTable(IshClient client, string handle)
-    {
-        this.client = Functions.RequireClient(client);
-        Handle = handle;
-    }
-
-    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>
-    public static BlobTable FromHandle(IshClient client, string handle) => new(client, handle);
-
-    /// <summary>The Rust handle id.</summary>
-    public string Handle { get; }
-
-    // The client, for facades that borrow this facade's handle.
-    internal IshClient Client => client;
-
-    /// <summary>Releases the Rust handle (operation 'handle.close'); later calls are no-ops.</summary>
-    public void Dispose()
-    {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.HandleClose(new HandleCloseRequest { Handle = Handle });
-    }
-
-    /// <summary>Calls Rust operation 'data.blob.store'. The handle member of req is set by the facade.</summary>
-    public DataBlobStoreResponse Store(DataBlobStoreRequest? req = null) => client.DataBlobStore((req ?? new DataBlobStoreRequest()) with { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'data.blob.get'. The handle member of req is set by the facade.</summary>
-    public DataBlobGetResponse Get(DataBlobGetRequest req) => client.DataBlobGet(req with { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'data.blob.metadata'. The handle member of req is set by the facade. Returns the response's 'metadata' field: null when the reference is unknown.</summary>
-    public DataBlobMetadataResponseMetadata? Metadata(DataBlobMetadataRequest req) => client.DataBlobMetadata(req with { Handle = Handle }).Metadata;
-
-    /// <summary>Calls Rust operation 'data.blob.contains'. The handle member of req is set by the facade. Returns the response's 'contains' field.</summary>
-    public bool? Contains(DataBlobContainsRequest req) => client.DataBlobContains(req with { Handle = Handle }).Contains;
-
-    /// <summary>Calls Rust operation 'data.blob.path'. The handle member of req is set by the facade. Returns the response's 'path' field.</summary>
-    public string? GetPath(DataBlobPathRequest req) => client.DataBlobPath(req with { Handle = Handle }).Path;
-
-    /// <summary>Calls Rust operation 'data.blob.delete'. The handle member of req is set by the facade. Returns the response's 'deleted' field.</summary>
-    public bool Delete(DataBlobDeleteRequest req) => client.DataBlobDelete(req with { Handle = Handle }).Deleted;
-
-    /// <summary>Calls Rust operation 'data.blob.clear'.</summary>
-    public void Clear() => client.DataBlobClear(new DataBlobClearRequest { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'data.blob.clear_cache'.</summary>
-    public void ClearCache() => client.DataBlobClearCache(new DataBlobClearCacheRequest { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'data.blob.purge'.</summary>
-    public void Purge() => client.DataBlobPurge(new DataBlobPurgeRequest { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'data.blob.cache_stats'.</summary>
-    public DataBlobCacheStatsResponse CacheStats() => client.DataBlobCacheStats(new DataBlobCacheStatsRequest { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'data.blob.cache_stats'. Returns the response's 'cached_bytes' field.</summary>
-    public long? CachedBytes() => client.DataBlobCacheStats(new DataBlobCacheStatsRequest { Handle = Handle }).CachedBytes;
-
-    /// <summary>Calls Rust operation 'data.blob.cache_stats'. Returns the response's 'cache_capacity_bytes' field.</summary>
-    public long? CacheCapacityBytes() => client.DataBlobCacheStats(new DataBlobCacheStatsRequest { Handle = Handle }).CacheCapacityBytes;
-
-    /// <summary>Calls Rust operation 'data.blob.len'. Returns the response's 'len' field.</summary>
-    public long Len() => client.DataBlobLen(new DataBlobLenRequest { Handle = Handle }).Len;
-
-    /// <summary>Calls Rust operation 'data.blob.len'. Returns the response's 'is_empty' field.</summary>
-    public bool IsEmpty() => client.DataBlobLen(new DataBlobLenRequest { Handle = Handle }).IsEmpty;
-}
-
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust mailbox handle: the handle member of every request is filled by the facade and Dispose releases it.</summary>
-public sealed partial class BoundedMailbox : IDisposable
-{
-    private readonly IshClient client;
-    private int _disposed;
-
-    /// <summary>Calls Rust operation 'events.mailbox.create' and owns the returned handle.</summary>
-    public BoundedMailbox(IshClient client, EventsMailboxCreateRequest? req = null) : this(client, client.EventsMailboxCreate((req ?? new EventsMailboxCreateRequest())).Handle)
-    {
-    }
-
-    private BoundedMailbox(IshClient client, string handle)
-    {
-        this.client = Functions.RequireClient(client);
-        Handle = handle;
-    }
-
-    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>
-    public static BoundedMailbox FromHandle(IshClient client, string handle) => new(client, handle);
-
-    /// <summary>The Rust handle id.</summary>
-    public string Handle { get; }
-
-    // The client, for facades that borrow this facade's handle.
-    internal IshClient Client => client;
-
-    /// <summary>Releases the Rust handle (operation 'handle.close'); later calls are no-ops.</summary>
-    public void Dispose()
-    {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.HandleClose(new HandleCloseRequest { Handle = Handle });
-    }
-
-    /// <summary>Calls Rust operation 'events.mailbox.send'. The handle member of req is set by the facade. Returns the response's 'sequence' field.</summary>
-    public long Send(EventsMailboxSendRequest req) => client.EventsMailboxSend(req with { Handle = Handle }).Sequence;
-
-    /// <summary>Calls Rust operation 'events.mailbox.pop'. Returns the response's 'message' field.</summary>
-    public EventsMailboxPopResponseMessage? Pop() => client.EventsMailboxPop(new EventsMailboxPopRequest { Handle = Handle }).Message;
-
-    /// <summary>Calls Rust operation 'events.mailbox.stats'.</summary>
-    public EventsMailboxStatsResponse Stats() => client.EventsMailboxStats(new EventsMailboxStatsRequest { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'events.mailbox.delivery_gaps'. Returns the response's 'delivery_gaps' field.</summary>
-    public IReadOnlyList<EventsMailboxDeliveryGapsResponseDeliveryGapsItem> DrainDeliveryGaps() => client.EventsMailboxDeliveryGaps(new EventsMailboxDeliveryGapsRequest { Handle = Handle }).DeliveryGaps;
-
-    /// <summary>Calls Rust operation 'events.mailbox.telemetry_tags'. Returns the response's 'tags' field.</summary>
-    public EventsMailboxTelemetryTagsResponseTags StaticTelemetryTags(EventsMailboxTelemetryTagsRequest req) => client.EventsMailboxTelemetryTags(req).Tags;
-
-    /// <summary>Calls Rust operation 'events.mailbox.stats'. Returns the response's 'len' field.</summary>
-    public long Len() => client.EventsMailboxStats(new EventsMailboxStatsRequest { Handle = Handle }).Len;
-
-    /// <summary>Calls Rust operation 'events.mailbox.stats'. Returns the response's 'is_empty' field: true when len is 0 (same snapshot as len).</summary>
-    public bool IsEmpty() => client.EventsMailboxStats(new EventsMailboxStatsRequest { Handle = Handle }).IsEmpty;
-
-    /// <summary>Calls Rust operation 'events.mailbox.stats'. Returns the response's 'current_bytes' field.</summary>
-    public long CurrentBytes() => client.EventsMailboxStats(new EventsMailboxStatsRequest { Handle = Handle }).CurrentBytes;
-
-    /// <summary>Calls Rust operation 'events.mailbox.stats'. Returns the response's 'quota' field: the flow-control limits in effect, defaults included.</summary>
-    public EventsMailboxStatsResponseQuota Quota() => client.EventsMailboxStats(new EventsMailboxStatsRequest { Handle = Handle }).Quota;
-
-    /// <summary>Calls Rust operation 'events.mailbox.stats'. Returns the response's 'overflow_policy' field: the overflow policy in effect.</summary>
-    public EventsMailboxStatsResponseOverflowPolicy OverflowPolicy() => client.EventsMailboxStats(new EventsMailboxStatsRequest { Handle = Handle }).OverflowPolicy;
-}
-
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle.</summary>
-public sealed partial class CodeEvaluator
-{
-    private readonly IshClient client;
-
-    /// <summary>The facade over the client.</summary>
-    public CodeEvaluator(IshClient client)
-    {
-        this.client = Functions.RequireClient(client);
-    }
-
-
-    /// <summary>Calls Rust operation 'sandbox.eval_expression'. Returns the response's 'output' field.</summary>
-    public string EvalCode(SandboxEvalExpressionRequest req) => client.SandboxEvalExpression(req).Output;
-
-    /// <summary>Calls Rust operation 'sandbox.tools'. Returns the response's 'tools' field.</summary>
-    public IReadOnlyList<IReadOnlyDictionary<string, object?>> AgentTools(SandboxToolsRequest? req = null) => client.SandboxTools((req ?? new SandboxToolsRequest()) with { Tool = "eval_code" }).Tools;
-}
-
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle.</summary>
-public sealed partial class ContextCompactor
-{
-    private readonly IshClient client;
-
-    /// <summary>The facade over the client.</summary>
-    public ContextCompactor(IshClient client)
-    {
-        this.client = Functions.RequireClient(client);
-    }
-
-
-    /// <summary>Calls Rust operation 'context.compact_messages'.</summary>
-    public JsonElement Compact(ContextCompactMessagesRequest? req = null) => client.ContextCompactMessages((req ?? new ContextCompactMessagesRequest()));
-}
-
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle.</summary>
-public sealed partial class ContextOffloader
-{
-    private readonly IshClient client;
-
-    /// <summary>The facade over the client.</summary>
-    public ContextOffloader(IshClient client)
-    {
-        this.client = Functions.RequireClient(client);
-    }
-
-
-    /// <summary>Calls Rust operation 'context.offload_output'. Returns the response's 'offloaded' field.</summary>
-    public string? Offload(ContextOffloadOutputRequest req) => client.ContextOffloadOutput(req).Offloaded;
-}
-
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust context handle: the handle member of every request is filled by the facade and Dispose releases it.</summary>
-public sealed partial class ContextStore : IDisposable
-{
-    private readonly IshClient client;
-    private int _disposed;
-
-    /// <summary>Calls Rust operation 'context.create' and owns the returned handle.</summary>
-    public ContextStore(IshClient client, ContextCreateRequest? req = null, PersistenceStore? persistence = null) : this(client, client.ContextCreate((req ?? new ContextCreateRequest()) with { PersistenceHandle = persistence?.Handle ?? req?.PersistenceHandle }))
-    {
-    }
-
-    private ContextStore(IshClient client, ContextCreateResponse created) : this(client, created.Handle)
-    {
-        StorageDirectory = created.StorageDir;
-    }
-
-    private ContextStore(IshClient client, string handle)
-    {
-        this.client = Functions.RequireClient(client);
-        Handle = handle;
-    }
-
-    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>
-    public static ContextStore FromHandle(IshClient client, string handle) => new(client, handle);
-
-    /// <summary>The Rust handle id.</summary>
-    public string Handle { get; }
-
-    // The client, for facades that borrow this facade's handle.
-    internal IshClient Client => client;
-
-    /// <summary>The 'storage_dir' field of the creator's response; null when Rust returned none.</summary>
-    public string? StorageDirectory { get; }
-
-    /// <summary>Releases the Rust handle (operation 'handle.close'); later calls are no-ops.</summary>
-    public void Dispose()
-    {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.HandleClose(new HandleCloseRequest { Handle = Handle });
-    }
-
-    /// <summary>Calls Rust operation 'context.set'. The handle member of req is set by the facade. Returns the response's 'revision' field.</summary>
-    public long Set(ContextSetRequest req) => client.ContextSet(req with { Handle = Handle }).Revision;
-
-    /// <summary>Calls Rust operation 'context.get'. The handle member of req is set by the facade. Returns the response's 'entry' field.</summary>
-    public ContextEntry? Get(ContextGetRequest req) => client.ContextGet(req with { Handle = Handle }).Entry;
-
-    /// <summary>Calls Rust operation 'context.has'. The handle member of req is set by the facade. Returns the response's 'exists' field.</summary>
-    public bool Has(ContextHasRequest req) => client.ContextHas(req with { Handle = Handle }).Exists;
-
-    /// <summary>Calls Rust operation 'context.delete'. The handle member of req is set by the facade.</summary>
-    public ContextDeleteResponse Delete(ContextDeleteRequest req) => client.ContextDelete(req with { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'context.list'. Returns the response's 'entries' field.</summary>
-    public IReadOnlyList<ContextListResponseEntriesItem> List() => client.ContextList(new ContextListRequest { Handle = Handle }).Entries;
-
-    /// <summary>Calls Rust operation 'context.prompt'. The handle member of req is set by the facade. Returns the response's 'prompt' field.</summary>
-    public string Prompt(ContextPromptRequest? req = null) => client.ContextPrompt((req ?? new ContextPromptRequest()) with { Handle = Handle }).Prompt;
-
-    /// <summary>Calls Rust operation 'context.document.inspect'. The handle member of req is set by the facade. Returns the response's 'output' field.</summary>
-    public string InspectDocument(ContextDocumentInspectRequest req) => client.ContextDocumentInspect(req with { Handle = Handle }).Output;
-
-    /// <summary>Calls Rust operation 'context.document.search'. The handle member of req is set by the facade. Returns the response's 'output' field.</summary>
-    public string SearchDocument(ContextDocumentSearchRequest req) => client.ContextDocumentSearch(req with { Handle = Handle }).Output;
-
-    /// <summary>Calls Rust operation 'context.document.compare'. The handle member of req is set by the facade. Returns the response's 'output' field.</summary>
-    public string CompareDocument(ContextDocumentCompareRequest req) => client.ContextDocumentCompare(req with { Handle = Handle }).Output;
-
-    /// <summary>Calls Rust operation 'context.document.read'. The handle member of req is set by the facade. Returns the response's 'output' field.</summary>
-    public string ReadDocument(ContextDocumentReadRequest req) => client.ContextDocumentRead(req with { Handle = Handle }).Output;
-
-    /// <summary>Calls Rust operation 'context.document.stats'. The handle member of req is set by the facade.</summary>
-    public ContextDocumentStatsResponse DocumentStats(ContextDocumentStatsRequest req) => client.ContextDocumentStats(req with { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'context.read_lines'. The handle member of req is set by the facade. Returns the response's 'slice' field: null when key is missing or start_line is out of range; entries under 300 lines are returned whole.</summary>
-    public ContextReadLinesResponseSlice? ReadLines(ContextReadLinesRequest req) => client.ContextReadLines(req with { Handle = Handle }).Slice;
-
-    /// <summary>Calls Rust operation 'context.read_bytes'. The handle member of req is set by the facade. Returns the response's 'slice' field: null when key is missing or offset is out of range.</summary>
-    public ContextReadBytesResponseSlice? ReadBytes(ContextReadBytesRequest req) => client.ContextReadBytes(req with { Handle = Handle }).Slice;
-
-    /// <summary>Calls Rust operation 'context.read_formatted'. The handle member of req is set by the facade. Returns the response's 'output' field.</summary>
-    public string ReadFormattedSlice(ContextReadFormattedRequest req) => client.ContextReadFormatted(req with { Handle = Handle }).Output;
-
-    /// <summary>Calls Rust operation 'context.search_formatted'. The handle member of req is set by the facade. Returns the response's 'output' field.</summary>
-    public string SearchFormatted(ContextSearchFormattedRequest req) => client.ContextSearchFormatted(req with { Handle = Handle }).Output;
-
-    /// <summary>Calls Rust operation 'context.list_formatted'. Returns the response's 'output' field.</summary>
-    public string ListFormatted() => client.ContextListFormatted(new ContextListFormattedRequest { Handle = Handle }).Output;
-
-    /// <summary>Calls Rust operation 'context.grep'. The handle member of req is set by the facade. Returns the response's 'matches' field.</summary>
-    public IReadOnlyList<ContextGrepResponseMatchesItem> Grep(ContextGrepRequest req) => client.ContextGrep(req with { Handle = Handle }).Matches;
-
-    /// <summary>Calls Rust operation 'context.append'. The handle member of req is set by the facade. Returns the response's 'revision' field.</summary>
-    public long Append(ContextAppendRequest req) => client.ContextAppend(req with { Handle = Handle }).Revision;
-
-    /// <summary>Calls Rust operation 'context.replace_lines'. The handle member of req is set by the facade. Returns the response's 'revision' field.</summary>
-    public long ReplaceLines(ContextReplaceLinesRequest req) => client.ContextReplaceLines(req with { Handle = Handle }).Revision;
-
-    /// <summary>Calls Rust operation 'context.sections'. The handle member of req is set by the facade. Returns the response's 'output' field.</summary>
-    public string ListSections(ContextSectionsRequest req) => client.ContextSections(req with { Handle = Handle }).Output;
-
-    /// <summary>Calls Rust operation 'context.section'. The handle member of req is set by the facade. Returns the response's 'output' field.</summary>
-    public string Section(ContextSectionRequest req) => client.ContextSection(req with { Handle = Handle }).Output;
-
-    /// <summary>Calls Rust operation 'context.project'. The handle member of req is set by the facade. Returns the response's 'output' field.</summary>
-    public string Project(ContextProjectRequest req) => client.ContextProject(req with { Handle = Handle }).Output;
-
-    /// <summary>Calls Rust operation 'context.patch'. The handle member of req is set by the facade. Returns the response's 'revision' field.</summary>
-    public long Patch(ContextPatchRequest req) => client.ContextPatch(req with { Handle = Handle }).Revision;
-
-    /// <summary>Calls Rust operation 'context.blackboard.action'. The handle member of req is set by the facade. Returns the response's 'output' field.</summary>
-    public string BlackboardAction(ContextBlackboardActionRequest req) => client.ContextBlackboardAction(req with { Handle = Handle }).Output;
-
-    /// <summary>Calls Rust operation 'context.tool_action'. The handle member of req is set by the facade. Returns the response's 'output' field.</summary>
-    public string ToolAction(ContextToolActionRequest req) => client.ContextToolAction(req with { Handle = Handle }).Output;
-
-    /// <summary>Calls Rust operation 'context.clear'.</summary>
-    public void Clear() => client.ContextClear(new ContextClearRequest { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'context.agent_tools'. The handle member of req is set by the facade. Returns the response's 'tools' field.</summary>
-    public IReadOnlyList<IReadOnlyDictionary<string, object?>> AgentTools(ContextAgentToolsRequest? req = null) => client.ContextAgentTools((req ?? new ContextAgentToolsRequest()) with { Handle = Handle }).Tools;
-
-    /// <summary>Calls Rust operation 'context.check_storage_path'. The handle member of req is set by the facade. Returns the response's 'path' field: canonicalized absolute path inside storage_dir.</summary>
-    public string CheckStoragePath(ContextCheckStoragePathRequest req) => client.ContextCheckStoragePath(req with { Handle = Handle }).Path;
-
-    /// <summary>Calls Rust operation 'context.file.read'. The handle member of req is set by the facade. Returns the response's 'content' field.</summary>
-    public string ReadFile(ContextFileReadRequest req) => client.ContextFileRead(req with { Handle = Handle }).Content;
-
-    /// <summary>Calls Rust operation 'context.file.write'. The handle member of req is set by the facade.</summary>
-    public ContextFileWriteResponse WriteFile(ContextFileWriteRequest req) => client.ContextFileWrite(req with { Handle = Handle });
-}
-
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust control_plane handle: the handle member of every request is filled by the facade and Dispose releases it.</summary>
-public sealed partial class ControlPlaneServer : IDisposable
-{
-    private readonly IshClient client;
-    private int _disposed;
-
-    /// <summary>Calls Rust operation 'control_plane.start' and owns the returned handle.</summary>
-    public ControlPlaneServer(IshClient client, ControlPlaneStartRequest? req = null) : this(client, client.ControlPlaneStart((req ?? new ControlPlaneStartRequest())))
-    {
-    }
-
-    private ControlPlaneServer(IshClient client, ControlPlaneStartResult created) : this(client, created.Handle)
-    {
-        Url = created.Url;
-        Address = created.Address;
-        Host = created.Host;
-        Port = created.Port;
-        DatabasePath = created.DatabasePath;
-        Workspace = created.Workspace;
-        AdminApiKey = created.AdminApiKey;
-    }
-
-    private ControlPlaneServer(IshClient client, string handle)
-    {
-        this.client = Functions.RequireClient(client);
-        Handle = handle;
-    }
-
-    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>
-    public static ControlPlaneServer FromHandle(IshClient client, string handle) => new(client, handle);
-
-    /// <summary>The Rust handle id.</summary>
-    public string Handle { get; }
-
-    // The client, for facades that borrow this facade's handle.
-    internal IshClient Client => client;
-
-    /// <summary>The 'url' field of the creator's response; null when Rust returned none.</summary>
-    public string? Url { get; }
-
-    /// <summary>The 'address' field of the creator's response; null when Rust returned none.</summary>
-    public string? Address { get; }
-
-    /// <summary>The 'host' field of the creator's response; null when Rust returned none.</summary>
-    public string? Host { get; }
-
-    /// <summary>The 'port' field of the creator's response; null when Rust returned none.</summary>
-    public long? Port { get; }
-
-    /// <summary>The 'database_path' field of the creator's response; null when Rust returned none.</summary>
-    public string? DatabasePath { get; }
-
-    /// <summary>The 'workspace' field of the creator's response; null when Rust returned none.</summary>
-    public string? Workspace { get; }
-
-    /// <summary>The 'admin_api_key' field of the creator's response; null when Rust returned none.</summary>
-    public string? AdminApiKey { get; }
-
-    /// <summary>Releases the Rust handle (operation 'control_plane.stop'); later calls are no-ops.</summary>
-    public void Dispose()
-    {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.ControlPlaneStop(new ControlPlaneStopRequest { Handle = Handle });
-    }
-
-    /// <summary>Calls Rust operation 'control_plane.status'.</summary>
-    public ControlPlaneStatus Status() => client.ControlPlaneStatus(new ControlPlaneStatusRequest { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'control_plane.stop'. The handle member of req is set by the facade.</summary>
-    public ControlPlaneStopResult Stop(ControlPlaneStopRequest? req = null) => client.ControlPlaneStop((req ?? new ControlPlaneStopRequest()) with { Handle = Handle });
-}
-
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust cycle_detector handle: the handle member of every request is filled by the facade and Dispose releases it.</summary>
-public sealed partial class CycleDetector : IDisposable
-{
-    private readonly IshClient client;
-    private int _disposed;
-
-    /// <summary>Calls Rust operation 'cycle_detector.create' and owns the returned handle.</summary>
-    public CycleDetector(IshClient client, CycleDetectorCreateRequest? req = null) : this(client, client.CycleDetectorCreate((req ?? new CycleDetectorCreateRequest())).Handle)
-    {
-    }
-
-    private CycleDetector(IshClient client, string handle)
-    {
-        this.client = Functions.RequireClient(client);
-        Handle = handle;
-    }
-
-    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>
-    public static CycleDetector FromHandle(IshClient client, string handle) => new(client, handle);
-
-    /// <summary>The Rust handle id.</summary>
-    public string Handle { get; }
-
-    // The client, for facades that borrow this facade's handle.
-    internal IshClient Client => client;
-
-    /// <summary>Releases the Rust handle (operation 'handle.close'); later calls are no-ops.</summary>
-    public void Dispose()
-    {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.HandleClose(new HandleCloseRequest { Handle = Handle });
-    }
-
-    /// <summary>Calls Rust operation 'cycle_detector.record'. The handle member of req is set by the facade.</summary>
-    public CycleDetectorRecordResponse Record(CycleDetectorRecordRequest req) => client.CycleDetectorRecord(req with { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'cycle_detector.record_event'. The handle member of req is set by the facade.</summary>
-    public CycleDetectorRecordEventResponse RecordEvent(CycleDetectorRecordEventRequest req) => client.CycleDetectorRecordEvent(req with { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'cycle_detector.before_tool'. The handle member of req is set by the facade.</summary>
-    public CycleDetectorBeforeToolResponse BeforeTool(CycleDetectorBeforeToolRequest? req = null) => client.CycleDetectorBeforeTool((req ?? new CycleDetectorBeforeToolRequest()) with { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'cycle_detector.history'. Returns the response's 'cycles' field.</summary>
-    public IReadOnlyList<CycleDetectorHistoryResponseCyclesItem> History() => client.CycleDetectorHistory(new CycleDetectorHistoryRequest { Handle = Handle }).Cycles;
-}
-
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust data_policy handle: the handle member of every request is filled by the facade and Dispose releases it.</summary>
-public sealed partial class DataPlanePolicy : IDisposable
-{
-    private readonly IshClient client;
-    private int _disposed;
-
-    /// <summary>Calls Rust operation 'data_policy.create' and owns the returned handle.</summary>
-    public DataPlanePolicy(IshClient client, DataPolicyCreateRequest? req = null) : this(client, client.DataPolicyCreate((req ?? new DataPolicyCreateRequest())).Handle)
-    {
-    }
-
-    private DataPlanePolicy(IshClient client, string handle)
-    {
-        this.client = Functions.RequireClient(client);
-        Handle = handle;
-    }
-
-    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>
-    public static DataPlanePolicy FromHandle(IshClient client, string handle) => new(client, handle);
-
-    /// <summary>The Rust handle id.</summary>
-    public string Handle { get; }
-
-    // The client, for facades that borrow this facade's handle.
-    internal IshClient Client => client;
-
-    /// <summary>Releases the Rust handle (operation 'handle.close'); later calls are no-ops.</summary>
-    public void Dispose()
-    {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.HandleClose(new HandleCloseRequest { Handle = Handle });
-    }
-
-    /// <summary>Calls Rust operation 'data_policy.check'. The handle member of req is set by the facade. Returns the response's 'allowed' field.</summary>
-    public bool Check(DataPolicyCheckRequest? req = null) => client.DataPolicyCheck((req ?? new DataPolicyCheckRequest()) with { Handle = Handle }).Allowed;
-
-    /// <summary>Calls Rust operation 'data_policy.sanitize'. The handle member of req is set by the facade. Returns the response's 'sanitized' field.</summary>
-    public string Sanitize(DataPolicySanitizeRequest? req = null) => client.DataPolicySanitize((req ?? new DataPolicySanitizeRequest()) with { Handle = Handle }).Sanitized;
-
-    /// <summary>Calls Rust operation 'data_policy.sanitize_nested'. The handle member of req is set by the facade. Returns the response's 'sanitized' field: the input value with every string sanitized; same JSON shape as the input.</summary>
-    public object? SanitizeNested(DataPolicySanitizeNestedRequest? req = null) => client.DataPolicySanitizeNested((req ?? new DataPolicySanitizeNestedRequest()) with { Handle = Handle }).Sanitized;
-
-    /// <summary>Calls Rust operation 'data_policy.normalize_callback_result'.</summary>
-    public PolicyDecision NormalizeCallbackResult(DataPolicyNormalizeCallbackResultRequest req) => client.DataPolicyNormalizeCallbackResult(req);
-
-    /// <summary>Calls Rust operation 'data_policy.payload_length'. Returns the response's 'payload_length' field.</summary>
-    public long PayloadLength(DataPolicyPayloadLengthRequest? req = null) => client.DataPolicyPayloadLength((req ?? new DataPolicyPayloadLengthRequest())).PayloadLength;
-
-    /// <summary>Calls Rust operation 'data_policy.describe'.</summary>
-    public DataPolicyDescribeResponse Describe() => client.DataPolicyDescribe(new DataPolicyDescribeRequest { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'data_policy.engine.check' through ish_ffi_call_with_handlers. The handle member of req is set by the facade. policyEngine (null: not registered, Rust decides) serves the host handler of the same name; cancellationToken reaches Rust's cancellation.</summary>
-    public DataPolicyEngineCheckResponse CheckWithEngine(DataPolicyEngineCheckRequest? req = null, HostHandler? policyEngine = null, CancellationToken cancellationToken = default)
-    {
-        var handlers = new HostHandlers();
-        if (policyEngine is not null) handlers.Add("policy_engine", policyEngine);
-        return client.DataPolicyEngineCheck((req ?? new DataPolicyEngineCheckRequest()) with { Handle = Handle }, handlers, cancellationToken);
-    }
-
-    /// <summary>CheckWithEngine with asynchronous handlers, on the thread pool; each handler's task is awaited.</summary>
-    public async Task<DataPolicyEngineCheckResponse> CheckWithEngineAsync(DataPolicyEngineCheckRequest? req = null, Func<JsonElement, CancellationToken, ValueTask<object?>>? policyEngine = null, CancellationToken cancellationToken = default)
-    {
-        var handlers = new HostHandlers();
-        if (policyEngine is not null) handlers.Add("policy_engine", policyEngine);
-        return await client.DataPolicyEngineCheckAsync((req ?? new DataPolicyEngineCheckRequest()) with { Handle = Handle }, handlers, cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary>CheckWithEngine with asynchronous handlers: a handler task still pending ends this blocking call with async_handler_in_sync_call (see HostHandlers.Bridge).</summary>
-    public DataPolicyEngineCheckResponse CheckWithEngine(DataPolicyEngineCheckRequest req, Func<JsonElement, CancellationToken, ValueTask<object?>> policyEngine, CancellationToken cancellationToken = default) => CheckWithEngine(req, HostHandlers.Bridge(policyEngine), cancellationToken);
-
-    /// <summary>CheckWithEngineAsync with blocking handlers.</summary>
-    public Task<DataPolicyEngineCheckResponse> CheckWithEngineAsync(DataPolicyEngineCheckRequest req, HostHandler policyEngine, CancellationToken cancellationToken = default) => CheckWithEngineAsync(req, (args, token) => ValueTask.FromResult(policyEngine(args, token)), cancellationToken);
-
-    /// <summary>Calls Rust operation 'data_policy.engine.sanitize' through ish_ffi_call_with_handlers. The handle member of req is set by the facade. Returns the response's 'sanitized' field. policyEngine (null: not registered, Rust decides) serves the host handler of the same name; cancellationToken reaches Rust's cancellation.</summary>
-    public string SanitizeWithEngine(DataPolicyEngineSanitizeRequest? req = null, HostHandler? policyEngine = null, CancellationToken cancellationToken = default)
-    {
-        var handlers = new HostHandlers();
-        if (policyEngine is not null) handlers.Add("policy_engine", policyEngine);
-        return client.DataPolicyEngineSanitize((req ?? new DataPolicyEngineSanitizeRequest()) with { Handle = Handle }, handlers, cancellationToken).Sanitized;
-    }
-
-    /// <summary>SanitizeWithEngine with asynchronous handlers, on the thread pool; each handler's task is awaited.</summary>
-    public async Task<string> SanitizeWithEngineAsync(DataPolicyEngineSanitizeRequest? req = null, Func<JsonElement, CancellationToken, ValueTask<object?>>? policyEngine = null, CancellationToken cancellationToken = default)
-    {
-        var handlers = new HostHandlers();
-        if (policyEngine is not null) handlers.Add("policy_engine", policyEngine);
-        return (await client.DataPolicyEngineSanitizeAsync((req ?? new DataPolicyEngineSanitizeRequest()) with { Handle = Handle }, handlers, cancellationToken).ConfigureAwait(false)).Sanitized;
-    }
-
-    /// <summary>SanitizeWithEngine with asynchronous handlers: a handler task still pending ends this blocking call with async_handler_in_sync_call (see HostHandlers.Bridge).</summary>
-    public string SanitizeWithEngine(DataPolicyEngineSanitizeRequest req, Func<JsonElement, CancellationToken, ValueTask<object?>> policyEngine, CancellationToken cancellationToken = default) => SanitizeWithEngine(req, HostHandlers.Bridge(policyEngine), cancellationToken);
-
-    /// <summary>SanitizeWithEngineAsync with blocking handlers.</summary>
-    public Task<string> SanitizeWithEngineAsync(DataPolicyEngineSanitizeRequest req, HostHandler policyEngine, CancellationToken cancellationToken = default) => SanitizeWithEngineAsync(req, (args, token) => ValueTask.FromResult(policyEngine(args, token)), cancellationToken);
-
-    /// <summary>Calls Rust operation 'data_policy.engine.unmask' through ish_ffi_call_with_handlers. The handle member of req is set by the facade. Returns the response's 'value' field: the value with secrets unmasked and sanitized; same JSON shape as the input. policyEngine (null: not registered, Rust decides) serves the host handler of the same name; cancellationToken reaches Rust's cancellation.</summary>
-    public object? UnmaskWithEngine(DataPolicyEngineUnmaskRequest req, HostHandler? policyEngine = null, CancellationToken cancellationToken = default)
-    {
-        var handlers = new HostHandlers();
-        if (policyEngine is not null) handlers.Add("policy_engine", policyEngine);
-        return client.DataPolicyEngineUnmask(req with { Handle = Handle }, handlers, cancellationToken).Value;
-    }
-
-    /// <summary>UnmaskWithEngine with asynchronous handlers, on the thread pool; each handler's task is awaited.</summary>
-    public async Task<object?> UnmaskWithEngineAsync(DataPolicyEngineUnmaskRequest req, Func<JsonElement, CancellationToken, ValueTask<object?>>? policyEngine = null, CancellationToken cancellationToken = default)
-    {
-        var handlers = new HostHandlers();
-        if (policyEngine is not null) handlers.Add("policy_engine", policyEngine);
-        return (await client.DataPolicyEngineUnmaskAsync(req with { Handle = Handle }, handlers, cancellationToken).ConfigureAwait(false)).Value;
-    }
-
-    /// <summary>UnmaskWithEngine with asynchronous handlers: a handler task still pending ends this blocking call with async_handler_in_sync_call (see HostHandlers.Bridge).</summary>
-    public object? UnmaskWithEngine(DataPolicyEngineUnmaskRequest req, Func<JsonElement, CancellationToken, ValueTask<object?>> policyEngine, CancellationToken cancellationToken = default) => UnmaskWithEngine(req, HostHandlers.Bridge(policyEngine), cancellationToken);
-
-    /// <summary>UnmaskWithEngineAsync with blocking handlers.</summary>
-    public Task<object?> UnmaskWithEngineAsync(DataPolicyEngineUnmaskRequest req, HostHandler policyEngine, CancellationToken cancellationToken = default) => UnmaskWithEngineAsync(req, (args, token) => ValueTask.FromResult(policyEngine(args, token)), cancellationToken);
-}
-
-/// <summary>Request members set once on a DecisionsClient; a request that leaves one unset gets it from here.</summary>
-public sealed record DecisionsClientDefaults
-{
-    public string? Provider { get; init; }
-    public string? Model { get; init; }
-    public string? BaseUrl { get; init; }
-    public string? ApiKey { get; init; }
-}
-
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle.</summary>
-public sealed partial class DecisionsClient
-{
-    private readonly IshClient client;
-    private readonly DecisionsClientDefaults? defaults;
-
-    /// <summary>The facade over the client; defaults are request fields it fills in when a request leaves them unset.</summary>
-    public DecisionsClient(IshClient client, DecisionsClientDefaults? defaults = null)
-    {
-        this.client = Functions.RequireClient(client);
-        this.defaults = defaults;
-    }
-
-
-    /// <summary>Calls Rust operation 'model.decide'.</summary>
-    public ModelDecideResponse Decide(ModelDecideRequest req) => client.ModelDecide(req with { Provider = req.Provider ?? defaults?.Provider, Model = req.Model ?? defaults?.Model, BaseUrl = req.BaseUrl ?? defaults?.BaseUrl, ApiKey = req.ApiKey ?? defaults?.ApiKey });
-}
-
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust document_index handle: the handle member of every request is filled by the facade and Dispose releases it.</summary>
-public sealed partial class DocumentIndex : IDisposable
-{
-    private readonly IshClient client;
-    private int _disposed;
-
-    /// <summary>Calls Rust operation 'document_index.create' and owns the returned handle.</summary>
-    public DocumentIndex(IshClient client, DocumentIndexCreateRequest req) : this(client, client.DocumentIndexCreate(req).Handle)
-    {
-    }
-
-    private DocumentIndex(IshClient client, string handle)
-    {
-        this.client = Functions.RequireClient(client);
-        Handle = handle;
-    }
-
-    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>
-    public static DocumentIndex FromHandle(IshClient client, string handle) => new(client, handle);
-
-    /// <summary>The Rust handle id.</summary>
-    public string Handle { get; }
-
-    // The client, for facades that borrow this facade's handle.
-    internal IshClient Client => client;
-
-    /// <summary>Releases the Rust handle (operation 'handle.close'); later calls are no-ops.</summary>
-    public void Dispose()
-    {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.HandleClose(new HandleCloseRequest { Handle = Handle });
-    }
-
-    /// <summary>Calls Rust operation 'document_index.inspect'. Returns the response's 'output' field.</summary>
-    public string Inspect() => client.DocumentIndexInspect(new DocumentIndexInspectRequest { Handle = Handle }).Output;
-
-    /// <summary>Calls Rust operation 'document_index.search'. The handle member of req is set by the facade. Returns the response's 'output' field.</summary>
-    public string Search(DocumentIndexSearchRequest req) => client.DocumentIndexSearch(req with { Handle = Handle }).Output;
-
-    /// <summary>Calls Rust operation 'document_index.compare'. The handle member of req is set by the facade. Returns the response's 'output' field.</summary>
-    public string Compare(DocumentIndexCompareRequest req) => client.DocumentIndexCompare(req with { Handle = Handle }).Output;
-
-    /// <summary>Calls Rust operation 'document_index.read'. The handle member of req is set by the facade. Returns the response's 'output' field.</summary>
-    public string Read(DocumentIndexReadRequest? req = null) => client.DocumentIndexRead((req ?? new DocumentIndexReadRequest()) with { Handle = Handle }).Output;
-
-    /// <summary>Calls Rust operation 'document_index.stats'.</summary>
-    public DocumentIndexStatsResponse Stats() => client.DocumentIndexStats(new DocumentIndexStatsRequest { Handle = Handle });
-}
-
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust durable_mailbox handle: the handle member of every request is filled by the facade and Dispose releases it.</summary>
-public sealed partial class DurableMailbox : IDisposable
-{
-    private readonly IshClient client;
-    private int _disposed;
-
-    /// <summary>Calls Rust operation 'events.durable_mailbox.open' and owns the returned handle.</summary>
-    public DurableMailbox(IshClient client, EventsDurableMailboxOpenRequest req) : this(client, client.EventsDurableMailboxOpen(req).Handle)
-    {
-    }
-
-    private DurableMailbox(IshClient client, string handle)
-    {
-        this.client = Functions.RequireClient(client);
-        Handle = handle;
-    }
-
-    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>
-    public static DurableMailbox FromHandle(IshClient client, string handle) => new(client, handle);
-
-    /// <summary>The Rust handle id.</summary>
-    public string Handle { get; }
-
-    // The client, for facades that borrow this facade's handle.
-    internal IshClient Client => client;
-
-    /// <summary>Releases the Rust handle (operation 'events.durable_mailbox.close'); later calls are no-ops.</summary>
-    public void Dispose()
-    {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.EventsDurableMailboxClose(new EventsDurableMailboxCloseRequest { Handle = Handle });
-    }
-
-    /// <summary>Calls Rust operation 'events.durable_mailbox.send'. The handle member of req is set by the facade. Returns the response's 'sequence' field.</summary>
-    public long Send(EventsDurableMailboxSendRequest req) => client.EventsDurableMailboxSend(req with { Handle = Handle }).Sequence;
-
-    /// <summary>Calls Rust operation 'events.durable_mailbox.pop'. Returns the response's 'message' field.</summary>
-    public IReadOnlyDictionary<string, object?>? Pop() => client.EventsDurableMailboxPop(new EventsDurableMailboxPopRequest { Handle = Handle }).Message;
-
-    /// <summary>Calls Rust operation 'events.durable_mailbox.claim'. The handle member of req is set by the facade. Returns the response's 'claim' field.</summary>
-    public EventsDurableMailboxClaimResponseClaim? Claim(EventsDurableMailboxClaimRequest? req = null) => client.EventsDurableMailboxClaim((req ?? new EventsDurableMailboxClaimRequest()) with { Handle = Handle }).Claim;
-
-    /// <summary>Calls Rust operation 'events.durable_mailbox.ack'. The handle member of req is set by the facade. Returns the response's 'acknowledged' field.</summary>
-    public bool Ack(EventsDurableMailboxAckRequest req) => client.EventsDurableMailboxAck(req with { Handle = Handle }).Acknowledged;
-
-    /// <summary>Calls Rust operation 'events.durable_mailbox.stats'.</summary>
-    public EventsDurableMailboxStatsResponse Stats() => client.EventsDurableMailboxStats(new EventsDurableMailboxStatsRequest { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'events.durable_mailbox.stats'. Returns the response's 'len' field.</summary>
-    public long Len() => client.EventsDurableMailboxStats(new EventsDurableMailboxStatsRequest { Handle = Handle }).Len;
-
-    /// <summary>Calls Rust operation 'events.durable_mailbox.stats'. Returns the response's 'is_empty' field.</summary>
-    public bool IsEmpty() => client.EventsDurableMailboxStats(new EventsDurableMailboxStatsRequest { Handle = Handle }).IsEmpty;
-
-    /// <summary>Calls Rust operation 'events.durable_mailbox.stats'. Returns the response's 'current_bytes' field.</summary>
-    public long CurrentBytes() => client.EventsDurableMailboxStats(new EventsDurableMailboxStatsRequest { Handle = Handle }).CurrentBytes;
-
-    /// <summary>Calls Rust operation 'events.durable_mailbox.stats'. Returns the response's 'quota' field: the flow-control limits in effect, defaults included.</summary>
-    public EventsDurableMailboxStatsResponseQuota Quota() => client.EventsDurableMailboxStats(new EventsDurableMailboxStatsRequest { Handle = Handle }).Quota;
-}
-
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It carries a Rust persistence handle that PersistenceStore owns: the handle member of every request is filled by the facade, and Dispose releases the handle only when this facade created it (or wraps it with FromHandle).</summary>
-public sealed partial class DurableWorkflow : IDisposable
-{
-    private readonly IshClient client;
-    private readonly bool _owned;
-    private int _disposed;
-
-    /// <summary>Calls Rust operation 'persistence.create' and owns the returned handle.</summary>
-    public DurableWorkflow(IshClient client, string workflowId, PersistenceCreateRequest? req = null) : this(client, client.PersistenceCreate(req ?? new PersistenceCreateRequest()).Handle, true, workflowId)
-    {
-    }
-
-    /// <summary>Uses the handle persistence owns; Dispose leaves it open.</summary>
-    public DurableWorkflow(IshClient client, string workflowId, PersistenceStore persistence)
-        : this(client, Functions.RequirePersistence(persistence).Handle, false, workflowId)
-    {
-    }
-
-    private DurableWorkflow(IshClient client, string handle, bool owned, string workflowId)
-    {
-        this.client = Functions.RequireClient(client);
-        Handle = handle;
-        _owned = owned;
-        WorkflowId = workflowId;
-    }
-
-    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>
-    public static DurableWorkflow FromHandle(IshClient client, string handle, string workflowId) => new(client, handle, true, workflowId);
-
-    /// <summary>The Rust handle id.</summary>
-    public string Handle { get; }
-
-    /// <summary>The 'workflow_id' member every request gets unless it sets its own.</summary>
-    public string WorkflowId { get; }
-
-    /// <summary>Releases an owned handle (operation 'handle.close'); a borrowed handle stays open. Later calls are no-ops.</summary>
-    public void Dispose()
-    {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0 && _owned) client.HandleClose(new HandleCloseRequest { Handle = Handle });
-    }
-
-    /// <summary>Calls Rust operation 'workflow.run_step'. The handle member of req is set by the facade.</summary>
-    public WorkflowRunStepResponse RunStep(WorkflowRunStepRequest req)
-    {
-        var r = req;
-        return client.WorkflowRunStep(r with { Handle = Handle, WorkflowId = r.WorkflowId ?? WorkflowId });
-    }
-
-    /// <summary>Calls Rust operation 'workflow.step_key'. Returns the response's 'step_key' field.</summary>
-    public string StepKey(WorkflowStepKeyRequest req) => client.WorkflowStepKey(req).StepKey;
-
-    /// <summary>Calls Rust operation 'workflow.step_decision'.</summary>
-    public WorkflowStepDecisionResponse DecideStep(WorkflowStepDecisionRequest? req = null) => client.WorkflowStepDecision((req ?? new WorkflowStepDecisionRequest()));
-
-    /// <summary>Calls Rust operation 'workflow.retry_policy'.</summary>
-    public WorkflowRetryPolicyResponse RetryPolicy(WorkflowRetryPolicyRequest? req = null) => client.WorkflowRetryPolicy((req ?? new WorkflowRetryPolicyRequest()));
-
-    /// <summary>Calls Rust operation 'workflow.approve'. The handle member of req is set by the facade.</summary>
-    public void Approve(WorkflowApproveRequest req) => client.WorkflowApprove(req with { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'workflow.reject'. The handle member of req is set by the facade.</summary>
-    public void Reject(WorkflowRejectRequest req) => client.WorkflowReject(req with { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'workflow.reconcile_claim'. The handle member of req is set by the facade.</summary>
-    public WorkflowReconcileClaimResponse ReconcileClaim(WorkflowReconcileClaimRequest req)
-    {
-        var r = req;
-        return client.WorkflowReconcileClaim(r with { Handle = Handle, WorkflowId = string.IsNullOrEmpty(r.WorkflowId) ? WorkflowId : r.WorkflowId });
-    }
-
-    /// <summary>Calls Rust operation 'persistence.workflow.steps'. The handle member of req is set by the facade. Returns the response's 'steps' field.</summary>
-    public IReadOnlyList<PersistenceWorkflowStepsResponseStepsItem> Steps(PersistenceWorkflowStepsRequest? req = null)
-    {
-        var r = req ?? new PersistenceWorkflowStepsRequest();
-        return client.PersistenceWorkflowSteps(r with { Handle = Handle, WorkflowId = r.WorkflowId ?? WorkflowId }).Steps;
-    }
-
-    /// <summary>Calls Rust operation 'persistence.workflow.steps'. The handle member of req is set by the facade. Returns the response's 'execution_claims' field.</summary>
-    public IReadOnlyList<PersistenceWorkflowStepsResponseExecutionClaimsItem> ExecutionClaims(PersistenceWorkflowStepsRequest? req = null)
-    {
-        var r = req ?? new PersistenceWorkflowStepsRequest();
-        return client.PersistenceWorkflowSteps(r with { Handle = Handle, WorkflowId = r.WorkflowId ?? WorkflowId }).ExecutionClaims;
-    }
-
-    /// <summary>Runs ish_ffi_workflow_callback_step_run with req (the handle and constructor members filled in); execute serves the step.</summary>
-    public WorkflowCallbackStepRunResponse RunHostStep(WorkflowCallbackStepRunRequest req, Func<JsonElement, object?> execute) => client.WorkflowCallbackStepRunHandler(req with { Handle = Handle, WorkflowId = string.IsNullOrEmpty(req.WorkflowId) ? WorkflowId : req.WorkflowId }, execute);
-
-    /// <summary>RunHostStep with an asynchronous execute; cancellationToken reaches execute and cancels the run in Rust.</summary>
-    public WorkflowCallbackStepRunResponse RunHostStep(WorkflowCallbackStepRunRequest req, Func<JsonElement, CancellationToken, ValueTask<object?>> execute, CancellationToken cancellationToken = default) =>
-        client.WorkflowCallbackStepRunHandler(req with { Handle = Handle, WorkflowId = string.IsNullOrEmpty(req.WorkflowId) ? WorkflowId : req.WorkflowId }, execute, cancellationToken);
-
-    /// <summary>RunHostStep with an asynchronous execute, on the thread pool; cancellationToken cancels the run in Rust.</summary>
-    public async Task<WorkflowCallbackStepRunResponse> RunHostStepAsync(WorkflowCallbackStepRunRequest req, Func<JsonElement, CancellationToken, ValueTask<object?>> execute, CancellationToken cancellationToken = default) =>
-        (await client.WorkflowCallbackStepRunHandlerAsync(req with { Handle = Handle, WorkflowId = string.IsNullOrEmpty(req.WorkflowId) ? WorkflowId : req.WorkflowId }, execute, cancellationToken).ConfigureAwait(false));
-
-    /// <summary>RunHostStepAsync with a synchronous execute, on the thread pool; cancellationToken cancels the run in Rust.</summary>
-    public Task<WorkflowCallbackStepRunResponse> RunHostStepAsync(WorkflowCallbackStepRunRequest req, Func<JsonElement, object?> execute, CancellationToken cancellationToken = default) =>
-        RunHostStepAsync(req, (input, _) => ValueTask.FromResult(execute(input)), cancellationToken);
-
-    private readonly WorkflowGraphBuilder _graph = new();
-    private readonly Dictionary<string, AsyncStepHandler> _steps = new(StringComparer.Ordinal);
-
-    private DurableWorkflow Node(string id, GraphNodeKind kind, AsyncStepHandler handler, WorkflowStepOptions? options, Func<GraphNode, GraphNode> fields)
-    {
-        HostHandlers.Callable("handler", handler);
-        lock (_steps) _steps[id] = handler;
-        var node = new GraphNode { Id = id, Kind = kind, Handler = id, MaxVisits = options?.MaxVisits,
-            RequiresApproval = options?.RequiresApproval, Compensate = options?.Compensate, OutputKey = options?.OutputKey };
-        _graph.AddNode(fields(node));
-        return this;
-    }
-
-    private static AsyncStepHandler Inline(Func<JsonElement, object?> handler) =>
-        handler is null ? null! : (_, input, _) => ValueTask.FromResult(handler(input));
-
-    private static AsyncStepHandler Inline(Func<JsonElement, CancellationToken, ValueTask<object?>> handler) =>
-        handler is null ? null! : (_, input, token) => handler(input, token);
-
-    /// <summary>The graph assembled so far.</summary>
-    public WorkflowGraph Graph => _graph.Build();
-
-    /// <summary>Sets the entry node.</summary>
-    public DurableWorkflow Entry(string stepId) { _graph.Entry(stepId); return this; }
-
-    /// <summary>Appends a step node served by a callback, registered under the node id.</summary>
-    public DurableWorkflow AddStep(string id, Func<JsonElement, object?> handler, WorkflowStepOptions? options = null) => Node(id, GraphNodeKind.Step, Inline(handler), options, node => node);
-
-    /// <summary>Appends a join step node (Join = true) served by a callback.</summary>
-    public DurableWorkflow AddJoinStep(string id, Func<JsonElement, object?> handler, WorkflowStepOptions? options = null) =>
-        Node(id, GraphNodeKind.Step, Inline(handler), options, node => node with { Join = true });
-
-    /// <summary>Appends a map_fan_out node served by a callback over the items at itemsPath, collecting results under outputKey.</summary>
-    public DurableWorkflow AddMapStep(string id, Func<JsonElement, object?> handler, string itemsPath, string outputKey, long? maxConcurrency = null, WorkflowStepOptions? options = null) =>
-        Node(id, GraphNodeKind.MapFanOut, Inline(handler), options, node => node with { ItemsPath = itemsPath, OutputKey = options?.OutputKey ?? outputKey, MaxConcurrency = maxConcurrency });
-
-    /// <summary>Appends a step node served by an asynchronous callback, registered under the node id.</summary>
-    public DurableWorkflow AddStep(string id, Func<JsonElement, CancellationToken, ValueTask<object?>> handler, WorkflowStepOptions? options = null) => Node(id, GraphNodeKind.Step, Inline(handler), options, node => node);
-
-    /// <summary>Appends a join step node (Join = true) served by an asynchronous callback.</summary>
-    public DurableWorkflow AddJoinStep(string id, Func<JsonElement, CancellationToken, ValueTask<object?>> handler, WorkflowStepOptions? options = null) =>
-        Node(id, GraphNodeKind.Step, Inline(handler), options, node => node with { Join = true });
-
-    /// <summary>Appends a map_fan_out node served by an asynchronous callback over the items at itemsPath, collecting results under outputKey.</summary>
-    public DurableWorkflow AddMapStep(string id, Func<JsonElement, CancellationToken, ValueTask<object?>> handler, string itemsPath, string outputKey, long? maxConcurrency = null, WorkflowStepOptions? options = null) =>
-        Node(id, GraphNodeKind.MapFanOut, Inline(handler), options, node => node with { ItemsPath = itemsPath, OutputKey = options?.OutputKey ?? outputKey, MaxConcurrency = maxConcurrency });
-
-    /// <summary>Adds an edge.</summary>
-    public DurableWorkflow AddEdge(string from, string to) { _graph.AddEdge(from, to); return this; }
-
-    /// <summary>Adds parallel edges from one node.</summary>
-    public DurableWorkflow AddParallel(string from, params string[] targets) { _graph.AddParallelEdge(from, targets); return this; }
-
-    /// <summary>Sets the conditional edges of a node: Rust evaluates the branches in order and falls back to defaultTo.</summary>
-    public DurableWorkflow AddConditional(string from, IReadOnlyList<ConditionalBranch> branches, string defaultTo)
-    { _graph.SetConditionalEdge(from, new ConditionalEdges { Branches = branches, Default = defaultTo }); return this; }
-
-    /// <summary>Sets the reducer of a state field.</summary>
-    public DurableWorkflow SetReducer(string field, StateReducer reducer) { _graph.SetReducer(field, reducer); return this; }
-
-    /// <summary>Sets max_steps.</summary>
-    public DurableWorkflow MaxSteps(long value) { _graph.MaxSteps(value); return this; }
-
-    /// <summary>Sets compensate_on_failure.</summary>
-    public DurableWorkflow CompensateOnFailure(bool enabled) { _graph.CompensateOnFailure(enabled); return this; }
-
-    /// <summary>Validates the graph (Rust operation 'workflow.graph.validate').</summary>
-    public WorkflowGraphValidateResponse Validate() => client.WorkflowGraphValidate(new WorkflowGraphValidateRequest { Graph = _graph.Build() });
-
-    /// <summary>Sent as the run's raise_on_pending_approval (null: Rust's default). When true, a run Rust pauses for approval fails with code approval_required (ApprovalRequiredException, Rust's text and details) instead of returning status 'pending_approval'.</summary>
-    public DurableWorkflow RaiseOnPendingApproval(bool? enabled) { _raiseOnPendingApproval = enabled; return this; }
-
-    private bool? _raiseOnPendingApproval;
-
-    private WorkflowGraphRunResponse RunGraph(object? initialState, CancellationToken cancellationToken)
-    {
-        Dictionary<string, AsyncStepHandler> steps;
-        lock (_steps) steps = new(_steps, StringComparer.Ordinal);
-        var response = client.WorkflowGraphRunHandlers(new WorkflowGraphRunRequest { Graph = _graph.Build(), InitialState = initialState, Handle = Handle, WorkflowId = WorkflowId, RaiseOnPendingApproval = _raiseOnPendingApproval },
-            steps, null, cancellationToken);
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PersistenceAwaitDurableAckResponse>("persistence.await_durable_ack", request, cancellationToken);
         return response;
     }
 
-    /// <summary>Runs the graph: each node's callback serves it. cancellationToken cancels the run in Rust before its next step.</summary>
-    public WorkflowGraphRunResponse Run(object? initialState, CancellationToken cancellationToken = default) => RunGraph(initialState, cancellationToken);
+    /// <summary>The async form of `AwaitDurableAck`.</summary>
+    public Task<PersistenceAwaitDurableAckResponse> AwaitDurableAckAsync(PersistenceAwaitDurableAckRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => AwaitDurableAck(request, cancellationToken));
 
-    /// <summary>Run on the thread pool; cancellationToken reaches every step and cancels the run in Rust.</summary>
-    public Task<WorkflowGraphRunResponse> RunAsync(object? initialState, CancellationToken cancellationToken = default) =>
-        Task.Run(() => RunGraph(initialState, cancellationToken), CancellationToken.None);
+    public PersistenceFlushResponse Flush(PersistenceFlushRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PersistenceFlushResponse>("persistence.flush", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Flush`.</summary>
+    public Task<PersistenceFlushResponse> FlushAsync(PersistenceFlushRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Flush(request, cancellationToken));
+
+    public PersistenceRingBufferStatsResponse GetRingBufferStats(PersistenceRingBufferStatsRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PersistenceRingBufferStatsResponse>("persistence.ring_buffer_stats", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `GetRingBufferStats`.</summary>
+    public Task<PersistenceRingBufferStatsResponse> GetRingBufferStatsAsync(PersistenceRingBufferStatsRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => GetRingBufferStats(request, cancellationToken));
+
+    public void StartTrace(PersistenceTraceStartRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<PersistenceTraceStartResponse>("persistence.trace.start", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `StartTrace`.</summary>
+    public Task StartTraceAsync(PersistenceTraceStartRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => StartTrace(request, cancellationToken));
+
+    public void FinishTrace(PersistenceTraceFinishRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<PersistenceTraceFinishResponse>("persistence.trace.finish", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `FinishTrace`.</summary>
+    public Task FinishTraceAsync(PersistenceTraceFinishRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => FinishTrace(request, cancellationToken));
+
+    public PersistenceTraceListResponse ListTraces(PersistenceTraceListRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PersistenceTraceListResponse>("persistence.trace.list", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ListTraces`.</summary>
+    public Task<PersistenceTraceListResponse> ListTracesAsync(PersistenceTraceListRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ListTraces(request, cancellationToken));
+
+    public void LogSpan(PersistenceSpanLogRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<PersistenceSpanLogResponse>("persistence.span.log", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `LogSpan`.</summary>
+    public Task LogSpanAsync(PersistenceSpanLogRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => LogSpan(request, cancellationToken));
+
+    public PersistenceSpanListResponse ListSpans(PersistenceSpanListRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PersistenceSpanListResponse>("persistence.span.list", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ListSpans`.</summary>
+    public Task<PersistenceSpanListResponse> ListSpansAsync(PersistenceSpanListRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ListSpans(request, cancellationToken));
+
+    public void SaveSessionMessage(PersistenceSessionSaveMessageRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<PersistenceSessionSaveMessageResponse>("persistence.session.save_message", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `SaveSessionMessage`.</summary>
+    public Task SaveSessionMessageAsync(PersistenceSessionSaveMessageRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => SaveSessionMessage(request, cancellationToken));
+
+    public PersistenceSessionGetMessagesResponse GetSessionMessages(PersistenceSessionGetMessagesRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PersistenceSessionGetMessagesResponse>("persistence.session.get_messages", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `GetSessionMessages`.</summary>
+    public Task<PersistenceSessionGetMessagesResponse> GetSessionMessagesAsync(PersistenceSessionGetMessagesRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => GetSessionMessages(request, cancellationToken));
+
+    public PersistenceStepSaveResponse SaveStep(PersistenceStepSaveRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PersistenceStepSaveResponse>("persistence.step.save", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `SaveStep`.</summary>
+    public Task<PersistenceStepSaveResponse> SaveStepAsync(PersistenceStepSaveRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => SaveStep(request, cancellationToken));
+
+    public PersistenceStepGetResponse GetStep(PersistenceStepGetRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PersistenceStepGetResponse>("persistence.step.get", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `GetStep`.</summary>
+    public Task<PersistenceStepGetResponse> GetStepAsync(PersistenceStepGetRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => GetStep(request, cancellationToken));
+
+    public PersistenceWorkflowStepsResponse GetWorkflowSteps(PersistenceWorkflowStepsRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PersistenceWorkflowStepsResponse>("persistence.workflow.steps", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `GetWorkflowSteps`.</summary>
+    public Task<PersistenceWorkflowStepsResponse> GetWorkflowStepsAsync(PersistenceWorkflowStepsRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => GetWorkflowSteps(request, cancellationToken));
+
+    public PersistenceWorkflowListResponse ListWorkflows(PersistenceWorkflowListRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PersistenceWorkflowListResponse>("persistence.workflow.list", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ListWorkflows`.</summary>
+    public Task<PersistenceWorkflowListResponse> ListWorkflowsAsync(PersistenceWorkflowListRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ListWorkflows(request, cancellationToken));
+
+    public PersistenceIntentSaveResponse SaveIntent(PersistenceIntentSaveRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PersistenceIntentSaveResponse>("persistence.intent.save", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `SaveIntent`.</summary>
+    public Task<PersistenceIntentSaveResponse> SaveIntentAsync(PersistenceIntentSaveRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => SaveIntent(request, cancellationToken));
+
+    public PersistenceIntentClaimIrreversibleResponse ClaimIrreversibleIntent(PersistenceIntentClaimIrreversibleRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PersistenceIntentClaimIrreversibleResponse>("persistence.intent.claim_irreversible", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ClaimIrreversibleIntent`.</summary>
+    public Task<PersistenceIntentClaimIrreversibleResponse> ClaimIrreversibleIntentAsync(PersistenceIntentClaimIrreversibleRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ClaimIrreversibleIntent(request, cancellationToken));
+
+    public PersistenceIntentGetResponse GetIntent(PersistenceIntentGetRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PersistenceIntentGetResponse>("persistence.intent.get", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `GetIntent`.</summary>
+    public Task<PersistenceIntentGetResponse> GetIntentAsync(PersistenceIntentGetRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => GetIntent(request, cancellationToken));
+
+    public PersistenceIntentGetByKeyResponse GetIntentByIdempotencyKey(PersistenceIntentGetByKeyRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PersistenceIntentGetByKeyResponse>("persistence.intent.get_by_key", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `GetIntentByIdempotencyKey`.</summary>
+    public Task<PersistenceIntentGetByKeyResponse> GetIntentByIdempotencyKeyAsync(PersistenceIntentGetByKeyRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => GetIntentByIdempotencyKey(request, cancellationToken));
+
+    public PersistenceIntentUpdateResponse UpdateIntentStatus(PersistenceIntentUpdateRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PersistenceIntentUpdateResponse>("persistence.intent.update", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `UpdateIntentStatus`.</summary>
+    public Task<PersistenceIntentUpdateResponse> UpdateIntentStatusAsync(PersistenceIntentUpdateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => UpdateIntentStatus(request, cancellationToken));
+
+    public void SaveSnapshot(PersistenceSnapshotSaveRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<PersistenceSnapshotSaveResponse>("persistence.snapshot.save", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `SaveSnapshot`.</summary>
+    public Task SaveSnapshotAsync(PersistenceSnapshotSaveRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => SaveSnapshot(request, cancellationToken));
+
+    public PersistenceSnapshotGetResponse GetSnapshot(PersistenceSnapshotGetRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PersistenceSnapshotGetResponse>("persistence.snapshot.get", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `GetSnapshot`.</summary>
+    public Task<PersistenceSnapshotGetResponse> GetSnapshotAsync(PersistenceSnapshotGetRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => GetSnapshot(request, cancellationToken));
+
+    public PersistenceSnapshotSaveClaimedResponse SaveSnapshotClaimed(PersistenceSnapshotSaveClaimedRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PersistenceSnapshotSaveClaimedResponse>("persistence.snapshot.save_claimed", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `SaveSnapshotClaimed`.</summary>
+    public Task<PersistenceSnapshotSaveClaimedResponse> SaveSnapshotClaimedAsync(PersistenceSnapshotSaveClaimedRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => SaveSnapshotClaimed(request, cancellationToken));
+
+    public PersistenceSnapshotClaimResumeResponse ClaimResume(PersistenceSnapshotClaimResumeRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PersistenceSnapshotClaimResumeResponse>("persistence.snapshot.claim_resume", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ClaimResume`.</summary>
+    public Task<PersistenceSnapshotClaimResumeResponse> ClaimResumeAsync(PersistenceSnapshotClaimResumeRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ClaimResume(request, cancellationToken));
+
+    public PersistenceSnapshotFinishResumeResponse FinishResume(PersistenceSnapshotFinishResumeRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PersistenceSnapshotFinishResumeResponse>("persistence.snapshot.finish_resume", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `FinishResume`.</summary>
+    public Task<PersistenceSnapshotFinishResumeResponse> FinishResumeAsync(PersistenceSnapshotFinishResumeRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => FinishResume(request, cancellationToken));
+
+    public PersistenceSnapshotGetResumeClaimResponse GetResumeClaim(PersistenceSnapshotGetResumeClaimRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PersistenceSnapshotGetResumeClaimResponse>("persistence.snapshot.get_resume_claim", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `GetResumeClaim`.</summary>
+    public Task<PersistenceSnapshotGetResumeClaimResponse> GetResumeClaimAsync(PersistenceSnapshotGetResumeClaimRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => GetResumeClaim(request, cancellationToken));
+
+    public PersistenceSnapshotReconcileResumeResponse ReconcileResume(PersistenceSnapshotReconcileResumeRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PersistenceSnapshotReconcileResumeResponse>("persistence.snapshot.reconcile_resume", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ReconcileResume`.</summary>
+    public Task<PersistenceSnapshotReconcileResumeResponse> ReconcileResumeAsync(PersistenceSnapshotReconcileResumeRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ReconcileResume(request, cancellationToken));
+
+    public PersistenceSideEffectPrepareResponse PrepareSideEffect(PersistenceSideEffectPrepareRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PersistenceSideEffectPrepareResponse>("persistence.side_effect.prepare", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `PrepareSideEffect`.</summary>
+    public Task<PersistenceSideEffectPrepareResponse> PrepareSideEffectAsync(PersistenceSideEffectPrepareRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => PrepareSideEffect(request, cancellationToken));
+
+    public void FinishSideEffect(PersistenceSideEffectFinishRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<PersistenceSideEffectFinishResponse>("persistence.side_effect.finish", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `FinishSideEffect`.</summary>
+    public Task FinishSideEffectAsync(PersistenceSideEffectFinishRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => FinishSideEffect(request, cancellationToken));
+
+    public PersistenceSideEffectResolveStatusResponse ResolveSideEffectStatus(PersistenceSideEffectResolveStatusRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PersistenceSideEffectResolveStatusResponse>("persistence.side_effect.resolve_status", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ResolveSideEffectStatus`.</summary>
+    public Task<PersistenceSideEffectResolveStatusResponse> ResolveSideEffectStatusAsync(PersistenceSideEffectResolveStatusRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ResolveSideEffectStatus(request, cancellationToken));
+
+    public void SetDiagnosticCapacity(PersistenceTelemetryRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        request = request with { Action = new PersistenceTelemetryRequestAction("configure") };
+        _client.Call<PersistenceTelemetryResponse>("persistence.telemetry", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `SetDiagnosticCapacity`.</summary>
+    public Task SetDiagnosticCapacityAsync(PersistenceTelemetryRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => SetDiagnosticCapacity(request, cancellationToken));
+
+    public PersistenceTelemetryResponse Diagnostics(PersistenceTelemetryRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        request = request with { Action = new PersistenceTelemetryRequestAction("diagnostics") };
+        var response = _client.Call<PersistenceTelemetryResponse>("persistence.telemetry", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Diagnostics`.</summary>
+    public Task<PersistenceTelemetryResponse> DiagnosticsAsync(PersistenceTelemetryRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Diagnostics(request, cancellationToken));
+
+    public void ClearDiagnostics(PersistenceTelemetryRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        request = request with { Action = new PersistenceTelemetryRequestAction("clear_diagnostics") };
+        _client.Call<PersistenceTelemetryResponse>("persistence.telemetry", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `ClearDiagnostics`.</summary>
+    public Task ClearDiagnosticsAsync(PersistenceTelemetryRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ClearDiagnostics(request, cancellationToken));
+
+    public void RecordDiagnostic(PersistenceTelemetryRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        request = request with { Action = new PersistenceTelemetryRequestAction("record_diagnostic") };
+        _client.Call<PersistenceTelemetryResponse>("persistence.telemetry", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `RecordDiagnostic`.</summary>
+    public Task RecordDiagnosticAsync(PersistenceTelemetryRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => RecordDiagnostic(request, cancellationToken));
+
+    public void RecordCommitLatency(PersistenceTelemetryRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        request = request with { Action = new PersistenceTelemetryRequestAction("record_latency") };
+        _client.Call<PersistenceTelemetryResponse>("persistence.telemetry", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `RecordCommitLatency`.</summary>
+    public Task RecordCommitLatencyAsync(PersistenceTelemetryRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => RecordCommitLatency(request, cancellationToken));
+
+    public PersistenceTelemetryResponse GetCommitLatencyPercentiles(PersistenceTelemetryRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        request = request with { Action = new PersistenceTelemetryRequestAction("latency_percentiles") };
+        var response = _client.Call<PersistenceTelemetryResponse>("persistence.telemetry", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `GetCommitLatencyPercentiles`.</summary>
+    public Task<PersistenceTelemetryResponse> GetCommitLatencyPercentilesAsync(PersistenceTelemetryRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => GetCommitLatencyPercentiles(request, cancellationToken));
+
+    public PersistenceInfoResponse WalMode(PersistenceInfoRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PersistenceInfoResponse>("persistence.info", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `WalMode`.</summary>
+    public Task<PersistenceInfoResponse> WalModeAsync(PersistenceInfoRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => WalMode(request, cancellationToken));
+
+    public PersistenceStepResultResponse GetStepResult(PersistenceStepResultRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PersistenceStepResultResponse>("persistence.step.result", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `GetStepResult`.</summary>
+    public Task<PersistenceStepResultResponse> GetStepResultAsync(PersistenceStepResultRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => GetStepResult(request, cancellationToken));
+
+    public PersistenceSpanListAllResponse ListSpansByTrace(PersistenceSpanListAllRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PersistenceSpanListAllResponse>("persistence.span.list_all", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ListSpansByTrace`.</summary>
+    public Task<PersistenceSpanListAllResponse> ListSpansByTraceAsync(PersistenceSpanListAllRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ListSpansByTrace(request, cancellationToken));
+
+    public PersistenceLatencySamplesResponse CommitLatencySamples(PersistenceLatencySamplesRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PersistenceLatencySamplesResponse>("persistence.latency_samples", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `CommitLatencySamples`.</summary>
+    public Task<PersistenceLatencySamplesResponse> CommitLatencySamplesAsync(PersistenceLatencySamplesRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => CommitLatencySamples(request, cancellationToken));
 }
 
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle.</summary>
-public sealed partial class EvaluationClient
+/// <summary>The ContextStore class: context.</summary>
+public sealed class ContextStore : IDisposable, IAsyncDisposable
 {
-    private readonly IshClient client;
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+    private readonly ContextCreateResponse? _created;
 
-    /// <summary>The facade over the client.</summary>
+    private ContextStore(IshClient client, HandleCell handle, object? options, ContextCreateResponse? created)
+    {
+        _client = client;
+        _handle = handle;
+        _created = created;
+    }
+
+    /// <summary>Creates the handle (`context.create`) and owns it.</summary>
+    public static ContextStore Create(IshClient client, ContextCreateRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = client.Call<ContextCreateResponse>("context.create", request, cancellationToken);
+        return new ContextStore(client, new HandleCell(response.Handle, true, "ContextStore"), null, response);
+    }
+
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<ContextStore> CreateAsync(IshClient client, ContextCreateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
+
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static ContextStore Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "ContextStore"), null, null);
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    /// <summary>`storage_dir` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public string? StorageDirectory => _created?.StorageDir;
+
+    public ContextSetResponse Set(ContextSetRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ContextSetResponse>("context.set", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Set`.</summary>
+    public Task<ContextSetResponse> SetAsync(ContextSetRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Set(request, cancellationToken));
+
+    public ContextGetResponse Get(ContextGetRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ContextGetResponse>("context.get", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Get`.</summary>
+    public Task<ContextGetResponse> GetAsync(ContextGetRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Get(request, cancellationToken));
+
+    public ContextHasResponse Has(ContextHasRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ContextHasResponse>("context.has", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Has`.</summary>
+    public Task<ContextHasResponse> HasAsync(ContextHasRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Has(request, cancellationToken));
+
+    public ContextDeleteResponse Delete(ContextDeleteRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ContextDeleteResponse>("context.delete", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Delete`.</summary>
+    public Task<ContextDeleteResponse> DeleteAsync(ContextDeleteRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Delete(request, cancellationToken));
+
+    public ContextListResponse List(ContextListRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ContextListResponse>("context.list", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `List`.</summary>
+    public Task<ContextListResponse> ListAsync(ContextListRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => List(request, cancellationToken));
+
+    public ContextPromptResponse Prompt(ContextPromptRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ContextPromptResponse>("context.prompt", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Prompt`.</summary>
+    public Task<ContextPromptResponse> PromptAsync(ContextPromptRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Prompt(request, cancellationToken));
+
+    public ContextDocumentInspectResponse InspectDocument(ContextDocumentInspectRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ContextDocumentInspectResponse>("context.document.inspect", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `InspectDocument`.</summary>
+    public Task<ContextDocumentInspectResponse> InspectDocumentAsync(ContextDocumentInspectRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => InspectDocument(request, cancellationToken));
+
+    public ContextDocumentSearchResponse SearchDocument(ContextDocumentSearchRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ContextDocumentSearchResponse>("context.document.search", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `SearchDocument`.</summary>
+    public Task<ContextDocumentSearchResponse> SearchDocumentAsync(ContextDocumentSearchRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => SearchDocument(request, cancellationToken));
+
+    public ContextDocumentCompareResponse CompareDocument(ContextDocumentCompareRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ContextDocumentCompareResponse>("context.document.compare", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `CompareDocument`.</summary>
+    public Task<ContextDocumentCompareResponse> CompareDocumentAsync(ContextDocumentCompareRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => CompareDocument(request, cancellationToken));
+
+    public ContextDocumentReadResponse ReadDocument(ContextDocumentReadRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ContextDocumentReadResponse>("context.document.read", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ReadDocument`.</summary>
+    public Task<ContextDocumentReadResponse> ReadDocumentAsync(ContextDocumentReadRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ReadDocument(request, cancellationToken));
+
+    public ContextDocumentStatsResponse DocumentStats(ContextDocumentStatsRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ContextDocumentStatsResponse>("context.document.stats", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `DocumentStats`.</summary>
+    public Task<ContextDocumentStatsResponse> DocumentStatsAsync(ContextDocumentStatsRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => DocumentStats(request, cancellationToken));
+
+    public ContextReadLinesResponse ReadLines(ContextReadLinesRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ContextReadLinesResponse>("context.read_lines", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ReadLines`.</summary>
+    public Task<ContextReadLinesResponse> ReadLinesAsync(ContextReadLinesRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ReadLines(request, cancellationToken));
+
+    public ContextReadBytesResponse ReadBytes(ContextReadBytesRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ContextReadBytesResponse>("context.read_bytes", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ReadBytes`.</summary>
+    public Task<ContextReadBytesResponse> ReadBytesAsync(ContextReadBytesRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ReadBytes(request, cancellationToken));
+
+    public ContextReadFormattedResponse ReadFormattedSlice(ContextReadFormattedRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ContextReadFormattedResponse>("context.read_formatted", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ReadFormattedSlice`.</summary>
+    public Task<ContextReadFormattedResponse> ReadFormattedSliceAsync(ContextReadFormattedRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ReadFormattedSlice(request, cancellationToken));
+
+    public ContextSearchFormattedResponse SearchFormatted(ContextSearchFormattedRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ContextSearchFormattedResponse>("context.search_formatted", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `SearchFormatted`.</summary>
+    public Task<ContextSearchFormattedResponse> SearchFormattedAsync(ContextSearchFormattedRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => SearchFormatted(request, cancellationToken));
+
+    public ContextListFormattedResponse ListFormatted(ContextListFormattedRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ContextListFormattedResponse>("context.list_formatted", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ListFormatted`.</summary>
+    public Task<ContextListFormattedResponse> ListFormattedAsync(ContextListFormattedRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ListFormatted(request, cancellationToken));
+
+    public ContextGrepResponse Grep(ContextGrepRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ContextGrepResponse>("context.grep", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Grep`.</summary>
+    public Task<ContextGrepResponse> GrepAsync(ContextGrepRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Grep(request, cancellationToken));
+
+    public ContextAppendResponse Append(ContextAppendRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ContextAppendResponse>("context.append", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Append`.</summary>
+    public Task<ContextAppendResponse> AppendAsync(ContextAppendRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Append(request, cancellationToken));
+
+    public ContextReplaceLinesResponse ReplaceLines(ContextReplaceLinesRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ContextReplaceLinesResponse>("context.replace_lines", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ReplaceLines`.</summary>
+    public Task<ContextReplaceLinesResponse> ReplaceLinesAsync(ContextReplaceLinesRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ReplaceLines(request, cancellationToken));
+
+    public ContextSectionsResponse ListSections(ContextSectionsRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ContextSectionsResponse>("context.sections", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ListSections`.</summary>
+    public Task<ContextSectionsResponse> ListSectionsAsync(ContextSectionsRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ListSections(request, cancellationToken));
+
+    public ContextSectionResponse Section(ContextSectionRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ContextSectionResponse>("context.section", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Section`.</summary>
+    public Task<ContextSectionResponse> SectionAsync(ContextSectionRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Section(request, cancellationToken));
+
+    public ContextProjectResponse Project(ContextProjectRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ContextProjectResponse>("context.project", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Project`.</summary>
+    public Task<ContextProjectResponse> ProjectAsync(ContextProjectRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Project(request, cancellationToken));
+
+    public ContextPatchResponse Patch(ContextPatchRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ContextPatchResponse>("context.patch", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Patch`.</summary>
+    public Task<ContextPatchResponse> PatchAsync(ContextPatchRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Patch(request, cancellationToken));
+
+    public ContextBlackboardActionResponse BlackboardAction(ContextBlackboardActionRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ContextBlackboardActionResponse>("context.blackboard.action", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `BlackboardAction`.</summary>
+    public Task<ContextBlackboardActionResponse> BlackboardActionAsync(ContextBlackboardActionRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => BlackboardAction(request, cancellationToken));
+
+    public ContextToolActionResponse ToolAction(ContextToolActionRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ContextToolActionResponse>("context.tool_action", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ToolAction`.</summary>
+    public Task<ContextToolActionResponse> ToolActionAsync(ContextToolActionRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ToolAction(request, cancellationToken));
+
+    public void Clear(ContextClearRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<ContextClearResponse>("context.clear", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `Clear`.</summary>
+    public Task ClearAsync(ContextClearRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Clear(request, cancellationToken));
+
+    public ContextAgentToolsResponse AgentTools(ContextAgentToolsRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ContextAgentToolsResponse>("context.agent_tools", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `AgentTools`.</summary>
+    public Task<ContextAgentToolsResponse> AgentToolsAsync(ContextAgentToolsRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => AgentTools(request, cancellationToken));
+
+    public ContextCheckStoragePathResponse CheckStoragePath(ContextCheckStoragePathRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ContextCheckStoragePathResponse>("context.check_storage_path", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `CheckStoragePath`.</summary>
+    public Task<ContextCheckStoragePathResponse> CheckStoragePathAsync(ContextCheckStoragePathRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => CheckStoragePath(request, cancellationToken));
+
+    public ContextFileReadResponse ReadFile(ContextFileReadRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ContextFileReadResponse>("context.file.read", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ReadFile`.</summary>
+    public Task<ContextFileReadResponse> ReadFileAsync(ContextFileReadRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ReadFile(request, cancellationToken));
+
+    public ContextFileWriteResponse WriteFile(ContextFileWriteRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ContextFileWriteResponse>("context.file.write", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `WriteFile`.</summary>
+    public Task<ContextFileWriteResponse> WriteFileAsync(ContextFileWriteRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => WriteFile(request, cancellationToken));
+}
+
+/// <summary>The MemoryStore class: memory.</summary>
+public sealed class MemoryStore : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+
+    private MemoryStore(IshClient client, HandleCell handle, object? options, object? created)
+    {
+        _client = client;
+        _handle = handle;
+    }
+
+    /// <summary>Creates the handle (`memory.create`) and owns it.</summary>
+    public static MemoryStore Create(IshClient client, MemoryCreateRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = client.Call<MemoryCreateResponse>("memory.create", request, cancellationToken);
+        return new MemoryStore(client, new HandleCell(response.Handle, true, "MemoryStore"), null, null);
+    }
+
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<MemoryStore> CreateAsync(IshClient client, MemoryCreateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
+
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static MemoryStore Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "MemoryStore"), null, null);
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    public void Store(MemoryStoreRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<MemoryStoreResponse>("memory.store", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `Store`.</summary>
+    public Task StoreAsync(MemoryStoreRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Store(request, cancellationToken));
+
+    public MemoryGetResponse Get(MemoryGetRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<MemoryGetResponse>("memory.get", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Get`.</summary>
+    public Task<MemoryGetResponse> GetAsync(MemoryGetRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Get(request, cancellationToken));
+
+    public MemorySearchResponse Search(MemorySearchRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<MemorySearchResponse>("memory.search", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Search`.</summary>
+    public Task<MemorySearchResponse> SearchAsync(MemorySearchRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Search(request, cancellationToken));
+
+    public MemoryRecallResponse RecallFormatted(MemoryRecallRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<MemoryRecallResponse>("memory.recall", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `RecallFormatted`.</summary>
+    public Task<MemoryRecallResponse> RecallFormattedAsync(MemoryRecallRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => RecallFormatted(request, cancellationToken));
+
+    public MemoryPromptResponse GetSystemPromptBlock(MemoryPromptRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<MemoryPromptResponse>("memory.prompt", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `GetSystemPromptBlock`.</summary>
+    public Task<MemoryPromptResponse> GetSystemPromptBlockAsync(MemoryPromptRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => GetSystemPromptBlock(request, cancellationToken));
+
+    public void Clear(MemoryClearRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<MemoryClearResponse>("memory.clear", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `Clear`.</summary>
+    public Task ClearAsync(MemoryClearRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Clear(request, cancellationToken));
+
+    public MemoryAgentToolsResponse AgentTools(MemoryAgentToolsRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<MemoryAgentToolsResponse>("memory.agent_tools", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `AgentTools`.</summary>
+    public Task<MemoryAgentToolsResponse> AgentToolsAsync(MemoryAgentToolsRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => AgentTools(request, cancellationToken));
+}
+
+/// <summary>The EvaluationClient class: has no handle.</summary>
+public sealed class EvaluationClient : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+
+    /// <summary>A EvaluationClient of this client: it needs no handle.</summary>
     public EvaluationClient(IshClient client)
     {
-        this.client = Functions.RequireClient(client);
+        _client = client;
+        _handle = new HandleCell("", false, "EvaluationClient");
     }
 
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
 
-    /// <summary>Calls Rust operation 'eval.parse_jsonl'. Returns the response's 'cases' field.</summary>
-    public IReadOnlyList<EvalParseJsonlResponseCasesItem> ParseJsonl(EvalParseJsonlRequest req) => client.EvalParseJsonl(req).Cases;
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
 
-    /// <summary>Calls Rust operation 'eval.format_scoreboard'. Returns the response's 'scoreboard' field.</summary>
-    public string FormatScoreboard(EvalFormatScoreboardRequest req) => client.EvalFormatScoreboard(req).Scoreboard;
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
 
-    /// <summary>Calls Rust operation 'eval.case_id'. Returns the response's 'id' field.</summary>
-    public string CaseId(EvalCaseIdRequest? req = null) => client.EvalCaseId((req ?? new EvalCaseIdRequest())).Id;
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
 
-    /// <summary>Calls Rust operation 'eval.normalize_concurrency'. Returns the response's 'concurrency' field.</summary>
-    public long NormalizeConcurrency(EvalNormalizeConcurrencyRequest? req = null) => client.EvalNormalizeConcurrency((req ?? new EvalNormalizeConcurrencyRequest())).Concurrency;
-
-    /// <summary>Calls Rust operation 'eval.validate_cases'. Returns the response's 'cases' field.</summary>
-    public IReadOnlyList<IReadOnlyDictionary<string, object?>> ValidateCases(EvalValidateCasesRequest req) => client.EvalValidateCases(req).Cases;
-
-    /// <summary>Calls Rust operation 'eval.case'.</summary>
-    public EvalCaseResponse EvaluateCase(EvalCaseRequest? req = null) => client.EvalCase((req ?? new EvalCaseRequest()));
-
-    /// <summary>Calls Rust operation 'eval.assert'.</summary>
-    public EvalAssertResponse AssertCase(EvalAssertRequest? req = null) => client.EvalAssert((req ?? new EvalAssertRequest()));
-
-    /// <summary>Calls Rust operation 'eval.aggregate'.</summary>
-    public EvalAggregateResponse Aggregate(EvalAggregateRequest? req = null) => client.EvalAggregate((req ?? new EvalAggregateRequest()));
-
-    /// <summary>Calls Rust operation 'eval.suite'.</summary>
-    public EvalSuiteResponse BuildSuite(EvalSuiteRequest req) => client.EvalSuite(req);
-
-    /// <summary>Calls Rust operation 'eval.run.prepare'.</summary>
-    public EvalRunPrepareResponse PrepareRun(EvalRunPrepareRequest req) => client.EvalRunPrepare(req);
-
-    /// <summary>Calls Rust operation 'eval.run.record_case'.</summary>
-    public EvalRunRecordCaseResponse RecordRunCase(EvalRunRecordCaseRequest? req = null) => client.EvalRunRecordCase((req ?? new EvalRunRecordCaseRequest()));
-
-    /// <summary>Calls Rust operation 'eval.run.finish'.</summary>
-    public EvalRunFinishResponse FinishRun(EvalRunFinishRequest? req = null) => client.EvalRunFinish((req ?? new EvalRunFinishRequest()));
-
-    /// <summary>Calls Rust operation 'eval.replay_artifact'.</summary>
-    public EvalReplayArtifactResponse ReplayArtifact(EvalReplayArtifactRequest req) => client.EvalReplayArtifact(req);
-
-    /// <summary>Calls Rust operation 'eval.aggregate_by_tag'.</summary>
-    public EvalAggregateByTagResponse AggregateByTag(EvalAggregateByTagRequest req) => client.EvalAggregateByTag(req);
-
-    /// <summary>Calls Rust operation 'eval.quality_gate'.</summary>
-    public EvalQualityGateResponse QualityGate(EvalQualityGateRequest req) => client.EvalQualityGate(req);
-
-    /// <summary>Calls Rust operation 'eval.diff'.</summary>
-    public EvalDiffResponse Diff(EvalDiffRequest? req = null) => client.EvalDiff((req ?? new EvalDiffRequest()));
-
-    /// <summary>Calls Rust operation 'eval.run.save'.</summary>
-    public EvalRunSaveResponse SaveRun(EvalRunSaveRequest req) => client.EvalRunSave(req);
-
-    /// <summary>Calls Rust operation 'eval.run.claim'.</summary>
-    public EvalRunClaimResponse ClaimRun(EvalRunClaimRequest req) => client.EvalRunClaim(req);
-
-    /// <summary>Calls Rust operation 'eval.run.release'. Returns the response's 'released' field.</summary>
-    public bool ReleaseRunClaim(EvalRunReleaseRequest req) => client.EvalRunRelease(req).Released;
-
-    /// <summary>Calls Rust operation 'eval.run.save_claimed'.</summary>
-    public EvalRunSaveClaimedResponse SaveClaimedRun(EvalRunSaveClaimedRequest req) => client.EvalRunSaveClaimed(req);
-
-    /// <summary>Calls Rust operation 'eval.run.get'. Returns the response's 'artifact_json' field.</summary>
-    public string? GetRun(EvalRunGetRequest req) => client.EvalRunGet(req).ArtifactJson;
-
-    /// <summary>Calls Rust operation 'eval.run.list'. Returns the response's 'runs' field.</summary>
-    public IReadOnlyList<EvalRunListResponseRunsItem> ListRuns(EvalRunListRequest req) => client.EvalRunList(req).Runs;
-}
-
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust events handle: the handle member of every request is filled by the facade and Dispose releases it.</summary>
-public sealed partial class EventBus : IDisposable
-{
-    private readonly IshClient client;
-    private int _disposed;
-
-    /// <summary>Calls Rust operation 'events.create' and owns the returned handle.</summary>
-    public EventBus(IshClient client, EventsCreateRequest? req = null) : this(client, client.EventsCreate((req ?? new EventsCreateRequest())))
-    {
-    }
-
-    private EventBus(IshClient client, EventsCreateResponse created) : this(client, created.Handle)
-    {
-        TopicGrammar = created.Grammar;
-    }
-
-    private EventBus(IshClient client, string handle)
-    {
-        this.client = Functions.RequireClient(client);
-        Handle = handle;
-    }
-
-    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>
-    public static EventBus FromHandle(IshClient client, string handle) => new(client, handle);
-
-    /// <summary>The Rust handle id.</summary>
-    public string Handle { get; }
-
-    // The client, for facades that borrow this facade's handle.
-    internal IshClient Client => client;
-
-    /// <summary>The 'grammar' field of the creator's response; null when Rust returned none.</summary>
-    public EventsCreateResponseGrammar? TopicGrammar { get; }
-
-    /// <summary>Releases the Rust handle (operation 'handle.close'); later calls are no-ops.</summary>
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.HandleClose(new HandleCloseRequest { Handle = Handle });
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
     }
 
-    /// <summary>Calls Rust operation 'events.publish'. The handle member of req is set by the facade. Returns the response's 'event' field.</summary>
-    public EventsPublishResponseEvent Publish(EventsPublishRequest req) => client.EventsPublish(req with { Handle = Handle }).Event;
+    public EvalParseJsonlResponse ParseJsonl(EvalParseJsonlRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<EvalParseJsonlResponse>("eval.parse_jsonl", request, cancellationToken);
+        return response;
+    }
 
-    /// <summary>Calls Rust operation 'events.publish_batch'. The handle member of req is set by the facade. Returns the response's 'events' field.</summary>
-    public IReadOnlyList<EventsPublishBatchResponseEventsItem> PublishBatch(EventsPublishBatchRequest req) => client.EventsPublishBatch(req with { Handle = Handle }).Events;
+    /// <summary>The async form of `ParseJsonl`.</summary>
+    public Task<EvalParseJsonlResponse> ParseJsonlAsync(EvalParseJsonlRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ParseJsonl(request, cancellationToken));
 
-    /// <summary>Calls Rust operation 'events.subscribe'. The handle member of req is set by the facade. Returns the response's 'subscription' field.</summary>
-    public string? Subscribe(EventsSubscribeRequest? req = null) => client.EventsSubscribe((req ?? new EventsSubscribeRequest()) with { Handle = Handle }).Subscription;
+    public EvalFormatScoreboardResponse FormatScoreboard(EvalFormatScoreboardRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<EvalFormatScoreboardResponse>("eval.format_scoreboard", request, cancellationToken);
+        return response;
+    }
 
-    /// <summary>Calls Rust operation 'events.unsubscribe'. The handle member of req is set by the facade. Returns the response's 'unsubscribed' field.</summary>
-    public bool Unsubscribe(EventsUnsubscribeRequest req) => client.EventsUnsubscribe(req with { Handle = Handle }).Unsubscribed;
+    /// <summary>The async form of `FormatScoreboard`.</summary>
+    public Task<EvalFormatScoreboardResponse> FormatScoreboardAsync(EvalFormatScoreboardRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => FormatScoreboard(request, cancellationToken));
 
-    /// <summary>Calls Rust operation 'events.poll'. The handle member of req is set by the facade.</summary>
-    public EventsPollResponse Poll(EventsPollRequest req) => client.EventsPoll(req with { Handle = Handle });
+    public EvalCaseIdResponse CaseId(EvalCaseIdRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<EvalCaseIdResponse>("eval.case_id", request, cancellationToken);
+        return response;
+    }
 
-    /// <summary>Poll on the thread pool; cancelling the token ends Rust's wait (stream_cancelled).</summary>
-    public async Task<EventsPollResponse> PollAsync(EventsPollRequest req, CancellationToken cancellationToken = default) => (await client.EventsPollAsync(req with { Handle = Handle }, cancellationToken).ConfigureAwait(false));
+    /// <summary>The async form of `CaseId`.</summary>
+    public Task<EvalCaseIdResponse> CaseIdAsync(EvalCaseIdRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => CaseId(request, cancellationToken));
 
-    /// <summary>Calls Rust operation 'events.history'. Returns the response's 'events' field.</summary>
-    public IReadOnlyList<EventsHistoryResponseEventsItem> History() => client.EventsHistory(new EventsHistoryRequest { Handle = Handle }).Events;
+    public EvalNormalizeConcurrencyResponse NormalizeConcurrency(EvalNormalizeConcurrencyRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<EvalNormalizeConcurrencyResponse>("eval.normalize_concurrency", request, cancellationToken);
+        return response;
+    }
 
-    /// <summary>Calls Rust operation 'events.clear_history'.</summary>
-    public void ClearHistory() => client.EventsClearHistory(new EventsClearHistoryRequest { Handle = Handle });
+    /// <summary>The async form of `NormalizeConcurrency`.</summary>
+    public Task<EvalNormalizeConcurrencyResponse> NormalizeConcurrencyAsync(EvalNormalizeConcurrencyRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => NormalizeConcurrency(request, cancellationToken));
 
-    /// <summary>Calls Rust operation 'events.inbox'. The handle member of req is set by the facade. Returns the response's 'events' field.</summary>
-    public IReadOnlyList<EventsInboxResponseEventsItem> Inbox(EventsInboxRequest req) => client.EventsInbox(req with { Handle = Handle }).Events;
+    public EvalValidateCasesResponse ValidateCases(EvalValidateCasesRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<EvalValidateCasesResponse>("eval.validate_cases", request, cancellationToken);
+        return response;
+    }
 
-    /// <summary>Calls Rust operation 'events.matches_topic'. The handle member of req is set by the facade. Returns the response's 'matches' field.</summary>
-    public bool MatchesTopic(EventsMatchesTopicRequest req) => client.EventsMatchesTopic(req with { Handle = Handle }).Matches;
+    /// <summary>The async form of `ValidateCases`.</summary>
+    public Task<EvalValidateCasesResponse> ValidateCasesAsync(EvalValidateCasesRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ValidateCases(request, cancellationToken));
 
-    /// <summary>Calls Rust operation 'events.failures'. Returns the response's 'failures' field.</summary>
-    public IReadOnlyList<IReadOnlyDictionary<string, object?>> DeliveryFailures() => client.EventsFailures(new EventsFailuresRequest { Handle = Handle }).Failures;
+    public EvalCaseResponse EvaluateCase(EvalCaseRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<EvalCaseResponse>("eval.case", request, cancellationToken);
+        return response;
+    }
 
-    /// <summary>Calls Rust operation 'events.clear_failures'.</summary>
-    public void ClearDeliveryFailures() => client.EventsClearFailures(new EventsClearFailuresRequest { Handle = Handle });
+    /// <summary>The async form of `EvaluateCase`.</summary>
+    public Task<EvalCaseResponse> EvaluateCaseAsync(EvalCaseRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => EvaluateCase(request, cancellationToken));
 
-    /// <summary>Calls Rust operation 'events.agent_tools'. The handle member of req is set by the facade. Returns the response's 'tools' field.</summary>
-    public IReadOnlyList<IReadOnlyDictionary<string, object?>> AgentTools(EventsAgentToolsRequest? req = null) => client.EventsAgentTools((req ?? new EventsAgentToolsRequest()) with { Handle = Handle }).Tools;
+    public EvalAssertResponse AssertCase(EvalAssertRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<EvalAssertResponse>("eval.assert", request, cancellationToken);
+        return response;
+    }
 
-    /// <summary>Calls Rust operation 'events.tool_action'. The handle member of req is set by the facade.</summary>
-    public EventsToolActionResponse RunTool(EventsToolActionRequest req) => client.EventsToolAction(req with { Handle = Handle });
+    /// <summary>The async form of `AssertCase`.</summary>
+    public Task<EvalAssertResponse> AssertCaseAsync(EvalAssertRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => AssertCase(request, cancellationToken));
+
+    public EvalAggregateResponse Aggregate(EvalAggregateRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<EvalAggregateResponse>("eval.aggregate", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Aggregate`.</summary>
+    public Task<EvalAggregateResponse> AggregateAsync(EvalAggregateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Aggregate(request, cancellationToken));
+
+    public EvalSuiteResponse BuildSuite(EvalSuiteRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<EvalSuiteResponse>("eval.suite", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `BuildSuite`.</summary>
+    public Task<EvalSuiteResponse> BuildSuiteAsync(EvalSuiteRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => BuildSuite(request, cancellationToken));
+
+    public EvalRunPrepareResponse PrepareRun(EvalRunPrepareRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<EvalRunPrepareResponse>("eval.run.prepare", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `PrepareRun`.</summary>
+    public Task<EvalRunPrepareResponse> PrepareRunAsync(EvalRunPrepareRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => PrepareRun(request, cancellationToken));
+
+    public EvalRunRecordCaseResponse RecordRunCase(EvalRunRecordCaseRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<EvalRunRecordCaseResponse>("eval.run.record_case", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `RecordRunCase`.</summary>
+    public Task<EvalRunRecordCaseResponse> RecordRunCaseAsync(EvalRunRecordCaseRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => RecordRunCase(request, cancellationToken));
+
+    public EvalRunFinishResponse FinishRun(EvalRunFinishRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<EvalRunFinishResponse>("eval.run.finish", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `FinishRun`.</summary>
+    public Task<EvalRunFinishResponse> FinishRunAsync(EvalRunFinishRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => FinishRun(request, cancellationToken));
+
+    public EvalReplayArtifactResponse ReplayArtifact(EvalReplayArtifactRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<EvalReplayArtifactResponse>("eval.replay_artifact", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ReplayArtifact`.</summary>
+    public Task<EvalReplayArtifactResponse> ReplayArtifactAsync(EvalReplayArtifactRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ReplayArtifact(request, cancellationToken));
+
+    public EvalAggregateByTagResponse AggregateByTag(EvalAggregateByTagRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<EvalAggregateByTagResponse>("eval.aggregate_by_tag", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `AggregateByTag`.</summary>
+    public Task<EvalAggregateByTagResponse> AggregateByTagAsync(EvalAggregateByTagRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => AggregateByTag(request, cancellationToken));
+
+    public EvalQualityGateResponse QualityGate(EvalQualityGateRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<EvalQualityGateResponse>("eval.quality_gate", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `QualityGate`.</summary>
+    public Task<EvalQualityGateResponse> QualityGateAsync(EvalQualityGateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => QualityGate(request, cancellationToken));
+
+    public EvalDiffResponse Diff(EvalDiffRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<EvalDiffResponse>("eval.diff", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Diff`.</summary>
+    public Task<EvalDiffResponse> DiffAsync(EvalDiffRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Diff(request, cancellationToken));
+
+    public EvalRunSaveResponse SaveRun(EvalRunSaveRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<EvalRunSaveResponse>("eval.run.save", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `SaveRun`.</summary>
+    public Task<EvalRunSaveResponse> SaveRunAsync(EvalRunSaveRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => SaveRun(request, cancellationToken));
+
+    public EvalRunClaimResponse ClaimRun(EvalRunClaimRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<EvalRunClaimResponse>("eval.run.claim", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ClaimRun`.</summary>
+    public Task<EvalRunClaimResponse> ClaimRunAsync(EvalRunClaimRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ClaimRun(request, cancellationToken));
+
+    public EvalRunReleaseResponse ReleaseRunClaim(EvalRunReleaseRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<EvalRunReleaseResponse>("eval.run.release", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ReleaseRunClaim`.</summary>
+    public Task<EvalRunReleaseResponse> ReleaseRunClaimAsync(EvalRunReleaseRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ReleaseRunClaim(request, cancellationToken));
+
+    public EvalRunSaveClaimedResponse SaveClaimedRun(EvalRunSaveClaimedRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<EvalRunSaveClaimedResponse>("eval.run.save_claimed", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `SaveClaimedRun`.</summary>
+    public Task<EvalRunSaveClaimedResponse> SaveClaimedRunAsync(EvalRunSaveClaimedRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => SaveClaimedRun(request, cancellationToken));
+
+    public EvalRunGetResponse GetRun(EvalRunGetRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<EvalRunGetResponse>("eval.run.get", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `GetRun`.</summary>
+    public Task<EvalRunGetResponse> GetRunAsync(EvalRunGetRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => GetRun(request, cancellationToken));
+
+    public EvalRunListResponse ListRuns(EvalRunListRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<EvalRunListResponse>("eval.run.list", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ListRuns`.</summary>
+    public Task<EvalRunListResponse> ListRunsAsync(EvalRunListRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ListRuns(request, cancellationToken));
 }
 
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust guardrail handle: the handle member of every request is filled by the facade and Dispose releases it.</summary>
-public sealed partial class GuardrailChecker : IDisposable
+/// <summary>The Sandbox class: sandbox.</summary>
+public sealed class Sandbox : IDisposable, IAsyncDisposable
 {
-    private readonly IshClient client;
-    private int _disposed;
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+    private readonly SandboxCreateResponse? _created;
 
-    /// <summary>Calls Rust operation 'guardrail.create' and owns the returned handle.</summary>
-    public GuardrailChecker(IshClient client, GuardrailCreateRequest? req = null) : this(client, client.GuardrailCreate((req ?? new GuardrailCreateRequest())).Handle)
+    private Sandbox(IshClient client, HandleCell handle, object? options, SandboxCreateResponse? created)
     {
+        _client = client;
+        _handle = handle;
+        _created = created;
     }
 
-    private GuardrailChecker(IshClient client, string handle)
+    /// <summary>Creates the handle (`sandbox.create`) and owns it.</summary>
+    public static Sandbox Create(IshClient client, SandboxCreateRequest request, CancellationToken cancellationToken = default)
     {
-        this.client = Functions.RequireClient(client);
-        Handle = handle;
+        var response = client.Call<SandboxCreateResponse>("sandbox.create", request, cancellationToken);
+        return new Sandbox(client, new HandleCell(response.Handle, true, "Sandbox"), null, response);
     }
 
-    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>
-    public static GuardrailChecker FromHandle(IshClient client, string handle) => new(client, handle);
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<Sandbox> CreateAsync(IshClient client, SandboxCreateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
 
-    /// <summary>The Rust handle id.</summary>
-    public string Handle { get; }
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static Sandbox Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "Sandbox"), null, null);
 
-    // The client, for facades that borrow this facade's handle.
-    internal IshClient Client => client;
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
 
-    /// <summary>Releases the Rust handle (operation 'handle.close'); later calls are no-ops.</summary>
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.HandleClose(new HandleCloseRequest { Handle = Handle });
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
     }
 
-    /// <summary>Calls Rust operation 'guardrail.check'. The handle member of req is set by the facade. Returns the response's 'violation' field: null when no policy is violated.</summary>
-    public GuardrailCheckResponseViolation? Check(GuardrailCheckRequest req) => client.GuardrailCheck(req with { Handle = Handle }).Violation;
+    /// <summary>`kernel_isolation_backend` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public string? KernelIsolationBackend => _created?.KernelIsolationBackend;
 
-    /// <summary>Calls Rust operation 'guardrail.check_all'. Returns the response's 'violation' field.</summary>
-    public GuardrailCheckAllResponseViolation? CheckAll(GuardrailCheckAllRequest req) => client.GuardrailCheckAll(req).Violation;
+    /// <summary>`root_dir` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public string RootDir => _created?.RootDir ?? default!;
+
+    public SandboxReadFileResponse ReadFile(SandboxReadFileRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<SandboxReadFileResponse>("sandbox.read_file", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ReadFile`.</summary>
+    public Task<SandboxReadFileResponse> ReadFileAsync(SandboxReadFileRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ReadFile(request, cancellationToken));
+
+    public SandboxWriteFileResponse WriteFile(SandboxWriteFileRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<SandboxWriteFileResponse>("sandbox.write_file", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `WriteFile`.</summary>
+    public Task<SandboxWriteFileResponse> WriteFileAsync(SandboxWriteFileRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => WriteFile(request, cancellationToken));
+
+    public SandboxEditFileResponse EditFile(SandboxEditFileRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<SandboxEditFileResponse>("sandbox.edit_file", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `EditFile`.</summary>
+    public Task<SandboxEditFileResponse> EditFileAsync(SandboxEditFileRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => EditFile(request, cancellationToken));
+
+    public SandboxDeleteResponse Delete(SandboxDeleteRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<SandboxDeleteResponse>("sandbox.delete", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Delete`.</summary>
+    public Task<SandboxDeleteResponse> DeleteAsync(SandboxDeleteRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Delete(request, cancellationToken));
+
+    public SandboxLsResponse List(SandboxLsRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<SandboxLsResponse>("sandbox.ls", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `List`.</summary>
+    public Task<SandboxLsResponse> ListAsync(SandboxLsRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => List(request, cancellationToken));
+
+    public SandboxGlobResponse Glob(SandboxGlobRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<SandboxGlobResponse>("sandbox.glob", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Glob`.</summary>
+    public Task<SandboxGlobResponse> GlobAsync(SandboxGlobRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Glob(request, cancellationToken));
+
+    public SandboxGrepResponse Grep(SandboxGrepRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<SandboxGrepResponse>("sandbox.grep", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Grep`.</summary>
+    public Task<SandboxGrepResponse> GrepAsync(SandboxGrepRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Grep(request, cancellationToken));
+
+    /// <summary>Run a shell command in the sandbox root with the sandbox's execution options (sandbox.create: timeout, CPU and memory limits, kernel isolation) and return Rust's output text: stdout, '[stderr]: ...', '[exit_code: N]', or the timeout message.</summary>
+    public SandboxExecuteResponse Execute(SandboxExecuteRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<SandboxExecuteResponse>("sandbox.execute", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Execute`.</summary>
+    public Task<SandboxExecuteResponse> ExecuteAsync(SandboxExecuteRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Execute(request, cancellationToken));
+
+    public SandboxEvalExpressionResponse EvaluateExpression(SandboxEvalExpressionRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<SandboxEvalExpressionResponse>("sandbox.eval_expression", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `EvaluateExpression`.</summary>
+    public Task<SandboxEvalExpressionResponse> EvaluateExpressionAsync(SandboxEvalExpressionRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => EvaluateExpression(request, cancellationToken));
+
+    public SandboxProcessOptionsResponse ProcessOptions(SandboxProcessOptionsRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<SandboxProcessOptionsResponse>("sandbox.process.options", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ProcessOptions`.</summary>
+    public Task<SandboxProcessOptionsResponse> ProcessOptionsAsync(SandboxProcessOptionsRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ProcessOptions(request, cancellationToken));
+
+    public SandboxProcessFormatResponse FormatProcessOutput(SandboxProcessFormatRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<SandboxProcessFormatResponse>("sandbox.process.format", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `FormatProcessOutput`.</summary>
+    public Task<SandboxProcessFormatResponse> FormatProcessOutputAsync(SandboxProcessFormatRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => FormatProcessOutput(request, cancellationToken));
+
+    public ProcessExecution ExecuteProcess(SandboxProcessExecuteRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ProcessExecution>("sandbox.process.execute", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ExecuteProcess`.</summary>
+    public Task<ProcessExecution> ExecuteProcessAsync(SandboxProcessExecuteRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ExecuteProcess(request, cancellationToken));
+
+    public SandboxAssessResponse AssessProfile(SandboxAssessRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<SandboxAssessResponse>("sandbox.assess", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `AssessProfile`.</summary>
+    public Task<SandboxAssessResponse> AssessProfileAsync(SandboxAssessRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => AssessProfile(request, cancellationToken));
+
+    public SandboxWasmExecuteResponse RunWasiModule(SandboxWasmExecuteRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<SandboxWasmExecuteResponse>("sandbox.wasm.execute", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `RunWasiModule`.</summary>
+    public Task<SandboxWasmExecuteResponse> RunWasiModuleAsync(SandboxWasmExecuteRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => RunWasiModule(request, cancellationToken));
+
+    public SandboxToolsResponse AgentTools(SandboxToolsRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<SandboxToolsResponse>("sandbox.tools", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `AgentTools`.</summary>
+    public Task<SandboxToolsResponse> AgentToolsAsync(SandboxToolsRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => AgentTools(request, cancellationToken));
+
+    public SandboxResolveResponse Resolve(SandboxResolveRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<SandboxResolveResponse>("sandbox.resolve", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Resolve`.</summary>
+    public Task<SandboxResolveResponse> ResolveAsync(SandboxResolveRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Resolve(request, cancellationToken));
 }
 
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle.</summary>
-public sealed partial class HttpServerPolicy
+/// <summary>The HttpServerPolicy class: has no handle.</summary>
+public sealed class HttpServerPolicy : IDisposable, IAsyncDisposable
 {
-    private readonly IshClient client;
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
 
-    /// <summary>The facade over the client.</summary>
+    /// <summary>A HttpServerPolicy of this client: it needs no handle.</summary>
     public HttpServerPolicy(IshClient client)
     {
-        this.client = Functions.RequireClient(client);
+        _client = client;
+        _handle = new HandleCell("", false, "HttpServerPolicy");
     }
 
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
 
-    /// <summary>Calls Rust operation 'server.validate_bind'.</summary>
-    public ServerValidateBindResponse ValidateBind(ServerValidateBindRequest? req = null) => client.ServerValidateBind((req ?? new ServerValidateBindRequest()));
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
 
-    /// <summary>Calls Rust operation 'server.validate_request'.</summary>
-    public ServerValidateRequestResponse ValidateRequest(ServerValidateRequestRequest? req = null) => client.ServerValidateRequest((req ?? new ServerValidateRequestRequest()));
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
 
-    /// <summary>Calls Rust operation 'server.route'.</summary>
-    public HttpRoutePlan PlanRoute(ServerRouteRequest req) => client.ServerRoute(req);
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
 
-    /// <summary>Calls Rust operation 'server.response_plan'.</summary>
-    public ServerResponsePlanResponse ResponsePlan(ServerResponsePlanRequest? req = null) => client.ServerResponsePlan((req ?? new ServerResponsePlanRequest()));
-
-    /// <summary>Calls Rust operation 'server.stream_plan'.</summary>
-    public ServerStreamPlanResponse StreamPlan(ServerStreamPlanRequest req) => client.ServerStreamPlan(req);
-
-    /// <summary>Calls Rust operation 'server.stream_record'. Returns the response's 'record' field.</summary>
-    public string StreamRecord(ServerStreamRecordRequest req) => client.ServerStreamRecord(req).Record;
-
-    /// <summary>Calls Rust operation 'server.sse_frame'. Returns the response's 'frame' field.</summary>
-    public string SseFrame(ServerSseFrameRequest? req = null) => client.ServerSseFrame((req ?? new ServerSseFrameRequest())).Frame;
-
-    /// <summary>Calls Rust operation 'server.json_body'.</summary>
-    public ServerJsonBodyResponse JsonBody(ServerJsonBodyRequest req) => client.ServerJsonBody(req);
-
-    /// <summary>Calls Rust operation 'server.notify_webhook'.</summary>
-    public ServerNotifyWebhookResponse NotifyWebhook(ServerNotifyWebhookRequest req) => client.ServerNotifyWebhook(req);
-
-    /// <summary>Calls Rust operation 'server.configure_webhooks'.</summary>
-    public ServerConfigureWebhooksResponse ConfigureWebhooks(ServerConfigureWebhooksRequest? req = null) => client.ServerConfigureWebhooks((req ?? new ServerConfigureWebhooksRequest()));
-}
-
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust mcp_transport handle: the handle member of every request is filled by the facade and Dispose releases it.</summary>
-public sealed partial class McpClient : IDisposable
-{
-    private readonly IshClient client;
-    private int _disposed;
-
-    /// <summary>Calls Rust operation 'mcp.transport.start' and owns the returned handle.</summary>
-    public McpClient(IshClient client, McpTransportStartRequest? req = null) : this(client, client.McpTransportStart((req ?? new McpTransportStartRequest())))
-    {
-    }
-
-    private McpClient(IshClient client, McpTransportStartResponse created) : this(client, created.Handle)
-    {
-        Transport = created.Transport;
-    }
-
-    private McpClient(IshClient client, string handle)
-    {
-        this.client = Functions.RequireClient(client);
-        Handle = handle;
-    }
-
-    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>
-    public static McpClient FromHandle(IshClient client, string handle) => new(client, handle);
-
-    /// <summary>The Rust handle id.</summary>
-    public string Handle { get; }
-
-    // The client, for facades that borrow this facade's handle.
-    internal IshClient Client => client;
-
-    /// <summary>The 'transport' field of the creator's response; null when Rust returned none.</summary>
-    public McpTransportStartResponseTransport? Transport { get; }
-
-    /// <summary>Releases the Rust handle (operation 'mcp.transport.close'); later calls are no-ops.</summary>
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.McpTransportClose(new McpTransportCloseRequest { Handle = Handle });
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
     }
 
-    /// <summary>Calls Rust operation 'mcp.transport.list_tools'. Returns the response's 'tools' field.</summary>
-    public IReadOnlyList<IReadOnlyDictionary<string, object?>> ListTools() => client.McpTransportListTools(new McpTransportListToolsRequest { Handle = Handle }).Tools;
+    public ServerValidateBindResponse ValidateBind(ServerValidateBindRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<ServerValidateBindResponse>("server.validate_bind", request, cancellationToken);
+        return response;
+    }
 
-    /// <summary>Calls Rust operation 'mcp.transport.call_tool'. The handle member of req is set by the facade. Returns the response's 'text' field.</summary>
-    public string CallTool(McpTransportCallToolRequest req) => client.McpTransportCallTool(req with { Handle = Handle }).Text;
+    /// <summary>The async form of `ValidateBind`.</summary>
+    public Task<ServerValidateBindResponse> ValidateBindAsync(ServerValidateBindRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ValidateBind(request, cancellationToken));
 
-    /// <summary>Calls Rust operation 'mcp.transport.list_resources'. Returns the response's 'resources' field.</summary>
-    public IReadOnlyList<IReadOnlyDictionary<string, object?>> ListResources() => client.McpTransportListResources(new McpTransportListResourcesRequest { Handle = Handle }).Resources;
+    public ServerValidateRequestResponse ValidateRequest(ServerValidateRequestRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<ServerValidateRequestResponse>("server.validate_request", request, cancellationToken);
+        return response;
+    }
 
-    /// <summary>Calls Rust operation 'mcp.transport.read_resource'. The handle member of req is set by the facade. Returns the response's 'resource' field.</summary>
-    public object? ReadResource(McpTransportReadResourceRequest req) => client.McpTransportReadResource(req with { Handle = Handle }).Resource;
+    /// <summary>The async form of `ValidateRequest`.</summary>
+    public Task<ServerValidateRequestResponse> ValidateRequestAsync(ServerValidateRequestRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ValidateRequest(request, cancellationToken));
 
-    /// <summary>Calls Rust operation 'mcp.transport.list_prompts'. Returns the response's 'prompts' field.</summary>
-    public IReadOnlyList<IReadOnlyDictionary<string, object?>> ListPrompts() => client.McpTransportListPrompts(new McpTransportListPromptsRequest { Handle = Handle }).Prompts;
+    public HttpRoutePlan PlanRoute(ServerRouteRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<HttpRoutePlan>("server.route", request, cancellationToken);
+        return response;
+    }
 
-    /// <summary>Calls Rust operation 'mcp.transport.get_prompt'. The handle member of req is set by the facade. Returns the response's 'prompt' field.</summary>
-    public object? GetPrompt(McpTransportGetPromptRequest req) => client.McpTransportGetPrompt(req with { Handle = Handle }).Prompt;
+    /// <summary>The async form of `PlanRoute`.</summary>
+    public Task<HttpRoutePlan> PlanRouteAsync(ServerRouteRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => PlanRoute(request, cancellationToken));
 
-    /// <summary>Calls Rust operation 'mcp.transport.request'. The handle member of req is set by the facade. Returns the response's 'result' field.</summary>
-    public object? Request(McpTransportRequestRequest req) => client.McpTransportRequest(req with { Handle = Handle }).Result;
+    public ServerResponsePlanResponse ResponsePlan(ServerResponsePlanRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<ServerResponsePlanResponse>("server.response_plan", request, cancellationToken);
+        return response;
+    }
 
-    /// <summary>Calls Rust operation 'mcp.transport.notify'. The handle member of req is set by the facade.</summary>
-    public void Notify(McpTransportNotifyRequest req) => client.McpTransportNotify(req with { Handle = Handle });
+    /// <summary>The async form of `ResponsePlan`.</summary>
+    public Task<ServerResponsePlanResponse> ResponsePlanAsync(ServerResponsePlanRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ResponsePlan(request, cancellationToken));
 
-    /// <summary>Calls Rust operation 'mcp.transport.agent_tools'. Returns the response's 'tools' field.</summary>
-    public IReadOnlyList<McpTransportAgentToolsResponseToolsItem> AgentTools() => client.McpTransportAgentTools(new McpTransportAgentToolsRequest { Handle = Handle }).Tools;
+    public ServerStreamPlanResponse StreamPlan(ServerStreamPlanRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<ServerStreamPlanResponse>("server.stream_plan", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `StreamPlan`.</summary>
+    public Task<ServerStreamPlanResponse> StreamPlanAsync(ServerStreamPlanRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => StreamPlan(request, cancellationToken));
+
+    public ServerStreamRecordResponse StreamRecord(ServerStreamRecordRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<ServerStreamRecordResponse>("server.stream_record", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `StreamRecord`.</summary>
+    public Task<ServerStreamRecordResponse> StreamRecordAsync(ServerStreamRecordRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => StreamRecord(request, cancellationToken));
+
+    /// <summary>Use either comment alone or event_type with data. Rust rejects mixed payloads.</summary>
+    public ServerSseFrameResponse SseFrame(ServerSseFrameRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<ServerSseFrameResponse>("server.sse_frame", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `SseFrame`.</summary>
+    public Task<ServerSseFrameResponse> SseFrameAsync(ServerSseFrameRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => SseFrame(request, cancellationToken));
+
+    public ServerJsonBodyResponse JsonBody(ServerJsonBodyRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<ServerJsonBodyResponse>("server.json_body", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `JsonBody`.</summary>
+    public Task<ServerJsonBodyResponse> JsonBodyAsync(ServerJsonBodyRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => JsonBody(request, cancellationToken));
+
+    public ServerNotifyWebhookResponse NotifyWebhook(ServerNotifyWebhookRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<ServerNotifyWebhookResponse>("server.notify_webhook", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `NotifyWebhook`.</summary>
+    public Task<ServerNotifyWebhookResponse> NotifyWebhookAsync(ServerNotifyWebhookRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => NotifyWebhook(request, cancellationToken));
+
+    public ServerConfigureWebhooksResponse ConfigureWebhooks(ServerConfigureWebhooksRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<ServerConfigureWebhooksResponse>("server.configure_webhooks", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ConfigureWebhooks`.</summary>
+    public Task<ServerConfigureWebhooksResponse> ConfigureWebhooksAsync(ServerConfigureWebhooksRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ConfigureWebhooks(request, cancellationToken));
 }
 
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It carries a Rust mcp_transport handle that McpClient owns: the handle member of every request is filled by the facade, and Dispose releases the handle only when this facade created it (or wraps it with FromHandle).</summary>
-public sealed partial class McpToolSet : IDisposable
+/// <summary>The DataPlanePolicy class: data_policy.</summary>
+public sealed class DataPlanePolicy : IDisposable, IAsyncDisposable
 {
-    private readonly IshClient client;
-    private readonly bool _owned;
-    private int _disposed;
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+    private ToolHandler? _engine;
 
-    /// <summary>Calls Rust operation 'mcp.transport.start' and owns the returned handle.</summary>
-    public McpToolSet(IshClient client, McpTransportStartRequest? req = null) : this(client, client.McpTransportStart(req ?? new McpTransportStartRequest()).Handle, true)
+    private DataPlanePolicy(IshClient client, HandleCell handle, object? options, object? created)
     {
+        _client = client;
+        _handle = handle;
     }
 
-    /// <summary>Uses the handle mcpTransport owns; Dispose leaves it open.</summary>
-    public McpToolSet(IshClient client, McpClient mcpTransport)
-        : this(client, mcpTransport?.Handle ?? "", false)
+    /// <summary>Creates the handle (`data_policy.create`) and owns it.</summary>
+    public static DataPlanePolicy Create(IshClient client, DataPolicyCreateRequest request, CancellationToken cancellationToken = default)
     {
+        var response = client.Call<DataPolicyCreateResponse>("data_policy.create", request, cancellationToken);
+        return new DataPlanePolicy(client, new HandleCell(response.Handle, true, "DataPlanePolicy"), null, null);
     }
 
-    private McpToolSet(IshClient client, string handle, bool owned)
-    {
-        this.client = Functions.RequireClient(client);
-        Handle = handle;
-        _owned = owned;
-    }
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<DataPlanePolicy> CreateAsync(IshClient client, DataPolicyCreateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
 
-    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>
-    public static McpToolSet FromHandle(IshClient client, string handle) => new(client, handle, true);
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static DataPlanePolicy Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "DataPlanePolicy"), null, null);
 
-    /// <summary>The Rust handle id.</summary>
-    public string Handle { get; }
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
 
-    /// <summary>Releases an owned handle (operation 'mcp.transport.close'); a borrowed handle stays open. Later calls are no-ops.</summary>
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0 && _owned) client.McpTransportClose(new McpTransportCloseRequest { Handle = Handle });
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
     }
 
-    /// <summary>Calls Rust operation 'mcp.transport.agent_tools'. Returns the response's 'tools' field.</summary>
-    public IReadOnlyList<McpTransportAgentToolsResponseToolsItem> Tools() => client.McpTransportAgentTools(new McpTransportAgentToolsRequest { Handle = Handle }).Tools;
+    /// <summary>Installs the `policy_engine` handler the methods that take one use when given none.</summary>
+    public DataPlanePolicy WithEngine(ToolHandler engine)
+    {
+        _engine = engine;
+        return this;
+    }
+
+    public DataPolicyCheckResponse Check(DataPolicyCheckRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<DataPolicyCheckResponse>("data_policy.check", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Check`.</summary>
+    public Task<DataPolicyCheckResponse> CheckAsync(DataPolicyCheckRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Check(request, cancellationToken));
+
+    public DataPolicySanitizeResponse Sanitize(DataPolicySanitizeRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<DataPolicySanitizeResponse>("data_policy.sanitize", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Sanitize`.</summary>
+    public Task<DataPolicySanitizeResponse> SanitizeAsync(DataPolicySanitizeRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Sanitize(request, cancellationToken));
+
+    public DataPolicySanitizeNestedResponse SanitizeNested(DataPolicySanitizeNestedRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<DataPolicySanitizeNestedResponse>("data_policy.sanitize_nested", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `SanitizeNested`.</summary>
+    public Task<DataPolicySanitizeNestedResponse> SanitizeNestedAsync(DataPolicySanitizeNestedRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => SanitizeNested(request, cancellationToken));
+
+    public PolicyDecision NormalizeCallbackResult(DataPolicyNormalizeCallbackResultRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<PolicyDecision>("data_policy.normalize_callback_result", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `NormalizeCallbackResult`.</summary>
+    public Task<PolicyDecision> NormalizeCallbackResultAsync(DataPolicyNormalizeCallbackResultRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => NormalizeCallbackResult(request, cancellationToken));
+
+    public DataPolicyPayloadLengthResponse PayloadLength(DataPolicyPayloadLengthRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<DataPolicyPayloadLengthResponse>("data_policy.payload_length", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `PayloadLength`.</summary>
+    public Task<DataPolicyPayloadLengthResponse> PayloadLengthAsync(DataPolicyPayloadLengthRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => PayloadLength(request, cancellationToken));
+
+    public DataPolicyDescribeResponse Describe(DataPolicyDescribeRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<DataPolicyDescribeResponse>("data_policy.describe", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Describe`.</summary>
+    public Task<DataPolicyDescribeResponse> DescribeAsync(DataPolicyDescribeRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Describe(request, cancellationToken));
+
+    /// <summary>data_policy.check decided by the host policy engine when it is registered (request {action:'authorize', calling_agent, source_tool, target_tool, payload_length}; Rust normalizes the answer as data_policy.normalize_callback_result does).</summary>
+    public DataPolicyEngineCheckResponse CheckWithEngine(DataPolicyEngineCheckRequest request, ToolHandler? policyEngine = null, CancellationToken cancellationToken = default)
+    {
+        var response = Codec.Decode<DataPolicyEngineCheckResponse>(_client.RunEntryCall(CheckWithEnginePrepare(request, policyEngine), cancellationToken, false));
+        return response;
+    }
+
+    /// <summary>The async form of `CheckWithEngine`.</summary>
+    public async Task<DataPolicyEngineCheckResponse> CheckWithEngineAsync(DataPolicyEngineCheckRequest request, ToolHandler? policyEngine = null, CancellationToken cancellationToken = default)
+    {
+        var response = Codec.Decode<DataPolicyEngineCheckResponse>(await _client.RunEntryCallAsync(CheckWithEnginePrepare(request, policyEngine), cancellationToken).ConfigureAwait(false));
+        return response;
+    }
+
+    private Prepared CheckWithEnginePrepare(DataPolicyEngineCheckRequest request, ToolHandler? policyEngine)
+    {
+        request = request with { Handle = _handle.Id() };
+        request = request with { RegisteredHandlers = null };
+        var routes = new Dictionary<string, Route>();
+        var names = new List<string>();
+        if ((policyEngine ?? _engine) is { } policyEngineHandler)
+        {
+            routes["policy_engine"] = policyEngineHandler.AsRoute();
+            names.Add("policy_engine");
+        }
+        return new Prepared("ish_ffi_call_with_completion_handlers", IshClient.HandlersPayload("data_policy.engine.check", request, names), routes, null, 0);
+    }
+
+    /// <summary>data_policy.sanitize with the host policy engine first when it is registered (request {action:'sanitize', calling_agent, source_tool, target_tool, payload}): a denial fails with permission_denied (its reason), a sanitized_payload is returned as it is, otherwise the data policy sanitizes.</summary>
+    public DataPolicyEngineSanitizeResponse SanitizeWithEngine(DataPolicyEngineSanitizeRequest request, ToolHandler? policyEngine = null, CancellationToken cancellationToken = default)
+    {
+        var response = Codec.Decode<DataPolicyEngineSanitizeResponse>(_client.RunEntryCall(SanitizeWithEnginePrepare(request, policyEngine), cancellationToken, false));
+        return response;
+    }
+
+    /// <summary>The async form of `SanitizeWithEngine`.</summary>
+    public async Task<DataPolicyEngineSanitizeResponse> SanitizeWithEngineAsync(DataPolicyEngineSanitizeRequest request, ToolHandler? policyEngine = null, CancellationToken cancellationToken = default)
+    {
+        var response = Codec.Decode<DataPolicyEngineSanitizeResponse>(await _client.RunEntryCallAsync(SanitizeWithEnginePrepare(request, policyEngine), cancellationToken).ConfigureAwait(false));
+        return response;
+    }
+
+    private Prepared SanitizeWithEnginePrepare(DataPolicyEngineSanitizeRequest request, ToolHandler? policyEngine)
+    {
+        request = request with { Handle = _handle.Id() };
+        request = request with { RegisteredHandlers = null };
+        var routes = new Dictionary<string, Route>();
+        var names = new List<string>();
+        if ((policyEngine ?? _engine) is { } policyEngineHandler)
+        {
+            routes["policy_engine"] = policyEngineHandler.AsRoute();
+            names.Add("policy_engine");
+        }
+        return new Prepared("ish_ffi_call_with_completion_handlers", IshClient.HandlersPayload("data_policy.engine.sanitize", request, names), routes, null, 0);
+    }
+
+    /// <summary>security.masker.unmask_nested under this data policy: every unmasked string is sanitized as data_policy.engine.sanitize does (source_tool 'unknown').</summary>
+    public DataPolicyEngineUnmaskResponse UnmaskWithEngine(DataPolicyEngineUnmaskRequest request, ToolHandler? policyEngine = null, CancellationToken cancellationToken = default)
+    {
+        var response = Codec.Decode<DataPolicyEngineUnmaskResponse>(_client.RunEntryCall(UnmaskWithEnginePrepare(request, policyEngine), cancellationToken, false));
+        return response;
+    }
+
+    /// <summary>The async form of `UnmaskWithEngine`.</summary>
+    public async Task<DataPolicyEngineUnmaskResponse> UnmaskWithEngineAsync(DataPolicyEngineUnmaskRequest request, ToolHandler? policyEngine = null, CancellationToken cancellationToken = default)
+    {
+        var response = Codec.Decode<DataPolicyEngineUnmaskResponse>(await _client.RunEntryCallAsync(UnmaskWithEnginePrepare(request, policyEngine), cancellationToken).ConfigureAwait(false));
+        return response;
+    }
+
+    private Prepared UnmaskWithEnginePrepare(DataPolicyEngineUnmaskRequest request, ToolHandler? policyEngine)
+    {
+        request = request with { Handle = _handle.Id() };
+        request = request with { RegisteredHandlers = null };
+        var routes = new Dictionary<string, Route>();
+        var names = new List<string>();
+        if ((policyEngine ?? _engine) is { } policyEngineHandler)
+        {
+            routes["policy_engine"] = policyEngineHandler.AsRoute();
+            names.Add("policy_engine");
+        }
+        return new Prepared("ish_ffi_call_with_completion_handlers", IshClient.HandlersPayload("data_policy.engine.unmask", request, names), routes, null, 0);
+    }
 }
 
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust memory handle: the handle member of every request is filled by the facade and Dispose releases it.</summary>
-public sealed partial class MemoryStore : IDisposable
+/// <summary>The PermissionsManager class: permissions.</summary>
+public sealed class PermissionsManager : IDisposable, IAsyncDisposable
 {
-    private readonly IshClient client;
-    private int _disposed;
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
 
-    /// <summary>Calls Rust operation 'memory.create' and owns the returned handle.</summary>
-    public MemoryStore(IshClient client, MemoryCreateRequest? req = null, PersistenceStore? persistence = null) : this(client, client.MemoryCreate((req ?? new MemoryCreateRequest()) with { PersistenceHandle = persistence?.Handle ?? req?.PersistenceHandle }).Handle)
+    private PermissionsManager(IshClient client, HandleCell handle, object? options, object? created)
     {
+        _client = client;
+        _handle = handle;
     }
 
-    private MemoryStore(IshClient client, string handle)
+    /// <summary>Creates the handle (`permissions.create`) and owns it.</summary>
+    public static PermissionsManager Create(IshClient client, PermissionsCreateRequest request, CancellationToken cancellationToken = default)
     {
-        this.client = Functions.RequireClient(client);
-        Handle = handle;
+        var response = client.Call<PermissionsCreateResponse>("permissions.create", request, cancellationToken);
+        return new PermissionsManager(client, new HandleCell(response.Handle, true, "PermissionsManager"), null, null);
     }
 
-    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>
-    public static MemoryStore FromHandle(IshClient client, string handle) => new(client, handle);
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<PermissionsManager> CreateAsync(IshClient client, PermissionsCreateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
 
-    /// <summary>The Rust handle id.</summary>
-    public string Handle { get; }
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static PermissionsManager Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "PermissionsManager"), null, null);
 
-    // The client, for facades that borrow this facade's handle.
-    internal IshClient Client => client;
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
 
-    /// <summary>Releases the Rust handle (operation 'handle.close'); later calls are no-ops.</summary>
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.HandleClose(new HandleCloseRequest { Handle = Handle });
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
     }
 
-    /// <summary>Calls Rust operation 'memory.store'. The handle member of req is set by the facade.</summary>
-    public void Store(MemoryStoreRequest req) => client.MemoryStore(req with { Handle = Handle });
+    public PermissionsCheckResponse Explain(PermissionsCheckRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PermissionsCheckResponse>("permissions.check", request, cancellationToken);
+        return response;
+    }
 
-    /// <summary>Calls Rust operation 'memory.get'. The handle member of req is set by the facade. Returns the response's 'value' field.</summary>
-    public string? Get(MemoryGetRequest req) => client.MemoryGet(req with { Handle = Handle }).Value;
+    /// <summary>The async form of `Explain`.</summary>
+    public Task<PermissionsCheckResponse> ExplainAsync(PermissionsCheckRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Explain(request, cancellationToken));
 
-    /// <summary>Calls Rust operation 'memory.search'. The handle member of req is set by the facade.</summary>
-    public MemorySearchResponse Search(MemorySearchRequest req) => client.MemorySearch(req with { Handle = Handle });
+    public PermissionsCheckFileToolResponse CheckFileTool(PermissionsCheckFileToolRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PermissionsCheckFileToolResponse>("permissions.check_file_tool", request, cancellationToken);
+        return response;
+    }
 
-    /// <summary>Calls Rust operation 'memory.recall'. The handle member of req is set by the facade. Returns the response's 'text' field.</summary>
-    public string RecallFormatted(MemoryRecallRequest req) => client.MemoryRecall(req with { Handle = Handle }).Text;
+    /// <summary>The async form of `CheckFileTool`.</summary>
+    public Task<PermissionsCheckFileToolResponse> CheckFileToolAsync(PermissionsCheckFileToolRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => CheckFileTool(request, cancellationToken));
 
-    /// <summary>Calls Rust operation 'memory.prompt'. Returns the response's 'prompt_block' field.</summary>
-    public string GetSystemPromptBlock() => client.MemoryPrompt(new MemoryPromptRequest { Handle = Handle }).PromptBlock;
+    public PermissionsExplainFileToolResponse ExplainFileTool(PermissionsExplainFileToolRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PermissionsExplainFileToolResponse>("permissions.explain_file_tool", request, cancellationToken);
+        return response;
+    }
 
-    /// <summary>Calls Rust operation 'memory.clear'.</summary>
-    public void Clear() => client.MemoryClear(new MemoryClearRequest { Handle = Handle });
+    /// <summary>The async form of `ExplainFileTool`.</summary>
+    public Task<PermissionsExplainFileToolResponse> ExplainFileToolAsync(PermissionsExplainFileToolRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ExplainFileTool(request, cancellationToken));
 
-    /// <summary>Calls Rust operation 'memory.agent_tools'. Returns the response's 'tools' field.</summary>
-    public IReadOnlyList<MemoryAgentToolsResponseToolsItem> AgentTools() => client.MemoryAgentTools(new MemoryAgentToolsRequest { Handle = Handle }).Tools;
+    public PermissionsCheckToolCallResponse CheckToolCall(PermissionsCheckToolCallRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PermissionsCheckToolCallResponse>("permissions.check_tool_call", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `CheckToolCall`.</summary>
+    public Task<PermissionsCheckToolCallResponse> CheckToolCallAsync(PermissionsCheckToolCallRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => CheckToolCall(request, cancellationToken));
+
+    public PermissionsDescribeResponse Describe(PermissionsDescribeRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PermissionsDescribeResponse>("permissions.describe", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Describe`.</summary>
+    public Task<PermissionsDescribeResponse> DescribeAsync(PermissionsDescribeRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Describe(request, cancellationToken));
 }
 
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust metrics handle: the handle member of every request is filled by the facade and Dispose releases it.</summary>
-public sealed partial class MetricsInterceptor : IDisposable
+/// <summary>The DocumentIndex class: document_index.</summary>
+public sealed class DocumentIndex : IDisposable, IAsyncDisposable
 {
-    private readonly IshClient client;
-    private int _disposed;
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
 
-    /// <summary>Calls Rust operation 'metrics.create' and owns the returned handle.</summary>
-    public MetricsInterceptor(IshClient client) : this(client, client.MetricsCreate(new MetricsCreateRequest()).Handle)
+    private DocumentIndex(IshClient client, HandleCell handle, object? options, object? created)
     {
+        _client = client;
+        _handle = handle;
     }
 
-    private MetricsInterceptor(IshClient client, string handle)
+    /// <summary>Creates the handle (`document_index.create`) and owns it.</summary>
+    public static DocumentIndex Create(IshClient client, DocumentIndexCreateRequest request, CancellationToken cancellationToken = default)
     {
-        this.client = Functions.RequireClient(client);
-        Handle = handle;
+        var response = client.Call<DocumentIndexCreateResponse>("document_index.create", request, cancellationToken);
+        return new DocumentIndex(client, new HandleCell(response.Handle, true, "DocumentIndex"), null, null);
     }
 
-    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>
-    public static MetricsInterceptor FromHandle(IshClient client, string handle) => new(client, handle);
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<DocumentIndex> CreateAsync(IshClient client, DocumentIndexCreateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
 
-    /// <summary>The Rust handle id.</summary>
-    public string Handle { get; }
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static DocumentIndex Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "DocumentIndex"), null, null);
 
-    // The client, for facades that borrow this facade's handle.
-    internal IshClient Client => client;
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
 
-    /// <summary>Releases the Rust handle (operation 'handle.close'); later calls are no-ops.</summary>
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.HandleClose(new HandleCloseRequest { Handle = Handle });
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
     }
 
-    /// <summary>Calls Rust operation 'metrics.on_lifecycle'. The handle member of req is set by the facade.</summary>
-    public void OnLifecycle(MetricsOnLifecycleRequest req) => client.MetricsOnLifecycle(req with { Handle = Handle });
+    public DocumentIndexInspectResponse Inspect(DocumentIndexInspectRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<DocumentIndexInspectResponse>("document_index.inspect", request, cancellationToken);
+        return response;
+    }
 
-    /// <summary>Calls Rust operation 'metrics.record_call'. The handle member of req is set by the facade.</summary>
-    public void RecordCall(MetricsRecordCallRequest? req = null) => client.MetricsRecordCall((req ?? new MetricsRecordCallRequest()) with { Handle = Handle });
+    /// <summary>The async form of `Inspect`.</summary>
+    public Task<DocumentIndexInspectResponse> InspectAsync(DocumentIndexInspectRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Inspect(request, cancellationToken));
 
-    /// <summary>Calls Rust operation 'metrics.record_error'.</summary>
-    public void RecordError() => client.MetricsRecordError(new MetricsRecordErrorRequest { Handle = Handle });
+    public DocumentIndexSearchResponse Search(DocumentIndexSearchRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<DocumentIndexSearchResponse>("document_index.search", request, cancellationToken);
+        return response;
+    }
 
-    /// <summary>Calls Rust operation 'metrics.snapshot'.</summary>
-    public MetricsSnapshotResponse Snapshot() => client.MetricsSnapshot(new MetricsSnapshotRequest { Handle = Handle });
+    /// <summary>The async form of `Search`.</summary>
+    public Task<DocumentIndexSearchResponse> SearchAsync(DocumentIndexSearchRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Search(request, cancellationToken));
 
-    /// <summary>Calls Rust operation 'metrics.snapshot'.</summary>
-    public MetricsSnapshotResponse Metrics() => client.MetricsSnapshot(new MetricsSnapshotRequest { Handle = Handle });
+    public DocumentIndexCompareResponse Compare(DocumentIndexCompareRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<DocumentIndexCompareResponse>("document_index.compare", request, cancellationToken);
+        return response;
+    }
 
-    /// <summary>Calls Rust operation 'metrics.snapshot'. Returns the response's 'calls' field.</summary>
-    public IReadOnlyDictionary<string, object?> CallCounts() => client.MetricsSnapshot(new MetricsSnapshotRequest { Handle = Handle }).Calls;
+    /// <summary>The async form of `Compare`.</summary>
+    public Task<DocumentIndexCompareResponse> CompareAsync(DocumentIndexCompareRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Compare(request, cancellationToken));
 
-    /// <summary>Calls Rust operation 'metrics.snapshot'. Returns the response's 'errors' field.</summary>
-    public long ErrorsCount() => client.MetricsSnapshot(new MetricsSnapshotRequest { Handle = Handle }).Errors;
+    public DocumentIndexReadResponse Read(DocumentIndexReadRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<DocumentIndexReadResponse>("document_index.read", request, cancellationToken);
+        return response;
+    }
 
-    /// <summary>Calls Rust operation 'metrics.snapshot'. Returns the response's 'total_duration_ms' field.</summary>
-    public double TotalDurationMs() => client.MetricsSnapshot(new MetricsSnapshotRequest { Handle = Handle }).TotalDurationMs;
+    /// <summary>The async form of `Read`.</summary>
+    public Task<DocumentIndexReadResponse> ReadAsync(DocumentIndexReadRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Read(request, cancellationToken));
 
-    /// <summary>Calls Rust operation 'metrics.observer'. The handle member of req is set by the facade. Returns the response's 'observer' field.</summary>
-    public LifecycleObserver Observer(MetricsObserverRequest? req = null) => client.MetricsObserver((req ?? new MetricsObserverRequest()) with { Handle = Handle }).Observer;
+    public DocumentIndexStatsResponse Stats(DocumentIndexStatsRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<DocumentIndexStatsResponse>("document_index.stats", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Stats`.</summary>
+    public Task<DocumentIndexStatsResponse> StatsAsync(DocumentIndexStatsRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Stats(request, cancellationToken));
 }
 
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle.</summary>
-public sealed partial class ModelProviders
+/// <summary>The SkillCatalog class: skills.</summary>
+public sealed class SkillCatalog : IDisposable, IAsyncDisposable
 {
-    private readonly IshClient client;
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
 
-    /// <summary>The facade over the client.</summary>
-    public ModelProviders(IshClient client)
+    private SkillCatalog(IshClient client, HandleCell handle, object? options, object? created)
     {
-        this.client = Functions.RequireClient(client);
+        _client = client;
+        _handle = handle;
     }
 
-
-    /// <summary>Calls Rust operation 'model.config'. Returns the response's 'config' field.</summary>
-    public ModelConfig Anthropic(ModelConfigRequest? req = null) => client.ModelConfig((req ?? new ModelConfigRequest()) with { Provider = ModelConfigRequestProvider.Anthropic }).Config;
-
-    /// <summary>Calls Rust operation 'model.config'. Returns the response's 'config' field.</summary>
-    public ModelConfig Gemini(ModelConfigRequest? req = null) => client.ModelConfig((req ?? new ModelConfigRequest()) with { Provider = ModelConfigRequestProvider.Gemini }).Config;
-
-    /// <summary>Calls Rust operation 'model.config'. Returns the response's 'config' field.</summary>
-    public ModelConfig OpenaiChat(ModelConfigRequest? req = null) => client.ModelConfig((req ?? new ModelConfigRequest()) with { Provider = ModelConfigRequestProvider.OpenaiChat }).Config;
-
-    /// <summary>Calls Rust operation 'model.config'. Returns the response's 'config' field.</summary>
-    public ModelConfig OpenaiResponses(ModelConfigRequest? req = null) => client.ModelConfig((req ?? new ModelConfigRequest()) with { Provider = ModelConfigRequestProvider.OpenaiResponses }).Config;
-
-    /// <summary>Calls Rust operation 'model.config'. Returns the response's 'config' field.</summary>
-    public ModelConfig OpenaiCompatible(ModelConfigRequest? req = null) => client.ModelConfig((req ?? new ModelConfigRequest()) with { Provider = ModelConfigRequestProvider.OpenaiCompatible }).Config;
-
-    /// <summary>Calls Rust operation 'model.config'. Returns the response's 'config' field.</summary>
-    public ModelConfig Resolve(ModelConfigRequest? req = null) => client.ModelConfig((req ?? new ModelConfigRequest())).Config;
-}
-
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust otel_exporter handle: the handle member of every request is filled by the facade and Dispose releases it.</summary>
-public sealed partial class OTelInterceptor : IDisposable
-{
-    private readonly IshClient client;
-    private int _disposed;
-
-    /// <summary>Calls Rust operation 'otel.exporter.create' and owns the returned handle.</summary>
-    public OTelInterceptor(IshClient client, OtelExporterCreateRequest? req = null) : this(client, client.OtelExporterCreate((req ?? new OtelExporterCreateRequest())))
+    /// <summary>Creates the handle (`skills.create`) and owns it.</summary>
+    public static SkillCatalog Create(IshClient client, SkillsCreateRequest request, CancellationToken cancellationToken = default)
     {
+        var response = client.Call<SkillsCreateResponse>("skills.create", request, cancellationToken);
+        return new SkillCatalog(client, new HandleCell(response.Handle, true, "SkillCatalog"), null, null);
     }
 
-    private OTelInterceptor(IshClient client, OtelExporterCreateResponse created) : this(client, created.Handle)
-    {
-        Endpoint = created.Endpoint;
-        ServiceName = created.ServiceName;
-        TraceExportData = created.TraceExportData;
-        ExportToMemory = created.ExportToMemory;
-        Disabled = created.Disabled;
-        Genai = created.Genai;
-        Preset = created.Preset;
-    }
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<SkillCatalog> CreateAsync(IshClient client, SkillsCreateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
 
-    private OTelInterceptor(IshClient client, string handle)
-    {
-        this.client = Functions.RequireClient(client);
-        Handle = handle;
-    }
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static SkillCatalog Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "SkillCatalog"), null, null);
 
-    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>
-    public static OTelInterceptor FromHandle(IshClient client, string handle) => new(client, handle);
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
 
-    /// <summary>The Rust handle id.</summary>
-    public string Handle { get; }
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
 
-    // The client, for facades that borrow this facade's handle.
-    internal IshClient Client => client;
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
 
-    /// <summary>The 'endpoint' field of the creator's response; null when Rust returned none.</summary>
-    public string? Endpoint { get; }
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
 
-    /// <summary>The 'service_name' field of the creator's response; null when Rust returned none.</summary>
-    public string? ServiceName { get; }
-
-    /// <summary>The 'trace_export_data' field of the creator's response; null when Rust returned none.</summary>
-    public string? TraceExportData { get; }
-
-    /// <summary>The 'export_to_memory' field of the creator's response; null when Rust returned none.</summary>
-    public bool? ExportToMemory { get; }
-
-    /// <summary>The 'disabled' field of the creator's response; null when Rust returned none.</summary>
-    public bool? Disabled { get; }
-
-    /// <summary>The 'genai' field of the creator's response; null when Rust returned none.</summary>
-    public bool? Genai { get; }
-
-    /// <summary>The 'preset' field of the creator's response; null when Rust returned none.</summary>
-    public string? Preset { get; }
-
-    /// <summary>Releases the Rust handle (operation 'handle.close'); later calls are no-ops.</summary>
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.HandleClose(new HandleCloseRequest { Handle = Handle });
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
     }
 
-    /// <summary>Calls Rust operation 'otel.exporter.on_lifecycle'. The handle member of req is set by the facade.</summary>
-    public void OnLifecycle(OtelExporterOnLifecycleRequest req) => client.OtelExporterOnLifecycle(req with { Handle = Handle });
+    public void Register(SkillsRegisterRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<SkillsRegisterResponse>("skills.register", request, cancellationToken);
+    }
 
-    /// <summary>Calls Rust operation 'otel.exporter.spans'. Returns the response's 'spans' field.</summary>
-    public IReadOnlyList<object?>? ExportedSpans() => client.OtelExporterSpans(new OtelExporterSpansRequest { Handle = Handle }).Spans;
+    /// <summary>The async form of `Register`.</summary>
+    public Task RegisterAsync(SkillsRegisterRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Register(request, cancellationToken));
 
-    /// <summary>Calls Rust operation 'otel.exporter.observer'. The handle member of req is set by the facade. Returns the response's 'observer' field.</summary>
-    public LifecycleObserver Observer(OtelExporterObserverRequest? req = null) => client.OtelExporterObserver((req ?? new OtelExporterObserverRequest()) with { Handle = Handle }).Observer;
+    public SkillLoadResult AddSearchPath(SkillsAddSearchPathRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<SkillLoadResult>("skills.add_search_path", request, cancellationToken);
+        return response;
+    }
 
-    /// <summary>Calls Rust operation 'otel.exporter.describe'.</summary>
-    public OtelExporterDescribeResponse Describe() => client.OtelExporterDescribe(new OtelExporterDescribeRequest { Handle = Handle });
+    /// <summary>The async form of `AddSearchPath`.</summary>
+    public Task<SkillLoadResult> AddSearchPathAsync(SkillsAddSearchPathRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => AddSearchPath(request, cancellationToken));
 
-    /// <summary>Calls Rust operation 'otel.exporter.describe'. Returns the response's 'headers' field.</summary>
-    public IReadOnlyDictionary<string, string> Headers() => client.OtelExporterDescribe(new OtelExporterDescribeRequest { Handle = Handle }).Headers;
+    public SkillsRemoveResponse Remove(SkillsRemoveRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<SkillsRemoveResponse>("skills.remove", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Remove`.</summary>
+    public Task<SkillsRemoveResponse> RemoveAsync(SkillsRemoveRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Remove(request, cancellationToken));
+
+    public SkillsGetResponse Get(SkillsGetRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<SkillsGetResponse>("skills.get", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Get`.</summary>
+    public Task<SkillsGetResponse> GetAsync(SkillsGetRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Get(request, cancellationToken));
+
+    public SkillsListResponse List(SkillsListRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        request = request with { Records = false };
+        var response = _client.Call<SkillsListResponse>("skills.list", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `List`.</summary>
+    public Task<SkillsListResponse> ListAsync(SkillsListRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => List(request, cancellationToken));
+
+    public SkillsSearchResponse Search(SkillsSearchRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<SkillsSearchResponse>("skills.search", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Search`.</summary>
+    public Task<SkillsSearchResponse> SearchAsync(SkillsSearchRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Search(request, cancellationToken));
+
+    public SkillsPromptResponse GetCatalogPrompt(SkillsPromptRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<SkillsPromptResponse>("skills.prompt", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `GetCatalogPrompt`.</summary>
+    public Task<SkillsPromptResponse> GetCatalogPromptAsync(SkillsPromptRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => GetCatalogPrompt(request, cancellationToken));
+
+    public SkillsActivateStatelessResponse ActivateStateless(SkillsActivateStatelessRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<SkillsActivateStatelessResponse>("skills.activate_stateless", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ActivateStateless`.</summary>
+    public Task<SkillsActivateStatelessResponse> ActivateStatelessAsync(SkillsActivateStatelessRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ActivateStateless(request, cancellationToken));
+
+    public SkillsActivationFormatResponse FormatActivation(SkillsActivationFormatRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<SkillsActivationFormatResponse>("skills.activation.format", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `FormatActivation`.</summary>
+    public Task<SkillsActivationFormatResponse> FormatActivationAsync(SkillsActivationFormatRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => FormatActivation(request, cancellationToken));
+
+    public SkillActivation Activate(SkillsActivateRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<SkillActivation>("skills.activate", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Activate`.</summary>
+    public Task<SkillActivation> ActivateAsync(SkillsActivateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Activate(request, cancellationToken));
+
+    public SkillsActiveResponse ActiveSkills(SkillsActiveRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<SkillsActiveResponse>("skills.active", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ActiveSkills`.</summary>
+    public Task<SkillsActiveResponse> ActiveSkillsAsync(SkillsActiveRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ActiveSkills(request, cancellationToken));
+
+    public SkillsDeactivateResponse Deactivate(SkillsDeactivateRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<SkillsDeactivateResponse>("skills.deactivate", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Deactivate`.</summary>
+    public Task<SkillsDeactivateResponse> DeactivateAsync(SkillsDeactivateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Deactivate(request, cancellationToken));
+
+    public SkillsActivationTransitionResponse ActivationTransition(SkillsActivationTransitionRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<SkillsActivationTransitionResponse>("skills.activation.transition", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ActivationTransition`.</summary>
+    public Task<SkillsActivationTransitionResponse> ActivationTransitionAsync(SkillsActivationTransitionRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ActivationTransition(request, cancellationToken));
+
+    public SkillsListFilesResponse ListFiles(SkillsListFilesRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<SkillsListFilesResponse>("skills.list_files", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ListFiles`.</summary>
+    public Task<SkillsListFilesResponse> ListFilesAsync(SkillsListFilesRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ListFiles(request, cancellationToken));
+
+    public SkillsReadReferenceResponse ReadReference(SkillsReadReferenceRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<SkillsReadReferenceResponse>("skills.read_reference", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ReadReference`.</summary>
+    public Task<SkillsReadReferenceResponse> ReadReferenceAsync(SkillsReadReferenceRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ReadReference(request, cancellationToken));
+
+    public SkillsParseMarkdownResponse ParseMarkdown(SkillsParseMarkdownRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<SkillsParseMarkdownResponse>("skills.parse_markdown", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ParseMarkdown`.</summary>
+    public Task<SkillsParseMarkdownResponse> ParseMarkdownAsync(SkillsParseMarkdownRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ParseMarkdown(request, cancellationToken));
+
+    public SkillsAttachPromptResponse AttachPrompt(SkillsAttachPromptRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<SkillsAttachPromptResponse>("skills.attach_prompt", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `AttachPrompt`.</summary>
+    public Task<SkillsAttachPromptResponse> AttachPromptAsync(SkillsAttachPromptRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => AttachPrompt(request, cancellationToken));
+
+    public SkillsAgentToolsResponse AgentTools(SkillsAgentToolsRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<SkillsAgentToolsResponse>("skills.agent_tools", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `AgentTools`.</summary>
+    public Task<SkillsAgentToolsResponse> AgentToolsAsync(SkillsAgentToolsRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => AgentTools(request, cancellationToken));
+
+    /// <summary>Bind a tool to a skill of this catalog: an agent run exposes it only while the skill is active.</summary>
+    public SkillsBindToolResponse BindTool(SkillsBindToolRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<SkillsBindToolResponse>("skills.bind_tool", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `BindTool`.</summary>
+    public Task<SkillsBindToolResponse> BindToolAsync(SkillsBindToolRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => BindTool(request, cancellationToken));
 }
 
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust object_table handle: the handle member of every request is filled by the facade and Dispose releases it.</summary>
-public sealed partial class ObjectTable : IDisposable
+/// <summary>Values the constructor of `DecisionsClient` carries and a request that leaves them unset gets.</summary>
+public sealed record DecisionsClientOptions
 {
-    private readonly IshClient client;
-    private int _disposed;
+    public string? Provider { get; init; }
 
-    /// <summary>Calls Rust operation 'data.object.create' and owns the returned handle.</summary>
-    public ObjectTable(IshClient client, DataObjectCreateRequest? req = null) : this(client, client.DataObjectCreate((req ?? new DataObjectCreateRequest())).Handle)
+    public string? Model { get; init; }
+
+    public string? BaseUrl { get; init; }
+
+    public string? ApiKey { get; init; }
+}
+
+/// <summary>The DecisionsClient class: has no handle.</summary>
+public sealed class DecisionsClient : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+    private readonly DecisionsClientOptions _options;
+
+    /// <summary>A DecisionsClient of this client: it needs no handle.</summary>
+    public DecisionsClient(IshClient client, DecisionsClientOptions options)
     {
+        _client = client;
+        _handle = new HandleCell("", false, "DecisionsClient");
+        _options = options;
     }
 
-    private ObjectTable(IshClient client, string handle)
-    {
-        this.client = Functions.RequireClient(client);
-        Handle = handle;
-    }
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
 
-    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>
-    public static ObjectTable FromHandle(IshClient client, string handle) => new(client, handle);
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
 
-    /// <summary>The Rust handle id.</summary>
-    public string Handle { get; }
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
 
-    // The client, for facades that borrow this facade's handle.
-    internal IshClient Client => client;
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
 
-    /// <summary>Releases the Rust handle (operation 'handle.close'); later calls are no-ops.</summary>
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.HandleClose(new HandleCloseRequest { Handle = Handle });
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
     }
 
-    /// <summary>Calls Rust operation 'data.object.store'. The handle member of req is set by the facade. Returns the response's 'reference' field.</summary>
-    public string Store(DataObjectStoreRequest? req = null) => client.DataObjectStore((req ?? new DataObjectStoreRequest()) with { Handle = Handle }).Reference;
+    public ModelDecideResponse Decide(ModelDecideRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Provider = Codec.Or(request.Provider, _options.Provider) };
+        request = request with { Model = Codec.Or(request.Model, _options.Model) };
+        request = request with { BaseUrl = Codec.Or(request.BaseUrl, _options.BaseUrl) };
+        request = request with { ApiKey = Codec.Or(request.ApiKey, _options.ApiKey) };
+        var response = _client.Call<ModelDecideResponse>("model.decide", request, cancellationToken);
+        return response;
+    }
 
-    /// <summary>Calls Rust operation 'data.object.get'. The handle member of req is set by the facade.</summary>
-    public DataObjectGetResponse Get(DataObjectGetRequest req) => client.DataObjectGet(req with { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'data.object.get_str'. The handle member of req is set by the facade. Returns the response's 'text' field.</summary>
-    public string? GetString(DataObjectGetStrRequest req) => client.DataObjectGetStr(req with { Handle = Handle }).Text;
-
-    /// <summary>Calls Rust operation 'data.object.contains'. The handle member of req is set by the facade. Returns the response's 'contains' field.</summary>
-    public bool Contains(DataObjectContainsRequest req) => client.DataObjectContains(req with { Handle = Handle }).Contains;
-
-    /// <summary>Calls Rust operation 'data.object.delete'. The handle member of req is set by the facade. Returns the response's 'deleted' field.</summary>
-    public bool Delete(DataObjectDeleteRequest req) => client.DataObjectDelete(req with { Handle = Handle }).Deleted;
-
-    /// <summary>Calls Rust operation 'data.object.clear'.</summary>
-    public void Clear() => client.DataObjectClear(new DataObjectClearRequest { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'data.object.len'. Returns the response's 'count' field.</summary>
-    public long Len() => client.DataObjectLen(new DataObjectLenRequest { Handle = Handle }).Count;
+    /// <summary>The async form of `Decide`.</summary>
+    public Task<ModelDecideResponse> DecideAsync(ModelDecideRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Decide(request, cancellationToken));
 }
 
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust permissions handle: the handle member of every request is filled by the facade and Dispose releases it.</summary>
-public sealed partial class PermissionsManager : IDisposable
+/// <summary>The ApprovalResumeSession class: approval_session.</summary>
+public sealed class ApprovalResumeSession : IDisposable, IAsyncDisposable
 {
-    private readonly IshClient client;
-    private int _disposed;
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
 
-    /// <summary>Calls Rust operation 'permissions.create' and owns the returned handle.</summary>
-    public PermissionsManager(IshClient client, PermissionsCreateRequest? req = null) : this(client, client.PermissionsCreate((req ?? new PermissionsCreateRequest())).Handle)
+    private ApprovalResumeSession(IshClient client, HandleCell handle, object? options, object? created)
     {
+        _client = client;
+        _handle = handle;
     }
 
-    private PermissionsManager(IshClient client, string handle)
+    /// <summary>Creates the handle (`approval.resume.session.begin`) and owns it.</summary>
+    public static ApprovalResumeSession Create(IshClient client, ApprovalResumeSessionBeginRequest request, CancellationToken cancellationToken = default)
     {
-        this.client = Functions.RequireClient(client);
-        Handle = handle;
+        var response = client.Call<ApprovalResumeSessionBeginResponse>("approval.resume.session.begin", request, cancellationToken);
+        return new ApprovalResumeSession(client, new HandleCell(response.Handle, true, "ApprovalResumeSession"), null, null);
     }
 
-    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>
-    public static PermissionsManager FromHandle(IshClient client, string handle) => new(client, handle);
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<ApprovalResumeSession> CreateAsync(IshClient client, ApprovalResumeSessionBeginRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
 
-    /// <summary>The Rust handle id.</summary>
-    public string Handle { get; }
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static ApprovalResumeSession Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "ApprovalResumeSession"), null, null);
 
-    // The client, for facades that borrow this facade's handle.
-    internal IshClient Client => client;
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
 
-    /// <summary>Releases the Rust handle (operation 'permissions.remove'); later calls are no-ops.</summary>
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.PermissionsRemove(new PermissionsRemoveRequest { Handle = Handle });
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
     }
 
-    /// <summary>Calls Rust operation 'permissions.check'. The handle member of req is set by the facade.</summary>
-    public PermissionsCheckResponse Explain(PermissionsCheckRequest? req = null) => client.PermissionsCheck((req ?? new PermissionsCheckRequest()) with { Handle = Handle });
+    public ApprovalResumeSessionStateResponse State(ApprovalResumeSessionStateRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ApprovalResumeSessionStateResponse>("approval.resume.session.state", request, cancellationToken);
+        return response;
+    }
 
-    /// <summary>Calls Rust operation 'permissions.check'. The handle member of req is set by the facade. Returns the response's 'allowed' field.</summary>
-    public bool Check(PermissionsCheckRequest? req = null) => client.PermissionsCheck((req ?? new PermissionsCheckRequest()) with { Handle = Handle }).Allowed;
+    /// <summary>The async form of `State`.</summary>
+    public Task<ApprovalResumeSessionStateResponse> StateAsync(ApprovalResumeSessionStateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => State(request, cancellationToken));
 
-    /// <summary>Calls Rust operation 'permissions.check_file_tool'. The handle member of req is set by the facade. Returns the response's 'allowed' field: null means the tool name has no built-in file-operation mapping.</summary>
-    public bool? CheckFileTool(PermissionsCheckFileToolRequest req) => client.PermissionsCheckFileTool(req with { Handle = Handle }).Allowed;
+    public ApprovalResumeSessionSaveProgressResponse SaveProgress(ApprovalResumeSessionSaveProgressRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ApprovalResumeSessionSaveProgressResponse>("approval.resume.session.save_progress", request, cancellationToken);
+        return response;
+    }
 
-    /// <summary>Calls Rust operation 'permissions.explain_file_tool'. The handle member of req is set by the facade. Returns the response's 'decision' field: the shared permission decision, or null when the tool has no built-in file-operation mapping.</summary>
-    public IReadOnlyDictionary<string, object?>? ExplainFileTool(PermissionsExplainFileToolRequest req) => client.PermissionsExplainFileTool(req with { Handle = Handle }).Decision;
+    /// <summary>The async form of `SaveProgress`.</summary>
+    public Task<ApprovalResumeSessionSaveProgressResponse> SaveProgressAsync(ApprovalResumeSessionSaveProgressRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => SaveProgress(request, cancellationToken));
 
-    /// <summary>Calls Rust operation 'permissions.check_tool_call'. The handle member of req is set by the facade.</summary>
-    public PermissionsCheckToolCallResponse CheckToolCall(PermissionsCheckToolCallRequest? req = null) => client.PermissionsCheckToolCall((req ?? new PermissionsCheckToolCallRequest()) with { Handle = Handle });
+    public ApprovalResumeSessionFinishResponse Finish(ApprovalResumeSessionFinishRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ApprovalResumeSessionFinishResponse>("approval.resume.session.finish", request, cancellationToken);
+        return response;
+    }
 
-    /// <summary>Calls Rust operation 'permissions.describe'.</summary>
-    public PermissionsDescribeResponse Describe() => client.PermissionsDescribe(new PermissionsDescribeRequest { Handle = Handle });
+    /// <summary>The async form of `Finish`.</summary>
+    public Task<ApprovalResumeSessionFinishResponse> FinishAsync(ApprovalResumeSessionFinishRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Finish(request, cancellationToken));
+
+    /// <summary>approval.resume.inspect for the session's claimed snapshot.</summary>
+    public ApprovalResumeSessionInspectResponse Inspect(ApprovalResumeSessionInspectRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ApprovalResumeSessionInspectResponse>("approval.resume.session.inspect", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Inspect`.</summary>
+    public Task<ApprovalResumeSessionInspectResponse> InspectAsync(ApprovalResumeSessionInspectRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Inspect(request, cancellationToken));
+
+    /// <summary>approval.resume.settle for the session's snapshot and claim token. A settled claim (and one a failed re-approval finished uncertain) leaves the session finished.</summary>
+    public ApprovalResumeSessionSettleResponse Settle(ApprovalResumeSessionSettleRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ApprovalResumeSessionSettleResponse>("approval.resume.session.settle", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Settle`.</summary>
+    public Task<ApprovalResumeSessionSettleResponse> SettleAsync(ApprovalResumeSessionSettleRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Settle(request, cancellationToken));
+
+    public ApprovalResumeHistoryResponse History(ApprovalResumeHistoryRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<ApprovalResumeHistoryResponse>("approval.resume.history", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `History`.</summary>
+    public Task<ApprovalResumeHistoryResponse> HistoryAsync(ApprovalResumeHistoryRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => History(request, cancellationToken));
 }
 
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust persistence handle: the handle member of every request is filled by the facade and Dispose releases it.</summary>
-public sealed partial class PersistenceStore : IDisposable
+/// <summary>The ControlPlaneServer class: control_plane.</summary>
+public sealed class ControlPlaneServer : IDisposable, IAsyncDisposable
 {
-    private readonly IshClient client;
-    private int _disposed;
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+    private readonly ControlPlaneStartResult? _created;
 
-    /// <summary>Calls Rust operation 'persistence.create' and owns the returned handle.</summary>
-    public PersistenceStore(IshClient client, PersistenceCreateRequest? req = null) : this(client, client.PersistenceCreate((req ?? new PersistenceCreateRequest())))
+    private ControlPlaneServer(IshClient client, HandleCell handle, object? options, ControlPlaneStartResult? created)
     {
+        _client = client;
+        _handle = handle;
+        _created = created;
     }
 
-    private PersistenceStore(IshClient client, PersistenceCreateResponse created) : this(client, created.Handle)
+    /// <summary>Creates the handle (`control_plane.start`) and owns it.</summary>
+    public static ControlPlaneServer Create(IshClient client, ControlPlaneStartRequest request, CancellationToken cancellationToken = default)
     {
-        DbPath = created.DbPath;
+        var response = client.Call<ControlPlaneStartResult>("control_plane.start", request, cancellationToken);
+        return new ControlPlaneServer(client, new HandleCell(response.Handle, true, "ControlPlaneServer"), null, response);
     }
 
-    private PersistenceStore(IshClient client, string handle)
-    {
-        this.client = Functions.RequireClient(client);
-        Handle = handle;
-    }
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<ControlPlaneServer> CreateAsync(IshClient client, ControlPlaneStartRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
 
-    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>
-    public static PersistenceStore FromHandle(IshClient client, string handle) => new(client, handle);
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static ControlPlaneServer Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "ControlPlaneServer"), null, null);
 
-    /// <summary>The Rust handle id.</summary>
-    public string Handle { get; }
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
 
-    // The client, for facades that borrow this facade's handle.
-    internal IshClient Client => client;
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
 
-    /// <summary>The 'db_path' field of the creator's response; null when Rust returned none.</summary>
-    public string? DbPath { get; }
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
 
-    /// <summary>Releases the Rust handle (operation 'handle.close'); later calls are no-ops.</summary>
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.HandleClose(new HandleCloseRequest { Handle = Handle });
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
     }
 
-    /// <summary>Calls Rust operation 'persistence.await_durable_ack'. The handle member of req is set by the facade.</summary>
-    public PersistenceAwaitDurableAckResponse AwaitDurableAck(PersistenceAwaitDurableAckRequest req) => client.PersistenceAwaitDurableAck(req with { Handle = Handle });
+    /// <summary>`url` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public string Url => _created?.Url ?? default!;
 
-    /// <summary>Calls Rust operation 'persistence.flush'. Returns the response's 'flushed' field: number of entries flushed.</summary>
-    public long Flush() => client.PersistenceFlush(new PersistenceFlushRequest { Handle = Handle }).Flushed;
+    /// <summary>`address` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public string Address => _created?.Address ?? default!;
 
-    /// <summary>Calls Rust operation 'persistence.ring_buffer_stats'.</summary>
-    public PersistenceRingBufferStatsResponse GetRingBufferStats() => client.PersistenceRingBufferStats(new PersistenceRingBufferStatsRequest { Handle = Handle });
+    /// <summary>`host` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public string Host => _created?.Host ?? default!;
 
-    /// <summary>Calls Rust operation 'persistence.trace.start'. The handle member of req is set by the facade.</summary>
-    public void StartTrace(PersistenceTraceStartRequest? req = null) => client.PersistenceTraceStart((req ?? new PersistenceTraceStartRequest()) with { Handle = Handle });
+    /// <summary>`port` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public long Port => _created?.Port ?? default!;
 
-    /// <summary>Calls Rust operation 'persistence.trace.finish'. The handle member of req is set by the facade.</summary>
-    public void FinishTrace(PersistenceTraceFinishRequest? req = null) => client.PersistenceTraceFinish((req ?? new PersistenceTraceFinishRequest()) with { Handle = Handle });
+    /// <summary>`database_path` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public string DatabasePath => _created?.DatabasePath ?? default!;
 
-    /// <summary>Calls Rust operation 'persistence.trace.list'. The handle member of req is set by the facade. Returns the response's 'traces' field.</summary>
-    public IReadOnlyList<PersistenceTraceListResponseTracesItem> ListTraces(PersistenceTraceListRequest? req = null) => client.PersistenceTraceList((req ?? new PersistenceTraceListRequest()) with { Handle = Handle }).Traces;
+    /// <summary>`workspace` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public string Workspace => _created?.Workspace ?? default!;
 
-    /// <summary>Calls Rust operation 'persistence.span.log'. The handle member of req is set by the facade.</summary>
-    public void LogSpan(PersistenceSpanLogRequest req) => client.PersistenceSpanLog(req with { Handle = Handle });
+    /// <summary>`admin_api_key` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public string? AdminApiKey => _created?.AdminApiKey;
 
-    /// <summary>Calls Rust operation 'persistence.span.list'. The handle member of req is set by the facade. Returns the response's 'spans' field.</summary>
-    public IReadOnlyList<PersistenceSpanListResponseSpansItem> ListSpans(PersistenceSpanListRequest req) => client.PersistenceSpanList(req with { Handle = Handle }).Spans;
+    /// <summary>Report a running control plane. An unknown or stopped handle fails with code invalid_argument.</summary>
+    public ControlPlaneStatus Status(ControlPlaneStatusRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ControlPlaneStatus>("control_plane.status", request, cancellationToken);
+        return response;
+    }
 
-    /// <summary>Calls Rust operation 'persistence.session.save_message'. The handle member of req is set by the facade.</summary>
-    public void SaveSessionMessage(PersistenceSessionSaveMessageRequest? req = null) => client.PersistenceSessionSaveMessage((req ?? new PersistenceSessionSaveMessageRequest()) with { Handle = Handle });
+    /// <summary>The async form of `Status`.</summary>
+    public Task<ControlPlaneStatus> StatusAsync(ControlPlaneStatusRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Status(request, cancellationToken));
 
-    /// <summary>Calls Rust operation 'persistence.session.get_messages'. The handle member of req is set by the facade. Returns the response's 'messages' field.</summary>
-    public IReadOnlyList<PersistenceSessionGetMessagesResponseMessagesItem> GetSessionMessages(PersistenceSessionGetMessagesRequest? req = null) => client.PersistenceSessionGetMessages((req ?? new PersistenceSessionGetMessagesRequest()) with { Handle = Handle }).Messages;
+    /// <summary>Stop accepting connections, drain open connections for up to timeout_ms and release the handle. Stopping an unknown or already stopped handle returns stopped=false.</summary>
+    public ControlPlaneStopResult Stop(ControlPlaneStopRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ControlPlaneStopResult>("control_plane.stop", request, cancellationToken);
+        return response;
+    }
 
-    /// <summary>Calls Rust operation 'persistence.step.save'. The handle member of req is set by the facade. Returns the response's 'snapshot_id' field.</summary>
-    public string SaveStep(PersistenceStepSaveRequest? req = null) => client.PersistenceStepSave((req ?? new PersistenceStepSaveRequest()) with { Handle = Handle }).SnapshotId;
-
-    /// <summary>Calls Rust operation 'persistence.step.get'. The handle member of req is set by the facade. Returns the response's 'step' field.</summary>
-    public PersistenceStepGetResponseStep? GetStep(PersistenceStepGetRequest? req = null) => client.PersistenceStepGet((req ?? new PersistenceStepGetRequest()) with { Handle = Handle }).Step;
-
-    /// <summary>Calls Rust operation 'persistence.workflow.steps'. The handle member of req is set by the facade.</summary>
-    public PersistenceWorkflowStepsResponse GetWorkflowSteps(PersistenceWorkflowStepsRequest? req = null) => client.PersistenceWorkflowSteps((req ?? new PersistenceWorkflowStepsRequest()) with { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'persistence.workflow.steps'. The handle member of req is set by the facade. Returns the response's 'execution_claims' field.</summary>
-    public IReadOnlyList<PersistenceWorkflowStepsResponseExecutionClaimsItem> ExecutionClaims(PersistenceWorkflowStepsRequest? req = null) => client.PersistenceWorkflowSteps((req ?? new PersistenceWorkflowStepsRequest()) with { Handle = Handle }).ExecutionClaims;
-
-    /// <summary>Calls Rust operation 'persistence.workflow.list'. The handle member of req is set by the facade. Returns the response's 'workflows' field.</summary>
-    public IReadOnlyList<PersistenceWorkflowListResponseWorkflowsItem> ListWorkflows(PersistenceWorkflowListRequest? req = null) => client.PersistenceWorkflowList((req ?? new PersistenceWorkflowListRequest()) with { Handle = Handle }).Workflows;
-
-    /// <summary>Calls Rust operation 'persistence.intent.save'. The handle member of req is set by the facade. Returns the response's 'sequence' field.</summary>
-    public long SaveIntent(PersistenceIntentSaveRequest req) => client.PersistenceIntentSave(req with { Handle = Handle }).Sequence;
-
-    /// <summary>Calls Rust operation 'persistence.intent.claim_irreversible'. The handle member of req is set by the facade.</summary>
-    public PersistenceIntentClaimIrreversibleResponse ClaimIrreversibleIntent(PersistenceIntentClaimIrreversibleRequest req) => client.PersistenceIntentClaimIrreversible(req with { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'persistence.intent.get'. The handle member of req is set by the facade. Returns the response's 'intent' field.</summary>
-    public PersistenceIntentGetResponseIntent? GetIntent(PersistenceIntentGetRequest? req = null) => client.PersistenceIntentGet((req ?? new PersistenceIntentGetRequest()) with { Handle = Handle }).Intent;
-
-    /// <summary>Calls Rust operation 'persistence.intent.get_by_key'. The handle member of req is set by the facade. Returns the response's 'intent' field.</summary>
-    public PersistenceIntentGetByKeyResponseIntent? GetIntentByIdempotencyKey(PersistenceIntentGetByKeyRequest? req = null) => client.PersistenceIntentGetByKey((req ?? new PersistenceIntentGetByKeyRequest()) with { Handle = Handle }).Intent;
-
-    /// <summary>Calls Rust operation 'persistence.intent.update'. The handle member of req is set by the facade. Returns the response's 'sequence' field.</summary>
-    public long UpdateIntentStatus(PersistenceIntentUpdateRequest? req = null) => client.PersistenceIntentUpdate((req ?? new PersistenceIntentUpdateRequest()) with { Handle = Handle }).Sequence;
-
-    /// <summary>Calls Rust operation 'persistence.snapshot.save'. The handle member of req is set by the facade.</summary>
-    public void SaveSnapshot(PersistenceSnapshotSaveRequest? req = null) => client.PersistenceSnapshotSave((req ?? new PersistenceSnapshotSaveRequest()) with { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'persistence.snapshot.get'. The handle member of req is set by the facade.</summary>
-    public PersistenceSnapshotGetResponse GetSnapshot(PersistenceSnapshotGetRequest req) => client.PersistenceSnapshotGet(req with { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'persistence.snapshot.save_claimed'. The handle member of req is set by the facade.</summary>
-    public PersistenceSnapshotSaveClaimedResponse SaveSnapshotClaimed(PersistenceSnapshotSaveClaimedRequest req) => client.PersistenceSnapshotSaveClaimed(req with { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'persistence.snapshot.claim_resume'. The handle member of req is set by the facade. Returns the response's 'claimed' field.</summary>
-    public bool ClaimResume(PersistenceSnapshotClaimResumeRequest req) => client.PersistenceSnapshotClaimResume(req with { Handle = Handle }).Claimed;
-
-    /// <summary>Calls Rust operation 'persistence.snapshot.finish_resume'. The handle member of req is set by the facade. Returns the response's 'finished' field.</summary>
-    public bool FinishResume(PersistenceSnapshotFinishResumeRequest req) => client.PersistenceSnapshotFinishResume(req with { Handle = Handle }).Finished;
-
-    /// <summary>Calls Rust operation 'persistence.snapshot.get_resume_claim'. The handle member of req is set by the facade. Returns the response's 'claim' field.</summary>
-    public PersistenceSnapshotGetResumeClaimResponseClaim? GetResumeClaim(PersistenceSnapshotGetResumeClaimRequest req) => client.PersistenceSnapshotGetResumeClaim(req with { Handle = Handle }).Claim;
-
-    /// <summary>Calls Rust operation 'persistence.snapshot.reconcile_resume'. The handle member of req is set by the facade. Returns the response's 'reconciled' field.</summary>
-    public bool ReconcileResume(PersistenceSnapshotReconcileResumeRequest req) => client.PersistenceSnapshotReconcileResume(req with { Handle = Handle }).Reconciled;
-
-    /// <summary>Calls Rust operation 'persistence.telemetry'. The handle member of req is set by the facade.</summary>
-    public void SetDiagnosticCapacity(PersistenceTelemetryRequest? req = null) => client.PersistenceTelemetry((req ?? new PersistenceTelemetryRequest()) with { Handle = Handle, Action = PersistenceTelemetryRequestAction.Configure });
-
-    /// <summary>Calls Rust operation 'persistence.telemetry'. The handle member of req is set by the facade.</summary>
-    public PersistenceTelemetryResponse Diagnostics(PersistenceTelemetryRequest? req = null) => client.PersistenceTelemetry((req ?? new PersistenceTelemetryRequest()) with { Handle = Handle, Action = PersistenceTelemetryRequestAction.Diagnostics });
-
-    /// <summary>Calls Rust operation 'persistence.telemetry'. The handle member of req is set by the facade.</summary>
-    public void ClearDiagnostics(PersistenceTelemetryRequest? req = null) => client.PersistenceTelemetry((req ?? new PersistenceTelemetryRequest()) with { Handle = Handle, Action = PersistenceTelemetryRequestAction.ClearDiagnostics });
-
-    /// <summary>Calls Rust operation 'persistence.telemetry'. The handle member of req is set by the facade.</summary>
-    public void RecordDiagnostic(PersistenceTelemetryRequest? req = null) => client.PersistenceTelemetry((req ?? new PersistenceTelemetryRequest()) with { Handle = Handle, Action = PersistenceTelemetryRequestAction.RecordDiagnostic });
-
-    /// <summary>Calls Rust operation 'persistence.telemetry'. The handle member of req is set by the facade.</summary>
-    public void RecordCommitLatency(PersistenceTelemetryRequest? req = null) => client.PersistenceTelemetry((req ?? new PersistenceTelemetryRequest()) with { Handle = Handle, Action = PersistenceTelemetryRequestAction.RecordLatency });
-
-    /// <summary>Calls Rust operation 'persistence.telemetry'. The handle member of req is set by the facade.</summary>
-    public PersistenceTelemetryResponse GetCommitLatencyPercentiles(PersistenceTelemetryRequest? req = null) => client.PersistenceTelemetry((req ?? new PersistenceTelemetryRequest()) with { Handle = Handle, Action = PersistenceTelemetryRequestAction.LatencyPercentiles });
-
-    /// <summary>Calls Rust operation 'persistence.info'. Returns the response's 'wal_mode' field.</summary>
-    public PersistenceInfoResponseWalMode WalMode() => client.PersistenceInfo(new PersistenceInfoRequest { Handle = Handle }).WalMode;
-
-    /// <summary>Calls Rust operation 'persistence.step.result'. The handle member of req is set by the facade. Returns the response's 'step' field.</summary>
-    public PersistenceStepResultResponseStep? GetStepResult(PersistenceStepResultRequest req) => client.PersistenceStepResult(req with { Handle = Handle }).Step;
-
-    /// <summary>Calls Rust operation 'persistence.span.list_all'. Returns the response's 'traces' field.</summary>
-    public IReadOnlyList<PersistenceSpanListAllResponseTracesItem> ListSpansByTrace() => client.PersistenceSpanListAll(new PersistenceSpanListAllRequest { Handle = Handle }).Traces;
-
-    /// <summary>Calls Rust operation 'persistence.latency_samples'. Returns the response's 'samples' field.</summary>
-    public IReadOnlyList<double> CommitLatencySamples() => client.PersistenceLatencySamples(new PersistenceLatencySamplesRequest { Handle = Handle }).Samples;
+    /// <summary>The async form of `Stop`.</summary>
+    public Task<ControlPlaneStopResult> StopAsync(ControlPlaneStopRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Stop(request, cancellationToken));
 }
 
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust plan handle: the handle member of every request is filled by the facade and Dispose releases it.</summary>
-public sealed partial class Plan : IDisposable
+/// <summary>Values the constructor of `DurableWorkflow` carries and a request that leaves them unset gets.</summary>
+public sealed record DurableWorkflowOptions
 {
-    private readonly IshClient client;
-    private int _disposed;
+    public string? WorkflowId { get; init; }
+}
 
-    /// <summary>Calls Rust operation 'plan.create' and owns the returned handle.</summary>
-    public Plan(IshClient client) : this(client, client.PlanCreate(new PlanCreateRequest()).Handle)
+/// <summary>The DurableWorkflow class: uses the handle of persistence.</summary>
+public sealed class DurableWorkflow : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+    private readonly DurableWorkflowOptions _options;
+
+    private DurableWorkflow(IshClient client, HandleCell handle, DurableWorkflowOptions options, object? created)
     {
+        _client = client;
+        _handle = handle;
+        _options = options;
     }
 
-    private Plan(IshClient client, string handle)
+    /// <summary>Creates the handle (`persistence.create`) and owns it.</summary>
+    public static DurableWorkflow Create(IshClient client, PersistenceCreateRequest request, DurableWorkflowOptions options, CancellationToken cancellationToken = default)
     {
-        this.client = Functions.RequireClient(client);
-        Handle = handle;
+        var response = client.Call<PersistenceCreateResponse>("persistence.create", request, cancellationToken);
+        return new DurableWorkflow(client, new HandleCell(response.Handle, true, "DurableWorkflow"), options, null);
     }
 
-    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>
-    public static Plan FromHandle(IshClient client, string handle) => new(client, handle);
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<DurableWorkflow> CreateAsync(IshClient client, PersistenceCreateRequest request, DurableWorkflowOptions options, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, options, cancellationToken));
 
-    /// <summary>The Rust handle id.</summary>
-    public string Handle { get; }
+    /// <summary>Borrows a handle another class owns; `Close` never releases it.</summary>
+    public static DurableWorkflow Borrow(IshClient client, string handle, DurableWorkflowOptions options) =>
+        new(client, new HandleCell(handle, false, "DurableWorkflow"), options, null);
 
-    // The client, for facades that borrow this facade's handle.
-    internal IshClient Client => client;
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
 
-    /// <summary>Releases the Rust handle (operation 'handle.close'); later calls are no-ops.</summary>
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.HandleClose(new HandleCloseRequest { Handle = Handle });
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
     }
 
-    /// <summary>Calls Rust operation 'plan.update'. The handle member of req is set by the facade. Returns the response's 'markdown' field.</summary>
-    public string UpdateSteps(PlanUpdateRequest req) => client.PlanUpdate(req with { Handle = Handle }).Markdown;
+    public WorkflowRunStepResponse RunStep(WorkflowRunStepRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        request = request with { WorkflowId = Codec.Or(request.WorkflowId, _options.WorkflowId) };
+        var response = _client.Call<WorkflowRunStepResponse>("workflow.run_step", request, cancellationToken);
+        return response;
+    }
 
-    /// <summary>Calls Rust operation 'plan.steps'. Returns the response's 'steps' field.</summary>
-    public IReadOnlyList<PlanStepsResponseStepsItem> Steps() => client.PlanSteps(new PlanStepsRequest { Handle = Handle }).Steps;
+    /// <summary>The async form of `RunStep`.</summary>
+    public Task<WorkflowRunStepResponse> RunStepAsync(WorkflowRunStepRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => RunStep(request, cancellationToken));
 
-    /// <summary>Calls Rust operation 'plan.markdown'. Returns the response's 'markdown' field.</summary>
-    public string ToMarkdown() => client.PlanMarkdown(new PlanMarkdownRequest { Handle = Handle }).Markdown;
+    public WorkflowStepKeyResponse StepKey(WorkflowStepKeyRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<WorkflowStepKeyResponse>("workflow.step_key", request, cancellationToken);
+        return response;
+    }
 
-    /// <summary>Calls Rust operation 'plan.agent_tools'. Returns the response's 'tools' field: agent tool descriptors for the plan handle (the update_plan tool bound to it); pass them as agent.run tools.</summary>
-    public IReadOnlyList<PlanAgentToolsResponseToolsItem> AgentTools() => client.PlanAgentTools(new PlanAgentToolsRequest { Handle = Handle }).Tools;
+    /// <summary>The async form of `StepKey`.</summary>
+    public Task<WorkflowStepKeyResponse> StepKeyAsync(WorkflowStepKeyRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => StepKey(request, cancellationToken));
+
+    public WorkflowStepDecisionResponse DecideStep(WorkflowStepDecisionRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<WorkflowStepDecisionResponse>("workflow.step_decision", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `DecideStep`.</summary>
+    public Task<WorkflowStepDecisionResponse> DecideStepAsync(WorkflowStepDecisionRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => DecideStep(request, cancellationToken));
+
+    public WorkflowRetryPolicyResponse RetryPolicy(WorkflowRetryPolicyRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<WorkflowRetryPolicyResponse>("workflow.retry_policy", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `RetryPolicy`.</summary>
+    public Task<WorkflowRetryPolicyResponse> RetryPolicyAsync(WorkflowRetryPolicyRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => RetryPolicy(request, cancellationToken));
+
+    public void Approve(WorkflowApproveRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<WorkflowApproveResponse>("workflow.approve", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `Approve`.</summary>
+    public Task ApproveAsync(WorkflowApproveRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Approve(request, cancellationToken));
+
+    public void Reject(WorkflowRejectRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<WorkflowRejectResponse>("workflow.reject", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `Reject`.</summary>
+    public Task RejectAsync(WorkflowRejectRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Reject(request, cancellationToken));
+
+    public WorkflowReconcileClaimResponse ReconcileClaim(WorkflowReconcileClaimRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        request = request with { WorkflowId = Codec.Or(request.WorkflowId, _options.WorkflowId) };
+        var response = _client.Call<WorkflowReconcileClaimResponse>("workflow.reconcile_claim", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ReconcileClaim`.</summary>
+    public Task<WorkflowReconcileClaimResponse> ReconcileClaimAsync(WorkflowReconcileClaimRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ReconcileClaim(request, cancellationToken));
+
+    public PersistenceWorkflowStepsResponse Steps(PersistenceWorkflowStepsRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        request = request with { WorkflowId = Codec.Or(request.WorkflowId, _options.WorkflowId) };
+        var response = _client.Call<PersistenceWorkflowStepsResponse>("persistence.workflow.steps", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Steps`.</summary>
+    public Task<PersistenceWorkflowStepsResponse> StepsAsync(PersistenceWorkflowStepsRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Steps(request, cancellationToken));
+
+    /// <summary>Runs the host callback entry point `ish_ffi_workflow_callback_step_run`: the request, the host handler that serves every callback and the cancellation token.</summary>
+    public WorkflowCallbackStepRunResponse RunHostStep(WorkflowCallbackStepRunRequest request, ToolHandler handler, CancellationToken cancellationToken = default)
+    {
+        var response = Codec.Decode<WorkflowCallbackStepRunResponse>(_client.RunEntryCall(RunHostStepPrepare(request, handler), cancellationToken, false));
+        return response;
+    }
+
+    /// <summary>The async form of `RunHostStep`.</summary>
+    public async Task<WorkflowCallbackStepRunResponse> RunHostStepAsync(WorkflowCallbackStepRunRequest request, ToolHandler handler, CancellationToken cancellationToken = default)
+    {
+        var response = Codec.Decode<WorkflowCallbackStepRunResponse>(await _client.RunEntryCallAsync(RunHostStepPrepare(request, handler), cancellationToken).ConfigureAwait(false));
+        return response;
+    }
+
+    private Prepared RunHostStepPrepare(WorkflowCallbackStepRunRequest request, ToolHandler handler)
+    {
+        request = request with { Handle = _handle.Id() };
+        request = request with { WorkflowId = Codec.Or(request.WorkflowId, _options.WorkflowId) };
+        var routes = new Dictionary<string, Route>();
+        return new Prepared("ish_ffi_workflow_callback_step_run_completion", Codec.Encode(request), routes, handler.AsRoute(), 0);
+    }
+
+    /// <summary>Validates a graph definition or a graph builder handle (`workflow.graph.validate`).</summary>
+    public WorkflowGraphValidateResponse ValidateGraph(WorkflowGraphValidateRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        return _client.Call<WorkflowGraphValidateResponse>("workflow.graph.validate", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `ValidateGraph`.</summary>
+    public Task<WorkflowGraphValidateResponse> ValidateGraphAsync(WorkflowGraphValidateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ValidateGraph(request, cancellationToken));
+
+    /// <summary>Runs the graph with one step handler per node handler name, an optional fallback handler and the cancellation token.</summary>
+    public WorkflowGraphRunResponse RunGraph(WorkflowGraphRunRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, ToolHandler? fallback = null, CancellationToken cancellationToken = default) =>
+        Codec.Decode<WorkflowGraphRunResponse>(_client.RunEntryCall(RunGraphPrepare(request, handlers, fallback), cancellationToken, false));
+
+    /// <summary>The async form of `RunGraph`.</summary>
+    public async Task<WorkflowGraphRunResponse> RunGraphAsync(WorkflowGraphRunRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, ToolHandler? fallback = null, CancellationToken cancellationToken = default) =>
+        Codec.Decode<WorkflowGraphRunResponse>(await _client.RunEntryCallAsync(RunGraphPrepare(request, handlers, fallback), cancellationToken).ConfigureAwait(false));
+
+    private Prepared RunGraphPrepare(WorkflowGraphRunRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, ToolHandler? fallback)
+    {
+        request = request with { Handle = _handle.Id() };
+        request = request with { WorkflowId = Codec.Or(request.WorkflowId, _options.WorkflowId) };
+        if (fallback is null)
+        {
+            request = request with { RegisteredHandlers = handlers.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList() };
+        }
+        var routes = handlers.ToDictionary(h => h.Key, h => h.Value.AsRoute());
+        return new Prepared("ish_ffi_workflow_graph_run_completion", Codec.Encode(request), routes, fallback?.AsRoute(), 0);
+    }
 }
 
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It carries a Rust context handle that ContextStore owns: the handle member of every request is filled by the facade, and Dispose releases the handle only when this facade created it (or wraps it with FromHandle).</summary>
-public sealed partial class ProgressiveContext : IDisposable
+/// <summary>The RunnerCheckpointStore class: uses the handle of persistence.</summary>
+public sealed class RunnerCheckpointStore : IDisposable, IAsyncDisposable
 {
-    private readonly IshClient client;
-    private readonly bool _owned;
-    private int _disposed;
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
 
-    /// <summary>Uses the handle owner owns; Dispose leaves it open.</summary>
-    public ProgressiveContext(ContextStore context, string? defaultKey = null)
-        : this(AgentRules.Required(nameof(context), context).Client, context.Handle, false, defaultKey)
+    private RunnerCheckpointStore(IshClient client, HandleCell handle, object? options, object? created)
     {
+        _client = client;
+        _handle = handle;
     }
 
-    private ProgressiveContext(IshClient client, string handle, bool owned, string? defaultKey)
+    /// <summary>Creates the handle (`persistence.create`) and owns it.</summary>
+    public static RunnerCheckpointStore Create(IshClient client, PersistenceCreateRequest request, CancellationToken cancellationToken = default)
     {
-        this.client = Functions.RequireClient(client);
-        Handle = handle;
-        _owned = owned;
-        DefaultKey = defaultKey;
+        var response = client.Call<PersistenceCreateResponse>("persistence.create", request, cancellationToken);
+        return new RunnerCheckpointStore(client, new HandleCell(response.Handle, true, "RunnerCheckpointStore"), null, null);
     }
 
-    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>
-    public static ProgressiveContext FromHandle(IshClient client, string handle, string? defaultKey = null) => new(client, handle, true, defaultKey);
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<RunnerCheckpointStore> CreateAsync(IshClient client, PersistenceCreateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
 
-    /// <summary>The Rust handle id.</summary>
-    public string Handle { get; }
+    /// <summary>Borrows a handle another class owns; `Close` never releases it.</summary>
+    public static RunnerCheckpointStore Borrow(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, false, "RunnerCheckpointStore"), null, null);
 
-    /// <summary>The 'default_key' member every request gets unless it sets its own.</summary>
-    public string? DefaultKey { get; }
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
 
-    /// <summary>Releases an owned handle (operation 'handle.close'); a borrowed handle stays open. Later calls are no-ops.</summary>
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0 && _owned) client.HandleClose(new HandleCloseRequest { Handle = Handle });
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
     }
 
-    /// <summary>Calls Rust operation 'context.agent_tools'. The handle member of req is set by the facade. Returns the response's 'tools' field.</summary>
-    public IReadOnlyList<IReadOnlyDictionary<string, object?>> AgentTools(ContextAgentToolsRequest? req = null)
+    public RunnerCheckpointGetResponse Get(RunnerCheckpointGetRequest request, CancellationToken cancellationToken = default)
     {
-        var r = req ?? new ContextAgentToolsRequest();
-        return client.ContextAgentTools(r with { Handle = Handle, BlackboardOnly = true, DefaultKey = r.DefaultKey ?? DefaultKey }).Tools;
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<RunnerCheckpointGetResponse>("runner.checkpoint.get", request, cancellationToken);
+        return response;
     }
 
-    /// <summary>Calls Rust operation 'context.agent_tools'. The handle member of req is set by the facade. Returns the response's 'tools' field.</summary>
-    public IReadOnlyList<IReadOnlyDictionary<string, object?>> GetTools(ContextAgentToolsRequest? req = null)
+    /// <summary>The async form of `Get`.</summary>
+    public Task<RunnerCheckpointGetResponse> GetAsync(RunnerCheckpointGetRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Get(request, cancellationToken));
+
+    public RunnerCheckpointReconcileResponse Reconcile(RunnerCheckpointReconcileRequest request, CancellationToken cancellationToken = default)
     {
-        var r = req ?? new ContextAgentToolsRequest();
-        return client.ContextAgentTools(r with { Handle = Handle, BlackboardOnly = true, DefaultKey = r.DefaultKey ?? DefaultKey }).Tools;
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<RunnerCheckpointReconcileResponse>("runner.checkpoint.reconcile", request, cancellationToken);
+        return response;
     }
+
+    /// <summary>The async form of `Reconcile`.</summary>
+    public Task<RunnerCheckpointReconcileResponse> ReconcileAsync(RunnerCheckpointReconcileRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Reconcile(request, cancellationToken));
+
+    public void Flush(PersistenceFlushRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<PersistenceFlushResponse>("persistence.flush", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `Flush`.</summary>
+    public Task FlushAsync(PersistenceFlushRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Flush(request, cancellationToken));
 }
 
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle.</summary>
-public sealed partial class PromptAssembler
+/// <summary>Values the constructor of `ProgressiveContext` carries and a request that leaves them unset gets.</summary>
+public sealed record ProgressiveContextOptions
 {
-    private readonly IshClient client;
-
-    /// <summary>The facade over the client.</summary>
-    public PromptAssembler(IshClient client)
-    {
-        this.client = Functions.RequireClient(client);
-    }
-
-
-    /// <summary>Calls Rust operation 'prompt.assemble'. Returns the response's 'prompt' field.</summary>
-    public string Assemble(PromptAssembleRequest? req = null) => client.PromptAssemble((req ?? new PromptAssembleRequest())).Prompt;
+    public string? DefaultKey { get; init; }
 }
 
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle.</summary>
-public sealed partial class PromptCache
+/// <summary>The ProgressiveContext class: uses the handle of context.</summary>
+public sealed class ProgressiveContext : IDisposable, IAsyncDisposable
 {
-    private readonly IshClient client;
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+    private readonly ProgressiveContextOptions _options;
 
-    /// <summary>The facade over the client.</summary>
+    private ProgressiveContext(IshClient client, HandleCell handle, ProgressiveContextOptions options, object? created)
+    {
+        _client = client;
+        _handle = handle;
+        _options = options;
+    }
+
+    /// <summary>Borrows a handle another class owns; `Close` never releases it.</summary>
+    public static ProgressiveContext Borrow(IshClient client, string handle, ProgressiveContextOptions options) =>
+        new(client, new HandleCell(handle, false, "ProgressiveContext"), options, null);
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    public ContextAgentToolsResponse AgentTools(ContextAgentToolsRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        request = request with { BlackboardOnly = true };
+        request = request with { DefaultKey = Codec.Or(request.DefaultKey, _options.DefaultKey) };
+        var response = _client.Call<ContextAgentToolsResponse>("context.agent_tools", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `AgentTools`.</summary>
+    public Task<ContextAgentToolsResponse> AgentToolsAsync(ContextAgentToolsRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => AgentTools(request, cancellationToken));
+}
+
+/// <summary>The BoundedMailbox class: mailbox.</summary>
+public sealed class BoundedMailbox : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+
+    private BoundedMailbox(IshClient client, HandleCell handle, object? options, object? created)
+    {
+        _client = client;
+        _handle = handle;
+    }
+
+    /// <summary>Creates the handle (`events.mailbox.create`) and owns it.</summary>
+    public static BoundedMailbox Create(IshClient client, EventsMailboxCreateRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = client.Call<EventsMailboxCreateResponse>("events.mailbox.create", request, cancellationToken);
+        return new BoundedMailbox(client, new HandleCell(response.Handle, true, "BoundedMailbox"), null, null);
+    }
+
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<BoundedMailbox> CreateAsync(IshClient client, EventsMailboxCreateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
+
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static BoundedMailbox Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "BoundedMailbox"), null, null);
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    public EventsMailboxSendResponse Send(EventsMailboxSendRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<EventsMailboxSendResponse>("events.mailbox.send", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Send`.</summary>
+    public Task<EventsMailboxSendResponse> SendAsync(EventsMailboxSendRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Send(request, cancellationToken));
+
+    public EventsMailboxPopResponse Pop(EventsMailboxPopRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<EventsMailboxPopResponse>("events.mailbox.pop", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Pop`.</summary>
+    public Task<EventsMailboxPopResponse> PopAsync(EventsMailboxPopRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Pop(request, cancellationToken));
+
+    public EventsMailboxStatsResponse Stats(EventsMailboxStatsRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<EventsMailboxStatsResponse>("events.mailbox.stats", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Stats`.</summary>
+    public Task<EventsMailboxStatsResponse> StatsAsync(EventsMailboxStatsRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Stats(request, cancellationToken));
+
+    public EventsMailboxDeliveryGapsResponse DrainDeliveryGaps(EventsMailboxDeliveryGapsRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<EventsMailboxDeliveryGapsResponse>("events.mailbox.delivery_gaps", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `DrainDeliveryGaps`.</summary>
+    public Task<EventsMailboxDeliveryGapsResponse> DrainDeliveryGapsAsync(EventsMailboxDeliveryGapsRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => DrainDeliveryGaps(request, cancellationToken));
+
+    public EventsMailboxTelemetryTagsResponse StaticTelemetryTags(EventsMailboxTelemetryTagsRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<EventsMailboxTelemetryTagsResponse>("events.mailbox.telemetry_tags", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `StaticTelemetryTags`.</summary>
+    public Task<EventsMailboxTelemetryTagsResponse> StaticTelemetryTagsAsync(EventsMailboxTelemetryTagsRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => StaticTelemetryTags(request, cancellationToken));
+}
+
+/// <summary>The ContextOffloader class: has no handle.</summary>
+public sealed class ContextOffloader : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+
+    /// <summary>A ContextOffloader of this client: it needs no handle.</summary>
+    public ContextOffloader(IshClient client)
+    {
+        _client = client;
+        _handle = new HandleCell("", false, "ContextOffloader");
+    }
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    public ContextOffloadOutputResponse Offload(ContextOffloadOutputRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<ContextOffloadOutputResponse>("context.offload_output", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Offload`.</summary>
+    public Task<ContextOffloadOutputResponse> OffloadAsync(ContextOffloadOutputRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Offload(request, cancellationToken));
+}
+
+/// <summary>The PromptCache class: has no handle.</summary>
+public sealed class PromptCache : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+
+    /// <summary>A PromptCache of this client: it needs no handle.</summary>
     public PromptCache(IshClient client)
     {
-        this.client = Functions.RequireClient(client);
+        _client = client;
+        _handle = new HandleCell("", false, "PromptCache");
     }
 
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
 
-    /// <summary>Calls Rust operation 'model.cacheable_text'. Returns the response's 'block' field.</summary>
-    public ModelCacheableTextResponseBlock MarkCacheableText(ModelCacheableTextRequest req) => client.ModelCacheableText(req).Block;
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
 
-    /// <summary>Calls Rust operation 'model.cacheable_text'. Returns the response's 'block' field.</summary>
-    public ModelCacheableTextResponseBlock MarkPromptCacheable(ModelCacheableTextRequest req) => client.ModelCacheableText(req).Block;
-}
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
 
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle.</summary>
-public sealed partial class RemoteAgent
-{
-    private readonly IshClient client;
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
 
-    /// <summary>The facade over the client.</summary>
-    public RemoteAgent(IshClient client, string url, string? apiKey = null, double? timeout = null)
-    {
-        this.client = Functions.RequireClient(client);
-        Url = url;
-        ApiKey = apiKey;
-        Timeout = timeout;
-    }
-
-    /// <summary>The 'url' member every request gets unless it sets its own.</summary>
-    public string Url { get; }
-
-    /// <summary>The 'api_key' member every request gets unless it sets its own.</summary>
-    public string? ApiKey { get; }
-
-    /// <summary>The 'timeout' member every request gets unless it sets its own.</summary>
-    public double? Timeout { get; }
-
-
-    /// <summary>Calls Rust operation 'remote_agent.run'. Returns the response's 'result' field.</summary>
-    public IReadOnlyDictionary<string, object?> Run(RemoteAgentRunRequest req)
-    {
-        var r = req;
-        return client.RemoteAgentRun(r with { Url = string.IsNullOrEmpty(r.Url) ? Url : r.Url, ApiKey = r.ApiKey ?? ApiKey, Timeout = r.Timeout ?? Timeout }).Result;
-    }
-}
-
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It carries a Rust persistence handle that PersistenceStore owns: the handle member of every request is filled by the facade, and Dispose releases the handle only when this facade created it (or wraps it with FromHandle).</summary>
-public sealed partial class RunnerCheckpointStore : IDisposable
-{
-    private readonly IshClient client;
-    private readonly bool _owned;
-    private int _disposed;
-
-    /// <summary>Calls Rust operation 'persistence.create' and owns the returned handle.</summary>
-    public RunnerCheckpointStore(IshClient client, PersistenceCreateRequest? req = null) : this(client, client.PersistenceCreate(req ?? new PersistenceCreateRequest()).Handle, true)
-    {
-    }
-
-    /// <summary>Uses the handle persistence owns; Dispose leaves it open.</summary>
-    public RunnerCheckpointStore(IshClient client, PersistenceStore persistence)
-        : this(client, Functions.RequirePersistence(persistence).Handle, false)
-    {
-    }
-
-    private RunnerCheckpointStore(IshClient client, string handle, bool owned)
-    {
-        this.client = Functions.RequireClient(client);
-        Handle = handle;
-        _owned = owned;
-    }
-
-    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>
-    public static RunnerCheckpointStore FromHandle(IshClient client, string handle) => new(client, handle, true);
-
-    /// <summary>The Rust handle id.</summary>
-    public string Handle { get; }
-
-    /// <summary>Releases an owned handle (operation 'handle.close'); a borrowed handle stays open. Later calls are no-ops.</summary>
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0 && _owned) client.HandleClose(new HandleCloseRequest { Handle = Handle });
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
     }
 
-    /// <summary>Calls Rust operation 'runner.checkpoint.get'. The handle member of req is set by the facade. Returns the response's 'checkpoint' field.</summary>
-    public IReadOnlyDictionary<string, object?>? Get(RunnerCheckpointGetRequest req) => client.RunnerCheckpointGet(req with { Handle = Handle }).Checkpoint;
+    public ModelCacheableTextResponse MarkCacheableText(ModelCacheableTextRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<ModelCacheableTextResponse>("model.cacheable_text", request, cancellationToken);
+        return response;
+    }
 
-    /// <summary>Calls Rust operation 'runner.checkpoint.reconcile'. The handle member of req is set by the facade. Returns the response's 'checkpoint' field.</summary>
-    public IReadOnlyDictionary<string, object?>? Reconcile(RunnerCheckpointReconcileRequest req) => client.RunnerCheckpointReconcile(req with { Handle = Handle }).Checkpoint;
-
-    /// <summary>Calls Rust operation 'persistence.flush'.</summary>
-    public void Flush() => client.PersistenceFlush(new PersistenceFlushRequest { Handle = Handle });
+    /// <summary>The async form of `MarkCacheableText`.</summary>
+    public Task<ModelCacheableTextResponse> MarkCacheableTextAsync(ModelCacheableTextRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => MarkCacheableText(request, cancellationToken));
 }
 
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust sandbox handle: the handle member of every request is filled by the facade and Dispose releases it.</summary>
-public sealed partial class Sandbox : IDisposable
+/// <summary>Values the constructor of `RemoteAgent` carries and a request that leaves them unset gets.</summary>
+public sealed record RemoteAgentOptions
 {
-    private readonly IshClient client;
-    private int _disposed;
+    public string? Url { get; init; }
 
-    /// <summary>Calls Rust operation 'sandbox.create' and owns the returned handle.</summary>
-    public Sandbox(IshClient client, SandboxCreateRequest? req = null) : this(client, client.SandboxCreate((req ?? new SandboxCreateRequest())))
+    public string? ApiKey { get; init; }
+
+    public double? Timeout { get; init; }
+}
+
+/// <summary>The RemoteAgent class: has no handle.</summary>
+public sealed class RemoteAgent : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+    private readonly RemoteAgentOptions _options;
+
+    /// <summary>A RemoteAgent of this client: it needs no handle.</summary>
+    public RemoteAgent(IshClient client, RemoteAgentOptions options)
     {
+        _client = client;
+        _handle = new HandleCell("", false, "RemoteAgent");
+        _options = options;
     }
 
-    private Sandbox(IshClient client, SandboxCreateResponse created) : this(client, created.Handle)
-    {
-        KernelIsolationBackend = created.KernelIsolationBackend;
-        RootDir = created.RootDir;
-    }
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
 
-    private Sandbox(IshClient client, string handle)
-    {
-        this.client = Functions.RequireClient(client);
-        Handle = handle;
-    }
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
 
-    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>
-    public static Sandbox FromHandle(IshClient client, string handle) => new(client, handle);
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
 
-    /// <summary>The Rust handle id.</summary>
-    public string Handle { get; }
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
 
-    // The client, for facades that borrow this facade's handle.
-    internal IshClient Client => client;
-
-    /// <summary>The 'kernel_isolation_backend' field of the creator's response; null when Rust returned none.</summary>
-    public string? KernelIsolationBackend { get; }
-
-    /// <summary>The 'root_dir' field of the creator's response; null when Rust returned none.</summary>
-    public string? RootDir { get; }
-
-    /// <summary>Releases the Rust handle (operation 'handle.close'); later calls are no-ops.</summary>
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.HandleClose(new HandleCloseRequest { Handle = Handle });
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
     }
 
-    /// <summary>Calls Rust operation 'sandbox.read_file'. The handle member of req is set by the facade. Returns the response's 'output' field.</summary>
-    public string ReadFile(SandboxReadFileRequest req) => client.SandboxReadFile(req with { Handle = Handle }).Output;
+    public RemoteAgentRunResponse Run(RemoteAgentRunRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Url = Codec.Or(request.Url, _options.Url) };
+        request = request with { ApiKey = Codec.Or(request.ApiKey, _options.ApiKey) };
+        request = request with { Timeout = Codec.Or(request.Timeout, _options.Timeout) };
+        var response = _client.Call<RemoteAgentRunResponse>("remote_agent.run", request, cancellationToken);
+        return response;
+    }
 
-    /// <summary>Calls Rust operation 'sandbox.write_file'. The handle member of req is set by the facade. Returns the response's 'output' field.</summary>
-    public string WriteFile(SandboxWriteFileRequest req) => client.SandboxWriteFile(req with { Handle = Handle }).Output;
-
-    /// <summary>Calls Rust operation 'sandbox.edit_file'. The handle member of req is set by the facade. Returns the response's 'output' field.</summary>
-    public string EditFile(SandboxEditFileRequest req) => client.SandboxEditFile(req with { Handle = Handle }).Output;
-
-    /// <summary>Calls Rust operation 'sandbox.delete'. The handle member of req is set by the facade. Returns the response's 'output' field.</summary>
-    public string Delete(SandboxDeleteRequest req) => client.SandboxDelete(req with { Handle = Handle }).Output;
-
-    /// <summary>Calls Rust operation 'sandbox.ls'. The handle member of req is set by the facade. Returns the response's 'output' field.</summary>
-    public string List(SandboxLsRequest? req = null) => client.SandboxLs((req ?? new SandboxLsRequest()) with { Handle = Handle }).Output;
-
-    /// <summary>Calls Rust operation 'sandbox.glob'. The handle member of req is set by the facade. Returns the response's 'output' field.</summary>
-    public string Glob(SandboxGlobRequest? req = null) => client.SandboxGlob((req ?? new SandboxGlobRequest()) with { Handle = Handle }).Output;
-
-    /// <summary>Calls Rust operation 'sandbox.grep'. The handle member of req is set by the facade. Returns the response's 'output' field.</summary>
-    public string Grep(SandboxGrepRequest req) => client.SandboxGrep(req with { Handle = Handle }).Output;
-
-    /// <summary>Calls Rust operation 'sandbox.execute'. The handle member of req is set by the facade. Returns the response's 'output' field.</summary>
-    public string Execute(SandboxExecuteRequest req) => client.SandboxExecute(req with { Handle = Handle }).Output;
-
-    /// <summary>Calls Rust operation 'sandbox.eval_expression'. Returns the response's 'output' field.</summary>
-    public string EvaluateExpression(SandboxEvalExpressionRequest req) => client.SandboxEvalExpression(req).Output;
-
-    /// <summary>Calls Rust operation 'sandbox.process.options'.</summary>
-    public SandboxProcessOptionsResponse ProcessOptions(SandboxProcessOptionsRequest? req = null) => client.SandboxProcessOptions((req ?? new SandboxProcessOptionsRequest()));
-
-    /// <summary>Calls Rust operation 'sandbox.process.format'.</summary>
-    public SandboxProcessFormatResponse FormatProcessOutput(SandboxProcessFormatRequest? req = null) => client.SandboxProcessFormat((req ?? new SandboxProcessFormatRequest()));
-
-    /// <summary>Calls Rust operation 'sandbox.process.execute'. The handle member of req is set by the facade.</summary>
-    public ProcessExecution ExecuteProcess(SandboxProcessExecuteRequest req) => client.SandboxProcessExecute(req with { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'sandbox.assess'.</summary>
-    public SandboxAssessResponse AssessProfile(SandboxAssessRequest req) => client.SandboxAssess(req);
-
-    /// <summary>Calls Rust operation 'sandbox.wasm.execute'.</summary>
-    public SandboxWasmExecuteResponse RunWasiModule(SandboxWasmExecuteRequest req) => client.SandboxWasmExecute(req);
-
-    /// <summary>Calls Rust operation 'sandbox.tools'. The handle member of req is set by the facade. Returns the response's 'tools' field.</summary>
-    public IReadOnlyList<IReadOnlyDictionary<string, object?>> AgentTools(SandboxToolsRequest? req = null) => client.SandboxTools((req ?? new SandboxToolsRequest()) with { Handle = Handle }).Tools;
-
-    /// <summary>Calls Rust operation 'sandbox.resolve'. The handle member of req is set by the facade. Returns the response's 'path' field.</summary>
-    public string Resolve(SandboxResolveRequest req) => client.SandboxResolve(req with { Handle = Handle }).Path;
+    /// <summary>The async form of `Run`.</summary>
+    public Task<RemoteAgentRunResponse> RunAsync(RemoteAgentRunRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Run(request, cancellationToken));
 }
 
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust scratchpad handle: the handle member of every request is filled by the facade and Dispose releases it.</summary>
-public sealed partial class Scratchpad : IDisposable
+/// <summary>The ToolDefinitions class: has no handle.</summary>
+public sealed class ToolDefinitions : IDisposable, IAsyncDisposable
 {
-    private readonly IshClient client;
-    private int _disposed;
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
 
-    /// <summary>Calls Rust operation 'scratchpad.create' and owns the returned handle.</summary>
-    public Scratchpad(IshClient client, ScratchpadCreateRequest? req = null) : this(client, client.ScratchpadCreate((req ?? new ScratchpadCreateRequest())))
-    {
-    }
-
-    private Scratchpad(IshClient client, ScratchpadCreateResponse created) : this(client, created.Handle)
-    {
-        NodeId = created.NodeId;
-    }
-
-    private Scratchpad(IshClient client, string handle)
-    {
-        this.client = Functions.RequireClient(client);
-        Handle = handle;
-    }
-
-    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>
-    public static Scratchpad FromHandle(IshClient client, string handle) => new(client, handle);
-
-    /// <summary>The Rust handle id.</summary>
-    public string Handle { get; }
-
-    // The client, for facades that borrow this facade's handle.
-    internal IshClient Client => client;
-
-    /// <summary>The 'node_id' field of the creator's response; null when Rust returned none.</summary>
-    public string? NodeId { get; }
-
-    /// <summary>Releases the Rust handle (operation 'handle.close'); later calls are no-ops.</summary>
-    public void Dispose()
-    {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.HandleClose(new HandleCloseRequest { Handle = Handle });
-    }
-
-    /// <summary>Calls Rust operation 'scratchpad.set'. The handle member of req is set by the facade.</summary>
-    public void Set(ScratchpadSetRequest req) => client.ScratchpadSet(req with { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'scratchpad.get'. The handle member of req is set by the facade. Returns the response's 'value' field.</summary>
-    public object? Get(ScratchpadGetRequest req) => client.ScratchpadGet(req with { Handle = Handle }).Value;
-
-    /// <summary>Calls Rust operation 'scratchpad.export'.</summary>
-    public ScratchpadExportResponse Export() => client.ScratchpadExport(new ScratchpadExportRequest { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'scratchpad.merge'. The handle member of req is set by the facade.</summary>
-    public ScratchpadMergeResponse Merge(ScratchpadMergeRequest req) => client.ScratchpadMerge(req with { Handle = Handle });
-}
-
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust secret_masker handle: the handle member of every request is filled by the facade and Dispose releases it.</summary>
-public sealed partial class SecretMasker : IDisposable
-{
-    private readonly IshClient client;
-    private int _disposed;
-
-    /// <summary>Calls Rust operation 'security.masker.create' and owns the returned handle.</summary>
-    public SecretMasker(IshClient client, SecurityMaskerCreateRequest? req = null) : this(client, client.SecurityMaskerCreate((req ?? new SecurityMaskerCreateRequest())).Handle)
-    {
-    }
-
-    private SecretMasker(IshClient client, string handle)
-    {
-        this.client = Functions.RequireClient(client);
-        Handle = handle;
-    }
-
-    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>
-    public static SecretMasker FromHandle(IshClient client, string handle) => new(client, handle);
-
-    /// <summary>The Rust handle id.</summary>
-    public string Handle { get; }
-
-    // The client, for facades that borrow this facade's handle.
-    internal IshClient Client => client;
-
-    /// <summary>Releases the Rust handle (operation 'handle.close'); later calls are no-ops.</summary>
-    public void Dispose()
-    {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.HandleClose(new HandleCloseRequest { Handle = Handle });
-    }
-
-    /// <summary>Calls Rust operation 'security.masker.info'.</summary>
-    public SecurityMaskerInfoResponse Info() => client.SecurityMaskerInfo(new SecurityMaskerInfoRequest { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'security.masker.info'. Returns the response's 'session_id' field.</summary>
-    public string SessionId() => client.SecurityMaskerInfo(new SecurityMaskerInfoRequest { Handle = Handle }).SessionId;
-
-    /// <summary>Calls Rust operation 'security.masker.info'. Returns the response's 'tenant_id' field.</summary>
-    public string TenantId() => client.SecurityMaskerInfo(new SecurityMaskerInfoRequest { Handle = Handle }).TenantId;
-
-    /// <summary>Calls Rust operation 'security.masker.info'. Returns the response's 'default_ttl_secs' field.</summary>
-    public double DefaultTtlSecs() => client.SecurityMaskerInfo(new SecurityMaskerInfoRequest { Handle = Handle }).DefaultTtlSecs;
-
-    /// <summary>Calls Rust operation 'security.masker.has'. The handle member of req is set by the facade. Returns the response's 'has_token' field.</summary>
-    public bool HasToken(SecurityMaskerHasRequest? req = null) => client.SecurityMaskerHas((req ?? new SecurityMaskerHasRequest()) with { Handle = Handle }).HasToken;
-
-    /// <summary>Calls Rust operation 'security.masker.valid'. The handle member of req is set by the facade. Returns the response's 'valid' field.</summary>
-    public bool IsValidToken(SecurityMaskerValidRequest? req = null) => client.SecurityMaskerValid((req ?? new SecurityMaskerValidRequest()) with { Handle = Handle }).Valid;
-
-    /// <summary>Calls Rust operation 'security.masker.revoke'. The handle member of req is set by the facade. Returns the response's 'revoked' field.</summary>
-    public bool RevokeToken(SecurityMaskerRevokeRequest? req = null) => client.SecurityMaskerRevoke((req ?? new SecurityMaskerRevokeRequest()) with { Handle = Handle }).Revoked;
-
-    /// <summary>Calls Rust operation 'security.masker.register'. The handle member of req is set by the facade. Returns the response's 'reference' field.</summary>
-    public string Register(SecurityMaskerRegisterRequest? req = null) => client.SecurityMaskerRegister((req ?? new SecurityMaskerRegisterRequest()) with { Handle = Handle }).Reference;
-
-    /// <summary>Calls Rust operation 'security.masker.register_capability'. The handle member of req is set by the facade. Returns the response's 'reference' field.</summary>
-    public string RegisterCapability(SecurityMaskerRegisterCapabilityRequest? req = null) => client.SecurityMaskerRegisterCapability((req ?? new SecurityMaskerRegisterCapabilityRequest()) with { Handle = Handle }).Reference;
-
-    /// <summary>Calls Rust operation 'security.masker.mask'. The handle member of req is set by the facade. Returns the response's 'text' field.</summary>
-    public string Mask(SecurityMaskerMaskRequest? req = null) => client.SecurityMaskerMask((req ?? new SecurityMaskerMaskRequest()) with { Handle = Handle }).Text;
-
-    /// <summary>Calls Rust operation 'security.masker.unmask'. The handle member of req is set by the facade. Returns the response's 'text' field.</summary>
-    public string UnmaskText(SecurityMaskerUnmaskRequest? req = null) => client.SecurityMaskerUnmask((req ?? new SecurityMaskerUnmaskRequest()) with { Handle = Handle }).Text;
-
-    /// <summary>Calls Rust operation 'security.masker.unmask_nested'. The handle member of req is set by the facade.</summary>
-    public JsonElement UnmaskNested(SecurityMaskerUnmaskNestedRequest? req = null) => client.SecurityMaskerUnmaskNested((req ?? new SecurityMaskerUnmaskNestedRequest()) with { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'security.masker.unmask_nested_host'. The handle member of req is set by the facade.</summary>
-    public SecurityMaskerUnmaskNestedHostResponse UnmaskNestedHost(SecurityMaskerUnmaskNestedHostRequest? req = null) => client.SecurityMaskerUnmaskNestedHost((req ?? new SecurityMaskerUnmaskNestedHostRequest()) with { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'security.masker.resolve'. The handle member of req is set by the facade. Returns the response's 'secret' field.</summary>
-    public string ResolveSecretReference(SecurityMaskerResolveRequest? req = null) => client.SecurityMaskerResolve((req ?? new SecurityMaskerResolveRequest()) with { Handle = Handle }).Secret;
-}
-
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle.</summary>
-public sealed partial class SecurityClient
-{
-    private readonly IshClient client;
-
-    /// <summary>The facade over the client.</summary>
-    public SecurityClient(IshClient client)
-    {
-        this.client = Functions.RequireClient(client);
-    }
-
-
-    /// <summary>Calls Rust operation 'security.sanitize'. Returns the response's 'sanitized' field.</summary>
-    public string Sanitize(SecuritySanitizeRequest? req = null) => client.SecuritySanitize((req ?? new SecuritySanitizeRequest())).Sanitized;
-
-    /// <summary>Calls Rust operation 'security.check_domain'. Returns the response's 'allowed' field.</summary>
-    public bool CheckDomain(SecurityCheckDomainRequest? req = null) => client.SecurityCheckDomain((req ?? new SecurityCheckDomainRequest())).Allowed;
-
-    /// <summary>Calls Rust operation 'security.find_forged_secret'. Returns the response's 'path' field: display path (a.b[1].c) of the first string containing '[SECRET:', or null when there is none.</summary>
-    public string? FindForgedSecret(SecurityFindForgedSecretRequest? req = null) => client.SecurityFindForgedSecret((req ?? new SecurityFindForgedSecretRequest())).Path;
-}
-
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust skills handle: the handle member of every request is filled by the facade and Dispose releases it.</summary>
-public sealed partial class SkillCatalog : IDisposable
-{
-    private readonly IshClient client;
-    private int _disposed;
-
-    /// <summary>Calls Rust operation 'skills.create' and owns the returned handle.</summary>
-    public SkillCatalog(IshClient client) : this(client, client.SkillsCreate(new SkillsCreateRequest()).Handle)
-    {
-    }
-
-    private SkillCatalog(IshClient client, string handle)
-    {
-        this.client = Functions.RequireClient(client);
-        Handle = handle;
-    }
-
-    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>
-    public static SkillCatalog FromHandle(IshClient client, string handle) => new(client, handle);
-
-    /// <summary>The Rust handle id.</summary>
-    public string Handle { get; }
-
-    // The client, for facades that borrow this facade's handle.
-    internal IshClient Client => client;
-
-    /// <summary>Releases the Rust handle (operation 'handle.close'); later calls are no-ops.</summary>
-    public void Dispose()
-    {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.HandleClose(new HandleCloseRequest { Handle = Handle });
-    }
-
-    /// <summary>Calls Rust operation 'skills.register'. The handle member of req is set by the facade.</summary>
-    public void Register(SkillsRegisterRequest? req = null) => client.SkillsRegister((req ?? new SkillsRegisterRequest()) with { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'skills.add_search_path'. The handle member of req is set by the facade.</summary>
-    public SkillLoadResult AddSearchPath(SkillsAddSearchPathRequest? req = null) => client.SkillsAddSearchPath((req ?? new SkillsAddSearchPathRequest()) with { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'skills.remove'. The handle member of req is set by the facade. Returns the response's 'removed' field: false when no such skill.</summary>
-    public bool Remove(SkillsRemoveRequest? req = null) => client.SkillsRemove((req ?? new SkillsRemoveRequest()) with { Handle = Handle }).Removed;
-
-    /// <summary>Calls Rust operation 'skills.get'. The handle member of req is set by the facade. Returns the response's 'content' field.</summary>
-    public string? Get(SkillsGetRequest req) => client.SkillsGet(req with { Handle = Handle }).Content;
-
-    /// <summary>Calls Rust operation 'skills.list'. Returns the response's 'skills' field: [name, description] pairs.</summary>
-    public IReadOnlyList<IReadOnlyList<string>> List() => client.SkillsList(new SkillsListRequest { Handle = Handle, Records = false }).Skills;
-
-    /// <summary>Calls Rust operation 'skills.search'. The handle member of req is set by the facade. Returns the response's 'skills' field: matching skill names.</summary>
-    public IReadOnlyList<string> Search(SkillsSearchRequest? req = null) => client.SkillsSearch((req ?? new SkillsSearchRequest()) with { Handle = Handle }).Skills;
-
-    /// <summary>Calls Rust operation 'skills.prompt'. The handle member of req is set by the facade. Returns the response's 'prompt' field.</summary>
-    public string GetCatalogPrompt(SkillsPromptRequest? req = null) => client.SkillsPrompt((req ?? new SkillsPromptRequest()) with { Handle = Handle }).Prompt;
-
-    /// <summary>Calls Rust operation 'skills.activate_stateless'. The handle member of req is set by the facade.</summary>
-    public SkillsActivateStatelessResponse ActivateStateless(SkillsActivateStatelessRequest req) => client.SkillsActivateStateless(req with { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'skills.activation.format'.</summary>
-    public SkillsActivationFormatResponse FormatActivation(SkillsActivationFormatRequest? req = null) => client.SkillsActivationFormat((req ?? new SkillsActivationFormatRequest()));
-
-    /// <summary>Calls Rust operation 'skills.activate'. The handle member of req is set by the facade.</summary>
-    public SkillActivation Activate(SkillsActivateRequest req) => client.SkillsActivate(req with { Handle = Handle });
-
-    /// <summary>Calls Rust operation 'skills.active'. Returns the response's 'active_skills' field.</summary>
-    public IReadOnlyList<string> ActiveSkills() => client.SkillsActive(new SkillsActiveRequest { Handle = Handle }).ActiveSkills;
-
-    /// <summary>Calls Rust operation 'skills.deactivate'. The handle member of req is set by the facade. Returns the response's 'active_skills' field.</summary>
-    public IReadOnlyList<string> Deactivate(SkillsDeactivateRequest req) => client.SkillsDeactivate(req with { Handle = Handle }).ActiveSkills;
-
-    /// <summary>Calls Rust operation 'skills.activation.transition'.</summary>
-    public SkillsActivationTransitionResponse ActivationTransition(SkillsActivationTransitionRequest req) => client.SkillsActivationTransition(req);
-
-    /// <summary>Calls Rust operation 'skills.list_files'. Returns the response's 'files' field.</summary>
-    public IReadOnlyList<string> ListFiles(SkillsListFilesRequest? req = null) => client.SkillsListFiles((req ?? new SkillsListFilesRequest())).Files;
-
-    /// <summary>Calls Rust operation 'skills.read_reference'. Returns the response's 'content' field.</summary>
-    public string ReadReference(SkillsReadReferenceRequest? req = null) => client.SkillsReadReference((req ?? new SkillsReadReferenceRequest())).Content;
-
-    /// <summary>Calls Rust operation 'skills.parse_markdown'.</summary>
-    public SkillsParseMarkdownResponse ParseMarkdown(SkillsParseMarkdownRequest? req = null) => client.SkillsParseMarkdown((req ?? new SkillsParseMarkdownRequest()));
-
-    /// <summary>Calls Rust operation 'skills.attach_prompt'. Returns the response's 'prompt' field.</summary>
-    public string AttachPrompt(SkillsAttachPromptRequest? req = null) => client.SkillsAttachPrompt((req ?? new SkillsAttachPromptRequest())).Prompt;
-
-    /// <summary>Calls Rust operation 'skills.agent_tools'. The handle member of req is set by the facade. Returns the response's 'tools' field.</summary>
-    public IReadOnlyList<IReadOnlyDictionary<string, object?>> AgentTools(SkillsAgentToolsRequest? req = null) => client.SkillsAgentTools((req ?? new SkillsAgentToolsRequest()) with { Handle = Handle }).Tools;
-
-    /// <summary>Calls Rust operation 'skills.bind_tool'. The handle member of req is set by the facade. Returns the response's 'tool' field: the tool with requires_skill and skill_catalog_handle set.</summary>
-    public SkillsBindToolResponseTool BindTool(SkillsBindToolRequest req) => client.SkillsBindTool(req with { Handle = Handle }).Tool;
-}
-
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle.</summary>
-public sealed partial class SubagentSupport
-{
-    private readonly IshClient client;
-
-    /// <summary>The facade over the client.</summary>
-    public SubagentSupport(IshClient client)
-    {
-        this.client = Functions.RequireClient(client);
-    }
-
-
-    /// <summary>Calls Rust operation 'subagent.task.schema'.</summary>
-    public SubagentTaskSchemaResponse TaskSchema(SubagentTaskSchemaRequest? req = null) => client.SubagentTaskSchema((req ?? new SubagentTaskSchemaRequest()));
-
-    /// <summary>Calls Rust operation 'subagent.task.normalize'.</summary>
-    public SubagentTaskNormalizeResponse NormalizeTask(SubagentTaskNormalizeRequest req) => client.SubagentTaskNormalize(req);
-
-    /// <summary>Calls Rust operation 'subagent.guard.check'.</summary>
-    public SubagentGuardCheckResponse CheckRecursion(SubagentGuardCheckRequest req) => client.SubagentGuardCheck(req);
-
-    /// <summary>Calls Rust operation 'subagent.task.prepare'.</summary>
-    public SubagentTaskPrepareResponse PrepareTask(SubagentTaskPrepareRequest req) => client.SubagentTaskPrepare(req);
-}
-
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle.</summary>
-public sealed partial class ToolDefinitions
-{
-    private readonly IshClient client;
-
-    /// <summary>The facade over the client.</summary>
+    /// <summary>A ToolDefinitions of this client: it needs no handle.</summary>
     public ToolDefinitions(IshClient client)
     {
-        this.client = Functions.RequireClient(client);
+        _client = client;
+        _handle = new HandleCell("", false, "ToolDefinitions");
     }
 
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
 
-    /// <summary>Calls Rust operation 'tool.openai_tool'. Returns the response's 'tool' field.</summary>
-    public ToolOpenaiToolResponseTool ToOpenaiTool(ToolOpenaiToolRequest req) => client.ToolOpenaiTool(req).Tool;
-}
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
 
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It carries a Rust persistence handle that PersistenceStore owns: the handle member of every request is filled by the facade, and Dispose releases the handle only when this facade created it (or wraps it with FromHandle).</summary>
-public sealed partial class TransactionalSideEffect : IDisposable
-{
-    private readonly IshClient client;
-    private readonly bool _owned;
-    private int _disposed;
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
 
-    /// <summary>Uses the handle owner owns; Dispose leaves it open.</summary>
-    public TransactionalSideEffect(PersistenceStore persistence)
-        : this(Functions.RequirePersistence(persistence).Client, persistence.Handle, false)
-    {
-    }
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
 
-    private TransactionalSideEffect(IshClient client, string handle, bool owned)
-    {
-        this.client = Functions.RequireClient(client);
-        Handle = handle;
-        _owned = owned;
-    }
-
-    /// <summary>Wraps a handle Rust already issued; Dispose releases it.</summary>
-    public static TransactionalSideEffect FromHandle(IshClient client, string handle) => new(client, handle, true);
-
-    /// <summary>The Rust handle id.</summary>
-    public string Handle { get; }
-
-    /// <summary>Releases an owned handle (operation 'handle.close'); a borrowed handle stays open. Later calls are no-ops.</summary>
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0 && _owned) client.HandleClose(new HandleCloseRequest { Handle = Handle });
-    }
-
-    /// <summary>Runs ish_ffi_transactional_side_effect_run with req (the handle and constructor members filled in); execute serves the callback and statusLookup (null: not registered, Rust decides) the reserved callback of the same name.</summary>
-    public JsonElement Execute(TransactionalSideEffectRunRequest req, Func<JsonElement, object?> execute, Func<JsonElement, object?>? statusLookup = null) =>
-        Execute(req, (input, _) => ValueTask.FromResult(execute(input)), statusLookup is null ? null : new Func<JsonElement, CancellationToken, ValueTask<object?>>((input, _) => ValueTask.FromResult(statusLookup(input))));
-
-    /// <summary>Execute with asynchronous callbacks; cancellationToken cancels the run in Rust and the token of every callback in flight.</summary>
-    public JsonElement Execute(TransactionalSideEffectRunRequest req, Func<JsonElement, CancellationToken, ValueTask<object?>> execute, Func<JsonElement, CancellationToken, ValueTask<object?>>? statusLookup = null, CancellationToken cancellationToken = default)
-    {
-        AgentRules.Required(nameof(execute), execute);
-        var handlers = new Dictionary<string, AsyncStepHandler>();
-        var listed = req.RegisteredHandlers is not null;
-        var registered = listed ? new List<string>(req.RegisteredHandlers!) : new List<string> { req.ToolName };
-        if (statusLookup is not null)
+        try
         {
-            handlers["__ish_status_lookup"] = (_, input, token) => statusLookup(input, token);
-            if (!listed) registered.Add("__ish_status_lookup");
+            Close();
         }
-        var payload = IshJson.Bytes((req with { Handle = Handle }) with { RegisteredHandlers = registered.ToArray() });
-        return IshClient.Decode<JsonElement>(client.Complete(IshClient.Steps(handlers, (_, input, token) => execute(input, token)), cancellationToken,
-            (user, token) => client.K.Lib.TransactionalSideEffectRunCompletion(payload, user, token, 0)));
+        catch (IshException)
+        {
+        }
     }
 
-    /// <summary>Execute with asynchronous callbacks, on the thread pool.</summary>
-    public Task<JsonElement> ExecuteAsync(TransactionalSideEffectRunRequest req, Func<JsonElement, CancellationToken, ValueTask<object?>> execute, Func<JsonElement, CancellationToken, ValueTask<object?>>? statusLookup = null, CancellationToken cancellationToken = default) =>
-        Task.Run(() => Execute(req, execute, statusLookup, cancellationToken), CancellationToken.None);
+    /// <summary>A tool definition as an OpenAI function tool.</summary>
+    public ToolOpenaiToolResponse ToOpenaiTool(ToolOpenaiToolRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<ToolOpenaiToolResponse>("tool.openai_tool", request, cancellationToken);
+        return response;
+    }
 
-    /// <summary>ExecuteAsync with synchronous callbacks, on the thread pool; cancellationToken cancels the run in Rust.</summary>
-    public Task<JsonElement> ExecuteAsync(TransactionalSideEffectRunRequest req, Func<JsonElement, object?> execute, Func<JsonElement, object?>? statusLookup = null, CancellationToken cancellationToken = default) =>
-        ExecuteAsync(req, (input, _) => ValueTask.FromResult(execute(input)), statusLookup is null ? null : new Func<JsonElement, CancellationToken, ValueTask<object?>>((input, _) => ValueTask.FromResult(statusLookup(input))), cancellationToken);
+    /// <summary>The async form of `ToOpenaiTool`.</summary>
+    public Task<ToolOpenaiToolResponse> ToOpenaiToolAsync(ToolOpenaiToolRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ToOpenaiTool(request, cancellationToken));
 }
 
-/// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle.</summary>
-public sealed partial class WebTools
+/// <summary>The GuardrailChecker class: guardrail.</summary>
+public sealed class GuardrailChecker : IDisposable, IAsyncDisposable
 {
-    private readonly IshClient client;
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
 
-    /// <summary>The facade over the client.</summary>
+    private GuardrailChecker(IshClient client, HandleCell handle, object? options, object? created)
+    {
+        _client = client;
+        _handle = handle;
+    }
+
+    /// <summary>Creates the handle (`guardrail.create`) and owns it.</summary>
+    public static GuardrailChecker Create(IshClient client, GuardrailCreateRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = client.Call<GuardrailCreateResponse>("guardrail.create", request, cancellationToken);
+        return new GuardrailChecker(client, new HandleCell(response.Handle, true, "GuardrailChecker"), null, null);
+    }
+
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<GuardrailChecker> CreateAsync(IshClient client, GuardrailCreateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
+
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static GuardrailChecker Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "GuardrailChecker"), null, null);
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    public GuardrailCheckResponse Check(GuardrailCheckRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<GuardrailCheckResponse>("guardrail.check", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Check`.</summary>
+    public Task<GuardrailCheckResponse> CheckAsync(GuardrailCheckRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Check(request, cancellationToken));
+
+    public GuardrailCheckAllResponse CheckAll(GuardrailCheckAllRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<GuardrailCheckAllResponse>("guardrail.check_all", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `CheckAll`.</summary>
+    public Task<GuardrailCheckAllResponse> CheckAllAsync(GuardrailCheckAllRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => CheckAll(request, cancellationToken));
+}
+
+/// <summary>The CycleDetector class: cycle_detector.</summary>
+public sealed class CycleDetector : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+
+    private CycleDetector(IshClient client, HandleCell handle, object? options, object? created)
+    {
+        _client = client;
+        _handle = handle;
+    }
+
+    /// <summary>Creates the handle (`cycle_detector.create`) and owns it.</summary>
+    public static CycleDetector Create(IshClient client, CycleDetectorCreateRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = client.Call<CycleDetectorCreateResponse>("cycle_detector.create", request, cancellationToken);
+        return new CycleDetector(client, new HandleCell(response.Handle, true, "CycleDetector"), null, null);
+    }
+
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<CycleDetector> CreateAsync(IshClient client, CycleDetectorCreateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
+
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static CycleDetector Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "CycleDetector"), null, null);
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    public CycleDetectorRecordResponse Record(CycleDetectorRecordRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<CycleDetectorRecordResponse>("cycle_detector.record", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Record`.</summary>
+    public Task<CycleDetectorRecordResponse> RecordAsync(CycleDetectorRecordRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Record(request, cancellationToken));
+
+    public CycleDetectorRecordEventResponse RecordEvent(CycleDetectorRecordEventRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<CycleDetectorRecordEventResponse>("cycle_detector.record_event", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `RecordEvent`.</summary>
+    public Task<CycleDetectorRecordEventResponse> RecordEventAsync(CycleDetectorRecordEventRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => RecordEvent(request, cancellationToken));
+
+    public CycleDetectorBeforeToolResponse BeforeTool(CycleDetectorBeforeToolRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<CycleDetectorBeforeToolResponse>("cycle_detector.before_tool", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `BeforeTool`.</summary>
+    public Task<CycleDetectorBeforeToolResponse> BeforeToolAsync(CycleDetectorBeforeToolRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => BeforeTool(request, cancellationToken));
+
+    public CycleDetectorHistoryResponse History(CycleDetectorHistoryRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<CycleDetectorHistoryResponse>("cycle_detector.history", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `History`.</summary>
+    public Task<CycleDetectorHistoryResponse> HistoryAsync(CycleDetectorHistoryRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => History(request, cancellationToken));
+}
+
+/// <summary>The ObjectTable class: object_table.</summary>
+public sealed class ObjectTable : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+
+    private ObjectTable(IshClient client, HandleCell handle, object? options, object? created)
+    {
+        _client = client;
+        _handle = handle;
+    }
+
+    /// <summary>Creates the handle (`data.object.create`) and owns it.</summary>
+    public static ObjectTable Create(IshClient client, DataObjectCreateRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = client.Call<DataObjectCreateResponse>("data.object.create", request, cancellationToken);
+        return new ObjectTable(client, new HandleCell(response.Handle, true, "ObjectTable"), null, null);
+    }
+
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<ObjectTable> CreateAsync(IshClient client, DataObjectCreateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
+
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static ObjectTable Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "ObjectTable"), null, null);
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    public DataObjectStoreResponse Store(DataObjectStoreRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<DataObjectStoreResponse>("data.object.store", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Store`.</summary>
+    public Task<DataObjectStoreResponse> StoreAsync(DataObjectStoreRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Store(request, cancellationToken));
+
+    public DataObjectGetResponse Get(DataObjectGetRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<DataObjectGetResponse>("data.object.get", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Get`.</summary>
+    public Task<DataObjectGetResponse> GetAsync(DataObjectGetRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Get(request, cancellationToken));
+
+    public DataObjectGetStrResponse GetString(DataObjectGetStrRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<DataObjectGetStrResponse>("data.object.get_str", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `GetString`.</summary>
+    public Task<DataObjectGetStrResponse> GetStringAsync(DataObjectGetStrRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => GetString(request, cancellationToken));
+
+    public DataObjectContainsResponse Contains(DataObjectContainsRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<DataObjectContainsResponse>("data.object.contains", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Contains`.</summary>
+    public Task<DataObjectContainsResponse> ContainsAsync(DataObjectContainsRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Contains(request, cancellationToken));
+
+    public DataObjectDeleteResponse Delete(DataObjectDeleteRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<DataObjectDeleteResponse>("data.object.delete", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Delete`.</summary>
+    public Task<DataObjectDeleteResponse> DeleteAsync(DataObjectDeleteRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Delete(request, cancellationToken));
+
+    public void Clear(DataObjectClearRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<DataObjectClearResponse>("data.object.clear", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `Clear`.</summary>
+    public Task ClearAsync(DataObjectClearRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Clear(request, cancellationToken));
+
+    public DataObjectLenResponse Len(DataObjectLenRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<DataObjectLenResponse>("data.object.len", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Len`.</summary>
+    public Task<DataObjectLenResponse> LenAsync(DataObjectLenRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Len(request, cancellationToken));
+}
+
+/// <summary>The BlobTable class: blob_table.</summary>
+public sealed class BlobTable : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+
+    private BlobTable(IshClient client, HandleCell handle, object? options, object? created)
+    {
+        _client = client;
+        _handle = handle;
+    }
+
+    /// <summary>Creates the handle (`data.blob.create`) and owns it.</summary>
+    public static BlobTable Create(IshClient client, DataBlobCreateRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = client.Call<DataBlobCreateResponse>("data.blob.create", request, cancellationToken);
+        return new BlobTable(client, new HandleCell(response.Handle ?? Errors.Host<string>(null, "the creator answered no handle"), true, "BlobTable"), null, null);
+    }
+
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<BlobTable> CreateAsync(IshClient client, DataBlobCreateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
+
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static BlobTable Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "BlobTable"), null, null);
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    public DataBlobStoreResponse Store(DataBlobStoreRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<DataBlobStoreResponse>("data.blob.store", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Store`.</summary>
+    public Task<DataBlobStoreResponse> StoreAsync(DataBlobStoreRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Store(request, cancellationToken));
+
+    public DataBlobGetResponse Get(DataBlobGetRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<DataBlobGetResponse>("data.blob.get", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Get`.</summary>
+    public Task<DataBlobGetResponse> GetAsync(DataBlobGetRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Get(request, cancellationToken));
+
+    public DataBlobMetadataResponse Metadata(DataBlobMetadataRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<DataBlobMetadataResponse>("data.blob.metadata", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Metadata`.</summary>
+    public Task<DataBlobMetadataResponse> MetadataAsync(DataBlobMetadataRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Metadata(request, cancellationToken));
+
+    public DataBlobContainsResponse Contains(DataBlobContainsRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<DataBlobContainsResponse>("data.blob.contains", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Contains`.</summary>
+    public Task<DataBlobContainsResponse> ContainsAsync(DataBlobContainsRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Contains(request, cancellationToken));
+
+    public DataBlobPathResponse GetPath(DataBlobPathRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<DataBlobPathResponse>("data.blob.path", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `GetPath`.</summary>
+    public Task<DataBlobPathResponse> GetPathAsync(DataBlobPathRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => GetPath(request, cancellationToken));
+
+    public DataBlobDeleteResponse Delete(DataBlobDeleteRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<DataBlobDeleteResponse>("data.blob.delete", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Delete`.</summary>
+    public Task<DataBlobDeleteResponse> DeleteAsync(DataBlobDeleteRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Delete(request, cancellationToken));
+
+    public void Clear(DataBlobClearRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<DataBlobClearResponse>("data.blob.clear", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `Clear`.</summary>
+    public Task ClearAsync(DataBlobClearRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Clear(request, cancellationToken));
+
+    public void ClearCache(DataBlobClearCacheRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<DataBlobClearCacheResponse>("data.blob.clear_cache", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `ClearCache`.</summary>
+    public Task ClearCacheAsync(DataBlobClearCacheRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ClearCache(request, cancellationToken));
+
+    public void Purge(DataBlobPurgeRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<DataBlobPurgeResponse>("data.blob.purge", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `Purge`.</summary>
+    public Task PurgeAsync(DataBlobPurgeRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Purge(request, cancellationToken));
+
+    public DataBlobCacheStatsResponse CacheStats(DataBlobCacheStatsRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<DataBlobCacheStatsResponse>("data.blob.cache_stats", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `CacheStats`.</summary>
+    public Task<DataBlobCacheStatsResponse> CacheStatsAsync(DataBlobCacheStatsRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => CacheStats(request, cancellationToken));
+
+    public DataBlobLenResponse Len(DataBlobLenRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<DataBlobLenResponse>("data.blob.len", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Len`.</summary>
+    public Task<DataBlobLenResponse> LenAsync(DataBlobLenRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Len(request, cancellationToken));
+}
+
+/// <summary>The Scratchpad class: scratchpad.</summary>
+public sealed class Scratchpad : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+    private readonly ScratchpadCreateResponse? _created;
+
+    private Scratchpad(IshClient client, HandleCell handle, object? options, ScratchpadCreateResponse? created)
+    {
+        _client = client;
+        _handle = handle;
+        _created = created;
+    }
+
+    /// <summary>Creates the handle (`scratchpad.create`) and owns it.</summary>
+    public static Scratchpad Create(IshClient client, ScratchpadCreateRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = client.Call<ScratchpadCreateResponse>("scratchpad.create", request, cancellationToken);
+        return new Scratchpad(client, new HandleCell(response.Handle, true, "Scratchpad"), null, response);
+    }
+
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<Scratchpad> CreateAsync(IshClient client, ScratchpadCreateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
+
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static Scratchpad Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "Scratchpad"), null, null);
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    /// <summary>`node_id` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public string NodeId => _created?.NodeId ?? default!;
+
+    public void Set(ScratchpadSetRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<ScratchpadSetResponse>("scratchpad.set", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `Set`.</summary>
+    public Task SetAsync(ScratchpadSetRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Set(request, cancellationToken));
+
+    public ScratchpadGetResponse Get(ScratchpadGetRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ScratchpadGetResponse>("scratchpad.get", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Get`.</summary>
+    public Task<ScratchpadGetResponse> GetAsync(ScratchpadGetRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Get(request, cancellationToken));
+
+    public ScratchpadExportResponse Export(ScratchpadExportRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ScratchpadExportResponse>("scratchpad.export", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Export`.</summary>
+    public Task<ScratchpadExportResponse> ExportAsync(ScratchpadExportRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Export(request, cancellationToken));
+
+    public ScratchpadMergeResponse Merge(ScratchpadMergeRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<ScratchpadMergeResponse>("scratchpad.merge", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Merge`.</summary>
+    public Task<ScratchpadMergeResponse> MergeAsync(ScratchpadMergeRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Merge(request, cancellationToken));
+
+    public ScratchpadNormalizeEntriesResponse NormalizeEntries(ScratchpadNormalizeEntriesRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<ScratchpadNormalizeEntriesResponse>("scratchpad.normalize_entries", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `NormalizeEntries`.</summary>
+    public Task<ScratchpadNormalizeEntriesResponse> NormalizeEntriesAsync(ScratchpadNormalizeEntriesRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => NormalizeEntries(request, cancellationToken));
+}
+
+/// <summary>The SecretMasker class: secret_masker.</summary>
+public sealed class SecretMasker : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+
+    private SecretMasker(IshClient client, HandleCell handle, object? options, object? created)
+    {
+        _client = client;
+        _handle = handle;
+    }
+
+    /// <summary>Creates the handle (`security.masker.create`) and owns it.</summary>
+    public static SecretMasker Create(IshClient client, SecurityMaskerCreateRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = client.Call<SecurityMaskerCreateResponse>("security.masker.create", request, cancellationToken);
+        return new SecretMasker(client, new HandleCell(response.Handle, true, "SecretMasker"), null, null);
+    }
+
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<SecretMasker> CreateAsync(IshClient client, SecurityMaskerCreateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
+
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static SecretMasker Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "SecretMasker"), null, null);
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    public SecurityMaskerInfoResponse Info(SecurityMaskerInfoRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<SecurityMaskerInfoResponse>("security.masker.info", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Info`.</summary>
+    public Task<SecurityMaskerInfoResponse> InfoAsync(SecurityMaskerInfoRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Info(request, cancellationToken));
+
+    public SecurityMaskerHasResponse HasToken(SecurityMaskerHasRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<SecurityMaskerHasResponse>("security.masker.has", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `HasToken`.</summary>
+    public Task<SecurityMaskerHasResponse> HasTokenAsync(SecurityMaskerHasRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => HasToken(request, cancellationToken));
+
+    public SecurityMaskerValidResponse IsValidToken(SecurityMaskerValidRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<SecurityMaskerValidResponse>("security.masker.valid", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `IsValidToken`.</summary>
+    public Task<SecurityMaskerValidResponse> IsValidTokenAsync(SecurityMaskerValidRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => IsValidToken(request, cancellationToken));
+
+    public SecurityMaskerRevokeResponse RevokeToken(SecurityMaskerRevokeRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<SecurityMaskerRevokeResponse>("security.masker.revoke", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `RevokeToken`.</summary>
+    public Task<SecurityMaskerRevokeResponse> RevokeTokenAsync(SecurityMaskerRevokeRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => RevokeToken(request, cancellationToken));
+
+    public SecurityMaskerRegisterResponse Register(SecurityMaskerRegisterRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<SecurityMaskerRegisterResponse>("security.masker.register", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Register`.</summary>
+    public Task<SecurityMaskerRegisterResponse> RegisterAsync(SecurityMaskerRegisterRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Register(request, cancellationToken));
+
+    public SecurityMaskerRegisterCapabilityResponse RegisterCapability(SecurityMaskerRegisterCapabilityRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<SecurityMaskerRegisterCapabilityResponse>("security.masker.register_capability", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `RegisterCapability`.</summary>
+    public Task<SecurityMaskerRegisterCapabilityResponse> RegisterCapabilityAsync(SecurityMaskerRegisterCapabilityRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => RegisterCapability(request, cancellationToken));
+
+    public SecurityMaskerMaskResponse Mask(SecurityMaskerMaskRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<SecurityMaskerMaskResponse>("security.masker.mask", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Mask`.</summary>
+    public Task<SecurityMaskerMaskResponse> MaskAsync(SecurityMaskerMaskRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Mask(request, cancellationToken));
+
+    public SecurityMaskerUnmaskResponse UnmaskText(SecurityMaskerUnmaskRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<SecurityMaskerUnmaskResponse>("security.masker.unmask", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `UnmaskText`.</summary>
+    public Task<SecurityMaskerUnmaskResponse> UnmaskTextAsync(SecurityMaskerUnmaskRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => UnmaskText(request, cancellationToken));
+
+    public JsonElement UnmaskNested(SecurityMaskerUnmaskNestedRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<JsonElement>("security.masker.unmask_nested", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `UnmaskNested`.</summary>
+    public Task<JsonElement> UnmaskNestedAsync(SecurityMaskerUnmaskNestedRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => UnmaskNested(request, cancellationToken));
+
+    /// <summary>security.masker.unmask_nested for a host whose policy has its own sanitizer</summary>
+    public SecurityMaskerUnmaskNestedHostResponse UnmaskNestedHost(SecurityMaskerUnmaskNestedHostRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<SecurityMaskerUnmaskNestedHostResponse>("security.masker.unmask_nested_host", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `UnmaskNestedHost`.</summary>
+    public Task<SecurityMaskerUnmaskNestedHostResponse> UnmaskNestedHostAsync(SecurityMaskerUnmaskNestedHostRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => UnmaskNestedHost(request, cancellationToken));
+
+    public SecurityMaskerResolveResponse ResolveSecretReference(SecurityMaskerResolveRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<SecurityMaskerResolveResponse>("security.masker.resolve", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ResolveSecretReference`.</summary>
+    public Task<SecurityMaskerResolveResponse> ResolveSecretReferenceAsync(SecurityMaskerResolveRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ResolveSecretReference(request, cancellationToken));
+}
+
+/// <summary>The SecurityClient class: has no handle.</summary>
+public sealed class SecurityClient : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+
+    /// <summary>A SecurityClient of this client: it needs no handle.</summary>
+    public SecurityClient(IshClient client)
+    {
+        _client = client;
+        _handle = new HandleCell("", false, "SecurityClient");
+    }
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    public SecuritySanitizeResponse Sanitize(SecuritySanitizeRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<SecuritySanitizeResponse>("security.sanitize", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Sanitize`.</summary>
+    public Task<SecuritySanitizeResponse> SanitizeAsync(SecuritySanitizeRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Sanitize(request, cancellationToken));
+
+    public SecurityCheckDomainResponse CheckDomain(SecurityCheckDomainRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<SecurityCheckDomainResponse>("security.check_domain", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `CheckDomain`.</summary>
+    public Task<SecurityCheckDomainResponse> CheckDomainAsync(SecurityCheckDomainRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => CheckDomain(request, cancellationToken));
+
+    public SecurityFindForgedSecretResponse FindForgedSecret(SecurityFindForgedSecretRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<SecurityFindForgedSecretResponse>("security.find_forged_secret", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `FindForgedSecret`.</summary>
+    public Task<SecurityFindForgedSecretResponse> FindForgedSecretAsync(SecurityFindForgedSecretRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => FindForgedSecret(request, cancellationToken));
+}
+
+/// <summary>The EventBus class: events.</summary>
+public sealed class EventBus : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+    private readonly EventsCreateResponse? _created;
+
+    private EventBus(IshClient client, HandleCell handle, object? options, EventsCreateResponse? created)
+    {
+        _client = client;
+        _handle = handle;
+        _created = created;
+    }
+
+    /// <summary>Creates the handle (`events.create`) and owns it.</summary>
+    public static EventBus Create(IshClient client, EventsCreateRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = client.Call<EventsCreateResponse>("events.create", request, cancellationToken);
+        return new EventBus(client, new HandleCell(response.Handle, true, "EventBus"), null, response);
+    }
+
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<EventBus> CreateAsync(IshClient client, EventsCreateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
+
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static EventBus Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "EventBus"), null, null);
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    /// <summary>`grammar` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public EventsCreateResponseGrammar TopicGrammar => _created?.Grammar ?? default!;
+
+    public EventsPublishResponse Publish(EventsPublishRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<EventsPublishResponse>("events.publish", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Publish`.</summary>
+    public Task<EventsPublishResponse> PublishAsync(EventsPublishRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Publish(request, cancellationToken));
+
+    public EventsPublishBatchResponse PublishBatch(EventsPublishBatchRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<EventsPublishBatchResponse>("events.publish_batch", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `PublishBatch`.</summary>
+    public Task<EventsPublishBatchResponse> PublishBatchAsync(EventsPublishBatchRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => PublishBatch(request, cancellationToken));
+
+    public EventsSubscribeResponse Subscribe(EventsSubscribeRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<EventsSubscribeResponse>("events.subscribe", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Subscribe`.</summary>
+    public Task<EventsSubscribeResponse> SubscribeAsync(EventsSubscribeRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Subscribe(request, cancellationToken));
+
+    public EventsUnsubscribeResponse Unsubscribe(EventsUnsubscribeRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<EventsUnsubscribeResponse>("events.unsubscribe", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Unsubscribe`.</summary>
+    public Task<EventsUnsubscribeResponse> UnsubscribeAsync(EventsUnsubscribeRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Unsubscribe(request, cancellationToken));
+
+    public EventsPollResponse Poll(EventsPollRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<EventsPollResponse>("events.poll", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Poll`.</summary>
+    public Task<EventsPollResponse> PollAsync(EventsPollRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Poll(request, cancellationToken));
+
+    public EventsHistoryResponse History(EventsHistoryRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<EventsHistoryResponse>("events.history", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `History`.</summary>
+    public Task<EventsHistoryResponse> HistoryAsync(EventsHistoryRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => History(request, cancellationToken));
+
+    public void ClearHistory(EventsClearHistoryRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<EventsClearHistoryResponse>("events.clear_history", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `ClearHistory`.</summary>
+    public Task ClearHistoryAsync(EventsClearHistoryRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ClearHistory(request, cancellationToken));
+
+    public EventsInboxResponse Inbox(EventsInboxRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<EventsInboxResponse>("events.inbox", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Inbox`.</summary>
+    public Task<EventsInboxResponse> InboxAsync(EventsInboxRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Inbox(request, cancellationToken));
+
+    public EventsMatchesTopicResponse MatchesTopic(EventsMatchesTopicRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<EventsMatchesTopicResponse>("events.matches_topic", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `MatchesTopic`.</summary>
+    public Task<EventsMatchesTopicResponse> MatchesTopicAsync(EventsMatchesTopicRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => MatchesTopic(request, cancellationToken));
+
+    /// <summary>ISH events.failures request/response</summary>
+    public EventsFailuresResponse DeliveryFailures(EventsFailuresRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<EventsFailuresResponse>("events.failures", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `DeliveryFailures`.</summary>
+    public Task<EventsFailuresResponse> DeliveryFailuresAsync(EventsFailuresRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => DeliveryFailures(request, cancellationToken));
+
+    /// <summary>ISH events.clear_failures request/response</summary>
+    public void ClearDeliveryFailures(EventsClearFailuresRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<EventsClearFailuresResponse>("events.clear_failures", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `ClearDeliveryFailures`.</summary>
+    public Task ClearDeliveryFailuresAsync(EventsClearFailuresRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ClearDeliveryFailures(request, cancellationToken));
+
+    /// <summary>ISH events.record_failure request/response</summary>
+    public void RecordFailure(EventsRecordFailureRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<EventsRecordFailureResponse>("events.record_failure", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `RecordFailure`.</summary>
+    public Task RecordFailureAsync(EventsRecordFailureRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => RecordFailure(request, cancellationToken));
+
+    public EventsCallbackRegisterResponse RegisterCallback(EventsCallbackRegisterRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<EventsCallbackRegisterResponse>("events.callback.register", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `RegisterCallback`.</summary>
+    public Task<EventsCallbackRegisterResponse> RegisterCallbackAsync(EventsCallbackRegisterRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => RegisterCallback(request, cancellationToken));
+
+    public EventsCallbackUnregisterResponse UnregisterCallback(EventsCallbackUnregisterRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<EventsCallbackUnregisterResponse>("events.callback.unregister", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `UnregisterCallback`.</summary>
+    public Task<EventsCallbackUnregisterResponse> UnregisterCallbackAsync(EventsCallbackUnregisterRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => UnregisterCallback(request, cancellationToken));
+
+    public EventsCallbackPlanResponse CallbackPlan(EventsCallbackPlanRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<EventsCallbackPlanResponse>("events.callback.plan", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `CallbackPlan`.</summary>
+    public Task<EventsCallbackPlanResponse> CallbackPlanAsync(EventsCallbackPlanRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => CallbackPlan(request, cancellationToken));
+
+    public void RecordCallbackFailure(EventsCallbackFailureRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<EventsCallbackFailureResponse>("events.callback.failure", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `RecordCallbackFailure`.</summary>
+    public Task RecordCallbackFailureAsync(EventsCallbackFailureRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => RecordCallbackFailure(request, cancellationToken));
+
+    public EventsAgentToolsResponse AgentTools(EventsAgentToolsRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<EventsAgentToolsResponse>("events.agent_tools", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `AgentTools`.</summary>
+    public Task<EventsAgentToolsResponse> AgentToolsAsync(EventsAgentToolsRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => AgentTools(request, cancellationToken));
+
+    public EventsToolActionResponse RunTool(EventsToolActionRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<EventsToolActionResponse>("events.tool_action", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `RunTool`.</summary>
+    public Task<EventsToolActionResponse> RunToolAsync(EventsToolActionRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => RunTool(request, cancellationToken));
+}
+
+/// <summary>The DurableMailbox class: durable_mailbox.</summary>
+public sealed class DurableMailbox : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+
+    private DurableMailbox(IshClient client, HandleCell handle, object? options, object? created)
+    {
+        _client = client;
+        _handle = handle;
+    }
+
+    /// <summary>Creates the handle (`events.durable_mailbox.open`) and owns it.</summary>
+    public static DurableMailbox Create(IshClient client, EventsDurableMailboxOpenRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = client.Call<EventsDurableMailboxOpenResponse>("events.durable_mailbox.open", request, cancellationToken);
+        return new DurableMailbox(client, new HandleCell(response.Handle, true, "DurableMailbox"), null, null);
+    }
+
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<DurableMailbox> CreateAsync(IshClient client, EventsDurableMailboxOpenRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
+
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static DurableMailbox Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "DurableMailbox"), null, null);
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    public EventsDurableMailboxSendResponse Send(EventsDurableMailboxSendRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<EventsDurableMailboxSendResponse>("events.durable_mailbox.send", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Send`.</summary>
+    public Task<EventsDurableMailboxSendResponse> SendAsync(EventsDurableMailboxSendRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Send(request, cancellationToken));
+
+    public EventsDurableMailboxPopResponse Pop(EventsDurableMailboxPopRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<EventsDurableMailboxPopResponse>("events.durable_mailbox.pop", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Pop`.</summary>
+    public Task<EventsDurableMailboxPopResponse> PopAsync(EventsDurableMailboxPopRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Pop(request, cancellationToken));
+
+    public EventsDurableMailboxClaimResponse Claim(EventsDurableMailboxClaimRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<EventsDurableMailboxClaimResponse>("events.durable_mailbox.claim", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Claim`.</summary>
+    public Task<EventsDurableMailboxClaimResponse> ClaimAsync(EventsDurableMailboxClaimRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Claim(request, cancellationToken));
+
+    public EventsDurableMailboxAckResponse Ack(EventsDurableMailboxAckRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<EventsDurableMailboxAckResponse>("events.durable_mailbox.ack", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Ack`.</summary>
+    public Task<EventsDurableMailboxAckResponse> AckAsync(EventsDurableMailboxAckRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Ack(request, cancellationToken));
+
+    public EventsDurableMailboxStatsResponse Stats(EventsDurableMailboxStatsRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<EventsDurableMailboxStatsResponse>("events.durable_mailbox.stats", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Stats`.</summary>
+    public Task<EventsDurableMailboxStatsResponse> StatsAsync(EventsDurableMailboxStatsRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Stats(request, cancellationToken));
+}
+
+/// <summary>The AGUIStream class: agui_stream.</summary>
+public sealed class AGUIStream : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+
+    private AGUIStream(IshClient client, HandleCell handle, object? options, object? created)
+    {
+        _client = client;
+        _handle = handle;
+    }
+
+    /// <summary>Creates the handle (`agui.stream.create`) and owns it.</summary>
+    public static AGUIStream Create(IshClient client, AguiStreamCreateRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = client.Call<AguiStreamCreateResponse>("agui.stream.create", request, cancellationToken);
+        return new AGUIStream(client, new HandleCell(response.Handle, true, "AGUIStream"), null, null);
+    }
+
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<AGUIStream> CreateAsync(IshClient client, AguiStreamCreateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
+
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static AGUIStream Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "AGUIStream"), null, null);
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    public AguiStreamEmitResponse Emit(AguiStreamEmitRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<AguiStreamEmitResponse>("agui.stream.emit", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Emit`.</summary>
+    public Task<AguiStreamEmitResponse> EmitAsync(AguiStreamEmitRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Emit(request, cancellationToken));
+
+    public AguiStreamReceiveResponse Receive(AguiStreamReceiveRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<AguiStreamReceiveResponse>("agui.stream.receive", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Receive`.</summary>
+    public Task<AguiStreamReceiveResponse> ReceiveAsync(AguiStreamReceiveRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Receive(request, cancellationToken));
+
+    public AguiStreamCloseResponse CloseStream(AguiStreamCloseRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<AguiStreamCloseResponse>("agui.stream.close", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `CloseStream`.</summary>
+    public Task<AguiStreamCloseResponse> CloseStreamAsync(AguiStreamCloseRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => CloseStream(request, cancellationToken));
+}
+
+/// <summary>Values the constructor of `AGUIEvent` carries and a request that leaves them unset gets.</summary>
+public sealed record AGUIEventOptions
+{
+    public string? EventType { get; init; }
+
+    public JsonElement? Data { get; init; }
+
+    public double? Timestamp { get; init; }
+}
+
+/// <summary>The AGUIEvent class: has no handle.</summary>
+public sealed class AGUIEvent : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+    private readonly AGUIEventOptions _options;
+
+    /// <summary>A AGUIEvent of this client: it needs no handle.</summary>
+    public AGUIEvent(IshClient client, AGUIEventOptions options)
+    {
+        _client = client;
+        _handle = new HandleCell("", false, "AGUIEvent");
+        _options = options;
+    }
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    public AguiEventValidateResponse Validate(AguiEventValidateRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { EventType = Codec.Or(request.EventType, Codec.Enum<AguiEventValidateRequestEventType>(_options.EventType)) };
+        request = request with { Data = Codec.Or(request.Data, _options.Data) };
+        request = request with { Timestamp = Codec.Or(request.Timestamp, _options.Timestamp) };
+        var response = _client.Call<AguiEventValidateResponse>("agui.event.validate", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Validate`.</summary>
+    public Task<AguiEventValidateResponse> ValidateAsync(AguiEventValidateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Validate(request, cancellationToken));
+
+    public AguiEventSseResponse ToSse(AguiEventSseRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { EventType = Codec.Or(request.EventType, Codec.Enum<AguiEventSseRequestEventType>(_options.EventType)) };
+        request = request with { Data = Codec.Or(request.Data, _options.Data) };
+        request = request with { Timestamp = Codec.Or(request.Timestamp, _options.Timestamp) };
+        var response = _client.Call<AguiEventSseResponse>("agui.event.sse", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ToSse`.</summary>
+    public Task<AguiEventSseResponse> ToSseAsync(AguiEventSseRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ToSse(request, cancellationToken));
+}
+
+/// <summary>The AgentsMdMemory class: agents_md.</summary>
+public sealed class AgentsMdMemory : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+    private readonly AgentsMdCreateResponse? _created;
+
+    private AgentsMdMemory(IshClient client, HandleCell handle, object? options, AgentsMdCreateResponse? created)
+    {
+        _client = client;
+        _handle = handle;
+        _created = created;
+    }
+
+    /// <summary>Creates the handle (`agents_md.create`) and owns it.</summary>
+    public static AgentsMdMemory Create(IshClient client, AgentsMdCreateRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = client.Call<AgentsMdCreateResponse>("agents_md.create", request, cancellationToken);
+        return new AgentsMdMemory(client, new HandleCell(response.Handle, true, "AgentsMdMemory"), null, response);
+    }
+
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<AgentsMdMemory> CreateAsync(IshClient client, AgentsMdCreateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
+
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static AgentsMdMemory Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "AgentsMdMemory"), null, null);
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    /// <summary>`path` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public string Path => _created?.Path ?? default!;
+
+    public AgentsMdLoadResponse Load(AgentsMdLoadRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<AgentsMdLoadResponse>("agents_md.load", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Load`.</summary>
+    public Task<AgentsMdLoadResponse> LoadAsync(AgentsMdLoadRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Load(request, cancellationToken));
+
+    public void Append(AgentsMdAppendRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<AgentsMdAppendResponse>("agents_md.append", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `Append`.</summary>
+    public Task AppendAsync(AgentsMdAppendRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Append(request, cancellationToken));
+
+    public void AppendPitfall(AgentsMdAppendPitfallRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<AgentsMdAppendPitfallResponse>("agents_md.append_pitfall", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `AppendPitfall`.</summary>
+    public Task AppendPitfallAsync(AgentsMdAppendPitfallRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => AppendPitfall(request, cancellationToken));
+}
+
+/// <summary>The BM25Index class: bm25.</summary>
+public sealed class BM25Index : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+
+    private BM25Index(IshClient client, HandleCell handle, object? options, object? created)
+    {
+        _client = client;
+        _handle = handle;
+    }
+
+    /// <summary>Creates the handle (`bm25.create`) and owns it.</summary>
+    public static BM25Index Create(IshClient client, Bm25CreateRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = client.Call<Bm25CreateResponse>("bm25.create", request, cancellationToken);
+        return new BM25Index(client, new HandleCell(response.Handle, true, "BM25Index"), null, null);
+    }
+
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<BM25Index> CreateAsync(IshClient client, Bm25CreateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
+
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static BM25Index Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "BM25Index"), null, null);
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    public Bm25AddResponse AddDocument(Bm25AddRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<Bm25AddResponse>("bm25.add", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `AddDocument`.</summary>
+    public Task<Bm25AddResponse> AddDocumentAsync(Bm25AddRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => AddDocument(request, cancellationToken));
+
+    public Bm25NumDocsResponse NumDocs(Bm25NumDocsRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<Bm25NumDocsResponse>("bm25.num_docs", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `NumDocs`.</summary>
+    public Task<Bm25NumDocsResponse> NumDocsAsync(Bm25NumDocsRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => NumDocs(request, cancellationToken));
+
+    public Bm25SearchResponse Search(Bm25SearchRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<Bm25SearchResponse>("bm25.search", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Search`.</summary>
+    public Task<Bm25SearchResponse> SearchAsync(Bm25SearchRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Search(request, cancellationToken));
+
+    public Bm25TokenizeResponse Tokenize(Bm25TokenizeRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<Bm25TokenizeResponse>("bm25.tokenize", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Tokenize`.</summary>
+    public Task<Bm25TokenizeResponse> TokenizeAsync(Bm25TokenizeRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Tokenize(request, cancellationToken));
+}
+
+/// <summary>The Plan class: plan.</summary>
+public sealed class Plan : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+
+    private Plan(IshClient client, HandleCell handle, object? options, object? created)
+    {
+        _client = client;
+        _handle = handle;
+    }
+
+    /// <summary>Creates the handle (`plan.create`) and owns it.</summary>
+    public static Plan Create(IshClient client, PlanCreateRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = client.Call<PlanCreateResponse>("plan.create", request, cancellationToken);
+        return new Plan(client, new HandleCell(response.Handle, true, "Plan"), null, null);
+    }
+
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<Plan> CreateAsync(IshClient client, PlanCreateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
+
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static Plan Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "Plan"), null, null);
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    public PlanUpdateResponse UpdateSteps(PlanUpdateRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PlanUpdateResponse>("plan.update", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `UpdateSteps`.</summary>
+    public Task<PlanUpdateResponse> UpdateStepsAsync(PlanUpdateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => UpdateSteps(request, cancellationToken));
+
+    public PlanStepsResponse Steps(PlanStepsRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PlanStepsResponse>("plan.steps", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Steps`.</summary>
+    public Task<PlanStepsResponse> StepsAsync(PlanStepsRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Steps(request, cancellationToken));
+
+    public PlanMarkdownResponse ToMarkdown(PlanMarkdownRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PlanMarkdownResponse>("plan.markdown", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ToMarkdown`.</summary>
+    public Task<PlanMarkdownResponse> ToMarkdownAsync(PlanMarkdownRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ToMarkdown(request, cancellationToken));
+
+    public PlanAgentToolsResponse AgentTools(PlanAgentToolsRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<PlanAgentToolsResponse>("plan.agent_tools", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `AgentTools`.</summary>
+    public Task<PlanAgentToolsResponse> AgentToolsAsync(PlanAgentToolsRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => AgentTools(request, cancellationToken));
+}
+
+/// <summary>The ContextCompactor class: has no handle.</summary>
+public sealed class ContextCompactor : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+
+    /// <summary>A ContextCompactor of this client: it needs no handle.</summary>
+    public ContextCompactor(IshClient client)
+    {
+        _client = client;
+        _handle = new HandleCell("", false, "ContextCompactor");
+    }
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    public JsonElement Compact(ContextCompactMessagesRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<JsonElement>("context.compact_messages", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Compact`.</summary>
+    public Task<JsonElement> CompactAsync(ContextCompactMessagesRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Compact(request, cancellationToken));
+}
+
+/// <summary>The AsyncJobStore class: async_jobs.</summary>
+public sealed class AsyncJobStore : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+
+    private AsyncJobStore(IshClient client, HandleCell handle, object? options, object? created)
+    {
+        _client = client;
+        _handle = handle;
+    }
+
+    /// <summary>Creates the handle (`async_jobs.create`) and owns it.</summary>
+    public static AsyncJobStore Create(IshClient client, AsyncJobsCreateRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = client.Call<AsyncJobsCreateResponse>("async_jobs.create", request, cancellationToken);
+        return new AsyncJobStore(client, new HandleCell(response.Handle, true, "AsyncJobStore"), null, null);
+    }
+
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<AsyncJobStore> CreateAsync(IshClient client, AsyncJobsCreateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
+
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static AsyncJobStore Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "AsyncJobStore"), null, null);
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    public AsyncJobsLaunchResponse Launch(AsyncJobsLaunchRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<AsyncJobsLaunchResponse>("async_jobs.launch", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Launch`.</summary>
+    public Task<AsyncJobsLaunchResponse> LaunchAsync(AsyncJobsLaunchRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Launch(request, cancellationToken));
+
+    public AsyncJobsGetResponse Get(AsyncJobsGetRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<AsyncJobsGetResponse>("async_jobs.get", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Get`.</summary>
+    public Task<AsyncJobsGetResponse> GetAsync(AsyncJobsGetRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Get(request, cancellationToken));
+
+    public AsyncJobsListResponse List(AsyncJobsListRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<AsyncJobsListResponse>("async_jobs.list", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `List`.</summary>
+    public Task<AsyncJobsListResponse> ListAsync(AsyncJobsListRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => List(request, cancellationToken));
+
+    public AsyncJobsUpdateResponse Update(AsyncJobsUpdateRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<AsyncJobsUpdateResponse>("async_jobs.update", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Update`.</summary>
+    public Task<AsyncJobsUpdateResponse> UpdateAsync(AsyncJobsUpdateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Update(request, cancellationToken));
+
+    public AsyncJobsCompleteResponse Complete(AsyncJobsCompleteRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<AsyncJobsCompleteResponse>("async_jobs.complete", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Complete`.</summary>
+    public Task<AsyncJobsCompleteResponse> CompleteAsync(AsyncJobsCompleteRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Complete(request, cancellationToken));
+
+    public AsyncJobsFailResponse Fail(AsyncJobsFailRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<AsyncJobsFailResponse>("async_jobs.fail", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Fail`.</summary>
+    public Task<AsyncJobsFailResponse> FailAsync(AsyncJobsFailRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Fail(request, cancellationToken));
+
+    public AsyncJobsCancelResponse Cancel(AsyncJobsCancelRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<AsyncJobsCancelResponse>("async_jobs.cancel", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Cancel`.</summary>
+    public Task<AsyncJobsCancelResponse> CancelAsync(AsyncJobsCancelRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Cancel(request, cancellationToken));
+
+    public AsyncJobsReconcileResponse Reconcile(AsyncJobsReconcileRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<AsyncJobsReconcileResponse>("async_jobs.reconcile", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Reconcile`.</summary>
+    public Task<AsyncJobsReconcileResponse> ReconcileAsync(AsyncJobsReconcileRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Reconcile(request, cancellationToken));
+
+    public AsyncJobsClaimResponse Claim(AsyncJobsClaimRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<AsyncJobsClaimResponse>("async_jobs.claim", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Claim`.</summary>
+    public Task<AsyncJobsClaimResponse> ClaimAsync(AsyncJobsClaimRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Claim(request, cancellationToken));
+
+    public AsyncJobsRenewResponse Renew(AsyncJobsRenewRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<AsyncJobsRenewResponse>("async_jobs.renew", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Renew`.</summary>
+    public Task<AsyncJobsRenewResponse> RenewAsync(AsyncJobsRenewRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Renew(request, cancellationToken));
+
+    public AsyncJobsReleaseResponse ReleaseClaim(AsyncJobsReleaseRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<AsyncJobsReleaseResponse>("async_jobs.release", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ReleaseClaim`.</summary>
+    public Task<AsyncJobsReleaseResponse> ReleaseClaimAsync(AsyncJobsReleaseRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ReleaseClaim(request, cancellationToken));
+
+    public AsyncJobsCompleteClaimedResponse CompleteClaimed(AsyncJobsCompleteClaimedRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<AsyncJobsCompleteClaimedResponse>("async_jobs.complete_claimed", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `CompleteClaimed`.</summary>
+    public Task<AsyncJobsCompleteClaimedResponse> CompleteClaimedAsync(AsyncJobsCompleteClaimedRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => CompleteClaimed(request, cancellationToken));
+
+    public AsyncJobsFailClaimedResponse FailClaimed(AsyncJobsFailClaimedRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<AsyncJobsFailClaimedResponse>("async_jobs.fail_claimed", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `FailClaimed`.</summary>
+    public Task<AsyncJobsFailClaimedResponse> FailClaimedAsync(AsyncJobsFailClaimedRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => FailClaimed(request, cancellationToken));
+
+    public AsyncJobsCancelClaimedResponse CancelClaimed(AsyncJobsCancelClaimedRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<AsyncJobsCancelClaimedResponse>("async_jobs.cancel_claimed", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `CancelClaimed`.</summary>
+    public Task<AsyncJobsCancelClaimedResponse> CancelClaimedAsync(AsyncJobsCancelClaimedRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => CancelClaimed(request, cancellationToken));
+
+    public AsyncJobsUpdateClaimedResponse UpdateClaimed(AsyncJobsUpdateClaimedRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<AsyncJobsUpdateClaimedResponse>("async_jobs.update_claimed", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `UpdateClaimed`.</summary>
+    public Task<AsyncJobsUpdateClaimedResponse> UpdateClaimedAsync(AsyncJobsUpdateClaimedRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => UpdateClaimed(request, cancellationToken));
+
+    public AsyncJobsCallbackResultResponse CallbackResult(AsyncJobsCallbackResultRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<AsyncJobsCallbackResultResponse>("async_jobs.callback_result", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `CallbackResult`.</summary>
+    public Task<AsyncJobsCallbackResultResponse> CallbackResultAsync(AsyncJobsCallbackResultRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => CallbackResult(request, cancellationToken));
+
+    public AsyncJobsToolActionResponse ToolAction(AsyncJobsToolActionRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<AsyncJobsToolActionResponse>("async_jobs.tool_action", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ToolAction`.</summary>
+    public Task<AsyncJobsToolActionResponse> ToolActionAsync(AsyncJobsToolActionRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ToolAction(request, cancellationToken));
+}
+
+/// <summary>The PromptAssembler class: has no handle.</summary>
+public sealed class PromptAssembler : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+
+    /// <summary>A PromptAssembler of this client: it needs no handle.</summary>
+    public PromptAssembler(IshClient client)
+    {
+        _client = client;
+        _handle = new HandleCell("", false, "PromptAssembler");
+    }
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    public PromptAssembleResponse Assemble(PromptAssembleRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<PromptAssembleResponse>("prompt.assemble", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Assemble`.</summary>
+    public Task<PromptAssembleResponse> AssembleAsync(PromptAssembleRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Assemble(request, cancellationToken));
+}
+
+/// <summary>The SubagentSupport class: has no handle.</summary>
+public sealed class SubagentSupport : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+
+    /// <summary>A SubagentSupport of this client: it needs no handle.</summary>
+    public SubagentSupport(IshClient client)
+    {
+        _client = client;
+        _handle = new HandleCell("", false, "SubagentSupport");
+    }
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    public SubagentTaskSchemaResponse TaskSchema(SubagentTaskSchemaRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<SubagentTaskSchemaResponse>("subagent.task.schema", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `TaskSchema`.</summary>
+    public Task<SubagentTaskSchemaResponse> TaskSchemaAsync(SubagentTaskSchemaRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => TaskSchema(request, cancellationToken));
+
+    public SubagentTaskNormalizeResponse NormalizeTask(SubagentTaskNormalizeRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<SubagentTaskNormalizeResponse>("subagent.task.normalize", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `NormalizeTask`.</summary>
+    public Task<SubagentTaskNormalizeResponse> NormalizeTaskAsync(SubagentTaskNormalizeRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => NormalizeTask(request, cancellationToken));
+
+    public SubagentGuardCheckResponse CheckRecursion(SubagentGuardCheckRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<SubagentGuardCheckResponse>("subagent.guard.check", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `CheckRecursion`.</summary>
+    public Task<SubagentGuardCheckResponse> CheckRecursionAsync(SubagentGuardCheckRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => CheckRecursion(request, cancellationToken));
+
+    public SubagentTaskPrepareResponse PrepareTask(SubagentTaskPrepareRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<SubagentTaskPrepareResponse>("subagent.task.prepare", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `PrepareTask`.</summary>
+    public Task<SubagentTaskPrepareResponse> PrepareTaskAsync(SubagentTaskPrepareRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => PrepareTask(request, cancellationToken));
+
+    public SubagentTaskFormatReportResponse FormatReport(SubagentTaskFormatReportRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<SubagentTaskFormatReportResponse>("subagent.task.format_report", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `FormatReport`.</summary>
+    public Task<SubagentTaskFormatReportResponse> FormatReportAsync(SubagentTaskFormatReportRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => FormatReport(request, cancellationToken));
+
+    public SubagentTaskVirtualizationPlanResponse VirtualizationPlan(SubagentTaskVirtualizationPlanRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<SubagentTaskVirtualizationPlanResponse>("subagent.task.virtualization_plan", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `VirtualizationPlan`.</summary>
+    public Task<SubagentTaskVirtualizationPlanResponse> VirtualizationPlanAsync(SubagentTaskVirtualizationPlanRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => VirtualizationPlan(request, cancellationToken));
+
+    public SubagentTaskVirtualizedReferenceResponse VirtualizedReference(SubagentTaskVirtualizedReferenceRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<SubagentTaskVirtualizedReferenceResponse>("subagent.task.virtualized_reference", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `VirtualizedReference`.</summary>
+    public Task<SubagentTaskVirtualizedReferenceResponse> VirtualizedReferenceAsync(SubagentTaskVirtualizedReferenceRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => VirtualizedReference(request, cancellationToken));
+}
+
+/// <summary>The WebTools class: has no handle.</summary>
+public sealed class WebTools : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+
+    /// <summary>A WebTools of this client: it needs no handle.</summary>
     public WebTools(IshClient client)
     {
-        this.client = Functions.RequireClient(client);
+        _client = client;
+        _handle = new HandleCell("", false, "WebTools");
     }
 
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
 
-    /// <summary>Calls Rust operation 'web.fetch_page'. Returns the response's 'output' field.</summary>
-    public string FetchPage(WebFetchPageRequest req) => client.WebFetchPage(req).Output;
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
 
-    /// <summary>Calls Rust operation 'web.tools'. Returns the response's 'tools' field.</summary>
-    public IReadOnlyList<IReadOnlyDictionary<string, object?>> AgentTools() => client.WebTools(new WebToolsRequest()).Tools;
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    public WebFetchPageResponse FetchPage(WebFetchPageRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<WebFetchPageResponse>("web.fetch_page", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `FetchPage`.</summary>
+    public Task<WebFetchPageResponse> FetchPageAsync(WebFetchPageRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => FetchPage(request, cancellationToken));
+
+    public WebToolsResponse AgentTools(WebToolsRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<WebToolsResponse>("web.tools", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `AgentTools`.</summary>
+    public Task<WebToolsResponse> AgentToolsAsync(WebToolsRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => AgentTools(request, cancellationToken));
 }
+
+/// <summary>The CodeEvaluator class: has no handle.</summary>
+public sealed class CodeEvaluator : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+
+    /// <summary>A CodeEvaluator of this client: it needs no handle.</summary>
+    public CodeEvaluator(IshClient client)
+    {
+        _client = client;
+        _handle = new HandleCell("", false, "CodeEvaluator");
+    }
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    public SandboxEvalExpressionResponse EvalCode(SandboxEvalExpressionRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<SandboxEvalExpressionResponse>("sandbox.eval_expression", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `EvalCode`.</summary>
+    public Task<SandboxEvalExpressionResponse> EvalCodeAsync(SandboxEvalExpressionRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => EvalCode(request, cancellationToken));
+
+    public SandboxToolsResponse AgentTools(SandboxToolsRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Tool = "eval_code" };
+        var response = _client.Call<SandboxToolsResponse>("sandbox.tools", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `AgentTools`.</summary>
+    public Task<SandboxToolsResponse> AgentToolsAsync(SandboxToolsRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => AgentTools(request, cancellationToken));
+}
+
+/// <summary>The TransactionalSideEffect class: uses the handle of persistence.</summary>
+public sealed class TransactionalSideEffect : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+
+    private TransactionalSideEffect(IshClient client, HandleCell handle, object? options, object? created)
+    {
+        _client = client;
+        _handle = handle;
+    }
+
+    /// <summary>Borrows a handle another class owns; `Close` never releases it.</summary>
+    public static TransactionalSideEffect Borrow(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, false, "TransactionalSideEffect"), null, null);
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    /// <summary>Runs the host callback entry point `ish_ffi_transactional_side_effect_run`: the request, the host handler that serves every callback and the cancellation token.</summary>
+    public JsonElement Execute(TransactionalSideEffectRunRequest request, ToolHandler handler, ToolHandler? statusLookup = null, CancellationToken cancellationToken = default)
+    {
+        var response = Codec.Decode<JsonElement>(_client.RunEntryCall(ExecutePrepare(request, handler, statusLookup), cancellationToken, false));
+        return response;
+    }
+
+    /// <summary>The async form of `Execute`.</summary>
+    public async Task<JsonElement> ExecuteAsync(TransactionalSideEffectRunRequest request, ToolHandler handler, ToolHandler? statusLookup = null, CancellationToken cancellationToken = default)
+    {
+        var response = Codec.Decode<JsonElement>(await _client.RunEntryCallAsync(ExecutePrepare(request, handler, statusLookup), cancellationToken).ConfigureAwait(false));
+        return response;
+    }
+
+    private Prepared ExecutePrepare(TransactionalSideEffectRunRequest request, ToolHandler handler, ToolHandler? statusLookup)
+    {
+        request = request with { Handle = _handle.Id() };
+        var names = new List<string>();
+        if (request.ToolName is { } primary)
+        {
+            names.Add(primary);
+        }
+        if (statusLookup is not null)
+        {
+            names.Add("__ish_status_lookup");
+        }
+        request = request with { RegisteredHandlers = names };
+        var routes = new Dictionary<string, Route>();
+        if (statusLookup is not null)
+        {
+            routes["__ish_status_lookup"] = statusLookup.AsRoute();
+        }
+        return new Prepared("ish_ffi_transactional_side_effect_run_completion", Codec.Encode(request), routes, handler.AsRoute(), 0);
+    }
+}
+
+/// <summary>The MetricsInterceptor class: metrics.</summary>
+public sealed class MetricsInterceptor : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+
+    private MetricsInterceptor(IshClient client, HandleCell handle, object? options, object? created)
+    {
+        _client = client;
+        _handle = handle;
+    }
+
+    /// <summary>Creates the handle (`metrics.create`) and owns it.</summary>
+    public static MetricsInterceptor Create(IshClient client, MetricsCreateRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = client.Call<MetricsCreateResponse>("metrics.create", request, cancellationToken);
+        return new MetricsInterceptor(client, new HandleCell(response.Handle, true, "MetricsInterceptor"), null, null);
+    }
+
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<MetricsInterceptor> CreateAsync(IshClient client, MetricsCreateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
+
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static MetricsInterceptor Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "MetricsInterceptor"), null, null);
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    public void OnLifecycle(MetricsOnLifecycleRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<MetricsOnLifecycleResponse>("metrics.on_lifecycle", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `OnLifecycle`.</summary>
+    public Task OnLifecycleAsync(MetricsOnLifecycleRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => OnLifecycle(request, cancellationToken));
+
+    public void RecordCall(MetricsRecordCallRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<MetricsRecordCallResponse>("metrics.record_call", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `RecordCall`.</summary>
+    public Task RecordCallAsync(MetricsRecordCallRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => RecordCall(request, cancellationToken));
+
+    public void RecordError(MetricsRecordErrorRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<MetricsRecordErrorResponse>("metrics.record_error", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `RecordError`.</summary>
+    public Task RecordErrorAsync(MetricsRecordErrorRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => RecordError(request, cancellationToken));
+
+    public MetricsSnapshotResponse Snapshot(MetricsSnapshotRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<MetricsSnapshotResponse>("metrics.snapshot", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Snapshot`.</summary>
+    public Task<MetricsSnapshotResponse> SnapshotAsync(MetricsSnapshotRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Snapshot(request, cancellationToken));
+
+    /// <summary>The agent.run lifecycle observer that makes Rust feed an agent run's lifecycle events into this metrics accumulator: pass the returned observer in agent.run lifecycle_observers. events/entity_types restrict it (omitted: every event and entity type).</summary>
+    public MetricsObserverResponse Observer(MetricsObserverRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<MetricsObserverResponse>("metrics.observer", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Observer`.</summary>
+    public Task<MetricsObserverResponse> ObserverAsync(MetricsObserverRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Observer(request, cancellationToken));
+}
+
+/// <summary>The OTelInterceptor class: otel_exporter.</summary>
+public sealed class OTelInterceptor : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+    private readonly OtelExporterCreateResponse? _created;
+
+    private OTelInterceptor(IshClient client, HandleCell handle, object? options, OtelExporterCreateResponse? created)
+    {
+        _client = client;
+        _handle = handle;
+        _created = created;
+    }
+
+    /// <summary>Creates the handle (`otel.exporter.create`) and owns it.</summary>
+    public static OTelInterceptor Create(IshClient client, OtelExporterCreateRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = client.Call<OtelExporterCreateResponse>("otel.exporter.create", request, cancellationToken);
+        return new OTelInterceptor(client, new HandleCell(response.Handle, true, "OTelInterceptor"), null, response);
+    }
+
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<OTelInterceptor> CreateAsync(IshClient client, OtelExporterCreateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
+
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static OTelInterceptor Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "OTelInterceptor"), null, null);
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    /// <summary>`endpoint` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public string Endpoint => _created?.Endpoint ?? default!;
+
+    /// <summary>`service_name` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public string ServiceName => _created?.ServiceName ?? default!;
+
+    /// <summary>`trace_export_data` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public string TraceExportData => _created?.TraceExportData ?? default!;
+
+    /// <summary>`export_to_memory` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public bool ExportToMemory => _created?.ExportToMemory ?? default!;
+
+    /// <summary>`disabled` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public bool Disabled => _created?.Disabled ?? default!;
+
+    /// <summary>`genai` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public bool Genai => _created?.Genai ?? default!;
+
+    /// <summary>`preset` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public string? Preset => _created?.Preset;
+
+    public void OnLifecycle(OtelExporterOnLifecycleRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<OtelExporterOnLifecycleResponse>("otel.exporter.on_lifecycle", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `OnLifecycle`.</summary>
+    public Task OnLifecycleAsync(OtelExporterOnLifecycleRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => OnLifecycle(request, cancellationToken));
+
+    public OtelExporterSpansResponse ExportedSpans(OtelExporterSpansRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<OtelExporterSpansResponse>("otel.exporter.spans", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ExportedSpans`.</summary>
+    public Task<OtelExporterSpansResponse> ExportedSpansAsync(OtelExporterSpansRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ExportedSpans(request, cancellationToken));
+
+    /// <summary>The agent.run lifecycle observer that makes Rust feed an agent run's lifecycle events into this OTel exporter: pass the returned observer in agent.run lifecycle_observers. events/entity_types restrict it (omitted: every event and entity type).</summary>
+    public OtelExporterObserverResponse Observer(OtelExporterObserverRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<OtelExporterObserverResponse>("otel.exporter.observer", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Observer`.</summary>
+    public Task<OtelExporterObserverResponse> ObserverAsync(OtelExporterObserverRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Observer(request, cancellationToken));
+
+    /// <summary>The exporter's resolved settings, Rust's defaults applied (service_name ish-agent, trace_export_data digest, the preset's endpoint and headers).</summary>
+    public OtelExporterDescribeResponse Describe(OtelExporterDescribeRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<OtelExporterDescribeResponse>("otel.exporter.describe", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Describe`.</summary>
+    public Task<OtelExporterDescribeResponse> DescribeAsync(OtelExporterDescribeRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Describe(request, cancellationToken));
+}
+
+/// <summary>The McpClient class: mcp_transport.</summary>
+public sealed class McpClient : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+    private readonly McpTransportStartResponse? _created;
+
+    private McpClient(IshClient client, HandleCell handle, object? options, McpTransportStartResponse? created)
+    {
+        _client = client;
+        _handle = handle;
+        _created = created;
+    }
+
+    /// <summary>Creates the handle (`mcp.transport.start`) and owns it.</summary>
+    public static McpClient Create(IshClient client, McpTransportStartRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = client.Call<McpTransportStartResponse>("mcp.transport.start", request, cancellationToken);
+        return new McpClient(client, new HandleCell(response.Handle, true, "McpClient"), null, response);
+    }
+
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<McpClient> CreateAsync(IshClient client, McpTransportStartRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
+
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static McpClient Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "McpClient"), null, null);
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    /// <summary>`transport` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public McpTransportStartResponseTransport Transport => _created?.Transport ?? default!;
+
+    /// <summary>The server's tools (tools/list, every page).</summary>
+    public McpTransportListToolsResponse ListTools(McpTransportListToolsRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<McpTransportListToolsResponse>("mcp.transport.list_tools", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ListTools`.</summary>
+    public Task<McpTransportListToolsResponse> ListToolsAsync(McpTransportListToolsRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ListTools(request, cancellationToken));
+
+    /// <summary>Call one tool (tools/call); returns its text result (an error result's text included).</summary>
+    public McpTransportCallToolResponse CallTool(McpTransportCallToolRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<McpTransportCallToolResponse>("mcp.transport.call_tool", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `CallTool`.</summary>
+    public Task<McpTransportCallToolResponse> CallToolAsync(McpTransportCallToolRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => CallTool(request, cancellationToken));
+
+    /// <summary>The server's resources (resources/list, every page).</summary>
+    public McpTransportListResourcesResponse ListResources(McpTransportListResourcesRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<McpTransportListResourcesResponse>("mcp.transport.list_resources", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ListResources`.</summary>
+    public Task<McpTransportListResourcesResponse> ListResourcesAsync(McpTransportListResourcesRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ListResources(request, cancellationToken));
+
+    /// <summary>Read one resource (resources/read).</summary>
+    public McpTransportReadResourceResponse ReadResource(McpTransportReadResourceRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<McpTransportReadResourceResponse>("mcp.transport.read_resource", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ReadResource`.</summary>
+    public Task<McpTransportReadResourceResponse> ReadResourceAsync(McpTransportReadResourceRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ReadResource(request, cancellationToken));
+
+    /// <summary>The server's prompts (prompts/list, every page).</summary>
+    public McpTransportListPromptsResponse ListPrompts(McpTransportListPromptsRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<McpTransportListPromptsResponse>("mcp.transport.list_prompts", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `ListPrompts`.</summary>
+    public Task<McpTransportListPromptsResponse> ListPromptsAsync(McpTransportListPromptsRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ListPrompts(request, cancellationToken));
+
+    /// <summary>Get one prompt (prompts/get).</summary>
+    public McpTransportGetPromptResponse GetPrompt(McpTransportGetPromptRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<McpTransportGetPromptResponse>("mcp.transport.get_prompt", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `GetPrompt`.</summary>
+    public Task<McpTransportGetPromptResponse> GetPromptAsync(McpTransportGetPromptRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => GetPrompt(request, cancellationToken));
+
+    /// <summary>Send any MCP request method; returns its result.</summary>
+    public McpTransportRequestResponse Request(McpTransportRequestRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<McpTransportRequestResponse>("mcp.transport.request", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Request`.</summary>
+    public Task<McpTransportRequestResponse> RequestAsync(McpTransportRequestRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Request(request, cancellationToken));
+
+    public void Notify(McpTransportNotifyRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<McpTransportNotifyResponse>("mcp.transport.notify", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `Notify`.</summary>
+    public Task NotifyAsync(McpTransportNotifyRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Notify(request, cancellationToken));
+
+    /// <summary>List the server's tools (tools/list, every page) and return one agent tool descriptor per tool. Pass the descriptors as agent.run tools: Rust executes each through mcp.transport.call (call_tool) on this transport, so the transport must stay open for the run. The 0.1.2 Python load_mcp_tools in every SDK.</summary>
+    public McpTransportAgentToolsResponse AgentTools(McpTransportAgentToolsRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<McpTransportAgentToolsResponse>("mcp.transport.agent_tools", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `AgentTools`.</summary>
+    public Task<McpTransportAgentToolsResponse> AgentToolsAsync(McpTransportAgentToolsRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => AgentTools(request, cancellationToken));
+}
+
+/// <summary>The McpToolSet class: uses the handle of mcp_transport.</summary>
+public sealed class McpToolSet : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+
+    private McpToolSet(IshClient client, HandleCell handle, object? options, object? created)
+    {
+        _client = client;
+        _handle = handle;
+    }
+
+    /// <summary>Creates the handle (`mcp.transport.start`) and owns it.</summary>
+    public static McpToolSet Create(IshClient client, McpTransportStartRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = client.Call<McpTransportStartResponse>("mcp.transport.start", request, cancellationToken);
+        return new McpToolSet(client, new HandleCell(response.Handle, true, "McpToolSet"), null, null);
+    }
+
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<McpToolSet> CreateAsync(IshClient client, McpTransportStartRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
+
+    /// <summary>Borrows a handle another class owns; `Close` never releases it.</summary>
+    public static McpToolSet Borrow(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, false, "McpToolSet"), null, null);
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    /// <summary>List the server's tools (tools/list, every page) and return one agent tool descriptor per tool. Pass the descriptors as agent.run tools: Rust executes each through mcp.transport.call (call_tool) on this transport, so the transport must stay open for the run. The 0.1.2 Python load_mcp_tools in every SDK.</summary>
+    public McpTransportAgentToolsResponse Tools(McpTransportAgentToolsRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<McpTransportAgentToolsResponse>("mcp.transport.agent_tools", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Tools`.</summary>
+    public Task<McpTransportAgentToolsResponse> ToolsAsync(McpTransportAgentToolsRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Tools(request, cancellationToken));
+}
+
+/// <summary>The ModelProviders class: has no handle.</summary>
+public sealed class ModelProviders : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+
+    /// <summary>A ModelProviders of this client: it needs no handle.</summary>
+    public ModelProviders(IshClient client)
+    {
+        _client = client;
+        _handle = new HandleCell("", false, "ModelProviders");
+    }
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    /// <summary>Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider.</summary>
+    public ModelConfigResponse Anthropic(ModelConfigRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Provider = new ModelConfigRequestProvider("anthropic") };
+        var response = _client.Call<ModelConfigResponse>("model.config", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Anthropic`.</summary>
+    public Task<ModelConfigResponse> AnthropicAsync(ModelConfigRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Anthropic(request, cancellationToken));
+
+    /// <summary>Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider.</summary>
+    public ModelConfigResponse Gemini(ModelConfigRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Provider = new ModelConfigRequestProvider("gemini") };
+        var response = _client.Call<ModelConfigResponse>("model.config", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Gemini`.</summary>
+    public Task<ModelConfigResponse> GeminiAsync(ModelConfigRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Gemini(request, cancellationToken));
+
+    /// <summary>Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider.</summary>
+    public ModelConfigResponse OpenaiChat(ModelConfigRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Provider = new ModelConfigRequestProvider("openai_chat") };
+        var response = _client.Call<ModelConfigResponse>("model.config", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `OpenaiChat`.</summary>
+    public Task<ModelConfigResponse> OpenaiChatAsync(ModelConfigRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => OpenaiChat(request, cancellationToken));
+
+    /// <summary>Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider.</summary>
+    public ModelConfigResponse OpenaiResponses(ModelConfigRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Provider = new ModelConfigRequestProvider("openai_responses") };
+        var response = _client.Call<ModelConfigResponse>("model.config", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `OpenaiResponses`.</summary>
+    public Task<ModelConfigResponse> OpenaiResponsesAsync(ModelConfigRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => OpenaiResponses(request, cancellationToken));
+
+    /// <summary>Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider.</summary>
+    public ModelConfigResponse OpenaiCompatible(ModelConfigRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Provider = new ModelConfigRequestProvider("openai_compatible") };
+        var response = _client.Call<ModelConfigResponse>("model.config", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `OpenaiCompatible`.</summary>
+    public Task<ModelConfigResponse> OpenaiCompatibleAsync(ModelConfigRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => OpenaiCompatible(request, cancellationToken));
+
+    /// <summary>Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider.</summary>
+    public ModelConfigResponse Resolve(ModelConfigRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<ModelConfigResponse>("model.config", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Resolve`.</summary>
+    public Task<ModelConfigResponse> ResolveAsync(ModelConfigRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Resolve(request, cancellationToken));
+}
+
+/// <summary>The RunnerRegisters class: runner_registers.</summary>
+public sealed class RunnerRegisters : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+
+    private RunnerRegisters(IshClient client, HandleCell handle, object? options, object? created)
+    {
+        _client = client;
+        _handle = handle;
+    }
+
+    /// <summary>Creates the handle (`runner.registers.create`) and owns it.</summary>
+    public static RunnerRegisters Create(IshClient client, RunnerRegistersCreateRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = client.Call<RunnerRegistersCreateResponse>("runner.registers.create", request, cancellationToken);
+        return new RunnerRegisters(client, new HandleCell(response.Handle, true, "RunnerRegisters"), null, null);
+    }
+
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<RunnerRegisters> CreateAsync(IshClient client, RunnerRegistersCreateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
+
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static RunnerRegisters Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "RunnerRegisters"), null, null);
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    public RunnerRegistersGetResponse Get(RunnerRegistersGetRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<RunnerRegistersGetResponse>("runner.registers.get", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Get`.</summary>
+    public Task<RunnerRegistersGetResponse> GetAsync(RunnerRegistersGetRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Get(request, cancellationToken));
+
+    public void Set(RunnerRegistersSetRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<RunnerRegistersSetResponse>("runner.registers.set", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `Set`.</summary>
+    public Task SetAsync(RunnerRegistersSetRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Set(request, cancellationToken));
+
+    public RunnerRegistersPublishResponse Publish(RunnerRegistersPublishRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<RunnerRegistersPublishResponse>("runner.registers.publish", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Publish`.</summary>
+    public Task<RunnerRegistersPublishResponse> PublishAsync(RunnerRegistersPublishRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Publish(request, cancellationToken));
+
+    public RunnerRegistersDeferResponse Defer(RunnerRegistersDeferRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<RunnerRegistersDeferResponse>("runner.registers.defer", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Defer`.</summary>
+    public Task<RunnerRegistersDeferResponse> DeferAsync(RunnerRegistersDeferRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Defer(request, cancellationToken));
+
+    public RunnerRegistersFinishResponse Finish(RunnerRegistersFinishRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<RunnerRegistersFinishResponse>("runner.registers.finish", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Finish`.</summary>
+    public Task<RunnerRegistersFinishResponse> FinishAsync(RunnerRegistersFinishRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Finish(request, cancellationToken));
+
+    public RunnerRegistersCloneResponse Copy(RunnerRegistersCloneRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<RunnerRegistersCloneResponse>("runner.registers.clone", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Copy`.</summary>
+    public Task<RunnerRegistersCloneResponse> CopyAsync(RunnerRegistersCloneRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Copy(request, cancellationToken));
+}
+
+/// <summary>The McpServer class: mcp_server.</summary>
+public sealed class McpServer : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+
+    private McpServer(IshClient client, HandleCell handle, object? options, object? created)
+    {
+        _client = client;
+        _handle = handle;
+    }
+
+    /// <summary>Creates the handle (`mcp.server.create`) and owns it.</summary>
+    public static McpServer Create(IshClient client, McpServerCreateRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = client.Call<McpServerCreateResponse>("mcp.server.create", request, cancellationToken);
+        return new McpServer(client, new HandleCell(response.Handle, true, "McpServer"), null, null);
+    }
+
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<McpServer> CreateAsync(IshClient client, McpServerCreateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
+
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static McpServer Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "McpServer"), null, null);
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    public void Configure(McpServerConfigureRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<McpServerConfigureResponse>("mcp.server.configure", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `Configure`.</summary>
+    public Task ConfigureAsync(McpServerConfigureRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Configure(request, cancellationToken));
+
+    public McpServerRegisterResponse Register(McpServerRegisterRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<McpServerRegisterResponse>("mcp.server.register", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Register`.</summary>
+    public Task<McpServerRegisterResponse> RegisterAsync(McpServerRegisterRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Register(request, cancellationToken));
+
+    /// <summary>Runs `mcp.server.handle` with one host handler per registered name (the names `Register` answered).</summary>
+    public McpServerHandleResponse Handle(McpServerHandleRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, CancellationToken cancellationToken = default)
+    {
+        var response = Codec.Decode<McpServerHandleResponse>(_client.RunEntryCall(HandlePrepare(request, handlers), cancellationToken, false));
+        return response;
+    }
+
+    /// <summary>The async form of `Handle`.</summary>
+    public async Task<McpServerHandleResponse> HandleAsync(McpServerHandleRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, CancellationToken cancellationToken = default)
+    {
+        var response = Codec.Decode<McpServerHandleResponse>(await _client.RunEntryCallAsync(HandlePrepare(request, handlers), cancellationToken).ConfigureAwait(false));
+        return response;
+    }
+
+    private Prepared HandlePrepare(McpServerHandleRequest request, IReadOnlyDictionary<string, ToolHandler> handlers)
+    {
+        request = request with { Handle = _handle.Id() };
+        var names = handlers.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
+        var routes = handlers.ToDictionary(h => h.Key, h => h.Value.AsRoute());
+        return new Prepared("ish_ffi_call_with_completion_handlers", IshClient.HandlersPayload("mcp.server.handle", request, names), routes, null, 0);
+    }
+
+    /// <summary>Runs `mcp.server.serve_stdio` with one host handler per registered name (the names `Register` answered).</summary>
+    public McpServerServeStdioResponse ServeStdio(McpServerServeStdioRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, CancellationToken cancellationToken = default)
+    {
+        var response = Codec.Decode<McpServerServeStdioResponse>(_client.RunEntryCall(ServeStdioPrepare(request, handlers), cancellationToken, false));
+        return response;
+    }
+
+    /// <summary>The async form of `ServeStdio`.</summary>
+    public async Task<McpServerServeStdioResponse> ServeStdioAsync(McpServerServeStdioRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, CancellationToken cancellationToken = default)
+    {
+        var response = Codec.Decode<McpServerServeStdioResponse>(await _client.RunEntryCallAsync(ServeStdioPrepare(request, handlers), cancellationToken).ConfigureAwait(false));
+        return response;
+    }
+
+    private Prepared ServeStdioPrepare(McpServerServeStdioRequest request, IReadOnlyDictionary<string, ToolHandler> handlers)
+    {
+        request = request with { Handle = _handle.Id() };
+        var names = handlers.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
+        var routes = handlers.ToDictionary(h => h.Key, h => h.Value.AsRoute());
+        return new Prepared("ish_ffi_call_with_completion_handlers", IshClient.HandlersPayload("mcp.server.serve_stdio", request, names), routes, null, 0);
+    }
+}
+
+/// <summary>The WorkflowGraphBuilder class: workflow_graph.</summary>
+public sealed class WorkflowGraphBuilder : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+
+    private WorkflowGraphBuilder(IshClient client, HandleCell handle, object? options, object? created)
+    {
+        _client = client;
+        _handle = handle;
+    }
+
+    /// <summary>Creates the handle (`workflow.graph.create`) and owns it.</summary>
+    public static WorkflowGraphBuilder Create(IshClient client, WorkflowGraphCreateRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = client.Call<WorkflowGraphCreateResponse>("workflow.graph.create", request, cancellationToken);
+        return new WorkflowGraphBuilder(client, new HandleCell(response.Handle, true, "WorkflowGraphBuilder"), null, null);
+    }
+
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<WorkflowGraphBuilder> CreateAsync(IshClient client, WorkflowGraphCreateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
+
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static WorkflowGraphBuilder Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "WorkflowGraphBuilder"), null, null);
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    public void Configure(WorkflowGraphConfigureRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<WorkflowGraphConfigureResponse>("workflow.graph.configure", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `Configure`.</summary>
+    public Task ConfigureAsync(WorkflowGraphConfigureRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Configure(request, cancellationToken));
+
+    public WorkflowGraphAddNodeResponse AddNode(WorkflowGraphAddNodeRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<WorkflowGraphAddNodeResponse>("workflow.graph.add_node", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `AddNode`.</summary>
+    public Task<WorkflowGraphAddNodeResponse> AddNodeAsync(WorkflowGraphAddNodeRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => AddNode(request, cancellationToken));
+
+    public WorkflowGraphAddEdgeResponse AddEdge(WorkflowGraphAddEdgeRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<WorkflowGraphAddEdgeResponse>("workflow.graph.add_edge", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `AddEdge`.</summary>
+    public Task<WorkflowGraphAddEdgeResponse> AddEdgeAsync(WorkflowGraphAddEdgeRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => AddEdge(request, cancellationToken));
+
+    public void AddParallel(WorkflowGraphAddParallelRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<WorkflowGraphAddParallelResponse>("workflow.graph.add_parallel", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `AddParallel`.</summary>
+    public Task AddParallelAsync(WorkflowGraphAddParallelRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => AddParallel(request, cancellationToken));
+
+    public WorkflowGraphAddConditionalResponse AddConditional(WorkflowGraphAddConditionalRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<WorkflowGraphAddConditionalResponse>("workflow.graph.add_conditional", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `AddConditional`.</summary>
+    public Task<WorkflowGraphAddConditionalResponse> AddConditionalAsync(WorkflowGraphAddConditionalRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => AddConditional(request, cancellationToken));
+
+    public void SetReducer(WorkflowGraphSetReducerRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        _client.Call<WorkflowGraphSetReducerResponse>("workflow.graph.set_reducer", request, cancellationToken);
+    }
+
+    /// <summary>The async form of `SetReducer`.</summary>
+    public Task SetReducerAsync(WorkflowGraphSetReducerRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => SetReducer(request, cancellationToken));
+
+    public WorkflowGraphBuildResponse Build(WorkflowGraphBuildRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<WorkflowGraphBuildResponse>("workflow.graph.build", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Build`.</summary>
+    public Task<WorkflowGraphBuildResponse> BuildAsync(WorkflowGraphBuildRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Build(request, cancellationToken));
+
+    /// <summary>Give exactly one of graph and handle.</summary>
+    public WorkflowGraphValidateResponse Validate(WorkflowGraphValidateRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<WorkflowGraphValidateResponse>("workflow.graph.validate", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Validate`.</summary>
+    public Task<WorkflowGraphValidateResponse> ValidateAsync(WorkflowGraphValidateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Validate(request, cancellationToken));
+}
+
+/// <summary>The A2ARouter class: a2a.</summary>
+public sealed class A2ARouter : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+
+    private A2ARouter(IshClient client, HandleCell handle, object? options, object? created)
+    {
+        _client = client;
+        _handle = handle;
+    }
+
+    /// <summary>Creates the handle (`a2a.create`) and owns it.</summary>
+    public static A2ARouter Create(IshClient client, A2aCreateRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = client.Call<A2aCreateResponse>("a2a.create", request, cancellationToken);
+        return new A2ARouter(client, new HandleCell(response.Handle, true, "A2ARouter"), null, null);
+    }
+
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<A2ARouter> CreateAsync(IshClient client, A2aCreateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
+
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static A2ARouter Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "A2ARouter"), null, null);
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    public A2aEndpointRegisterResponse RegisterEndpoint(A2aEndpointRegisterRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<A2aEndpointRegisterResponse>("a2a.endpoint.register", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `RegisterEndpoint`.</summary>
+    public Task<A2aEndpointRegisterResponse> RegisterEndpointAsync(A2aEndpointRegisterRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => RegisterEndpoint(request, cancellationToken));
+
+    public A2aEndpointUnregisterResponse UnregisterEndpoint(A2aEndpointUnregisterRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<A2aEndpointUnregisterResponse>("a2a.endpoint.unregister", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `UnregisterEndpoint`.</summary>
+    public Task<A2aEndpointUnregisterResponse> UnregisterEndpointAsync(A2aEndpointUnregisterRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => UnregisterEndpoint(request, cancellationToken));
+
+    public A2aMessageCreateResponse CreateMessage(A2aMessageCreateRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<A2aMessageCreateResponse>("a2a.message.create", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `CreateMessage`.</summary>
+    public Task<A2aMessageCreateResponse> CreateMessageAsync(A2aMessageCreateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => CreateMessage(request, cancellationToken));
+
+    public A2aMessageAppendResponse AppendMessage(A2aMessageAppendRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<A2aMessageAppendResponse>("a2a.message.append", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `AppendMessage`.</summary>
+    public Task<A2aMessageAppendResponse> AppendMessageAsync(A2aMessageAppendRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => AppendMessage(request, cancellationToken));
+
+    public A2aMessageRouteResponse RouteMessage(A2aMessageRouteRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<A2aMessageRouteResponse>("a2a.message.route", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `RouteMessage`.</summary>
+    public Task<A2aMessageRouteResponse> RouteMessageAsync(A2aMessageRouteRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => RouteMessage(request, cancellationToken));
+
+    public A2aHistoryResponse History(A2aHistoryRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<A2aHistoryResponse>("a2a.history", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `History`.</summary>
+    public Task<A2aHistoryResponse> HistoryAsync(A2aHistoryRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => History(request, cancellationToken));
+
+    public A2aStatsResponse Stats(A2aStatsRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<A2aStatsResponse>("a2a.stats", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Stats`.</summary>
+    public Task<A2aStatsResponse> StatsAsync(A2aStatsRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Stats(request, cancellationToken));
+
+    public A2aLimitsResponse Limits(A2aLimitsRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = _client.Call<A2aLimitsResponse>("a2a.limits", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Limits`.</summary>
+    public Task<A2aLimitsResponse> LimitsAsync(A2aLimitsRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Limits(request, cancellationToken));
+
+    public A2aClearResponse Clear(A2aClearRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<A2aClearResponse>("a2a.clear", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Clear`.</summary>
+    public Task<A2aClearResponse> ClearAsync(A2aClearRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Clear(request, cancellationToken));
+
+    /// <summary>Runs `a2a.message.send` with one host handler per registered name (the names `Register` answered).</summary>
+    public A2aMessageSendResponse Send(A2aMessageSendRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, CancellationToken cancellationToken = default)
+    {
+        var response = Codec.Decode<A2aMessageSendResponse>(_client.RunEntryCall(SendPrepare(request, handlers), cancellationToken, false));
+        return response;
+    }
+
+    /// <summary>The async form of `Send`.</summary>
+    public async Task<A2aMessageSendResponse> SendAsync(A2aMessageSendRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, CancellationToken cancellationToken = default)
+    {
+        var response = Codec.Decode<A2aMessageSendResponse>(await _client.RunEntryCallAsync(SendPrepare(request, handlers), cancellationToken).ConfigureAwait(false));
+        return response;
+    }
+
+    private Prepared SendPrepare(A2aMessageSendRequest request, IReadOnlyDictionary<string, ToolHandler> handlers)
+    {
+        request = request with { Handle = _handle.Id() };
+        var names = handlers.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
+        var routes = handlers.ToDictionary(h => h.Key, h => h.Value.AsRoute());
+        return new Prepared("ish_ffi_call_with_completion_handlers", IshClient.HandlersPayload("a2a.message.send", request, names), routes, null, 0);
+    }
+}
+
+/// <summary>The ACPServer class: acp.</summary>
+public sealed class ACPServer : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+
+    private ACPServer(IshClient client, HandleCell handle, object? options, object? created)
+    {
+        _client = client;
+        _handle = handle;
+    }
+
+    /// <summary>Creates the handle (`acp.create`) and owns it.</summary>
+    public static ACPServer Create(IshClient client, AcpCreateRequest request, CancellationToken cancellationToken = default)
+    {
+        var response = client.Call<AcpCreateResponse>("acp.create", request, cancellationToken);
+        return new ACPServer(client, new HandleCell(response.Handle, true, "ACPServer"), null, null);
+    }
+
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<ACPServer> CreateAsync(IshClient client, AcpCreateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
+
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static ACPServer Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "ACPServer"), null, null);
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    public AcpHandleRpcResponse HandleRpc(AcpHandleRpcRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<AcpHandleRpcResponse>("acp.handle_rpc", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `HandleRpc`.</summary>
+    public Task<AcpHandleRpcResponse> HandleRpcAsync(AcpHandleRpcRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => HandleRpc(request, cancellationToken));
+
+    public AcpCompleteTurnResponse CompleteTurn(AcpCompleteTurnRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<AcpCompleteTurnResponse>("acp.complete_turn", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `CompleteTurn`.</summary>
+    public Task<AcpCompleteTurnResponse> CompleteTurnAsync(AcpCompleteTurnRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => CompleteTurn(request, cancellationToken));
+
+    public AcpSessionStatusResponse SessionStatus(AcpSessionStatusRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<AcpSessionStatusResponse>("acp.session_status", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `SessionStatus`.</summary>
+    public Task<AcpSessionStatusResponse> SessionStatusAsync(AcpSessionStatusRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => SessionStatus(request, cancellationToken));
+
+    /// <summary>Runs `acp.serve_rpc` with one host handler per registered name (the names `Register` answered).</summary>
+    public AcpServeRpcResponse ServeRpc(AcpServeRpcRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, CancellationToken cancellationToken = default)
+    {
+        var response = Codec.Decode<AcpServeRpcResponse>(_client.RunEntryCall(ServeRpcPrepare(request, handlers), cancellationToken, false));
+        return response;
+    }
+
+    /// <summary>The async form of `ServeRpc`.</summary>
+    public async Task<AcpServeRpcResponse> ServeRpcAsync(AcpServeRpcRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, CancellationToken cancellationToken = default)
+    {
+        var response = Codec.Decode<AcpServeRpcResponse>(await _client.RunEntryCallAsync(ServeRpcPrepare(request, handlers), cancellationToken).ConfigureAwait(false));
+        return response;
+    }
+
+    private Prepared ServeRpcPrepare(AcpServeRpcRequest request, IReadOnlyDictionary<string, ToolHandler> handlers)
+    {
+        request = request with { Handle = _handle.Id() };
+        var names = handlers.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
+        var routes = handlers.ToDictionary(h => h.Key, h => h.Value.AsRoute());
+        return new Prepared("ish_ffi_call_with_completion_handlers", IshClient.HandlersPayload("acp.serve_rpc", request, names), routes, null, 0);
+    }
+}
+

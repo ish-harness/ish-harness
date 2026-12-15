@@ -2,33 +2,27 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) guardrail_configuration (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). agent.run: invalid guardrail configuration. details: kind, message. */
+/** agent.run: invalid guardrail configuration. details: kind, message. */
 public final class GuardrailConfigurationException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'guardrail_configuration': Rust reads the code and details from the failure report of the callback that throws it. */
-  public GuardrailConfigurationException(String message, JsonNode details) {
-    this(message, details, null);
+  /** A GuardrailConfiguration error (code guardrail_configuration). */
+  public GuardrailConfigurationException(String message) {
+    super(message, "guardrail_configuration");
   }
 
-  /** A host-raised failure with code 'guardrail_configuration' and a cause. */
-  public GuardrailConfigurationException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "guardrail_configuration", details, cause);
+  /** A GuardrailConfiguration error (code guardrail_configuration) with its details. */
+  public GuardrailConfigurationException(String message, GuardrailConfigurationDetails details) {
+    super(message, "guardrail_configuration", Json.readMap(Json::asJson).apply(GuardrailConfigurationDetails.encode(details)));
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  GuardrailConfigurationException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
+  GuardrailConfigurationException(String message, String code, Map<String, JsonNode> details) {
+    super(message, code, details);
   }
 
-  /** The details member 'kind', or null when the envelope has none. */
-  public String kind() {
-    return detailText("kind");
-  }
-
-  /** The details member 'message', or null when the envelope has none. */
-  public String detailMessage() {
-    return detailText("message");
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public GuardrailConfigurationDetails typedDetails() {
+    return GuardrailConfigurationDetails.decode(Json.mapOf(Json::same).apply(details));
   }
 }

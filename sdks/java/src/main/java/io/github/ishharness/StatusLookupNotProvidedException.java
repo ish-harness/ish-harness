@@ -2,23 +2,17 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) status_lookup_not_provided (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). A StatusLookup side effect needs the __ish_status_lookup callback and none was registered. */
+/** A StatusLookup side effect needs the __ish_status_lookup callback and none was registered. */
 public final class StatusLookupNotProvidedException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'status_lookup_not_provided': Rust reads the code and details from the failure report of the callback that throws it. */
-  public StatusLookupNotProvidedException(String message, JsonNode details) {
-    this(message, details, null);
+  /** A StatusLookupNotProvided error (code status_lookup_not_provided). */
+  public StatusLookupNotProvidedException(String message) {
+    super(message, "status_lookup_not_provided");
   }
 
-  /** A host-raised failure with code 'status_lookup_not_provided' and a cause. */
-  public StatusLookupNotProvidedException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "status_lookup_not_provided", details, cause);
-  }
-
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  StatusLookupNotProvidedException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
+  StatusLookupNotProvidedException(String message, String code, Map<String, JsonNode> details) {
+    super(message, code, details);
   }
 }

@@ -26,7 +26,7 @@ def main() -> None:
         os.environ.get("ISH_NUGET_PACKAGE_DIR", str(ROOT / "dist" / "nuget"))
     ).resolve()
     required_nugets = {
-        "Ish.Harness.0.1.5.nupkg",
+        "Ish.Harness.0.1.6.nupkg",
     }
     available_nugets = {package.name for package in nuget_source.glob("*.nupkg")}
     missing_nugets = required_nugets - available_nugets
@@ -52,7 +52,7 @@ def main() -> None:
                 "package",
                 "Ish.Harness",
                 "--version",
-                "0.1.5",
+                "0.1.6",
                 "--source",
                 str(nuget_source),
             ],
@@ -64,14 +64,14 @@ def main() -> None:
             "using System.Text.Json.Nodes;\n"
             "using Ish.Harness;\n"
             "var path = Environment.GetEnvironmentVariable(\"ISH_NATIVE_LIBRARY\")!;\n"
-            "using var client = new IshClient(path);\n"
+            "using var client = IshClient.Open(new ClientOptions { NativeLibrary = path });\n"
             "var digest = client.CryptoSha256(new CryptoSha256Request { Text = \"hello\" }).Sha256;\n"
             "if (digest.Length != 64 || !digest.All(Uri.IsHexDigit)) "
             "throw new Exception(\"Installed NuGet package returned an invalid Rust digest.\");\n"
-            "var adapter = new HttpAgentAdapter "
-            "{ RunAsync = (_, _) => ValueTask.FromResult<JsonNode?>(JsonValue.Create(\"ok\")) };\n"
-            "using var server = new AgentHttpServer(client, adapter, new HttpServerOptions { Port = 0 });\n"
-            "var address = server.Start();\n"
+            "using var server = client.OpenHttpServer(new HttpServerOpenRequest { Options = new HttpServerOptions { Port = 0 } }, "
+            "new Dictionary<string, ToolHandler> { [\"run\"] = ToolHandler.Blocking((name, arguments, cancellationToken) => "
+            "System.Text.Json.JsonSerializer.SerializeToElement(\"ok\")) });\n"
+            "var address = server.Start(new HttpServerStartRequest());\n"
             "using var http = new HttpClient();\n"
             "var health = await http.GetFromJsonAsync<JsonNode>(new Uri(address.Url + \"/health\"));\n"
             "if (health?[\"status\"]?.GetValue<string>() != \"ok\") "
@@ -95,7 +95,7 @@ def main() -> None:
   <modelVersion>4.0.0</modelVersion>
   <groupId>smoke</groupId><artifactId>ish-java-package-smoke</artifactId><version>1</version>
   <properties><maven.compiler.release>25</maven.compiler.release><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding></properties>
-  <dependencies><dependency><groupId>io.github.ish-harness</groupId><artifactId>ish-harness</artifactId><version>0.1.5</version></dependency></dependencies>
+  <dependencies><dependency><groupId>io.github.ish-harness</groupId><artifactId>ish-harness</artifactId><version>0.1.6</version></dependency></dependencies>
   <build><plugins><plugin><groupId>org.codehaus.mojo</groupId><artifactId>exec-maven-plugin</artifactId><version>3.5.0</version></plugin></plugins></build>
 </project>
 """,
@@ -106,11 +106,12 @@ def main() -> None:
 
 import io.github.ishharness.CryptoSha256Request;
 import io.github.ishharness.IshClient;
+import io.github.ishharness.ClientOptions;
 
 public final class PackageSmoke {
   public static void main(String[] args) {
-    try (var client = new IshClient(System.getenv("ISH_NATIVE_LIBRARY"))) {
-      String digest = client.cryptoSha256(CryptoSha256Request.builder().text("hello").build()).sha256();
+    try (var client = IshClient.open(new ClientOptions().withNativeLibrary(System.getenv("ISH_NATIVE_LIBRARY")))) {
+      String digest = client.cryptoSha256(new CryptoSha256Request().withText("hello")).sha256();
       if (!digest.matches("[0-9a-f]{64}")) {
         throw new IllegalStateException("Installed Maven package returned an invalid Rust digest.");
       }
@@ -131,8 +132,8 @@ public final class PackageSmoke {
         maven_package_dir = os.environ.get("ISH_MAVEN_PACKAGE_DIR")
         if maven_package_dir:
             package_dir = pathlib.Path(maven_package_dir)
-            package_jar = package_dir / "ish-harness-0.1.5.jar"
-            package_pom = package_dir / "ish-harness-0.1.5.pom"
+            package_jar = package_dir / "ish-harness-0.1.6.jar"
+            package_pom = package_dir / "ish-harness-0.1.6.pom"
             if not package_jar.is_file() or not package_pom.is_file():
                 raise SystemExit(
                     "The Java package smoke requires both the published JAR and POM "
@@ -164,7 +165,7 @@ public final class PackageSmoke {
         )
 
     print(
-        "Clean base NuGet, ASP.NET Core NuGet, and Maven consumers loaded the "
+        "Clean NuGet and Maven consumers loaded the "
         "shared Rust library successfully."
     )
 

@@ -2,33 +2,27 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) cost_configuration (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). agent.run: invalid cost configuration. details: kind, message. */
+/** agent.run: invalid cost configuration. details: kind, message. */
 public final class CostConfigurationException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'cost_configuration': Rust reads the code and details from the failure report of the callback that throws it. */
-  public CostConfigurationException(String message, JsonNode details) {
-    this(message, details, null);
+  /** A CostConfiguration error (code cost_configuration). */
+  public CostConfigurationException(String message) {
+    super(message, "cost_configuration");
   }
 
-  /** A host-raised failure with code 'cost_configuration' and a cause. */
-  public CostConfigurationException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "cost_configuration", details, cause);
+  /** A CostConfiguration error (code cost_configuration) with its details. */
+  public CostConfigurationException(String message, CostConfigurationDetails details) {
+    super(message, "cost_configuration", Json.readMap(Json::asJson).apply(CostConfigurationDetails.encode(details)));
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  CostConfigurationException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
+  CostConfigurationException(String message, String code, Map<String, JsonNode> details) {
+    super(message, code, details);
   }
 
-  /** The details member 'kind', or null when the envelope has none. */
-  public String kind() {
-    return detailText("kind");
-  }
-
-  /** The details member 'message', or null when the envelope has none. */
-  public String detailMessage() {
-    return detailText("message");
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public CostConfigurationDetails typedDetails() {
+    return CostConfigurationDetails.decode(Json.mapOf(Json::same).apply(details));
   }
 }

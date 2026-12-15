@@ -67,8 +67,6 @@ def type_name(sdk: str, canonical: str, *, interface: bool = False) -> str:
     base = to_pascal(canonical)
     if sdk == "csharp" and interface:
         return "I" + base
-    if sdk == "go" and canonical == "ish_client":
-        return "Client"
     if sdk == "go" and canonical == "ish_error":
         return "Error"
     return base
@@ -304,7 +302,6 @@ class AgentCallForm:
 class AgentRequestContract:
     type: str
     rust_compose_operation: str
-    rust_planner_operation: str
     host_fields: tuple[str, ...]
     registrations: tuple[AgentRegistration, ...]
     call_forms: tuple[AgentCallForm, ...]
@@ -400,7 +397,6 @@ class SurfaceSpec:
         agent_contract = AgentRequestContract(
             type=raw_contract["type"],
             rust_compose_operation=raw_contract["rust_compose_operation"],
-            rust_planner_operation=raw_contract["rust_planner_operation"],
             host_fields=host_fields,
             registrations=regs,
             call_forms=call_forms,
@@ -513,7 +509,7 @@ class SurfaceSpec:
         if doc["error_catalog"]["codes"] != expected_codes:
             _fail("$.error_catalog.codes", "does not exactly match the Rust error catalog")
         contract = doc["agent_request_contract"]
-        for key in ("rust_compose_operation", "rust_planner_operation"):
+        for key in ("rust_compose_operation",):
             if contract[key] not in operations:
                 _fail(f"$.agent_request_contract.{key}", f"unknown operation {contract[key]!r}")
 

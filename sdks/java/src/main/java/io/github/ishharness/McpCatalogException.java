@@ -2,23 +2,17 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) catalog_page_limit, catalog_cursor_repeated (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). MCP catalog pagination reached its page limit (mcp.client.catalog_continue with pages_returned at max_catalog_pages, or an MCP client listing a catalog). The error text is 'MCP catalog exceeded the &lt;n&gt;-page limit'. An MCP catalog returned a pagination cursor it had already returned (mcp.client.catalog_continue, or an MCP client listing a catalog). The error text is 'MCP catalog returned a repeated pagination cursor'. */
+/** MCP catalog pagination reached its page limit (mcp.client.catalog_continue with pages_returned at max_catalog_pages, or an MCP client listing a catalog). The error text is 'MCP catalog exceeded the &lt;n&gt;-page limit'. */
 public final class McpCatalogException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'catalog_page_limit': Rust reads the code and details from the failure report of the callback that throws it. */
-  public McpCatalogException(String message, JsonNode details) {
-    this(message, details, null);
+  /** A McpCatalog error (code catalog_page_limit). */
+  public McpCatalogException(String message) {
+    super(message, "catalog_page_limit");
   }
 
-  /** A host-raised failure with code 'catalog_page_limit' and a cause. */
-  public McpCatalogException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "catalog_page_limit", details, cause);
-  }
-
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  McpCatalogException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
+  McpCatalogException(String message, String code, Map<String, JsonNode> details) {
+    super(message, code, details);
   }
 }

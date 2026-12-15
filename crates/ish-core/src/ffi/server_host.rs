@@ -16,7 +16,8 @@
 //!   failed or its client left. A producer error ends the stream with an error frame.
 //! * `approval_lookup` `{snapshot_id}` and `approval_resume` `{snapshot_id, approved, feedback}`
 //!   return the JSON to send with status 200.
-//! * `on_approval_required` `{snapshot_id, reason, action, message}` is an optional notification, called
+//! * `on_approval_required` `{snapshot_id, reason, action, message, details}` (`details`: the details object of the
+//!   ApprovalRequired error the host raises, `{kind: "approval_required", snapshot_id, reason, action}`) is an optional notification, called
 //!   only when it is listed in `registered_handlers`.
 //! * `__ish_http_write` is the listener's own response sink for streams: Rust writes the head
 //!   once, then each frame as it is produced.
@@ -996,8 +997,11 @@ impl Server<'_> {
             .is_some_and(|names| names.contains("on_approval_required"))
         {
             // `message` is Rust's approval text, the message of the SDK's ApprovalRequired error.
+            // `details` is the details object of the SDK's ApprovalRequired error, ready to use.
             let hook = json!({"snapshot_id": snapshot_id, "reason": reason, "action": action,
-                              "message": ish_data_plane::host_error::approval_required_text(reason)});
+                              "message": ish_data_plane::host_error::approval_required_text(reason),
+                              "details": {"kind": "approval_required", "snapshot_id": snapshot_id,
+                                          "reason": reason, "action": action}});
             if let Err(message) = self.call("on_approval_required", &hook) {
                 return server_error(message);
             }
@@ -2009,7 +2013,9 @@ mod tests {
         assert_eq!(
             host.calls.lock()[1].1,
             json!({"snapshot_id": "snap-9", "reason": "needs a human", "action": {"name": "deploy"},
-                   "message": "Approval required: needs a human"})
+                   "message": "Approval required: needs a human",
+                   "details": {"kind": "approval_required", "snapshot_id": "snap-9",
+                               "reason": "needs a human", "action": {"name": "deploy"}}})
         );
         let sent = sent.lock();
         assert_eq!(sent.len(), 1);

@@ -2,28 +2,27 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) file_not_found (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). context.file.read: the artifact does not exist ("Artifact '&lt;name&gt;' not found.", repeated in details.message); skills.read_reference: no such reference file (text 'FileNotFoundError: &lt;message&gt;', details.message is the bare message). */
+/** context.file.read: the artifact does not exist ("Artifact '&lt;name&gt;' not found.", repeated in details.message); skills.read_reference: no such reference file (text 'FileNotFoundError: &lt;message&gt;', details.message is the bare message). */
 public final class FileNotFoundException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'file_not_found': Rust reads the code and details from the failure report of the callback that throws it. */
-  public FileNotFoundException(String message, JsonNode details) {
-    this(message, details, null);
+  /** A FileNotFound error (code file_not_found). */
+  public FileNotFoundException(String message) {
+    super(message, "file_not_found");
   }
 
-  /** A host-raised failure with code 'file_not_found' and a cause. */
-  public FileNotFoundException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "file_not_found", details, cause);
+  /** A FileNotFound error (code file_not_found) with its details. */
+  public FileNotFoundException(String message, FileNotFoundDetails details) {
+    super(message, "file_not_found", Json.readMap(Json::asJson).apply(FileNotFoundDetails.encode(details)));
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  FileNotFoundException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
+  FileNotFoundException(String message, String code, Map<String, JsonNode> details) {
+    super(message, code, details);
   }
 
-  /** The details member 'message', or null when the envelope has none. */
-  public String detailMessage() {
-    return detailText("message");
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public FileNotFoundDetails typedDetails() {
+    return FileNotFoundDetails.decode(Json.mapOf(Json::same).apply(details));
   }
 }

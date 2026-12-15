@@ -2,43 +2,27 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) subagent_cycle (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). A delegation was refused because the agent is already in the delegation chain. The error text is 'Circular subagent delegation detected: &lt;a -&gt; b -&gt; a&gt;'. details: depth, max_depth, chain, and target_agent (the agent whose delegation closed the cycle) when Rust's guard refused it. */
+/** A delegation was refused because the agent is already in the delegation chain. The error text is 'Circular subagent delegation detected: &lt;a -&gt; b -&gt; a&gt;'. details: depth, max_depth, chain, and target_agent (the agent whose delegation closed the cycle) when Rust's guard refused it. */
 public final class CircularDelegationException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'subagent_cycle': Rust reads the code and details from the failure report of the callback that throws it. */
-  public CircularDelegationException(String message, JsonNode details) {
-    this(message, details, null);
+  /** A CircularDelegation error (code subagent_cycle). */
+  public CircularDelegationException(String message) {
+    super(message, "subagent_cycle");
   }
 
-  /** A host-raised failure with code 'subagent_cycle' and a cause. */
-  public CircularDelegationException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "subagent_cycle", details, cause);
+  /** A CircularDelegation error (code subagent_cycle) with its details. */
+  public CircularDelegationException(String message, CircularDelegationDetails details) {
+    super(message, "subagent_cycle", Json.readMap(Json::asJson).apply(CircularDelegationDetails.encode(details)));
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  CircularDelegationException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
+  CircularDelegationException(String message, String code, Map<String, JsonNode> details) {
+    super(message, code, details);
   }
 
-  /** The details member 'depth', or null when the envelope has none. */
-  public Long depth() {
-    return detailLong("depth");
-  }
-
-  /** The details member 'max_depth', or null when the envelope has none. */
-  public Long maxDepth() {
-    return detailLong("max_depth");
-  }
-
-  /** The details member 'chain', or null when the envelope has none. */
-  public JsonNode chain() {
-    return detail("chain");
-  }
-
-  /** The details member 'target_agent', or null when the envelope has none. */
-  public String targetAgent() {
-    return detailText("target_agent");
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public CircularDelegationDetails typedDetails() {
+    return CircularDelegationDetails.decode(Json.mapOf(Json::same).apply(details));
   }
 }

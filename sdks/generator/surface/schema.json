@@ -25,13 +25,12 @@
     },
     "agent_request_contract": {
       "type": "object",
-      "required": ["type", "applies_to", "rule", "rust_compose_operation", "rust_planner_operation"],
+      "required": ["type", "applies_to", "rule", "rust_compose_operation"],
       "properties": {
         "type": {"const": "agent_request"},
         "applies_to": {"type": "array", "items": {"type": "string"}},
         "rule": {"type": "string"},
         "rust_compose_operation": {"type": "string"},
-        "rust_planner_operation": {"type": "string"},
         "host_fields": {"type": "array", "items": {"type": "string", "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"}},
         "registrations": {
           "type": "array",

@@ -73,7 +73,7 @@ types for every schema-covered operation (enums as named string types), one publ
 (13 creators, 118 handle-taking requests; typed methods for the schema-covered ones), the `Error` type, the
 full C bridge, 17 callback entry-point methods (the `_cancelable` twins are merged and chosen from the
 `context`), the `Callbacks` struct and its adapters, and `RequestTypes`/`ResponseTypes` registries.
-Operations without a schema would get `func (c *Client) X(payload map[string]any) (json.RawMessage, error)`
+Operations without a schema would get `func (c *IshClient) X(payload map[string]any) (json.RawMessage, error)`
 and be listed in `go/NEEDS_SCHEMA.txt` (also exported as `ish.NeedsSchema`); that list is now empty. Responses whose
 schema is not a JSON object (`context.compact_messages`, `mcp.client.result`, `security.masker.unmask_nested`) have no
 named type in any SDK: Go returns `json.RawMessage`, C# `JsonElement`, Java `JsonNode`, Python and TypeScript the JSON
@@ -95,7 +95,7 @@ Not derivable from the specs, so stored as small tables in `generate.py` (each i
 
 ## Kernel
 
-`kernel/kernel.go`: **155 counted lines** under the one `KERNEL_CAP` (183) of `check_generated.py`, the same cap for every
+`kernel/kernel.go`: **155 counted lines**, which exceeds the one hard `HAND_WRITTEN_CAP` (150, kernel plus glue) of `check_generated.py` and must shrink; the same cap for every
 SDK, 0 lines of C.
 
 It does what the completion model needs and nothing else: carry bytes (`Call`), run one completion session (`Run`: each
@@ -179,7 +179,7 @@ The 774 generator lines are the new place where host-specific code lives; they a
 | Existing | Generated |
 |---|---|
 | `NewClient()`, `NewClientWithOptions(ClientOptions{LibraryPath})` | `ish.NewClient(path)` |
-| `(*IshClient).Invoke(op, payload any) (map[string]any, error)`, `InvokeRaw` | `(*Client).Invoke(op, payload any) (json.RawMessage, error)` |
+| `(*IshClient).Invoke(op, payload any) (map[string]any, error)`, `InvokeRaw` | `(*IshClient).Invoke(op, payload any) (json.RawMessage, error)` |
 | `AbiSchema(op string) (map[string]any, error)` | `AbiSchema(AbiSchemaRequest) (*AbiSchemaResponse, error)` |
 | `IshError{Message, Code, ResponseJSON, Cause}` | `ish.Error{Code, Details}` with `Error()`, `Unwrap()` (the cause), `CallbackID()`/`CallbackKind()`/`CallbackName()` and `ish.NewError(message, code, details, cause)` |
 | `HostModelProvider func(ctx, map) (map, error)` | `Callbacks.Model func(map) (any, error)` (no `ctx`) |
@@ -264,7 +264,7 @@ conventions per callback kind) is still a table in `generate.py`; only the stora
 ## C# target
 
 The same generator (`generator/spec.py` reads the specs, `generator/targets/{go,csharp}.py` emit) also produces a C# SDK
-under `csharp/`, namespace and assembly `Ish.Harness` (NuGet package id `Ish.Harness`, 0.1.5, project `csharp/Ish.Harness.csproj`;
+under `csharp/`, namespace and assembly `Ish.Harness` (NuGet package id `Ish.Harness`, 0.1.6, project `csharp/Ish.Harness.csproj`;
 `generator/targets/csharp_agent.py` emits the host-side agent adapter). The Go output is unchanged by the refactor (`generate.py --check`).
 
 | Path | What | Hand-written? |
@@ -297,13 +297,13 @@ generated typed handles and facades already cover, so no behaviour was left out 
 ## Java target
 
 The same generator emits a Java 25 (FFM, `java.lang.foreign`) SDK under `java/`, package `io.github.ishharness`
-(`generator/targets/java.py`, `java_agent.py`, `java_templates/`). Maven project (coordinates `io.github.ish-harness:ish-harness:0.1.5`,
+(`generator/targets/java.py`, `java_agent.py`, `java_templates/`). Maven project (coordinates `io.github.ish-harness:ish-harness:0.1.6`,
 with license, scm, developer, source and javadoc plugins and the `maven-central-release` profile), Jackson for JSON.
 `generate.py --check` covers it.
 
 | Path | What | Hand-written? |
 |---|---|---|
-| `java/src/main/java/.../kernel/Kernel.java` | `call`, completion `session`/`retain` with per-request cancellation, cancellation bridge | **yes (the kernel, under the one `KERNEL_CAP` of `check_generated.py`)** |
+| `java/src/main/java/.../kernel/Kernel.java` | `call`, completion `session`/`retain` with per-request cancellation, cancellation bridge | **yes (the kernel, under the one hard `HAND_WRITTEN_CAP` of `check_generated.py`)** |
 | `java/src/main/java/.../ffi/NativeLib.java` | downcall handles and the one completion upcall stub from `ish.h` | generated |
 | `java/src/main/java/.../ffi/NativeLocator.java` | library lookup: explicit path, `ISH_NATIVE_LIBRARY`, `java.library.path`, jar extraction of `native/<os-arch>/` | generated |
 | `java/src/main/java/.../IshClient.java`, `Agent.java`, `ModelCascade.java`, `DataPlanePolicyEngine.java`, `TransactionalSideEffect.java` | the agent-run adapter: `AgentRequest` builder, tool table feeding `registered_tools`, host subagents over `__ish_host_subagent`, delegation propagation, result encoding, run/stream and their `...Async` forms, policy bindings, cancellation token | generated (from `java_templates/`) |

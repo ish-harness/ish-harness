@@ -8,8 +8,8 @@ import sys
 import sysconfig
 from pathlib import Path
 
-from ish import Agent, AgentRequest, HostModelProvider, ModelResponse, _ish_core, _kernel
-from ish._native import ABI_MAJOR, ABI_MINOR
+from ish import AgentHandlers, AgentRunRequest, ClientOptions, IshClient, ModelHandler, ModelResponse, _kernel
+from ish._kernel import ABI_MAJOR, ABI_MINOR
 
 
 def _under(path: Path, parent: Path) -> bool:
@@ -21,13 +21,15 @@ def _under(path: Path, parent: Path) -> bool:
 
 
 async def _run_agent() -> None:
-    model = HostModelProvider(
-        lambda _request: ModelResponse(content="installed wheel works")
-    )
-    agent = Agent(request=AgentRequest(agent_name="wheel_smoke", model_provider=model))
-    result = await agent.run_async("Reply with the smoke test phrase.")
+    model = ModelHandler.blocking(lambda _request, _chunks, _cancel: ModelResponse(content="installed wheel works"))
+    client = IshClient.open(ClientOptions())
+    try:
+        request = AgentRunRequest(agent_name="wheel_smoke", user_prompt="Reply with the smoke test phrase.")
+        result = await client.agent_run_async(request, AgentHandlers(model=model))
+    finally:
+        client.close()
     if result.content != "installed wheel works":
-        raise SystemExit(f"Unexpected Agent.run output: {result.content!r}")
+        raise SystemExit(f"Unexpected agent run output: {result.content!r}")
 
 
 def main() -> None:
@@ -36,10 +38,10 @@ def main() -> None:
     site_packages = Path(sysconfig.get_paths()["purelib"]).resolve()
     platlib = Path(sysconfig.get_paths()["platlib"]).resolve()
     package_path = Path(__import__("ish").__file__).resolve()
-    layer_path = Path(_ish_core.__file__).resolve()
-    library = _kernel.lib()
+    layer_path = Path(_kernel.__file__).resolve()
+    library = _kernel.load_native(None)
     library_path = Path(library._name).resolve()
-    for name, path in (("ish", package_path), ("_ish_core", layer_path), ("libish_core", library_path)):
+    for name, path in (("ish", package_path), ("_kernel", layer_path), ("libish_core", library_path)):
         if not (_under(path, site_packages) or _under(path, platlib)):
             raise SystemExit(f"{name} loaded from {path}, outside installed site-packages {site_packages}")
     if library_path.parent.name != "_native":

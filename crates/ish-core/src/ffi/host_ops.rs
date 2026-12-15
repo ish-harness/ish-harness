@@ -112,8 +112,14 @@ pub(super) fn dispatch(
     host: &dyn HostCall,
 ) -> Option<Result<Value, String>> {
     match op {
-        "mcp.server.handle" => Some(mcp_server_handle(args, host)),
-        "mcp.server.serve_stdio" => Some(mcp_server_serve_stdio(args, host)),
+        "mcp.server.handle" => Some(
+            super::mcp::server_call_request(op, args, reg)
+                .and_then(|request| mcp_server_handle(&request, host)),
+        ),
+        "mcp.server.serve_stdio" => Some(
+            super::mcp::server_call_request(op, args, reg)
+                .and_then(|request| mcp_server_serve_stdio(&request, host)),
+        ),
         "a2a.message.send" => Some(a2a_message_send(args, reg, host)),
         "acp.serve_rpc" => Some(acp_serve_rpc(args, reg, host)),
         "data_policy.engine.check" => Some(data_policy_engine_check(args, reg, host)),
@@ -1019,20 +1025,53 @@ mod tests {
         response["data"]["handle"].as_str().unwrap().to_owned()
     }
 
+    /// A new MCP server holding the test catalog (a repeated tool name: the first one wins).
+    fn mcp_server() -> String {
+        let call = |op: &str, request: Value| -> Value {
+            let out: Value =
+                serde_json::from_str(&ish_invoke_json(op, &request.to_string())).unwrap();
+            assert_eq!(out["ok"], true, "{op}: {out}");
+            out["data"].clone()
+        };
+        let handle = call(
+            "mcp.server.create",
+            json!({"server_name": "t", "server_version": "1", "instructions": "be kind"}),
+        )["handle"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        for (kind, descriptor) in [
+            (
+                "tool",
+                json!({"name": "echo", "description": "first", "inputSchema": {"type": "object"}}),
+            ),
+            (
+                "tool",
+                json!({"name": "echo", "description": "second duplicate"}),
+            ),
+            (
+                "resource",
+                json!({"uri": "file:///a", "name": "a", "mimeType": "text/plain"}),
+            ),
+            (
+                "template",
+                json!({"uriTemplate": "file:///t/{id}", "name": "t"}),
+            ),
+            (
+                "prompt",
+                json!({"name": "greet", "description": "hello", "arguments": [{"name": "who"}]}),
+            ),
+        ] {
+            call(
+                "mcp.server.register",
+                json!({"handle": handle, "kind": kind, "descriptor": descriptor, "has_handler": true}),
+            );
+        }
+        handle
+    }
+
     fn mcp_payload(request: Value) -> Value {
-        json!({
-            "request": request,
-            "server_name": "t",
-            "server_version": "1",
-            "instructions": "be kind",
-            "tools": [
-                {"name": "echo", "description": "first", "inputSchema": {"type": "object"}},
-                {"name": "echo", "description": "second duplicate"},
-            ],
-            "resources": [{"uri": "file:///a", "name": "a", "mimeType": "text/plain"}],
-            "resource_templates": [{"uriTemplate": "file:///t/{id}", "name": "t"}],
-            "prompts": [{"name": "greet", "description": "hello", "arguments": [{"name": "who"}]}],
-        })
+        json!({"request": request, "handle": mcp_server()})
     }
 
     fn rpc(id: i64, method: &str, params: Value) -> Value {
@@ -1315,19 +1354,41 @@ mod tests {
     #[test]
     fn mcp_rejects_malformed_payloads_and_needs_a_host_for_callbacks() {
         let host = Mock::new(|_, _| Ok(Value::Null));
-        assert!(run("mcp.server.handle", json!({}), &host)
-            .unwrap_err()
-            .contains("requires request"));
+        assert!(
+            run("mcp.server.handle", json!({"handle": mcp_server()}), &host)
+                .unwrap_err()
+                .contains("requires request")
+        );
         let mut payload = mcp_payload(rpc(1, "tools/list", json!({})));
         payload["registered_handlers"] = json!([1]);
         assert!(run("mcp.server.handle", payload, &host)
             .unwrap_err()
             .contains("registered_handlers"));
+        // The call needs the server handle; a catalog in the call itself is not read.
+        for op in ["mcp.server.handle", "mcp.server.serve_stdio"] {
+            let missing = run(
+                op,
+                json!({"request": rpc(1, "tools/list", json!({}))}),
+                &host,
+            )
+            .unwrap_err();
+            assert!(missing.contains("needs a string handle"), "{op}: {missing}");
+            let unknown = run(op, json!({"handle": "mcp_server_missing"}), &host).unwrap_err();
+            assert!(
+                unknown.contains("Invalid MCP server handle"),
+                "{op}: {unknown}"
+            );
+        }
         let mut payload = mcp_payload(rpc(1, "tools/list", json!({})));
-        payload["tools"] = json!([{"description": "no name"}]);
-        assert!(run("mcp.server.handle", payload, &host)
-            .unwrap_err()
-            .contains("requires a string name"));
+        payload["tools"] = json!([{"name": "inline-only"}]);
+        let listed = run("mcp.server.handle", payload, &host).unwrap();
+        let names: Vec<_> = listed["response"]["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tool| tool["name"].clone())
+            .collect();
+        assert_eq!(names, [json!("echo")]);
         // Plain ish_invoke_json: a callback is needed but no host is attached.
         let request = rpc(2, "tools/call", json!({"name": "echo", "arguments": {}}));
         let response: Value = serde_json::from_str(&ish_invoke_json(
@@ -1510,7 +1571,7 @@ mod tests {
             json!({"jsonrpc": "2.0", "id": 7, "error": {
                 "code": -32603,
                 "message": "Agent turn failed: boom",
-                "data": {"sessionId": "sess_1", "type": "ValueError", "code": "invalid_argument"},
+                "data": {"sessionId": "sess_1", "code": "invalid_argument"},
             }})
         );
     }

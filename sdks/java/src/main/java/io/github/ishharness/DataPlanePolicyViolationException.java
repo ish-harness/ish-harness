@@ -2,63 +2,27 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) host_handle_access_denied, data_plane_policy_violation (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). agent.run: a data-plane access check denied a handle. details: kind='host_handle_access', access='denied', calling_agent, target_tool, resource, handle. agent.run: an untyped DataPlanePolicyViolationError. details: kind='other', error_class, message (without the class prefix). An agent run raises it in Python as a RuntimeError (IshError) with the envelope text, as 0.1.2 did. */
+/** agent.run: a data-plane access check denied a handle. details: kind='host_handle_access', access='denied', calling_agent, target_tool, resource, handle. */
 public final class DataPlanePolicyViolationException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'host_handle_access_denied': Rust reads the code and details from the failure report of the callback that throws it. */
-  public DataPlanePolicyViolationException(String message, JsonNode details) {
-    this(message, details, null);
+  /** A DataPlanePolicyViolation error (code host_handle_access_denied). */
+  public DataPlanePolicyViolationException(String message) {
+    super(message, "host_handle_access_denied");
   }
 
-  /** A host-raised failure with code 'host_handle_access_denied' and a cause. */
-  public DataPlanePolicyViolationException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "host_handle_access_denied", details, cause);
+  /** A DataPlanePolicyViolation error (code host_handle_access_denied) with its details. */
+  public DataPlanePolicyViolationException(String message, DataPlanePolicyViolationDetails details) {
+    super(message, "host_handle_access_denied", Json.readMap(Json::asJson).apply(DataPlanePolicyViolationDetails.encode(details)));
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  DataPlanePolicyViolationException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
+  DataPlanePolicyViolationException(String message, String code, Map<String, JsonNode> details) {
+    super(message, code, details);
   }
 
-  /** The details member 'kind', or null when the envelope has none. */
-  public String kind() {
-    return detailText("kind");
-  }
-
-  /** The details member 'access', or null when the envelope has none. */
-  public String access() {
-    return detailText("access");
-  }
-
-  /** The details member 'calling_agent', or null when the envelope has none. */
-  public String callingAgent() {
-    return detailText("calling_agent");
-  }
-
-  /** The details member 'target_tool', or null when the envelope has none. */
-  public String targetTool() {
-    return detailText("target_tool");
-  }
-
-  /** The details member 'resource', or null when the envelope has none. */
-  public String resource() {
-    return detailText("resource");
-  }
-
-  /** The details member 'handle', or null when the envelope has none. */
-  public String handle() {
-    return detailText("handle");
-  }
-
-  /** The details member 'error_class', or null when the envelope has none. */
-  public String errorClass() {
-    return detailText("error_class");
-  }
-
-  /** The details member 'message', or null when the envelope has none. */
-  public String detailMessage() {
-    return detailText("message");
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public DataPlanePolicyViolationDetails typedDetails() {
+    return DataPlanePolicyViolationDetails.decode(Json.mapOf(Json::same).apply(details));
   }
 }

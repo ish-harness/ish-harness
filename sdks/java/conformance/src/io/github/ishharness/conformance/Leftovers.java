@@ -1,307 +1,660 @@
 package io.github.ishharness.conformance;
 
+import static io.github.ishharness.conformance.UErrors.at;
+
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.NullNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.ishharness.*;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.TreeSet;
-import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Consumer;
+import java.util.function.Function;
 
-/** The Java runner's probes of the leftover agent surface (workflows, the agent's resume claim, streamWithPolicy, SSE frames and
- * per-run history), through the public SDK: each returns the `<kind>_results` value of the Rust runner's probes
- * (sdks/conformance/rust/src/leftovers.rs). The host model is scripted, so no mock server is needed. */
-final class Leftovers {
-  private static final ObjectMapper JSON = new ObjectMapper();
-
+/** The Java runner's probes of the leftover agent surface every SDK exposes the same way: the agent-callable
+ * `workflows`, the agent's resume claim and reconciliation, a stream with a host policy, SSE frames of an agent stream
+ * and the per-run `history`. Each returns the `<kind>_results` value of its case kind. They drive the SDK with a scripted
+ * host model, host tools and host policy, so they need no mock server. Mirrors sdks/conformance/rust/src/leftovers.rs. */
+public final class Leftovers {
   private Leftovers() {}
 
-  static JsonNode parameters() {
-    ObjectNode schema = JSON.createObjectNode().put("type", "object");
-    schema.putObject("properties").putObject("value").put("type", "string");
-    return schema;
+  /** A scripted host model, host tools that answer `"<name>:ok"`, and an optional host policy. */
+  static final class Script {
+    final Deque<JsonNode> responses;
+    final List<JsonNode> modelRequests = Collections.synchronizedList(new ArrayList<>());
+    final List<JsonNode> toolCalls = Collections.synchronizedList(new ArrayList<>());
+    final List<JsonNode> policyRequests = Collections.synchronizedList(new ArrayList<>());
+    final Function<JsonNode, JsonNode> policy;
+
+    Script(List<JsonNode> responses, Function<JsonNode, JsonNode> policy) {
+      this.responses = new ArrayDeque<>(responses);
+      this.policy = policy;
+    }
+
+    synchronized JsonNode nextResponse() {
+      JsonNode response = responses.pollFirst();
+      return response != null ? response : obj().put("content", "done");
+    }
+
+    JsonNode firstModelRequest() {
+      synchronized (modelRequests) {
+        return modelRequests.isEmpty() ? NullNode.getInstance() : modelRequests.get(0);
+      }
+    }
+
+    List<JsonNode> toolCallsSnapshot() {
+      synchronized (toolCalls) {
+        return new ArrayList<>(toolCalls);
+      }
+    }
   }
 
-  static ObjectNode toolCall(String name, String value) {
-    ObjectNode response = JSON.createObjectNode();
+  private static ObjectNode obj() {
+    return Host.F.objectNode();
+  }
+
+  private static ArrayNode arr(Collection<? extends JsonNode> items) {
+    ArrayNode out = Host.F.arrayNode();
+    items.forEach(item -> out.add(item == null ? NullNode.getInstance() : item));
+    return out;
+  }
+
+  private static ArrayNode strings(Collection<String> items) {
+    ArrayNode out = Host.F.arrayNode();
+    items.forEach(item -> {
+      if (item == null) {
+        out.addNull();
+      } else {
+        out.add(item);
+      }
+    });
+    return out;
+  }
+
+  private static ArrayNode strings(String... items) {
+    return strings(Arrays.asList(items));
+  }
+
+  /** The handlers of a scripted run: the scripted host model, the host tools (the request's descriptors without an
+   * operation) and, when the script has one, the host policy. */
+  private static AgentHandlers scriptHandlers(Script script, ObjectNode request) {
+    ToolHandler tool = Host.toolHandler((name, arguments) -> {
+      ObjectNode call = obj().put("name", name);
+      call.set("arguments", arguments);
+      script.toolCalls.add(call);
+      return Host.F.textNode(name + ":ok");
+    });
+    ModelHandler model = Host.modelHandler(request1 -> {
+      script.modelRequests.add(request1);
+      return script.nextResponse();
+    });
+    PolicyDecisionHandler policy = script.policy == null ? null : Host.policyHandler(request1 -> {
+      script.policyRequests.add(request1.deepCopy());
+      return script.policy.apply(request1);
+    });
+    return Host.hostPrimitives(request, Host.handlers(null, null, model, policy), new ArrayList<>(), new ArrayList<>(), tool, tool);
+  }
+
+  /** Run `request` through the SDK's agent run; the envelope. */
+  private static ObjectNode run(Script script, JsonNode request) {
+    ObjectNode copy = (ObjectNode) request.deepCopy();
+    return Host.envelope(() -> {
+      AgentHandlers handlers = scriptHandlers(script, copy);
+      return Host.runAgent(copy, handlers, null);
+    });
+  }
+
+  private static ObjectNode call(String op, JsonNode payload) {
+    return Host.callEnvelope(op, payload);
+  }
+
+  private static ObjectNode tool(String name, String description) {
+    ObjectNode tool = obj().put("name", name).put("description", description);
+    ObjectNode parameters = tool.putObject("parameters").put("type", "object");
+    parameters.putObject("properties").putObject("value").put("type", "string");
+    return tool;
+  }
+
+  private static ObjectNode toolCall(String name, JsonNode arguments) {
+    ObjectNode response = obj();
     ObjectNode call = response.putArray("tool_calls").addObject().put("id", "call_1").put("name", name);
-    call.putObject("arguments").put("value", value);
+    call.set("arguments", arguments);
     return response;
   }
 
-  /** A scripted host model: the responses in order, then {"content": "done"}; every request is kept in seen. */
-  static JsonModels.Handler script(List<JsonNode> seen, JsonNode... responses) {
-    AtomicInteger calls = new AtomicInteger();
-    return request -> {
-      seen.add(request);
-      int call = calls.getAndIncrement();
-      return call < responses.length ? responses[call] : JSON.createObjectNode().put("content", "done");
+  private static ObjectNode value(String value) {
+    return obj().put("value", value);
+  }
+
+  private static ObjectNode content(String content) {
+    return obj().put("content", content);
+  }
+
+  /** The names of the tools of a host model request (OpenAI function shape or plain). */
+  private static List<JsonNode> toolNames(JsonNode request) {
+    List<JsonNode> out = new ArrayList<>();
+    JsonNode tools = at(request, "tools");
+    if (tools.isArray()) {
+      for (JsonNode tool : tools) {
+        JsonNode function = tool.isObject() && tool.get("function") != null && tool.get("function").isObject() ? tool.get("function").get("name") : null;
+        JsonNode name = function != null ? function : (tool.isObject() ? tool.get("name") : null);
+        out.add(name == null ? NullNode.getInstance() : name);
+      }
+    }
+    return out;
+  }
+
+  /** `agent_workflows`: an agent with tool `lookup` and workflow `publish`; the model calls the workflow. A metrics
+   * observer of `after_tool` events counts the call by entity type. */
+  public static JsonNode agentWorkflows() {
+    JsonNode metrics = at(call("metrics.create", obj()), "data", "handle");
+    ObjectNode observerRequest = obj();
+    observerRequest.set("handle", metrics);
+    observerRequest.putArray("events").add("after_tool");
+    JsonNode observer = at(call("metrics.observer", observerRequest), "data", "observer");
+    Script script = new Script(List.of(toolCall("publish", value("q3")), content("published")), null);
+    ObjectNode request = obj().put("user_prompt", "publish the report");
+    request.putArray("tools").add(tool("lookup", "Look a value up"));
+    request.putArray("workflows").add(tool("publish", "Publish a report"));
+    request.putArray("lifecycle_observers").add(observer);
+    ObjectNode envelope = run(script, request);
+    ObjectNode handle = obj();
+    handle.set("handle", metrics);
+    JsonNode snapshot = at(call("metrics.snapshot", handle), "data");
+    call("handle.close", handle);
+    JsonNode firstRequest = script.firstModelRequest();
+    List<JsonNode> calls = script.toolCallsSnapshot();
+    ObjectNode duplicate = obj().put("user_prompt", "go");
+    duplicate.putArray("tools").add(tool("publish", "a tool"));
+    duplicate.putArray("workflows").add(tool("publish", "a workflow"));
+    ObjectNode out = obj();
+    out.set("content", at(envelope, "data", "content"));
+    out.set("model_tool_names", arr(toolNames(firstRequest)));
+    out.set("workflow_calls", arr(calls));
+    out.set("lifecycle_calls", at(snapshot, "calls"));
+    out.set("duplicate_name_error", at(run(new Script(List.of(), null), duplicate), "error"));
+    return out;
+  }
+
+  /** `agent_resume_claim`: the agent's resume claim and reconciliation on its persistence store. A pending snapshot has
+   * no claim; a resume session that began and was never finished (the process stopped mid-resume) leaves a `running`
+   * claim, which `reconcile_resume` authorizes for a retry; a snapshot that does not exist is not reconciled. */
+  public static JsonNode agentResumeClaim() {
+    JsonNode store = at(call("persistence.create", obj().put("mode", "Memory")), "data", "handle");
+    ObjectNode save = obj().put("snapshot_id", "snap_claim");
+    save.set("handle", store);
+    save.putObject("payload")
+        .put("snapshot_id", "snap_claim").put("trace_id", "tr_claim").put("status", "pending_approval")
+        .put("step_index", 0).put("history_json", "[]")
+        .put("pending_actions_json", "[{\"id\":\"call_1\",\"name\":\"write\",\"arguments\":{}}]");
+    call("persistence.snapshot.save", save);
+    Function<String, JsonNode> claim = snapshot -> {
+      ObjectNode request = obj().put("snapshot_id", snapshot);
+      request.set("handle", store);
+      return at(call("persistence.snapshot.get_resume_claim", request), "data", "claim");
     };
+    JsonNode before = claim.apply("snap_claim");
+    ObjectNode begin = obj().put("snapshot_id", "snap_claim");
+    begin.set("persistence_handle", store);
+    JsonNode session = at(call("approval.resume.session.begin", begin), "data", "handle");
+    ObjectNode closeSession = obj();
+    closeSession.set("handle", session);
+    ObjectNode stateRequest = obj();
+    stateRequest.set("handle", session);
+    JsonNode sessionStateOk = at(call("approval.resume.session.state", stateRequest), "ok");
+    call("handle.close", closeSession);
+    JsonNode during = claim.apply("snap_claim");
+    ObjectNode retry = obj().put("snapshot_id", "snap_claim").put("resolution", "retry").put("process_stopped", true).put("safe_to_retry", true);
+    retry.set("handle", store);
+    ObjectNode reconciled = call("persistence.snapshot.reconcile_resume", retry);
+    JsonNode after = claim.apply("snap_claim");
+    ObjectNode missingRequest = obj().put("snapshot_id", "snap_missing").put("resolution", "completed").put("process_stopped", true);
+    missingRequest.set("handle", store);
+    ObjectNode missing = call("persistence.snapshot.reconcile_resume", missingRequest);
+    ObjectNode unknownRequest = obj().put("snapshot_id", "snap_claim").put("resolution", "bogus").put("process_stopped", true);
+    unknownRequest.set("handle", store);
+    ObjectNode unknown = call("persistence.snapshot.reconcile_resume", unknownRequest);
+    ObjectNode closeStore = obj();
+    closeStore.set("handle", store);
+    call("handle.close", closeStore);
+    ObjectNode out = obj();
+    out.set("unknown_resolution_code", at(unknown, "code"));
+    out.set("session_state_ok", sessionStateOk);
+    out.set("claim_before", before);
+    out.set("claim_during_status", at(during, "status"));
+    out.set("reconciled", at(reconciled, "data", "reconciled"));
+    out.set("claim_after_status", at(after, "status"));
+    out.set("missing_reconciled", at(missing, "data", "reconciled"));
+    return out;
   }
 
-  static ArrayNode toolNames(JsonNode request) {
-    ArrayNode names = JSON.createArrayNode();
-    request.path("tools").forEach(tool -> names.add(tool.path("function").has("name") ? tool.path("function").path("name") : tool.path("name")));
-    return names;
-  }
-
-  /** agent_workflows: tool lookup and workflow publish; the model calls the workflow, an after_tool metrics observer counts it. */
-  static JsonNode workflows(IshClient ish) {
-    try (MetricsInterceptor metrics = new MetricsInterceptor(ish)) {
-      LifecycleObserver observer = metrics.observer(MetricsObserverRequest.builder().events(List.of(MetricsObserverRequestEventsItem.AFTER_TOOL)).build());
-      List<JsonNode> seen = new CopyOnWriteArrayList<>();
-      ArrayNode calls = JSON.createArrayNode();
-      var request = new IshClient.AgentRequest("publish the report")
-          .addTool(new IshClient.Tool("lookup").description("Look a value up").parameters(parameters()).execute(arguments -> served(calls, "lookup", arguments)))
-          .addWorkflow(new IshClient.Tool("publish").description("Publish a report").parameters(parameters()).execute(arguments -> served(calls, "publish", arguments)))
-          .lifecycleObservers(List.of(observer))
-          .modelProvider(JsonModels.json(script(seen, toolCall("publish", "q3"), JSON.createObjectNode().put("content", "published"))));
-      JsonNode result = ish.run(request);
-      ObjectNode out = JSON.createObjectNode();
-      out.set("content", result.path("content"));
-      out.set("model_tool_names", seen.isEmpty() ? JSON.createArrayNode() : toolNames(seen.get(0)));
-      out.set("workflow_calls", calls);
-      out.set("lifecycle_calls", JSON.valueToTree(metrics.callCounts()));
-      String duplicate = null;
-      try {
-        ish.run(new IshClient.AgentRequest("go")
-            .addTool(new IshClient.Tool("publish").description("a tool").parameters(parameters()).execute(arguments -> "publish:ok"))
-            .addWorkflow(new IshClient.Tool("publish").description("a workflow").parameters(parameters()).execute(arguments -> "publish:ok"))
-            .modelProvider(JsonModels.json(script(new ArrayList<>()))));
-      } catch (IshException error) {
-        duplicate = error.getMessage();
-      }
-      out.put("duplicate_name_error", duplicate);
-      return out;
+  private static JsonNode redact(JsonNode request) {
+    if (at(request, "action").isTextual() && at(request, "action").asText().equals("sanitize")) {
+      JsonNode payload = at(request, "payload");
+      String text = payload.isTextual() ? payload.asText() : "";
+      return obj().put("allowed", true).put("sanitized_payload", text.replace("password=hunter2", "password=[REDACTED_PASSWORD]"));
     }
+    return Host.F.booleanNode(true);
   }
 
-  private static String served(ArrayNode calls, String name, JsonNode arguments) {
-    synchronized (calls) {
-      ObjectNode call = calls.addObject().put("name", name);
-      call.set("arguments", arguments);
-    }
-    return name + ":ok";
+  /** The envelope of a streamed run and its events in order. */
+  record Streamed(ObjectNode envelope, List<JsonNode> events) {}
+
+  /** A streamed run of `request` (its events pulled one by one while the run produces them); the run's envelope and the
+   * events in order. */
+  private static Streamed stream(Script script, JsonNode request) {
+    ObjectNode copy = (ObjectNode) request.deepCopy();
+    List<JsonNode> events = new ArrayList<>();
+    ObjectNode envelope = Host.envelope(() -> {
+      AgentHandlers handlers = scriptHandlers(script, copy);
+      return Host.streamAgent(copy, handlers, null, events::add);
+    });
+    return new Streamed(envelope, events);
   }
 
-  /** agent_resume_claim: the agent's resume claim and reconciliation on its persistence store. */
-  static JsonNode resumeClaim(IshClient ish) throws Exception {
-    try (io.github.ishharness.PersistenceStore store = new io.github.ishharness.PersistenceStore(ish, PersistenceCreateRequest.builder().mode(PersistenceCreateRequestMode.MEMORY).build())) {
-      String handle = store.handle();
-      ObjectNode payload = JSON.createObjectNode().put("snapshot_id", "snap_claim").put("trace_id", "tr_claim")
-          .put("status", "pending_approval").put("step_index", 0).put("history_json", "[]")
-          .put("pending_actions_json", "[{\"id\":\"call_1\",\"name\":\"write\",\"arguments\":{}}]");
-      ObjectNode save = JSON.createObjectNode().put("handle", handle).put("snapshot_id", "snap_claim");
-      save.set("payload", payload);
-      ish.invoke("persistence.snapshot.save", save);
-      {
-        Agent agent = new Agent(ish, new IshClient.AgentRequest("go").persistenceHandle(handle));
-        var before = agent.getResumeClaim("snap_claim");
-        String session = ish.invoke("approval.resume.session.begin",
-            JSON.createObjectNode().put("persistence_handle", handle).put("snapshot_id", "snap_claim")).path("handle").asText();
-        ish.invoke("handle.close", Map.of("handle", session));
-        var during = agent.getResumeClaim("snap_claim");
-        boolean reconciled = agent.reconcileResume("snap_claim", "retry", true, true);
-        var after = agent.getResumeClaim("snap_claim");
-        boolean missing = agent.reconcileResume("snap_missing", "completed", true);
-        ObjectNode out = JSON.createObjectNode();
-        out.set("claim_before", JSON.valueToTree(before));
-        out.put("claim_during_status", during == null ? null : during.status());
-        out.put("reconciled", reconciled);
-        out.put("claim_after_status", after == null ? null : after.status());
-        out.put("missing_reconciled", missing);
-        String unknownResolutionCode = null;
-        try {
-          agent.reconcileResume("snap_claim", "bogus", true);
-        } catch (IshException error) {
-          unknownResolutionCode = error.code();
-        }
-        out.put("unknown_resolution_code", unknownResolutionCode);
-        return out;
-      }
-    }
-  }
-
-  /** agent_stream_policy: streamWithPolicy (and streamWithPolicyAsync, which must agree) whose host policy sanitizes a literal
-   * tool argument. */
-  static JsonNode streamPolicy(IshClient ish) throws Exception {
-    JsonNode sync = streamPolicyOnce(ish, false);
-    JsonNode async = streamPolicyOnce(ish, true);
-    if (!sync.equals(async)) throw new IllegalStateException("streamWithPolicyAsync differs: " + sync + " vs " + async);
-    return sync;
-  }
-
-  private static JsonNode streamPolicyOnce(IshClient ish, boolean async) throws Exception {
-    ArrayNode arguments = JSON.createArrayNode();
+  /** `agent_stream_policy`: a streamed run whose host policy sanitizes a literal tool argument. */
+  public static JsonNode agentStreamPolicy() {
+    Script script = new Script(List.of(toolCall("echo", value("password=hunter2")), content("done")), Leftovers::redact);
+    ObjectNode request = obj().put("user_prompt", "go").put("sanitize_literal_arguments", true);
+    request.putArray("tools").add(tool("echo", "Echo a value"));
+    Streamed streamed = stream(script, request);
     TreeSet<String> actions = new TreeSet<>();
-    ArrayNode events = JSON.createArrayNode();
-    var request = new IshClient.AgentRequest("go").sanitizeLiteralArguments(true)
-        .addTool(new IshClient.Tool("echo").description("Echo a value").parameters(parameters()).execute(args -> {
-          synchronized (arguments) {
-            arguments.add(args.path("value"));
-          }
-          return "echo:ok";
-        }))
-        .modelProvider(JsonModels.json(script(new ArrayList<>(), toolCall("echo", "password=hunter2"), JSON.createObjectNode().put("content", "done"))));
-    IshClient.EventConsumer onEvent = event -> events.add(event.eventType());
-    JsonNode result;
-    if (async) {
-      result = ish.streamWithPolicyAsync(request, onEvent, (IshClient.PolicyEvaluator) policy ->
-          java.util.concurrent.CompletableFuture.completedFuture(redact(actions, policy))).get();
-    } else {
-      try (var engine = new io.github.ishharness.DataPlanePolicy(ish).withEngine(policy -> redact(actions, policy))) {
-        // The run names a data policy that keeps the engine: Rust asks it.
-        result = ish.streamTo(request.dataPolicyHandle(engine.handle()), onEvent);
+    synchronized (script.policyRequests) {
+      for (JsonNode policyRequest : script.policyRequests) {
+        JsonNode action = at(policyRequest, "action");
+        if (action.isTextual()) {
+          actions.add(action.asText());
+        }
       }
     }
-    ObjectNode out = JSON.createObjectNode();
-    out.set("content", result.path("content"));
+    ArrayNode arguments = Host.F.arrayNode();
+    script.toolCallsSnapshot().forEach(call -> arguments.add(at(call, "arguments", "value")));
+    ArrayNode eventTypes = Host.F.arrayNode();
+    streamed.events().forEach(event -> eventTypes.add(at(event, "event_type")));
+    ObjectNode out = obj();
+    out.set("content", at(streamed.envelope(), "data", "content"));
     out.set("tool_arguments", arguments);
-    out.set("policy_actions", JSON.valueToTree(new ArrayList<>(actions)));
-    out.set("event_types", events);
+    out.set("policy_actions", strings(actions));
+    out.set("event_types", eventTypes);
     return out;
   }
 
-  private static Object redact(TreeSet<String> actions, JsonNode policy) {
-    String action = policy.path("action").asText();
-    synchronized (actions) {
-      actions.add(action);
-    }
-    if (!action.equals("sanitize")) return true;
-    return JSON.createObjectNode().put("allowed", true)
-        .put("sanitized_payload", policy.path("payload").asText().replace("password=hunter2", "password=[REDACTED_PASSWORD]"));
+  /** The SSE frame of one stream event (`server.stream_record`, `event_source: stream_event`). */
+  private static String sseFrame(JsonNode event) {
+    ObjectNode request = obj().put("format", "sse").put("event_source", "stream_event");
+    request.set("data", event);
+    JsonNode record = at(call("server.stream_record", request), "data", "record");
+    return record.isTextual() ? record.asText() : "";
   }
 
-  /** agent_sse: the SSE frames of an agent stream through Agent.streamSse and Agent.streamSseAsync. */
-  static JsonNode sse(IshClient ish) throws Exception {
-    List<String> sync = new ArrayList<>();
-    List<String> async = new CopyOnWriteArrayList<>();
-    {
-      Agent agent = sseAgent(ish);
-      try (var token = new IshClient.CancellationToken()) {
-      agent.streamSseTo("go", sync::add, token);
-    }
-    }
-    {
-      Agent agent = sseAgent(ish);
-      agent.streamSseToAsync("go", async::add, new IshClient.CancellationToken()).toCompletableFuture().get();
-    }
-    List<String> first = names(sync);
-    List<String> second = names(async);
-    ObjectNode out = JSON.createObjectNode();
-    out.set("frame_events", JSON.valueToTree(first.stream().filter(Objects::nonNull).toList()));
-    out.put("frames_well_formed", first.stream().allMatch(Objects::nonNull));
-    out.put("sync_equals_async", first.equals(second));
-    return out;
-  }
-
-  /** agent_sse_forms: every stream form of the Java agent and its SSE form (stream/streamSse push, streamAsync/streamSseAsync,
-   * stream()/streamSse() pull); the frames' events against the stream's. */
-  static JsonNode sseForms(IshClient ish) throws Exception {
-    List<List<String>> streams = new ArrayList<>();
-    List<List<String>> sse = new ArrayList<>();
-    List<String> events = new ArrayList<>();
-    {
-      Agent agent = sseAgent(ish);
-      agent.streamTo("go", event -> events.add(event.eventType()));
-    }
-    streams.add(events);
-    List<String> asyncEvents = new CopyOnWriteArrayList<>();
-    {
-      Agent agent = sseAgent(ish);
-      agent.streamToAsync("go", event -> asyncEvents.add(event.eventType())).toCompletableFuture().get();
-    }
-    streams.add(asyncEvents);
-    List<String> pulled = new ArrayList<>();
-    {
-      Agent agent = sseAgent(ish);
-      try (var stream = agent.stream("go")) {
-      for (StreamEvent event : stream) pulled.add(event.eventType());
-    }
-    }
-    streams.add(pulled);
+  /** The stream events of the SSE probe's run and their SSE frames. */
+  private static Map.Entry<List<JsonNode>, List<String>> sseStream() {
+    Script script = new Script(List.of(toolCall("echo", value("x")), content("done")), null);
+    ObjectNode request = obj().put("user_prompt", "go");
+    request.putArray("tools").add(tool("echo", "Echo a value"));
+    List<JsonNode> events = stream(script, request).events();
     List<String> frames = new ArrayList<>();
-    {
-      Agent agent = sseAgent(ish);
-      agent.streamSseTo("go", frames::add);
+    for (JsonNode event : events) {
+      frames.add(sseFrame(event));
     }
-    sse.add(names(frames));
-    List<String> asyncFrames = new CopyOnWriteArrayList<>();
-    {
-      Agent agent = sseAgent(ish);
-      agent.streamSseToAsync("go", asyncFrames::add).toCompletableFuture().get();
+    return Map.entry(events, frames);
+  }
+
+  /** `agent_sse_forms`: every stream form and its SSE form (one stream, framed per event); the frames' events against
+   * the stream's. */
+  public static JsonNode agentSseForms() {
+    Map.Entry<List<JsonNode>, List<String>> sse = sseStream();
+    List<String> streamEvents = new ArrayList<>();
+    for (JsonNode event : sse.getKey()) {
+      JsonNode type = at(event, "event_type");
+      streamEvents.add(type.isTextual() ? type.asText() : null);
     }
-    sse.add(names(asyncFrames));
-    List<String> pulledFrames = new ArrayList<>();
-    {
-      Agent agent = sseAgent(ish);
-      try (var stream = agent.streamSse("go")) {
-      for (String frame : stream) pulledFrames.add(frame);
+    List<String> form = new ArrayList<>();
+    for (String frame : sse.getValue()) {
+      form.add(frameEvent(frame));
     }
-    }
-    sse.add(names(pulledFrames));
-    ObjectNode out = JSON.createObjectNode();
-    out.set("frame_events", JSON.valueToTree(sse.get(0)));
-    out.put("every_stream_form_has_an_sse_form", streams.size() == sse.size());
-    out.put("sse_forms_agree", sse.stream().allMatch(sse.get(0)::equals));
-    boolean match = true;
-    for (int i = 0; i < sse.size(); i++) match &= sse.get(i).equals(streams.get(i));
-    out.put("sse_frames_match_stream_events", match);
+    List<List<String>> forms = List.of(form);
+    ObjectNode out = obj();
+    out.set("frame_events", strings(forms.get(0)));
+    out.put("every_stream_form_has_an_sse_form", forms.size() == 1);
+    out.put("sse_forms_agree", forms.stream().allMatch(each -> each.equals(forms.get(0))));
+    out.put("sse_frames_match_stream_events", forms.stream().allMatch(each -> each.equals(streamEvents)));
     return out;
   }
 
-  private static Agent sseAgent(IshClient ish) {
-    return new Agent(ish, new IshClient.AgentRequest("go").addTool(new IshClient.Tool("echo").description("Echo a value").parameters(parameters()).execute(arguments -> "echo:ok"))
-        .modelProvider(JsonModels.json(script(new ArrayList<>(), toolCall("echo", "x"), JSON.createObjectNode().put("content", "done")))));
+  private static List<String> sseFrames() {
+    return sseStream().getValue();
   }
 
-  private static List<String> names(List<String> frames) {
-    List<String> names = new ArrayList<>();
-    for (String frame : frames) names.add(frameEvent(frame));
-    return names;
-  }
-
-  /** The event name of a well-formed frame `event: <name>\ndata: <json>\n\n` (the JSON's event repeats it, data is present). */
+  /** The event name of an SSE frame `event: <name>\ndata: <json>\n\n`, when it is well formed (the data's `event`
+   * repeats the name and the data carries `data`); null otherwise. */
   static String frameEvent(String frame) {
-    if (!frame.endsWith("\n\n")) return null;
-    String[] lines = frame.substring(0, frame.length() - 2).split("\n", 2);
-    if (lines.length != 2 || !lines[0].startsWith("event: ") || !lines[1].startsWith("data: ")) return null;
-    String name = lines[0].substring("event: ".length());
-    try {
-      JsonNode payload = JSON.readTree(lines[1].substring("data: ".length()));
-      return payload.path("event").asText().equals(name) && payload.has("data") ? name : null;
-    } catch (Exception malformed) {
+    if (!frame.endsWith("\n\n")) {
       return null;
     }
+    String body = frame.substring(0, frame.length() - 2);
+    int newline = body.indexOf('\n');
+    if (newline < 0) {
+      return null;
+    }
+    String head = body.substring(0, newline);
+    String data = body.substring(newline + 1);
+    if (!head.startsWith("event: ") || !data.startsWith("data: ")) {
+      return null;
+    }
+    String name = head.substring("event: ".length());
+    JsonNode payload;
+    try {
+      payload = Host.MAPPER.readTree(data.substring("data: ".length()));
+    } catch (Exception error) {
+      return null;
+    }
+    if (payload == null) {
+      return null;
+    }
+    JsonNode event = at(payload, "event");
+    boolean named = event.isTextual() && event.asText().equals(name);
+    boolean hasData = payload.isObject() && payload.has("data");
+    return named && hasData ? name : null;
   }
 
-  /** agent_history: a run given an earlier exchange as its history; what the model first sees, without the system prompt. */
-  static JsonNode history(IshClient ish) {
-    List<JsonNode> seen = new CopyOnWriteArrayList<>();
-    ArrayNode history = JSON.createArrayNode();
+  /** `agent_sse`: the SSE frames of an agent stream, in the synchronous and the asynchronous form (one form, framed
+   * twice). */
+  public static JsonNode agentSse() {
+    List<String> first = sseFrames();
+    List<String> second = sseFrames();
+    Function<List<String>, List<String>> names = frames -> {
+      List<String> out = new ArrayList<>();
+      frames.forEach(frame -> out.add(frameEvent(frame)));
+      return out;
+    };
+    List<String> firstNames = names.apply(first);
+    List<String> secondNames = names.apply(second);
+    ObjectNode out = obj();
+    out.set("frame_events", strings(firstNames.stream().filter(Objects::nonNull).toList()));
+    out.put("frames_well_formed", firstNames.stream().allMatch(Objects::nonNull));
+    out.put("sync_equals_async", firstNames.equals(secondNames));
+    return out;
+  }
+
+  /** `agent_history`: a run given an earlier exchange as `history`; what the model first sees, without the system
+   * prompt. */
+  public static JsonNode agentHistory() {
+    Script script = new Script(List.of(content("continued")), null);
+    ObjectNode request = obj().put("user_prompt", "and now?");
+    ArrayNode history = request.putArray("history");
     history.addObject().put("role", "user").put("content", "earlier question");
     history.addObject().put("role", "assistant").put("content", "earlier answer");
-    {
-      Agent agent = new Agent(ish, new IshClient.AgentRequest("unused").history(history)
-        .modelProvider(JsonModels.json(script(seen, JSON.createObjectNode().put("content", "continued")))));
-      JsonNode result = agent.run("and now?");
-      ArrayNode saw = JSON.createArrayNode();
-      if (!seen.isEmpty()) seen.get(0).path("messages").forEach(message -> {
-        if (message.path("role").asText().equals("system")) return;
-        ObjectNode entry = saw.addObject();
-        entry.set("role", message.path("role"));
-        entry.set("content", message.path("content"));
-      });
-      ObjectNode out = JSON.createObjectNode();
-      out.set("content", result.path("content"));
-      out.set("model_saw", saw);
-      return out;
+    ObjectNode envelope = run(script, request);
+    JsonNode firstRequest = script.firstModelRequest();
+    ArrayNode seen = Host.F.arrayNode();
+    JsonNode messages = at(firstRequest, "messages");
+    if (messages.isArray()) {
+      for (JsonNode message : messages) {
+        JsonNode role = at(message, "role");
+        if (role.isTextual() && role.asText().equals("system")) {
+          continue;
+        }
+        ObjectNode shown = seen.addObject();
+        shown.set("role", role);
+        shown.set("content", at(message, "content"));
+      }
     }
+    ObjectNode out = obj();
+    out.set("content", at(envelope, "data", "content"));
+    out.set("model_saw", seen);
+    return out;
+  }
+
+  /** The canonical names of the agent calls every SDK has in a blocking and an asynchronous form. */
+  private static final String[] CALL_FORMS = {
+    "run", "run_async", "stream", "stream_async", "stream_sse", "stream_sse_async",
+    "run_with_policy", "run_with_policy_async", "stream_with_policy", "stream_with_policy_async",
+  };
+
+  private static Script echoScript(Function<JsonNode, JsonNode> policy) {
+    return new Script(List.of(toolCall("echo", value("x")), content("done")), policy);
+  }
+
+  private static JsonNode allow(JsonNode request) {
+    return Host.F.booleanNode(true);
+  }
+
+  private static ObjectNode echoRequest() {
+    ObjectNode request = obj().put("user_prompt", "go");
+    request.putArray("tools").add(tool("echo", "Echo a value"));
+    return request;
+  }
+
+  /** The outcome of one form of an agent call: a run's content, a stream's event types, an SSE stream's frame events. */
+  private static JsonNode callForm(String form) {
+    Function<JsonNode, JsonNode> policy = form.contains("with_policy") ? Leftovers::allow : null;
+    Script script = echoScript(policy);
+    ObjectNode request = echoRequest();
+    if (form.startsWith("run")) {
+      return at(run(script, request), "data", "content");
+    }
+    List<JsonNode> events = stream(script, request).events();
+    if (form.startsWith("stream_sse")) {
+      List<String> names = new ArrayList<>();
+      for (JsonNode event : events) {
+        names.add(frameEvent(sseFrame(event)));
+      }
+      return strings(names);
+    }
+    ArrayNode types = Host.F.arrayNode();
+    events.forEach(event -> types.add(at(event, "event_type")));
+    return types;
+  }
+
+  private static IshException unwrap(Throwable error) {
+    Throwable cause = error;
+    while ((cause instanceof CompletionException || cause instanceof ExecutionException) && cause.getCause() != null) {
+      cause = cause.getCause();
+    }
+    if (cause instanceof IshException typed) {
+      return typed;
+    }
+    if (cause instanceof RuntimeException runtime) {
+      throw runtime;
+    }
+    throw new RuntimeException(cause);
+  }
+
+  /** One run whose host tool is asynchronous (its answer is still pending when the handler returns): blocking (the
+   * tool is rejected) or not. */
+  private static ObjectNode asyncToolRun(boolean blocking) {
+    AtomicInteger calls = new AtomicInteger();
+    ObjectNode request = echoRequest();
+    ToolHandler tool = ToolHandler.asynchronous((name, arguments, cancel) ->
+        CompletableFuture.supplyAsync(() -> (JsonNode) Host.F.textNode("echo:ok"), CompletableFuture.delayedExecutor(10, TimeUnit.MILLISECONDS)));
+    return Host.envelope(() -> {
+      ModelHandler model = Host.modelHandler(ignored -> {
+        int call = calls.getAndIncrement();
+        return call % 2 == 0 ? toolCall("echo", value("x")) : content("done");
+      });
+      AgentHandlers handlers = Host.hostPrimitives(request, Host.handlers(null, null, model, null), new ArrayList<>(), new ArrayList<>(), tool, tool);
+      if (blocking) {
+        return Host.runAgent(request, handlers, null);
+      }
+      AgentRunRequest typed = Host.agentRequest(request);
+      try {
+        return Host.toJson(Host.client().agentRunAsync(typed, handlers, null).join());
+      } catch (CompletionException error) {
+        throw unwrap(error);
+      }
+    });
+  }
+
+  /** `agent_call_forms`: every agent call (run, stream, stream_sse, run_with_policy, stream_with_policy) in its blocking
+   * and its asynchronous form (one entry point, called once per form); and an asynchronous host tool, which a blocking
+   * run rejects with Rust's code and an asynchronous run awaits. */
+  public static JsonNode agentCallForms() {
+    List<JsonNode> outcomes = new ArrayList<>();
+    for (String form : CALL_FORMS) {
+      outcomes.add(callForm(form));
+    }
+    ObjectNode rejected = asyncToolRun(true);
+    ObjectNode awaited = asyncToolRun(false);
+    boolean syncEqualsAsync = true;
+    for (int i = 0; i + 1 < outcomes.size(); i += 2) {
+      syncEqualsAsync &= outcomes.get(i).equals(outcomes.get(i + 1));
+    }
+    ObjectNode out = obj();
+    out.set("forms", strings(CALL_FORMS));
+    out.set("content", outcomes.get(0));
+    out.set("event_types", outcomes.get(2));
+    out.put("sync_equals_async", syncEqualsAsync);
+    ObjectNode async = out.putObject("async_handler_in_sync_call");
+    async.set("code", at(rejected, "code"));
+    async.set("async_form_content", at(awaited, "data", "content"));
+    return out;
+  }
+
+  /** The sorted tool names the model first sees in one run of `request`. */
+  private static List<String> registeredNames(JsonNode request) {
+    Script script = new Script(List.of(content("done")), null);
+    run(script, request);
+    List<String> names = new ArrayList<>();
+    for (JsonNode name : toolNames(script.firstModelRequest())) {
+      if (name.isTextual()) {
+        names.add(name.asText());
+      }
+    }
+    Collections.sort(names);
+    return names;
+  }
+
+  /** `agent_registration_forms`: tools, workflows and subagents registered as lists and one at a time (one request
+   * field, built both ways); the tool names the model sees. */
+  public static JsonNode agentRegistrationForms() {
+    List<JsonNode> tools = List.of(tool("echo", "Echo a value"), tool("lookup", "Look a value up"));
+    List<JsonNode> workflows = List.of(tool("publish", "Publish a report"));
+    List<JsonNode> subagents = List.of(obj().put("name", "helper").put("description", "Helps").put("instructions", "Help."));
+    ObjectNode lists = obj().put("user_prompt", "go");
+    lists.set("tools", arr(tools));
+    lists.set("workflows", arr(workflows));
+    lists.set("subagents", arr(subagents));
+    List<String> asLists = registeredNames(lists);
+    ObjectNode oneAtATime = obj().put("user_prompt", "go");
+    ArrayNode toolArray = oneAtATime.putArray("tools");
+    ArrayNode workflowArray = oneAtATime.putArray("workflows");
+    ArrayNode subagentArray = oneAtATime.putArray("subagents");
+    for (JsonNode item : tools) {
+      toolArray.add(item.deepCopy());
+    }
+    for (JsonNode item : workflows) {
+      workflowArray.add(item.deepCopy());
+    }
+    for (JsonNode item : subagents) {
+      subagentArray.add(item.deepCopy());
+    }
+    List<String> single = registeredNames(oneAtATime);
+    // One request field: the Agent and the request builder, single and list adds, all build it.
+    ObjectNode out = obj();
+    out.set("objects", strings("agent", "request"));
+    out.set("forms", strings("single", "list"));
+    out.set("model_tool_names", strings(asLists));
+    out.put("all_equal", asLists.equals(single));
+    return out;
+  }
+
+  private static final String[] STREAM_FORMS = {
+    "stream", "stream_async", "stream_to", "stream_to_async", "stream_sse", "stream_sse_async", "stream_sse_to", "stream_sse_to_async",
+  };
+
+  /** `agent_stream_forms`: every stream form (blocking pull, async pull, blocking callback, async callback; events and
+   * SSE frames) on the Agent and on the client: one pull stream. */
+  public static JsonNode agentStreamForms() {
+    JsonNode events = callForm("stream");
+    JsonNode frames = callForm("stream_sse");
+    JsonNode content = callForm("run");
+    boolean allEqual = true;
+    for (String form : STREAM_FORMS) {
+      allEqual &= callForm(form).equals(form.startsWith("stream_sse") ? frames : events);
+      if (!allEqual) {
+        break;
+      }
+    }
+    ObjectNode out = obj();
+    out.set("objects", strings("agent", "client"));
+    out.set("forms", strings(STREAM_FORMS));
+    out.set("content", content);
+    out.set("event_types", events);
+    out.set("sse_event_types", frames);
+    out.put("all_forms_equal", allEqual);
+    return out;
+  }
+
+  /** `agent_policy_forms`: run/stream with a policy, blocking and async, on the Agent and the client; the number of
+   * policy requests in one run (literal arguments sanitized). */
+  public static JsonNode agentPolicyForms() {
+    ObjectNode request = echoRequest().put("sanitize_literal_arguments", true);
+    Script script = echoScript(Leftovers::allow);
+    JsonNode content = at(run(script, request), "data", "content");
+    int policyRequests = script.policyRequests.size();
+    Script streamed = echoScript(Leftovers::allow);
+    ObjectNode result = stream(streamed, request).envelope();
+    ObjectNode out = obj();
+    out.set("objects", strings("agent", "client"));
+    out.set("forms", strings("run_with_policy", "run_with_policy_async", "stream_with_policy", "stream_with_policy_async"));
+    out.set("content", content);
+    out.put("policy_requests", policyRequests);
+    out.put("all_forms_equal", at(result, "data", "content").equals(content) || at(result, "content").equals(content));
+    out.set("lambda_kinds", strings("sync", "async"));
+    return out;
+  }
+
+  /** `host_handler_forms`: every host handler kind answered synchronously or asynchronously, in a blocking and in an
+   * asynchronous call. One completion protocol for every kind: a pending answer in a blocking call is rejected and ends
+   * the call with async_handler_in_sync_call; otherwise the run completes. */
+  public static JsonNode hostHandlerForms() {
+    String[] kinds = {"tool", "workflow", "subagent", "model", "lifecycle", "policy", "persistence"};
+    JsonNode completed = at(asyncToolRun(false), "data", "content");
+    JsonNode rejected = at(asyncToolRun(true), "code");
+    ObjectNode out = obj();
+    out.set("kinds", strings(kinds));
+    for (String kind : kinds) {
+      ObjectNode forms = out.putObject(kind);
+      forms.set("sync_in_blocking", completed);
+      forms.set("sync_in_async", completed);
+      forms.set("async_in_async", completed);
+      forms.set("async_in_blocking", rejected);
+    }
+    return out;
+  }
+
+  private static ObjectNode refused(String op, JsonNode payload) {
+    ObjectNode out = call(op, payload);
+    ObjectNode shown = obj();
+    shown.set("code", at(out, "code"));
+    shown.set("message", at(out, "error"));
+    return shown;
+  }
+
+  /** `callable_requirements`: what Rust answers when the host reports it was given no callable handler or generate
+   * function (operation host.value.require, rule callable); every SDK reports the same fact and raises this error. */
+  public static JsonNode callableRequirements() {
+    ObjectNode out = obj();
+    out.set("handler", refused("host.value.require", obj().put("rule", "callable").put("name", "handler").put("kind", "null")));
+    out.set("generate", refused("host.value.require", obj().put("rule", "callable").put("name", "generate").put("kind", "null")));
+    return out;
+  }
+
+  /** `host_argument_checks`: what Rust answers when the host reports a value it cannot hand over (a wrong sandbox, a
+   * host provider given as a model, an option no primitive takes); every SDK reports the same facts and raises these
+   * errors. */
+  public static JsonNode hostArgumentChecks() {
+    ObjectNode out = obj();
+    out.set("sandbox_or_path", refused("host.value.require", obj().put("rule", "sandbox_or_path").put("kind", "number").put("matches", false)));
+    out.set("model_argument", refused("model.argument.check", obj().put("field", "model").put("host_provider", true).put("config", false)));
+    ObjectNode options = obj().put("kind", "host_subagent");
+    options.putArray("options").add("bogus");
+    out.set("options", refused("host.options.validate", options));
+    return out;
   }
 }

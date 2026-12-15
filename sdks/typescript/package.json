@@ -1,6 +1,6 @@
 {
   "name": "ish-harness",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "TypeScript and Node.js bindings for the ISH Rust runtime over its C ABI",
   "license": "Apache-2.0",
   "homepage": "https://ish-harness.github.io/",
@@ -45,8 +45,7 @@
     "check:package": "node scripts/verify-package.mjs",
     "prepack": "npm run check:package",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "npm run build && node --test --test-concurrency=1 test/*.test.mjs",
-    "example": "npm run build && node examples/operations.mjs"
+    "test": "npm run build && node --test --test-concurrency=1 test/*.test.mjs"
   },
   "engines": {
     "node": ">=22"

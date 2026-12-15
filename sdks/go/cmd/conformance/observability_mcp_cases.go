@@ -37,7 +37,7 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 	c := client.c
 	switch kind {
 	case "metrics_interceptor_facade":
-		metrics, err := gen.NewMetricsInterceptor(c)
+		metrics, err := gen.CreateMetricsInterceptor(c, gen.MetricsCreateRequest{})
 		if err != nil {
 			return nil, err
 		}
@@ -50,29 +50,14 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 		if err := metrics.RecordCall(gen.MetricsRecordCallRequest{EntityType: ptr("model"), DurationMs: &duration}); err != nil {
 			return nil, err
 		}
-		if err := metrics.RecordError(); err != nil {
+		if err := metrics.RecordError(gen.MetricsRecordErrorRequest{}); err != nil {
 			return nil, err
 		}
-		snapshot, err := metrics.Snapshot()
+		snapshot, err := metrics.Snapshot(gen.MetricsSnapshotRequest{})
 		if err != nil {
 			return nil, err
 		}
-		full, err := metrics.Metrics()
-		if err != nil {
-			return nil, err
-		}
-		calls, err := metrics.CallCounts()
-		if err != nil {
-			return nil, err
-		}
-		errorsCount, err := metrics.ErrorsCount()
-		if err != nil {
-			return nil, err
-		}
-		total, err := metrics.TotalDurationMs()
-		if err != nil {
-			return nil, err
-		}
+		full, calls, errorsCount, total := snapshot, snapshot.Calls, snapshot.Errors, snapshot.TotalDurationMs
 		observer, err := metrics.Observer(gen.MetricsObserverRequest{
 			Events:      []gen.MetricsObserverRequestEventsItem{"after_model"},
 			EntityTypes: []gen.MetricsObserverRequestEntityTypesItem{"model"},
@@ -85,24 +70,25 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 			return nil, err
 		}
 		keys := []string{}
-		for key := range asMap(plain(unfiltered)) {
+		for key := range asMap(plain(unfiltered.Observer)) {
 			keys = append(keys, key)
 		}
 		sort.Strings(keys)
+		metricsHandle := hid(metrics)
 		if err := metrics.Close(); err != nil {
 			return nil, err
 		}
-		_, closedErr := metrics.Snapshot()
+		_, closedErr := invoke(client, "metrics.snapshot", map[string]any{"handle": metricsHandle})
 		return map[string]any{
 			"snapshot": plain(snapshot), "metrics": plain(full), "call_counts": plain(calls),
 			"errors_count": errorsCount, "total_duration_ms": total,
-			"observer_kind": observer.Kind, "observer_events": plain(observer.Events),
-			"observer_entity_types": plain(observer.EntityTypes), "observer_handle_matches": observer.Handle == metrics.Handle,
+			"observer_kind": plain(observer.Observer.Kind), "observer_events": plain(observer.Observer.Events),
+			"observer_entity_types": plain(observer.Observer.EntityTypes), "observer_handle_matches": observer.Observer.Handle != nil && *observer.Observer.Handle == metricsHandle,
 			"unfiltered_observer_keys": keys, "closed_rejected": closedErr != nil,
 		}, nil
 	case "otel_interceptor_facade":
 		yes := true
-		exporter, err := gen.NewOTelInterceptor(c, gen.OtelExporterCreateRequest{
+		exporter, err := gen.CreateOTelInterceptor(c, gen.OtelExporterCreateRequest{
 			ServiceName: ptr("conformance-otel-facade"), Headers: map[string]string{"x-facade": "kept"},
 			TraceExportData: ptr("full"), ExportToMemory: &yes, Genai: &yes,
 		})
@@ -110,7 +96,7 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 			return nil, err
 		}
 		defer closeInto(&closeErr, exporter)
-		preset, err := gen.NewOTelInterceptor(c, gen.OtelExporterCreateRequest{Preset: ptr("langtrace"), ApiKey: ptr("trace-token"), ExportToMemory: &yes})
+		preset, err := gen.CreateOTelInterceptor(c, gen.OtelExporterCreateRequest{Preset: ptr("langtrace"), ApiKey: ptr("trace-token"), ExportToMemory: &yes})
 		if err != nil {
 			return nil, err
 		}
@@ -120,15 +106,11 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 				return nil, err
 			}
 		}
-		described, err := exporter.Describe()
+		described, err := exporter.Describe(gen.OtelExporterDescribeRequest{})
 		if err != nil {
 			return nil, err
 		}
-		headers, err := exporter.Headers()
-		if err != nil {
-			return nil, err
-		}
-		spans, err := exporter.ExportedSpans()
+		spans, err := exporter.ExportedSpans(gen.OtelExporterSpansRequest{})
 		if err != nil {
 			return nil, err
 		}
@@ -136,23 +118,19 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 		if err != nil {
 			return nil, err
 		}
-		presetHeaders, err := preset.Headers()
+		presetDescribed, err := preset.Describe(gen.OtelExporterDescribeRequest{})
 		if err != nil {
 			return nil, err
 		}
-		var presetValue any
-		if exporter.Preset != "" {
-			presetValue = exporter.Preset
-		}
 		return map[string]any{
-			"endpoint": exporter.Endpoint, "service_name": exporter.ServiceName, "trace_export_data": exporter.TraceExportData,
-			"export_to_memory": exporter.ExportToMemory, "disabled": exporter.Disabled, "genai": exporter.Genai,
-			"preset": presetValue, "headers": plain(headers),
+			"endpoint": plain(exporter.Endpoint()), "service_name": plain(exporter.ServiceName()), "trace_export_data": plain(exporter.TraceExportData()),
+			"export_to_memory": plain(exporter.ExportToMemory()), "disabled": plain(exporter.Disabled()), "genai": plain(exporter.Genai()),
+			"preset": plain(exporter.Preset()), "headers": plain(described.Headers),
 			"describe_service_name": described.ServiceName, "describe_genai": described.Genai, "describe_headers": plain(described.Headers),
-			"exported_span_count": len(spans),
-			"observer_kind":       observer.Kind, "observer_entity_types": plain(observer.EntityTypes),
-			"observer_handle_matches": observer.Handle == exporter.Handle,
-			"preset_name":             preset.Preset, "preset_endpoint": preset.Endpoint, "preset_headers": plain(presetHeaders),
+			"exported_span_count": len(spans.Spans),
+			"observer_kind":       plain(observer.Observer.Kind), "observer_entity_types": plain(observer.Observer.EntityTypes),
+			"observer_handle_matches": observer.Observer.Handle != nil && *observer.Observer.Handle == hid(exporter),
+			"preset_name":             plain(preset.Preset()), "preset_endpoint": plain(preset.Endpoint()), "preset_headers": plain(presetDescribed.Headers),
 		}, nil
 	case "mcp_client_facade":
 		command, err := mcpServerCommand()
@@ -162,71 +140,72 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 		url := mockURL + "/mcp"
 		refusals := []any{}
 		for _, request := range []gen.McpTransportStartRequest{{}, {Command: command, Url: &url}} {
-			opened, err := gen.NewMcpClient(c, request)
+			opened, err := gen.CreateMcpClient(c, request)
 			if err == nil {
 				_ = opened.Close()
 			}
 			refusals = append(refusals, errorCode(err))
 		}
 		timeout := 5.0
-		mcp, err := gen.NewMcpClient(c, gen.McpTransportStartRequest{Command: command, Timeout: &timeout})
+		mcp, err := gen.CreateMcpClient(c, gen.McpTransportStartRequest{Command: command, Timeout: &timeout})
 		if err != nil {
 			return nil, err
 		}
-		tools, err := mcp.ListTools()
+		tools, err := mcp.ListTools(gen.McpTransportListToolsRequest{})
 		if err != nil {
 			return nil, err
 		}
-		toolResult, err := mcp.CallTool(gen.McpTransportCallToolRequest{Name: "echo", Arguments: map[string]any{"value": 3}})
+		toolResult, err := mcp.CallTool(gen.McpTransportCallToolRequest{Name: ref("echo"), Arguments: map[string]any{"value": 3}})
 		if err != nil {
 			return nil, err
 		}
-		resources, err := mcp.ListResources()
+		resources, err := mcp.ListResources(gen.McpTransportListResourcesRequest{})
 		if err != nil {
 			return nil, err
 		}
-		resource, err := mcp.ReadResource(gen.McpTransportReadResourceRequest{Uri: "memo://greeting"})
+		resource, err := mcp.ReadResource(gen.McpTransportReadResourceRequest{Uri: ref("memo://greeting")})
 		if err != nil {
 			return nil, err
 		}
-		prompts, err := mcp.ListPrompts()
+		prompts, err := mcp.ListPrompts(gen.McpTransportListPromptsRequest{})
 		if err != nil {
 			return nil, err
 		}
-		prompt, err := mcp.GetPrompt(gen.McpTransportGetPromptRequest{Name: "greet", Arguments: map[string]string{"who": "ada"}})
+		prompt, err := mcp.GetPrompt(gen.McpTransportGetPromptRequest{Name: ref("greet"), Arguments: map[string]string{"who": "ada"}})
 		if err != nil {
 			return nil, err
 		}
-		pong, err := mcp.Request(gen.McpTransportRequestRequest{Method: "ping"})
+		pong, err := mcp.Request(gen.McpTransportRequestRequest{Method: ref("ping")})
 		if err != nil {
 			return nil, err
 		}
-		agentTools, err := mcp.AgentTools()
+		agentTools, err := mcp.AgentTools(gen.McpTransportAgentToolsRequest{})
 		if err != nil {
 			return nil, err
 		}
 		agentToolNames := []any{}
-		for _, item := range agentTools {
+		for _, item := range agentTools.Tools {
 			agentToolNames = append(agentToolNames, item.Name)
 		}
-		if err := mcp.Notify(gen.McpTransportNotifyRequest{Method: "notifications/progress", Params: map[string]any{"token": "facade"}}); err != nil {
+		if err := mcp.Notify(gen.McpTransportNotifyRequest{Method: ref("notifications/progress"), Params: map[string]any{"token": "facade"}}); err != nil {
 			return nil, err
 		}
+		mcpHandle := hid(mcp)
 		if err := mcp.Close(); err != nil {
 			return nil, err
 		}
-		_, closedErr := mcp.ListTools()
-		resourceContents := asSlice(asMap(resource)["contents"])
-		promptMessages := asSlice(asMap(prompt)["messages"])
+		_, closedErr := invoke(client, "mcp.transport.list_tools", map[string]any{"handle": mcpHandle})
+		resourceContents := asSlice(asMap(resource.Resource)["contents"])
+		promptMessages := asSlice(asMap(prompt.Prompt)["messages"])
 		return map[string]any{
-			"transport":              mcp.Transport,
-			"tool_names":             fieldList(tools, "name"),
-			"tool_result":            toolResult,
-			"resource_uris":          fieldList(resources, "uri"),
+			"transport":              plain(mcp.Transport()),
+			"tool_names":             fieldList(tools.Tools, "name"),
+			"tool_result":            toolResult.Text,
+			"resource_uris":          fieldList(resources.Resources, "uri"),
 			"resource_text":          asMap(resourceContents[0])["text"],
-			"prompt_names":           fieldList(prompts, "name"),
+			"prompt_names":           fieldList(prompts.Prompts, "name"),
 			"prompt_text":            asMap(asMap(promptMessages[0])["content"])["text"],
-			"request_pong":           asMap(pong)["pong"] == true,
+			"request_pong":           asMap(pong.Result)["pong"] == true,
 			"agent_tool_names":       agentToolNames,
 			"missing_transport_code": refusals[0], "both_transports_code": refusals[1],
 			"closed_rejected": closedErr != nil,
@@ -237,27 +216,27 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 		out := map[string]any{}
 		for _, item := range []struct {
 			key   string
-			build func() (gen.ModelConfig, error)
+			build func() (gen.ModelConfigResponse, error)
 		}{
-			{"anthropic", func() (gen.ModelConfig, error) {
+			{"anthropic", func() (gen.ModelConfigResponse, error) {
 				return providers.Anthropic(gen.ModelConfigRequest{Model: ref("claude-sonnet-4-5"), MaxOutputTokens: ref(int64(256))})
 			}},
-			{"gemini", func() (gen.ModelConfig, error) {
+			{"gemini", func() (gen.ModelConfigResponse, error) {
 				return providers.Gemini(gen.ModelConfigRequest{Model: ref("gemini-2.5-flash"), Temperature: ref(0.5)})
 			}},
-			{"openai_chat", func() (gen.ModelConfig, error) {
+			{"openai_chat", func() (gen.ModelConfigResponse, error) {
 				return providers.OpenaiChat(gen.ModelConfigRequest{Model: ref("gpt-4.1-mini"), RetryAttempts: ref(int64(2))})
 			}},
-			{"openai_responses", func() (gen.ModelConfig, error) {
+			{"openai_responses", func() (gen.ModelConfigResponse, error) {
 				return providers.OpenaiResponses(gen.ModelConfigRequest{Model: ref("gpt-4.1"), Store: ref(false)})
 			}},
-			{"openai_compatible", func() (gen.ModelConfig, error) {
+			{"openai_compatible", func() (gen.ModelConfigResponse, error) {
 				return providers.OpenaiCompatible(gen.ModelConfigRequest{Model: ref("llama3"), BaseUrl: ref("http://localhost:11434/v1")})
 			}},
-			{"resolved_anthropic", func() (gen.ModelConfig, error) {
+			{"resolved_anthropic", func() (gen.ModelConfigResponse, error) {
 				return providers.Resolve(gen.ModelConfigRequest{Model: ref("claude-3-5-haiku")})
 			}},
-			{"resolved_gemini", func() (gen.ModelConfig, error) {
+			{"resolved_gemini", func() (gen.ModelConfigResponse, error) {
 				return providers.Resolve(gen.ModelConfigRequest{Model: ref("gemini-2.0-flash")})
 			}},
 		} {
@@ -265,7 +244,7 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 			if err != nil {
 				return nil, err
 			}
-			out[item.key] = plain(config)
+			out[item.key] = plain(config.Config)
 		}
 		_, missingBaseURL := providers.OpenaiCompatible(gen.ModelConfigRequest{Model: ref("llama3")})
 		_, missingModel := providers.Resolve(gen.ModelConfigRequest{})
@@ -278,34 +257,31 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 			return nil, err
 		}
 		timeout := 5.0
-		owned, err := gen.NewMcpToolSet(c, gen.McpTransportStartRequest{Command: command, Timeout: &timeout}, nil)
+		owned, err := gen.CreateMcpToolSet(c, gen.McpTransportStartRequest{Command: command, Timeout: &timeout})
 		if err != nil {
 			return nil, err
 		}
-		ownedTools, err := owned.Tools()
+		ownedTools, err := owned.Tools(gen.McpTransportAgentToolsRequest{})
 		if err != nil {
 			return nil, err
 		}
 		if err := owned.Close(); err != nil {
 			return nil, err
 		}
-		mcp, err := gen.NewMcpClient(c, gen.McpTransportStartRequest{Command: command, Timeout: &timeout})
+		mcp, err := gen.CreateMcpClient(c, gen.McpTransportStartRequest{Command: command, Timeout: &timeout})
 		if err != nil {
 			return nil, err
 		}
 		defer closeInto(&closeErr, mcp)
-		borrowed, err := gen.NewMcpToolSet(nil, gen.McpTransportStartRequest{}, mcp)
-		if err != nil {
-			return nil, err
-		}
-		borrowedTools, err := borrowed.Tools()
+		borrowed := gen.BorrowMcpToolSet(c, hid(mcp))
+		borrowedTools, err := borrowed.Tools(gen.McpTransportAgentToolsRequest{})
 		if err != nil {
 			return nil, err
 		}
 		if err := borrowed.Close(); err != nil {
 			return nil, err
 		}
-		pong, err := mcp.Request(gen.McpTransportRequestRequest{Method: "ping"})
+		pong, err := mcp.Request(gen.McpTransportRequestRequest{Method: ref("ping")})
 		if err != nil {
 			return nil, err
 		}
@@ -317,10 +293,10 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 			return out
 		}
 		return map[string]any{
-			"owned_tool_names":                 names(ownedTools),
-			"owned_required":                   ownedTools[0].Parameters["required"],
-			"borrowed_tool_names":              names(borrowedTools),
-			"client_open_after_borrowed_close": asMap(pong)["pong"] == true,
+			"owned_tool_names":                 names(ownedTools.Tools),
+			"owned_required":                   ownedTools.Tools[0].Parameters["required"],
+			"borrowed_tool_names":              names(borrowedTools.Tools),
+			"client_open_after_borrowed_close": asMap(pong.Result)["pong"] == true,
 		}, nil
 	}
 	return nil, nil

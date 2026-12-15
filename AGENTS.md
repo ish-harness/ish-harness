@@ -66,12 +66,9 @@ host SDKs. When you add one:
 1. Implement it in Rust only; SDKs gain no logic. `sdks/c/abi/operations.json` and `sdks/c/include/ish.h` are generated
    from the Rust source by `python3 sdks/generator/generate.py` (a new `extern "C"` entry point or callback alias, its
    `///` doc comment and an ABI version bump all reach the header that way); never edit them by hand.
-2. Run `python3 sdks/c/scripts/generate_sdk_ops.py` (Python and TypeScript operation tables). The Python and
-   TypeScript public APIs are generated too: add the thin wrapper as a spec entry in
-   `sdks/generator/targets/python_spec/api/*.json` and `sdks/generator/targets/typescript_spec/*.json` using the
-   generated `Op…` constant (never an operation string; `check_sdk_ops_generated.py`), then run
-   `python3 sdks/generator/generate.py`. Go, C# and Java need no spec entry: the new operation appears as a typed
-   method with no hand-written code. Never edit SDK sources by hand except the kernels (`sdks/python/src/ish/_kernel.py`,
+2. Run `python3 sdks/generator/generate.py`. All six SDK public APIs are generated from the one language-neutral
+   description `sdks/generator/describe/api.json` (built by `describe/build.py`): the new operation appears as a typed
+   method in every SDK with no spec entry and no hand-written code (`check_sdk_ops_generated.py`). Never edit SDK sources by hand except the kernels (`sdks/python/src/ish/_kernel.py`,
    `sdks/typescript/src/kernel.ts`, each Go/C#/Java `kernel/` directory), tests, `cmd`/`conformance` runners and examples;
    `python3 sdks/generator/check_generated.py` fails on drift, a missing generated banner, or an over-budget kernel.
 3. Add a conformance case in `sdks/conformance/cases.json`.
@@ -82,8 +79,12 @@ host SDKs. When you add one:
    `check_unit_test_mutation.py --from cases.json` (the same check against each SDK's own unit tests,
    for the pairs the cases did not prove; write `cases.json` with `--mutate --out cases.json`). A new survivor in
    `mutation_survivors.json` fails CI; add or tighten a test instead of listing it. Hand-written SDK code is capped by
-   `check_sdk_size_budget.py` (every SDK counted alike: its kernel, under the one `KERNEL_CAP` of `check_generated.py`,
-   plus its declared glue as `check_glue.py` counts it); raising a budget is a reviewed change.
+   `check_sdk_size_budget.py` (every SDK counted alike: its kernel plus its declared glue as `check_glue.py` counts it,
+   under the one hard `HAND_WRITTEN_CAP` of `check_generated.py`; no budget can raise it).
+6. The same gates apply to all five SDKs and none has an allowlist of behaviour: `check_sdk_signature_parity.py` (identical
+   signatures from the API locks), `check_wrapper_only.py` (one tree-sitter implementation, kernel and generated files
+   included; `wrapper_allowlist.json` only lists kernel/native plumbing callables by symbol and category) and
+   `check_conformance_coverage.py` (every case in all five SDKs, every error code asserted, identical requests).
 
 Do not add `baseline` entries to `sdks/conformance/operation_exposure.json`. A
 new entry needs a real reason, and removing entries as wrappers land is

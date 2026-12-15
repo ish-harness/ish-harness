@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Ratchet the amount of hand-written code each host SDK may contain.
+"""Cap and ratchet the amount of hand-written code each host SDK may contain.
 
-Every behaviour is meant to live in Rust, so the code an SDK carries should only shrink. Every SDK is counted the same
-way: its hand-written kernel (sdks/generator/check_generated.py, capped at KERNEL_CAP) plus its declared glue
+Every behaviour lives in Rust. The hard cap is HAND_WRITTEN_CAP (sdks/generator/check_generated.py, the same for every
+SDK, 0 counted lines); the budget file can only sit at or below it and ratchets down. Every SDK is counted the same
+way: its hand-written kernel plus its declared glue
 (sdks/generator/glue.json, counted as sdks/generator/check_glue.py counts it), both by the one counting rule of
 check_glue.py (non-blank lines that are not comments or documentation). The check fails when a count exceeds the
 committed budget in ``sdk_size_budget.json``.
@@ -21,8 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 BUDGET = Path(__file__).with_name("sdk_size_budget.json")
 sys.path.insert(0, str(ROOT / "sdks/generator"))
-from check_generated import KERNELS, kernel_lines  # noqa: E402
-from check_glue import glue_lines  # noqa: E402
+from check_generated import HAND_WRITTEN_CAP, KERNELS, hand_written_lines  # noqa: E402
 
 UNIT = "non-blank non-comment, non-documentation lines of hand-written SDK source"
 NOTE = ("Every SDK is counted the same way: kernel lines (check_generated.py, one KERNEL_CAP for all) plus declared glue "
@@ -30,20 +30,25 @@ NOTE = ("Every SDK is counted the same way: kernel lines (check_generated.py, on
 
 
 def count(sdk: str) -> int:
-    return kernel_lines(sdk) + glue_lines(sdk)
+    return hand_written_lines(sdk)
 
 
 def main(argv: list[str]) -> int:
-    current = {sdk: count(sdk) for sdk in KERNELS}
+    current = {sdk: count(sdk) for sdk in (*KERNELS, "rust")}
     budget = json.loads(BUDGET.read_text())["budget"] if BUDGET.exists() else {}
     if "--update" in argv:
-        merged = {sdk: (current[sdk] if "--allow-increase" in argv or sdk not in budget else min(budget[sdk], current[sdk]))
+        merged = {sdk: min(HAND_WRITTEN_CAP, current[sdk] if sdk not in budget else min(budget[sdk], current[sdk]))
                   for sdk in current}
         BUDGET.write_text(json.dumps({"schema_version": 2, "unit": UNIT, "budget": merged, "note": NOTE}, indent=2) + "\n")
         print(f"Wrote {BUDGET.name}: {merged}")
         return 0
     failures = []
     for sdk, lines in current.items():
+        if lines > HAND_WRITTEN_CAP:
+            failures.append(f"{sdk}: {lines} hand-written lines exceed the hard cap of {HAND_WRITTEN_CAP} "
+                            "(check_generated.py HAND_WRITTEN_CAP); a budget cannot raise it")
+        if sdk in budget and budget[sdk] > HAND_WRITTEN_CAP:
+            failures.append(f"{sdk}: the recorded budget {budget[sdk]} is above the hard cap {HAND_WRITTEN_CAP}")
         if sdk not in budget:
             failures.append(f"{sdk}: no budget recorded; run check_sdk_size_budget.py --update")
         elif lines > budget[sdk]:

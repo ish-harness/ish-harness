@@ -2,1044 +2,1408 @@
 #nullable enable
 
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Ish.Harness;
 
-// Generated from sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json: one exception per error type, chosen by the failed envelope's code.
+/// <summary>The one error of the SDK: Rust's message verbatim, its stable code, and its details (a JSON object). Every class of the catalogue extends it.</summary>
+public class IshException : Exception
+{
+    private static readonly IReadOnlyDictionary<string, JsonElement> NoDetails = new Dictionary<string, JsonElement>();
+
+    /// <summary>An error with a message, a code (empty for an error that does not come from Rust), details and the host error that caused it.</summary>
+    public IshException(string message, string code = "", IReadOnlyDictionary<string, JsonElement>? details = null, Exception? cause = null)
+        : base(message, cause)
+    {
+        Code = code;
+        Details = details ?? NoDetails;
+    }
+
+    internal IshException(string code, string message, JsonElement details, Exception? cause)
+        : this(message, code, Normalize(details), cause)
+    {
+    }
+
+    /// <summary>The stable machine code (empty when the error does not come from Rust).</summary>
+    public string Code { get; }
+
+    /// <summary>The details object (empty when Rust sent none).</summary>
+    public IReadOnlyDictionary<string, JsonElement> Details { get; }
+
+    /// <summary>The name of the error's class.</summary>
+    public string Type => GetType().Name;
+
+    private static IReadOnlyDictionary<string, JsonElement> Normalize(JsonElement details) => details.ValueKind switch
+    {
+        JsonValueKind.Undefined or JsonValueKind.Null => NoDetails,
+        JsonValueKind.Object => Codec.ToObject(details),
+        _ => new Dictionary<string, JsonElement> { ["value"] = details },
+    };
+
+    private JsonElement? Member(string name) => Details.TryGetValue(name, out var value) ? value : null;
+
+    internal string? DetailString(string name) => Member(name) is { ValueKind: JsonValueKind.String } v ? v.GetString() : null;
+
+    internal long? DetailLong(string name) => Member(name) is { ValueKind: JsonValueKind.Number } v && v.TryGetInt64(out var n) ? n : null;
+
+    internal double? DetailDouble(string name) => Member(name) is { ValueKind: JsonValueKind.Number } v ? v.GetDouble() : null;
+
+    internal bool? DetailBool(string name) => Member(name) is { ValueKind: JsonValueKind.True or JsonValueKind.False } v ? v.GetBoolean() : null;
+
+    internal IReadOnlyDictionary<string, JsonElement>? DetailObject(string name) =>
+        Member(name) is { ValueKind: JsonValueKind.Object } v ? Codec.ToObject(v) : null;
+
+    internal IReadOnlyList<JsonElement>? DetailArray(string name) =>
+        Member(name) is { ValueKind: JsonValueKind.Array } v ? v.Deserialize<List<JsonElement>>(Codec.Options) : null;
+
+    internal JsonElement? DetailJson(string name) => Member(name);
+}
+
+internal static class Errors
+{
+    private delegate IshException Make(string code, string message, JsonElement details, Exception? cause);
+
+    /// <summary>The class the catalogue gives each stable code.</summary>
+    private static readonly IReadOnlyDictionary<string, Make> Classes = new Dictionary<string, Make>
+    {
+        ["approval_required"] = (code, message, details, cause) => new ApprovalRequiredException(code, message, details, cause),
+        ["budget_exceeded"] = (code, message, details, cause) => new BudgetExceededException(code, message, details, cause),
+        ["guardrail_violation"] = (code, message, details, cause) => new GuardrailViolationException(code, message, details, cause),
+        ["guardrail_configuration"] = (code, message, details, cause) => new GuardrailConfigurationException(code, message, details, cause),
+        ["cost_configuration"] = (code, message, details, cause) => new CostConfigurationException(code, message, details, cause),
+        ["structured_output_configuration"] = (code, message, details, cause) => new StructuredOutputConfigurationException(code, message, details, cause),
+        ["session_history"] = (code, message, details, cause) => new SessionPersistenceException(code, message, details, cause),
+        ["trace_error"] = (code, message, details, cause) => new TraceException(code, message, details, cause),
+        ["tool_execution"] = (code, message, details, cause) => new ToolExecutionException(code, message, details, cause),
+        ["tool_dispatch_error"] = (code, message, details, cause) => new ToolDispatchException(code, message, details, cause),
+        ["model_usage_error"] = (code, message, details, cause) => new ModelUsageException(code, message, details, cause),
+        ["model_failure"] = (code, message, details, cause) => new ModelFailureException(code, message, details, cause),
+        ["checkpoint_error"] = (code, message, details, cause) => new CheckpointException(code, message, details, cause),
+        ["subagent_depth_exceeded"] = (code, message, details, cause) => new RecursionDepthExceededException(code, message, details, cause),
+        ["subagent_cycle"] = (code, message, details, cause) => new CircularDelegationException(code, message, details, cause),
+        ["invalid_delegation"] = (code, message, details, cause) => new InvalidDelegationException(code, message, details, cause),
+        ["host_handle_access_denied"] = (code, message, details, cause) => new DataPlanePolicyViolationException(code, message, details, cause),
+        ["data_plane_policy_violation"] = (code, message, details, cause) => new DataPlanePolicyViolationException(code, message, details, cause),
+        ["source_register_missing"] = (code, message, details, cause) => new MissingHandleException(code, message, details, cause),
+        ["missing_handle"] = (code, message, details, cause) => new MissingHandleException(code, message, details, cause),
+        ["source_register_ambiguous_local"] = (code, message, details, cause) => new AmbiguityException(code, message, details, cause),
+        ["source_register_ambiguous_inherited"] = (code, message, details, cause) => new AmbiguityException(code, message, details, cause),
+        ["ambiguity"] = (code, message, details, cause) => new AmbiguityException(code, message, details, cause),
+        ["source_register_policy_error"] = (code, message, details, cause) => new DataPlanePolicyException(code, message, details, cause),
+        ["security_policy_violation"] = (code, message, details, cause) => new SecurityPolicyException(code, message, details, cause),
+        ["stream_cancelled"] = (code, message, details, cause) => new CancelledException(code, message, details, cause),
+        ["handler_timeout"] = (code, message, details, cause) => new HandlerTimeoutException(code, message, details, cause),
+        ["async_handler_in_sync_call"] = (code, message, details, cause) => new AsyncHandlerInSyncCallException(code, message, details, cause),
+        ["stream_handler_failed"] = (code, message, details, cause) => new StreamHandlerFailedException(code, message, details, cause),
+        ["host_callback_failed"] = (code, message, details, cause) => new HostCallbackFailedException(code, message, details, cause),
+        ["host_callback_not_registered"] = (code, message, details, cause) => new HostCallbackNotRegisteredException(code, message, details, cause),
+        ["client_closed"] = (code, message, details, cause) => new ClientClosedException(code, message, details, cause),
+        ["runner_closed"] = (code, message, details, cause) => new RunnerClosedException(code, message, details, cause),
+        ["stream_closed"] = (code, message, details, cause) => new StreamClosedException(code, message, details, cause),
+        ["stream_not_open"] = (code, message, details, cause) => new StreamNotOpenException(code, message, details, cause),
+        ["handle_closed"] = (code, message, details, cause) => new HandleClosedException(code, message, details, cause),
+        ["status_lookup_not_provided"] = (code, message, details, cause) => new StatusLookupNotProvidedException(code, message, details, cause),
+        ["catalog_page_limit"] = (code, message, details, cause) => new McpCatalogException(code, message, details, cause),
+        ["catalog_cursor_repeated"] = (code, message, details, cause) => new McpCatalogException(code, message, details, cause),
+        ["lifecycle_hook_failed"] = (code, message, details, cause) => new LifecycleHookFailedException(code, message, details, cause),
+        ["manual_reconciliation_required"] = (code, message, details, cause) => new ManualReconciliationRequiredException(code, message, details, cause),
+        ["invalid_argument"] = (code, message, details, cause) => new InvalidArgumentException(code, message, details, cause),
+        ["invalid_type"] = (code, message, details, cause) => new InvalidTypeException(code, message, details, cause),
+        ["revision_conflict"] = (code, message, details, cause) => new RevisionConflictException(code, message, details, cause),
+        ["blob_not_found"] = (code, message, details, cause) => new BlobNotFoundException(code, message, details, cause),
+        ["context_key_not_found"] = (code, message, details, cause) => new ContextKeyNotFoundException(code, message, details, cause),
+        ["file_not_found"] = (code, message, details, cause) => new FileNotFoundException(code, message, details, cause),
+        ["permission_denied"] = (code, message, details, cause) => new PermissionDeniedException(code, message, details, cause),
+        ["not_implemented"] = (code, message, details, cause) => new UnimplementedException(code, message, details, cause),
+        ["feature_disabled"] = (code, message, details, cause) => new FeatureDisabledException(code, message, details, cause),
+    };
+
+    /// <summary>The error of a stable code, in the class the catalogue gives it (an unknown code is the base error).</summary>
+    internal static IshException Create(string? code, string message, JsonElement details, Exception? cause) =>
+        Classes.TryGetValue(code ?? "", out var make) ? make(code!, message, details, cause) : new IshException(code ?? "", message, details, cause);
+
+    internal static IshException InvalidArgument(string message) => Create("invalid_argument", message, default, null);
+
+    /// <summary>Throws an error already built (a throw that is an expression).</summary>
+    internal static T Raise<T>(IshException error) => throw error;
+
+    /// <summary>Throws the error of a failure the host found itself (library, JSON, a handle it holds): the same decoding as an envelope of Rust, with the code it names or none.</summary>
+    internal static T Host<T>(string? code, string message, Exception? cause = null)
+    {
+        var envelope = "{\"ok\":false,\"error\":" + JsonSerializer.Serialize(message) + (code is null ? "" : ",\"code\":" + JsonSerializer.Serialize(code)) + "}";
+        return Raise<T>(FromEnvelope(Codec.Parse(envelope), null, cause));
+    }
+
+    /// <summary>The statement form of `Host`.</summary>
+    [System.Diagnostics.CodeAnalysis.DoesNotReturn]
+    internal static void Fail(string? code, string message, Exception? cause = null)
+    {
+        Host<int>(code, message, cause);
+        throw null!;
+    }
+
+    /// <summary>The typed error of a failed envelope; when the call failed because of a host request, that request's host error is the cause.</summary>
+    internal static IshException FromEnvelope(JsonElement envelope, Session? session, Exception? hostCause = null)
+    {
+        var details = Codec.Member(envelope, "details", JsonValueKind.Object) ?? default;
+        var message = Codec.Member(envelope, "error", JsonValueKind.String)?.GetString() ?? "native call failed";
+        var code = Codec.Member(envelope, "code", JsonValueKind.String)?.GetString();
+        return Create(code, message, details, Cause(session, details, hostCause));
+    }
+
+    private static Exception? Cause(Session? session, JsonElement details, Exception? hostCause) =>
+        session is not null && Codec.Member(details, "callback_id", JsonValueKind.Number) is { } id && id.TryGetUInt64(out var number) ? session.Failure(number) : hostCause;
+}
+
+/// <summary>The details members of an ApprovalRequired error.</summary>
+public sealed record ApprovalRequiredDetails
+{
+    /// <summary>The details.kind member.</summary>
+    [JsonPropertyName("kind")]
+    public string? Kind { get; init; }
+
+    /// <summary>The details.reason member.</summary>
+    [JsonPropertyName("reason")]
+    public string? Reason { get; init; }
+
+    /// <summary>The details.snapshot_id member.</summary>
+    [JsonPropertyName("snapshot_id")]
+    public string? SnapshotId { get; init; }
+
+    /// <summary>The details.action member.</summary>
+    [JsonPropertyName("action")]
+    public IReadOnlyDictionary<string, JsonElement>? Action { get; init; }
+
+    /// <summary>The details.history member.</summary>
+    [JsonPropertyName("history")]
+    public IReadOnlyList<JsonElement>? History { get; init; }
+
+    /// <summary>The details.source_data member.</summary>
+    [JsonPropertyName("source_data")]
+    public IReadOnlyDictionary<string, JsonElement>? SourceData { get; init; }
+
+    /// <summary>The details.inherited_source_data member.</summary>
+    [JsonPropertyName("inherited_source_data")]
+    public IReadOnlyDictionary<string, JsonElement>? InheritedSourceData { get; init; }
+
+    /// <summary>The details.step_name member.</summary>
+    [JsonPropertyName("step_name")]
+    public string? StepName { get; init; }
+
+    /// <summary>The details.state member.</summary>
+    [JsonPropertyName("state")]
+    public JsonElement? State { get; init; }
+}
+
+/// <summary>The details members of an BudgetExceeded error.</summary>
+public sealed record BudgetExceededDetails
+{
+    /// <summary>The details.kind member.</summary>
+    [JsonPropertyName("kind")]
+    public string? Kind { get; init; }
+
+    /// <summary>The details.reason member.</summary>
+    [JsonPropertyName("reason")]
+    public string? Reason { get; init; }
+
+    /// <summary>The details.total_tokens member.</summary>
+    [JsonPropertyName("total_tokens")]
+    public long? TotalTokens { get; init; }
+
+    /// <summary>The details.total_cost_usd member.</summary>
+    [JsonPropertyName("total_cost_usd")]
+    public double? TotalCostUsd { get; init; }
+}
+
+/// <summary>The details members of an GuardrailViolation error.</summary>
+public sealed record GuardrailViolationDetails
+{
+    /// <summary>The details.kind member.</summary>
+    [JsonPropertyName("kind")]
+    public string? Kind { get; init; }
+
+    /// <summary>The details.stage member.</summary>
+    [JsonPropertyName("stage")]
+    public string? Stage { get; init; }
+
+    /// <summary>The details.violation_type member.</summary>
+    [JsonPropertyName("violation_type")]
+    public string? ViolationType { get; init; }
+
+    /// <summary>The details.message member.</summary>
+    [JsonPropertyName("message")]
+    public string? Message { get; init; }
+}
+
+/// <summary>The details members of an GuardrailConfiguration error.</summary>
+public sealed record GuardrailConfigurationDetails
+{
+    /// <summary>The details.kind member.</summary>
+    [JsonPropertyName("kind")]
+    public string? Kind { get; init; }
+
+    /// <summary>The details.message member.</summary>
+    [JsonPropertyName("message")]
+    public string? Message { get; init; }
+}
+
+/// <summary>The details members of an CostConfiguration error.</summary>
+public sealed record CostConfigurationDetails
+{
+    /// <summary>The details.kind member.</summary>
+    [JsonPropertyName("kind")]
+    public string? Kind { get; init; }
+
+    /// <summary>The details.message member.</summary>
+    [JsonPropertyName("message")]
+    public string? Message { get; init; }
+}
+
+/// <summary>The details members of an StructuredOutputConfiguration error.</summary>
+public sealed record StructuredOutputConfigurationDetails
+{
+    /// <summary>The details.kind member.</summary>
+    [JsonPropertyName("kind")]
+    public string? Kind { get; init; }
+
+    /// <summary>The details.message member.</summary>
+    [JsonPropertyName("message")]
+    public string? Message { get; init; }
+}
+
+/// <summary>The details members of an SessionPersistence error.</summary>
+public sealed record SessionPersistenceDetails
+{
+    /// <summary>The details.kind member.</summary>
+    [JsonPropertyName("kind")]
+    public string? Kind { get; init; }
+
+    /// <summary>The details.message member.</summary>
+    [JsonPropertyName("message")]
+    public string? Message { get; init; }
+}
+
+/// <summary>The details members of an Trace error.</summary>
+public sealed record TraceDetails
+{
+    /// <summary>The details.kind member.</summary>
+    [JsonPropertyName("kind")]
+    public string? Kind { get; init; }
+
+    /// <summary>The details.message member.</summary>
+    [JsonPropertyName("message")]
+    public string? Message { get; init; }
+}
+
+/// <summary>The details members of an ToolExecution error.</summary>
+public sealed record ToolExecutionDetails
+{
+    /// <summary>The details.kind member.</summary>
+    [JsonPropertyName("kind")]
+    public string? Kind { get; init; }
+
+    /// <summary>The details.message member.</summary>
+    [JsonPropertyName("message")]
+    public string? Message { get; init; }
+}
+
+/// <summary>The details members of an ToolDispatch error.</summary>
+public sealed record ToolDispatchDetails
+{
+    /// <summary>The details.kind member.</summary>
+    [JsonPropertyName("kind")]
+    public string? Kind { get; init; }
+
+    /// <summary>The details.reason member.</summary>
+    [JsonPropertyName("reason")]
+    public string? Reason { get; init; }
+
+    /// <summary>The details.tool_name member.</summary>
+    [JsonPropertyName("tool_name")]
+    public string? ToolName { get; init; }
+
+    /// <summary>The details.parameter_name member.</summary>
+    [JsonPropertyName("parameter_name")]
+    public string? ParameterName { get; init; }
+
+    /// <summary>The details.call_count member.</summary>
+    [JsonPropertyName("call_count")]
+    public long? CallCount { get; init; }
+
+    /// <summary>The details.limit member.</summary>
+    [JsonPropertyName("limit")]
+    public long? Limit { get; init; }
+}
+
+/// <summary>The details members of an ModelUsage error.</summary>
+public sealed record ModelUsageDetails
+{
+    /// <summary>The details.kind member.</summary>
+    [JsonPropertyName("kind")]
+    public string? Kind { get; init; }
+
+    /// <summary>The details.reason member.</summary>
+    [JsonPropertyName("reason")]
+    public string? Reason { get; init; }
+
+    /// <summary>The details.message member.</summary>
+    [JsonPropertyName("message")]
+    public string? Message { get; init; }
+}
+
+/// <summary>The details members of an ModelFailure error.</summary>
+public sealed record ModelFailureDetails
+{
+    /// <summary>The details.kind member.</summary>
+    [JsonPropertyName("kind")]
+    public string? Kind { get; init; }
+
+    /// <summary>The details.message member.</summary>
+    [JsonPropertyName("message")]
+    public string? Message { get; init; }
+}
+
+/// <summary>The details members of an Checkpoint error.</summary>
+public sealed record CheckpointDetails
+{
+    /// <summary>The details.kind member.</summary>
+    [JsonPropertyName("kind")]
+    public string? Kind { get; init; }
+
+    /// <summary>The details.reason member.</summary>
+    [JsonPropertyName("reason")]
+    public string? Reason { get; init; }
+
+    /// <summary>The details.message member.</summary>
+    [JsonPropertyName("message")]
+    public string? Message { get; init; }
+}
+
+/// <summary>The details members of an RecursionDepthExceeded error.</summary>
+public sealed record RecursionDepthExceededDetails
+{
+    /// <summary>The details.depth member.</summary>
+    [JsonPropertyName("depth")]
+    public long? Depth { get; init; }
+
+    /// <summary>The details.max_depth member.</summary>
+    [JsonPropertyName("max_depth")]
+    public long? MaxDepth { get; init; }
+
+    /// <summary>The details.chain member.</summary>
+    [JsonPropertyName("chain")]
+    public IReadOnlyList<JsonElement>? Chain { get; init; }
+}
+
+/// <summary>The details members of an CircularDelegation error.</summary>
+public sealed record CircularDelegationDetails
+{
+    /// <summary>The details.depth member.</summary>
+    [JsonPropertyName("depth")]
+    public long? Depth { get; init; }
+
+    /// <summary>The details.max_depth member.</summary>
+    [JsonPropertyName("max_depth")]
+    public long? MaxDepth { get; init; }
+
+    /// <summary>The details.chain member.</summary>
+    [JsonPropertyName("chain")]
+    public IReadOnlyList<JsonElement>? Chain { get; init; }
+
+    /// <summary>The details.target_agent member.</summary>
+    [JsonPropertyName("target_agent")]
+    public string? TargetAgent { get; init; }
+}
+
+/// <summary>The details members of an InvalidDelegation error.</summary>
+public sealed record InvalidDelegationDetails
+{
+    /// <summary>The details.depth member.</summary>
+    [JsonPropertyName("depth")]
+    public long? Depth { get; init; }
+
+    /// <summary>The details.max_depth member.</summary>
+    [JsonPropertyName("max_depth")]
+    public long? MaxDepth { get; init; }
+
+    /// <summary>The details.chain member.</summary>
+    [JsonPropertyName("chain")]
+    public IReadOnlyList<JsonElement>? Chain { get; init; }
+}
+
+/// <summary>The details members of an DataPlanePolicyViolation error.</summary>
+public sealed record DataPlanePolicyViolationDetails
+{
+    /// <summary>The details.kind member.</summary>
+    [JsonPropertyName("kind")]
+    public string? Kind { get; init; }
+
+    /// <summary>The details.access member.</summary>
+    [JsonPropertyName("access")]
+    public string? Access { get; init; }
+
+    /// <summary>The details.calling_agent member.</summary>
+    [JsonPropertyName("calling_agent")]
+    public string? CallingAgent { get; init; }
+
+    /// <summary>The details.target_tool member.</summary>
+    [JsonPropertyName("target_tool")]
+    public string? TargetTool { get; init; }
+
+    /// <summary>The details.resource member.</summary>
+    [JsonPropertyName("resource")]
+    public string? Resource { get; init; }
+
+    /// <summary>The details.handle member.</summary>
+    [JsonPropertyName("handle")]
+    public string? Handle { get; init; }
+
+    /// <summary>The details.error_class member.</summary>
+    [JsonPropertyName("error_class")]
+    public string? ErrorClass { get; init; }
+
+    /// <summary>The details.message member.</summary>
+    [JsonPropertyName("message")]
+    public string? Message { get; init; }
+}
+
+/// <summary>The details members of an MissingHandle error.</summary>
+public sealed record MissingHandleDetails
+{
+    /// <summary>The details.kind member.</summary>
+    [JsonPropertyName("kind")]
+    public string? Kind { get; init; }
+
+    /// <summary>The details.resolution member.</summary>
+    [JsonPropertyName("resolution")]
+    public string? Resolution { get; init; }
+
+    /// <summary>The details.reference member.</summary>
+    [JsonPropertyName("reference")]
+    public string? Reference { get; init; }
+
+    /// <summary>The details.target_tool member.</summary>
+    [JsonPropertyName("target_tool")]
+    public string? TargetTool { get; init; }
+
+    /// <summary>The details.error_class member.</summary>
+    [JsonPropertyName("error_class")]
+    public string? ErrorClass { get; init; }
+
+    /// <summary>The details.message member.</summary>
+    [JsonPropertyName("message")]
+    public string? Message { get; init; }
+}
+
+/// <summary>The details members of an Ambiguity error.</summary>
+public sealed record AmbiguityDetails
+{
+    /// <summary>The details.kind member.</summary>
+    [JsonPropertyName("kind")]
+    public string? Kind { get; init; }
+
+    /// <summary>The details.resolution member.</summary>
+    [JsonPropertyName("resolution")]
+    public string? Resolution { get; init; }
+
+    /// <summary>The details.reference member.</summary>
+    [JsonPropertyName("reference")]
+    public string? Reference { get; init; }
+
+    /// <summary>The details.sources member.</summary>
+    [JsonPropertyName("sources")]
+    public IReadOnlyList<JsonElement>? Sources { get; init; }
+
+    /// <summary>The details.error_class member.</summary>
+    [JsonPropertyName("error_class")]
+    public string? ErrorClass { get; init; }
+
+    /// <summary>The details.message member.</summary>
+    [JsonPropertyName("message")]
+    public string? Message { get; init; }
+}
+
+/// <summary>The details members of an DataPlanePolicy error.</summary>
+public sealed record DataPlanePolicyDetails
+{
+    /// <summary>The details.kind member.</summary>
+    [JsonPropertyName("kind")]
+    public string? Kind { get; init; }
+
+    /// <summary>The details.resolution member.</summary>
+    [JsonPropertyName("resolution")]
+    public string? Resolution { get; init; }
+
+    /// <summary>The details.message member.</summary>
+    [JsonPropertyName("message")]
+    public string? Message { get; init; }
+}
+
+/// <summary>The details members of an SecurityPolicy error.</summary>
+public sealed record SecurityPolicyDetails
+{
+    /// <summary>The details.kind member.</summary>
+    [JsonPropertyName("kind")]
+    public string? Kind { get; init; }
+
+    /// <summary>The details.target_tool member.</summary>
+    [JsonPropertyName("target_tool")]
+    public string? TargetTool { get; init; }
+
+    /// <summary>The details.argument_path member.</summary>
+    [JsonPropertyName("argument_path")]
+    public string? ArgumentPath { get; init; }
+
+    /// <summary>The details.marker member.</summary>
+    [JsonPropertyName("marker")]
+    public string? Marker { get; init; }
+
+    /// <summary>The details.message member.</summary>
+    [JsonPropertyName("message")]
+    public string? Message { get; init; }
+}
+
+/// <summary>The details members of an HostCallbackFailed error.</summary>
+public sealed record HostCallbackFailedDetails
+{
+    /// <summary>The details.message member.</summary>
+    [JsonPropertyName("message")]
+    public string? Message { get; init; }
+}
+
+/// <summary>The details members of an LifecycleHookFailed error.</summary>
+public sealed record LifecycleHookFailedDetails
+{
+    /// <summary>The details.kind member.</summary>
+    [JsonPropertyName("kind")]
+    public string? Kind { get; init; }
+
+    /// <summary>The details.message member.</summary>
+    [JsonPropertyName("message")]
+    public string? Message { get; init; }
+}
+
+/// <summary>The details members of an InvalidType error.</summary>
+public sealed record InvalidTypeDetails
+{
+    /// <summary>The details.message member.</summary>
+    [JsonPropertyName("message")]
+    public string? Message { get; init; }
+}
+
+/// <summary>The details members of an ContextKeyNotFound error.</summary>
+public sealed record ContextKeyNotFoundDetails
+{
+    /// <summary>The details.message member.</summary>
+    [JsonPropertyName("message")]
+    public string? Message { get; init; }
+}
+
+/// <summary>The details members of an FileNotFound error.</summary>
+public sealed record FileNotFoundDetails
+{
+    /// <summary>The details.message member.</summary>
+    [JsonPropertyName("message")]
+    public string? Message { get; init; }
+}
+
+/// <summary>The details members of an PermissionDenied error.</summary>
+public sealed record PermissionDeniedDetails
+{
+    /// <summary>The details.message member.</summary>
+    [JsonPropertyName("message")]
+    public string? Message { get; init; }
+}
 
 /// <summary>The run or call stopped for approval: an agent run's approval gate, a host tool that raised the SDK's ApprovalRequired error, or a workflow sequence/graph run with raise_on_pending_approval. The error text is 'Approval required: &lt;reason&gt;'. details: kind, reason, snapshot_id, action, and for a run paused by the Rust runner also history (the conversation up to the paused call), source_data and inherited_source_data (the $SOURCE_DATA registers); for a workflow run also step_name and state.</summary>
 public sealed class ApprovalRequiredException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["approval_required"];
-
-    internal ApprovalRequiredException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An ApprovalRequired error (code approval_required) with typed details.</summary>
+    public ApprovalRequiredException(string message, ApprovalRequiredDetails? details = null)
+        : base(message, "approval_required", details is null ? null : Codec.ToObject(details))
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code approval_required, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public ApprovalRequiredException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal ApprovalRequiredException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
 
-    /// <summary>The error's details.kind member (absent: null).</summary>
-    public string? Kind => DetailText("kind");
-
-    /// <summary>The error's details.reason member (absent: null).</summary>
-    public string? Reason => DetailText("reason");
-
-    /// <summary>The error's details.snapshot_id member (absent: null).</summary>
-    public string? SnapshotId => DetailText("snapshot_id");
-
-    /// <summary>The error's details.action member (absent: null).</summary>
-    public JsonElement? Action => Detail("action");
-
-    /// <summary>The error's details.history member (absent: null).</summary>
-    public JsonElement? History => Detail("history");
-
-    /// <summary>The error's details.source_data member (absent: null).</summary>
-    public JsonElement? SourceData => Detail("source_data");
-
-    /// <summary>The error's details.inherited_source_data member (absent: null).</summary>
-    public JsonElement? InheritedSourceData => Detail("inherited_source_data");
-
-    /// <summary>The error's details.step_name member (absent: null).</summary>
-    public string? StepName => DetailText("step_name");
-
-    /// <summary>The error's details.state member (absent: null).</summary>
-    public JsonElement? State => Detail("state");
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public ApprovalRequiredDetails TypedDetails() => new() { Kind = DetailString("kind"), Reason = DetailString("reason"), SnapshotId = DetailString("snapshot_id"), Action = DetailObject("action"), History = DetailArray("history"), SourceData = DetailObject("source_data"), InheritedSourceData = DetailObject("inherited_source_data"), StepName = DetailString("step_name"), State = DetailJson("state") };
 }
 
 /// <summary>agent.run: a token or cost budget was exceeded. The error text is 'Budget exceeded: &lt;reason&gt; (tokens: &lt;n&gt;, cost: $&lt;x.xxxx&gt;)'. details: kind, reason, total_tokens, total_cost_usd.</summary>
 public sealed class BudgetExceededException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["budget_exceeded"];
-
-    internal BudgetExceededException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An BudgetExceeded error (code budget_exceeded) with typed details.</summary>
+    public BudgetExceededException(string message, BudgetExceededDetails? details = null)
+        : base(message, "budget_exceeded", details is null ? null : Codec.ToObject(details))
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code budget_exceeded, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public BudgetExceededException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal BudgetExceededException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
 
-    /// <summary>The error's details.kind member (absent: null).</summary>
-    public string? Kind => DetailText("kind");
-
-    /// <summary>The error's details.reason member (absent: null).</summary>
-    public string? Reason => DetailText("reason");
-
-    /// <summary>The error's details.total_tokens member (absent: null).</summary>
-    public long? TotalTokens => DetailInteger("total_tokens");
-
-    /// <summary>The error's details.total_cost_usd member (absent: null).</summary>
-    public double? TotalCostUsd => DetailNumber("total_cost_usd");
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public BudgetExceededDetails TypedDetails() => new() { Kind = DetailString("kind"), Reason = DetailString("reason"), TotalTokens = DetailLong("total_tokens"), TotalCostUsd = DetailDouble("total_cost_usd") };
 }
 
 /// <summary>agent.run: a guardrail rejected the run. details: kind, stage, violation_type, message.</summary>
 public sealed class GuardrailViolationException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["guardrail_violation"];
-
-    internal GuardrailViolationException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An GuardrailViolation error (code guardrail_violation) with typed details.</summary>
+    public GuardrailViolationException(string message, GuardrailViolationDetails? details = null)
+        : base(message, "guardrail_violation", details is null ? null : Codec.ToObject(details))
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code guardrail_violation, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public GuardrailViolationException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal GuardrailViolationException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
 
-    /// <summary>The error's details.kind member (absent: null).</summary>
-    public string? Kind => DetailText("kind");
-
-    /// <summary>The error's details.stage member (absent: null).</summary>
-    public string? Stage => DetailText("stage");
-
-    /// <summary>The error's details.violation_type member (absent: null).</summary>
-    public string? ViolationType => DetailText("violation_type");
-
-    /// <summary>The error's details.message member (absent: null).</summary>
-    public string? DetailMessage => DetailText("message");
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public GuardrailViolationDetails TypedDetails() => new() { Kind = DetailString("kind"), Stage = DetailString("stage"), ViolationType = DetailString("violation_type"), Message = DetailString("message") };
 }
 
 /// <summary>agent.run: invalid guardrail configuration. details: kind, message.</summary>
 public sealed class GuardrailConfigurationException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["guardrail_configuration"];
-
-    internal GuardrailConfigurationException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An GuardrailConfiguration error (code guardrail_configuration) with typed details.</summary>
+    public GuardrailConfigurationException(string message, GuardrailConfigurationDetails? details = null)
+        : base(message, "guardrail_configuration", details is null ? null : Codec.ToObject(details))
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code guardrail_configuration, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public GuardrailConfigurationException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal GuardrailConfigurationException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
 
-    /// <summary>The error's details.kind member (absent: null).</summary>
-    public string? Kind => DetailText("kind");
-
-    /// <summary>The error's details.message member (absent: null).</summary>
-    public string? DetailMessage => DetailText("message");
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public GuardrailConfigurationDetails TypedDetails() => new() { Kind = DetailString("kind"), Message = DetailString("message") };
 }
 
 /// <summary>agent.run: invalid cost configuration. details: kind, message.</summary>
 public sealed class CostConfigurationException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["cost_configuration"];
-
-    internal CostConfigurationException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An CostConfiguration error (code cost_configuration) with typed details.</summary>
+    public CostConfigurationException(string message, CostConfigurationDetails? details = null)
+        : base(message, "cost_configuration", details is null ? null : Codec.ToObject(details))
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code cost_configuration, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public CostConfigurationException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal CostConfigurationException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
 
-    /// <summary>The error's details.kind member (absent: null).</summary>
-    public string? Kind => DetailText("kind");
-
-    /// <summary>The error's details.message member (absent: null).</summary>
-    public string? DetailMessage => DetailText("message");
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public CostConfigurationDetails TypedDetails() => new() { Kind = DetailString("kind"), Message = DetailString("message") };
 }
 
 /// <summary>agent.run: invalid structured output configuration. details: kind, message.</summary>
 public sealed class StructuredOutputConfigurationException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["structured_output_configuration"];
-
-    internal StructuredOutputConfigurationException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An StructuredOutputConfiguration error (code structured_output_configuration) with typed details.</summary>
+    public StructuredOutputConfigurationException(string message, StructuredOutputConfigurationDetails? details = null)
+        : base(message, "structured_output_configuration", details is null ? null : Codec.ToObject(details))
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code structured_output_configuration, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public StructuredOutputConfigurationException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal StructuredOutputConfigurationException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
 
-    /// <summary>The error's details.kind member (absent: null).</summary>
-    public string? Kind => DetailText("kind");
-
-    /// <summary>The error's details.message member (absent: null).</summary>
-    public string? DetailMessage => DetailText("message");
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public StructuredOutputConfigurationDetails TypedDetails() => new() { Kind = DetailString("kind"), Message = DetailString("message") };
 }
 
 /// <summary>agent.run: session history could not be read or written. details: kind, message.</summary>
 public sealed class SessionPersistenceException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["session_history"];
-
-    internal SessionPersistenceException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An SessionPersistence error (code session_history) with typed details.</summary>
+    public SessionPersistenceException(string message, SessionPersistenceDetails? details = null)
+        : base(message, "session_history", details is null ? null : Codec.ToObject(details))
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code session_history, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public SessionPersistenceException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal SessionPersistenceException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
 
-    /// <summary>The error's details.kind member (absent: null).</summary>
-    public string? Kind => DetailText("kind");
-
-    /// <summary>The error's details.message member (absent: null).</summary>
-    public string? DetailMessage => DetailText("message");
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public SessionPersistenceDetails TypedDetails() => new() { Kind = DetailString("kind"), Message = DetailString("message") };
 }
 
 /// <summary>agent.run: a trace could not be recorded. details: kind='trace', message.</summary>
 public sealed class TraceException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["trace_error"];
-
-    internal TraceException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An Trace error (code trace_error) with typed details.</summary>
+    public TraceException(string message, TraceDetails? details = null)
+        : base(message, "trace_error", details is null ? null : Codec.ToObject(details))
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code trace_error, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public TraceException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal TraceException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
 
-    /// <summary>The error's details.kind member (absent: null).</summary>
-    public string? Kind => DetailText("kind");
-
-    /// <summary>The error's details.message member (absent: null).</summary>
-    public string? DetailMessage => DetailText("message");
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public TraceDetails TypedDetails() => new() { Kind = DetailString("kind"), Message = DetailString("message") };
 }
 
 /// <summary>agent.run: a tool failed fatally. details: kind, message.</summary>
 public sealed class ToolExecutionException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["tool_execution"];
-
-    internal ToolExecutionException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An ToolExecution error (code tool_execution) with typed details.</summary>
+    public ToolExecutionException(string message, ToolExecutionDetails? details = null)
+        : base(message, "tool_execution", details is null ? null : Codec.ToObject(details))
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code tool_execution, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public ToolExecutionException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal ToolExecutionException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
 
-    /// <summary>The error's details.kind member (absent: null).</summary>
-    public string? Kind => DetailText("kind");
-
-    /// <summary>The error's details.message member (absent: null).</summary>
-    public string? DetailMessage => DetailText("message");
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public ToolExecutionDetails TypedDetails() => new() { Kind = DetailString("kind"), Message = DetailString("message") };
 }
 
 /// <summary>agent.run: a model tool call could not be dispatched. details: kind='tool_dispatch', reason (invalid_arguments, invalid_unfold_strategy, empty_unfold_array, fan_out_limit_exceeded, unknown_tool) and its fields (tool_name, parameter_name, call_count, limit).</summary>
 public sealed class ToolDispatchException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["tool_dispatch_error"];
-
-    internal ToolDispatchException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An ToolDispatch error (code tool_dispatch_error) with typed details.</summary>
+    public ToolDispatchException(string message, ToolDispatchDetails? details = null)
+        : base(message, "tool_dispatch_error", details is null ? null : Codec.ToObject(details))
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code tool_dispatch_error, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public ToolDispatchException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal ToolDispatchException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
 
-    /// <summary>The error's details.kind member (absent: null).</summary>
-    public string? Kind => DetailText("kind");
-
-    /// <summary>The error's details.reason member (absent: null).</summary>
-    public string? Reason => DetailText("reason");
-
-    /// <summary>The error's details.tool_name member (absent: null).</summary>
-    public string? ToolName => DetailText("tool_name");
-
-    /// <summary>The error's details.parameter_name member (absent: null).</summary>
-    public string? ParameterName => DetailText("parameter_name");
-
-    /// <summary>The error's details.call_count member (absent: null).</summary>
-    public long? CallCount => DetailInteger("call_count");
-
-    /// <summary>The error's details.limit member (absent: null).</summary>
-    public long? Limit => DetailInteger("limit");
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public ToolDispatchDetails TypedDetails() => new() { Kind = DetailString("kind"), Reason = DetailString("reason"), ToolName = DetailString("tool_name"), ParameterName = DetailString("parameter_name"), CallCount = DetailLong("call_count"), Limit = DetailLong("limit") };
 }
 
 /// <summary>agent.run: model usage or cost accounting could not be trusted. details: kind='model_usage', reason, message.</summary>
 public sealed class ModelUsageException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["model_usage_error"];
-
-    internal ModelUsageException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An ModelUsage error (code model_usage_error) with typed details.</summary>
+    public ModelUsageException(string message, ModelUsageDetails? details = null)
+        : base(message, "model_usage_error", details is null ? null : Codec.ToObject(details))
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code model_usage_error, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public ModelUsageException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal ModelUsageException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
 
-    /// <summary>The error's details.kind member (absent: null).</summary>
-    public string? Kind => DetailText("kind");
-
-    /// <summary>The error's details.reason member (absent: null).</summary>
-    public string? Reason => DetailText("reason");
-
-    /// <summary>The error's details.message member (absent: null).</summary>
-    public string? DetailMessage => DetailText("message");
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public ModelUsageDetails TypedDetails() => new() { Kind = DetailString("kind"), Reason = DetailString("reason"), Message = DetailString("message") };
 }
 
 /// <summary>agent.run: the model backend failed. details: kind, message.</summary>
 public sealed class ModelFailureException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["model_failure"];
-
-    internal ModelFailureException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An ModelFailure error (code model_failure) with typed details.</summary>
+    public ModelFailureException(string message, ModelFailureDetails? details = null)
+        : base(message, "model_failure", details is null ? null : Codec.ToObject(details))
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code model_failure, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public ModelFailureException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal ModelFailureException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
 
-    /// <summary>The error's details.kind member (absent: null).</summary>
-    public string? Kind => DetailText("kind");
-
-    /// <summary>The error's details.message member (absent: null).</summary>
-    public string? DetailMessage => DetailText("message");
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public ModelFailureDetails TypedDetails() => new() { Kind = DetailString("kind"), Message = DetailString("message") };
 }
 
 /// <summary>agent.run: durable checkpoint setup or resume failed. details: kind='checkpoint', reason (invalid_options, missing_logger, execution), message.</summary>
 public sealed class CheckpointException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["checkpoint_error"];
-
-    internal CheckpointException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An Checkpoint error (code checkpoint_error) with typed details.</summary>
+    public CheckpointException(string message, CheckpointDetails? details = null)
+        : base(message, "checkpoint_error", details is null ? null : Codec.ToObject(details))
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code checkpoint_error, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public CheckpointException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal CheckpointException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
 
-    /// <summary>The error's details.kind member (absent: null).</summary>
-    public string? Kind => DetailText("kind");
-
-    /// <summary>The error's details.reason member (absent: null).</summary>
-    public string? Reason => DetailText("reason");
-
-    /// <summary>The error's details.message member (absent: null).</summary>
-    public string? DetailMessage => DetailText("message");
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public CheckpointDetails TypedDetails() => new() { Kind = DetailString("kind"), Reason = DetailString("reason"), Message = DetailString("message") };
 }
 
 /// <summary>A delegation was refused because the chain reached its depth limit. The error text is 'Subagent recursion depth &lt;depth&gt; exceeded max_depth=&lt;max_depth&gt;. Delegation chain: &lt;a -&gt; b&gt;'. details: depth, max_depth, chain.</summary>
 public sealed class RecursionDepthExceededException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["subagent_depth_exceeded"];
-
-    internal RecursionDepthExceededException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An RecursionDepthExceeded error (code subagent_depth_exceeded) with typed details.</summary>
+    public RecursionDepthExceededException(string message, RecursionDepthExceededDetails? details = null)
+        : base(message, "subagent_depth_exceeded", details is null ? null : Codec.ToObject(details))
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code subagent_depth_exceeded, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public RecursionDepthExceededException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal RecursionDepthExceededException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
 
-    /// <summary>The error's details.depth member (absent: null).</summary>
-    public long? Depth => DetailInteger("depth");
-
-    /// <summary>The error's details.max_depth member (absent: null).</summary>
-    public long? MaxDepth => DetailInteger("max_depth");
-
-    /// <summary>The error's details.chain member (absent: null).</summary>
-    public JsonElement? Chain => Detail("chain");
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public RecursionDepthExceededDetails TypedDetails() => new() { Depth = DetailLong("depth"), MaxDepth = DetailLong("max_depth"), Chain = DetailArray("chain") };
 }
 
 /// <summary>A delegation was refused because the agent is already in the delegation chain. The error text is 'Circular subagent delegation detected: &lt;a -&gt; b -&gt; a&gt;'. details: depth, max_depth, chain, and target_agent (the agent whose delegation closed the cycle) when Rust's guard refused it.</summary>
 public sealed class CircularDelegationException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["subagent_cycle"];
-
-    internal CircularDelegationException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An CircularDelegation error (code subagent_cycle) with typed details.</summary>
+    public CircularDelegationException(string message, CircularDelegationDetails? details = null)
+        : base(message, "subagent_cycle", details is null ? null : Codec.ToObject(details))
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code subagent_cycle, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public CircularDelegationException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal CircularDelegationException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
 
-    /// <summary>The error's details.depth member (absent: null).</summary>
-    public long? Depth => DetailInteger("depth");
-
-    /// <summary>The error's details.max_depth member (absent: null).</summary>
-    public long? MaxDepth => DetailInteger("max_depth");
-
-    /// <summary>The error's details.chain member (absent: null).</summary>
-    public JsonElement? Chain => Detail("chain");
-
-    /// <summary>The error's details.target_agent member (absent: null).</summary>
-    public string? TargetAgent => DetailText("target_agent");
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public CircularDelegationDetails TypedDetails() => new() { Depth = DetailLong("depth"), MaxDepth = DetailLong("max_depth"), Chain = DetailArray("chain"), TargetAgent = DetailString("target_agent") };
 }
 
 /// <summary>A forwarded `delegation` value is not a valid delegation state ('Invalid delegation: &lt;reason&gt;'). details: depth, max_depth, chain.</summary>
 public sealed class InvalidDelegationException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["invalid_delegation"];
-
-    internal InvalidDelegationException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An InvalidDelegation error (code invalid_delegation) with typed details.</summary>
+    public InvalidDelegationException(string message, InvalidDelegationDetails? details = null)
+        : base(message, "invalid_delegation", details is null ? null : Codec.ToObject(details))
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code invalid_delegation, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public InvalidDelegationException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal InvalidDelegationException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
 
-    /// <summary>The error's details.depth member (absent: null).</summary>
-    public long? Depth => DetailInteger("depth");
-
-    /// <summary>The error's details.max_depth member (absent: null).</summary>
-    public long? MaxDepth => DetailInteger("max_depth");
-
-    /// <summary>The error's details.chain member (absent: null).</summary>
-    public JsonElement? Chain => Detail("chain");
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public InvalidDelegationDetails TypedDetails() => new() { Depth = DetailLong("depth"), MaxDepth = DetailLong("max_depth"), Chain = DetailArray("chain") };
 }
 
-/// <summary>agent.run: a data-plane access check denied a handle. details: kind='host_handle_access', access='denied', calling_agent, target_tool, resource, handle. agent.run: an untyped DataPlanePolicyViolationError. details: kind='other', error_class, message (without the class prefix). An agent run raises it in Python as a RuntimeError (IshError) with the envelope text, as 0.1.2 did.</summary>
+/// <summary>agent.run: a data-plane access check denied a handle. details: kind='host_handle_access', access='denied', calling_agent, target_tool, resource, handle.</summary>
 public sealed class DataPlanePolicyViolationException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["host_handle_access_denied", "data_plane_policy_violation"];
-
-    internal DataPlanePolicyViolationException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An DataPlanePolicyViolation error (code host_handle_access_denied) with typed details.</summary>
+    public DataPlanePolicyViolationException(string message, DataPlanePolicyViolationDetails? details = null)
+        : base(message, "host_handle_access_denied", details is null ? null : Codec.ToObject(details))
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code host_handle_access_denied, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public DataPlanePolicyViolationException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal DataPlanePolicyViolationException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
 
-    /// <summary>The error's details.kind member (absent: null).</summary>
-    public string? Kind => DetailText("kind");
-
-    /// <summary>The error's details.access member (absent: null).</summary>
-    public string? Access => DetailText("access");
-
-    /// <summary>The error's details.calling_agent member (absent: null).</summary>
-    public string? CallingAgent => DetailText("calling_agent");
-
-    /// <summary>The error's details.target_tool member (absent: null).</summary>
-    public string? TargetTool => DetailText("target_tool");
-
-    /// <summary>The error's details.resource member (absent: null).</summary>
-    public string? Resource => DetailText("resource");
-
-    /// <summary>The error's details.handle member (absent: null).</summary>
-    public string? Handle => DetailText("handle");
-
-    /// <summary>The error's details.error_class member (absent: null).</summary>
-    public string? ErrorClass => DetailText("error_class");
-
-    /// <summary>The error's details.message member (absent: null).</summary>
-    public string? DetailMessage => DetailText("message");
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public DataPlanePolicyViolationDetails TypedDetails() => new() { Kind = DetailString("kind"), Access = DetailString("access"), CallingAgent = DetailString("calling_agent"), TargetTool = DetailString("target_tool"), Resource = DetailString("resource"), Handle = DetailString("handle"), ErrorClass = DetailString("error_class"), Message = DetailString("message") };
 }
 
-/// <summary>agent.run: a $SOURCE_DATA reference is empty or unregistered. details: kind='source_register_resolution', resolution='missing', reference, target_tool. agent.run: an untyped MissingHandleError. details: kind='other', error_class, message (without the class prefix).</summary>
+/// <summary>agent.run: a $SOURCE_DATA reference is empty or unregistered. details: kind='source_register_resolution', resolution='missing', reference, target_tool.</summary>
 public sealed class MissingHandleException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["source_register_missing", "missing_handle"];
-
-    internal MissingHandleException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An MissingHandle error (code source_register_missing) with typed details.</summary>
+    public MissingHandleException(string message, MissingHandleDetails? details = null)
+        : base(message, "source_register_missing", details is null ? null : Codec.ToObject(details))
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code source_register_missing, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public MissingHandleException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal MissingHandleException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
 
-    /// <summary>The error's details.kind member (absent: null).</summary>
-    public string? Kind => DetailText("kind");
-
-    /// <summary>The error's details.resolution member (absent: null).</summary>
-    public string? Resolution => DetailText("resolution");
-
-    /// <summary>The error's details.reference member (absent: null).</summary>
-    public string? Reference => DetailText("reference");
-
-    /// <summary>The error's details.target_tool member (absent: null).</summary>
-    public string? TargetTool => DetailText("target_tool");
-
-    /// <summary>The error's details.error_class member (absent: null).</summary>
-    public string? ErrorClass => DetailText("error_class");
-
-    /// <summary>The error's details.message member (absent: null).</summary>
-    public string? DetailMessage => DetailText("message");
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public MissingHandleDetails TypedDetails() => new() { Kind = DetailString("kind"), Resolution = DetailString("resolution"), Reference = DetailString("reference"), TargetTool = DetailString("target_tool"), ErrorClass = DetailString("error_class"), Message = DetailString("message") };
 }
 
-/// <summary>agent.run: a $SOURCE_DATA reference matches several local sources. details: kind='source_register_resolution', resolution='ambiguous_local', reference, sources. agent.run: a $SOURCE_DATA reference matches several inherited sources. details: kind='source_register_resolution', resolution='ambiguous_inherited', reference, sources. agent.run: an untyped AmbiguityError. details: kind='other', error_class, message (without the class prefix).</summary>
+/// <summary>agent.run: a $SOURCE_DATA reference matches several local sources. details: kind='source_register_resolution', resolution='ambiguous_local', reference, sources.</summary>
 public sealed class AmbiguityException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["source_register_ambiguous_local", "source_register_ambiguous_inherited", "ambiguity"];
-
-    internal AmbiguityException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An Ambiguity error (code source_register_ambiguous_local) with typed details.</summary>
+    public AmbiguityException(string message, AmbiguityDetails? details = null)
+        : base(message, "source_register_ambiguous_local", details is null ? null : Codec.ToObject(details))
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code source_register_ambiguous_local, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public AmbiguityException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal AmbiguityException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
 
-    /// <summary>The error's details.kind member (absent: null).</summary>
-    public string? Kind => DetailText("kind");
-
-    /// <summary>The error's details.resolution member (absent: null).</summary>
-    public string? Resolution => DetailText("resolution");
-
-    /// <summary>The error's details.reference member (absent: null).</summary>
-    public string? Reference => DetailText("reference");
-
-    /// <summary>The error's details.sources member (absent: null).</summary>
-    public JsonElement? Sources => Detail("sources");
-
-    /// <summary>The error's details.error_class member (absent: null).</summary>
-    public string? ErrorClass => DetailText("error_class");
-
-    /// <summary>The error's details.message member (absent: null).</summary>
-    public string? DetailMessage => DetailText("message");
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public AmbiguityDetails TypedDetails() => new() { Kind = DetailString("kind"), Resolution = DetailString("resolution"), Reference = DetailString("reference"), Sources = DetailArray("sources"), ErrorClass = DetailString("error_class"), Message = DetailString("message") };
 }
 
 /// <summary>agent.run: the data-plane policy rejected a $SOURCE_DATA reference. details: kind='source_register_resolution', resolution='policy_error', message.</summary>
 public sealed class DataPlanePolicyException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["source_register_policy_error"];
-
-    internal DataPlanePolicyException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An DataPlanePolicy error (code source_register_policy_error) with typed details.</summary>
+    public DataPlanePolicyException(string message, DataPlanePolicyDetails? details = null)
+        : base(message, "source_register_policy_error", details is null ? null : Codec.ToObject(details))
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code source_register_policy_error, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public DataPlanePolicyException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal DataPlanePolicyException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
 
-    /// <summary>The error's details.kind member (absent: null).</summary>
-    public string? Kind => DetailText("kind");
-
-    /// <summary>The error's details.resolution member (absent: null).</summary>
-    public string? Resolution => DetailText("resolution");
-
-    /// <summary>The error's details.message member (absent: null).</summary>
-    public string? DetailMessage => DetailText("message");
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public DataPlanePolicyDetails TypedDetails() => new() { Kind = DetailString("kind"), Resolution = DetailString("resolution"), Message = DetailString("message") };
 }
 
 /// <summary>agent.run: a security policy rejected a secret marker in tool arguments. details: kind, target_tool, argument_path, marker. Also security.masker.unmask_nested, security.masker.unmask_nested_host and security.masker.resolve: the secret policy refused to unmask or resolve (error text starts with 'SecurityPolicyError'; details.message repeats it).</summary>
 public sealed class SecurityPolicyException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["security_policy_violation"];
-
-    internal SecurityPolicyException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An SecurityPolicy error (code security_policy_violation) with typed details.</summary>
+    public SecurityPolicyException(string message, SecurityPolicyDetails? details = null)
+        : base(message, "security_policy_violation", details is null ? null : Codec.ToObject(details))
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code security_policy_violation, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public SecurityPolicyException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal SecurityPolicyException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
 
-    /// <summary>The error's details.kind member (absent: null).</summary>
-    public string? Kind => DetailText("kind");
-
-    /// <summary>The error's details.target_tool member (absent: null).</summary>
-    public string? TargetTool => DetailText("target_tool");
-
-    /// <summary>The error's details.argument_path member (absent: null).</summary>
-    public string? ArgumentPath => DetailText("argument_path");
-
-    /// <summary>The error's details.marker member (absent: null).</summary>
-    public string? Marker => DetailText("marker");
-
-    /// <summary>The error's details.message member (absent: null).</summary>
-    public string? DetailMessage => DetailText("message");
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public SecurityPolicyDetails TypedDetails() => new() { Kind = DetailString("kind"), TargetTool = DetailString("target_tool"), ArgumentPath = DetailString("argument_path"), Marker = DetailString("marker"), Message = DetailString("message") };
 }
 
 /// <summary>The run or call was cancelled: its cancellation token fired (also a token already cancelled when the call started), a stream was closed early, a host callback reported a cancellation, or a host request was abandoned because the run was cancelled. The error text starts with 'StreamCancelled:' or is 'operation cancelled'.</summary>
 public sealed class CancelledException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["stream_cancelled"];
-
-    internal CancelledException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An Cancelled error (code stream_cancelled).</summary>
+    public CancelledException(string message)
+        : base(message, "stream_cancelled")
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code stream_cancelled, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public CancelledException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal CancelledException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
+
+
 }
 
 /// <summary>A completion-mode host callback did not complete within its deadline (callback_timeout_ms or options.handler_timeout_ms). The error text starts with 'HandlerTimeout:'.</summary>
 public sealed class HandlerTimeoutException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["handler_timeout"];
-
-    internal HandlerTimeoutException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An HandlerTimeout error (code handler_timeout).</summary>
+    public HandlerTimeoutException(string message)
+        : base(message, "handler_timeout")
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code handler_timeout, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public HandlerTimeoutException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal HandlerTimeoutException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
+
+
 }
 
 /// <summary>A host handler answered a blocking call with a pending awaitable (a promise, coroutine or unfinished future). A blocking call serves its handlers synchronously, so the host rejects the request with ish_ffi_callback_reject_async and the call ends with this code; use the asynchronous form of the call for asynchronous handlers.</summary>
 public sealed class AsyncHandlerInSyncCallException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["async_handler_in_sync_call"];
-
-    internal AsyncHandlerInSyncCallException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An AsyncHandlerInSyncCall error (code async_handler_in_sync_call).</summary>
+    public AsyncHandlerInSyncCallException(string message)
+        : base(message, "async_handler_in_sync_call")
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code async_handler_in_sync_call, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public AsyncHandlerInSyncCallException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal AsyncHandlerInSyncCallException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
+
+
 }
 
 /// <summary>The host reported through ish_ffi_cancellation_token_fail that a stream or event handler failed. The error text is 'StreamHandlerFailed: &lt;message&gt;'; the run was cancelled because of it.</summary>
 public sealed class StreamHandlerFailedException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["stream_handler_failed"];
-
-    internal StreamHandlerFailedException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An StreamHandlerFailed error (code stream_handler_failed).</summary>
+    public StreamHandlerFailedException(string message)
+        : base(message, "stream_handler_failed")
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code stream_handler_failed, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public StreamHandlerFailedException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal StreamHandlerFailedException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
+
+
 }
 
 /// <summary>A native call failed because a host callback failed and no more specific code applies. details.message is the error text; details.callback_id, callback_kind and callback_name name the failed callback. Those three members are also added to the details of an error with another code (lifecycle_hook_failed, model_failure, ...) that came from a failed host callback. The id is the completion request id (completion-mode hosts) or the id the callback took from ish_ffi_callback_failure_id (classic hosts); a host attaches the error object it keeps for that id as the cause. A host callback failure is the SDK kernel's compact JSON report {"type","message","code"?,"details"?}; Rust uses its message as the failure text, keeps a reported code (it replaces this one), and with tool_errors "raise" a host tool failure ends the run with this code and the text "Error executing tool '&lt;name&gt;': &lt;message&gt;".</summary>
 public sealed class HostCallbackFailedException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["host_callback_failed"];
-
-    internal HostCallbackFailedException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An HostCallbackFailed error (code host_callback_failed) with typed details.</summary>
+    public HostCallbackFailedException(string message, HostCallbackFailedDetails? details = null)
+        : base(message, "host_callback_failed", details is null ? null : Codec.ToObject(details))
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code host_callback_failed, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public HostCallbackFailedException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal HostCallbackFailedException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
 
-    /// <summary>The error's details.message member (absent: null).</summary>
-    public string? DetailMessage => DetailText("message");
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public HostCallbackFailedDetails TypedDetails() => new() { Message = DetailString("message") };
 }
 
-/// <summary>A planned tool, side effect, workflow step or protocol handler needs a host callback that registered_tools / registered_handlers does not list ("no callback registered for tool '&lt;name&gt;'", "no callback registered for workflow step '&lt;handler&gt;'").</summary>
+/// <summary>A planned tool, side effect, workflow step or protocol handler needs a host callback that registered_tools / registered_handlers does not list ("no callback registered for tool '&lt;name&gt;'", "no callback registered for workflow step '&lt;handler&gt;'"). host.state.require (subjects handler, tool, workflow_step, workflow_step_store, subagent, host_persistence, storage_connector; states not_registered, missing, not_implemented) raises it with Rust's text for a host that has no such handler, subagent, store, persistence object or connector method ("no host handler for &lt;name&gt;", "host subagent '&lt;name&gt;' is not registered", "host persistence does not implement &lt;hook&gt;", "the connector does not implement &lt;method&gt;").</summary>
 public sealed class HostCallbackNotRegisteredException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["host_callback_not_registered"];
-
-    internal HostCallbackNotRegisteredException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An HostCallbackNotRegistered error (code host_callback_not_registered).</summary>
+    public HostCallbackNotRegisteredException(string message)
+        : base(message, "host_callback_not_registered")
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code host_callback_not_registered, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public HostCallbackNotRegisteredException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal HostCallbackNotRegisteredException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
+
+
+}
+
+/// <summary>A call was made on an ISH client the host closed. The error text is 'the ISH client is closed'. Raised through host.state.require (subject client, state closed): the host reports the fact, Rust words and codes the error, so it is the same in every SDK.</summary>
+public sealed class ClientClosedException : IshException
+{
+    /// <summary>An ClientClosed error (code client_closed).</summary>
+    public ClientClosedException(string message)
+        : base(message, "client_closed")
+    {
+    }
+
+    internal ClientClosedException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
+    {
+    }
+
+
+}
+
+/// <summary>A call was made on a Runner the host closed. The error text is 'the runner is closed'. Raised through host.state.require (subject runner, state closed).</summary>
+public sealed class RunnerClosedException : IshException
+{
+    /// <summary>An RunnerClosed error (code runner_closed).</summary>
+    public RunnerClosedException(string message)
+        : base(message, "runner_closed")
+    {
+    }
+
+    internal RunnerClosedException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
+    {
+    }
+
+
+}
+
+/// <summary>A call was made on an agent stream or an HTTP stream the host closed. The error text is 'the stream is closed' or 'the HTTP stream is closed'. Raised through host.state.require (subject stream or http_stream, state closed).</summary>
+public sealed class StreamClosedException : IshException
+{
+    /// <summary>An StreamClosed error (code stream_closed).</summary>
+    public StreamClosedException(string message)
+        : base(message, "stream_closed")
+    {
+    }
+
+    internal StreamClosedException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
+    {
+    }
+
+
+}
+
+/// <summary>The agent HTTP server asked for the next events of a request that has no open stream. The error text is 'no open stream for request &lt;request_id&gt;'. Raised through host.state.require (subject http_stream, state missing).</summary>
+public sealed class StreamNotOpenException : IshException
+{
+    /// <summary>An StreamNotOpen error (code stream_not_open).</summary>
+    public StreamNotOpenException(string message)
+        : base(message, "stream_not_open")
+    {
+    }
+
+    internal StreamNotOpenException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
+    {
+    }
+
+
+}
+
+/// <summary>A call was made on a facade object whose handle the host closed. The error text is '&lt;name&gt; is closed'. Raised through host.state.require (subject handle, state closed, name the object's name).</summary>
+public sealed class HandleClosedException : IshException
+{
+    /// <summary>An HandleClosed error (code handle_closed).</summary>
+    public HandleClosedException(string message)
+        : base(message, "handle_closed")
+    {
+    }
+
+    internal HandleClosedException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
+    {
+    }
+
+
 }
 
 /// <summary>A StatusLookup side effect needs the __ish_status_lookup callback and none was registered.</summary>
 public sealed class StatusLookupNotProvidedException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["status_lookup_not_provided"];
-
-    internal StatusLookupNotProvidedException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An StatusLookupNotProvided error (code status_lookup_not_provided).</summary>
+    public StatusLookupNotProvidedException(string message)
+        : base(message, "status_lookup_not_provided")
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code status_lookup_not_provided, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public StatusLookupNotProvidedException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal StatusLookupNotProvidedException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
+
+
 }
 
-/// <summary>MCP catalog pagination reached its page limit (mcp.client.catalog_continue with pages_returned at max_catalog_pages, or an MCP client listing a catalog). The error text is 'MCP catalog exceeded the &lt;n&gt;-page limit'. An MCP catalog returned a pagination cursor it had already returned (mcp.client.catalog_continue, or an MCP client listing a catalog). The error text is 'MCP catalog returned a repeated pagination cursor'.</summary>
+/// <summary>MCP catalog pagination reached its page limit (mcp.client.catalog_continue with pages_returned at max_catalog_pages, or an MCP client listing a catalog). The error text is 'MCP catalog exceeded the &lt;n&gt;-page limit'.</summary>
 public sealed class McpCatalogException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["catalog_page_limit", "catalog_cursor_repeated"];
-
-    internal McpCatalogException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An McpCatalog error (code catalog_page_limit).</summary>
+    public McpCatalogException(string message)
+        : base(message, "catalog_page_limit")
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code catalog_page_limit, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public McpCatalogException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal McpCatalogException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
+
+
 }
 
 /// <summary>agent.run: a host lifecycle hook failed (a classic lifecycle callback returned status 2 with its error text, or a completion-mode __ish_lifecycle request was failed). The error text is the hook's own message.</summary>
 public sealed class LifecycleHookFailedException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["lifecycle_hook_failed"];
-
-    internal LifecycleHookFailedException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An LifecycleHookFailed error (code lifecycle_hook_failed) with typed details.</summary>
+    public LifecycleHookFailedException(string message, LifecycleHookFailedDetails? details = null)
+        : base(message, "lifecycle_hook_failed", details is null ? null : Codec.ToObject(details))
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code lifecycle_hook_failed, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public LifecycleHookFailedException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal LifecycleHookFailedException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
 
-    /// <summary>The error's details.kind member (absent: null).</summary>
-    public string? Kind => DetailText("kind");
-
-    /// <summary>The error's details.message member (absent: null).</summary>
-    public string? DetailMessage => DetailText("message");
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public LifecycleHookFailedDetails TypedDetails() => new() { Kind = DetailString("kind"), Message = DetailString("message") };
 }
 
 /// <summary>A side effect intent is unreconciled and needs a person. The error text of ish_ffi_transactional_side_effect_run[_completion] starts with 'ManualReconciliationRequired:' and then carries the 'Manual reconciliation required for intent ...' message.</summary>
 public sealed class ManualReconciliationRequiredException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["manual_reconciliation_required"];
-
-    internal ManualReconciliationRequiredException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An ManualReconciliationRequired error (code manual_reconciliation_required).</summary>
+    public ManualReconciliationRequiredException(string message)
+        : base(message, "manual_reconciliation_required")
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code manual_reconciliation_required, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public ManualReconciliationRequiredException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal ManualReconciliationRequiredException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
+
+
 }
 
 /// <summary>A request argument was rejected: an invalid capacity or limit ('capacity must be a non-negative integer in range', 'limit must be a non-negative integer in range'), an unsupported persistence mode or overflow policy ('unsupported persistence mode ...'), or an eval.run.list limit outside 1..1000, an integer argument of a context.* / document_index.* operation ('... must be a non-negative integer ...'), or a quota of events.durable_mailbox.open ('&lt;name&gt; must be a non-negative integer in range'). A control_plane.start option (port, host, workspace, admin_api_key), a control_plane.stop timeout_ms or an unknown control_plane.status handle is also rejected with it. A missing or empty step_key ('step_key is required') of ish_ffi_workflow_callback_step_run[_completion], workflow.callback_step.prepare or workflow.callback_step.finish is too. Raised by persistence.create, persistence.trace.list, persistence.workflow.list, eval.run.list, the context.* and document_index.* operations and ish_ffi_persistence_open_connector[_completion]. A required argument of a portable helper operation that is missing or null ('&lt;operation&gt; requires &lt;argument&gt;') is rejected with it, and so is persistence.snapshot.reconcile_resume without snapshot_id, resolution or process_stopped, or with a resolution other than 'retry' or 'completed'.</summary>
 public sealed class InvalidArgumentException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["invalid_argument"];
-
-    internal InvalidArgumentException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An InvalidArgument error (code invalid_argument).</summary>
+    public InvalidArgumentException(string message)
+        : base(message, "invalid_argument")
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code invalid_argument, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public InvalidArgumentException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal InvalidArgumentException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
+
+
 }
 
 /// <summary>A request value has the wrong JSON type (model.provider.normalize: both max_output_tokens and max_tokens, or a non-boolean store / anthropic_prompt_caching / stream_options_include_usage). The error text keeps its 'TypeError: ' prefix; details.message is the bare message.</summary>
 public sealed class InvalidTypeException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["invalid_type"];
-
-    internal InvalidTypeException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An InvalidType error (code invalid_type) with typed details.</summary>
+    public InvalidTypeException(string message, InvalidTypeDetails? details = null)
+        : base(message, "invalid_type", details is null ? null : Codec.ToObject(details))
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code invalid_type, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public InvalidTypeException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal InvalidTypeException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
 
-    /// <summary>The error's details.message member (absent: null).</summary>
-    public string? DetailMessage => DetailText("message");
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public InvalidTypeDetails TypedDetails() => new() { Message = DetailString("message") };
 }
 
 /// <summary>A context.* write with expected_rev lost an optimistic-concurrency race: the error text starts with 'Conflict on key '.</summary>
 public sealed class RevisionConflictException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["revision_conflict"];
-
-    internal RevisionConflictException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An RevisionConflict error (code revision_conflict).</summary>
+    public RevisionConflictException(string message)
+        : base(message, "revision_conflict")
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code revision_conflict, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public RevisionConflictException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal RevisionConflictException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
+
+
 }
 
 /// <summary>data.blob.get: the blob table holds no blob under the reference. The error text is 'Blob reference not found'.</summary>
 public sealed class BlobNotFoundException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["blob_not_found"];
-
-    internal BlobNotFoundException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An BlobNotFound error (code blob_not_found).</summary>
+    public BlobNotFoundException(string message)
+        : base(message, "blob_not_found")
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code blob_not_found, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public BlobNotFoundException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal BlobNotFoundException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
+
+
 }
 
 /// <summary>context.read_formatted, context.search_formatted: the context store has no such key. The error text is "Key '&lt;key&gt;' not found in context store"; details.message is "Key '&lt;key&gt;' not found.".</summary>
 public sealed class ContextKeyNotFoundException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["context_key_not_found"];
-
-    internal ContextKeyNotFoundException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An ContextKeyNotFound error (code context_key_not_found) with typed details.</summary>
+    public ContextKeyNotFoundException(string message, ContextKeyNotFoundDetails? details = null)
+        : base(message, "context_key_not_found", details is null ? null : Codec.ToObject(details))
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code context_key_not_found, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public ContextKeyNotFoundException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal ContextKeyNotFoundException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
 
-    /// <summary>The error's details.message member (absent: null).</summary>
-    public string? DetailMessage => DetailText("message");
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public ContextKeyNotFoundDetails TypedDetails() => new() { Message = DetailString("message") };
 }
 
 /// <summary>context.file.read: the artifact does not exist ("Artifact '&lt;name&gt;' not found.", repeated in details.message); skills.read_reference: no such reference file (text 'FileNotFoundError: &lt;message&gt;', details.message is the bare message).</summary>
 public sealed class FileNotFoundException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["file_not_found"];
-
-    internal FileNotFoundException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An FileNotFound error (code file_not_found) with typed details.</summary>
+    public FileNotFoundException(string message, FileNotFoundDetails? details = null)
+        : base(message, "file_not_found", details is null ? null : Codec.ToObject(details))
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code file_not_found, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public FileNotFoundException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal FileNotFoundException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
 
-    /// <summary>The error's details.message member (absent: null).</summary>
-    public string? DetailMessage => DetailText("message");
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public FileNotFoundDetails TypedDetails() => new() { Message = DetailString("message") };
 }
 
 /// <summary>skills.read_reference: the path leaves the skill directory. The error text is 'PermissionError: &lt;message&gt;'; details.message is the bare message.</summary>
 public sealed class PermissionDeniedException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["permission_denied"];
-
-    internal PermissionDeniedException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An PermissionDenied error (code permission_denied) with typed details.</summary>
+    public PermissionDeniedException(string message, PermissionDeniedDetails? details = null)
+        : base(message, "permission_denied", details is null ? null : Codec.ToObject(details))
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code permission_denied, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public PermissionDeniedException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal PermissionDeniedException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
 
-    /// <summary>The error's details.message member (absent: null).</summary>
-    public string? DetailMessage => DetailText("message");
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public PermissionDeniedDetails TypedDetails() => new() { Message = DetailString("message") };
 }
 
 /// <summary>The requested backend is not implemented in Rust: persistence.resolve, persistence.create, sqlite.dsn.parse and sqlite.path_is_memory refuse a DSN whose scheme is not SQLite ('Persistence backend '&lt;scheme&gt;' is not implemented; use SQLite or a custom persistence object'). A host may pass its own persistence object instead.</summary>
 public sealed class UnimplementedException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["not_implemented"];
-
-    internal UnimplementedException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An Unimplemented error (code not_implemented).</summary>
+    public UnimplementedException(string message)
+        : base(message, "not_implemented")
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code not_implemented, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public UnimplementedException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal UnimplementedException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
+
+
 }
 
 /// <summary>The operation belongs to a cargo feature this ish-core build left out: control_plane.start / control_plane.status / control_plane.stop on a library built without the `server` feature.</summary>
 public sealed class FeatureDisabledException : IshException
 {
-    // The envelope codes this type stands for; a host-constructed error carries the first.
-    internal static readonly IReadOnlyList<string> Codes = ["feature_disabled"];
-
-    internal FeatureDisabledException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
-        : base(message, responseJson, innerException, envelope)
+    /// <summary>An FeatureDisabled error (code feature_disabled).</summary>
+    public FeatureDisabledException(string message)
+        : base(message, "feature_disabled")
     {
     }
 
-    /// <summary>Creates the error a host raises (from a tool, step or handler): code feature_disabled, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
-    public FeatureDisabledException(string message, object? details = null, Exception? cause = null)
-        : base(message, null, cause, Codes[0], details)
+    internal FeatureDisabledException(string code, string message, JsonElement details, Exception? cause)
+        : base(code, message, details, cause)
     {
     }
+
+
 }
 
-public partial class IshException
-{
-    // The typed exception of a failed envelope's code; a code with no type is an IshException. The message is Rust's error text.
-    internal static IshException FromEnvelope(JsonElement envelope, string responseJson, Exception? innerException)
-    {
-        var message = MemberText(envelope, "error");
-        return MemberText(envelope, "code") switch
-        {
-            "approval_required" => new ApprovalRequiredException(message, responseJson, innerException, envelope),
-            "budget_exceeded" => new BudgetExceededException(message, responseJson, innerException, envelope),
-            "guardrail_violation" => new GuardrailViolationException(message, responseJson, innerException, envelope),
-            "guardrail_configuration" => new GuardrailConfigurationException(message, responseJson, innerException, envelope),
-            "cost_configuration" => new CostConfigurationException(message, responseJson, innerException, envelope),
-            "structured_output_configuration" => new StructuredOutputConfigurationException(message, responseJson, innerException, envelope),
-            "session_history" => new SessionPersistenceException(message, responseJson, innerException, envelope),
-            "trace_error" => new TraceException(message, responseJson, innerException, envelope),
-            "tool_execution" => new ToolExecutionException(message, responseJson, innerException, envelope),
-            "tool_dispatch_error" => new ToolDispatchException(message, responseJson, innerException, envelope),
-            "model_usage_error" => new ModelUsageException(message, responseJson, innerException, envelope),
-            "model_failure" => new ModelFailureException(message, responseJson, innerException, envelope),
-            "checkpoint_error" => new CheckpointException(message, responseJson, innerException, envelope),
-            "subagent_depth_exceeded" => new RecursionDepthExceededException(message, responseJson, innerException, envelope),
-            "subagent_cycle" => new CircularDelegationException(message, responseJson, innerException, envelope),
-            "invalid_delegation" => new InvalidDelegationException(message, responseJson, innerException, envelope),
-            "host_handle_access_denied" or "data_plane_policy_violation" => new DataPlanePolicyViolationException(message, responseJson, innerException, envelope),
-            "source_register_missing" or "missing_handle" => new MissingHandleException(message, responseJson, innerException, envelope),
-            "source_register_ambiguous_local" or "source_register_ambiguous_inherited" or "ambiguity" => new AmbiguityException(message, responseJson, innerException, envelope),
-            "source_register_policy_error" => new DataPlanePolicyException(message, responseJson, innerException, envelope),
-            "security_policy_violation" => new SecurityPolicyException(message, responseJson, innerException, envelope),
-            "stream_cancelled" => new CancelledException(message, responseJson, innerException, envelope),
-            "handler_timeout" => new HandlerTimeoutException(message, responseJson, innerException, envelope),
-            "async_handler_in_sync_call" => new AsyncHandlerInSyncCallException(message, responseJson, innerException, envelope),
-            "stream_handler_failed" => new StreamHandlerFailedException(message, responseJson, innerException, envelope),
-            "host_callback_failed" => new HostCallbackFailedException(message, responseJson, innerException, envelope),
-            "host_callback_not_registered" => new HostCallbackNotRegisteredException(message, responseJson, innerException, envelope),
-            "status_lookup_not_provided" => new StatusLookupNotProvidedException(message, responseJson, innerException, envelope),
-            "catalog_page_limit" or "catalog_cursor_repeated" => new McpCatalogException(message, responseJson, innerException, envelope),
-            "lifecycle_hook_failed" => new LifecycleHookFailedException(message, responseJson, innerException, envelope),
-            "manual_reconciliation_required" => new ManualReconciliationRequiredException(message, responseJson, innerException, envelope),
-            "invalid_argument" => new InvalidArgumentException(message, responseJson, innerException, envelope),
-            "invalid_type" => new InvalidTypeException(message, responseJson, innerException, envelope),
-            "revision_conflict" => new RevisionConflictException(message, responseJson, innerException, envelope),
-            "blob_not_found" => new BlobNotFoundException(message, responseJson, innerException, envelope),
-            "context_key_not_found" => new ContextKeyNotFoundException(message, responseJson, innerException, envelope),
-            "file_not_found" => new FileNotFoundException(message, responseJson, innerException, envelope),
-            "permission_denied" => new PermissionDeniedException(message, responseJson, innerException, envelope),
-            "not_implemented" => new UnimplementedException(message, responseJson, innerException, envelope),
-            "feature_disabled" => new FeatureDisabledException(message, responseJson, innerException, envelope),
-            _ => new IshException(message, responseJson, innerException, envelope),
-        };
-    }
-}

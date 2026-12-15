@@ -2,23 +2,17 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) feature_disabled (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). The operation belongs to a cargo feature this ish-core build left out: control_plane.start / control_plane.status / control_plane.stop on a library built without the `server` feature. */
+/** The operation belongs to a cargo feature this ish-core build left out: control_plane.start / control_plane.status / control_plane.stop on a library built without the `server` feature. */
 public final class FeatureDisabledException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'feature_disabled': Rust reads the code and details from the failure report of the callback that throws it. */
-  public FeatureDisabledException(String message, JsonNode details) {
-    this(message, details, null);
+  /** A FeatureDisabled error (code feature_disabled). */
+  public FeatureDisabledException(String message) {
+    super(message, "feature_disabled");
   }
 
-  /** A host-raised failure with code 'feature_disabled' and a cause. */
-  public FeatureDisabledException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "feature_disabled", details, cause);
-  }
-
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  FeatureDisabledException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
+  FeatureDisabledException(String message, String code, Map<String, JsonNode> details) {
+    super(message, code, details);
   }
 }

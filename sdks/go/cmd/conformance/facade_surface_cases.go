@@ -1,57 +1,26 @@
 package main
 
-// facade_surface_cases.go runs the facade_surface_* conformance cases: the generated facades of
-// sdks/c/abi/facades.json answering from Rust, with the same class and method names in every SDK.
+// facade_surface_cases.go runs the facade_surface_* conformance cases: each generated facade method is one Rust
+// operation (sdks/c/abi/facades.json), driven here through the operations themselves as the Rust runner does; the
+// side-effect case goes through TransactionalSideEffect.Execute with host callbacks.
 
 import (
-	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
-
-	gen "github.com/ish-harness/ish-harness/sdks/go/ish"
+	"strings"
 )
 
-// fsReq decodes a request literal into the generated request type.
-func fsReq[T any](js string) T {
-	var v T
-	if err := json.Unmarshal([]byte(js), &v); err != nil {
-		panic(fmt.Sprintf("bad facade request %s: %v", js, err))
-	}
-	return v
-}
-
-// fsJSON is a value as plain JSON data (maps, slices, numbers).
-func fsJSON(v any) any {
-	if raw, ok := v.(json.RawMessage); ok {
-		var out any
-		_ = json.Unmarshal(raw, &out)
-		return out
-	}
-	raw, err := json.Marshal(v)
-	if err != nil {
-		return nil
-	}
-	var out any
-	_ = json.Unmarshal(raw, &out)
-	return out
-}
-
-func fsCode(err error) any {
-	var e *gen.Error
-	if errors.As(err, &e) {
-		return e.Code
-	}
-	return nil
-}
-
-func fsToolNames(tools []map[string]any) []string {
+// fsToolNames is the sorted tool names of an agent-tools array (name, or function.name).
+func fsToolNames(tools any) []string {
 	names := []string{}
-	for _, tool := range tools {
-		names = append(names, fmt.Sprint(tool["name"]))
+	for _, tool := range asSlice(tools) {
+		if name, ok := asMap(tool)["name"].(string); ok {
+			names = append(names, name)
+		} else if name, ok := c_field(tool, "function", "name").(string); ok {
+			names = append(names, name)
+		}
 	}
 	sort.Strings(names)
 	return names
@@ -63,650 +32,619 @@ func runFacadeSurfaceSection(client *IshClient, kind string) (map[string]any, er
 		return nil, err
 	}
 	defer os.RemoveAll(tmp)
-	c := client.c
 	switch kind {
 	case "facade_surface_guardrail_cycle":
-		return fsGuardrailCycle(c)
+		return fsGuardrailCycle(client)
 	case "facade_surface_tables":
-		return fsTables(c, tmp)
+		return fsTables(client, tmp)
 	case "facade_surface_scratchpad":
-		return fsScratchpad(c)
+		return fsScratchpad(client)
 	case "facade_surface_security":
-		return fsSecurity(c)
+		return fsSecurity(client)
 	case "facade_surface_event_bus":
-		return fsEventBus(c)
+		return fsEventBus(client)
 	case "facade_surface_durable_mailbox":
-		return fsDurableMailbox(c, tmp)
+		return fsDurableMailbox(client, tmp)
 	case "facade_surface_agui":
-		return fsAGUI(c)
+		return fsAGUI(client)
 	case "facade_surface_search_plan":
-		return fsSearchPlan(c)
+		return fsSearchPlan(client)
 	case "facade_surface_prompt_context_subagent":
-		return fsPromptContextSubagent(c)
+		return fsPromptContextSubagent(client)
 	case "facade_surface_async_jobs":
-		return fsAsyncJobs(c, tmp)
+		return fsAsyncJobs(client, tmp)
 	case "facade_surface_web_code_tools":
-		return fsWebCodeTools(c)
+		return fsWebCodeTools(client)
 	case "facade_surface_side_effect":
-		return fsSideEffect(c)
+		return fsSideEffect(client)
 	case "facade_surface_graph_builder":
-		return fsGraphBuilder(c)
+		return fsGraphBuilder(client)
 	case "facade_surface_delegation":
 		return fsDelegation()
 	}
-	return nil, fmt.Errorf("not a facade surface case kind: %s", kind)
+	return nil, fmt.Errorf("not a facade-surface case kind: %s", kind)
 }
 
-func fsGuardrailCycle(c *gen.Client) (_ map[string]any, closeErr error) {
-	guard, err := gen.NewGuardrailChecker(c, fsReq[gen.GuardrailCreateRequest](`{"denied_commands":["rm -rf"],"blocked_keywords":["forbidden"]}`))
+// fsCreate is the handle a create operation returned.
+func fsCreate(client *IshClient, op string, payload map[string]any) (string, error) {
+	created, err := invoke(client, op, payload)
+	if err != nil {
+		return "", err
+	}
+	return c_handle(created), nil
+}
+
+func fsGuardrailCycle(client *IshClient) (map[string]any, error) {
+	guard, err := fsCreate(client, "guardrail.create", map[string]any{"denied_commands": []any{"rm -rf"}, "blocked_keywords": []any{"forbidden"}})
 	if err != nil {
 		return nil, err
 	}
-	defer closeInto(&closeErr, guard)
-	detector, err := gen.NewCycleDetector(c, fsReq[gen.CycleDetectorCreateRequest](`{"max_repeated_calls":2,"window_size":4}`))
+	detector, err := fsCreate(client, "cycle_detector.create", map[string]any{"max_repeated_calls": 2, "window_size": 4})
 	if err != nil {
 		return nil, err
 	}
-	defer closeInto(&closeErr, detector)
-	recorded := []bool{}
+	recorded := []any{}
 	for i := 0; i < 3; i++ {
-		r, err := detector.Record(fsReq[gen.CycleDetectorRecordRequest](`{"tool_name":"search","payload_hash":"h1"}`))
+		r, err := invoke(client, "cycle_detector.record", map[string]any{"handle": detector, "tool_name": "search", "payload_hash": "h1"})
 		if err != nil {
 			return nil, err
 		}
-		recorded = append(recorded, r.Cycle)
+		recorded = append(recorded, r["cycle"])
 	}
 	for i := 0; i < 3; i++ {
-		if _, err := detector.RecordEvent(fsReq[gen.CycleDetectorRecordEventRequest](`{"tool_name":"search","payload_json":"{\"a\": 1}"}`)); err != nil {
+		if _, err := invoke(client, "cycle_detector.record_event", map[string]any{"handle": detector, "tool_name": "search", "payload_json": `{"a": 1}`}); err != nil {
 			return nil, err
 		}
 	}
-	history, err := detector.History()
+	history, err := invoke(client, "cycle_detector.history", map[string]any{"handle": detector})
 	if err != nil {
 		return nil, err
 	}
-	first, err := guard.Check(fsReq[gen.GuardrailCheckRequest](`{"payload":"please run rm -rf /"}`))
+	rows := history["cycles"]
+	first, err := invoke(client, "guardrail.check", map[string]any{"handle": guard, "payload": "please run rm -rf /"})
 	if err != nil {
 		return nil, err
 	}
-	both, err := guard.CheckAll(gen.GuardrailCheckAllRequest{Handles: []string{guard.Handle}, Stage: fsReq[gen.GuardrailCheckAllRequestStage](`"tool_input"`), Payload: "a forbidden word"})
+	both, err := invoke(client, "guardrail.check_all", map[string]any{"handles": []any{guard}, "stage": "tool_input", "payload": "a forbidden word"})
 	if err != nil {
 		return nil, err
 	}
-	clean, err := guard.Check(fsReq[gen.GuardrailCheckRequest](`{"payload":"hello"}`))
+	clean, err := invoke(client, "guardrail.check", map[string]any{"handle": guard, "payload": "hello"})
 	if err != nil {
 		return nil, err
 	}
-	tools, counts := []any{}, []any{}
-	for _, entry := range fsJSON(history).([]any) {
-		m := entry.(map[string]any)
-		tools, counts = append(tools, m["tool_name"]), append(counts, m["count"])
+	if err := c_close(client, guard); err != nil {
+		return nil, err
+	}
+	if err := c_close(client, detector); err != nil {
+		return nil, err
 	}
 	return map[string]any{
-		"clean_violation":          fsJSON(clean),
+		"clean_violation":          clean["violation"],
 		"record_cycles":            recorded,
-		"denied_violation_type":    fsJSON(first).(map[string]any)["type"],
-		"check_all_stage":          both.Stage,
-		"check_all_violation_type": both.ViolationType,
-		"cycle_tools":              tools,
-		"cycle_counts":             counts,
+		"denied_violation_type":    c_field(first, "violation", "type"),
+		"check_all_stage":          c_field(both, "violation", "stage"),
+		"check_all_violation_type": c_field(both, "violation", "violation_type"),
+		"cycle_tools":              c_pluck(rows, "tool_name"),
+		"cycle_counts":             c_pluck(rows, "count"),
 	}, nil
 }
 
-func fsTables(c *gen.Client, tmp string) (_ map[string]any, closeErr error) {
-	objects, err := gen.NewObjectTable(c, gen.DataObjectCreateRequest{})
+func fsTables(client *IshClient, tmp string) (map[string]any, error) {
+	objects, err := fsCreate(client, "data.object.create", map[string]any{})
 	if err != nil {
 		return nil, err
 	}
-	defer closeInto(&closeErr, objects)
-	blobs, err := gen.NewBlobTable(c, gen.DataBlobCreateRequest{Directory: ref(filepath.Join(tmp, "blobs"))})
+	blobs, err := fsCreate(client, "data.blob.create", map[string]any{"directory": filepath.Join(tmp, "blobs")})
 	if err != nil {
 		return nil, err
 	}
-	defer closeInto(&closeErr, blobs)
-	reference, err := objects.Store(fsReq[gen.DataObjectStoreRequest](`{"text":"object payload"}`))
+	stored, err := invoke(client, "data.object.store", map[string]any{"handle": objects, "text": "object payload"})
 	if err != nil {
 		return nil, err
 	}
-	refJS, _ := json.Marshal(map[string]string{"reference": reference})
-	text, err := objects.GetString(fsReq[gen.DataObjectGetStrRequest](string(refJS)))
+	reference := stored["reference"]
+	blob, err := invoke(client, "data.blob.store", map[string]any{"handle": blobs, "text": "blob payload", "mime_type": "text/plain", "filename": "b.txt"})
 	if err != nil {
 		return nil, err
 	}
-	objectLen, err := objects.Len()
-	if err != nil {
+	blobRef := blob["reference"]
+	steps := []struct {
+		op      string
+		payload map[string]any
+	}{
+		{"data.object.get_str", map[string]any{"handle": objects, "reference": reference}},
+		{"data.object.len", map[string]any{"handle": objects}},
+		{"data.object.contains", map[string]any{"handle": objects, "reference": reference}},
+		{"data.object.delete", map[string]any{"handle": objects, "reference": reference}},
+		{"data.object.len", map[string]any{"handle": objects}},
+		{"data.blob.metadata", map[string]any{"handle": blobs, "reference": blobRef}},
+		{"data.blob.len", map[string]any{"handle": blobs}},
+		{"data.blob.contains", map[string]any{"handle": blobs, "reference": blobRef}},
+		{"data.blob.path", map[string]any{"handle": blobs, "reference": blobRef}},
+		{"data.blob.clear", map[string]any{"handle": blobs}},
+		{"data.blob.len", map[string]any{"handle": blobs}},
+	}
+	out := make([]map[string]any, len(steps))
+	for i, step := range steps {
+		if out[i], err = invoke(client, step.op, step.payload); err != nil {
+			return nil, err
+		}
+	}
+	path := asString(out[8]["path"])
+	_, statErr := os.Stat(path)
+	if err := c_close(client, objects); err != nil {
 		return nil, err
 	}
-	contains, err := objects.Contains(fsReq[gen.DataObjectContainsRequest](string(refJS)))
-	if err != nil {
-		return nil, err
-	}
-	deleted, err := objects.Delete(fsReq[gen.DataObjectDeleteRequest](string(refJS)))
-	if err != nil {
-		return nil, err
-	}
-	lenAfter, err := objects.Len()
-	if err != nil {
-		return nil, err
-	}
-	blob, err := blobs.Store(fsReq[gen.DataBlobStoreRequest](`{"text":"blob payload","mime_type":"text/plain","filename":"b.txt"}`))
-	if err != nil {
-		return nil, err
-	}
-	blobJS, _ := json.Marshal(map[string]string{"reference": blob.Reference})
-	metadata, err := blobs.Metadata(fsReq[gen.DataBlobMetadataRequest](string(blobJS)))
-	if err != nil {
-		return nil, err
-	}
-	blobLen, err := blobs.Len()
-	if err != nil {
-		return nil, err
-	}
-	blobEmpty, err := blobs.IsEmpty()
-	if err != nil {
-		return nil, err
-	}
-	blobContains, err := blobs.Contains(fsReq[gen.DataBlobContainsRequest](string(blobJS)))
-	if err != nil {
-		return nil, err
-	}
-	path, err := blobs.GetPath(fsReq[gen.DataBlobPathRequest](string(blobJS)))
-	if err != nil {
-		return nil, err
-	}
-	pathExists := false
-	if path != nil {
-		_, statErr := os.Stat(*path)
-		pathExists = statErr == nil
-	}
-	if err := blobs.Clear(); err != nil {
-		return nil, err
-	}
-	emptyAfter, err := blobs.IsEmpty()
-	if err != nil {
+	if err := c_close(client, blobs); err != nil {
 		return nil, err
 	}
 	return map[string]any{
-		"object_text":               fsJSON(text),
-		"object_len":                objectLen,
-		"object_contains":           contains,
-		"object_deleted":            deleted,
-		"object_len_after_delete":   lenAfter,
-		"blob_mime_type":            fsJSON(metadata).(map[string]any)["mime_type"],
-		"blob_len":                  blobLen,
-		"blob_is_empty":             blobEmpty,
-		"blob_contains":             fsJSON(blobContains),
-		"blob_path_exists":          pathExists,
-		"blob_is_empty_after_clear": emptyAfter,
+		"object_text":               out[0]["text"],
+		"object_len":                out[1]["count"],
+		"object_contains":           out[2]["contains"],
+		"object_deleted":            out[3]["deleted"],
+		"object_len_after_delete":   out[4]["count"],
+		"blob_mime_type":            c_field(out[5], "metadata", "mime_type"),
+		"blob_len":                  out[6]["len"],
+		"blob_is_empty":             out[6]["is_empty"],
+		"blob_contains":             out[7]["contains"],
+		"blob_path_exists":          path != "" && statErr == nil,
+		"blob_is_empty_after_clear": out[10]["is_empty"],
 	}, nil
 }
 
-func fsScratchpad(c *gen.Client) (_ map[string]any, closeErr error) {
-	pad, err := gen.NewScratchpad(c, fsReq[gen.ScratchpadCreateRequest](`{"node_id":"node-a"}`))
+func fsScratchpad(client *IshClient) (map[string]any, error) {
+	pad, err := fsCreate(client, "scratchpad.create", map[string]any{"node_id": "node-a"})
 	if err != nil {
 		return nil, err
 	}
-	defer closeInto(&closeErr, pad)
-	if err := pad.Set(fsReq[gen.ScratchpadSetRequest](`{"key":"k","value":"local","timestamp":1.0}`)); err != nil {
+	if _, err := invoke(client, "scratchpad.set", map[string]any{"handle": pad, "key": "k", "value": "local", "timestamp": 1.0}); err != nil {
 		return nil, err
 	}
-	merged, err := pad.Merge(fsReq[gen.ScratchpadMergeRequest](`{"entries":{"k":{"value":"remote","timestamp":2.0},"j":{"value":"new","timestamp":1.0}}}`))
+	merged, err := invoke(client, "scratchpad.merge", map[string]any{"handle": pad, "entries": map[string]any{
+		"k": map[string]any{"value": "remote", "timestamp": 2.0}, "j": map[string]any{"value": "new", "timestamp": 1.0}}})
 	if err != nil {
 		return nil, err
 	}
-	exported, err := pad.Export()
+	exported, err := invoke(client, "scratchpad.export", map[string]any{"handle": pad})
 	if err != nil {
 		return nil, err
 	}
-	k, err := pad.Get(fsReq[gen.ScratchpadGetRequest](`{"key":"k"}`))
+	k, err := invoke(client, "scratchpad.get", map[string]any{"handle": pad, "key": "k"})
 	if err != nil {
 		return nil, err
 	}
-	j, err := pad.Get(fsReq[gen.ScratchpadGetRequest](`{"key":"j"}`))
+	j, err := invoke(client, "scratchpad.get", map[string]any{"handle": pad, "key": "j"})
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{
-		"merged":    merged.Merged,
-		"k":         fsJSON(k),
-		"j":         fsJSON(j),
-		"j_node_id": fsJSON(exported).(map[string]any)["j"].(map[string]any)["node_id"],
-	}, nil
+	if err := c_close(client, pad); err != nil {
+		return nil, err
+	}
+	return map[string]any{"merged": merged["merged"], "k": k["value"], "j": j["value"], "j_node_id": c_field(exported, "j", "node_id")}, nil
 }
 
-func fsSecurity(c *gen.Client) (_ map[string]any, closeErr error) {
-	masker, err := gen.NewSecretMasker(c, fsReq[gen.SecurityMaskerCreateRequest](`{"known_secrets":["sk-live-12345"],"session_id":"s1","tenant_id":"t1","default_ttl_secs":60.0}`))
+func fsSecurity(client *IshClient) (map[string]any, error) {
+	masker, err := fsCreate(client, "security.masker.create", map[string]any{"known_secrets": []any{"sk-live-12345"}, "session_id": "s1",
+		"tenant_id": "t1", "default_ttl_secs": 60.0})
 	if err != nil {
 		return nil, err
 	}
-	defer closeInto(&closeErr, masker)
-	client := gen.NewSecurityClient(c)
-	masked, err := masker.Mask(fsReq[gen.SecurityMaskerMaskRequest](`{"text":"key sk-live-12345"}`))
+	masked, err := invoke(client, "security.masker.mask", map[string]any{"handle": masker, "text": "key sk-live-12345"})
 	if err != nil {
 		return nil, err
 	}
-	var resolveCode any
-	if _, err := masker.ResolveSecretReference(fsReq[gen.SecurityMaskerResolveRequest](`{"token":"[SECRET:forged]","principal":"p","target_tool":"t","argument_path":"$.k"}`)); err != nil {
-		resolveCode = fsCode(err)
-	}
-	session, err := masker.SessionId()
+	_, resolveErr := invoke(client, "security.masker.resolve", map[string]any{"handle": masker, "token": "[SECRET:forged]", "principal": "p",
+		"target_tool": "t", "argument_path": "$.k"})
+	info, err := invoke(client, "security.masker.info", map[string]any{"handle": masker})
 	if err != nil {
 		return nil, err
 	}
-	tenant, err := masker.TenantId()
+	sanitized, err := invoke(client, "security.sanitize", map[string]any{"payload": "email bob@example.com key AKIAIOSFODNN7EXAMPLE"})
 	if err != nil {
 		return nil, err
 	}
-	sanitized, err := client.Sanitize(fsReq[gen.SecuritySanitizeRequest](`{"payload":"email bob@example.com key AKIAIOSFODNN7EXAMPLE"}`))
+	domain := func(url string) (any, error) {
+		out, err := invoke(client, "security.check_domain", map[string]any{"url": url, "allowed_domains": []any{"api.example.com"}})
+		if err != nil {
+			return nil, err
+		}
+		return out["allowed"], nil
+	}
+	allowed, err := domain("https://api.example.com/x")
 	if err != nil {
 		return nil, err
 	}
-	allowed, err := client.CheckDomain(fsReq[gen.SecurityCheckDomainRequest](`{"url":"https://api.example.com/x","allowed_domains":["api.example.com"]}`))
+	refused, err := domain("https://evil.test/x")
 	if err != nil {
 		return nil, err
 	}
-	refused, err := client.CheckDomain(fsReq[gen.SecurityCheckDomainRequest](`{"url":"https://evil.test/x","allowed_domains":["api.example.com"]}`))
-	if err != nil {
+	if err := c_close(client, masker); err != nil {
 		return nil, err
 	}
 	return map[string]any{
-		"masked_hides_secret":  !containsText(masked, "sk-live-12345"),
-		"session_id":           session,
-		"tenant_id":            tenant,
-		"resolve_refusal_code": resolveCode,
-		"sanitized":            sanitized,
+		"masked_hides_secret":  strings.HasPrefix(asString(masked["text"]), "key [SECRET:") && !strings.Contains(asString(masked["text"]), "sk-live-12345"),
+		"session_id":           info["session_id"],
+		"tenant_id":            info["tenant_id"],
+		"resolve_refusal_code": c_code(resolveErr),
+		"sanitized":            sanitized["sanitized"],
 		"domain_allowed":       allowed,
 		"domain_refused":       refused,
 	}, nil
 }
 
-func containsText(s, sub string) bool {
-	for i := 0; i+len(sub) <= len(s); i++ {
-		if s[i:i+len(sub)] == sub {
-			return true
-		}
-	}
-	return false
-}
-
-func fsEventBus(c *gen.Client) (_ map[string]any, closeErr error) {
-	bus, err := gen.NewEventBus(c, fsReq[gen.EventsCreateRequest](`{"grammar":"mqtt","diagnostic_capacity":2}`))
+func fsEventBus(client *IshClient) (map[string]any, error) {
+	created, err := invoke(client, "events.create", map[string]any{"grammar": "mqtt", "diagnostic_capacity": 2})
 	if err != nil {
 		return nil, err
 	}
-	defer closeInto(&closeErr, bus)
-	sub, err := bus.Subscribe(fsReq[gen.EventsSubscribeRequest](`{"pattern":"tasks.+"}`))
+	bus := c_handle(created)
+	subscribed, err := invoke(client, "events.subscribe", map[string]any{"handle": bus, "pattern": "tasks.+"})
 	if err != nil {
 		return nil, err
 	}
-	subJS, _ := json.Marshal(*sub)
-	empty, err := bus.Poll(fsReq[gen.EventsPollRequest](`{"subscription":` + string(subJS) + `,"limit":10,"wait_ms":20}`))
+	sub := subscribed["subscription"]
+	empty, err := invoke(client, "events.poll", map[string]any{"handle": bus, "subscription": sub, "limit": 10, "wait_ms": 20})
 	if err != nil {
 		return nil, err
 	}
-	for _, js := range []string{`{"topic":"tasks.ready","payload":{"n":1},"source":"conformance"}`, `{"topic":"other.ready","payload":{"n":2},"source":"conformance"}`} {
-		if _, err := bus.Publish(fsReq[gen.EventsPublishRequest](js)); err != nil {
+	for _, event := range []map[string]any{
+		{"handle": bus, "topic": "tasks.ready", "payload": map[string]any{"n": 1}, "source": "conformance"},
+		{"handle": bus, "topic": "other.ready", "payload": map[string]any{"n": 2}, "source": "conformance"},
+	} {
+		if _, err := invoke(client, "events.publish", event); err != nil {
 			return nil, err
 		}
 	}
-	polled, err := bus.Poll(fsReq[gen.EventsPollRequest](`{"subscription":` + string(subJS) + `,"limit":10,"wait_ms":1000}`))
+	polled, err := invoke(client, "events.poll", map[string]any{"handle": bus, "subscription": sub, "limit": 10, "wait_ms": 1000})
 	if err != nil {
 		return nil, err
 	}
-	matches, err := bus.MatchesTopic(fsReq[gen.EventsMatchesTopicRequest](`{"topic":"tasks.ready.now","pattern":"tasks.#"}`))
+	matches, err := invoke(client, "events.matches_topic", map[string]any{"handle": bus, "topic": "tasks.ready.now", "pattern": "tasks.#"})
 	if err != nil {
 		return nil, err
 	}
-	history, err := bus.History()
+	history, err := invoke(client, "events.history", map[string]any{"handle": bus})
 	if err != nil {
 		return nil, err
 	}
-	topics := []any{}
-	for _, event := range fsJSON(history).([]any) {
-		topics = append(topics, event.(map[string]any)["topic"])
-	}
-	tools, err := bus.AgentTools(fsReq[gen.EventsAgentToolsRequest](`{"agent_name":"a1"}`))
+	tools, err := invoke(client, "events.agent_tools", map[string]any{"handle": bus, "agent_name": "a1"})
 	if err != nil {
+		return nil, err
+	}
+	if err := c_close(client, bus); err != nil {
 		return nil, err
 	}
 	return map[string]any{
-		"topic_grammar":         fsJSON(bus.TopicGrammar),
-		"empty_poll_count":      len(empty.Messages),
-		"polled_messages":       polled.Messages,
-		"polled_lagged":         polled.Lagged,
-		"matches_mqtt_wildcard": matches,
-		"history_topics":        topics,
-		"agent_tool_names":      fsToolNames(tools),
+		"topic_grammar":         created["grammar"],
+		"empty_poll_count":      len(asSlice(empty["messages"])),
+		"polled_messages":       polled["messages"],
+		"polled_lagged":         polled["lagged"],
+		"matches_mqtt_wildcard": matches["matches"],
+		"history_topics":        c_pluck(history["events"], "topic"),
+		"agent_tool_names":      fsToolNames(tools["tools"]),
 	}, nil
 }
 
-func fsDurableMailbox(c *gen.Client, tmp string) (_ map[string]any, closeErr error) {
-	path, _ := json.Marshal(filepath.Join(tmp, "mailbox.sqlite"))
-	mailbox, err := gen.NewDurableMailbox(c, fsReq[gen.EventsDurableMailboxOpenRequest](`{"path":`+string(path)+`,"max_queue_messages":5}`))
+func fsDurableMailbox(client *IshClient, tmp string) (map[string]any, error) {
+	mailbox, err := fsCreate(client, "events.durable_mailbox.open", map[string]any{"path": filepath.Join(tmp, "mailbox.sqlite"), "max_queue_messages": 5})
 	if err != nil {
 		return nil, err
 	}
-	defer closeInto(&closeErr, mailbox)
-	empty, err := mailbox.IsEmpty()
+	stats := func() (map[string]any, error) {
+		return invoke(client, "events.durable_mailbox.stats", map[string]any{"handle": mailbox})
+	}
+	before, err := stats()
 	if err != nil {
 		return nil, err
 	}
-	if _, err := mailbox.Send(fsReq[gen.EventsDurableMailboxSendRequest](`{"topic":"jobs","payload":{"n":1}}`)); err != nil {
+	if _, err := invoke(client, "events.durable_mailbox.send", map[string]any{"handle": mailbox, "topic": "jobs", "payload": map[string]any{"n": 1}}); err != nil {
 		return nil, err
 	}
-	stats, err := mailbox.Stats()
+	after, err := stats()
 	if err != nil {
 		return nil, err
 	}
-	length, err := mailbox.Len()
-	if err != nil {
-		return nil, err
-	}
-	quota, err := mailbox.Quota()
-	if err != nil {
+	if err := c_close(client, mailbox); err != nil {
 		return nil, err
 	}
 	return map[string]any{
-		"empty_before_send":        empty,
-		"len":                      length,
-		"stats_is_empty":           stats.IsEmpty,
-		"stats_len":                stats.Len,
-		"quota_max_queue_messages": fsJSON(quota).(map[string]any)["max_queue_messages"],
+		"empty_before_send":        before["is_empty"],
+		"len":                      after["len"],
+		"stats_is_empty":           after["is_empty"],
+		"stats_len":                after["len"],
+		"quota_max_queue_messages": c_field(after, "quota", "max_queue_messages"),
 	}, nil
 }
 
-func fsAGUI(c *gen.Client) (_ map[string]any, closeErr error) {
-	event := gen.NewAGUIEvent(c, fsReq[gen.AguiEventValidateRequestEventType](`"token"`), map[string]any{"delta": "hi"}, ref(1.5))
-	stream, err := gen.NewAGUIStream(c)
+func fsAGUI(client *IshClient) (map[string]any, error) {
+	event := map[string]any{"event_type": "token", "data": map[string]any{"delta": "hi"}, "timestamp": 1.5}
+	validated, err := invoke(client, "agui.event.validate", event)
 	if err != nil {
 		return nil, err
 	}
-	defer closeInto(&closeErr, stream)
-	if _, err := stream.Emit(fsReq[gen.AguiStreamEmitRequest](`{"event_type":"status","data":{"run_id":"r1"},"timestamp":2.0}`)); err != nil {
-		return nil, err
-	}
-	received, err := stream.Receive(fsReq[gen.AguiStreamReceiveRequest](`{"timeout_ms":1000}`))
+	sse, err := invoke(client, "agui.event.sse", event)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := stream.CloseStream(); err != nil {
-		return nil, err
-	}
-	after, err := stream.Receive(fsReq[gen.AguiStreamReceiveRequest](`{"timeout_ms":50}`))
+	stream, err := fsCreate(client, "agui.stream.create", map[string]any{})
 	if err != nil {
 		return nil, err
 	}
-	validated, err := event.Validate(gen.AguiEventValidateRequest{})
+	if _, err := invoke(client, "agui.stream.emit", map[string]any{"handle": stream, "event_type": "status", "data": map[string]any{"run_id": "r1"}, "timestamp": 2.0}); err != nil {
+		return nil, err
+	}
+	received, err := invoke(client, "agui.stream.receive", map[string]any{"handle": stream, "timeout_ms": 1000})
 	if err != nil {
 		return nil, err
 	}
-	sse, err := event.ToSse(gen.AguiEventSseRequest{})
+	if _, err := invoke(client, "agui.stream.close", map[string]any{"handle": stream}); err != nil {
+		return nil, err
+	}
+	after, err := invoke(client, "agui.stream.receive", map[string]any{"handle": stream, "timeout_ms": 50})
 	if err != nil {
+		return nil, err
+	}
+	if err := c_close(client, stream); err != nil {
 		return nil, err
 	}
 	return map[string]any{
-		"validated":          fsJSON(validated),
-		"sse":                fsJSON(sse),
-		"received_status":    fsJSON(received.Status),
-		"received_event":     fsJSON(received.Event),
-		"after_close_status": fsJSON(after.Status),
+		"validated":          validated,
+		"sse":                sse["sse"],
+		"received_status":    received["status"],
+		"received_event":     received["event"],
+		"after_close_status": after["status"],
 	}, nil
 }
 
-func fsSearchPlan(c *gen.Client) (_ map[string]any, closeErr error) {
-	index, err := gen.NewBM25Index(c, fsReq[gen.Bm25CreateRequest](`{"k1":1.2,"b":0.75}`))
+func fsSearchPlan(client *IshClient) (map[string]any, error) {
+	index, err := fsCreate(client, "bm25.create", map[string]any{"k1": 1.2, "b": 0.75})
 	if err != nil {
 		return nil, err
 	}
-	defer closeInto(&closeErr, index)
-	plan, err := gen.NewPlan(c)
+	plan, err := fsCreate(client, "plan.create", map[string]any{})
 	if err != nil {
 		return nil, err
 	}
-	defer closeInto(&closeErr, plan)
 	for _, text := range []string{"rust ownership and borrowing", "python asyncio event loop"} {
-		js, _ := json.Marshal(map[string]string{"text": text})
-		if _, err := index.AddDocument(fsReq[gen.Bm25AddRequest](string(js))); err != nil {
+		if _, err := invoke(client, "bm25.add", map[string]any{"handle": index, "text": text}); err != nil {
 			return nil, err
 		}
 	}
-	hits, err := index.Search(fsReq[gen.Bm25SearchRequest](`{"query":"rust borrowing","top_k":1}`))
+	hits, err := invoke(client, "bm25.search", map[string]any{"handle": index, "query": "rust borrowing", "top_k": 1})
 	if err != nil {
 		return nil, err
 	}
-	if _, err := plan.UpdateSteps(fsReq[gen.PlanUpdateRequest](`{"steps":[{"id":"1","title":"Inspect","status":"completed"}]}`)); err != nil {
+	if _, err := invoke(client, "plan.update", map[string]any{"handle": plan, "steps": []any{map[string]any{"id": "1", "title": "Inspect", "status": "completed"}}}); err != nil {
 		return nil, err
 	}
-	numDocs, err := index.NumDocs()
+	numDocs, err := invoke(client, "bm25.num_docs", map[string]any{"handle": index})
 	if err != nil {
 		return nil, err
 	}
-	tokens, err := index.Tokenize(fsReq[gen.Bm25TokenizeRequest](`{"text":"Rust Ownership"}`))
+	tokens, err := invoke(client, "bm25.tokenize", map[string]any{"handle": index, "text": "Rust Ownership"})
 	if err != nil {
 		return nil, err
 	}
-	markdown, err := plan.ToMarkdown()
+	markdown, err := invoke(client, "plan.markdown", map[string]any{"handle": plan})
 	if err != nil {
 		return nil, err
 	}
-	tools, err := plan.AgentTools()
+	tools, err := invoke(client, "plan.agent_tools", map[string]any{"handle": plan})
 	if err != nil {
 		return nil, err
 	}
-	names := []string{}
-	for _, tool := range tools {
-		names = append(names, tool.Name)
+	var topHit any
+	if results := asSlice(hits["results"]); len(results) > 0 {
+		topHit = asMap(results[0])["doc_id"]
 	}
-	sort.Strings(names)
-	return map[string]any{
-		"num_docs":        numDocs,
-		"top_hit_doc_id":  hits[0].DocId,
-		"tokens":          tokens,
-		"plan_markdown":   markdown,
-		"plan_tool_names": names,
-	}, nil
+	result := map[string]any{
+		"num_docs":        numDocs["num_docs"],
+		"top_hit_doc_id":  topHit,
+		"tokens":          tokens["tokens"],
+		"plan_markdown":   markdown["markdown"],
+		"plan_tool_names": fsToolNames(tools["tools"]),
+	}
+	if err := c_close(client, index); err != nil {
+		return nil, err
+	}
+	if err := c_close(client, plan); err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
-func fsPromptContextSubagent(c *gen.Client) (map[string]any, error) {
-	messages := []map[string]any{}
+func fsPromptContextSubagent(client *IshClient) (map[string]any, error) {
+	messages := []any{}
 	for i := 0; i < 6; i++ {
 		messages = append(messages, map[string]any{"role": "user", "content": fmt.Sprintf("m%d", i)})
 	}
-	js, _ := json.Marshal(map[string]any{"messages": messages, "max_messages": 3, "keep_first": 1, "keep_last": 2})
-	compacted, err := gen.NewContextCompactor(c).Compact(fsReq[gen.ContextCompactMessagesRequest](string(js)))
+	compacted, err := c_invokeAny(client, "context.compact_messages", map[string]any{"messages": messages, "max_messages": 3, "keep_first": 1, "keep_last": 2})
 	if err != nil {
 		return nil, err
 	}
-	compactedData := fsJSON(*compacted)
-	if m, ok := compactedData.(map[string]any); ok {
-		compactedData = m["messages"]
+	compactedMessages := compacted
+	if list, ok := asMap(compacted)["messages"]; ok {
+		compactedMessages = list
 	}
-	contents := []any{}
-	for _, message := range compactedData.([]any) {
-		contents = append(contents, message.(map[string]any)["content"])
-	}
-	prompt, err := gen.NewPromptAssembler(c).Assemble(fsReq[gen.PromptAssembleRequest](`{"base_instructions":"Be brief."}`))
+	prompt, err := invoke(client, "prompt.assemble", map[string]any{"base_instructions": "Be brief."})
 	if err != nil {
 		return nil, err
 	}
-	support := gen.NewSubagentSupport(c)
-	depth, err := support.CheckRecursion(fsReq[gen.SubagentGuardCheckRequest](`{"target_agent":"child","depth":3,"chain":["root","a","b"],"max_depth":2}`))
+	depth, err := invoke(client, "subagent.guard.check", map[string]any{"target_agent": "child", "depth": 3, "chain": []any{"root", "a", "b"}, "max_depth": 2})
 	if err != nil {
 		return nil, err
 	}
-	cycle, err := support.CheckRecursion(fsReq[gen.SubagentGuardCheckRequest](`{"target_agent":"a","depth":1,"chain":["root","a"],"max_depth":5}`))
+	cycle, err := invoke(client, "subagent.guard.check", map[string]any{"target_agent": "a", "depth": 1, "chain": []any{"root", "a"}, "max_depth": 5})
 	if err != nil {
 		return nil, err
 	}
-	normalized, err := support.NormalizeTask(fsReq[gen.SubagentTaskNormalizeRequest](`{"arguments":{"task":"do x"},"standalone":true}`))
+	normalized, err := invoke(client, "subagent.task.normalize", map[string]any{"arguments": map[string]any{"task": "do x"}, "standalone": true})
 	if err != nil {
 		return nil, err
+	}
+	// The typed response omits a null context; Rust's response carries the member as null.
+	if _, ok := normalized["context"]; !ok {
+		normalized["context"] = nil
 	}
 	return map[string]any{
-		"compacted_contents": contents,
-		"prompt":             prompt,
-		"depth_check":        fsJSON(depth),
-		"cycle_check":        fsJSON(cycle),
-		"normalized_task":    fsJSON(normalized),
+		"compacted_contents": c_pluck(compactedMessages, "content"),
+		"prompt":             prompt["prompt"],
+		"depth_check":        depth,
+		"cycle_check":        cycle,
+		"normalized_task":    normalized,
 	}, nil
 }
 
-func fsAsyncJobs(c *gen.Client, tmp string) (_ map[string]any, closeErr error) {
+func fsAsyncJobs(client *IshClient, tmp string) (map[string]any, error) {
 	path := filepath.Join(tmp, "jobs.sqlite")
-	store, err := gen.NewAsyncJobStore(c, gen.AsyncJobsCreateRequest{DbPath: ref(path)})
+	store, err := fsCreate(client, "async_jobs.create", map[string]any{"db_path": path})
 	if err != nil {
 		return nil, err
 	}
-	job, err := store.Launch(fsReq[gen.AsyncJobsLaunchRequest](`{"subagent_name":"worker","prompt":"p"}`))
-	if err != nil {
-		store.Close()
-		return nil, err
-	}
-	jobData := fsJSON(job).(map[string]any)
-	jobID := fmt.Sprint(jobData["job_id"])
-	claimed, err := store.Claim(fsReq[gen.AsyncJobsClaimRequest](`{"worker_id":"w1","lease_seconds":30.0}`))
-	if err != nil {
-		store.Close()
-		return nil, err
-	}
-	token := claimed["claim"].(map[string]any)["token"]
-	releaseJS, _ := json.Marshal(map[string]any{"job_id": jobID, "worker_id": "w1", "claim_token": token})
-	released, err := store.ReleaseClaim(fsReq[gen.AsyncJobsReleaseRequest](string(releaseJS)))
-	store.Close()
+	launched, err := invoke(client, "async_jobs.launch", map[string]any{"handle": store, "subagent_name": "worker", "prompt": "p"})
 	if err != nil {
 		return nil, err
 	}
-	store, err = gen.NewAsyncJobStore(c, gen.AsyncJobsCreateRequest{DbPath: ref(path)}) // reopening interrupts the running job
+	job := asMap(launched["job"])
+	jobID := job["job_id"]
+	claimedOut, err := invoke(client, "async_jobs.claim", map[string]any{"handle": store, "worker_id": "w1", "lease_seconds": 30.0})
 	if err != nil {
 		return nil, err
 	}
-	defer closeInto(&closeErr, store)
-	idJS, _ := json.Marshal(map[string]any{"job_id": jobID})
-	interrupted, err := store.Get(fsReq[gen.AsyncJobsGetRequest](string(idJS)))
+	claimed := asMap(claimedOut["job"])
+	released, err := invoke(client, "async_jobs.release", map[string]any{"handle": store, "job_id": jobID, "worker_id": "w1",
+		"claim_token": c_field(claimed, "claim", "token")})
 	if err != nil {
 		return nil, err
 	}
-	reconcileJS, _ := json.Marshal(map[string]any{"job_id": jobID, "outcome": "completed", "detail": "settled out of band"})
-	reconciled, err := store.Reconcile(fsReq[gen.AsyncJobsReconcileRequest](string(reconcileJS)))
+	if err := c_close(client, store); err != nil {
+		return nil, err
+	}
+	store, err = fsCreate(client, "async_jobs.create", map[string]any{"db_path": path})
 	if err != nil {
 		return nil, err
 	}
-	reconciledData := fsJSON(reconciled).(map[string]any)
+	interrupted, err := invoke(client, "async_jobs.get", map[string]any{"handle": store, "job_id": jobID})
+	if err != nil {
+		return nil, err
+	}
+	reconciled, err := invoke(client, "async_jobs.reconcile", map[string]any{"handle": store, "job_id": jobID, "outcome": "completed",
+		"detail": "settled out of band"})
+	if err != nil {
+		return nil, err
+	}
+	if err := c_close(client, store); err != nil {
+		return nil, err
+	}
 	return map[string]any{
-		"launched_status":     jobData["status"],
+		"launched_status":     job["status"],
 		"claimed_job_matches": claimed["job_id"] == jobID,
-		"released":            released,
-		"reopened_status":     fsJSON(interrupted).(map[string]any)["status"],
-		"reconciled_status":   reconciledData["status"],
-		"reconciled_is_job":   reconciledData["job_id"] == jobID,
+		"released":            released["released"],
+		"reopened_status":     c_field(interrupted, "job", "status"),
+		"reconciled_status":   c_field(reconciled, "job", "status"),
+		"reconciled_is_job":   c_field(reconciled, "job", "job_id") == jobID,
 	}, nil
 }
 
-func fsWebCodeTools(c *gen.Client) (map[string]any, error) {
-	webTools, err := gen.NewWebTools(c).AgentTools()
+func fsWebCodeTools(client *IshClient) (map[string]any, error) {
+	web, err := invoke(client, "web.tools", map[string]any{})
 	if err != nil {
 		return nil, err
 	}
-	evaluator := gen.NewCodeEvaluator(c)
-	codeTools, err := evaluator.AgentTools(gen.SandboxToolsRequest{})
+	code, err := invoke(client, "sandbox.tools", map[string]any{"tool": "eval_code"})
 	if err != nil {
 		return nil, err
 	}
-	output, err := evaluator.EvalCode(fsReq[gen.SandboxEvalExpressionRequest](`{"code":"1 + 2 * 3"}`))
+	eval, err := invoke(client, "sandbox.eval_expression", map[string]any{"code": "1 + 2 * 3"})
 	if err != nil {
 		return nil, err
 	}
 	return map[string]any{
-		"web_tool_names":  fsToolNames(webTools),
-		"code_tool_names": fsToolNames(codeTools),
-		"eval_output":     output,
+		"web_tool_names":  fsToolNames(web["tools"]),
+		"code_tool_names": fsToolNames(code["tools"]),
+		"eval_output":     eval["output"],
 	}, nil
 }
 
-func fsSideEffect(c *gen.Client) (_ map[string]any, closeErr error) {
-	store, err := gen.NewPersistenceStore(c, gen.PersistenceCreateRequest{})
+func fsSideEffect(client *IshClient) (map[string]any, error) {
+	store, err := fsCreate(client, "persistence.create", map[string]any{})
 	if err != nil {
 		return nil, err
 	}
-	defer closeInto(&closeErr, store)
-	effects, err := gen.NewTransactionalSideEffect(store)
-	if err != nil {
-		return nil, err
-	}
-	defer closeInto(&closeErr, effects)
 	executed, lookedUp := []any{}, []any{}
-	execute := func(_ context.Context, input any) (any, error) {
-		executed = append(executed, fsJSON(input))
-		return map[string]any{"charged": "fresh"}, nil
-	}
-	run := func(intentID, key, tier string, lookup func(context.Context, any) (any, error)) any {
-		js, _ := json.Marshal(map[string]any{"intent_id": intentID, "step_id": "s1", "idempotency_key": key, "tool_name": "charge",
-			"capability_tier": tier, "arguments": map[string]any{"amount": 5}})
-		var statusLookup gen.ExecutorHandler // nil: not registered (a nil func wrapped as a handler is rejected)
+	// lookup nil: no status lookup registered; a non-nil pointer (to nil: a confirmed miss) registers one.
+	run := func(intentID, key, tier string, lookup *any) any {
+		registered := []any{"charge"}
+		probe := &c_sideEffectProbe{}
 		if lookup != nil {
-			statusLookup = gen.ExecutorFunc(lookup)
+			registered = append(registered, "__ish_status_lookup")
+			probe.lookup = *lookup
 		}
-		out, err := effects.Execute(context.Background(), fsReq[gen.TransactionalSideEffectRunRequest](string(js)), gen.ExecutorFunc(execute), statusLookup)
+		request := map[string]any{"handle": store, "intent_id": intentID, "step_id": "s1", "idempotency_key": key, "tool_name": "charge",
+			"capability_tier": tier, "arguments": map[string]any{"amount": 5}, "registered_handlers": registered}
+		result, err := c_sideEffectEntry(client, request, probe)
 		if err != nil {
-			return map[string]any{"error_code": fsCode(err)}
+			result = map[string]any{"error_code": c_code(err)}
 		}
-		return fsJSON(*out)
+		for _, call := range probe.calls {
+			if call.name == "__ish_status_lookup" {
+				lookedUp = append(lookedUp, call.input)
+			} else {
+				executed = append(executed, call.input)
+			}
+		}
+		return result
 	}
 	pending := func(intentID, key string) error {
-		js, _ := json.Marshal(map[string]any{"intent": map[string]any{"intent_id": intentID, "step_id": "s1", "idempotency_key": key,
-			"tool_name": "charge", "arguments_json": `{"amount":5}`, "capability_tier": "StatusLookup", "status": "PendingIntent",
-			"created_at": 1, "updated_at": 1}})
-		_, err := store.SaveIntent(fsReq[gen.PersistenceIntentSaveRequest](string(js)))
+		_, err := invoke(client, "persistence.intent.save", map[string]any{"handle": store, "intent": map[string]any{"intent_id": intentID,
+			"step_id": "s1", "idempotency_key": key, "tool_name": "charge", "arguments_json": `{"amount":5}`, "capability_tier": "StatusLookup",
+			"status": "PendingIntent", "created_at": 1, "updated_at": 1}})
 		return err
-	}
-	lookup := func(result any) func(context.Context, any) (any, error) {
-		return func(_ context.Context, input any) (any, error) {
-			lookedUp = append(lookedUp, fsJSON(input))
-			return result, nil
-		}
 	}
 	first := run("i1", "k1", "StableIdempotency", nil)
 	replay := run("i1", "k1", "StableIdempotency", nil)
 	if err := pending("i2", "k2"); err != nil {
 		return nil, err
 	}
-	found := run("i2-retry", "k2", "StatusLookup", lookup(map[string]any{"charged": "found"}))
+	found := run("i2-retry", "k2", "StatusLookup", ref[any](map[string]any{"charged": "found"}))
 	if err := pending("i3", "k3"); err != nil {
 		return nil, err
 	}
-	missed := run("i3-retry", "k3", "StatusLookup", lookup(nil))
+	missed := run("i3-retry", "k3", "StatusLookup", ref[any](nil))
 	if err := pending("i4", "k4"); err != nil {
 		return nil, err
 	}
 	unregistered := run("i4-retry", "k4", "StatusLookup", nil)
+	if err := c_close(client, store); err != nil {
+		return nil, err
+	}
 	return map[string]any{
 		"first": first, "replay": replay, "lookup_found": found, "lookup_missed": missed,
 		"lookup_unregistered": unregistered, "execute_inputs": executed, "lookup_inputs": lookedUp,
 	}, nil
 }
 
-func fsGraphBuilder(c *gen.Client) (map[string]any, error) {
-	step, page, approval := gen.GraphNodeKindStep, "page", true
-	graph := gen.NewWorkflowGraphBuilder().Entry("fetch").MaxSteps(5).
-		AddNode(gen.GraphNode{Id: "fetch", Kind: &step, Handler: "fetch", OutputKey: &page}).
-		AddNode(gen.GraphNode{Id: "summarize", Kind: &step, Handler: "summarize", RequiresApproval: &approval}).
-		AddEdge("fetch", "summarize").AddEdge("summarize", "END").Build()
-	raw, err := c.Invoke("workflow.graph.validate", map[string]any{"graph": graph, "registered_handlers": []string{"fetch", "summarize"}})
+func fsGraphBuilder(client *IshClient) (map[string]any, error) {
+	graph := map[string]any{
+		"entry": "fetch", "max_steps": 5,
+		"nodes": []any{
+			map[string]any{"id": "fetch", "handler": "fetch", "kind": "step", "output_key": "page"},
+			map[string]any{"id": "summarize", "handler": "summarize", "kind": "step", "requires_approval": true},
+		},
+		"edges": map[string]any{"fetch": []any{"summarize"}, "summarize": []any{"END"}},
+	}
+	validated, err := invoke(client, "workflow.graph.validate", map[string]any{"graph": graph, "registered_handlers": []any{"fetch", "summarize"}})
 	if err != nil {
 		return nil, err
 	}
-	var validated map[string]any
-	if err := json.Unmarshal(raw, &validated); err != nil {
-		return nil, err
-	}
-	return map[string]any{"graph": fsJSON(graph), "valid": validated["valid"], "node_count": validated["node_count"]}, nil
+	return map[string]any{"graph": graph, "valid": validated["valid"], "node_count": validated["node_count"]}, nil
 }
 
+// fsDelegation is the facade_surface_delegation case (delegation_from_context / with_delegation in Python and
+// TypeScript, AgentDelegation in C#, withDelegation in Java). The generated Go SDK exposes no delegation-context API,
+// so the case fails here instead of the runner imitating one.
 func fsDelegation() (map[string]any, error) {
-	ctx := context.Background()
-	outside := gen.DelegationFromContext(ctx)
-	inner := gen.WithDelegation(ctx, map[string]any{"agent": "child", "depth": 1})
-	inside := gen.DelegationFromContext(inner)
-	after := gen.DelegationFromContext(ctx)
-	return map[string]any{"outside": fsJSON(outside), "inside": fsJSON(inside), "after": fsJSON(after)}, nil
+	return nil, errUnsupported("delegation context (WithDelegation / DelegationFromContext)")
 }

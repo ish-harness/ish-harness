@@ -2,33 +2,27 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) lifecycle_hook_failed (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). agent.run: a host lifecycle hook failed (a classic lifecycle callback returned status 2 with its error text, or a completion-mode __ish_lifecycle request was failed). The error text is the hook's own message. */
+/** agent.run: a host lifecycle hook failed (a classic lifecycle callback returned status 2 with its error text, or a completion-mode __ish_lifecycle request was failed). The error text is the hook's own message. */
 public final class LifecycleHookFailedException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'lifecycle_hook_failed': Rust reads the code and details from the failure report of the callback that throws it. */
-  public LifecycleHookFailedException(String message, JsonNode details) {
-    this(message, details, null);
+  /** A LifecycleHookFailed error (code lifecycle_hook_failed). */
+  public LifecycleHookFailedException(String message) {
+    super(message, "lifecycle_hook_failed");
   }
 
-  /** A host-raised failure with code 'lifecycle_hook_failed' and a cause. */
-  public LifecycleHookFailedException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "lifecycle_hook_failed", details, cause);
+  /** A LifecycleHookFailed error (code lifecycle_hook_failed) with its details. */
+  public LifecycleHookFailedException(String message, LifecycleHookFailedDetails details) {
+    super(message, "lifecycle_hook_failed", Json.readMap(Json::asJson).apply(LifecycleHookFailedDetails.encode(details)));
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  LifecycleHookFailedException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
+  LifecycleHookFailedException(String message, String code, Map<String, JsonNode> details) {
+    super(message, code, details);
   }
 
-  /** The details member 'kind', or null when the envelope has none. */
-  public String kind() {
-    return detailText("kind");
-  }
-
-  /** The details member 'message', or null when the envelope has none. */
-  public String detailMessage() {
-    return detailText("message");
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public LifecycleHookFailedDetails typedDetails() {
+    return LifecycleHookFailedDetails.decode(Json.mapOf(Json::same).apply(details));
   }
 }

@@ -2,241 +2,84 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.NullNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.Iterator;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
+import java.util.*;
+import java.util.concurrent.CompletableFuture;
 
-/** A handle over the Rust agent HTTP server (ish_ffi_http_server_open_completion and the http_server.* operations). Rust owns
- * the socket: it binds and listens, accepts, reads, admits, routes, keeps connections alive, times requests out, detects
- * clients that leave, frames responses and event streams, bounds every handler and delivers the approval webhook. This class
- * registers the {@link HttpAgentAdapter} callbacks as the server's handlers: each Rust handler call is one request served
- * under a cancellation token of its own, which Rust cancels when it abandons the request (the client left, its deadline, the
- * hard timeout or stop: Rust's timers are the only clocks), and a stream's
- * iterator is served to Rust's pull contract (one item per stream_next), with no buffer of its own. */
+/** The agent HTTP server: Rust owns the socket, the host serves the routes. */
 public final class AgentHttpServer implements AutoCloseable {
-  private final IshClient ops;
-  private final String handle;
-  private final HttpServerOpenResponse settings;
-  private final Object lock = new Object();
-  private final Map<String, Producer> streams = new HashMap<>(); // request id -> its open producer
+  private final IshClient client;
+  private final HandleCell handle;
+  private final HttpServerOpenResponse opened;
 
-  @FunctionalInterface
-  private interface Handler {
-    Object handle(String id, JsonNode args, Cancellation request) throws Exception;
+  AgentHttpServer(IshClient client, HandleCell handle, HttpServerOpenResponse opened) {
+    this.client = client;
+    this.handle = handle;
+    this.opened = opened;
   }
 
-  @FunctionalInterface
-  private interface Body {
-    Object apply(IshClient.CancellationToken cancellation) throws Exception;
+  /** The open call's answer, as Rust gave it. */
+  public HttpServerOpenResponse opened() {
+    return opened;
   }
 
-  /** Opens a Rust agent HTTP server serving agent. The options are Rust's (every unset field takes Rust's default: 127.0.0.1,
-   * port 8000, ...; null sets none); the handlers Rust may call are the agent's. Nothing listens until {@link #start()}. */
-  public AgentHttpServer(IshClient client, HttpAgentAdapter agent, HttpServerOptions options) {
-    Functions.requireClient(client);
-    IshClient.AgentRules.required("agent", agent);
-    this.ops = client;
-    Map<String, Handler> handlers = handlers(agent);
-    ObjectNode request = IshJson.MAPPER.createObjectNode();
-    if (options != null) request.set("options", IshJson.MAPPER.valueToTree(options));
-    List<String> registered = new ArrayList<>();
-    for (String name : List.of("run", "stream", "events", "approval_lookup", "approval_resume", "on_approval_required")) {
-      if (handlers.containsKey(name)) registered.add(name);
-    }
-    request.set("handlers", IshJson.MAPPER.valueToTree(registered));
-    HttpServerOpenRequest open = IshJson.MAPPER.convertValue(request, HttpServerOpenRequest.class);
-    Map<String, Callbacks.Handler> served = new HashMap<>();
-    handlers.forEach((name, handler) -> served.put(name, (requestName, argumentsJson, cancellation) -> {
-      JsonNode args = IshJson.parse(argumentsJson);
-      return IshJson.text(handler.handle(args.path("request_id").asText(""), args, cancellation));
-    }));
-    this.settings = ops.httpServerOpen(open, served);
-    this.handle = settings.handle();
+  /** The handle of the opened object. */
+  public String handleId() {
+    return handle.id();
   }
 
-  /** The Rust server handle of the http_server.* operations. */
-  public String handle() {
-    return handle;
-  }
-
-  /** The settings Rust resolved (defaults applied). */
-  public HttpServerOpenResponse settings() {
-    return settings;
-  }
-
-  /** Binds the socket and serves in the background; the address carries the actual port when port was 0. */
-  public HttpServerStartResponse start() {
-    return ops.httpServerStart(HttpServerStartRequest.builder().handle(handle).build());
-  }
-
-  /** The bound address (listening is false before start). */
-  public HttpServerAddressResponse address() {
-    return ops.httpServerAddress(HttpServerAddressRequest.builder().handle(handle).build());
-  }
-
-  /** Stops accepting, cancels every running request, waits for open connections (Rust's default bound) and releases the server.
-   * Stopping again is a no-op. */
-  public HttpServerStopResponse stop() {
-    return ops.httpServerStop(HttpServerStopRequest.builder().handle(handle).build());
-  }
-
-  /** stop on another thread: the future of its answer. */
-  public java.util.concurrent.CompletableFuture<HttpServerStopResponse> stopAsync() {
-    return java.util.concurrent.CompletableFuture.supplyAsync(this::stop);
-  }
-
-  /** Stops the server (see stop) and releases it. */
+  /** Releases the handle; Rust ends the host session with its closed notice. Idempotent. */
   @Override
   public void close() {
-    stop();
+    handle.close();
   }
 
-  /** One opened stream or events producer, pulled with stream_next until done; its token is cancelled on stream_close or when Rust
-   * abandons a request serving it. */
-  private static final class Producer {
-    final Cancellation signal = new Cancellation();
-    final IshClient.CancellationToken token = new IshClient.CancellationToken(signal, null);
-    Iterable<?> events;
-    Iterator<?> iterator;
-
-    // While a request serves this producer, its cancellation cancels the producer, which interrupts the serving thread.
-    Runnable serve(Cancellation request) {
-      Runnable unlink = request.register(signal::cancel);
-      Runnable interrupt = signal.register(Thread.currentThread()::interrupt);
-      return () -> {
-        interrupt.run();
-        unlink.run();
-      };
-    }
-  }
-
-  private static <T> T either(T blocking, T async) {
-    return blocking != null ? blocking : async;
-  }
-
-  /** Runs body under the token of its request, which Rust cancels (at its deadline too). */
-  private static Object call(Cancellation request, Body body) throws Exception { return IshClient.settle(body.apply(new IshClient.CancellationToken(request, null)), null); }
-
-  private Map<String, Handler> handlers(HttpAgentAdapter agent) {
-    // Each callback in the form set (the blocking one when both are); call and open settle a CompletionStage answer.
-    var a = agent;
-    HttpAgentAdapter adapter = new HttpAgentAdapter(
-        either(a.run(), a.runAsync() == null ? null : a.runAsync()::run),
-        either(a.stream(), a.streamAsync() == null ? null : a.streamAsync()::stream),
-        either(a.events(), a.eventsAsync() == null ? null : a.eventsAsync()::events),
-        either(a.lookupApproval(), a.lookupApprovalAsync() == null ? null : a.lookupApprovalAsync()::lookupApproval),
-        either(a.resume(), a.resumeAsync() == null ? null : a.resumeAsync()::resume),
-        either(a.onApprovalRequired(), a.onApprovalRequiredAsync() == null ? null : a.onApprovalRequiredAsync()::onApprovalRequired),
-        null, null, null, null, null, null);
-    Map<String, Handler> h = new HashMap<>();
-    h.put("stream_next", (id, args, request) -> next(id, request));
-    h.put("stream_close", (id, args, request) -> close(id));
-    if (adapter.run() != null) {
-      h.put("run", (id, args, request) -> call(request, token -> adapter.run().run(args.path("prompt").asText(""), token)));
-    }
-    if (adapter.stream() != null) {
-      h.put("stream", (id, args, request) -> open(id, request, token -> adapter.stream().stream(args.path("prompt").asText(""), token)));
-    }
-    if (adapter.events() != null) {
-      h.put("events", (id, args, request) -> open(id, request, token -> adapter.events().events(args.path("topic").asText(""), token)));
-    }
-    if (adapter.lookupApproval() != null) {
-      h.put("approval_lookup", (id, args, request) -> call(request, token -> adapter.lookupApproval().lookupApproval(args.path("snapshot_id").asText(""), token)));
-    }
-    if (adapter.resume() != null) {
-      h.put("approval_resume", (id, args, request) -> call(request, token -> adapter.resume().resume(args.path("snapshot_id").asText(""),
-          args.path("approved").asBoolean(false), args.get("feedback"), token)));
-    }
-    if (adapter.onApprovalRequired() != null) {
-      h.put("on_approval_required", (id, args, request) -> call(request, token -> {
-        // Rust's approval text and details, as the error a run raises.
-        ObjectNode details = IshJson.MAPPER.createObjectNode().put("kind", "approval_required");
-        for (String field : List.of("snapshot_id", "reason", "action")) {
-          if (args.has(field)) details.set(field, args.get(field));
-        }
-        IshClient.settle(adapter.onApprovalRequired().onApprovalRequired(new ApprovalRequiredException(args.path("message").asText(""), details), token), token);
-        return null;
-      }));
-    }
-    return h;
-  }
-
-  @FunctionalInterface
-  private interface Produce {
-    Object start(IshClient.CancellationToken cancellation) throws Exception;
-  }
-
-  /** Opens the producer of request id; Rust then pulls it with stream_next and releases it with stream_close. */
-  private Object open(String id, Cancellation request, Produce produce) throws Exception {
-    Producer producer = new Producer();
-    synchronized (lock) {
-      streams.put(id, producer);
-    }
-    Runnable done = producer.serve(request);
-    try {
-      Iterable<?> events = (Iterable<?>) IshClient.settle(produce.start(producer.token), producer.token);
-      synchronized (producer) {
-        producer.events = events;
-        producer.iterator = events == null ? java.util.Collections.emptyIterator() : events.iterator();
-      }
+  /** The async counterpart of `close`. */
+  public CompletableFuture<Void> closeAsync() {
+    return client.async(() -> {
+      close();
       return null;
-    } catch (Exception error) {
-      synchronized (lock) {
-        streams.remove(id, producer);
-      }
-      throw error;
-    } finally {
-      done.run();
-    }
+    });
   }
 
-  private Object next(String id, Cancellation request) throws Exception {
-    Producer producer;
-    synchronized (lock) {
-      producer = streams.get(id);
-    }
-    if (producer == null) throw new IllegalStateException("no open stream for request " + id);
-    synchronized (producer) {
-      Runnable done = producer.serve(request);
-      try {
-        return producer.iterator.hasNext() ? Map.of("events", java.util.Collections.singletonList(producer.iterator.next()), "done", false)
-            : Map.of("events", List.of(), "done", true);
-      } finally {
-        done.run();
-      }
-    }
+  /** The bound address of the agent HTTP server; listening is false before http_server.start. */
+  public HttpServerAddressResponse address(HttpServerAddressRequest request) {
+    HttpServerAddressRequest given = Optional.ofNullable(request).orElseGet(() -> new HttpServerAddressRequest());
+    HttpServerAddressRequest prepared = new HttpServerAddressRequest(Optional.ofNullable(handle.id()));
+    HttpServerAddressResponse response = client.call("http_server.address", Json.enc(prepared, HttpServerAddressRequest::encode), HttpServerAddressResponse::decode);
+    return response;
   }
 
-  /** Releases the producer of request id. Its token is cancelled at once; closing the iterator waits for a pull still running, so it
-   * happens off the request's thread. */
-  private Object close(String id) {
-    Producer producer;
-    synchronized (lock) {
-      producer = streams.remove(id);
-    }
-    if (producer != null) {
-      producer.signal.cancel();
-      Thread.ofVirtual().name("ish-http-stream-close").start(() -> {
-        synchronized (producer) {
-          closeQuietly(producer.iterator);
-          if (producer.events != producer.iterator) closeQuietly(producer.events);
-        }
-      });
-    }
-    return null;
+  /** The async counterpart of `address`. */
+  public CompletableFuture<HttpServerAddressResponse> addressAsync(HttpServerAddressRequest request) {
+    return client.async(() -> address(request));
   }
 
-  private static void closeQuietly(Object resource) {
-    if (resource instanceof AutoCloseable closeable) {
-      try {
-        closeable.close();
-      } catch (Exception ignored) {
-        // the stream already ended
-      }
-    }
+  /** Bind the agent HTTP server's socket and start serving on Rust threads. Fails with code bind_failed when the address cannot be bound and invalid_state when the server already started or was stopped. */
+  public HttpServerStartResponse start(HttpServerStartRequest request) {
+    HttpServerStartRequest given = Optional.ofNullable(request).orElseGet(() -> new HttpServerStartRequest());
+    HttpServerStartRequest prepared = new HttpServerStartRequest(Optional.ofNullable(handle.id()));
+    HttpServerStartResponse response = client.call("http_server.start", Json.enc(prepared, HttpServerStartRequest::encode), HttpServerStartResponse::decode);
+    return response;
+  }
+
+  /** The async counterpart of `start`. */
+  public CompletableFuture<HttpServerStartResponse> startAsync(HttpServerStartRequest request) {
+    return client.async(() -> start(request));
+  }
+
+  /** Stop accepting connections, cancel every running request, wait up to timeout_ms for open connections and release the handle. Stopping a stopped server again returns the same answer. */
+  public HttpServerStopResponse stop(HttpServerStopRequest request) {
+    HttpServerStopRequest given = Optional.ofNullable(request).orElseGet(() -> new HttpServerStopRequest());
+    HttpServerStopRequest prepared = new HttpServerStopRequest(Optional.ofNullable(handle.id()), given.timeoutMs());
+    HttpServerStopResponse response = client.call("http_server.stop", Json.enc(prepared, HttpServerStopRequest::encode), HttpServerStopResponse::decode);
+    return response;
+  }
+
+  /** The async counterpart of `stop`. */
+  public CompletableFuture<HttpServerStopResponse> stopAsync(HttpServerStopRequest request) {
+    return client.async(() -> stop(request));
   }
 }

@@ -1,23 +1,22 @@
 #!/usr/bin/env python3
-"""Enforce that migrated SDKs reach Rust operations only through generated names.
+"""Enforce that every SDK reaches Rust operations only through names the generator wrote from the Rust manifest.
 
-For each hand-written SDK listed in MIGRATED (Python and TypeScript; Go, C# and Java are generated and are
-checked through generated_sdks.verify() instead, see generated_sdks.py):
+All six SDKs (Python, TypeScript, Go, C#, Java, Rust) are generated from sdks/generator/describe/api.json, which is built from
+``sdks/c/abi/operations.json``. For each SDK this gate scans the generated sources (tests and build output excluded) for string
+literals that are operation names and requires
 
-1. its generated operation table must match ``sdks/c/abi/operations.json``
-   (``generate_sdk_ops.py --check``), and
-2. no hand-written source file may contain a string literal equal to an ABI
-   operation name; those must be generated constants instead.
+1. no spelled name is outside the manifest (a typo or an invented operation fails), and
+2. every manifest operation is spelled by the SDK unless the description marks it `internal` (an operation Rust uses between its
+   own layers that no host call reaches), and the set of unreached operations is the same for every SDK, and
+3. sdks/generator/check_generated.py passes (checked-in output equals generator output, banners, no operation name in the loader
+   and native-binding files).
 
-Together these make the SDK's operation set exactly the Rust manifest, and make a
-wrapper that invents, mistypes or hard-codes an operation fail CI.
+Together these make each SDK's operation set exactly the Rust manifest and make an SDK that invents, mistypes or drops an
+operation fail CI.
 """
 
 from __future__ import annotations
 
-import json
-import re
-import subprocess
 import sys
 from pathlib import Path
 
@@ -25,47 +24,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import generated_sdks  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-MANIFEST = ROOT / "sdks/c/abi/operations.json"
-GENERATOR = ROOT / "sdks/c/scripts/generate_sdk_ops.py"
-EXCLUDED_PARTS = {"node_modules", "bin", "obj", "target", "dist", ".venv", "build", "cmd", "tests", "test"}
-
-# sdk -> (source roots, suffixes, generated file, test suffix patterns)
-MIGRATED = {
-    "typescript": (("sdks/typescript/src",), (".ts",), "sdks/typescript/src/ops_gen.ts", ()),
-    "python": (("sdks/python/src/ish",), (".py",), "sdks/python/src/ish/_ops_gen.py", ()),
-}
-LITERAL = re.compile(r"""(["'`])([a-z_0-9]+(?:\.[a-z_0-9]+)+)\1""")
-
-
 def main() -> int:
-    operations = set(json.loads(MANIFEST.read_text(encoding="utf-8"))["operations"])
-    failures: list[str] = []
-    generator = subprocess.run([sys.executable, str(GENERATOR), "--check"], capture_output=True, text=True)
-    if generator.returncode != 0:
-        failures.append(generator.stderr.strip() or "generated operation tables are stale")
-    for sdk, (roots, suffixes, generated, test_suffixes) in MIGRATED.items():
-        generated_path = ROOT / generated
-        for rel in roots:
-            for path in sorted((ROOT / rel).rglob("*")):
-                if not path.is_file() or path.suffix not in suffixes or path == generated_path:
-                    continue
-                if EXCLUDED_PARTS & set(path.parts) or path.name.endswith(test_suffixes):
-                    continue
-                for number, line in enumerate(path.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
-                    for match in LITERAL.finditer(line):
-                        if match.group(2) in operations:
-                            failures.append(
-                                f"{sdk}: {path.relative_to(ROOT)}:{number} spells operation "
-                                f"'{match.group(2)}'; use the generated constant"
-                            )
-    # Go, C# and Java are generated: the generator owns their operation tables and no hand-written source exists
-    # outside the budgeted kernel, so the string-literal scan above is replaced by the generated-SDK gate.
-    failures.extend(generated_sdks.verify())
+    failures = generated_sdks.verify()
     if failures:
         print("SDK operation generation check failed:", file=sys.stderr)
         print("\n".join(f"- {f}" for f in failures), file=sys.stderr)
         return 1
-    print(f"SDK operation generation check passed for {', '.join(MIGRATED)}.")
+    print("SDK operation generation check passed for", ", ".join(generated_sdks.SOURCES))
     print(generated_sdks.SUMMARY)
     return 0
 

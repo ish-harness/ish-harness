@@ -2,23 +2,17 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) host_callback_not_registered (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). A planned tool, side effect, workflow step or protocol handler needs a host callback that registered_tools / registered_handlers does not list ("no callback registered for tool '&lt;name&gt;'", "no callback registered for workflow step '&lt;handler&gt;'"). */
+/** A planned tool, side effect, workflow step or protocol handler needs a host callback that registered_tools / registered_handlers does not list ("no callback registered for tool '&lt;name&gt;'", "no callback registered for workflow step '&lt;handler&gt;'"). host.state.require (subjects handler, tool, workflow_step, workflow_step_store, subagent, host_persistence, storage_connector; states not_registered, missing, not_implemented) raises it with Rust's text for a host that has no such handler, subagent, store, persistence object or connector method ("no host handler for &lt;name&gt;", "host subagent '&lt;name&gt;' is not registered", "host persistence does not implement &lt;hook&gt;", "the connector does not implement &lt;method&gt;"). */
 public final class HostCallbackNotRegisteredException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'host_callback_not_registered': Rust reads the code and details from the failure report of the callback that throws it. */
-  public HostCallbackNotRegisteredException(String message, JsonNode details) {
-    this(message, details, null);
+  /** A HostCallbackNotRegistered error (code host_callback_not_registered). */
+  public HostCallbackNotRegisteredException(String message) {
+    super(message, "host_callback_not_registered");
   }
 
-  /** A host-raised failure with code 'host_callback_not_registered' and a cause. */
-  public HostCallbackNotRegisteredException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "host_callback_not_registered", details, cause);
-  }
-
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  HostCallbackNotRegisteredException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
+  HostCallbackNotRegisteredException(String message, String code, Map<String, JsonNode> details) {
+    super(message, code, details);
   }
 }

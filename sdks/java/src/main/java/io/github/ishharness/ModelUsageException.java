@@ -2,38 +2,27 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) model_usage_error (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). agent.run: model usage or cost accounting could not be trusted. details: kind='model_usage', reason, message. */
+/** agent.run: model usage or cost accounting could not be trusted. details: kind='model_usage', reason, message. */
 public final class ModelUsageException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'model_usage_error': Rust reads the code and details from the failure report of the callback that throws it. */
-  public ModelUsageException(String message, JsonNode details) {
-    this(message, details, null);
+  /** A ModelUsage error (code model_usage_error). */
+  public ModelUsageException(String message) {
+    super(message, "model_usage_error");
   }
 
-  /** A host-raised failure with code 'model_usage_error' and a cause. */
-  public ModelUsageException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "model_usage_error", details, cause);
+  /** A ModelUsage error (code model_usage_error) with its details. */
+  public ModelUsageException(String message, ModelUsageDetails details) {
+    super(message, "model_usage_error", Json.readMap(Json::asJson).apply(ModelUsageDetails.encode(details)));
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  ModelUsageException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
+  ModelUsageException(String message, String code, Map<String, JsonNode> details) {
+    super(message, code, details);
   }
 
-  /** The details member 'kind', or null when the envelope has none. */
-  public String kind() {
-    return detailText("kind");
-  }
-
-  /** The details member 'reason', or null when the envelope has none. */
-  public String reason() {
-    return detailText("reason");
-  }
-
-  /** The details member 'message', or null when the envelope has none. */
-  public String detailMessage() {
-    return detailText("message");
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public ModelUsageDetails typedDetails() {
+    return ModelUsageDetails.decode(Json.mapOf(Json::same).apply(details));
   }
 }

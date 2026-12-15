@@ -89,7 +89,7 @@ fn answer(host: &Host, name: &str, request: &Value) -> Result<String, String> {
                 }
             }
             match stage {
-                "prepare" => Ok(json!({"arguments": {"x": 2}, "token": "tok-1"}).to_string()),
+                "prepare" => Ok(json!({"arguments": {"x": 2}}).to_string()),
                 "invoke" => Ok(json!({"output": "invoked"}).to_string()),
                 "after" => Ok(json!({
                     "output": format!("after:{}", request["output"].as_str().unwrap())
@@ -188,12 +188,16 @@ fn staged_tool_runs_every_stage_in_rust_order() {
     };
     let prepare = stage("prepare");
     assert_eq!(prepare["tool"], "echo");
-    assert_eq!(prepare["token"], Value::Null);
     assert_eq!(prepare["arguments"], json!({"x": 1}));
-    // The prepared (normalized) arguments and the adapter token flow to every later stage.
+    // Rust mints the invocation token and sends it with the prepare request; a token the host
+    // answers with ("tok-1" here) is ignored.
+    let token = prepare["token"].as_str().unwrap().to_string();
+    assert!(token.starts_with("ish-inv-"), "{token}");
+    assert_ne!(token, "tok-1");
+    // The prepared (normalized) arguments and the token flow to every later stage.
     for name in ["normalize", "before", "invoke", "after"] {
         let request = stage(name);
-        assert_eq!(request["token"], "tok-1", "{name}");
+        assert_eq!(request["token"], token.as_str(), "{name}");
         assert_eq!(request["arguments"], json!({"x": 2}), "{name}");
     }
     assert_eq!(stage("after")["output"], "invoked");
@@ -201,6 +205,17 @@ fn staged_tool_runs_every_stage_in_rust_order() {
     // The model saw the after-stage output as the tool observation.
     let last = host.requests("__ish_model").pop().unwrap();
     assert!(last.to_string().contains("after:invoked"), "{last}");
+}
+
+#[test]
+fn every_staged_invocation_gets_its_own_token() {
+    let first = super::mint_invocation_token();
+    let second = super::mint_invocation_token();
+    assert_ne!(first, second);
+    for token in [&first, &second] {
+        let number = token.strip_prefix("ish-inv-").expect("ish-inv- prefix");
+        assert!(number.parse::<u64>().unwrap() >= 1, "{token}");
+    }
 }
 
 #[test]
@@ -579,7 +594,7 @@ fn mcp_agent_tools_run_through_the_transport() {
         .lock()
         .iter()
         .all(|(name, _)| name == "__ish_model"));
-    invoke("mcp.transport.close", json!({"handle": handle}));
+    invoke("handle.close", json!({"handle": handle}));
 }
 
 fn persistence_payload(host_persistence: Value) -> Value {
@@ -777,4 +792,179 @@ fn a_cancelled_stream_ends_the_host_trace_as_cancelled() {
     assert_eq!(last["status"], "cancelled");
     assert_eq!(last["error"], "StreamCancelled: consumer closed the stream");
     assert!(!hooks(&host).contains(&"log_span".to_string()));
+}
+
+#[test]
+fn invocation_tokens_are_minted_by_rust_and_unique() {
+    let first = super::mint_invocation_token();
+    let second = super::mint_invocation_token();
+    assert!(first.starts_with("ish-inv-") && second.starts_with("ish-inv-"));
+    assert_ne!(first, second);
+}
+
+#[test]
+fn a_tool_result_is_the_json_of_the_hosts_value() {
+    use super::tool_result_text;
+    assert_eq!(
+        tool_result_text("t", "\"plain text\"").unwrap(),
+        "plain text"
+    );
+    assert_eq!(tool_result_text("t", "null").unwrap(), "null");
+    assert_eq!(tool_result_text("t", "42").unwrap(), "42");
+    assert_eq!(tool_result_text("t", "true").unwrap(), "true");
+    assert_eq!(
+        tool_result_text("t", "{ \"a\": [1, 2] }").unwrap(),
+        "{\"a\":[1,2]}"
+    );
+    let error = tool_result_text("lookup", "raw text").unwrap_err();
+    assert!(
+        error.contains("'lookup'") && error.contains("not JSON"),
+        "{error}"
+    );
+    assert!(tool_result_text("t", "").is_err());
+}
+
+#[test]
+fn host_warnings_come_back_as_data_on_the_run_result() {
+    let host = Host::default();
+    let mut payload = staged_payload();
+    payload["host_warnings"] = json!(["config_text was ignored"]);
+    let out = run(payload, &host, HANDLER_MODEL | HANDLER_TOOL_STAGES);
+    assert_eq!(out["ok"], true, "{out}");
+    assert_eq!(out["data"]["warnings"], json!(["config_text was ignored"]));
+    let out = run(staged_payload(), &host, HANDLER_MODEL | HANDLER_TOOL_STAGES);
+    assert_eq!(out["data"]["warnings"], json!([]));
+    let mut bad = staged_payload();
+    bad["host_warnings"] = json!([1]);
+    let out = run(bad, &host, HANDLER_MODEL | HANDLER_TOOL_STAGES);
+    assert_eq!(out["ok"], false, "{out}");
+    assert!(
+        out["error"]
+            .as_str()
+            .unwrap()
+            .contains("host_warnings must be an array of strings"),
+        "{out}"
+    );
+}
+
+fn invoke(op: &str, args: Value) -> Result<Value, String> {
+    let response: Value =
+        serde_json::from_str(&super::ish_invoke_json(op, &args.to_string())).unwrap();
+    if response["ok"] == json!(true) {
+        Ok(response["data"].clone())
+    } else {
+        Err(response["error"].as_str().unwrap_or("").to_string())
+    }
+}
+
+#[test]
+fn a_lifecycle_result_changes_only_what_it_names() {
+    use super::lifecycle_replacement;
+    use crate::interceptors::{LifecycleContext, LifecycleEntity};
+    let current = LifecycleContext::new(
+        "t1",
+        LifecycleEntity::Model,
+        "m",
+        Some(json!({"messages": [{"role": "user", "content": "hi"}]})),
+    );
+    // null, a non-object and an empty object change nothing.
+    assert!(lifecycle_replacement(&current, "null").unwrap().is_none());
+    assert!(lifecycle_replacement(&current, "3").unwrap().is_none());
+    let same = lifecycle_replacement(&current, "{}").unwrap().unwrap();
+    assert_eq!(same.input_payload, current.input_payload);
+    // Named members are replaced; a message without a role is a user message; opaque markers survive.
+    let changed = lifecycle_replacement(
+        &current,
+        &json!({
+            "input_payload": {"messages": [{"content": "no role"}, {"role": "", "content": "empty"},
+                                           {"role": "assistant", "content": "kept"}]},
+            "output_payload": {"result": {"__ish_opaque__": "out.result"}},
+            "error": "boom"
+        })
+        .to_string(),
+    )
+    .unwrap()
+    .unwrap();
+    let roles: Vec<&str> = changed.input_payload.as_ref().unwrap()["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|message| message["role"].as_str().unwrap())
+        .collect();
+    assert_eq!(roles, ["user", "user", "assistant"]);
+    assert_eq!(
+        changed.output_payload.unwrap()["result"]["__ish_opaque__"],
+        "out.result"
+    );
+    assert_eq!(changed.error.as_deref(), Some("boom"));
+    assert_eq!(changed.trace_id, "t1");
+    // A member of the wrong type is refused.
+    let error = lifecycle_replacement(&current, r#"{"trace_id": 4}"#).unwrap_err();
+    assert!(error.contains("Invalid lifecycle context JSON"), "{error}");
+    assert!(lifecycle_replacement(&current, "{bad").is_err());
+}
+
+#[test]
+fn a_tool_description_that_is_empty_is_left_out() {
+    let tool = |description: Value| {
+        invoke(
+            "tool.openai_tool",
+            json!({"name": "t", "description": description}),
+        )
+        .unwrap()
+    };
+    assert!(tool(json!(""))["tool"]["function"]
+        .get("description")
+        .is_none());
+    assert!(tool(Value::Null)["tool"]["function"]
+        .get("description")
+        .is_none());
+    assert_eq!(tool(json!("d"))["tool"]["function"]["description"], "d");
+}
+
+#[test]
+fn the_task_handover_is_decided_from_how_the_subagent_runs() {
+    let prepare = |executor: Value, context: Value| {
+        invoke(
+            "subagent.task.prepare",
+            json!({"prompt": "do it", "source_data": [{"key": "k", "value": "v"}],
+                   "executor": executor, "context": context}),
+        )
+    };
+    let handler = prepare(
+        json!({"execute": true, "agent": false, "accepts_context": true}),
+        json!("notes"),
+    )
+    .unwrap();
+    assert_eq!(handler["run"], "execute");
+    assert_eq!(handler["pass_context"], true);
+    assert_eq!(handler["inherited_source_data"], json!({}));
+    let no_context = prepare(
+        json!({"execute": true, "agent": false, "accepts_context": true}),
+        Value::Null,
+    )
+    .unwrap();
+    assert_eq!(no_context["pass_context"], false);
+    let blind = prepare(json!({"execute": true, "agent": true}), json!("notes")).unwrap();
+    assert_eq!(blind["run"], "execute");
+    assert_eq!(blind["pass_context"], false);
+    let agent = prepare(json!({"execute": false, "agent": true}), json!("notes")).unwrap();
+    assert_eq!(agent["run"], "agent");
+    assert_eq!(agent["pass_context"], false);
+    assert_eq!(agent["inherited_source_data"], agent["source_data"]);
+    assert_eq!(agent["inherited_source_data"]["k"], "v");
+    let error = prepare(json!({"execute": false, "agent": false}), Value::Null).unwrap_err();
+    assert!(
+        error.contains("a subagent needs an execute handler or an agent instance"),
+        "{error}"
+    );
+    let error = prepare(json!({"execute": true}), Value::Null).unwrap_err();
+    assert!(error.contains("needs a boolean agent"), "{error}");
+    // Without executor facts the answer is the plain preparation.
+    let plain = invoke(
+        "subagent.task.prepare",
+        json!({"prompt": "p", "source_data": []}),
+    )
+    .unwrap();
+    assert!(plain.get("run").is_none());
 }

@@ -4,14 +4,20 @@
 //! When any host callback fails (a tool, a staged tool stage, a model, lifecycle or policy
 //! handler, a host subagent, a workflow step, a side effect, a storage connector, a server
 //! handler, a fleet job) the SDK kernel reports it as compact JSON text:
-//! `{"type": "<host error class name>", "message": "<host error message>"}`, plus `"code"` and
-//! `"details"` when the host error is one of the SDK's typed errors (an ISH error raised again, or
-//! a host-constructed typed error such as `ApprovalRequiredError`). The same text reaches Rust
-//! through `ish_ffi_callback_fail` and through a classic callback's failure output.
+//! `{"type": "HostError", "message": "<host error message>"}`, plus `"code"` and `"details"` when
+//! the host error is one of the SDK's typed errors (an ISH error raised again, or a host-constructed
+//! typed error such as `ApprovalRequiredError`). The same text reaches Rust through
+//! `ish_ffi_callback_fail` and through a classic callback's failure output.
 //!
-//! [`HostError::parse`] reads that text once, for every SDK. Text that is not such a JSON object
-//! is `{type: "Error", message: <text>}`, so Rust-made failure texts (a cancelled request, a missed
-//! deadline) and older hosts parse too. Rust never matches host class names or message text.
+//! [`HostError::parse`] reads that text once, for every SDK. The `type` member only marks the text
+//! as a report: it is a host class name, never read for a decision and never shown (not in an error
+//! message, an envelope or an ACP answer). Text that is not such a JSON object is the message
+//! itself, so Rust-made failure texts (a cancelled request, a missed deadline) and older hosts
+//! parse too. Rust never matches host class names or message text.
+//!
+//! `details` may be any JSON value. An object is the details as given; any other non-null value
+//! (an array, a string, a number, a boolean) is carried as `{"value": <that value>}`, because an
+//! error envelope's `details` is always an object.
 //!
 //! [`classify_tool_failure`] decides what a failed host tool does to the run:
 //!
@@ -71,13 +77,12 @@ pub fn is_fatal_tool_code(code: &str) -> bool {
 /// A failed host callback's report (see the module docs).
 #[derive(Clone, Debug, PartialEq)]
 pub struct HostError {
-    /// The host error's class name (`Error` for plain text).
-    pub type_name: String,
     /// The host error's message; never empty.
     pub message: String,
     /// The ISH error code the host error carries, if it is one of the SDK's typed errors.
     pub code: Option<String>,
-    /// The typed error's details (a JSON object), if any.
+    /// The typed error's details as a JSON object, if any (see the module docs for non-object
+    /// details).
     pub details: Option<Map<String, Value>>,
 }
 
@@ -91,10 +96,6 @@ impl HostError {
                 let has_shape = object.get("message").is_some_and(Value::is_string)
                     || object.get("type").is_some_and(Value::is_string);
                 if has_shape {
-                    let type_name = match object.remove("type") {
-                        Some(Value::String(name)) if !name.is_empty() => name,
-                        _ => "Error".to_string(),
-                    };
                     let message = match object.remove("message") {
                         Some(Value::String(message)) => message,
                         _ => String::new(),
@@ -104,16 +105,16 @@ impl HostError {
                         _ => None,
                     };
                     let details = match object.remove("details") {
+                        None | Some(Value::Null) => None,
                         Some(Value::Object(details)) => Some(details),
-                        _ => None,
+                        Some(other) => Some(Map::from_iter([("value".to_string(), other)])),
                     };
                     let message = if message.is_empty() {
-                        type_name.clone()
+                        "host callback failed".to_string()
                     } else {
                         message
                     };
                     return Self {
-                        type_name,
                         message,
                         code,
                         details,
@@ -127,7 +128,6 @@ impl HostError {
             text.into_owned()
         };
         Self {
-            type_name: "Error".into(),
             message,
             code: None,
             details: None,
@@ -220,7 +220,6 @@ mod tests {
         let parsed = HostError::parse(
             r#"{"type":"ApprovalRequiredError","message":"m","code":"approval_required","details":{"reason":"needs sign-off"}}"#,
         );
-        assert_eq!(parsed.type_name, "ApprovalRequiredError");
         assert_eq!(parsed.message, "m");
         assert_eq!(parsed.code.as_deref(), Some("approval_required"));
         assert_eq!(parsed.approval_text(), "Approval required: needs sign-off");
@@ -228,7 +227,6 @@ mod tests {
         assert_eq!(
             plain,
             HostError {
-                type_name: "Error".into(),
                 message: "ValueError: boom".into(),
                 code: None,
                 details: None
@@ -237,13 +235,70 @@ mod tests {
         // JSON that is not a failure report is plain text.
         assert_eq!(HostError::parse(r#"{"a":1}"#).message, r#"{"a":1}"#);
         assert_eq!(HostError::parse("").message, "host callback failed");
+        // A report without a message does not surface its class name.
         assert_eq!(
             HostError::parse(r#"{"type":"KeyError"}"#).message,
-            "KeyError"
+            "host callback failed"
+        );
+        assert_eq!(
+            HostError::parse(r#"{"type":"KeyError","message":""}"#).message,
+            "host callback failed"
         );
         // Callback failure markers never reach the message.
         let tagged = crate::callback_failure::tag(7, r#"{"type":"E","message":"x"}"#);
         assert_eq!(HostError::parse(&tagged).message, "x");
+    }
+
+    #[test]
+    fn details_may_be_any_json_and_reach_the_envelope_as_an_object() {
+        let report = |details: Value| {
+            HostError::parse(
+                &json!({"type": "HostError", "message": "m", "code": "approval_required",
+                        "details": details})
+                .to_string(),
+            )
+        };
+        assert_eq!(
+            report(json!({"reason": "r"})).details,
+            Some(Map::from_iter([("reason".to_string(), json!("r"))]))
+        );
+        for value in [
+            json!([1, 2]),
+            json!("text"),
+            json!(7),
+            json!(true),
+            json!(0),
+        ] {
+            assert_eq!(
+                report(value.clone()).details,
+                Some(Map::from_iter([("value".to_string(), value)]))
+            );
+        }
+        // Absent and null details are none; the code is kept either way.
+        assert_eq!(report(Value::Null).details, None);
+        assert_eq!(
+            report(Value::Null).code.as_deref(),
+            Some("approval_required")
+        );
+        let bare = HostError::parse(r#"{"type":"HostError","message":"m","code":"x_y"}"#);
+        assert_eq!(bare.details, None);
+        // A non-string code is ignored.
+        assert_eq!(
+            HostError::parse(r#"{"type":"HostError","message":"m","code":7}"#).code,
+            None
+        );
+        // The class name is not read: any `type` gives the same parse.
+        assert_eq!(
+            HostError::parse(r#"{"type":"ValueError","message":"m"}"#),
+            HostError::parse(r#"{"type":"HostError","message":"m"}"#)
+        );
+        // A tool failure with array details carries them wrapped.
+        let ToolFailure::Fatal { details, .. } =
+            classify_tool_failure("t", &report(json!([1])), false)
+        else {
+            panic!("approval is fatal");
+        };
+        assert_eq!(details["value"], json!([1]));
     }
 
     #[test]

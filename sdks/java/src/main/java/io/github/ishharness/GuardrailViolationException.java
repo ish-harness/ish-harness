@@ -2,43 +2,27 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) guardrail_violation (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). agent.run: a guardrail rejected the run. details: kind, stage, violation_type, message. */
+/** agent.run: a guardrail rejected the run. details: kind, stage, violation_type, message. */
 public final class GuardrailViolationException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'guardrail_violation': Rust reads the code and details from the failure report of the callback that throws it. */
-  public GuardrailViolationException(String message, JsonNode details) {
-    this(message, details, null);
+  /** A GuardrailViolation error (code guardrail_violation). */
+  public GuardrailViolationException(String message) {
+    super(message, "guardrail_violation");
   }
 
-  /** A host-raised failure with code 'guardrail_violation' and a cause. */
-  public GuardrailViolationException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "guardrail_violation", details, cause);
+  /** A GuardrailViolation error (code guardrail_violation) with its details. */
+  public GuardrailViolationException(String message, GuardrailViolationDetails details) {
+    super(message, "guardrail_violation", Json.readMap(Json::asJson).apply(GuardrailViolationDetails.encode(details)));
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  GuardrailViolationException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
+  GuardrailViolationException(String message, String code, Map<String, JsonNode> details) {
+    super(message, code, details);
   }
 
-  /** The details member 'kind', or null when the envelope has none. */
-  public String kind() {
-    return detailText("kind");
-  }
-
-  /** The details member 'stage', or null when the envelope has none. */
-  public String stage() {
-    return detailText("stage");
-  }
-
-  /** The details member 'violation_type', or null when the envelope has none. */
-  public String violationType() {
-    return detailText("violation_type");
-  }
-
-  /** The details member 'message', or null when the envelope has none. */
-  public String detailMessage() {
-    return detailText("message");
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public GuardrailViolationDetails typedDetails() {
+    return GuardrailViolationDetails.decode(Json.mapOf(Json::same).apply(details));
   }
 }

@@ -13,7 +13,7 @@ pub extern "C" fn ish_ffi_abi_version() -> u32 {
     // Every host calls this first. From here on Rust threads may run at any time, so the library
     // stays mapped even if the host unloads it (see `pin`).
     super::pin::pin_library();
-    0x0003_0000
+    0x0004_0000
 }
 
 /// Pass operation and payload as UTF-8, NUL-terminated strings. The return
@@ -76,7 +76,9 @@ pub unsafe extern "C" fn ish_ffi_call(
             error_envelope("Rust core panicked during operation".to_string()).to_string()
         });
     CString::new(response)
-        .unwrap_or_else(|_| CString::new(r#"{"ok":false,"error":"CString null byte"}"#).unwrap())
+        .unwrap_or_else(|_| {
+            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
+        })
         .into_raw()
 }
 
@@ -330,10 +332,14 @@ pub unsafe extern "C" fn ish_ffi_workflow_graph_run_cancelable(
     let envelope = match result {
         Ok(Ok(data)) => json!({"ok":true,"data":data}),
         Ok(Err(error)) => super::error_envelope(error),
-        Err(_) => json!({"ok":false,"error":"Rust core panicked while running workflow graph"}),
+        Err(_) => {
+            super::error_envelope("Rust core panicked while running workflow graph".to_string())
+        }
     };
     CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(r#"{"ok":false,"error":"CString null byte"}"#).unwrap())
+        .unwrap_or_else(|_| {
+            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
+        })
         .into_raw()
 }
 
@@ -461,11 +467,13 @@ pub unsafe extern "C" fn ish_ffi_workflow_sequence_run(
         Ok(Ok(data)) => json!({"ok":true,"data":data}),
         Ok(Err(error)) => super::error_envelope(error),
         Err(_) => {
-            json!({"ok":false,"error":"Rust core panicked while running workflow sequence"})
+            super::error_envelope("Rust core panicked while running workflow sequence".to_string())
         }
     };
     CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(r#"{"ok":false,"error":"CString null byte"}"#).unwrap())
+        .unwrap_or_else(|_| {
+            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
+        })
         .into_raw()
 }
 
@@ -671,12 +679,14 @@ pub unsafe extern "C" fn ish_ffi_workflow_callback_step_run(
     let envelope = match result {
         Ok(Ok(data)) => json!({"ok":true,"data":data}),
         Ok(Err(error)) => super::error_envelope(error),
-        Err(_) => {
-            json!({"ok":false,"error":"Rust core panicked while running workflow callback step"})
-        }
+        Err(_) => super::error_envelope(
+            "Rust core panicked while running workflow callback step".to_string(),
+        ),
     };
     CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(r#"{"ok":false,"error":"CString null byte"}"#).unwrap())
+        .unwrap_or_else(|_| {
+            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
+        })
         .into_raw()
 }
 
@@ -896,12 +906,14 @@ pub unsafe extern "C" fn ish_ffi_transactional_side_effect_run(
     let envelope = match result {
         Ok(Ok(data)) => json!({"ok": true, "data": data}),
         Ok(Err(error)) => error_envelope(error),
-        Err(_) => {
-            json!({"ok": false, "error": "Rust core panicked while running transactional side effect"})
-        }
+        Err(_) => super::error_envelope(
+            "Rust core panicked while running transactional side effect".to_string(),
+        ),
     };
     CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(r#"{"ok":false,"error":"CString null byte"}"#).unwrap())
+        .unwrap_or_else(|_| {
+            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
+        })
         .into_raw()
 }
 
@@ -1023,15 +1035,23 @@ impl StorageConnector for CStorageConnector {
     ) -> Result<Vec<serde_json::Value>, String> {
         if self.scan_mode {
             let response = self.call(json!({"op":"scan","collection":collection}))?;
-            let rows = response
-                .as_array()
-                .cloned()
-                .ok_or("storage scan callback response must be an array")?;
+            // A null answer is an empty collection.
+            let rows = if response.is_null() {
+                Vec::new()
+            } else {
+                response
+                    .as_array()
+                    .cloned()
+                    .ok_or("storage scan callback response must be an array")?
+            };
             return Ok(crate::storage::connector::apply_query(
                 rows, filters, order_by, descending, limit,
             ));
         }
         let response=self.call(json!({"op":"query","collection":collection,"filters":filters,"order_by":order_by,"descending":descending,"limit":limit}))?;
+        if response.is_null() {
+            return Ok(Vec::new());
+        }
         response
             .as_array()
             .cloned()
@@ -1091,6 +1111,7 @@ pub unsafe extern "C" fn ish_ffi_persistence_open_connector(
             .and_then(serde_json::Value::as_bool)
             == Some(true)
         {
+            super::storage_rules::check_step_store(&options)?;
             let connector = Arc::new(CStorageConnector {
                 callback: on_storage,
                 release_result,
@@ -1144,12 +1165,14 @@ pub unsafe extern "C" fn ish_ffi_persistence_open_connector(
     let envelope = match result {
         Ok(Ok(data)) => json!({"ok":true,"data":data}),
         Ok(Err(error)) => error_envelope(error),
-        Err(_) => {
-            json!({"ok":false,"error":"Rust core panicked while registering storage connector"})
-        }
+        Err(_) => super::error_envelope(
+            "Rust core panicked while registering storage connector".to_string(),
+        ),
     };
     CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(r#"{"ok":false,"error":"CString null byte"}"#).unwrap())
+        .unwrap_or_else(|_| {
+            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
+        })
         .into_raw()
 }
 
@@ -1378,7 +1401,9 @@ fn response_envelope(response: Result<Value, String>) -> *mut c_char {
         Err(error) => error_envelope(error),
     };
     CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(r#"{"ok":false,"error":"CString null byte"}"#).unwrap())
+        .unwrap_or_else(|_| {
+            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
+        })
         .into_raw()
 }
 
@@ -2719,11 +2744,13 @@ unsafe fn open_fleet_envelope(
         Ok(Ok(data)) => json!({"ok":true,"data":data}),
         Ok(Err(error)) => super::error_envelope(error),
         Err(_) => {
-            json!({"ok":false,"error":"Rust core panicked while opening an async fleet"})
+            super::error_envelope("Rust core panicked while opening an async fleet".to_string())
         }
     };
     CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(r#"{"ok":false,"error":"CString null byte"}"#).unwrap())
+        .unwrap_or_else(|_| {
+            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
+        })
         .into_raw()
 }
 
@@ -2855,12 +2882,14 @@ unsafe fn open_host_callback_envelope(
     let envelope = match result {
         Ok(Ok(data)) => json!({"ok":true,"data":data}),
         Ok(Err(error)) => super::error_envelope(error),
-        Err(_) => {
-            json!({"ok":false,"error":"Rust core panicked while registering a host callback"})
-        }
+        Err(_) => super::error_envelope(
+            "Rust core panicked while registering a host callback".to_string(),
+        ),
     };
     CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(r#"{"ok":false,"error":"CString null byte"}"#).unwrap())
+        .unwrap_or_else(|_| {
+            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
+        })
         .into_raw()
 }
 
@@ -2998,11 +3027,13 @@ unsafe fn open_http_server_envelope(
         Ok(Ok(data)) => json!({"ok":true,"data":data}),
         Ok(Err(error)) => super::error_envelope(error),
         Err(_) => {
-            json!({"ok":false,"error":"Rust core panicked while opening an HTTP server"})
+            super::error_envelope("Rust core panicked while opening an HTTP server".to_string())
         }
     };
     CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(r#"{"ok":false,"error":"CString null byte"}"#).unwrap())
+        .unwrap_or_else(|_| {
+            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
+        })
         .into_raw()
 }
 
@@ -3080,12 +3111,14 @@ pub unsafe extern "C" fn ish_ffi_call_with_handlers(
     let envelope = match result {
         Ok(Ok(data)) => json!({"ok": true, "data": data}),
         Ok(Err(error)) => super::error_envelope(error),
-        Err(_) => {
-            json!({"ok": false, "error": "Rust core panicked while running a host-handler operation"})
-        }
+        Err(_) => super::error_envelope(
+            "Rust core panicked while running a host-handler operation".to_string(),
+        ),
     };
     CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(r#"{"ok":false,"error":"CString null byte"}"#).unwrap())
+        .unwrap_or_else(|_| {
+            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
+        })
         .into_raw()
 }
 
@@ -3227,19 +3260,21 @@ pub unsafe extern "C" fn ish_ffi_call_with_completion_handlers(
     if let (Ok(Ok(_)), Some(envelope)) = (&result, plain_envelope) {
         return CString::new(envelope)
             .unwrap_or_else(|_| {
-                CString::new(r#"{"ok":false,"error":"CString null byte"}"#).unwrap()
+                CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
             })
             .into_raw();
     }
     let envelope = match result {
         Ok(Ok(data)) => json!({"ok": true, "data": data}),
         Ok(Err(error)) => error_envelope(error),
-        Err(_) => {
-            json!({"ok": false, "error": "Rust core panicked while running a host-handler operation"})
-        }
+        Err(_) => super::error_envelope(
+            "Rust core panicked while running a host-handler operation".to_string(),
+        ),
     };
     CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(r#"{"ok":false,"error":"CString null byte"}"#).unwrap())
+        .unwrap_or_else(|_| {
+            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
+        })
         .into_raw()
 }
 
@@ -3354,6 +3389,15 @@ unsafe fn ffi_agent_completion_v2(
     if handlers & !known != 0 {
         return ffi_error(format!("unknown completion handler bits in {handlers:#x}"));
     }
+    if !payload_ptr.is_null() {
+        // The run and stream entries are the `agent.run` operation: traced like every operation that goes through `ish_invoke_json`.
+        super::trace_abi_operation("agent.run", &CStr::from_ptr(payload_ptr).to_string_lossy());
+        if super::abi_fault_injected("agent.run") {
+            return ffi_error(
+                "fault injected into operation 'agent.run' by ISH_ABI_FAULT_INJECT".into(),
+            );
+        }
+    }
     let token = token_arg(token);
     let token = token.as_deref();
     let host_events = handlers & completion_mode::HANDLER_EVENT != 0;
@@ -3415,7 +3459,11 @@ unsafe fn ffi_agent_completion_v2(
     run.host.close();
     completion_mode::retire(run);
     record_stream_outcome(payload_ptr, &response);
-    response_envelope(response)
+    // The test hook poisons the answer the host receives, as the dispatcher does for every other operation.
+    response_envelope(response.map(|mut data| {
+        super::mutate_abi_value("agent.run", &mut data);
+        data
+    }))
 }
 
 /// As ish_ffi_agent_run_completion / ish_ffi_agent_stream_completion, and the
@@ -3432,7 +3480,8 @@ unsafe fn ffi_agent_completion_v2(
 /// stages, each requested as ("__ish_tool_stage", {"stage": "prepare" |
 /// "normalize" | "before" | "invoke" | "after" | "discard" | "finish", "tool",
 /// "token", "arguments", "output" (after only), "publish" (finish only)}).
-/// prepare completes {"arguments": <normalized>, "token": <string|null>};
+/// Rust mints the invocation "token" (`ish-inv-<n>`) and sends it with prepare; every later stage of
+/// that invocation carries it. prepare completes {"arguments": <normalized>};
 /// invoke and after complete {"output": "<text>"}; the others complete null.
 /// A "staged" tool without bit 8 is an error. Bit 16: agent.run
 /// "speculative_draft_model": {"host": true} is served through
@@ -3857,8 +3906,8 @@ pub unsafe extern "C" fn ish_ffi_callback_complete(id: u64, result_json: *const 
 
 /// Fail a pending completion-mode callback: `error_text` is the handler's failure report, as the
 /// result text of a nonzero status of the synchronous callback: compact JSON `{"type", "message"}`
-/// plus `"code"` and `"details"` for a typed ISH error (plain text reads as `{"type": "Error",
-/// "message": text}`). Same return codes as `ish_ffi_callback_complete`.
+/// plus `"code"` and `"details"` (any JSON) for a typed ISH error (`"type"` only marks the report
+/// and is never read; plain text is the message). Same return codes as `ish_ffi_callback_complete`.
 ///
 /// # Safety
 /// `error_text` must be null or a valid NUL-terminated string.
@@ -3977,7 +4026,9 @@ unsafe fn fail_token(token: &IshCancellationToken, message: *const c_char) {
 
 fn ffi_error(error: String) -> *mut c_char {
     CString::new(error_envelope(error).to_string())
-        .unwrap_or_else(|_| CString::new(r#"{"ok":false,"error":"CString null byte"}"#).unwrap())
+        .unwrap_or_else(|_| {
+            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
+        })
         .into_raw()
 }
 
@@ -4615,6 +4666,84 @@ mod c_policy_callback_tests {
         assert!(text.contains("scan_mode must be a boolean"), "{text}");
     }
 
+    fn open_with(options: &str) -> Value {
+        let options = CString::new(options).unwrap();
+        let opened = unsafe {
+            ish_ffi_persistence_open_connector(
+                options.as_ptr(),
+                Some(scan_only_callback),
+                Some(scan_result_free),
+                Some(scan_close),
+                std::ptr::null_mut(),
+            )
+        };
+        let text = unsafe { CStr::from_ptr(opened) }
+            .to_string_lossy()
+            .into_owned();
+        unsafe { ish_ffi_free(opened) };
+        serde_json::from_str(&text).unwrap()
+    }
+
+    #[test]
+    fn open_connector_checks_the_declared_methods() {
+        let ok = open_with(r#"{"connector_methods":["get","put","put_if","delete","scan"]}"#);
+        assert_eq!(ok["ok"], true, "{ok}");
+        let handle = ok["data"]["handle"].as_str().unwrap().to_owned();
+        assert!(global_registry().persistence.contains_key(&handle));
+        global_registry().persistence.remove(&handle);
+        let no_delete = open_with(r#"{"connector_methods":["get","put","put_if","scan"]}"#);
+        assert_eq!(no_delete["code"], "invalid_argument", "{no_delete}");
+        assert!(no_delete["error"]
+            .as_str()
+            .unwrap()
+            .contains("must implement delete"));
+        let no_read = open_with(r#"{"connector_methods":["get","put","put_if","delete"]}"#);
+        assert!(no_read["error"]
+            .as_str()
+            .unwrap()
+            .contains("query(collection"));
+        // The facts the 0.1.5 request carried are not part of it any more: Rust derives them.
+        let step_store =
+            open_with(r#"{"workflow_adapter":true,"connector_methods":["get_step_result"]}"#);
+        assert_eq!(step_store["code"], "invalid_argument", "{step_store}");
+        assert!(step_store["error"]
+            .as_str()
+            .unwrap()
+            .contains("WorkflowStepStore must implement claim_workflow_step"));
+        let complete = open_with(
+            r#"{"workflow_adapter":true,"connector_methods":["get_step_result","claim_workflow_step","save_step_result"]}"#,
+        );
+        assert_eq!(complete["ok"], true, "{complete}");
+        global_registry()
+            .workflow_stores
+            .remove(complete["data"]["handle"].as_str().unwrap());
+    }
+
+    unsafe extern "C" fn null_answer_callback(
+        _request: *const c_char,
+        result: *mut *const c_char,
+        _user_data: *mut c_void,
+    ) -> i32 {
+        *result = CString::new("null").unwrap().into_raw();
+        0
+    }
+
+    #[test]
+    fn a_null_scan_or_query_answer_is_an_empty_collection() {
+        let connector = |scan_mode| CStorageConnector {
+            callback: null_answer_callback,
+            release_result: scan_result_free,
+            on_close: scan_close,
+            user_data: 0,
+            scan_mode,
+        };
+        let filters = std::collections::BTreeMap::new();
+        for scan_mode in [true, false] {
+            let rows = connector(scan_mode).query("c", &filters, None, false, None);
+            assert_eq!(rows, Ok(Vec::new()), "scan_mode {scan_mode}");
+        }
+    }
+
     #[test]
     fn c_workflow_callback_step_run_owns_retry_and_replay() {
         let handle = "wal_callback_step_ffi_test";
@@ -4857,7 +4986,7 @@ mod c_policy_callback_tests {
             let out: Value = serde_json::from_str(&text).unwrap();
             assert_eq!(
                 out,
-                json!({"ok":false,"error":"step_key is required","code":"invalid_argument"})
+                json!({"ok":false,"error":"step_key is required","code":"invalid_argument","details":{}})
             );
         }
         assert_eq!(state.0.load(Ordering::SeqCst), 0, "no step may run");
@@ -5671,15 +5800,26 @@ mod c_host_handler_tests {
     }
 
     fn mcp_call_request() -> Value {
+        let created: Value =
+            serde_json::from_str(&ish_invoke_json("mcp.server.create", "{}")).unwrap();
+        let handle = created["data"]["handle"].as_str().unwrap().to_owned();
+        for name in ["echo", "fails", "garbage", "silent"] {
+            let out = ish_invoke_json(
+                "mcp.server.register",
+                &json!({"handle": handle, "kind": "tool", "descriptor": {"name": name}, "has_handler": true})
+                    .to_string(),
+            );
+            assert!(out.contains("\"ok\":true"), "{out}");
+        }
         json!({"operation": "mcp.server.handle", "payload": {
             "request": {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"echo","arguments":{}}},
-            "tools": [{"name": "echo"}, {"name": "fails"}, {"name": "garbage"}, {"name": "silent"}],
+            "handle": handle,
         }})
     }
 
     #[test]
     fn abi_minor_version_is_116() {
-        assert_eq!(ish_ffi_abi_version(), 0x0003_0000);
+        assert_eq!(ish_ffi_abi_version(), 0x0004_0000);
         // The standalone ish-server binary reports the same version without linking ish-core.
         assert_eq!(ish_ffi_abi_version(), ish_data_plane::abi::C_ABI_VERSION);
     }
@@ -6160,7 +6300,7 @@ mod c_fleet_and_server_tests {
         let job_store = global_registry().async_jobs.get(&store).unwrap().clone();
         host.wait_started(&id);
         let closed = invoke("async_fleet.close", json!({"handle": handle}));
-        assert_eq!(closed["data"], json!({"closed": true}));
+        assert_eq!(closed["data"], json!({"closed": true, "cancelled": 1}));
         // close returned only after the handler's thread finished.
         assert_eq!(*host.cancelled.lock(), std::slice::from_ref(&id));
         assert_eq!(host.closed.load(Ordering::SeqCst), 1);

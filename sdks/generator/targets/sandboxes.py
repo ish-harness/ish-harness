@@ -67,7 +67,8 @@ def model(spec) -> dict:
     for field, _ in PROPERTIES:
         assert field in spec.schemas["sandbox.create"]["response_schema"]["properties"], field
     assert "kernel_isolation_backend" in spec.schemas["sandbox.create"]["response_schema"]["properties"]
-    return {"kinds": kinds, "members": members, "execute": execute, "classes": CLASSES}
+    order = {op: list(request(op)["properties"]) for _, op in OPERATIONS} | {EXECUTE: list(request(EXECUTE)["properties"]), "sandbox.create": list(create)}
+    return {"kinds": kinds, "members": members, "execute": execute, "classes": CLASSES, "order": order}
 
 
 def _doc(text: str) -> str:
@@ -208,15 +209,20 @@ def csharp(spec, banner: str) -> str:
 JAVA_TYPES = {"str": "String", "int": "Long", "num": "Double", "bool": "Boolean"}
 
 
+def _java_new(request: str, keys: list[str], given: dict[str, str]) -> str:
+    """`new <request>(...)` of a request whose members are all optional: the given ones set, every other one absent."""
+    return f"new {request}({', '.join(f'Optional.ofNullable({given[k]})' if k in given else 'Optional.empty()' for k in keys)})"
+
+
 def java(spec, banner: str) -> dict[str, str]:
     m = model(spec)
     files = {}
     for name, c in CLASSES.items():
         opts = c["options"]
         sig = ", ".join(f"{JAVA_TYPES[m['kinds'][o]]} {camel(o)}" for o in opts)
-        builder = "".join(f".{camel(o)}({camel(o)})" for o in opts) + "".join(f".{camel(k)}(true)" for k in c["fixed"])
-        out = [banner, "package io.github.ishharness;", "", "import java.util.concurrent.CompletableFuture;",
-               "import java.util.concurrent.atomic.AtomicBoolean;", "",
+        create = _java_new("SandboxCreateRequest", m["order"]["sandbox.create"], {**{o: camel(o) for o in opts}, **{k: "true" for k in c["fixed"]}})
+        out = [banner, "package io.github.ishharness;", "", "import java.util.Optional;",
+               "import java.util.concurrent.CompletableFuture;", "import java.util.concurrent.atomic.AtomicBoolean;", "",
                f"/** {c['doc']} It owns a Rust sandbox handle created on the process-wide native library; close releases it. */",
                f"public final class {name} implements AutoCloseable {{",
                "  private final IshClient client;", "  private final SandboxCreateResponse created;"]
@@ -225,14 +231,14 @@ def java(spec, banner: str) -> dict[str, str]:
         out += ["  private final AtomicBoolean closed = new AtomicBoolean();", "",
                 "  /** Calls Rust operation 'sandbox.create'; a null option keeps Rust's default. */",
                 f"  public {name}({sig}) {{", "    this.client = Functions.processClient();",
-                f"    this.created = client.sandboxCreate(SandboxCreateRequest.builder(){builder}.build());"]
+                f"    this.created = client.sandboxCreate({create});"]
         if c["execute_network"]:
             out += ["    this.network = network;"]
         out += ["  }", "", "  /** Calls Rust operation 'sandbox.create' with every option left to Rust. */",
                 f"  public {name}() {{", f"    this({', '.join('null' for _ in opts)});", "  }", "",
                 "  /** Releases the Rust sandbox handle (operation 'handle.close'); later calls do nothing. */",
                 "  @Override", "  public void close() {",
-                "    if (closed.compareAndSet(false, true)) client.handleClose(HandleCloseRequest.builder().handle(created.handle()).build());",
+                "    if (closed.compareAndSet(false, true)) client.handleClose(new HandleCloseRequest(Optional.of(created.handle())));",
                 "  }", "",
                 "  /** The Rust sandbox handle this sandbox owns (Functions.filesystemTools binds the tools to it). */",
                 "  String sandboxHandle() {", "    return created.handle();", "  }", ""]
@@ -247,19 +253,19 @@ def java(spec, banner: str) -> dict[str, str]:
             ordered = sorted(params, key=lambda x: not x[2])
             required = [p for p in ordered if p[2]]
             full = ", ".join(f"{JAVA_TYPES[k]} {camel(p)}" for p, k, _ in ordered)
-            build = "".join(f".{camel(p)}({camel(p)})" for p, _, _ in params)
+            call = _java_new(f"{pascal(op)}Request", m["order"][op], {"handle": "created.handle()", **{p: camel(p) for p, _, _ in params}})
             out += [f"  /** Calls Rust operation '{op}' and returns the response's 'output' field. */",
                     f"  public String {camel(member)}({full}) {{",
-                    f"    return client.{camel(pascal(op))}({pascal(op)}Request.builder().handle(created.handle()){build}.build()).output();", "  }", ""]
+                    f"    return client.{camel(pascal(op))}({call}).output();", "  }", ""]
             if len(required) != len(ordered):
                 short = ", ".join(f"{JAVA_TYPES[k]} {camel(p)}" for p, k, _ in required)
                 args = ", ".join(camel(p) if r else "null" for p, _, r in ordered)
                 out += [f"  /** {camel(member)} with only its required arguments. */",
                         f"  public String {camel(member)}({short}) {{", f"    return {camel(member)}({args});", "  }", ""]
-        net = ".network(network)" if c["execute_network"] else ""
+        execute = _java_new("SandboxExecuteRequest", m["order"][EXECUTE], {"handle": "created.handle()", "command": "command", "timeout": "timeout", **({"network": "network"} if c["execute_network"] else {})})
         out += ["  /** Calls Rust operation 'sandbox.execute' on a worker thread and returns the future of the command's output. */",
                 "  public CompletableFuture<String> executeAsync(String command, Double timeout) {",
-                f"    return client.sandboxExecuteAsync(SandboxExecuteRequest.builder().handle(created.handle()).command(command).timeout(timeout){net}.build())",
+                f"    return client.sandboxExecuteAsync({execute})",
                 "        .thenApply(SandboxExecuteResponse::output);", "  }", "",
                 "  /** executeAsync with the sandbox's default timeout. */",
                 "  public CompletableFuture<String> executeAsync(String command) {", "    return executeAsync(command, null);", "  }", "}", ""]

@@ -1,75 +1,109 @@
-# ish-harness
+# Rust SDK for `ish`
 
-The user-facing Rust SDK facade for the **Isolated State Harness (`ish-harness`)**. It re-exports [`ish-core`](https://github.com/ish-harness/ish-harness/blob/main/crates/ish-core/README.md) and ships the `ish` headless task runner.
+The Rust SDK of the Isolated State Harness. It calls the `ish-core` runtime in process, with no C ABI layer between them: agents, tools, workflows, storage and policy all run in Rust, and the SDK carries typed requests in and typed responses out. Every SDK of the project has the same public surface: one typed request in and one typed response out per operation, a blocking form `name` and an async form `name_async`, an explicit client, and Rust's error message verbatim.
 
 ## Install
 
-```bash
+```sh
 cargo add ish-harness
 ```
 
-## Quick example
+- The crate links `ish-core` directly, so no shared library has to be installed or located.
+- The async forms run on a Tokio runtime; the blocking forms need none.
+
+## Quick start
+
+Call any Rust operation through its typed method. This needs no model provider:
 
 ```rust
-use ish_harness::ContextStore;
-use serde_json::json;
+use ish_harness::{ClientOptions, CryptoSha256Request, Error, IshClient};
 
-let store = ContextStore::new();
-store.set("goal", json!("Verify Rust parity"), "host", "", None);
+fn main() -> Result<(), Error> {
+    let client = IshClient::open(ClientOptions::default())?;
+    let digest = client.crypto_sha256(CryptoSha256Request {
+        text: Some("hello".into()),
+        ..Default::default()
+    })?;
+    println!("{}", digest.sha256);
+    client.close()
+}
 ```
 
-See the [Rust quickstart](https://ish-harness.github.io/docs/getting-started/rust) and the [repository README](https://github.com/ish-harness/ish-harness) for full setup and examples.
-
-## Run one headless task
-
-The `ish` binary is a small Rust-only task runner, separate from `ish-server` (the Control Plane service). Build and run it from a source checkout:
-
-```bash
-cargo run --release -p ish-harness --bin ish -- run --model gpt-4o-mini \
-  --workspace . --mode readonly --task "Summarize this project"
-```
-
-- Set `OPENAI_API_KEY`; use `OPENAI_BASE_URL` for an OpenAI-compatible endpoint.
-- The `readonly` default mounts read-only workspace tools.
-- `--mode auto` enables file changes and host-shell execution, which is not restricted to the workspace at the operating-system level.
-
-See the [root README](https://github.com/ish-harness/ish-harness#rust-headless-task-runner) for task-file input and the complete safety scope.
-
-## Attach sandbox tools to an agent
-
-`AgentBuilder::sandbox` mounts the same Rust-defined filesystem and process tool set available through the host SDK sandbox helpers. Use `AgentBuilder::sandbox_with_eval` when the agent should also have the restricted deterministic `eval_code` tool.
+Run an agent with a host tool and a host model. The model handler answers with Rust's model response; the tool handler receives the arguments the model chose:
 
 ```rust
-use std::{env, sync::Arc};
-use ish_harness::sandbox::LocalSandbox;
-use ish_harness::{Agent, OpenAIModel};
+use ish_harness::{
+    AgentHandlers, AgentRunRequest, ClientOptions, Error, HostTool, IshClient, Json, ModelHandler,
+    ModelResponse, ToolDescriptor, ToolHandler,
+};
 
-let model = OpenAIModel::new(
-    "gpt-4o-mini".into(),
-    "https://api.openai.com/v1".into(),
-    env::var("OPENAI_API_KEY")?,
-    0.0,
-);
-let sandbox = LocalSandbox::new("./workspace");
-let agent = Agent::builder(Arc::new(model))
-    .name("workspace_agent")
-    .instructions("Use workspace tools to inspect and update files.")
-    .sandbox(&sandbox)
-    .build()?;
+fn main() -> Result<(), Error> {
+    let client = IshClient::open(ClientOptions::default())?;
+    let handlers = AgentHandlers {
+        tools: vec![HostTool {
+            descriptor: ToolDescriptor {
+                name: Some("echo".into()),
+                ..Default::default()
+            },
+            handler: ToolHandler::blocking(|_name, _arguments, _cancel| {
+                Ok(Json::String("echoed".into()))
+            }),
+        }],
+        model: Some(ModelHandler::blocking(|_request, _chunks, _cancel| {
+            Ok(ModelResponse {
+                content: Some("done".into()),
+                ..Default::default()
+            })
+        })),
+        ..Default::default()
+    };
+    let request = AgentRunRequest {
+        user_prompt: Some("say hi".into()),
+        ..Default::default()
+    };
+    let response = client.agent_run(request, handlers, None)?;
+    println!("{}", response.content);
+    client.close()
+}
 ```
 
-### Security scope
+## Calls, async forms and cancellation
 
-- The filesystem boundary applies to sandbox file operations.
-- The `execute` tool runs a shell with the workspace as its working directory; it is not an OS filesystem sandbox.
-- Shell processes inherit only a small environment allowlist, not arbitrary application variables. This reduces direct credential exposure, but is not a complete secret boundary because a shell can inspect other host resources.
-- The one-shot CLI has no interactive approval mode.
-- Kernel-isolated execution denies network access unless explicitly enabled, but its current profiles still allow reads from the host filesystem.
+- Every operation is one method on `IshClient` taking one request value and returning one response value; every method has an `_async` twin that returns a future.
+- A call that takes host handlers or can be cancelled ends with the handlers and an optional `CancellationToken` (a reference in the blocking form, owned in the async form); cancelling the token cancels the Rust call.
+- Optional request members are `Option` values. Enums are open string-backed types (`ModelConfigProvider::OPENAI_CHAT`, or `"openai_chat".into()`): Rust validates the value. Open objects carry their unknown members in an `extra` map that is empty when absent.
 
-Use WASI or a container/VM with minimal mounts when untrusted code must not read host files or secrets.
+## Classes
 
-## Shared persistence with durable workflows
+Host classes (stores, workflows, policies, servers) are generated from the SDK description: `X::create(&client, request)` (and `X::create_async`) creates and owns a handle, `X::attach(&client, handle)` takes ownership of a handle you hold. `handle_id()` returns the handle and `close()` releases it (idempotent; later calls fail with Rust's `handle_closed` error).
 
-`StorageConnector` is the driver-free host record interface. The host implements `get`, `put`, `put_if`, `query` and `delete`; `SqliteWalLogger::from_connector` keeps validation, atomic claim policy and durable replay in Rust.
+## Streams
 
-`ish-core::Workflow` combines sequential durable steps with declarative fan-out, joins, `map`, JSON conditions, bounded loops, approval gates and compensation. The Rust engine owns routing, reducers and replay.
+`client.agent_stream(request, handlers, None)` returns an `AgentStream`: it is an `Iterator` (synchronous iteration over `next`), a `futures::Stream` (asynchronous iteration over `next_async`), `result()` waits for the run and `close()` stops it early. Rust holds the demand state (`request(n)`, `agent.stream.demand`).
+
+## Host handlers
+
+One handler type exists per callback kind (`ToolHandler`, `ModelHandler`, `LifecycleHandler`, `PolicyDecisionHandler`, `StorageHandler`, ...). Build one with `Handler::blocking(f)` or `Handler::asynchronous(f)`; a blocking call refuses an asynchronous handler with Rust's own error.
+
+## Errors
+
+Every failure is an `Error`: `message()` is Rust's message verbatim, `code()` the stable code (empty when Rust sent none), `details()` the details object (empty when none), `cause()` the host error that caused a failed callback and `r#type()` the class name of the code. `Error::new(message, code, details, cause)` builds one (code, details and cause are optional).
+
+Each error class of the catalogue is a type (`ClientClosedError`, `InvalidArgumentError`, `BudgetExceededError`, ...). `BudgetExceededError::try_from(error)` returns it when the code belongs to the class, `Error::from(class)` goes back, and the classes that carry details have a `typed_details()` returning their `*Details` type.
+
+## Generated code
+
+Everything under `crates/ish-harness/src` is generated by `sdks/generator/generate.py` from the one SDK description; it is never edited by hand.
+
+## Checks
+
+```sh
+cargo test -p ish-harness
+cargo clippy -p ish-harness --all-targets -- -D warnings
+python3 sdks/conformance/run.py --sdk rust
+```
+
+## Links
+
+- [C ABI specification](https://github.com/ish-harness/ish-harness/blob/main/sdks/c/README.md): the operation inventory every SDK exposes
+- [Rust quickstart](https://ish-harness.github.io/docs/getting-started/rust)

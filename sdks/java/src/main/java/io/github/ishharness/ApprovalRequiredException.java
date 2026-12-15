@@ -2,68 +2,27 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) approval_required (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). The run or call stopped for approval: an agent run's approval gate, a host tool that raised the SDK's ApprovalRequired error, or a workflow sequence/graph run with raise_on_pending_approval. The error text is 'Approval required: &lt;reason&gt;'. details: kind, reason, snapshot_id, action, and for a run paused by the Rust runner also history (the conversation up to the paused call), source_data and inherited_source_data (the $SOURCE_DATA registers); for a workflow run also step_name and state. */
+/** The run or call stopped for approval: an agent run's approval gate, a host tool that raised the SDK's ApprovalRequired error, or a workflow sequence/graph run with raise_on_pending_approval. The error text is 'Approval required: &lt;reason&gt;'. details: kind, reason, snapshot_id, action, and for a run paused by the Rust runner also history (the conversation up to the paused call), source_data and inherited_source_data (the $SOURCE_DATA registers); for a workflow run also step_name and state. */
 public final class ApprovalRequiredException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'approval_required': Rust reads the code and details from the failure report of the callback that throws it. */
-  public ApprovalRequiredException(String message, JsonNode details) {
-    this(message, details, null);
+  /** A ApprovalRequired error (code approval_required). */
+  public ApprovalRequiredException(String message) {
+    super(message, "approval_required");
   }
 
-  /** A host-raised failure with code 'approval_required' and a cause. */
-  public ApprovalRequiredException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "approval_required", details, cause);
+  /** A ApprovalRequired error (code approval_required) with its details. */
+  public ApprovalRequiredException(String message, ApprovalRequiredDetails details) {
+    super(message, "approval_required", Json.readMap(Json::asJson).apply(ApprovalRequiredDetails.encode(details)));
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  ApprovalRequiredException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
+  ApprovalRequiredException(String message, String code, Map<String, JsonNode> details) {
+    super(message, code, details);
   }
 
-  /** The details member 'kind', or null when the envelope has none. */
-  public String kind() {
-    return detailText("kind");
-  }
-
-  /** The details member 'reason', or null when the envelope has none. */
-  public String reason() {
-    return detailText("reason");
-  }
-
-  /** The details member 'snapshot_id', or null when the envelope has none. */
-  public String snapshotId() {
-    return detailText("snapshot_id");
-  }
-
-  /** The details member 'action', or null when the envelope has none. */
-  public JsonNode action() {
-    return detail("action");
-  }
-
-  /** The details member 'history', or null when the envelope has none. */
-  public JsonNode history() {
-    return detail("history");
-  }
-
-  /** The details member 'source_data', or null when the envelope has none. */
-  public JsonNode sourceData() {
-    return detail("source_data");
-  }
-
-  /** The details member 'inherited_source_data', or null when the envelope has none. */
-  public JsonNode inheritedSourceData() {
-    return detail("inherited_source_data");
-  }
-
-  /** The details member 'step_name', or null when the envelope has none. */
-  public String stepName() {
-    return detailText("step_name");
-  }
-
-  /** The details member 'state', or null when the envelope has none. */
-  public JsonNode state() {
-    return detail("state");
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public ApprovalRequiredDetails typedDetails() {
+    return ApprovalRequiredDetails.decode(Json.mapOf(Json::same).apply(details));
   }
 }

@@ -45,24 +45,20 @@ Build or install the SDK for your language, configure `OPENAI_API_KEY`, and crea
 ### Rust
 
 ```rust
-use std::{env, io, sync::Arc};
-use ish_harness::{Agent, OpenAIModel};
+use ish_harness::{AgentHandlers, AgentRunRequest, ClientOptions, Error, IshClient, ModelConfig};
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let model = OpenAIModel::new(
-        "gpt-4o-mini".into(), "https://api.openai.com/v1".into(),
-        env::var("OPENAI_API_KEY")?, 0.2,
-    );
-    let agent = Agent::builder(Arc::new(model))
-        .name("assistant")
-        .instructions("Answer clearly and briefly.")
-        .build()
-        .map_err(io::Error::other)?;
-    let result = agent.run("Explain a Rust ownership rule in one sentence.").await
-        .map_err(io::Error::other)?;
-    println!("{}", result.content);
-    Ok(())
+fn main() -> Result<(), Error> {
+    let client = IshClient::open(ClientOptions::default())?;
+    let request = AgentRunRequest {
+        agent_name: Some("assistant".into()),
+        model: Some(ModelConfig::from_name("gpt-4o-mini")),
+        system_prompt: Some("Answer clearly and briefly.".into()),
+        user_prompt: Some("Explain a Rust ownership rule in one sentence.".into()),
+        ..Default::default()
+    };
+    let response = client.agent_run(request, AgentHandlers::default(), None)?;
+    println!("{}", response.content);
+    client.close()
 }
 ```
 
@@ -70,16 +66,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ```python
 import asyncio
-from ish import Agent, AgentRequest
+
+from ish import AgentHandlers, AgentRunRequest, ClientOptions, IshClient, ModelConfig
 
 async def main():
-    agent = Agent(request=AgentRequest(
+    client = await IshClient.open_async(ClientOptions())
+    request = AgentRunRequest(
         agent_name="assistant",
-        model={"provider": "openai_chat", "name": "gpt-4o-mini"},
-        instructions="Answer clearly and briefly.",
-    ))
-    result = await agent.run_async("Explain a Rust ownership rule in one sentence.")
-    print(result.content)
+        model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+        system_prompt="Answer clearly and briefly.",
+        user_prompt="Explain a Rust ownership rule in one sentence.",
+    )
+    response = await client.agent_run_async(request, AgentHandlers())
+    print(response.content)
+    await client.close_async()
 
 asyncio.run(main())
 ```
@@ -87,16 +87,17 @@ asyncio.run(main())
 ### TypeScript
 
 ```typescript
-import { Agent, IshClient } from "ish-harness";
+import { IshClient } from "ish-harness";
 
-const ish = new IshClient();
-const agent = new Agent(ish, {
+const client = IshClient.open({});
+const result = await client.agentRunAsync({
   agent_name: "assistant",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   instructions: "Answer clearly and briefly.",
-});
-const result = await agent.runAsync("Explain a Rust ownership rule in one sentence.");
+  user_prompt: "Explain a Rust ownership rule in one sentence.",
+}, { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} });
 console.log(result.content);
+client.close();
 ```
 
 ### Go
@@ -110,13 +111,13 @@ import (
     "github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
-client, err := ish.NewClient("")
+client, err := ish.OpenIshClient(ish.ClientOptions{})
 if err != nil { log.Fatal(err) }
 defer client.Close()
 
-system := "Answer clearly and briefly."
-agent := ish.NewAgent(client, ish.AgentRequest{Model: ish.ModelConfigFromName("gpt-4o-mini"), SystemPrompt: &system})
-result, err := agent.Run(context.Background(), "Explain a Rust ownership rule in one sentence.")
+system, prompt := "Answer clearly and briefly.", "Explain a Rust ownership rule in one sentence."
+model := ish.ModelConfigFromName("gpt-4o-mini")
+result, err := client.AgentRun(context.Background(), ish.AgentRunRequest{Model: &model, SystemPrompt: &system, UserPrompt: &prompt}, ish.AgentHandlers{})
 if err != nil { log.Fatal(err) }
 fmt.Println(result.Content)
 ```
@@ -127,28 +128,33 @@ fmt.Println(result.Content)
 using System;
 using Ish.Harness;
 
-using var client = new IshClient();
-var agent = new Agent(client, new AgentRequest
+using var client = IshClient.Open(new ClientOptions());
+var result = client.AgentRun(new AgentRunRequest
 {
-    Model = "gpt-4o-mini",
-    SystemPrompt = "Answer clearly and briefly."
-});
-var result = agent.Run("Explain a Rust ownership rule in one sentence.");
-Console.WriteLine(result.GetProperty("content").GetString());
+    Model = ModelConfig.FromName("gpt-4o-mini"),
+    SystemPrompt = "Answer clearly and briefly.",
+    UserPrompt = "Explain a Rust ownership rule in one sentence."
+}, new AgentHandlers());
+Console.WriteLine(result.Content);
 ```
 
 ### Java
 
 ```java
-import io.github.ishharness.Agent;
+import io.github.ishharness.AgentHandlers;
+import io.github.ishharness.AgentRunRequest;
 import io.github.ishharness.IshClient;
+import io.github.ishharness.ClientOptions;
+import io.github.ishharness.ModelConfig;
 
-try (IshClient ish = new IshClient()) {
-  IshClient.AgentRequest request = new IshClient.AgentRequest("Explain a Rust ownership rule in one sentence.")
-      .model("gpt-4o-mini")
-      .systemPrompt("Answer clearly and briefly.");
-  Agent agent = new Agent(ish, request);
-  System.out.println(agent.run().path("content").asText());
+try (IshClient ish = IshClient.open(new ClientOptions())) {
+  ModelConfig model = new ModelConfig().withName("gpt-4o-mini");
+  AgentRunRequest request = new AgentRunRequest()
+      .withModel(model)
+      .withSystemPrompt("Answer clearly and briefly.")
+      .withUserPrompt("Explain a Rust ownership rule in one sentence.");
+  var response = ish.agentRun(request, new AgentHandlers(), null);
+  System.out.println(response.content());
 }
 ```
 
@@ -201,10 +207,10 @@ The C ABI is at version 3.0, with 473 registered operations and 473 published re
 
 ## Rust headless task runner
 
-The `ish` binary runs one task through the Rust agent API. It is separate from `ish-server`, which serves the Control Plane and its SQLite inspection APIs. Build and run it from a source checkout:
+The `ish` binary runs one task through the Rust agent API. It is separate from `ish-server`, which serves the Control Plane and its SQLite inspection APIs. It ships in the `ish-cli` crate. Install it with `cargo install ish-cli` (or `cargo install --path crates/ish-cli` from a source checkout) and run:
 
 ```bash
-cargo run --release -p ish-harness --bin ish -- run \
+ish run \
   --model gpt-4o-mini --workspace . --mode readonly \
   --task "Summarize the project's main components"
 ```
@@ -263,8 +269,11 @@ The same control plane is built into `libish_core` (the default-on `server` carg
 ```python
 import ish
 
-with ish.ControlPlaneServer(port=0, database_path="control.sqlite3") as server:
-    print(server.url, server.status()["running"])
+client = ish.IshClient.open(ish.ClientOptions())
+server = ish.ControlPlaneServer.create(client, ish.ControlPlaneStartRequest(port=0, database_path="control.sqlite3"))
+print(server.url, server.status(ish.ControlPlaneStatusRequest()).running)
+server.close()
+client.close()
 ```
 
 #### TypeScript
@@ -272,27 +281,29 @@ with ish.ControlPlaneServer(port=0, database_path="control.sqlite3") as server:
 ```typescript
 import { ControlPlaneServer, IshClient } from "ish-harness";
 
-const server = new ControlPlaneServer(new IshClient(), { port: 0, databasePath: "control.sqlite3" });
-console.log(server.url, server.status().running);
+const client = IshClient.open({});
+const server = ControlPlaneServer.create(client, { port: 0, database_path: "control.sqlite3" });
+console.log(server.url, server.status({}).running);
 server.close();
+client.close();
 ```
 
 #### Go
 
-`client` comes from `ish.NewClient`:
+`client` comes from `ish.OpenIshClient`:
 
 ```go
 port := int64(0)
-server, err := ish.NewControlPlaneServer(client, ish.ControlPlaneStartRequest{Port: &port})
+server, err := ish.CreateControlPlaneServer(client, ish.ControlPlaneStartRequest{Port: &port})
 if err != nil {
 	panic(err)
 }
 defer server.Close()
-status, err := server.Status()
+status, err := server.Status(ish.ControlPlaneStatusRequest{})
 if err != nil {
 	panic(err)
 }
-fmt.Println(server.Url, status.Running, status.UptimeSeconds)
+fmt.Println(server.Url(), status.Running, status.UptimeSeconds)
 ```
 
 #### C#
@@ -300,17 +311,17 @@ fmt.Println(server.Url, status.Running, status.UptimeSeconds)
 ```csharp
 using Ish.Harness;
 
-using var ish = new IshClient();
-using var server = new ControlPlaneServer(ish, new ControlPlaneStartRequest { Port = 0 });
-Console.WriteLine($"{server.Url} running={server.Status().Running}");
+using var ish = IshClient.Open(new ClientOptions());
+using var server = ControlPlaneServer.Create(ish, new ControlPlaneStartRequest { Port = 0 });
+Console.WriteLine($"{server.Url} running={server.Status(new ControlPlaneStatusRequest()).Running}");
 ```
 
 #### Java
 
 ```java
-try (IshClient ish = new IshClient();
-     ControlPlaneServer server = new ControlPlaneServer(ish, ControlPlaneStartRequest.builder().port(0L).build())) {
-    System.out.println(server.url() + " running=" + server.status().running());
+try (IshClient ish = IshClient.open(new ClientOptions());
+     ControlPlaneServer server = ControlPlaneServer.create(ish, new ControlPlaneStartRequest().withPort(0L))) {
+    System.out.println(server.url() + " running=" + server.status(new ControlPlaneStatusRequest()).running());
 }
 ```
 

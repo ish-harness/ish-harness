@@ -4,11 +4,11 @@
 //! `<kind>_results` value of its case kind. They drive Rust through the same C entry point every
 //! SDK uses, with a scripted host model, host tools and host policy, so they need no mock server.
 
-use ish_core::ffi::{ish_ffi_agent_run_callbacks_v3, ish_ffi_free, ish_invoke_json};
+use crate::host::{self, client, tool_handler};
+use ish_harness::{AgentHandlers, Error, ToolHandler};
 use parking_lot::Mutex;
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, VecDeque};
-use std::ffi::{c_char, c_void, CStr, CString};
 use std::sync::Arc;
 
 type PolicyFn = fn(&Value) -> Value;
@@ -34,92 +34,50 @@ impl Script {
     }
 }
 
-fn parse(text: *const c_char) -> Value {
-    if text.is_null() {
-        return Value::Null;
+/// The handlers of a scripted run: the scripted host model, the host tools (the request's descriptors without an
+/// operation) and, when the script has one, the host policy.
+fn script_handlers(script: &Arc<Script>, request: &mut Value) -> Result<AgentHandlers, Error> {
+    let mut handlers = AgentHandlers::default();
+    let tool_script = script.clone();
+    let tool = tool_handler(move |name, arguments| {
+        tool_script
+            .tool_calls
+            .lock()
+            .push(json!({"name": name, "arguments": arguments}));
+        Ok(json!(format!("{name}:ok")))
+    });
+    host::host_primitives(request, &mut handlers, &tool, &tool)?;
+    let model_script = script.clone();
+    handlers.model = Some(host::model_handler(move |request| {
+        model_script.model_requests.lock().push(request);
+        Ok(model_script
+            .responses
+            .lock()
+            .pop_front()
+            .unwrap_or_else(|| json!({"content": "done"})))
+    }));
+    if script.policy.is_some() {
+        let policy_script = script.clone();
+        handlers.policy_decision = Some(host::policy_handler(move |request| {
+            policy_script.policy_requests.lock().push(request.clone());
+            Ok(policy_script
+                .policy
+                .map_or(json!(true), |policy| policy(&request)))
+        }));
     }
-    let text = unsafe { CStr::from_ptr(text) }.to_string_lossy();
-    serde_json::from_str(&text).unwrap_or(Value::Null)
+    Ok(handlers)
 }
 
-unsafe extern "C" fn script_model(
-    request: *const c_char,
-    result: *mut *const c_char,
-    user_data: *mut c_void,
-) -> i32 {
-    let script = &*(user_data as *const Script);
-    script.model_requests.lock().push(parse(request));
-    let response = script
-        .responses
-        .lock()
-        .pop_front()
-        .unwrap_or_else(|| json!({"content": "done"}));
-    *result = CString::new(response.to_string()).unwrap().into_raw();
-    0
-}
-
-unsafe extern "C" fn script_tool(
-    name: *const c_char,
-    arguments: *const c_char,
-    result: *mut *const c_char,
-    user_data: *mut c_void,
-) -> i32 {
-    let script = &*(user_data as *const Script);
-    let name = CStr::from_ptr(name).to_string_lossy().into_owned();
-    script
-        .tool_calls
-        .lock()
-        .push(json!({"name": name, "arguments": parse(arguments)}));
-    *result = CString::new(format!("{name}:ok")).unwrap().into_raw();
-    0
-}
-
-unsafe extern "C" fn script_policy(
-    request: *const c_char,
-    result: *mut *const c_char,
-    user_data: *mut c_void,
-) -> i32 {
-    let script = &*(user_data as *const Script);
-    let request = parse(request);
-    script.policy_requests.lock().push(request.clone());
-    let decision = script.policy.map_or(json!(true), |policy| policy(&request));
-    *result = CString::new(decision.to_string()).unwrap().into_raw();
-    0
-}
-
-unsafe extern "C" fn release_text(result: *const c_char, _user_data: *mut c_void) {
-    if !result.is_null() {
-        drop(CString::from_raw(result as *mut c_char));
-    }
-}
-
-/// Run `request` through `ish_ffi_agent_run_callbacks_v3`; the envelope.
-fn run(script: &Script, request: &Value) -> Value {
-    let payload = CString::new(request.to_string()).unwrap();
-    let user_data = script as *const Script as *mut c_void;
-    let response = unsafe {
-        ish_ffi_agent_run_callbacks_v3(
-            payload.as_ptr(),
-            None,
-            script.policy.map(|_| script_policy as _),
-            script.policy.map(|_| release_text as _),
-            Some(script_tool),
-            Some(release_text),
-            None,
-            None,
-            Some(script_model),
-            Some(release_text),
-            user_data,
-        )
-    };
-    let text = unsafe { CStr::from_ptr(response).to_string_lossy().into_owned() };
-    unsafe { ish_ffi_free(response) };
-    serde_json::from_str(&text).unwrap_or_else(|_| json!({"ok": false, "error": text}))
+/// Run `request` through the SDK's agent run; the envelope.
+fn run(script: &Arc<Script>, request: &Value) -> Value {
+    let mut request = request.clone();
+    let outcome = script_handlers(script, &mut request)
+        .and_then(|handlers| host::run_agent(request, handlers, None));
+    host::envelope(outcome)
 }
 
 fn call(op: &str, payload: Value) -> Value {
-    serde_json::from_str(&ish_invoke_json(op, &payload.to_string()))
-        .unwrap_or_else(|_| json!({"ok": false, "error": "invalid envelope"}))
+    host::call_envelope(op, payload)
 }
 
 fn tool(name: &str, description: &str) -> Value {
@@ -219,6 +177,8 @@ pub fn agent_resume_claim() -> Value {
         json!({"persistence_handle": store, "snapshot_id": "snap_claim"}),
     )["data"]["handle"]
         .clone();
+    let session_state_ok =
+        call("approval.resume.session.state", json!({"handle": session}))["ok"].clone();
     call("handle.close", json!({"handle": session}));
     let during = claim("snap_claim");
     let reconciled = call(
@@ -240,6 +200,7 @@ pub fn agent_resume_claim() -> Value {
     call("handle.close", json!({"handle": store}));
     json!({
         "unknown_resolution_code": unknown["code"],
+        "session_state_ok": session_state_ok,
         "claim_before": before,
         "claim_during_status": during["status"],
         "reconciled": reconciled["data"]["reconciled"],
@@ -258,27 +219,15 @@ fn redact(request: &Value) -> Value {
     }
 }
 
-/// A streamed run of `request` (its events pulled through `agent.stream.advance` while the run
-/// produces them); the run's envelope and the events in order.
+/// A streamed run of `request` (its events pulled one by one while the run produces them); the run's envelope and
+/// the events in order.
 fn stream(script: &Arc<Script>, request: &Value) -> (Value, Vec<Value>) {
-    let stream = call("agent.stream.open", json!({}))["data"]["stream"].clone();
     let mut request = request.clone();
-    request["stream_handle"] = stream.clone();
-    let runner = {
-        let script = Arc::clone(script);
-        std::thread::spawn(move || run(&script, &request))
-    };
     let mut events = Vec::new();
-    loop {
-        let page = call("agent.stream.advance", json!({"stream": stream}));
-        if page["ok"] != true || page["data"]["event"].is_null() {
-            break;
-        }
-        events.push(page["data"]["event"].clone());
-    }
-    let envelope = runner.join().unwrap_or(Value::Null);
-    call("handle.close", json!({"handle": stream}));
-    (envelope, events)
+    let outcome = script_handlers(script, &mut request).and_then(|handlers| {
+        host::stream_agent(request, handlers, None, |event| events.push(event))
+    });
+    (host::envelope(outcome), events)
 }
 
 /// `agent_stream_policy`: a streamed run whose host policy sanitizes a literal tool argument.
@@ -472,63 +421,33 @@ fn call_form(form: &str) -> Value {
         .collect::<Vec<_>>())
 }
 
-/// Completion-mode notify of the async-handler probe: the model answers from the script; the host
-/// tool is an async handler, rejected in a blocking call (`user_data` non-null) and completed
-/// otherwise.
-unsafe extern "C" fn async_tool_notify(
-    id: u64,
-    name: *const c_char,
-    _args: *const c_char,
-    user_data: *mut c_void,
-) {
-    if id == 0 {
-        return;
-    }
-    let name = CStr::from_ptr(name).to_string_lossy().into_owned();
-    let blocking = !user_data.is_null();
-    let response = if name == "__ish_model" {
-        let call = ASYNC_PROBE_CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        if call.is_multiple_of(2) {
-            tool_call("echo", json!({"value": "x"})).to_string()
-        } else {
-            json!({"content": "done"}).to_string()
-        }
-    } else if blocking {
-        ish_core::ffi::ish_ffi_callback_reject_async(id);
-        return;
-    } else {
-        "echo:ok".to_owned()
-    };
-    let text = CString::new(response).unwrap();
-    ish_core::ffi::ish_ffi_callback_complete(id, text.as_ptr());
-}
-
-static ASYNC_PROBE_CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-/// One completion-mode run whose host tool is asynchronous: blocking (the tool is rejected) or not.
+/// One run whose host tool is asynchronous: blocking (the tool is rejected) or not.
 fn async_tool_run(blocking: bool) -> Value {
-    ASYNC_PROBE_CALLS.store(0, std::sync::atomic::Ordering::SeqCst);
-    let payload = CString::new(
-        json!({"user_prompt": "go", "tools": [tool("echo", "Echo a value")]}).to_string(),
-    )
-    .unwrap();
-    let response = unsafe {
-        ish_core::ffi::ish_ffi_agent_run_completion_v2(
-            payload.as_ptr(),
-            Some(async_tool_notify),
-            if blocking {
-                std::ptr::NonNull::<c_void>::dangling().as_ptr()
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let mut request = json!({"user_prompt": "go", "tools": [tool("echo", "Echo a value")]});
+    let mut handlers = AgentHandlers::default();
+    let tool = ToolHandler::asynchronous(|_name, _args, _cancel| async { Ok(json!("echo:ok")) });
+    let outcome = host::host_primitives(&mut request, &mut handlers, &tool, &tool).and_then(|_| {
+        handlers.model = Some(host::model_handler(move |_request| {
+            let call = calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(if call.is_multiple_of(2) {
+                tool_call("echo", json!({"value": "x"}))
             } else {
-                std::ptr::null_mut()
-            },
-            std::ptr::null(),
-            0,
-            4,
-        )
-    };
-    let text = unsafe { CStr::from_ptr(response).to_string_lossy().into_owned() };
-    unsafe { ish_ffi_free(response) };
-    serde_json::from_str(&text).unwrap_or(Value::Null)
+                json!({"content": "done"})
+            })
+        }));
+        if blocking {
+            host::run_agent(request, handlers, None)
+        } else {
+            let request = host::agent_request(request)?;
+            let runtime = tokio::runtime::Runtime::new()
+                .map_err(|error| Error::new(error.to_string(), None, None, None))?;
+            runtime
+                .block_on(client().agent_run_async(request, handlers, None))
+                .and_then(host::to_json)
+        }
+    });
+    host::envelope(outcome)
 }
 
 /// `agent_call_forms`: every agent call (run, stream, stream_sse, run_with_policy,
@@ -655,7 +574,7 @@ pub fn agent_policy_forms() -> Value {
 
 /// `host_handler_forms`: every host handler kind answered synchronously or asynchronously, in a
 /// blocking and in an asynchronous call. One completion protocol in Rust for every kind: a pending
-/// answer in a blocking call is rejected (ish_ffi_callback_reject_async) and ends the call with
+/// answer in a blocking call is rejected and ends the call with
 /// async_handler_in_sync_call; otherwise the run completes.
 pub fn host_handler_forms() -> Value {
     let kinds = [

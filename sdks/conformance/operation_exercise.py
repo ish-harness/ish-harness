@@ -23,7 +23,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 MATRIX = HERE / "operation-conformance.json"
-HOST_SDKS = ("python", "typescript", "go", "csharp", "java")
+HOST_SDKS = ("python", "typescript", "go", "csharp", "java", "rust")  # Rust is the sixth SDK
 
 
 def parse_trace(text: str) -> list[tuple[str, str]]:
@@ -36,62 +36,23 @@ def parse_trace(text: str) -> list[tuple[str, str]]:
     return rows
 
 
-UNIT_TEST_COMMANDS = {
-    "python": (["uv", "run", "--directory", "sdks/python", "pytest", "tests", "-q", "-x"], {"ANTHROPIC_BASE_URL": ""}),
-    "typescript": (["npm", "--prefix", "sdks/typescript", "test"], {}),
-    "java": (["mvn", "-q", "-f", "sdks/java/pom.xml", "test"], {}),
-    "csharp": (["dotnet", "run", "--project", "sdks/csharp/tests/Ish.Harness.Tests.csproj", "-c", "Release"], {"DOTNET_ROLL_FORWARD": "Major"}),
-    "go": (["go", "test", "-count=1", "./..."], {}),
-}
-
-
-def collect_unit_test_ops(library: Path | str) -> dict[str, set[str]]:
-    """Operations each SDK's own test suite sends to Rust, from the Rust-side trace.
-
-    Conformance cases are cross-SDK; the SDKs also ship their own tests, which call
-    many wrappers the cases do not. Running them with the dispatcher trace on counts
-    those wrappers as exercised without any new cross-language case.
-    """
-    import os
-    import shutil
-    import subprocess
-    import tempfile
-
-    reached: dict[str, set[str]] = {}
-    for sdk, (command, extra) in UNIT_TEST_COMMANDS.items():
-        trace = Path(tempfile.gettempdir()) / f"ish-unit-trace-{sdk}-{os.getpid()}.tsv"
-        trace.unlink(missing_ok=True)
-        env = {**os.environ, **extra, "ISH_ABI_TRACE_FILE": str(trace),
-               "ISH_NATIVE_LIBRARY": str(library)}
-        cwd = ROOT / "sdks/go" if sdk == "go" else ROOT
-        # Windows installs npm and mvn as .cmd files, which CreateProcess finds only by full path.
-        command = [shutil.which(command[0]) or command[0], *command[1:]]
-        completed = subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True)
-        if completed.returncode != 0:
-            raise RuntimeError(f"{sdk} unit tests failed while tracing operations:\n{completed.stdout[-1500:]}\n{completed.stderr[-1500:]}")
-        reached[sdk] = {row[0] for row in parse_trace(trace.read_text(errors="replace"))} if trace.exists() else set()
-        trace.unlink(missing_ok=True)
-    return reached
-
-
-def evaluate(traces: dict[tuple[str, str], list[tuple[str, str]]], write: bool = True,
-             unit_test_ops: dict[str, set[str]] | None = None) -> list[str]:
+def evaluate(traces: dict[tuple[str, str], list[tuple[str, str]]], write: bool = True) -> list[str]:
     operations = json.loads((ROOT / "sdks/c/abi/operations.json").read_text())["operations"]
     exposure = json.loads((HERE / "operation_exposure.json").read_text())
     internal = set(exposure.get("rust_internal", {}))
     untested = exposure.get("untested", {})
-    not_applicable = {
-        sdk: {op for op, why in ops.items() if str(why).startswith("not_applicable:")}
-        for sdk, ops in exposure.get("exceptions", {}).items()
-    }
+    errors_pre: list[str] = []
+    # No per-SDK carve-out: a non-internal operation is reached by every host SDK's conformance run or the gate fails.
+    for sdk, ops in exposure.get("exceptions", {}).items():
+        for op in ops:
+            errors_pre.append(f"exceptions.{sdk} lists '{op}'; per-SDK operation exceptions are not allowed")
     reached: dict[str, set[str]] = defaultdict(set)
     for (_case, sdk), rows in traces.items():
         for op, _payload in rows:
             reached[sdk].add(op)
-    for sdk, ops in (unit_test_ops or {}).items():
-        reached[sdk] |= ops
+    # Only the cross-SDK conformance traces count: an SDK's own unit tests do not prove cross-SDK behaviour.
     matrix = {op: sorted(sdk for sdk in HOST_SDKS if op in reached[sdk]) for op in operations}
-    errors: list[str] = []
+    errors: list[str] = list(errors_pre)
     for sdk in HOST_SDKS:
         entries = untested.get(sdk, {})
         for op in entries:
@@ -100,7 +61,7 @@ def evaluate(traces: dict[tuple[str, str], list[tuple[str, str]]], write: bool =
                 "reached dynamically, be rust_internal, or carry a not_applicable exception"
             )
         for op in operations:
-            if op in internal or op in not_applicable.get(sdk, set()):
+            if op in internal:
                 continue
             exercised = op in reached[sdk]
             excepted = op in entries
@@ -114,6 +75,7 @@ def evaluate(traces: dict[tuple[str, str], list[tuple[str, str]]], write: bool =
                 errors.append(f"untested.{sdk} lists unknown operation '{op}'")
             elif not str(reason).strip() or str(reason).strip() == "baseline":
                 errors.append(f"untested.{sdk}['{op}'] needs a real reason")
+    errors.extend(differential_errors(traces))
     if write:
         MATRIX.write_text(json.dumps({"schema_version": 1, "operations": matrix}, indent=2) + "\n", encoding="utf-8")
     return errors
@@ -121,13 +83,34 @@ def evaluate(traces: dict[tuple[str, str], list[tuple[str, str]]], write: bool =
 
 VOLATILE = re.compile(
     r"(/(?:var|tmp|private|Users|home)/[^\"]*|[A-Za-z]:\\\\[^\"]*"
-    r"|\b[a-z]+_[0-9a-f]{6,}\b|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"
-    r"|\b[0-9a-f]{16,}\b|\d{4}-\d{2}-\d{2}T[0-9:.]+Z?|\$BLOB:[0-9a-f]+)"
+    r"|\b[a-z][a-z0-9_]*_[0-9a-f]{6,}\b|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"
+    r"|\b[0-9a-f]{16,}\b|\d{4}-\d{2}-\d{2}T[0-9:.]+Z?|\$BLOB:[0-9a-f]+|127\.0\.0\.1:\d+|\[SECRET:[0-9a-fA-F]+\]|\\\x22timestamp\\\x22:[0-9.eE+-]+)"
 )
 
 
+def _canonical(value):
+    """The JSON value with integral floats as integers (`2` and `2.0` are one number: languages print them differently) and
+    without null members (an absent optional member and an explicit null are the same `None` to Rust)."""
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, list):
+        return [_canonical(item) for item in value]
+    if isinstance(value, dict):
+        return {key: "<v>" if key in MEASURED else _canonical(item) for key, item in value.items() if item is not None and item != [] and item != {}}
+    return value
+
+
+# Fields that hold a clock reading or a measured duration: each SDK samples its own, so only their presence is compared.
+MEASURED = frozenset({"duration_ms", "timestamp", "latency_ms", "now_ns"})
+
+
 def shape(payload: str) -> str:
-    """Request JSON with machine-specific values masked so SDKs can be compared."""
+    """Request JSON with machine-specific values masked (ids, paths, timestamps, the port of each SDK's own mock server) and
+    numbers and key order canonical, so SDKs can be compared."""
+    try:
+        payload = json.dumps(_canonical(json.loads(payload)), sort_keys=True, separators=(",", ":"))
+    except ValueError:
+        pass
     return VOLATILE.sub("<v>", payload)
 
 
@@ -136,7 +119,7 @@ def top_keys(payload: str) -> tuple[str, ...]:
         value = json.loads(payload)
     except ValueError:
         return ("<non-json>",)
-    return tuple(sorted(value)) if isinstance(value, dict) else ("<non-object>",)
+    return tuple(sorted(_canonical(value))) if isinstance(value, dict) else ("<non-object>",)
 
 
 def differential(traces: dict[tuple[str, str], list[tuple[str, str]]]) -> dict[str, dict[str, dict[str, list[str]]]]:
@@ -163,3 +146,39 @@ def differential(traces: dict[tuple[str, str], list[tuple[str, str]]]) -> dict[s
                 continue
             diffs.setdefault(case, {})[op] = {sdk: sorted({k for keys in sets for k in keys}) for sdk, sets in sorted(per_sdk.items())}
     return diffs
+
+
+def request_differences(traces: dict[tuple[str, str], list[tuple[str, str]]]) -> dict[str, list[str]]:
+    """Per kind (keys | values | counts): the `case/operation` pairs for which host SDKs sent Rust different requests.
+
+    Every host SDK that reaches an operation in a case must hand Rust the same requests: the same top-level fields
+    (keys), the same values once machine-specific ones are masked (values) and the same number of calls (counts). A
+    wrapper that adds, drops or rewrites input, or retries or batches, shows up here.
+    """
+    by: dict[str, dict[str, dict[str, Counter]]] = defaultdict(lambda: defaultdict(lambda: defaultdict(Counter)))
+    for (case, sdk), rows in traces.items():
+        if sdk not in HOST_SDKS:
+            continue
+        for op, payload in rows:
+            by[case][op][sdk][shape(payload)] += 1
+    out: dict[str, list[str]] = {"keys": [], "values": [], "counts": []}
+    for case, ops in sorted(by.items()):
+        for op, per_sdk in sorted(ops.items()):
+            if len(per_sdk) < 2:
+                continue
+            label = f"{case}/{op}"
+            sets = {sdk: set(c) for sdk, c in per_sdk.items()}
+            if any(sets[sdk] != set().union(*sets.values()) for sdk in sets):
+                keysets = {sdk: {top_keys(p) for p in c} for sdk, c in per_sdk.items()}
+                if any(k != set().union(*keysets.values()) for k in keysets.values()):
+                    out["keys"].append(f"{label}: " + "; ".join(f"{sdk}={sorted({k for ks in v for k in ks})}" for sdk, v in sorted(keysets.items())))
+                else:
+                    out["values"].append(f"{label}: SDKs {sorted(per_sdk)} sent different request values")
+            totals = {sdk: sum(c.values()) for sdk, c in per_sdk.items()}
+            if len(set(totals.values())) > 1:
+                out["counts"].append(f"{label}: calls per SDK {dict(sorted(totals.items()))}")
+    return out
+
+
+def differential_errors(traces: dict[tuple[str, str], list[tuple[str, str]]]) -> list[str]:
+    return [f"request {kind} differ between SDKs: {row}" for kind, rows in request_differences(traces).items() for row in rows]

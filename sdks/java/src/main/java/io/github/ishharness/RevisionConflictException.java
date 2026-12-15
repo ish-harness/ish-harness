@@ -2,23 +2,17 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) revision_conflict (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). A context.* write with expected_rev lost an optimistic-concurrency race: the error text starts with 'Conflict on key '. */
+/** A context.* write with expected_rev lost an optimistic-concurrency race: the error text starts with 'Conflict on key '. */
 public final class RevisionConflictException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'revision_conflict': Rust reads the code and details from the failure report of the callback that throws it. */
-  public RevisionConflictException(String message, JsonNode details) {
-    this(message, details, null);
+  /** A RevisionConflict error (code revision_conflict). */
+  public RevisionConflictException(String message) {
+    super(message, "revision_conflict");
   }
 
-  /** A host-raised failure with code 'revision_conflict' and a cause. */
-  public RevisionConflictException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "revision_conflict", details, cause);
-  }
-
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  RevisionConflictException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
+  RevisionConflictException(String message, String code, Map<String, JsonNode> details) {
+    super(message, code, details);
   }
 }

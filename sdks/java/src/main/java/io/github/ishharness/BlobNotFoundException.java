@@ -2,23 +2,17 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) blob_not_found (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). data.blob.get: the blob table holds no blob under the reference. The error text is 'Blob reference not found'. */
+/** data.blob.get: the blob table holds no blob under the reference. The error text is 'Blob reference not found'. */
 public final class BlobNotFoundException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'blob_not_found': Rust reads the code and details from the failure report of the callback that throws it. */
-  public BlobNotFoundException(String message, JsonNode details) {
-    this(message, details, null);
+  /** A BlobNotFound error (code blob_not_found). */
+  public BlobNotFoundException(String message) {
+    super(message, "blob_not_found");
   }
 
-  /** A host-raised failure with code 'blob_not_found' and a cause. */
-  public BlobNotFoundException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "blob_not_found", details, cause);
-  }
-
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  BlobNotFoundException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
+  BlobNotFoundException(String message, String code, Map<String, JsonNode> details) {
+    super(message, code, details);
   }
 }

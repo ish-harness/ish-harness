@@ -658,8 +658,11 @@ pub fn build_otlp_span_json(
     let dur_ns = (duration_ms.unwrap_or(50.0) * 1_000_000.0) as u64;
     let start_ns = now_ns.saturating_sub(dur_ns);
 
+    // Sorted by key: a span's attributes are the same list on every run and for every host.
+    let mut sorted: Vec<(String, serde_json::Value)> = attrs_map.into_iter().collect();
+    sorted.sort_by(|a, b| a.0.cmp(&b.0));
     let mut attributes = Vec::new();
-    for (k, raw_v) in attrs_map {
+    for (k, raw_v) in sorted {
         // Service identity is resource metadata, not user payload; keep it
         // intact even when payload export is disabled/redacted.
         let proj = if k == "service.name" {

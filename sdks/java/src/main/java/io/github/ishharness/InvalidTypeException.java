@@ -2,28 +2,27 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) invalid_type (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). A request value has the wrong JSON type (model.provider.normalize: both max_output_tokens and max_tokens, or a non-boolean store / anthropic_prompt_caching / stream_options_include_usage). The error text keeps its 'TypeError: ' prefix; details.message is the bare message. */
+/** A request value has the wrong JSON type (model.provider.normalize: both max_output_tokens and max_tokens, or a non-boolean store / anthropic_prompt_caching / stream_options_include_usage). The error text keeps its 'TypeError: ' prefix; details.message is the bare message. */
 public final class InvalidTypeException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'invalid_type': Rust reads the code and details from the failure report of the callback that throws it. */
-  public InvalidTypeException(String message, JsonNode details) {
-    this(message, details, null);
+  /** A InvalidType error (code invalid_type). */
+  public InvalidTypeException(String message) {
+    super(message, "invalid_type");
   }
 
-  /** A host-raised failure with code 'invalid_type' and a cause. */
-  public InvalidTypeException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "invalid_type", details, cause);
+  /** A InvalidType error (code invalid_type) with its details. */
+  public InvalidTypeException(String message, InvalidTypeDetails details) {
+    super(message, "invalid_type", Json.readMap(Json::asJson).apply(InvalidTypeDetails.encode(details)));
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  InvalidTypeException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
+  InvalidTypeException(String message, String code, Map<String, JsonNode> details) {
+    super(message, code, details);
   }
 
-  /** The details member 'message', or null when the envelope has none. */
-  public String detailMessage() {
-    return detailText("message");
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public InvalidTypeDetails typedDetails() {
+    return InvalidTypeDetails.decode(Json.mapOf(Json::same).apply(details));
   }
 }

@@ -165,6 +165,23 @@ class MockHandler(BaseHTTPRequestHandler):
             })
             call = len(self.state.requests)
         case = self.state.case
+        script = case.get("mock_script")
+        step = None
+        if script:  # a case may script the model endpoint: an entry with "match" answers the requests whose JSON contains that text
+            # (so the answer does not depend on how many calls came before); otherwise the `call`-th POST gets script[call - 1] (the last entry repeats)
+            if any("match" in entry for entry in script):
+                text = json.dumps(body)
+                step = next((entry for entry in script if entry.get("match") and entry["match"] in text), None)
+            else:
+                step = script[min(call, len(script)) - 1]
+        if step is not None:
+            response = json.dumps(step["body"]).encode()
+            self.send_response(step.get("status", 200))
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response)))
+            self.end_headers()
+            self.wfile.write(response)
+            return
         if case["kind"] == "speculative_prefetch":
             if body.get("model") == "draft-model":
                 message = {"role": "assistant", "content": None, "tool_calls": [{
@@ -706,13 +723,32 @@ def start_mock(case):
     return server, state, f"http://127.0.0.1:{server.server_port}/v1"
 
 
-def command_for(sdk):
+def rust_runner_without_server():
+    """The Rust runner linked against ish-core without its `server` feature (same sources, `--no-default-features --features wasm`)."""
+    exe_name = "ish_conformance_runner.exe" if os.name == "nt" else "ish_conformance_runner"
+    target_dir = Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target")
+    binary = target_dir / "release" / exe_name
+    variant = binary.with_name(binary.stem + "_without_server" + binary.suffix)
+    manifest = HERE / "rust" / "Cargo.toml"
+    newest = max((p.stat().st_mtime for p in [*HERE.joinpath("rust", "src").rglob("*.rs"), *ROOT.joinpath("crates").rglob("*.rs"), manifest] if p.is_file()), default=0.0)
+    if not variant.exists() or variant.stat().st_mtime < newest:
+        _tool_run(["cargo", "build", "--release", "--locked", "--manifest-path", str(manifest), "--target-dir", str(target_dir),
+                   "--no-default-features", "--features", "wasm"], cwd=ROOT, check=True)
+        shutil.copy2(binary, variant)
+        binary.unlink()  # the default runner is rebuilt (cached dependencies) the next time it is asked for
+    return variant
+
+
+def command_for(sdk, case=None):
+    if sdk == "rust" and case is not None and case.get("library") == "without_server":
+        return [str(rust_runner_without_server())]
     if sdk in PREBUILT_COMMANDS:
         return PREBUILT_COMMANDS[sdk]
     if sdk == "rust":
         exe_name = "ish_conformance_runner.exe" if os.name == "nt" else "ish_conformance_runner"
         manifest = HERE / "rust" / "Cargo.toml"
-        binary = ROOT / "target" / "release" / exe_name
+        target_dir = Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target")
+        binary = target_dir / "release" / exe_name
         # The runner statically links ish-core, whose ABI operation catalog is
         # embedded with include_str!. Track the schema, sources and dependency
         # resolution so a schema- or lockfile-only change rebuilds the runner.
@@ -736,7 +772,7 @@ def command_for(sdk):
                     "--manifest-path",
                     str(manifest),
                     "--target-dir",
-                    str(ROOT / "target"),
+                    str(target_dir),
                 ],
                 cwd=ROOT,
                 check=True,
@@ -831,9 +867,10 @@ def prepare_managed_runners(sdks):
 
 
 def normalize_for_cross_sdk_comparison(value):
-    """Ignore per-process identifiers in secret markers during semantic comparison."""
+    """Ignore per-process identifiers (secret markers, the ephemeral port of each SDK's own mock server) during semantic comparison."""
     if isinstance(value, str):
-        return re.sub(r"\[SECRET:[0-9a-fA-F]+\]", "[SECRET:<id>]", value)
+        value = re.sub(r"\[SECRET:[0-9a-fA-F]+\]", "[SECRET:<id>]", value)
+        return re.sub(r"\b127\.0\.0\.1:\d+", "127.0.0.1:<port>", value)
     if isinstance(value, list):
         return [normalize_for_cross_sdk_comparison(item) for item in value]
     if isinstance(value, dict):
@@ -851,6 +888,30 @@ def normalize_for_cross_sdk_comparison(value):
 TRACES = {}
 
 
+def case_library(case):
+    """The native library a case loads: the shared one, or (`library: without_server`) the same Rust core built without the
+    `server` feature, so the `feature_disabled` code a default build can never produce is asserted like every other code."""
+    kind = case.get("library")
+    if kind is None:
+        return SDK_LIB
+    if kind != "without_server":
+        raise SystemExit(f"case {case['id']}: unknown library {kind!r}")
+    path = SDK_LIB.with_name(SDK_LIB.stem + "_without_server" + SDK_LIB.suffix)
+    if os.environ.get("ISH_CONFORMANCE_WITHOUT_SERVER_LIBRARY"):
+        path = Path(os.environ["ISH_CONFORMANCE_WITHOUT_SERVER_LIBRARY"])
+    elif not path.is_file():
+        # Built on demand, like the Rust runner's variant: the same sources without the `server` feature, in a target
+        # directory of its own so the shared library is not overwritten.
+        target_dir = Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target") / "without-server"
+        _tool_run(["cargo", "build", "-p", "ish-core", "--release", "--locked", "--no-default-features", "--features", "wasm",
+                   "--target-dir", str(target_dir)], cwd=ROOT, check=True)
+        shutil.copy2(target_dir / "release" / SDK_LIB.name, path)
+    if not path.is_file():
+        raise SystemExit(f"case {case['id']} needs {path}: build it with `cargo build -p ish-core --no-default-features --features wasm` "
+                         "and copy libish_core there (or set ISH_CONFORMANCE_WITHOUT_SERVER_LIBRARY)")
+    return path
+
+
 def run_one(sdk, case):
     server, state, url = start_mock(case)
     trace_file = Path(tempfile.gettempdir()) / f"ish-abi-trace-{uuid.uuid4().hex}.tsv"
@@ -861,7 +922,7 @@ def run_one(sdk, case):
     env.pop("ISH_CONFORMANCE_CASE_FILE", None)
     env.update({
         "ISH_CONFORMANCE_MOCK_URL": url,
-        "ISH_NATIVE_LIBRARY": str(SDK_LIB),
+        "ISH_NATIVE_LIBRARY": str(case_library(case)),
         "OPENAI_API_KEY": "",
         "ANTHROPIC_API_KEY": "",
         "GEMINI_API_KEY": "",
@@ -896,7 +957,7 @@ def run_one(sdk, case):
     if artifact_path is not None:
         artifact_path.write_text("conformance artifact\n")
     try:
-        completed = _tool_run(command_for(sdk), cwd=ROOT, env=env, text=True, capture_output=True, timeout=180)
+        completed = _tool_run(command_for(sdk, case), cwd=ROOT, env=env, text=True, capture_output=True, timeout=180)
         if trace_file.exists():
             TRACES[(case["id"], sdk)] = operation_exercise.parse_trace(trace_file.read_text(encoding="utf-8", errors="replace"))
             trace_file.unlink()
@@ -951,6 +1012,7 @@ def run_one(sdk, case):
             "host_tool_approval_results": output.get("host_tool_approval_results"),
             "stream_pull_results": output.get("stream_pull_results"),
             "cancel_code_results": output.get("cancel_code_results"),
+            "host_failure_codes_results": output.get("host_failure_codes_results"),
             "workflow_pending_raise_results": output.get("workflow_pending_raise_results"),
             "event_bus_wait_results": output.get("event_bus_wait_results"),
             "json_numbers_results": output.get("json_numbers_results"),
@@ -1344,7 +1406,7 @@ def run_one(sdk, case):
         if "tool_error_results" in expected and actual.get("tool_error_results") != expected["tool_error_results"]:
             raise AssertionError(f"host tool failure handling differed: {actual.get('tool_error_results')!r}")
         # u-errors: each unified behaviour reports one result object per case kind; every runner must match.
-        for key in ("host_tool_approval_results", "stream_pull_results", "cancel_code_results", "workflow_pending_raise_results", "event_bus_wait_results", "json_numbers_results",
+        for key in ("host_tool_approval_results", "stream_pull_results", "cancel_code_results", "host_failure_codes_results", "workflow_pending_raise_results", "event_bus_wait_results", "json_numbers_results",
                     # leftovers: the agent surface every SDK exposes the same way (one result object per case kind).
                     "agent_workflows_results", "agent_resume_claim_results", "agent_stream_policy_results", "agent_sse_results", "agent_sse_forms_results",
                     "agent_history_results", "agent_call_forms_results", "agent_registration_forms_results",
@@ -1450,6 +1512,9 @@ def run_one(sdk, case):
                 raise AssertionError(f"filesystem defaults and boundaries differed: {sandbox!r}")
             if sandbox.get("filesystem_operations") != expected["filesystem_operations"]:
                 raise AssertionError(f"filesystem operation behavior differed: {sandbox!r}")
+            for field in ("wasi_execution", "network_domain_checks"):
+                if field in expected and sandbox.get(field) != expected[field]:
+                    raise AssertionError(f"{field} differed: {sandbox!r}")
         if "protocol_results" in expected and actual["protocol_results"] != expected["protocol_results"]:
             raise AssertionError(f"MCP/ACP/A2A/AG-UI observations differed: {actual['protocol_results']!r}")
         if "operation_sequence" in case and "operation_sequence_results" not in expected:
@@ -1749,7 +1814,7 @@ def main():
     ensure_native_artifacts_current(selected)
     if args.require_surface_complete:
         completed = _tool_run([sys.executable, str(HERE / "public_api_inventory.py")],
-                                   cwd=ROOT, text=True, capture_output=True)
+                                   cwd=ROOT, text=True, capture_output=True)  # the six API locks, recorded with their hashes
         if completed.returncode:
             raise SystemExit(f"public API inventory regeneration failed:\n{completed.stdout}\n{completed.stderr}")
         rustdoc_env = os.environ.copy()
@@ -1768,6 +1833,11 @@ def main():
             "check_source_ownership.py",
             "check_wrapper_only.py",
             "check_portable_abi_parity.py",
+            "check_sdk_signature_parity.py",
+            "check_sdk_feature_parity.py",
+            "check_sdk_size_budget.py",
+            "check_conformance_coverage.py",
+            "../generator/check_generated.py",
         ):
             completed = _tool_run([sys.executable, str(HERE / gate)], cwd=ROOT,
                                        text=True, capture_output=True)
@@ -1779,27 +1849,12 @@ def main():
     if not isinstance(public_api_inventory, dict) or not public_api_inventory.get("required_for_surface_complete"):
         raise SystemExit("capabilities.json must declare the exhaustive public API inventory gate")
     surface_path = HERE / str(public_api_inventory.get("inventory_file", ""))
-    mapping_path = HERE / str(public_api_inventory.get("mapping_file", ""))
-    if not surface_path.is_file() or not mapping_path.is_file():
-        raise SystemExit("public API inventory or mapping file is missing; run public_api_inventory.py")
+    if not surface_path.is_file():
+        raise SystemExit("public API inventory is missing; run public_api_inventory.py")
     api_surface = json.loads(surface_path.read_text())
-    inventory_counts = {
-        "public_type_count": api_surface.get("public_type_count"),
-        "public_member_count": api_surface.get("public_member_count"),
-        "top_level_declaration_count": api_surface.get("top_level_declaration_count"),
-        "api_item_count": api_surface.get("api_item_count"),
-        "parameterized_api_item_count": api_surface.get("parameterized_api_item_count"),
-        "parameter_count": api_surface.get("parameter_count"),
-        "structured_parameter_inventory_complete": api_surface.get("structured_parameter_inventory_complete"),
-        "unmapped_api_item_count": api_surface.get("unmapped_api_item_count"),
-        "unclassified_item_count": api_surface.get("unclassified_item_count"),
-    }
+    inventory_counts = {key: api_surface.get(key) for key in ("api_item_count", "public_type_count", "public_member_count")}
     if any(public_api_inventory.get(key) != value for key, value in inventory_counts.items()):
         raise SystemExit("capabilities.json public API inventory counts are stale; regenerate the inventory")
-    api_map = json.loads(mapping_path.read_text()).get("items", {})
-    current_api_ids = {item.get("id") for item in api_surface.get("api_items", [])}
-    if set(api_map) - current_api_ids:
-        raise SystemExit("public API map contains stale item IDs; regenerate and reconcile the map")
     rust_inventory_config = capabilities.get("rust_public_api_inventory")
     if not isinstance(rust_inventory_config, dict) or not rust_inventory_config.get("required_for_surface_complete"):
         raise SystemExit("capabilities.json must declare the Rust public API inventory gate")
@@ -1917,19 +1972,6 @@ def main():
         return probes
 
     abi_validation_probes = build_abi_validation_probes()
-    portable_mapping_problems = []
-    api_items_by_id = {item.get("id"): item for item in api_surface.get("api_items", [])}
-    for item_id, mapping in api_map.items():
-        if (mapping.get("classification") == "portable"
-                and mapping.get("contract_ids") == ["abi.schema-catalog"]
-                and mapping.get("rust_capability") != "abi.schema"):
-            item = api_items_by_id.get(item_id, {})
-            portable_mapping_problems.append(item.get("public_path", item_id))
-    if portable_mapping_problems:
-        raise SystemExit(
-            "portable API declarations cannot use the ABI schema snapshot as their only behavioral evidence: "
-            + ", ".join(sorted(portable_mapping_problems)[:20])
-        )
     case_ids = [case["id"] for case in suite["cases"]]
     if len(case_ids) != len(set(case_ids)):
         raise SystemExit("cases.json contains duplicate case IDs")
@@ -1941,18 +1983,6 @@ def main():
     feature_ids = [feature["id"] for feature in capabilities["feature_inventory"]]
     if len(feature_ids) != len(set(feature_ids)):
         raise SystemExit("capabilities.json contains duplicate feature family IDs")
-    host_contract_id_set = {
-        feature["id"] for feature in capabilities["feature_inventory"]
-        if feature.get("scope") != "portable" and feature.get("cases")
-    }
-    unknown_host_contracts = {
-        contract_id
-        for mapping in api_map.values()
-        for contract_id in mapping.get("host_contract_ids", [])
-        if contract_id not in host_contract_id_set
-    }
-    if unknown_host_contracts:
-        raise SystemExit(f"public API map references undefined host contracts: {sorted(unknown_host_contracts)}")
     assigned_contracts = set()
     for feature in capabilities["feature_inventory"]:
         feature_contracts = feature.get("contract_ids", [])
@@ -2015,6 +2045,9 @@ def main():
         for sdk in sdks:
             if sdk not in case_sdks(case["id"]):
                 continue
+            if case.get("fresh_storage_per_sdk") and case.get("storage_path") and Path(case["storage_path"]).exists():
+                # Durable stores the case opens (SQLite files) start empty in every SDK instead of carrying the previous SDK's rows.
+                shutil.rmtree(case["storage_path"])
             try:
                 results[sdk] = run_one(sdk, case)
                 print(f"PASS {case['id']} {sdk}", flush=True)
@@ -2025,7 +2058,7 @@ def main():
                 # Cross-SDK equivalence checks compare semantic observations, not runtime metadata.
                 comparable = normalize_for_cross_sdk_comparison(
                     # trace_id is a fresh random id per run; its format is checked per case.
-                    {key: value for key, value in results[sdk].items() if key not in ("error_message", "trace_id")}
+                    {key: value for key, value in results[sdk].items() if key != "trace_id"}
                 )
                 if "canonical" not in report:
                     report["canonical"] = {}
@@ -2054,8 +2087,7 @@ def main():
         Path(os.environ["ISH_OPERATION_TRACE_DUMP"]).write_text(json.dumps(
             {f"{case}|{sdk}": rows for (case, sdk), rows in TRACES.items()}), encoding="utf-8")
     if args.sdk == "all" and not args.case:
-        unit_ops = None if os.environ.get("ISH_SKIP_UNIT_TEST_TRACES") else operation_exercise.collect_unit_test_ops(SDK_LIB)
-        for message in operation_exercise.evaluate(TRACES, unit_test_ops=unit_ops):
+        for message in operation_exercise.evaluate(TRACES):
             report["errors"].append({"case": "operation_exercise", "sdk": "all", "error": message})
             print(f"FAIL operation_exercise: {message}", file=sys.stderr, flush=True)
         (HERE / "operation-differential.json").write_text(
@@ -2109,73 +2141,25 @@ def main():
             "contract_ids": linked,
             "status": feature["differential_status"],
             "contracts_complete": linked_complete,
-            "complete": linked_complete and feature["differential_status"] == "covered" and matrix_complete,
+            # `covered` needs named cases that exist: a family that only borrows its contracts' cases proves nothing itself.
+            "cases": feature.get("cases", []),
+            "complete": linked_complete and feature["differential_status"] == "covered" and matrix_complete
+            and bool(feature.get("cases")) and all(case_id in selected_case_ids for case_id in feature["cases"]),
         })
-    api_member_rows = []
-    host_coverage_by_id = {row["id"]: row for row in host_adapter_coverage}
-    for item in api_surface.get("api_items", []):
-        item_id = item.get("id")
-        mapping = api_map.get(item_id, {})
-        classification = mapping.get("classification")
-        if classification == "portable":
-            linked = mapping.get("contract_ids", [])
-            linked_complete = bool(linked) and all(
-                contract_id in coverage_by_id and coverage_by_id[contract_id]["complete"]
-                for contract_id in linked
-            )
-            api_member_rows.append({
-                "id": item_id,
-                "sdk": item.get("sdk"),
-                "public_path": item.get("public_path"),
-                "classification": classification,
-                "contract_ids": linked,
-                "complete": linked_complete,
-            })
-        elif classification == "host-specific":
-            linked_host_contracts = mapping.get("host_contract_ids", [])
-            host_contracts_complete = all(
-                contract_id in host_coverage_by_id and host_coverage_by_id[contract_id]["complete"]
-                for contract_id in linked_host_contracts
-            )
-            complete = bool(mapping.get("reason") and mapping.get("error_behavior") and mapping.get("side_effects"))
-            complete = complete and (not linked_host_contracts or host_contracts_complete)
-            api_member_rows.append({
-                "id": item_id,
-                "sdk": item.get("sdk"),
-                "public_path": item.get("public_path"),
-                "classification": classification,
-                "contract_ids": linked_host_contracts,
-                "complete": complete,
-            })
-        else:
-            api_member_rows.append({
-                "id": item_id,
-                "sdk": item.get("sdk"),
-                "public_path": item.get("public_path"),
-                "classification": classification or "unmapped",
-                "contract_ids": [],
-                "complete": False,
-            })
+    # The unit of the public API is the Rust operation: every SDK declaration is the generated call of one described operation
+    # (sdks/generator/describe/api.json), so a declaration is covered when conformance reached its operation in every SDK.
+    # Operations the description marks `internal` are Rust-to-Rust and exposed by no SDK.
+    described_operations = json.loads((ROOT / "sdks/generator/describe/api.json").read_text())["operations"]
+    reached_by = {sdk: {op for (_case, traced_sdk), rows in TRACES.items() if traced_sdk == sdk for op, _payload in rows}
+                  for sdk in ("python", "typescript", "go", "csharp", "java", "rust")}
+    api_member_rows = [
+        {"id": operation, "classification": "portable", "contract_ids": [], "complete": all(operation in ops for ops in reached_by.values())}
+        for operation, spec in sorted(described_operations.items()) if not spec["internal"]
+    ]
     api_member_coverage_complete = matrix_complete and all(row["complete"] for row in api_member_rows)
     api_member_coverage = {
         "api_item_count": len(api_member_rows),
         "mapped_portable_count": sum(row["classification"] == "portable" for row in api_member_rows),
-        "classified_host_specific_count": sum(row["classification"] == "host-specific" for row in api_member_rows),
-        "host_specific_with_behavior_contract_count": sum(
-            row["classification"] == "host-specific" and bool(row["contract_ids"])
-            for row in api_member_rows
-        ),
-        "host_specific_without_behavior_contract_count": sum(
-            row["classification"] == "host-specific" and not row["contract_ids"]
-            for row in api_member_rows
-        ),
-        "unclassified_count": sum(row["classification"] == "unmapped" for row in api_member_rows),
-        "mapped_portable_without_complete_contract_evidence_count": sum(
-            row["classification"] == "portable" and not row["complete"] for row in api_member_rows
-        ),
-        "incomplete_host_specific_record_count": sum(
-            row["classification"] == "host-specific" and not row["complete"] for row in api_member_rows
-        ),
         "unmapped_or_incomplete_count": sum(not row["complete"] for row in api_member_rows),
         "unmapped_or_incomplete_sample": [row for row in api_member_rows if not row["complete"]][:50],
         "complete": api_member_coverage_complete,
@@ -2261,11 +2245,7 @@ def main():
             "status": public_api_inventory.get("status", "incomplete"),
             "inventory_file": public_api_inventory.get("inventory_file"),
             **inventory_counts,
-            "mapping_entry_count": len(api_map),
-            "complete": api_surface.get("complete_mapping") is True
-                and public_api_inventory.get("status") == "complete"
-                and inventory_counts["unmapped_api_item_count"] == 0
-                and inventory_counts["unclassified_item_count"] == 0,
+            "complete": public_api_inventory.get("status") == "complete" and len(api_surface.get("sdk_locks", {})) == 6,
         },
         "public_api_member_coverage": api_member_coverage,
         "rust_public_api_inventory": {
@@ -2282,9 +2262,6 @@ def main():
             and all(row["complete"] for row in feature_contract_coverage)
             and api_member_coverage_complete
             and public_api_inventory.get("status") == "complete"
-            and api_surface.get("complete_mapping") is True
-            and inventory_counts["unmapped_api_item_count"] == 0
-            and inventory_counts["unclassified_item_count"] == 0
             and rust_api_member_coverage_complete
             and operation_probe_complete,
         "sdk_behavioral_identity_complete": False,
@@ -2293,13 +2270,9 @@ def main():
     identity_gaps: list[str] = []
     if not report["coverage"]["portable_contract_inventory_complete"]:
         identity_gaps.append(
-            "Portable or Rust public API inventory has unmapped or uncovered declarations."
+            "A described operation (the unit of the SDK public API) or a Rust public API declaration is unmapped or not reached by every SDK."
         )
-    if (
-        not report["coverage"]["host_adapter_contracts_complete"]
-        or api_member_coverage["host_specific_without_behavior_contract_count"] > 0
-        or unknown_host_contracts
-    ):
+    if not report["coverage"]["host_adapter_contracts_complete"]:
         identity_gaps.append(
             "Host-specific SDK declarations are classified but are not all linked to executable differential behavior contracts."
         )

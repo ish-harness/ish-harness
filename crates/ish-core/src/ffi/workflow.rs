@@ -88,7 +88,23 @@ pub(super) fn dispatch(
             )
         }
         "workflow.graph.validate" => {
-            let graph_value = args.get("graph").cloned().unwrap_or_else(|| args.clone());
+            // The graph itself, or the handle of a graph being built (`workflow.graph.create`).
+            let graph_value = match (args.get("graph"), args.get("handle")) {
+                (Some(_), Some(_)) => {
+                    return Err(super::invalid_argument(
+                        "workflow.graph.validate takes a graph or a handle, not both",
+                    ))
+                }
+                (None, Some(Value::String(handle))) => {
+                    super::workflow_graph::build_graph(reg, handle)?
+                }
+                (None, Some(_)) => {
+                    return Err(super::invalid_argument(
+                        "workflow.graph.validate handle must be a string",
+                    ))
+                }
+                (graph, None) => graph.cloned().unwrap_or_else(|| args.clone()),
+            };
             let (node_count, max_steps) =
                 crate::workflows::Workflow::validate_spec_json(&graph_value.to_string())?;
             if let Some(registered) = args.get("registered_handlers") {

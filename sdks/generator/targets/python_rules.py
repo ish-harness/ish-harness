@@ -16,7 +16,7 @@ import re
 # not scanned (an import is not behaviour).
 BANNED = [
     r"\b_?threading\.", r"\basyncio\.", r"\bsocket\.", r"\bsubprocess\.", r"\bselectors?\.", r"\bThreadPoolExecutor\b",
-    r"\btime\.(time|sleep|monotonic|perf_counter|time_ns)\b", r"(?<![\w.])open\(", r"\bos\.(environ|getenv|path|walk|remove|makedirs|"
+    r"\btime\.(time|sleep|monotonic|perf_counter|time_ns)\b", r"(?<![\w.])(?<!def )open\(", r"\bos\.(environ|getenv|path|walk|remove|makedirs|"
     r"listdir|getpid|kill|replace|rename|unlink|fsync|fspath)\b", r"\bhttp\.(client|server)\b", r"\burllib\b",
     r"\bsys\.(stdin|stdout|stderr|exit)\b", r"\bctypes\b", r"\bContextVar\(", r"\bcopy_context\(", r"\bcontextvars\.",
     r"\b_?inspect\.", r"\b_?importlib\.", r"\bweakref\b", r"\bexec\(", r"\beval\(",

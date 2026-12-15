@@ -1,6 +1,6 @@
 {
   "host_callbacks_spec_version": 1,
-  "description": "Rust-owned spec of the host callback surface that ish.h only describes in comments: the convention of each callback kind, the request/response schemas of the entry points that take callbacks, and the payload schemas of the callbacks themselves. SDK generators emit typed entry points, graph types and connector interfaces from it; sdks/c/scripts/check_host_callbacks.py gates it against sdks/c/include/ish.h and the operation schemas. Every schema is self-contained ($defs are local) and uses the dialect of crates/ish-core/schemas/operation-schemas.json. Failure report (every callback kind, also the error_text of ish_ffi_callback_fail): the SDK kernel reports a failed host callback as compact JSON {\"type\": \"<host error class name>\", \"message\": \"<host error message>\"} plus \"code\" and \"details\" when the host error is one of the SDK's typed ISH errors. Rust parses it in one place (text that is not such an object is {type: \"Error\", message: <text>}) and uses `message` as the failure text, never the raw JSON.",
+  "description": "Rust-owned spec of the host callback surface that ish.h only describes in comments: the convention of each callback kind, the request/response schemas of the entry points that take callbacks, and the payload schemas of the callbacks themselves. SDK generators emit typed entry points, graph types and connector interfaces from it; sdks/c/scripts/check_host_callbacks.py gates it against sdks/c/include/ish.h and the operation schemas. Every schema is self-contained ($defs are local) and uses the dialect of crates/ish-core/schemas/operation-schemas.json. Failure report (every callback kind, also the error_text of ish_ffi_callback_fail): the SDK kernel reports a failed host callback as compact JSON {\"type\": \"HostError\", \"message\": \"<host error message>\"} plus \"code\" and \"details\" (any JSON value; an object is the details, any other value is carried as {\"value\": <it>}) when the host error is one of the SDK's typed ISH errors. Rust parses it in one place (text that is not such an object is the message) and uses `message` as the failure text, never the raw JSON; `type` only marks the text as a report and is never read, matched or shown.",
   "callback_kinds": {
     "stream": {
       "typedef": "ish_stream_callback",
@@ -8,7 +8,7 @@
     },
     "tool": {
       "typedef": "ish_tool_callback",
-      "convention": "Receives (name, arguments_json) and returns a JSON text through result_utf8. Status 0 is success; nonzero is a failure whose result text is the failure report (see the description). Rust classifies an agent tool's failure once, for every SDK (plain and staged tools alike): code approval_required ends the run with code approval_required, the text 'Approval required: <reason>' (details.reason) and the host's details (plus callback_id/kind/name); codes data_plane_policy_violation, host_handle_access_denied, security_policy_violation, guardrail_violation, subagent_cycle, subagent_depth_exceeded, missing_handle, source_register_*, ambiguity, budget_exceeded and stream_cancelled end the run with that code; with the run's tool_errors \"raise\" any other failure ends the run with code host_callback_failed and the text \"Error executing tool '<name>': <message>\"; otherwise (tool_errors \"report\", the default) the model sees exactly \"Error executing tool '<name>': <message>\" and the run continues. A host request Rust abandoned because the run was cancelled ends the run with stream_cancelled, never a model-visible error. For workflow steps a failure fails the step with the report's message (a reported code is kept). Names beginning `__ish_` are reserved for Rust-defined invocations listed under `dispatch.reserved_names` of an entry point or entry-point family."
+      "convention": "Receives (name, arguments_json) and returns through result_utf8 the JSON of the value the tool returned: a JSON string is the text itself, any other JSON value (null included) is its compact JSON text; text that is not JSON fails the call. The host encodes nothing else and decides nothing about the text. Status 0 is success; nonzero is a failure whose result text is the failure report (see the description). Rust classifies an agent tool's failure once, for every SDK (plain and staged tools alike): code approval_required ends the run with code approval_required, the text 'Approval required: <reason>' (details.reason) and the host's details (plus callback_id/kind/name); codes data_plane_policy_violation, host_handle_access_denied, security_policy_violation, guardrail_violation, subagent_cycle, subagent_depth_exceeded, missing_handle, source_register_*, ambiguity, budget_exceeded and stream_cancelled end the run with that code; with the run's tool_errors \"raise\" any other failure ends the run with code host_callback_failed and the text \"Error executing tool '<name>': <message>\"; otherwise (tool_errors \"report\", the default) the model sees exactly \"Error executing tool '<name>': <message>\" and the run continues. A host request Rust abandoned because the run was cancelled ends the run with stream_cancelled, never a model-visible error. For workflow steps a failure fails the step with the report's message (a reported code is kept). Names beginning `__ish_` are reserved for Rust-defined invocations listed under `dispatch.reserved_names` of an entry point or entry-point family."
     },
     "storage": {
       "typedef": "ish_storage_callback",
@@ -20,7 +20,7 @@
     },
     "lifecycle": {
       "typedef": "ish_lifecycle_callback",
-      "convention": "Receives a lifecycle context JSON and returns a replacement JSON through result_json. Status 0 applies the replacement, status 1 means no change, other statuses are fatal. Failure policy owned by Rust: a nonzero status other than 1 (or a host exception the SDK maps to one) fails the run for every event except `model_chunk` and `model_error`, which are best-effort notifications whose failures Rust ignores (a hook cannot suppress model output or hide a model error). Hosts propagate the hook error unchanged and never swallow it by event name."
+      "convention": "Receives a lifecycle context JSON and returns a replacement JSON through result_json. Status 0 applies the replacement, status 1 means no change, other statuses are fatal. The replacement is the plain JSON of what changes: null or a non-object is no change, an object overrides only the members it names, a message in a payload without a role is a user message, and an opaque marker {\"__ish_opaque__\": ...} the host left in a payload is returned to it unchanged. Failure policy owned by Rust: a nonzero status other than 1 (or a host exception the SDK maps to one) fails the run for every event except `model_chunk` and `model_error`, which are best-effort notifications whose failures Rust ignores (a hook cannot suppress model output or hide a model error). Hosts propagate the hook error unchanged and never swallow it by event name."
     },
     "model": {
       "typedef": "ish_model_callback",
@@ -595,20 +595,30 @@
           "scan_mode": {
             "type": "boolean",
             "default": false,
-            "description": "When true Rust never sends op \"query\": it sends op \"scan\" for a whole collection and applies filters, ordering and limits itself (ish_storage::connector::apply_query). The host then implements only get, put, put_if, scan and delete. When false (pushdown) the host implements query and applies the semantics itself. With connector_query/connector_scan reported, Rust decides: scan_mode is true when requested or when the connector does not implement query."
-          },
-          "connector_query": {
-            "type": "boolean",
-            "description": "Host fact: the host connector implements query. Report it with connector_scan and Rust chooses pushdown or scan mode (scan_mode true when the connector has no query); a connector with neither is refused with invalid_argument 'StorageConnector must implement query(collection, filters, order_by, descending, limit) or scan(collection)'."
-          },
-          "connector_scan": {
-            "type": "boolean",
-            "description": "Host fact: the host connector implements scan. Required when the handle is opened in scan mode."
+            "description": "When true Rust never sends op \"query\": it sends op \"scan\" for a whole collection and applies filters, ordering and limits itself (ish_storage::connector::apply_query). The host then implements only get, put, put_if, scan and delete. When false (pushdown) the host implements query and applies the semantics itself. With connector_methods declared, Rust decides: scan_mode is true when requested or when the connector does not implement query."
           },
           "workflow_adapter": {
             "type": "boolean",
             "default": false,
             "description": "When true the handle is a workflow step store served by op \"workflow_adapter\" requests instead of a persistence handle; the other options are ignored."
+          },
+          "connector_methods": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "get",
+                "put",
+                "put_if",
+                "query",
+                "scan",
+                "delete",
+                "get_step_result",
+                "claim_workflow_step",
+                "save_step_result"
+              ]
+            },
+            "description": "Host fact: the connector methods the host implements. Rust decides from it: a record connector must implement get, put, put_if and delete and query or scan (else invalid_argument, 'StorageConnector must implement ...'); it is opened with pushdown when it implements query and in scan mode otherwise or when scan_mode asks (which needs scan); a workflow_adapter step store must implement get_step_result, claim_workflow_step and save_step_result. Omitted: scan_mode alone decides and nothing is checked."
           }
         },
         "additionalProperties": false
@@ -1238,7 +1248,7 @@
           "approval_resume",
           "on_approval_required"
         ],
-        "description": "Every call carries the HTTP request's request_id. run {prompt} returns the agent result (any JSON); it asks for approval with a failure report of code approval_required and details {snapshot_id,reason,action} (the SDK's ApprovalRequired error) or the result {approval_required:{...}}; an approval with a missing, null or empty snapshot_id is answered 500. stream {prompt, ndjson} and events {topic} open a producer; then each stream_next {max_events: 1} answers {\"events\": [item], \"done\": bool} (the one Rust pull contract) (Rust asks for the next item only after the previous frame was written: the host buffers nothing), and stream_close {} is called once after an opened producer ended, failed or its client left. A failing stream_next ends the stream (agent stream or event feed) with Rust's error frame. approval_lookup {snapshot_id} and approval_resume {snapshot_id, approved, feedback} return the 200 body. on_approval_required {snapshot_id, reason, action, message} is an optional notification. Rust alone times the default handler deadline of run, approval_lookup and approval_resume (handler_deadline_ms, unless handler_timeout_ms is set): the host arms no timer; once it passes Rust abandons the call and answers 500 {\"error\":\"context deadline exceeded\"} (as it answers a handler that fails on its own after it). Rust abandons a running handler when its client leaves, when the deadline or the hard handler timeout is spent or when the server stops, and answers the request itself (503 cancelled, 500 context deadline exceeded, 504 handler_timeout).",
+        "description": "Every call carries the HTTP request's request_id. run {prompt} returns the agent result (any JSON); it asks for approval with a failure report of code approval_required and details {snapshot_id,reason,action} (the SDK's ApprovalRequired error) or the result {approval_required:{...}}; an approval with a missing, null or empty snapshot_id is answered 500. stream {prompt, ndjson} and events {topic} open a producer; then each stream_next {max_events: 1} answers {\"events\": [item], \"done\": bool} (the one Rust pull contract) (Rust asks for the next item only after the previous frame was written: the host buffers nothing), and stream_close {} is called once after an opened producer ended, failed or its client left. A failing stream_next ends the stream (agent stream or event feed) with Rust's error frame. approval_lookup {snapshot_id} and approval_resume {snapshot_id, approved, feedback} return the 200 body. on_approval_required {snapshot_id, reason, action, message, details} (details: the details object of the ApprovalRequired error the host raises, {kind: \"approval_required\", snapshot_id, reason, action}) is an optional notification. Rust alone times the default handler deadline of run, approval_lookup and approval_resume (handler_deadline_ms, unless handler_timeout_ms is set): the host arms no timer; once it passes Rust abandons the call and answers 500 {\"error\":\"context deadline exceeded\"} (as it answers a handler that fails on its own after it). Rust abandons a running handler when its client leaves, when the deadline or the hard handler timeout is spent or when the server stops, and answers the request itself (503 cancelled, 500 context deadline exceeded, 504 handler_timeout).",
         "reserved_names": {
           "__ish_cancel": {
             "description": "Called from another thread when Rust abandons the running handler of one request: the host cancels that request's handlers and producer. The result and status are ignored; Rust no longer waits for the abandoned call.",
@@ -1864,7 +1874,8 @@
           "method": "SaveStepResult",
           "result": "ack"
         }
-      }
+      },
+      "plan": "Operation storage.callback.plan: Rust names the connector method, positional arguments and result kind of each request, so a host holds no operation switch. Answer the callback with the method's JSON result untouched; a null scan or query answer is an empty list. This table is the same as the plan."
     },
     "host_subagent": {
       "request_schema": {
@@ -2168,6 +2179,32 @@
           }
         }
       }
+    }
+  },
+  "notices": {
+    "description": "Reserved notices Rust sends to a host's completion callback with request id 0 (no reply is expected). They are the only notices; the host runs no handler for a notice and applies exactly these rules, the same in every SDK.",
+    "cancel": {
+      "name": "__ish_cancel",
+      "args": {
+        "id": "integer: the abandoned request id",
+        "reason": "string: cancelled or timeout"
+      },
+      "rule": "Rust sends it once for every request it abandons (a cancelled call, a closed host, a handler timeout, a cancelled fleet job), also when the call returns before the waiting thread noticed. The host cancels that request's handler and ignores a notice for an id it no longer holds. A call needs no host-side sweep of its pending requests at its end: every one Rust abandoned has had its notice."
+    },
+    "closed": {
+      "names": [
+        "__ish_storage_closed",
+        "__ish_fleet_closed",
+        "__ish_host_callback_closed",
+        "__ish_http_server_closed"
+      ],
+      "rule": "Sent once by an entry point whose callbacks outlive the call, after its last call returned; notify is never called again. The host releases the session that received it. A failed open retains nothing and sends none."
+    },
+    "done": {
+      "names": [
+        "__ish_done"
+      ],
+      "rule": "Sent by a pump (ish_ffi_pump_*) when the pumped call has returned; args is its response envelope. It ends the pump loop."
     }
   }
 }

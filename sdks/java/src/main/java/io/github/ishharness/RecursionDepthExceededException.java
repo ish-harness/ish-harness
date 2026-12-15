@@ -2,38 +2,27 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) subagent_depth_exceeded (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). A delegation was refused because the chain reached its depth limit. The error text is 'Subagent recursion depth &lt;depth&gt; exceeded max_depth=&lt;max_depth&gt;. Delegation chain: &lt;a -&gt; b&gt;'. details: depth, max_depth, chain. */
+/** A delegation was refused because the chain reached its depth limit. The error text is 'Subagent recursion depth &lt;depth&gt; exceeded max_depth=&lt;max_depth&gt;. Delegation chain: &lt;a -&gt; b&gt;'. details: depth, max_depth, chain. */
 public final class RecursionDepthExceededException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'subagent_depth_exceeded': Rust reads the code and details from the failure report of the callback that throws it. */
-  public RecursionDepthExceededException(String message, JsonNode details) {
-    this(message, details, null);
+  /** A RecursionDepthExceeded error (code subagent_depth_exceeded). */
+  public RecursionDepthExceededException(String message) {
+    super(message, "subagent_depth_exceeded");
   }
 
-  /** A host-raised failure with code 'subagent_depth_exceeded' and a cause. */
-  public RecursionDepthExceededException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "subagent_depth_exceeded", details, cause);
+  /** A RecursionDepthExceeded error (code subagent_depth_exceeded) with its details. */
+  public RecursionDepthExceededException(String message, RecursionDepthExceededDetails details) {
+    super(message, "subagent_depth_exceeded", Json.readMap(Json::asJson).apply(RecursionDepthExceededDetails.encode(details)));
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  RecursionDepthExceededException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
+  RecursionDepthExceededException(String message, String code, Map<String, JsonNode> details) {
+    super(message, code, details);
   }
 
-  /** The details member 'depth', or null when the envelope has none. */
-  public Long depth() {
-    return detailLong("depth");
-  }
-
-  /** The details member 'max_depth', or null when the envelope has none. */
-  public Long maxDepth() {
-    return detailLong("max_depth");
-  }
-
-  /** The details member 'chain', or null when the envelope has none. */
-  public JsonNode chain() {
-    return detail("chain");
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public RecursionDepthExceededDetails typedDetails() {
+    return RecursionDepthExceededDetails.decode(Json.mapOf(Json::same).apply(details));
   }
 }

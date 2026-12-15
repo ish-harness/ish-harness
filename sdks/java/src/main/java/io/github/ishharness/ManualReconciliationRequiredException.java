@@ -2,23 +2,17 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) manual_reconciliation_required (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). A side effect intent is unreconciled and needs a person. The error text of ish_ffi_transactional_side_effect_run[_completion] starts with 'ManualReconciliationRequired:' and then carries the 'Manual reconciliation required for intent ...' message. */
+/** A side effect intent is unreconciled and needs a person. The error text of ish_ffi_transactional_side_effect_run[_completion] starts with 'ManualReconciliationRequired:' and then carries the 'Manual reconciliation required for intent ...' message. */
 public final class ManualReconciliationRequiredException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'manual_reconciliation_required': Rust reads the code and details from the failure report of the callback that throws it. */
-  public ManualReconciliationRequiredException(String message, JsonNode details) {
-    this(message, details, null);
+  /** A ManualReconciliationRequired error (code manual_reconciliation_required). */
+  public ManualReconciliationRequiredException(String message) {
+    super(message, "manual_reconciliation_required");
   }
 
-  /** A host-raised failure with code 'manual_reconciliation_required' and a cause. */
-  public ManualReconciliationRequiredException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "manual_reconciliation_required", details, cause);
-  }
-
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  ManualReconciliationRequiredException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
+  ManualReconciliationRequiredException(String message, String code, Map<String, JsonNode> details) {
+    super(message, code, details);
   }
 }

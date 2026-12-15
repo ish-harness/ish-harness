@@ -2,33 +2,27 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) trace_error (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). agent.run: a trace could not be recorded. details: kind='trace', message. */
+/** agent.run: a trace could not be recorded. details: kind='trace', message. */
 public final class TraceException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'trace_error': Rust reads the code and details from the failure report of the callback that throws it. */
-  public TraceException(String message, JsonNode details) {
-    this(message, details, null);
+  /** A Trace error (code trace_error). */
+  public TraceException(String message) {
+    super(message, "trace_error");
   }
 
-  /** A host-raised failure with code 'trace_error' and a cause. */
-  public TraceException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "trace_error", details, cause);
+  /** A Trace error (code trace_error) with its details. */
+  public TraceException(String message, TraceDetails details) {
+    super(message, "trace_error", Json.readMap(Json::asJson).apply(TraceDetails.encode(details)));
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  TraceException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
+  TraceException(String message, String code, Map<String, JsonNode> details) {
+    super(message, code, details);
   }
 
-  /** The details member 'kind', or null when the envelope has none. */
-  public String kind() {
-    return detailText("kind");
-  }
-
-  /** The details member 'message', or null when the envelope has none. */
-  public String detailMessage() {
-    return detailText("message");
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public TraceDetails typedDetails() {
+    return TraceDetails.decode(Json.mapOf(Json::same).apply(details));
   }
 }
