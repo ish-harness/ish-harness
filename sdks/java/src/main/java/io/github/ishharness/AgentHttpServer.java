@@ -10,11 +10,11 @@ import java.util.concurrent.CompletableFuture;
 
 /** The agent HTTP server: Rust owns the socket, the host serves the routes. */
 public final class AgentHttpServer implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
   private final HttpServerOpenResponse opened;
 
-  AgentHttpServer(Client client, HandleCell handle, HttpServerOpenResponse opened) {
+  AgentHttpServer(IshClient client, HandleCell handle, HttpServerOpenResponse opened) {
     this.client = client;
     this.handle = handle;
     this.opened = opened;

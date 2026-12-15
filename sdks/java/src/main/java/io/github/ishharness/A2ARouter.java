@@ -10,27 +10,27 @@ import java.util.concurrent.CompletableFuture;
 
 /** The A2ARouter class: a2a. */
 public final class A2ARouter implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
 
-  private A2ARouter(Client client, HandleCell handle) {
+  private A2ARouter(IshClient client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Creates the handle (`a2a.create`) and owns it. */
-  public static A2ARouter create(Client client, A2aCreateRequest request) {
+  public static A2ARouter create(IshClient client, A2aCreateRequest request) {
     A2aCreateResponse response = client.call("a2a.create", Json.enc(request, A2aCreateRequest::encode), A2aCreateResponse::decode);
     return new A2ARouter(client, new HandleCell(client, response.handle(), true, "A2ARouter"));
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<A2ARouter> createAsync(Client client, A2aCreateRequest request) {
+  public static CompletableFuture<A2ARouter> createAsync(IshClient client, A2aCreateRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static A2ARouter attach(Client client, String handle) {
+  public static A2ARouter attach(IshClient client, String handle) {
     return new A2ARouter(client, new HandleCell(client, handle, true, "A2ARouter"));
   }
 

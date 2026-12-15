@@ -12,7 +12,7 @@ import { createRequire } from "node:module";
 import * as ish from "../../typescript/dist/index.js";
 
 const {
-  Client, IshError, ToolHandler, StreamHandler, LifecycleHandler, ModelHandler, PolicyDecisionHandler, PolicyCheckHandler,
+  IshClient, IshError, ToolHandler, StreamHandler, LifecycleHandler, ModelHandler, PolicyDecisionHandler, PolicyCheckHandler,
   StorageHandler, StorageCloseHandler, fromEnvelope,
 } = ish;
 
@@ -173,7 +173,7 @@ function raw_lossless(operation, payload) {
 let CLIENT = null;
 /** The one client of the runner. */
 function client() {
-  CLIENT ??= Client.open({});
+  CLIENT ??= IshClient.open({});
   return CLIENT;
 }
 

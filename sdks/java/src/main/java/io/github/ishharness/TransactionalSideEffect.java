@@ -10,16 +10,16 @@ import java.util.concurrent.CompletableFuture;
 
 /** The TransactionalSideEffect class: uses the handle of persistence. */
 public final class TransactionalSideEffect implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
 
-  private TransactionalSideEffect(Client client, HandleCell handle) {
+  private TransactionalSideEffect(IshClient client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Borrows a handle another class owns; `close` never releases it. */
-  public static TransactionalSideEffect borrow(Client client, String handle) {
+  public static TransactionalSideEffect borrow(IshClient client, String handle) {
     return new TransactionalSideEffect(client, new HandleCell(client, handle, false, "TransactionalSideEffect"));
   }
 
@@ -46,8 +46,8 @@ public final class TransactionalSideEffect implements AutoCloseable {
     TransactionalSideEffectRunRequest given = Optional.ofNullable(request).orElseGet(() -> new TransactionalSideEffectRunRequest());
     TransactionalSideEffectRunRequest prepared = new TransactionalSideEffectRunRequest(Optional.ofNullable(handle.id()), given.intentId(), given.stepId(), given.idempotencyKey(), given.toolName(), given.capabilityTier(), given.arguments(), given.registeredHandlers());
     Map<String, Session.Route> routes = new HashMap<>();
-    Client.put(routes, "__ish_status_lookup", statusLookup, client);
-    JsonNode response = Calls.run(client, "ish_ffi_transactional_side_effect_run_completion", Client.withNames(Json.enc(prepared, TransactionalSideEffectRunRequest::encode), "registered_handlers", Client.names(prepared.toolName(), statusLookup == null ? null : "__ish_status_lookup")), new Session(client, routes, handler.route(client), allowAsync, List.of()), cancel, 0);
+    IshClient.put(routes, "__ish_status_lookup", statusLookup, client);
+    JsonNode response = Calls.run(client, "ish_ffi_transactional_side_effect_run_completion", IshClient.withNames(Json.enc(prepared, TransactionalSideEffectRunRequest::encode), "registered_handlers", IshClient.names(prepared.toolName(), statusLookup == null ? null : "__ish_status_lookup")), new Session(client, routes, handler.route(client), allowAsync, List.of()), cancel, 0);
     return response;
   }
 

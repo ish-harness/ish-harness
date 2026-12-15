@@ -43,7 +43,7 @@ public final class LifecycleHandler {
   }
 
   /** The route that serves this handler's requests. */
-  Session.Route route(Client client) {
+  Session.Route route(IshClient client) {
     return (name, arguments, cancel, id) -> Session.work(run.handleAsync(LifecycleRequest.decode(arguments), cancel).thenApply(value -> value), asynchronous);
   }
 }

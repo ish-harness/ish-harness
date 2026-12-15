@@ -15,6 +15,7 @@ from pathlib import Path
 from java_classes import ClassesMixin
 from java_native import native_java
 from java_util import BANNER, PKG, SCALARS, camel, const_name, constructors, ident, javadoc, lit, pascal
+from client_name import resolve, resolve_text
 
 HERE = Path(__file__).resolve().parent
 RUNTIME_FILES = ("Cancellation", "Json", "Session", "NativeToken", "Calls", "HandleCell", "ModelChunks", "Kernel")
@@ -313,15 +314,15 @@ class Emitter(ClassesMixin):
                 f"  private final Async run;\n  private final boolean asynchronous;\n\n  private {n}(Async run, boolean asynchronous) {{\n    this.run = run;\n    this.asynchronous = asynchronous;\n  }}\n\n"
                 f"  /** A handler that runs to completion on the calling worker. */\n  public static {n} blocking(Blocking run) {{\n    return new {n}(({', '.join(p for p, _, _ in params + [('cancel', '', None)])}) -> {{\n{wrap_blocking}    }}, false);\n  }}\n\n"
                 f"  /** An asynchronous handler (usable with the async forms of the calls). */\n  public static {n} asynchronous(Async run) {{\n    return new {n}(run, true);\n  }}\n\n"
-                f"  /** The route that serves this handler's requests. */\n  Session.Route route(Client client) {{\n    return (name, arguments, cancel, id) -> Session.work(run.handleAsync({decoded_args}).thenApply({encode}), asynchronous);\n  }}\n"
+                f"  /** The route that serves this handler's requests. */\n  Session.Route route(%%CLIENT%% client) {{\n    return (name, arguments, cancel, id) -> Session.work(run.handleAsync({decoded_args}).thenApply({encode}), asynchronous);\n  }}\n"
                 + (self.tool_tables() if kind == "tool" else "") + "}\n")
 
     def tool_tables(self) -> str:
         return ("\n  /** A route serving every callback name from a table of handlers (a name not in the table is not registered). */\n"
-                "  static Session.Route table(Client client, Map<String, ToolHandler> handlers) {\n"
+                "  static Session.Route table(%%CLIENT%% client, Map<String, ToolHandler> handlers) {\n"
                 "    return (name, arguments, cancel, id) -> Optional.ofNullable(handlers.get(name)).orElseThrow(() -> client.require(\"handler\", \"not_registered\", name)).route(client).serve(name, arguments, cancel, id);\n  }\n\n"
                 "  /** A route for one reserved callback name whose requests pick the handler by the member `field` of their arguments. */\n"
-                "  static Session.Route selected(Client client, Map<String, ToolHandler> handlers, String field, String subject) {\n"
+                "  static Session.Route selected(%%CLIENT%% client, Map<String, ToolHandler> handlers, String field, String subject) {\n"
                 "    return (name, arguments, cancel, id) -> {\n      String key = arguments.path(field).asText(\"\");\n"
                 "      return Optional.ofNullable(handlers.get(key)).orElseThrow(() -> client.require(subject, \"not_registered\", key)).route(client).serve(key, arguments, cancel, id);\n    };\n  }\n")
 
@@ -344,11 +345,16 @@ class Emitter(ClassesMixin):
         return {f"src/main/java/{PKG.replace('.', '/')}/{k}": v for k, v in files.items()}
 
 
-def render_files(description: dict, header_text: str) -> dict[str, str]:
+def _render_files(description: dict, header_text: str) -> dict[str, str]:
     return Emitter(description, header_text).render()
 
 
-def dispatch_java(description: dict) -> str:
+def render_files(description: dict, header_text: str) -> dict[str, str]:
+    result = _render_files(description, header_text)
+    return resolve(description, result)
+
+
+def _dispatch_java(description: dict) -> str:
     """Conformance support: the typed client method of an operation, called from an operation name and a JSON payload,
     and the typed value of any SDK type from JSON and back.
 
@@ -384,7 +390,12 @@ def dispatch_java(description: dict) -> str:
             "  public static final String UNREPRESENTABLE = \"runner_unrepresentable\";\n\n"
             "  private static <T> T representable(Function<JsonNode, T> decoder, JsonNode payload) {\n    try {\n      return decoder.apply(payload);\n    } catch (IshException error) {\n      throw new IshException(error.getMessage(), UNREPRESENTABLE, error.details);\n    }\n  }\n\n"
             "  /** One operation sent to the Rust core as the JSON it was given: Rust's own answer, or its own refusal. */\n"
-            "  public static JsonNode raw(Client client, String operation, JsonNode payload) {\n    return client.callValue(operation, payload);\n  }\n\n"
+            "  public static JsonNode raw(%%CLIENT%% client, String operation, JsonNode payload) {\n    return client.callValue(operation, payload);\n  }\n\n"
             "  /** The answer of the typed client method of `operation`; empty when the SDK has no client method for it. */\n"
-            "  public static Optional<JsonNode> call(Client client, String operation, JsonNode payload) {\n    return Optional.ofNullable(switch (operation) {\n"
+            "  public static Optional<JsonNode> call(%%CLIENT%% client, String operation, JsonNode payload) {\n    return Optional.ofNullable(switch (operation) {\n"
             + "".join(arms) + "      default -> null;\n    });\n  }\n}\n")
+
+
+def dispatch_java(description: dict) -> str:
+    result = _dispatch_java(description)
+    return resolve_text(description, result)

@@ -10,16 +10,16 @@ import java.util.concurrent.CompletableFuture;
 
 /** The WebTools class: has no handle of its own. */
 public final class WebTools implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
 
-  private WebTools(Client client, HandleCell handle) {
+  private WebTools(IshClient client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** A WebTools over the client: it has no handle of its own, so `close` releases nothing. */
-  public WebTools(Client client) {
+  public WebTools(IshClient client) {
     this(client, new HandleCell(client, "", false, "WebTools"));
   }
 

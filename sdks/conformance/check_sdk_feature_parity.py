@@ -92,10 +92,11 @@ def expected(description: dict, runtime: dict, codes: dict) -> dict[str, dict]:
         if t.get("kind") == "enum":  # an enum is an open string-backed value type: its string is `value` / `as_str` (a plain string where the language has no wrapper)
             types[type_key(name)]["fields"] |= set()
             types[type_key(name)]["allow"] = ENUM_VALUE
-    add("Client", calls=[m["name"] for m in description["client_methods"]], exact=False)
+    client = runtime["client"]["type"]  # defined once, in runtime.json
+    add(client, calls=[m["name"] for m in description["client_methods"]], exact=False)
     # the runtime's own client members (open, close, is_closed, abi_version): each exists as a call or a property, once
-    add("Client", calls=runtime["client"]["methods"], exact=False)
-    types["client"]["once"] |= {key(m) for m in runtime["client"]["methods"]}
+    add(client, calls=runtime["client"]["methods"], exact=False)
+    types[type_key(client)]["once"] |= {key(m) for m in runtime["client"]["methods"]}
     for name, facade in description["facades"].items():
         calls = [m["name"] for m in (*facade["methods"], *facade["callback_methods"], *facade["dynamic_handler_methods"])]
         add(name, fields=[p["name"] for p in facade["properties"]], calls=calls, exact=False)

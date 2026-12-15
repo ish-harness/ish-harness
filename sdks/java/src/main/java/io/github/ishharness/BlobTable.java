@@ -10,27 +10,27 @@ import java.util.concurrent.CompletableFuture;
 
 /** The BlobTable class: blob_table. */
 public final class BlobTable implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
 
-  private BlobTable(Client client, HandleCell handle) {
+  private BlobTable(IshClient client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Creates the handle (`data.blob.create`) and owns it. */
-  public static BlobTable create(Client client, DataBlobCreateRequest request) {
+  public static BlobTable create(IshClient client, DataBlobCreateRequest request) {
     DataBlobCreateResponse response = client.call("data.blob.create", Json.enc(request, DataBlobCreateRequest::encode), DataBlobCreateResponse::decode);
     return new BlobTable(client, new HandleCell(client, response.handle().orElseThrow(() -> IshException.library("the creator answered no handle")), true, "BlobTable"));
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<BlobTable> createAsync(Client client, DataBlobCreateRequest request) {
+  public static CompletableFuture<BlobTable> createAsync(IshClient client, DataBlobCreateRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static BlobTable attach(Client client, String handle) {
+  public static BlobTable attach(IshClient client, String handle) {
     return new BlobTable(client, new HandleCell(client, handle, true, "BlobTable"));
   }
 

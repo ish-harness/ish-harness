@@ -20,10 +20,10 @@ func errUnsupported(what string) error {
 }
 
 // IshClient adapts the generated client to the map-based calls the runner makes.
-type IshClient struct{ c ish.Client }
+type IshClient struct{ c ish.IshClient }
 
 func newClient() (*IshClient, error) {
-	c, err := ish.OpenClient(ish.ClientOptions{})
+	c, err := ish.OpenIshClient(ish.ClientOptions{})
 	if err != nil {
 		return nil, err
 	}
@@ -262,7 +262,7 @@ func (c *IshClient) Stream(ctx context.Context, req AgentRunRequest, onEvent fun
 }
 
 // streamAgent pulls every event of a streamed run (onEvent sees each as it arrives) and returns the run's response.
-func streamAgent(ctx context.Context, c ish.Client, request ish.AgentRunRequest, handlers ish.AgentHandlers, onEvent func(map[string]any)) (map[string]any, error) {
+func streamAgent(ctx context.Context, c ish.IshClient, request ish.AgentRunRequest, handlers ish.AgentHandlers, onEvent func(map[string]any)) (map[string]any, error) {
 	stream, err := c.AgentStream(ctx, request, handlers)
 	if err != nil {
 		return nil, err
@@ -369,7 +369,7 @@ func hid(facade interface{ HandleID() (string, error) }) string {
 }
 
 // typedAgentRun is the agent.run operation: the payload as the SDK's typed request, run with no host handlers.
-func typedAgentRun(c ish.Client, payload []byte) (any, error) {
+func typedAgentRun(c ish.IshClient, payload []byte) (any, error) {
 	var request ish.AgentRunRequest
 	if err := decodeRequest(payload, &request); err != nil {
 		return nil, err

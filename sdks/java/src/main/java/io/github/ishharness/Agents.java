@@ -63,7 +63,7 @@ final class Agents {
   /** One agent run's request and handlers. */
   record AgentRun(AgentRunRequest request, AgentHandlers handlers) {}
 
-  static Composed compose(Client client, AgentRunRequest request, AgentHandlers handlers) {
+  static Composed compose(IshClient client, AgentRunRequest request, AgentHandlers handlers) {
     AgentRun run = new AgentRun(request, handlers);
     ObjectNode payload = Json.object();
     payload.set("request", AgentRunRequest.encode(request));
@@ -89,18 +89,18 @@ final class Agents {
     for (int index = 0; index < Math.min(order.size(), table.size()); index++) {
       assign(client, routes, subagents, order.get(index), table.get(index), served.get(index));
     }
-    Client.putIfAny(routes, "__ish_host_subagent", subagents, "subagent_name", "subagent", client);
-    Client.putIfAny(routes, "__ish_host_persistence", handlers.hostPersistence(), "hook", "host_persistence", client);
+    IshClient.putIfAny(routes, "__ish_host_subagent", subagents, "subagent_name", "subagent", client);
+    IshClient.putIfAny(routes, "__ish_host_persistence", handlers.hostPersistence(), "hook", "host_persistence", client);
     handlers.stream().ifPresent(handler -> routes.put("__ish_event", handler.route(client)));
     handlers.lifecycle().ifPresent(handler -> routes.put("__ish_lifecycle", handler.route(client)));
     handlers.model().ifPresent(handler -> routes.put("__ish_model", handler.route(client)));
     handlers.draftModel().ifPresent(handler -> routes.put("__ish_draft_model", handler.route(client)));
     handlers.policyDecision().ifPresent(handler -> routes.put("__ish_policy_decision", handler.route(client)));
     handlers.toolStages().ifPresent(handler -> routes.put("__ish_tool_stage", handler.route(client)));
-    return new Composed(composed.path("request"), routes, Client.bit(handlers.stream(), 32) | Client.bit(handlers.lifecycle(), 2) | Client.bit(handlers.model(), 4) | Client.bit(handlers.draftModel(), 16) | Client.bit(handlers.policyDecision(), 1) | Client.bit(handlers.toolStages(), 8));
+    return new Composed(composed.path("request"), routes, IshClient.bit(handlers.stream(), 32) | IshClient.bit(handlers.lifecycle(), 2) | IshClient.bit(handlers.model(), 4) | IshClient.bit(handlers.draftModel(), 16) | IshClient.bit(handlers.policyDecision(), 1) | IshClient.bit(handlers.toolStages(), 8));
   }
 
-  private static void assign(Client client, Map<String, Session.Route> routes, Map<String, ToolHandler> subagents, String name, ToolHandler handler, boolean tool) {
+  private static void assign(IshClient client, Map<String, Session.Route> routes, Map<String, ToolHandler> subagents, String name, ToolHandler handler, boolean tool) {
     if (tool) {
       routes.put(name, handler.route(client));
       return;

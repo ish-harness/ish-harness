@@ -11,9 +11,9 @@ import (
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
-func open(t *testing.T) ish.Client {
+func open(t *testing.T) ish.IshClient {
 	t.Helper()
-	client, err := ish.OpenClient(ish.ClientOptions{})
+	client, err := ish.OpenIshClient(ish.ClientOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

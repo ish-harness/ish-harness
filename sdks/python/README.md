@@ -37,16 +37,16 @@ Requirements:
 
 ## Quick start
 
-The whole SDK is generated from one description of the Rust core, so it has the same surface and behaviour as the other five SDKs. The explicit `Client` is required everywhere: every call takes one typed request object and returns one typed response, and Rust decides everything else.
+The whole SDK is generated from one description of the Rust core, so it has the same surface and behaviour as the other five SDKs. The explicit `IshClient` is required everywhere: every call takes one typed request object and returns one typed response, and Rust decides everything else.
 
 ```python
 import asyncio
 
-from ish import AgentHandlers, AgentRunRequest, Client, ClientOptions, ModelConfig
+from ish import AgentHandlers, AgentRunRequest, ClientOptions, IshClient, ModelConfig
 
 
 async def main():
-    client = await Client.open_async(ClientOptions())
+    client = await IshClient.open_async(ClientOptions())
     request = AgentRunRequest(
         agent_name="assistant",
         model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
@@ -64,22 +64,22 @@ asyncio.run(main())
 Every call has a blocking form (the bare name) and an asynchronous form (`_async`). A blocking call runs wherever it is made: on a thread running an asyncio event loop it blocks that loop until it returns.
 
 ```python
-from ish import AgentHandlers, AgentRunRequest, Client, ClientOptions
+from ish import AgentHandlers, AgentRunRequest, ClientOptions, IshClient
 
-client = Client.open(ClientOptions())
+client = IshClient.open(ClientOptions())
 response = client.agent_run(AgentRunRequest(user_prompt="What is 15% off $240?"), AgentHandlers())
 print(response.content, response.total_tokens)
 client.close()
 ```
 
-`Client.open` loads the native library once per process (see [Native library and ABI](#native-library-and-abi)). `close()` is idempotent; every later call fails with Rust's `client_closed` error.
+`IshClient.open` loads the native library once per process (see [Native library and ABI](#native-library-and-abi)). `close()` is idempotent; every later call fails with Rust's `client_closed` error.
 
 ## Host tools and handlers
 
 A host tool pairs a `ToolDescriptor` with the `ToolHandler` that runs it. Workflows (`HostWorkflow`) and host subagents (`HostSubagent`) are registered the same way, and a model, lifecycle, policy or storage handler is one field of `AgentHandlers`. Rust validates the names, orders the handler table and dispatches the calls; the SDK only serves the names it was given.
 
 ```python
-from ish import AgentHandlers, AgentRunRequest, Client, ClientOptions, HostTool, ToolDescriptor, ToolHandler
+from ish import AgentHandlers, AgentRunRequest, ClientOptions, HostTool, IshClient, ToolDescriptor, ToolHandler
 
 
 def lookup_price(name, arguments, cancellation):
@@ -90,7 +90,7 @@ handlers = AgentHandlers(tools=[HostTool(
     descriptor=ToolDescriptor(name="lookup_price", description="Look up an item's list price."),
     handler=ToolHandler.blocking(lookup_price),
 )])
-client = Client.open(ClientOptions())
+client = IshClient.open(ClientOptions())
 response = client.agent_run(AgentRunRequest(user_prompt="What is 15% off the lamp?"), handlers)
 print(response.content)
 client.close()
@@ -103,9 +103,9 @@ Every handler type has two constructors: `blocking(function)` and `asynchronous(
 `agent_stream` returns an `AgentStream`: a synchronous iterator, an asynchronous iterator, `result()` and `close()`. The run starts with the first pull and every pull is one Rust call; `request(n)` adds demand. Closing early is not an error, and every call after `close()` fails with Rust's `stream_closed` error.
 
 ```python
-from ish import AgentHandlers, AgentRunRequest, Client, ClientOptions
+from ish import AgentHandlers, AgentRunRequest, ClientOptions, IshClient
 
-client = Client.open(ClientOptions())
+client = IshClient.open(ClientOptions())
 stream = client.agent_stream(AgentRunRequest(user_prompt="Explain event loops"), AgentHandlers())
 for event in stream:
     print(event["event_type"])
@@ -119,9 +119,9 @@ client.close()
 Every error is generated from Rust's error-code catalogue. A failed call raises `IshError` or the class of its code (`BudgetExceededError`, `ApprovalRequiredError`, ...), with Rust's message verbatim, its stable `code`, its `details` object and the host exception that caused it as `cause`. `typed_details()` reads the details of a code as its typed `*Details` value.
 
 ```python
-from ish import Client, ClientOptions, IshError
+from ish import ClientOptions, IshClient, IshError
 
-client = Client.open(ClientOptions())
+client = IshClient.open(ClientOptions())
 client.close()
 try:
     client.abi_version()
@@ -132,9 +132,9 @@ except IshError as error:
 A `Cancellation` token ends a call from any thread; Rust ends the call with `stream_cancelled`. Cancelling the task awaiting an `_async` call cancels the call the same way.
 
 ```python
-from ish import AgentHandlers, AgentRunRequest, Cancellation, Client, ClientOptions
+from ish import AgentHandlers, AgentRunRequest, Cancellation, ClientOptions, IshClient
 
-client = Client.open(ClientOptions())
+client = IshClient.open(ClientOptions())
 token = Cancellation()
 token.cancel()
 try:
@@ -148,12 +148,12 @@ JSON numbers cross exactly, including integers beyond 2^53. `NaN` and `Infinity`
 
 ## Operations and classes
 
-Every Rust operation is one typed method of `Client` (`client.crypto_sha256(CryptoSha256Request(text="abc"))`). Handle-owning classes (`Scratchpad`, `PersistenceStore`, `Sandbox`, `WorkflowGraph`, ...) are created from a client with `create(client, request)`, own their handle (`close()` is idempotent and releases it) and expose the operations of that handle as typed methods. The classes that keep host handlers beyond a call (`AsyncDelegationFleet`, `AgentHttpServer`) are opened with `open_async_fleet` and `open_http_server` and hold the typed open response as `opened`.
+Every Rust operation is one typed method of `IshClient` (`client.crypto_sha256(CryptoSha256Request(text="abc"))`). Handle-owning classes (`Scratchpad`, `PersistenceStore`, `Sandbox`, `WorkflowGraph`, ...) are created from a client with `create(client, request)`, own their handle (`close()` is idempotent and releases it) and expose the operations of that handle as typed methods. The classes that keep host handlers beyond a call (`AsyncDelegationFleet`, `AgentHttpServer`) are opened with `open_async_fleet` and `open_http_server` and hold the typed open response as `opened`.
 
 ```python
-from ish import Client, ClientOptions, CryptoSha256Request, Scratchpad, ScratchpadCreateRequest
+from ish import ClientOptions, CryptoSha256Request, IshClient, Scratchpad, ScratchpadCreateRequest
 
-client = Client.open(ClientOptions())
+client = IshClient.open(ClientOptions())
 print(client.crypto_sha256(CryptoSha256Request(text="abc")).sha256)
 scratchpad = Scratchpad.create(client, ScratchpadCreateRequest())
 print(bool(scratchpad.handle_id()))
@@ -168,7 +168,7 @@ The control plane built into `libish_core` (the default-on `server` feature of `
 ```python
 import ish
 
-client = ish.Client.open(ish.ClientOptions())
+client = ish.IshClient.open(ish.ClientOptions())
 server = ish.ControlPlaneServer.create(client, ish.ControlPlaneStartRequest(port=0, database_path="control.sqlite3"))
 print(server.url, server.status(ish.ControlPlaneStatusRequest()).running)
 server.close()
@@ -188,7 +188,7 @@ The library is located in this order:
 3. The copy bundled in `ish/_native/` (present in platform wheels).
 4. The bare file name (`libish_core.so`, `libish_core.dylib` or `ish_core.dll`) for the system loader.
 
-One library is loaded per process: the first load decides, and a later explicit path naming another file fails. `Client.open` fails if the library cannot be loaded or its ABI version is incompatible.
+One library is loaded per process: the first load decides, and a later explicit path naming another file fails. `IshClient.open` fails if the library cannot be loaded or its ABI version is incompatible.
 
 ### Platform wheels
 

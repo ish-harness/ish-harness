@@ -44,7 +44,7 @@ public final class StreamHandler {
   }
 
   /** The route that serves this handler's requests. */
-  Session.Route route(Client client) {
+  Session.Route route(IshClient client) {
     return (name, arguments, cancel, id) -> Session.work(run.handleAsync(Json.readMap(Json::asJson).apply(arguments), cancel).thenApply(value -> NullNode.getInstance()), asynchronous);
   }
 }

@@ -15,9 +15,10 @@ from pathlib import Path
 from go_classes import ClassesMixin
 from go_native import native_files
 from go_util import BANNER, MODULE, SCALARS, camel_words, doc, pascal_words, snake_words
+from client_name import client_type, resolve, resolve_text
 
 HERE = Path(__file__).resolve().parent
-RESERVED_NAMES = {"Client", "ClientOptions", "Error", "Future", "ModelChunks", "AgentStream", "AgentHandlers", "HostTool", "HostWorkflow", "HostSubagent",
+RESERVED_NAMES = {"ClientOptions", "Error", "Future", "ModelChunks", "AgentStream", "AgentHandlers", "HostTool", "HostWorkflow", "HostSubagent",
                   "AsyncDelegationFleet", "AgentHttpServer"}
 INTERNAL = {"route", "work", "session", "envelope", "handleCell", "handleState", "nativeToken", "ptr", "spawn", "widen", "encode", "decode"}
 
@@ -43,7 +44,7 @@ class Emitter(ClassesMixin):
 
         for n in self.T:
             claim(n, f"type {n}")
-        for n in RESERVED_NAMES:
+        for n in RESERVED_NAMES | {client_type(self.d)}:
             if n in self.T:
                 raise SystemExit(f"type {n} collides with a runtime name")
         for n, t in self.T.items():
@@ -514,8 +515,8 @@ func addRoute[H routable](routes map[string]route, name string, bit uint32, hand
         go = pascal_words(name)
         rq, rs = req or "any", resp or "any"
         return (doc(docs or f"{go} runs `{op}`.") +
-                f"func (c Client) {go}(request {rq}) ({rs}, error) {{\n\treturn callOp[{rs}](c, {json.dumps(op)}, request)\n}}\n\n"
-                f"// {go}Async is the async form of {go}.\nfunc (c Client) {go}Async(request {rq}) *Future[{rs}] {{\n\treturn spawn(func() ({rs}, error) {{ return c.{go}(request) }})\n}}\n\n")
+                f"func (c %%CLIENT%%) {go}(request {rq}) ({rs}, error) {{\n\treturn callOp[{rs}](c, {json.dumps(op)}, request)\n}}\n\n"
+                f"// {go}Async is the async form of {go}.\nfunc (c %%CLIENT%%) {go}Async(request {rq}) *Future[{rs}] {{\n\treturn spawn(func() ({rs}, error) {{ return c.{go}(request) }})\n}}\n\n")
 
     def client_go(self) -> str:
         methods = "".join(self.call_method(m["name"], m["op"], m["request"], m["response"], m["doc"]) for m in self.d["client_methods"])
@@ -537,7 +538,7 @@ import (
 	"github.com/ish-harness/ish-harness/sdks/go/native"
 )
 
-// ClientOptions are the options of OpenClient.
+// ClientOptions are the options of Open%%CLIENT%%.
 type ClientOptions struct {{
 	// NativeLibrary is the path of the native ISH library to load.
 	NativeLibrary *string `json:"native_library,omitzero"`
@@ -547,22 +548,22 @@ type clientCore struct {{
 	closed atomic.Bool
 }}
 
-// Client is the explicit client every class and call belongs to.
-type Client struct {{
+// %%CLIENT%% is the explicit client every class and call belongs to.
+type %%CLIENT%% struct {{
 	core *clientCore
 }}
 
-// OpenClient opens a client: it loads (once per process) and checks the native library.
-func OpenClient(options ClientOptions) (Client, error) {{
+// Open%%CLIENT%% opens a client: it loads (once per process) and checks the native library.
+func Open%%CLIENT%%(options ClientOptions) (%%CLIENT%%, error) {{
 	if message := native.Load(deref(options.NativeLibrary)); message != "" {{
-		return Client{{}}, fromEnvelope("", message, nil)
+		return %%CLIENT%%{{}}, fromEnvelope("", message, nil)
 	}}
-	return Client{{core: &clientCore{{}}}}, nil
+	return %%CLIENT%%{{core: &clientCore{{}}}}, nil
 }}
 
-// OpenClientAsync is the async form of OpenClient.
-func OpenClientAsync(options ClientOptions) *Future[Client] {{
-	return spawn(func() (Client, error) {{ return OpenClient(options) }})
+// Open%%CLIENT%%Async is the async form of Open%%CLIENT%%.
+func Open%%CLIENT%%Async(options ClientOptions) *Future[%%CLIENT%%] {{
+	return spawn(func() (%%CLIENT%%, error) {{ return Open%%CLIENT%%(options) }})
 }}
 
 func deref[T any](value *T) T {{
@@ -574,23 +575,23 @@ func deref[T any](value *T) T {{
 }}
 
 // Close closes the client; every later call fails with Rust's client_closed error. Idempotent.
-func (c Client) Close() error {{
+func (c %%CLIENT%%) Close() error {{
 	c.core.closed.Store(true)
 	return nil
 }}
 
 // CloseAsync is the async form of Close.
-func (c Client) CloseAsync() *Future[struct{{}}] {{
+func (c %%CLIENT%%) CloseAsync() *Future[struct{{}}] {{
 	return spawn(func() (struct{{}}, error) {{ return struct{{}}{{}}, c.Close() }})
 }}
 
 // IsClosed reports whether Close was called.
-func (c Client) IsClosed() bool {{
+func (c %%CLIENT%%) IsClosed() bool {{
 	return c.core.closed.Load()
 }}
 
 // AbiVersion is the ABI version of the native core.
-func (c Client) AbiVersion() (AbiVersion, error) {{
+func (c %%CLIENT%%) AbiVersion() (AbiVersion, error) {{
 	if err := c.requireOpen(); err != nil {{
 		return AbiVersion{{}}, err
 	}}
@@ -599,18 +600,18 @@ func (c Client) AbiVersion() (AbiVersion, error) {{
 }}
 
 // AbiVersionAsync is the async form of AbiVersion.
-func (c Client) AbiVersionAsync() *Future[AbiVersion] {{
+func (c %%CLIENT%%) AbiVersionAsync() *Future[AbiVersion] {{
 	return spawn(c.AbiVersion)
 }}
 
-func (c Client) requireOpen() error {{
+func (c %%CLIENT%%) requireOpen() error {{
 	if c.IsClosed() {{
 		return require("client", "closed", "")
 	}}
 	return nil
 }}
 
-func (c Client) callRaw(operation string, request any) ([]byte, error) {{
+func (c %%CLIENT%%) callRaw(operation string, request any) ([]byte, error) {{
 	if err := c.requireOpen(); err != nil {{
 		return nil, err
 	}}
@@ -621,7 +622,7 @@ func (c Client) callRaw(operation string, request any) ([]byte, error) {{
 	return nativeCall(operation, payload)
 }}
 
-func callOp[R any](c Client, operation string, request any) (R, error) {{
+func callOp[R any](c %%CLIENT%%, operation string, request any) (R, error) {{
 	data, err := c.callRaw(operation, request)
 	if err != nil {{
 		var zero R
@@ -665,7 +666,7 @@ def unnamed_results(source: str) -> str:
     return "\n".join(out)
 
 
-def render_files(description: dict, header_text: str) -> dict[str, str]:
+def _render_files(description: dict, header_text: str) -> dict[str, str]:
     e = Emitter(description, header_text)
     runtime = (HERE / "go" / "runtime.go.txt").read_text(encoding="utf-8")
     files = {
@@ -684,12 +685,17 @@ def render_files(description: dict, header_text: str) -> dict[str, str]:
     return files
 
 
-def dispatch_go(description: dict) -> str:
+def render_files(description: dict, header_text: str) -> dict[str, str]:
+    result = _render_files(description, header_text)
+    return resolve(description, result)
+
+
+def _dispatch_go(description: dict) -> str:
     """Conformance support: the typed client method of an operation, called from an operation name and its JSON payload."""
     arms = []
     for m in description["client_methods"]:
         request = "ish." + m["request"] if m["request"] else "any"
-        arms.append(f"\t\t{json.dumps(m['op'])}: func(c ish.Client, payload []byte) (any, error) {{\n"
+        arms.append(f"\t\t{json.dumps(m['op'])}: func(c ish.%%CLIENT%%, payload []byte) (any, error) {{\n"
                     f"\t\t\tvar request {request}\n\t\t\tif err := decodeRequest(payload, &request); err != nil {{\n\t\t\t\treturn nil, err\n\t\t\t}}\n"
                     f"\t\t\treturn c.{pascal_words(m['name'])}(request)\n\t\t}},\n")
     return (BANNER + """
@@ -699,5 +705,10 @@ import "github.com/ish-harness/ish-harness/sdks/go/ish"
 
 // typedCalls maps an operation to the typed client method that serves it: the payload becomes the SDK's request type and
 // the typed response comes back. Every request and response passes through the SDK's types.
-var typedCalls = map[string]func(ish.Client, []byte) (any, error){
+var typedCalls = map[string]func(ish.%%CLIENT%%, []byte) (any, error){
 """ + "".join(arms) + "}\n")
+
+
+def dispatch_go(description: dict) -> str:
+    result = _dispatch_go(description)
+    return resolve_text(description, result)

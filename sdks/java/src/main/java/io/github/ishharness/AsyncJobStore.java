@@ -10,27 +10,27 @@ import java.util.concurrent.CompletableFuture;
 
 /** The AsyncJobStore class: async_jobs. */
 public final class AsyncJobStore implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
 
-  private AsyncJobStore(Client client, HandleCell handle) {
+  private AsyncJobStore(IshClient client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Creates the handle (`async_jobs.create`) and owns it. */
-  public static AsyncJobStore create(Client client, AsyncJobsCreateRequest request) {
+  public static AsyncJobStore create(IshClient client, AsyncJobsCreateRequest request) {
     AsyncJobsCreateResponse response = client.call("async_jobs.create", Json.enc(request, AsyncJobsCreateRequest::encode), AsyncJobsCreateResponse::decode);
     return new AsyncJobStore(client, new HandleCell(client, response.handle(), true, "AsyncJobStore"));
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<AsyncJobStore> createAsync(Client client, AsyncJobsCreateRequest request) {
+  public static CompletableFuture<AsyncJobStore> createAsync(IshClient client, AsyncJobsCreateRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static AsyncJobStore attach(Client client, String handle) {
+  public static AsyncJobStore attach(IshClient client, String handle) {
     return new AsyncJobStore(client, new HandleCell(client, handle, true, "AsyncJobStore"));
   }
 

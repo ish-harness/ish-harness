@@ -9,9 +9,9 @@ use serde_json::{json, Value};
 use std::sync::OnceLock;
 
 /// The one client of the runner.
-pub fn client() -> &'static Client {
-    static CLIENT: OnceLock<Client> = OnceLock::new();
-    CLIENT.get_or_init(|| Client::open(ClientOptions::default()).expect("open the SDK client"))
+pub fn client() -> &'static IshClient {
+    static CLIENT: OnceLock<IshClient> = OnceLock::new();
+    CLIENT.get_or_init(|| IshClient::open(ClientOptions::default()).expect("open the SDK client"))
 }
 
 /// An SDK error as the probes read it: Rust's message, code and details, and the host error that caused it.

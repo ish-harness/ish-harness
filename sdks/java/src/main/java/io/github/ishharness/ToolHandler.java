@@ -43,17 +43,17 @@ public final class ToolHandler {
   }
 
   /** The route that serves this handler's requests. */
-  Session.Route route(Client client) {
+  Session.Route route(IshClient client) {
     return (name, arguments, cancel, id) -> Session.work(run.handleAsync(name, arguments, cancel).thenApply(value -> value), asynchronous);
   }
 
   /** A route serving every callback name from a table of handlers (a name not in the table is not registered). */
-  static Session.Route table(Client client, Map<String, ToolHandler> handlers) {
+  static Session.Route table(IshClient client, Map<String, ToolHandler> handlers) {
     return (name, arguments, cancel, id) -> Optional.ofNullable(handlers.get(name)).orElseThrow(() -> client.require("handler", "not_registered", name)).route(client).serve(name, arguments, cancel, id);
   }
 
   /** A route for one reserved callback name whose requests pick the handler by the member `field` of their arguments. */
-  static Session.Route selected(Client client, Map<String, ToolHandler> handlers, String field, String subject) {
+  static Session.Route selected(IshClient client, Map<String, ToolHandler> handlers, String field, String subject) {
     return (name, arguments, cancel, id) -> {
       String key = arguments.path(field).asText("");
       return Optional.ofNullable(handlers.get(key)).orElseThrow(() -> client.require(subject, "not_registered", key)).route(client).serve(key, arguments, cancel, id);

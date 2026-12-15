@@ -10,16 +10,16 @@ import java.util.concurrent.CompletableFuture;
 
 /** The PromptAssembler class: has no handle of its own. */
 public final class PromptAssembler implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
 
-  private PromptAssembler(Client client, HandleCell handle) {
+  private PromptAssembler(IshClient client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** A PromptAssembler over the client: it has no handle of its own, so `close` releases nothing. */
-  public PromptAssembler(Client client) {
+  public PromptAssembler(IshClient client) {
     this(client, new HandleCell(client, "", false, "PromptAssembler"));
   }
 

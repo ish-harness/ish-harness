@@ -39,7 +39,7 @@ final class Session {
   /** The envelope of a spawned call, completed by the `__ish_done` notice. */
   final CompletableFuture<String> done = new CompletableFuture<>();
 
-  private final Client client;
+  private final IshClient client;
   private final Map<String, Route> routes;
   private final Route fallback;
   private final boolean allowAsync;
@@ -48,7 +48,7 @@ final class Session {
   private final Map<String, Consumer<String>> notices = new ConcurrentHashMap<>();
   private volatile Runnable onClosed = () -> {};
 
-  Session(Client client, Map<String, Route> routes, Route fallback, boolean allowAsync, List<String> closed) {
+  Session(IshClient client, Map<String, Route> routes, Route fallback, boolean allowAsync, List<String> closed) {
     this.client = client;
     this.routes = routes;
     this.fallback = fallback;

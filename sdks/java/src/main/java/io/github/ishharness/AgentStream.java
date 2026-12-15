@@ -16,13 +16,13 @@ import java.util.stream.Stream;
 
 /** One Rust pull stream of an agent run: synchronous iteration (iterator), asynchronous iteration (nextAsync), result and close. */
 public final class AgentStream implements Iterable<Map<String, JsonNode>>, AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell stream;
   private final Session session;
   private final NativeToken token;
   private volatile boolean ended;
 
-  AgentStream(Client client, HandleCell stream, Session session, NativeToken token) {
+  AgentStream(IshClient client, HandleCell stream, Session session, NativeToken token) {
     this.client = client;
     this.stream = stream;
     this.session = session;

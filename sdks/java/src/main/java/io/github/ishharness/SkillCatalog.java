@@ -10,27 +10,27 @@ import java.util.concurrent.CompletableFuture;
 
 /** The SkillCatalog class: skills. */
 public final class SkillCatalog implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
 
-  private SkillCatalog(Client client, HandleCell handle) {
+  private SkillCatalog(IshClient client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Creates the handle (`skills.create`) and owns it. */
-  public static SkillCatalog create(Client client, SkillsCreateRequest request) {
+  public static SkillCatalog create(IshClient client, SkillsCreateRequest request) {
     SkillsCreateResponse response = client.call("skills.create", Json.enc(request, SkillsCreateRequest::encode), SkillsCreateResponse::decode);
     return new SkillCatalog(client, new HandleCell(client, response.handle(), true, "SkillCatalog"));
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<SkillCatalog> createAsync(Client client, SkillsCreateRequest request) {
+  public static CompletableFuture<SkillCatalog> createAsync(IshClient client, SkillsCreateRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static SkillCatalog attach(Client client, String handle) {
+  public static SkillCatalog attach(IshClient client, String handle) {
     return new SkillCatalog(client, new HandleCell(client, handle, true, "SkillCatalog"));
   }
 

@@ -32,7 +32,7 @@ public static class Dispatch
     public static JsonElement Raw(string operation, JsonElement payload) => Runtime.NativeCall(operation, Codec.Encode(payload));
 
     /// <summary>The answer of the typed client method of `operation`; null when the SDK has no client method for it.</summary>
-    public static JsonElement? Call(Client client, string operation, JsonElement payload)
+    public static JsonElement? Call(IshClient client, string operation, JsonElement payload)
     {
         return operation switch
         {

@@ -10,16 +10,16 @@ import java.util.concurrent.CompletableFuture;
 
 /** The ContextOffloader class: has no handle of its own. */
 public final class ContextOffloader implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
 
-  private ContextOffloader(Client client, HandleCell handle) {
+  private ContextOffloader(IshClient client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** A ContextOffloader over the client: it has no handle of its own, so `close` releases nothing. */
-  public ContextOffloader(Client client) {
+  public ContextOffloader(IshClient client) {
     this(client, new HandleCell(client, "", false, "ContextOffloader"));
   }
 

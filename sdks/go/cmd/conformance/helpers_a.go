@@ -63,7 +63,7 @@ func a_envelope(data any, err error) map[string]any {
 }
 
 // a_call is host::call_envelope: the envelope of one typed operation call from a JSON payload.
-func a_call(c ish.Client, op string, payload map[string]any) map[string]any {
+func a_call(c ish.IshClient, op string, payload map[string]any) map[string]any {
 	if payload == nil {
 		payload = map[string]any{}
 	}
@@ -139,7 +139,7 @@ func a_hostPrimitives(request map[string]any, handlers *ish.AgentHandlers, tool,
 }
 
 // a_runAgent is host::run_agent: one agent run (blocking, or the async form); the typed response as JSON.
-func a_runAgent(ctx context.Context, c ish.Client, request map[string]any, handlers ish.AgentHandlers, async bool) (any, error) {
+func a_runAgent(ctx context.Context, c ish.IshClient, request map[string]any, handlers ish.AgentHandlers, async bool) (any, error) {
 	typed, err := a_agentRequest(request)
 	if err != nil {
 		return nil, err
@@ -158,7 +158,7 @@ func a_runAgent(ctx context.Context, c ish.Client, request map[string]any, handl
 
 // a_streamAgent is host::stream_agent: one streamed run, onEvent sees every event as it is pulled; the run's response
 // (nil after an early stop).
-func a_streamAgent(ctx context.Context, c ish.Client, request map[string]any, handlers ish.AgentHandlers, onEvent func(map[string]any)) (any, error) {
+func a_streamAgent(ctx context.Context, c ish.IshClient, request map[string]any, handlers ish.AgentHandlers, onEvent func(map[string]any)) (any, error) {
 	typed, err := a_agentRequest(request)
 	if err != nil {
 		return nil, err
@@ -313,7 +313,7 @@ func (s *a_script) handlers(request map[string]any) (map[string]any, ish.AgentHa
 }
 
 // run is a run of request through the SDK's agent run; the envelope.
-func (s *a_script) run(c ish.Client, request map[string]any) map[string]any {
+func (s *a_script) run(c ish.IshClient, request map[string]any) map[string]any {
 	request, handlers, err := s.handlers(request)
 	if err != nil {
 		return a_envelope(nil, err)
@@ -322,7 +322,7 @@ func (s *a_script) run(c ish.Client, request map[string]any) map[string]any {
 }
 
 // stream is a streamed run of request (its events pulled one by one); the run's envelope and the events in order.
-func (s *a_script) stream(c ish.Client, request map[string]any) (map[string]any, []map[string]any) {
+func (s *a_script) stream(c ish.IshClient, request map[string]any) (map[string]any, []map[string]any) {
 	events := []map[string]any{}
 	request, handlers, err := s.handlers(request)
 	if err != nil {
@@ -356,7 +356,7 @@ func (s *a_script) policyCount() int {
 }
 
 // a_sseFrame is the SSE frame of one stream event (`server.stream_record`, `event_source: stream_event`).
-func a_sseFrame(c ish.Client, event map[string]any) string {
+func a_sseFrame(c ish.IshClient, event map[string]any) string {
 	return asString(a_get(a_call(c, "server.stream_record",
 		map[string]any{"format": "sse", "event_source": "stream_event", "data": event}), "data", "record"))
 }

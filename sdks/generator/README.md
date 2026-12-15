@@ -73,7 +73,7 @@ types for every schema-covered operation (enums as named string types), one publ
 (13 creators, 118 handle-taking requests; typed methods for the schema-covered ones), the `Error` type, the
 full C bridge, 17 callback entry-point methods (the `_cancelable` twins are merged and chosen from the
 `context`), the `Callbacks` struct and its adapters, and `RequestTypes`/`ResponseTypes` registries.
-Operations without a schema would get `func (c *Client) X(payload map[string]any) (json.RawMessage, error)`
+Operations without a schema would get `func (c *IshClient) X(payload map[string]any) (json.RawMessage, error)`
 and be listed in `go/NEEDS_SCHEMA.txt` (also exported as `ish.NeedsSchema`); that list is now empty. Responses whose
 schema is not a JSON object (`context.compact_messages`, `mcp.client.result`, `security.masker.unmask_nested`) have no
 named type in any SDK: Go returns `json.RawMessage`, C# `JsonElement`, Java `JsonNode`, Python and TypeScript the JSON
@@ -179,7 +179,7 @@ The 774 generator lines are the new place where host-specific code lives; they a
 | Existing | Generated |
 |---|---|
 | `NewClient()`, `NewClientWithOptions(ClientOptions{LibraryPath})` | `ish.NewClient(path)` |
-| `(*IshClient).Invoke(op, payload any) (map[string]any, error)`, `InvokeRaw` | `(*Client).Invoke(op, payload any) (json.RawMessage, error)` |
+| `(*IshClient).Invoke(op, payload any) (map[string]any, error)`, `InvokeRaw` | `(*IshClient).Invoke(op, payload any) (json.RawMessage, error)` |
 | `AbiSchema(op string) (map[string]any, error)` | `AbiSchema(AbiSchemaRequest) (*AbiSchemaResponse, error)` |
 | `IshError{Message, Code, ResponseJSON, Cause}` | `ish.Error{Code, Details}` with `Error()`, `Unwrap()` (the cause), `CallbackID()`/`CallbackKind()`/`CallbackName()` and `ish.NewError(message, code, details, cause)` |
 | `HostModelProvider func(ctx, map) (map, error)` | `Callbacks.Model func(map) (any, error)` (no `ctx`) |

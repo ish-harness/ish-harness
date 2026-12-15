@@ -68,7 +68,7 @@ class ClassesMixin:
             fields = "".join(f"    pub {ident(i['name'])}: Option<{self.opt_ty(i['type'])}>,\n" for i in opt_items)
             out.append(f"/// Values the constructor of `{n}` carries and a request that leaves them unset gets.\n#[derive(Debug, Clone, Default)]\npub struct {n}Options {{\n{fields}}}\n\n")
         creator = f["creator"]
-        fields = ["    client: Client,\n", "    handle: Arc<HandleCell>,\n"]
+        fields = ["    client: %%CLIENT%%,\n", "    handle: Arc<HandleCell>,\n"]
         if has_opts:
             fields.append(f"    options: {n}Options,\n")
         if f["properties"]:
@@ -90,20 +90,20 @@ class ClassesMixin:
             created = "created: Some(Arc::new(response)), " if f["properties"] else ""
             owned = "true" if f["handle_kind"] else "true"
             opts_pass = ", options" if has_opts else ""
-            body.append(f"    /// The asynchronous variant of `create`.\n    pub async fn create_async(client: &Client, request: {rq}{opts_param}) -> Result<{n}, Error> {{\n"
+            body.append(f"    /// The asynchronous variant of `create`.\n    pub async fn create_async(client: &%%CLIENT%%, request: {rq}{opts_param}) -> Result<{n}, Error> {{\n"
                         f"        let client = client.clone();\n        blocking(move || {n}::create(&client, request{opts_pass})).await\n    }}\n\n")
-            body.append(f"    /// Creates the handle (`{creator['op']}`) and owns it.\n    pub fn create(client: &Client, request: {rq}{opts_param}) -> Result<{n}, Error> {{\n"
+            body.append(f"    /// Creates the handle (`{creator['op']}`) and owns it.\n    pub fn create(client: &%%CLIENT%%, request: {rq}{opts_param}) -> Result<{n}, Error> {{\n"
                         f"        let response: {rs} = client.call({json.dumps(creator['op'])}, &request)?;\n"
                         f"        let id = {handle_expr};\n"
                         f"        Ok({n} {{ client: client.clone(), handle: Arc::new(HandleCell::new(id, {owned}, {json.dumps(label)})), {opts_init}{created}{engine_init}}})\n    }}\n\n")
         if f["handle_kind"]:
-            body.append(f"    /// Wraps a handle the host already holds; `close` releases it.\n    pub fn attach(client: &Client, handle: impl Into<String>{opts_param}) -> {n} {{\n"
+            body.append(f"    /// Wraps a handle the host already holds; `close` releases it.\n    pub fn attach(client: &%%CLIENT%%, handle: impl Into<String>{opts_param}) -> {n} {{\n"
                         f"        {n} {{ client: client.clone(), handle: Arc::new(HandleCell::new(handle.into(), true, {json.dumps(label)})), {opts_init}{created_init}{engine_init}}}\n    }}\n\n")
         if f["uses_handle"]:
-            body.append(f"    /// Borrows a handle another class owns; `close` never releases it.\n    pub fn borrow(client: &Client, handle: impl Into<String>{opts_param}) -> {n} {{\n"
+            body.append(f"    /// Borrows a handle another class owns; `close` never releases it.\n    pub fn borrow(client: &%%CLIENT%%, handle: impl Into<String>{opts_param}) -> {n} {{\n"
                         f"        {n} {{ client: client.clone(), handle: Arc::new(HandleCell::new(handle.into(), false, {json.dumps(label)})), {opts_init}{created_init}{engine_init}}}\n    }}\n\n")
         if not f["handle_kind"] and not f["uses_handle"] and not creator:
-            body.append(f"    /// A {n} over the client: it has no handle of its own, so `close` releases nothing.\n    pub fn new(client: &Client{opts_param}) -> {n} {{\n"
+            body.append(f"    /// A {n} over the client: it has no handle of its own, so `close` releases nothing.\n    pub fn new(client: &%%CLIENT%%{opts_param}) -> {n} {{\n"
                         f"        {n} {{ client: client.clone(), handle: Arc::new(HandleCell::new(String::new(), false, {json.dumps(label)})), {opts_init}{created_init}{engine_init}}}\n    }}\n\n")
         # the accessor every SDK names `handle_id`
         accessor = "handle_id"
@@ -220,7 +220,7 @@ class ClassesMixin:
                 f"    /// The asynchronous variant of `run_graph`.\n    pub async fn run_graph_async(&self, request: {rq}, handlers: BTreeMap<String, ToolHandler>, fallback: Option<ToolHandler>, cancel: Option<CancellationToken>) -> Result<{rs}, Error> {{\n        let this = self.clone();\n        blocking(move || this.run_graph_impl(request, handlers, fallback, cancel.as_ref(), true)).await\n    }}\n\n")
 
     def facades_rs(self) -> str:
-        head = (BANNER + "#![allow(clippy::all, missing_docs)]\n\nuse crate::client::Client;\nuse crate::error::Error;\nuse crate::handlers::ToolHandler;\n"
+        head = (BANNER + "#![allow(clippy::all, missing_docs)]\n\nuse crate::client::%%CLIENT%%;\nuse crate::error::Error;\nuse crate::handlers::ToolHandler;\n"
                 "use crate::runtime::{blocking, decode, encode_value, CancellationToken, Float, HandleCell, Json};\nuse crate::types::*;\nuse std::collections::{BTreeMap, HashMap};\nuse std::sync::Arc;\n\n")
         return head + "".join(self.facade_rs(f) for f in self.d["facades"].values())
 
@@ -247,12 +247,12 @@ class ClassesMixin:
         fixed = ""
         if h.get("fixed"):
             fixed = f"        handlers.keys().find(|name| ![{', '.join(json.dumps(x) for x in h['fixed'])}].contains(&name.as_str())).map(|name| require(\"handler\", \"not_registered\", Some(name))).map_or(Ok(()), Err)?;\n"
-        return (doc(c["doc"]) + f"#[derive(Clone)]\npub struct {n} {{\n    client: Client,\n    handle: Arc<HandleCell>,\n    opened: Arc<{creator_resp}>,\n}}\n\n"
+        return (doc(c["doc"]) + f"#[derive(Clone)]\npub struct {n} {{\n    client: %%CLIENT%%,\n    handle: Arc<HandleCell>,\n    opened: Arc<{creator_resp}>,\n}}\n\n"
                 f"impl {n} {{\n    /// The open call's answer, as Rust gave it (an HTTP server: its host, port, max_body_bytes and public_base_url).\n    pub fn opened(&self) -> &{creator_resp} {{\n        &self.opened\n    }}\n\n    /// The handle of the opened object.\n    pub fn handle_id(&self) -> Result<&str, Error> {{\n        self.handle.id()\n    }}\n\n"
                 f"    /// Releases the handle (`handle.close`); Rust ends the host session with its closed notice. Idempotent.\n    pub fn close(&self) -> Result<(), Error> {{\n        self.handle.close()\n    }}\n\n"
                 f"    /// The asynchronous variant of `close`.\n    pub async fn close_async(&self) -> Result<(), Error> {{\n        let this = self.clone();\n        blocking(move || this.close()).await\n    }}\n\n"
                 + "".join(methods).rstrip() + "\n}\n\n"
-                f"impl Client {{\n    /// {c['doc']} The handlers' names are the request's `{h['names_field']}`.\n    pub fn {c['open']}(&self, request: {c['request']}, handlers: BTreeMap<String, ToolHandler>) -> Result<{n}, Error> {{\n        self.require_open()?;\n        let mut request = request;\n{fixed}"
+                f"impl %%CLIENT%% {{\n    /// {c['doc']} The handlers' names are the request's `{h['names_field']}`.\n    pub fn {c['open']}(&self, request: {c['request']}, handlers: BTreeMap<String, ToolHandler>) -> Result<{n}, Error> {{\n        self.require_open()?;\n        let mut request = request;\n{fixed}"
                 f"        request.{ident(names_field['name'])} = Some(handlers.keys().filter(|k| ![{', '.join(json.dumps(x) for x in h.get('unlisted', []))}].contains(&k.as_str())).map(|k| {names_ty}::from(k.as_str())).collect());\n"
                 f"        let session = Session::new(HashMap::new(), Some(ToolHandler::table(handlers)), true, vec![{json.dumps(c['close_notice'])}.to_string()]);\n"
                 f"        let data = open_retained(ish_core::ffi::{c['entry']}, &encode(&request)?, session, 0)?;\n"
@@ -264,7 +264,7 @@ class ClassesMixin:
         c = self.d["connector"]
         rq = c["request"]
         resp = self.d["entries"][c["spec_entry"].removeprefix("ish_ffi_")]["response"]
-        return (f"impl Client {{\n    /// {c['doc']}\n    pub fn {c['open']}(&self, request: {rq}, storage: StorageHandler, storage_close: Option<StorageCloseHandler>) -> Result<PersistenceStore, Error> {{\n        self.require_open()?;\n"
+        return (f"impl %%CLIENT%% {{\n    /// {c['doc']}\n    pub fn {c['open']}(&self, request: {rq}, storage: StorageHandler, storage_close: Option<StorageCloseHandler>) -> Result<PersistenceStore, Error> {{\n        self.require_open()?;\n"
                 f"        let mut routes = HashMap::new();\n        routes.insert(\"__ish_storage\".to_string(), storage.route());\n"
                 f"        let session = Session::new(routes, None, true, vec![{json.dumps(c['close_notice'])}.to_string()]);\n"
                 f"        if let Some(close) = storage_close {{\n            session.on_closed(Box::new(move || {{\n                let _ = close.work(CancellationToken::new());\n            }}));\n        }}\n"
@@ -280,7 +280,7 @@ class ClassesMixin:
         stream_resp = self.member("AgentStreamAdvanceResponse", "event")
         return (BANNER + """#![allow(clippy::all, missing_docs)]
 
-use crate::client::Client;
+use crate::client::%%CLIENT%%;
 use crate::error::Error;
 use crate::facades::PersistenceStore;
 use crate::handlers::*;
@@ -345,7 +345,7 @@ fn handler_routes(handlers: &AgentHandlers, routes: &mut HashMap<String, Route>)
     })
 }
 
-impl Client {
+impl %%CLIENT%% {
     /// Reports the handlers' facts to `agent.request.compose` and builds the table of handlers Rust's answer names.
     fn compose_agent(&self, request: &AgentRunRequest, handlers: &AgentHandlers) -> Result<(Json, HashMap<String, Route>, u32), Error> {
         let composed: Json = self.call_value("agent.request.compose", &serde_json::json!({"request": request, "host": host_facts(request, handlers)?}))?;
@@ -416,7 +416,7 @@ impl Client {
 /// One Rust pull stream of an agent run: synchronous iteration, asynchronous iteration (`next_async`), `result` and `close`.
 #[derive(Clone)]
 pub struct AgentStream {
-    client: Client,
+    client: %%CLIENT%%,
     stream: Arc<HandleCell>,
     _session: Arc<Session>,
     _token: Arc<NativeToken>,
@@ -534,7 +534,7 @@ mod runtime;
 mod types;
 
 pub use agent::*;
-pub use client::{Client, ClientOptions};
+pub use client::{%%CLIENT%%, ClientOptions};
 pub use error::*;
 pub use facades::*;
 pub use handlers::*;

@@ -10,11 +10,11 @@ namespace Ish.Harness;
 /// <summary>The PersistenceStore class: persistence.</summary>
 public sealed class PersistenceStore : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
     private readonly PersistenceCreateResponse? _created;
 
-    private PersistenceStore(Client client, HandleCell handle, object? options, PersistenceCreateResponse? created)
+    private PersistenceStore(IshClient client, HandleCell handle, object? options, PersistenceCreateResponse? created)
     {
         _client = client;
         _handle = handle;
@@ -22,18 +22,18 @@ public sealed class PersistenceStore : IDisposable, IAsyncDisposable
     }
 
     /// <summary>Creates the handle (`persistence.create`) and owns it.</summary>
-    public static PersistenceStore Create(Client client, PersistenceCreateRequest request, CancellationToken cancellationToken = default)
+    public static PersistenceStore Create(IshClient client, PersistenceCreateRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<PersistenceCreateResponse>("persistence.create", request, cancellationToken);
         return new PersistenceStore(client, new HandleCell(response.Handle, true, "PersistenceStore"), null, response);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<PersistenceStore> CreateAsync(Client client, PersistenceCreateRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<PersistenceStore> CreateAsync(IshClient client, PersistenceCreateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
-    public static PersistenceStore Attach(Client client, string handle) =>
+    public static PersistenceStore Attach(IshClient client, string handle) =>
         new(client, new HandleCell(handle, true, "PersistenceStore"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -492,11 +492,11 @@ public sealed class PersistenceStore : IDisposable, IAsyncDisposable
 /// <summary>The ContextStore class: context.</summary>
 public sealed class ContextStore : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
     private readonly ContextCreateResponse? _created;
 
-    private ContextStore(Client client, HandleCell handle, object? options, ContextCreateResponse? created)
+    private ContextStore(IshClient client, HandleCell handle, object? options, ContextCreateResponse? created)
     {
         _client = client;
         _handle = handle;
@@ -504,18 +504,18 @@ public sealed class ContextStore : IDisposable, IAsyncDisposable
     }
 
     /// <summary>Creates the handle (`context.create`) and owns it.</summary>
-    public static ContextStore Create(Client client, ContextCreateRequest request, CancellationToken cancellationToken = default)
+    public static ContextStore Create(IshClient client, ContextCreateRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<ContextCreateResponse>("context.create", request, cancellationToken);
         return new ContextStore(client, new HandleCell(response.Handle, true, "ContextStore"), null, response);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<ContextStore> CreateAsync(Client client, ContextCreateRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<ContextStore> CreateAsync(IshClient client, ContextCreateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
-    public static ContextStore Attach(Client client, string handle) =>
+    public static ContextStore Attach(IshClient client, string handle) =>
         new(client, new HandleCell(handle, true, "ContextStore"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -878,28 +878,28 @@ public sealed class ContextStore : IDisposable, IAsyncDisposable
 /// <summary>The MemoryStore class: memory.</summary>
 public sealed class MemoryStore : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
-    private MemoryStore(Client client, HandleCell handle, object? options, object? created)
+    private MemoryStore(IshClient client, HandleCell handle, object? options, object? created)
     {
         _client = client;
         _handle = handle;
     }
 
     /// <summary>Creates the handle (`memory.create`) and owns it.</summary>
-    public static MemoryStore Create(Client client, MemoryCreateRequest request, CancellationToken cancellationToken = default)
+    public static MemoryStore Create(IshClient client, MemoryCreateRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<MemoryCreateResponse>("memory.create", request, cancellationToken);
         return new MemoryStore(client, new HandleCell(response.Handle, true, "MemoryStore"), null, null);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<MemoryStore> CreateAsync(Client client, MemoryCreateRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<MemoryStore> CreateAsync(IshClient client, MemoryCreateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
-    public static MemoryStore Attach(Client client, string handle) =>
+    public static MemoryStore Attach(IshClient client, string handle) =>
         new(client, new HandleCell(handle, true, "MemoryStore"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -1005,11 +1005,11 @@ public sealed class MemoryStore : IDisposable, IAsyncDisposable
 /// <summary>The EvaluationClient class: has no handle.</summary>
 public sealed class EvaluationClient : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
     /// <summary>A EvaluationClient of this client: it needs no handle.</summary>
-    public EvaluationClient(Client client)
+    public EvaluationClient(IshClient client)
     {
         _client = client;
         _handle = new HandleCell("", false, "EvaluationClient");
@@ -1263,11 +1263,11 @@ public sealed class EvaluationClient : IDisposable, IAsyncDisposable
 /// <summary>The Sandbox class: sandbox.</summary>
 public sealed class Sandbox : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
     private readonly SandboxCreateResponse? _created;
 
-    private Sandbox(Client client, HandleCell handle, object? options, SandboxCreateResponse? created)
+    private Sandbox(IshClient client, HandleCell handle, object? options, SandboxCreateResponse? created)
     {
         _client = client;
         _handle = handle;
@@ -1275,18 +1275,18 @@ public sealed class Sandbox : IDisposable, IAsyncDisposable
     }
 
     /// <summary>Creates the handle (`sandbox.create`) and owns it.</summary>
-    public static Sandbox Create(Client client, SandboxCreateRequest request, CancellationToken cancellationToken = default)
+    public static Sandbox Create(IshClient client, SandboxCreateRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<SandboxCreateResponse>("sandbox.create", request, cancellationToken);
         return new Sandbox(client, new HandleCell(response.Handle, true, "Sandbox"), null, response);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<Sandbox> CreateAsync(Client client, SandboxCreateRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<Sandbox> CreateAsync(IshClient client, SandboxCreateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
-    public static Sandbox Attach(Client client, string handle) =>
+    public static Sandbox Attach(IshClient client, string handle) =>
         new(client, new HandleCell(handle, true, "Sandbox"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -1495,11 +1495,11 @@ public sealed class Sandbox : IDisposable, IAsyncDisposable
 /// <summary>The HttpServerPolicy class: has no handle.</summary>
 public sealed class HttpServerPolicy : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
     /// <summary>A HttpServerPolicy of this client: it needs no handle.</summary>
-    public HttpServerPolicy(Client client)
+    public HttpServerPolicy(IshClient client)
     {
         _client = client;
         _handle = new HandleCell("", false, "HttpServerPolicy");
@@ -1634,29 +1634,29 @@ public sealed class HttpServerPolicy : IDisposable, IAsyncDisposable
 /// <summary>The DataPlanePolicy class: data_policy.</summary>
 public sealed class DataPlanePolicy : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
     private ToolHandler? _engine;
 
-    private DataPlanePolicy(Client client, HandleCell handle, object? options, object? created)
+    private DataPlanePolicy(IshClient client, HandleCell handle, object? options, object? created)
     {
         _client = client;
         _handle = handle;
     }
 
     /// <summary>Creates the handle (`data_policy.create`) and owns it.</summary>
-    public static DataPlanePolicy Create(Client client, DataPolicyCreateRequest request, CancellationToken cancellationToken = default)
+    public static DataPlanePolicy Create(IshClient client, DataPolicyCreateRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<DataPolicyCreateResponse>("data_policy.create", request, cancellationToken);
         return new DataPlanePolicy(client, new HandleCell(response.Handle, true, "DataPlanePolicy"), null, null);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<DataPlanePolicy> CreateAsync(Client client, DataPolicyCreateRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<DataPlanePolicy> CreateAsync(IshClient client, DataPolicyCreateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
-    public static DataPlanePolicy Attach(Client client, string handle) =>
+    public static DataPlanePolicy Attach(IshClient client, string handle) =>
         new(client, new HandleCell(handle, true, "DataPlanePolicy"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -1779,7 +1779,7 @@ public sealed class DataPlanePolicy : IDisposable, IAsyncDisposable
             routes["policy_engine"] = policyEngineHandler.AsRoute();
             names.Add("policy_engine");
         }
-        return new Prepared("ish_ffi_call_with_completion_handlers", Client.HandlersPayload("data_policy.engine.check", request, names), routes, null, 0);
+        return new Prepared("ish_ffi_call_with_completion_handlers", IshClient.HandlersPayload("data_policy.engine.check", request, names), routes, null, 0);
     }
 
     /// <summary>data_policy.sanitize with the host policy engine first when it is registered (request {action:'sanitize', calling_agent, source_tool, target_tool, payload}): a denial fails with permission_denied (its reason), a sanitized_payload is returned as it is, otherwise the data policy sanitizes.</summary>
@@ -1807,7 +1807,7 @@ public sealed class DataPlanePolicy : IDisposable, IAsyncDisposable
             routes["policy_engine"] = policyEngineHandler.AsRoute();
             names.Add("policy_engine");
         }
-        return new Prepared("ish_ffi_call_with_completion_handlers", Client.HandlersPayload("data_policy.engine.sanitize", request, names), routes, null, 0);
+        return new Prepared("ish_ffi_call_with_completion_handlers", IshClient.HandlersPayload("data_policy.engine.sanitize", request, names), routes, null, 0);
     }
 
     /// <summary>security.masker.unmask_nested under this data policy: every unmasked string is sanitized as data_policy.engine.sanitize does (source_tool 'unknown').</summary>
@@ -1835,35 +1835,35 @@ public sealed class DataPlanePolicy : IDisposable, IAsyncDisposable
             routes["policy_engine"] = policyEngineHandler.AsRoute();
             names.Add("policy_engine");
         }
-        return new Prepared("ish_ffi_call_with_completion_handlers", Client.HandlersPayload("data_policy.engine.unmask", request, names), routes, null, 0);
+        return new Prepared("ish_ffi_call_with_completion_handlers", IshClient.HandlersPayload("data_policy.engine.unmask", request, names), routes, null, 0);
     }
 }
 
 /// <summary>The PermissionsManager class: permissions.</summary>
 public sealed class PermissionsManager : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
-    private PermissionsManager(Client client, HandleCell handle, object? options, object? created)
+    private PermissionsManager(IshClient client, HandleCell handle, object? options, object? created)
     {
         _client = client;
         _handle = handle;
     }
 
     /// <summary>Creates the handle (`permissions.create`) and owns it.</summary>
-    public static PermissionsManager Create(Client client, PermissionsCreateRequest request, CancellationToken cancellationToken = default)
+    public static PermissionsManager Create(IshClient client, PermissionsCreateRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<PermissionsCreateResponse>("permissions.create", request, cancellationToken);
         return new PermissionsManager(client, new HandleCell(response.Handle, true, "PermissionsManager"), null, null);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<PermissionsManager> CreateAsync(Client client, PermissionsCreateRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<PermissionsManager> CreateAsync(IshClient client, PermissionsCreateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
-    public static PermissionsManager Attach(Client client, string handle) =>
+    public static PermissionsManager Attach(IshClient client, string handle) =>
         new(client, new HandleCell(handle, true, "PermissionsManager"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -1949,28 +1949,28 @@ public sealed class PermissionsManager : IDisposable, IAsyncDisposable
 /// <summary>The DocumentIndex class: document_index.</summary>
 public sealed class DocumentIndex : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
-    private DocumentIndex(Client client, HandleCell handle, object? options, object? created)
+    private DocumentIndex(IshClient client, HandleCell handle, object? options, object? created)
     {
         _client = client;
         _handle = handle;
     }
 
     /// <summary>Creates the handle (`document_index.create`) and owns it.</summary>
-    public static DocumentIndex Create(Client client, DocumentIndexCreateRequest request, CancellationToken cancellationToken = default)
+    public static DocumentIndex Create(IshClient client, DocumentIndexCreateRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<DocumentIndexCreateResponse>("document_index.create", request, cancellationToken);
         return new DocumentIndex(client, new HandleCell(response.Handle, true, "DocumentIndex"), null, null);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<DocumentIndex> CreateAsync(Client client, DocumentIndexCreateRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<DocumentIndex> CreateAsync(IshClient client, DocumentIndexCreateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
-    public static DocumentIndex Attach(Client client, string handle) =>
+    public static DocumentIndex Attach(IshClient client, string handle) =>
         new(client, new HandleCell(handle, true, "DocumentIndex"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -2056,28 +2056,28 @@ public sealed class DocumentIndex : IDisposable, IAsyncDisposable
 /// <summary>The SkillCatalog class: skills.</summary>
 public sealed class SkillCatalog : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
-    private SkillCatalog(Client client, HandleCell handle, object? options, object? created)
+    private SkillCatalog(IshClient client, HandleCell handle, object? options, object? created)
     {
         _client = client;
         _handle = handle;
     }
 
     /// <summary>Creates the handle (`skills.create`) and owns it.</summary>
-    public static SkillCatalog Create(Client client, SkillsCreateRequest request, CancellationToken cancellationToken = default)
+    public static SkillCatalog Create(IshClient client, SkillsCreateRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<SkillsCreateResponse>("skills.create", request, cancellationToken);
         return new SkillCatalog(client, new HandleCell(response.Handle, true, "SkillCatalog"), null, null);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<SkillCatalog> CreateAsync(Client client, SkillsCreateRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<SkillCatalog> CreateAsync(IshClient client, SkillsCreateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
-    public static SkillCatalog Attach(Client client, string handle) =>
+    public static SkillCatalog Attach(IshClient client, string handle) =>
         new(client, new HandleCell(handle, true, "SkillCatalog"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -2324,12 +2324,12 @@ public sealed record DecisionsClientOptions
 /// <summary>The DecisionsClient class: has no handle.</summary>
 public sealed class DecisionsClient : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
     private readonly DecisionsClientOptions _options;
 
     /// <summary>A DecisionsClient of this client: it needs no handle.</summary>
-    public DecisionsClient(Client client, DecisionsClientOptions options)
+    public DecisionsClient(IshClient client, DecisionsClientOptions options)
     {
         _client = client;
         _handle = new HandleCell("", false, "DecisionsClient");
@@ -2378,28 +2378,28 @@ public sealed class DecisionsClient : IDisposable, IAsyncDisposable
 /// <summary>The ApprovalResumeSession class: approval_session.</summary>
 public sealed class ApprovalResumeSession : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
-    private ApprovalResumeSession(Client client, HandleCell handle, object? options, object? created)
+    private ApprovalResumeSession(IshClient client, HandleCell handle, object? options, object? created)
     {
         _client = client;
         _handle = handle;
     }
 
     /// <summary>Creates the handle (`approval.resume.session.begin`) and owns it.</summary>
-    public static ApprovalResumeSession Create(Client client, ApprovalResumeSessionBeginRequest request, CancellationToken cancellationToken = default)
+    public static ApprovalResumeSession Create(IshClient client, ApprovalResumeSessionBeginRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<ApprovalResumeSessionBeginResponse>("approval.resume.session.begin", request, cancellationToken);
         return new ApprovalResumeSession(client, new HandleCell(response.Handle, true, "ApprovalResumeSession"), null, null);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<ApprovalResumeSession> CreateAsync(Client client, ApprovalResumeSessionBeginRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<ApprovalResumeSession> CreateAsync(IshClient client, ApprovalResumeSessionBeginRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
-    public static ApprovalResumeSession Attach(Client client, string handle) =>
+    public static ApprovalResumeSession Attach(IshClient client, string handle) =>
         new(client, new HandleCell(handle, true, "ApprovalResumeSession"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -2497,11 +2497,11 @@ public sealed class ApprovalResumeSession : IDisposable, IAsyncDisposable
 /// <summary>The ControlPlaneServer class: control_plane.</summary>
 public sealed class ControlPlaneServer : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
     private readonly ControlPlaneStartResult? _created;
 
-    private ControlPlaneServer(Client client, HandleCell handle, object? options, ControlPlaneStartResult? created)
+    private ControlPlaneServer(IshClient client, HandleCell handle, object? options, ControlPlaneStartResult? created)
     {
         _client = client;
         _handle = handle;
@@ -2509,18 +2509,18 @@ public sealed class ControlPlaneServer : IDisposable, IAsyncDisposable
     }
 
     /// <summary>Creates the handle (`control_plane.start`) and owns it.</summary>
-    public static ControlPlaneServer Create(Client client, ControlPlaneStartRequest request, CancellationToken cancellationToken = default)
+    public static ControlPlaneServer Create(IshClient client, ControlPlaneStartRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<ControlPlaneStartResult>("control_plane.start", request, cancellationToken);
         return new ControlPlaneServer(client, new HandleCell(response.Handle, true, "ControlPlaneServer"), null, response);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<ControlPlaneServer> CreateAsync(Client client, ControlPlaneStartRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<ControlPlaneServer> CreateAsync(IshClient client, ControlPlaneStartRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
-    public static ControlPlaneServer Attach(Client client, string handle) =>
+    public static ControlPlaneServer Attach(IshClient client, string handle) =>
         new(client, new HandleCell(handle, true, "ControlPlaneServer"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -2602,11 +2602,11 @@ public sealed record DurableWorkflowOptions
 /// <summary>The DurableWorkflow class: uses the handle of persistence.</summary>
 public sealed class DurableWorkflow : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
     private readonly DurableWorkflowOptions _options;
 
-    private DurableWorkflow(Client client, HandleCell handle, DurableWorkflowOptions options, object? created)
+    private DurableWorkflow(IshClient client, HandleCell handle, DurableWorkflowOptions options, object? created)
     {
         _client = client;
         _handle = handle;
@@ -2614,18 +2614,18 @@ public sealed class DurableWorkflow : IDisposable, IAsyncDisposable
     }
 
     /// <summary>Creates the handle (`persistence.create`) and owns it.</summary>
-    public static DurableWorkflow Create(Client client, PersistenceCreateRequest request, DurableWorkflowOptions options, CancellationToken cancellationToken = default)
+    public static DurableWorkflow Create(IshClient client, PersistenceCreateRequest request, DurableWorkflowOptions options, CancellationToken cancellationToken = default)
     {
         var response = client.Call<PersistenceCreateResponse>("persistence.create", request, cancellationToken);
         return new DurableWorkflow(client, new HandleCell(response.Handle, true, "DurableWorkflow"), options, null);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<DurableWorkflow> CreateAsync(Client client, PersistenceCreateRequest request, DurableWorkflowOptions options, CancellationToken cancellationToken = default) =>
+    public static Task<DurableWorkflow> CreateAsync(IshClient client, PersistenceCreateRequest request, DurableWorkflowOptions options, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, options, cancellationToken));
 
     /// <summary>Borrows a handle another class owns; `Close` never releases it.</summary>
-    public static DurableWorkflow Borrow(Client client, string handle, DurableWorkflowOptions options) =>
+    public static DurableWorkflow Borrow(IshClient client, string handle, DurableWorkflowOptions options) =>
         new(client, new HandleCell(handle, false, "DurableWorkflow"), options, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -2795,28 +2795,28 @@ public sealed class DurableWorkflow : IDisposable, IAsyncDisposable
 /// <summary>The RunnerCheckpointStore class: uses the handle of persistence.</summary>
 public sealed class RunnerCheckpointStore : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
-    private RunnerCheckpointStore(Client client, HandleCell handle, object? options, object? created)
+    private RunnerCheckpointStore(IshClient client, HandleCell handle, object? options, object? created)
     {
         _client = client;
         _handle = handle;
     }
 
     /// <summary>Creates the handle (`persistence.create`) and owns it.</summary>
-    public static RunnerCheckpointStore Create(Client client, PersistenceCreateRequest request, CancellationToken cancellationToken = default)
+    public static RunnerCheckpointStore Create(IshClient client, PersistenceCreateRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<PersistenceCreateResponse>("persistence.create", request, cancellationToken);
         return new RunnerCheckpointStore(client, new HandleCell(response.Handle, true, "RunnerCheckpointStore"), null, null);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<RunnerCheckpointStore> CreateAsync(Client client, PersistenceCreateRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<RunnerCheckpointStore> CreateAsync(IshClient client, PersistenceCreateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Borrows a handle another class owns; `Close` never releases it.</summary>
-    public static RunnerCheckpointStore Borrow(Client client, string handle) =>
+    public static RunnerCheckpointStore Borrow(IshClient client, string handle) =>
         new(client, new HandleCell(handle, false, "RunnerCheckpointStore"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -2885,11 +2885,11 @@ public sealed record ProgressiveContextOptions
 /// <summary>The ProgressiveContext class: uses the handle of context.</summary>
 public sealed class ProgressiveContext : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
     private readonly ProgressiveContextOptions _options;
 
-    private ProgressiveContext(Client client, HandleCell handle, ProgressiveContextOptions options, object? created)
+    private ProgressiveContext(IshClient client, HandleCell handle, ProgressiveContextOptions options, object? created)
     {
         _client = client;
         _handle = handle;
@@ -2897,7 +2897,7 @@ public sealed class ProgressiveContext : IDisposable, IAsyncDisposable
     }
 
     /// <summary>Borrows a handle another class owns; `Close` never releases it.</summary>
-    public static ProgressiveContext Borrow(Client client, string handle, ProgressiveContextOptions options) =>
+    public static ProgressiveContext Borrow(IshClient client, string handle, ProgressiveContextOptions options) =>
         new(client, new HandleCell(handle, false, "ProgressiveContext"), options, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -2941,28 +2941,28 @@ public sealed class ProgressiveContext : IDisposable, IAsyncDisposable
 /// <summary>The BoundedMailbox class: mailbox.</summary>
 public sealed class BoundedMailbox : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
-    private BoundedMailbox(Client client, HandleCell handle, object? options, object? created)
+    private BoundedMailbox(IshClient client, HandleCell handle, object? options, object? created)
     {
         _client = client;
         _handle = handle;
     }
 
     /// <summary>Creates the handle (`events.mailbox.create`) and owns it.</summary>
-    public static BoundedMailbox Create(Client client, EventsMailboxCreateRequest request, CancellationToken cancellationToken = default)
+    public static BoundedMailbox Create(IshClient client, EventsMailboxCreateRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<EventsMailboxCreateResponse>("events.mailbox.create", request, cancellationToken);
         return new BoundedMailbox(client, new HandleCell(response.Handle, true, "BoundedMailbox"), null, null);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<BoundedMailbox> CreateAsync(Client client, EventsMailboxCreateRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<BoundedMailbox> CreateAsync(IshClient client, EventsMailboxCreateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
-    public static BoundedMailbox Attach(Client client, string handle) =>
+    public static BoundedMailbox Attach(IshClient client, string handle) =>
         new(client, new HandleCell(handle, true, "BoundedMailbox"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -3047,11 +3047,11 @@ public sealed class BoundedMailbox : IDisposable, IAsyncDisposable
 /// <summary>The ContextOffloader class: has no handle.</summary>
 public sealed class ContextOffloader : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
     /// <summary>A ContextOffloader of this client: it needs no handle.</summary>
-    public ContextOffloader(Client client)
+    public ContextOffloader(IshClient client)
     {
         _client = client;
         _handle = new HandleCell("", false, "ContextOffloader");
@@ -3095,11 +3095,11 @@ public sealed class ContextOffloader : IDisposable, IAsyncDisposable
 /// <summary>The PromptCache class: has no handle.</summary>
 public sealed class PromptCache : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
     /// <summary>A PromptCache of this client: it needs no handle.</summary>
-    public PromptCache(Client client)
+    public PromptCache(IshClient client)
     {
         _client = client;
         _handle = new HandleCell("", false, "PromptCache");
@@ -3153,12 +3153,12 @@ public sealed record RemoteAgentOptions
 /// <summary>The RemoteAgent class: has no handle.</summary>
 public sealed class RemoteAgent : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
     private readonly RemoteAgentOptions _options;
 
     /// <summary>A RemoteAgent of this client: it needs no handle.</summary>
-    public RemoteAgent(Client client, RemoteAgentOptions options)
+    public RemoteAgent(IshClient client, RemoteAgentOptions options)
     {
         _client = client;
         _handle = new HandleCell("", false, "RemoteAgent");
@@ -3206,11 +3206,11 @@ public sealed class RemoteAgent : IDisposable, IAsyncDisposable
 /// <summary>The ToolDefinitions class: has no handle.</summary>
 public sealed class ToolDefinitions : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
     /// <summary>A ToolDefinitions of this client: it needs no handle.</summary>
-    public ToolDefinitions(Client client)
+    public ToolDefinitions(IshClient client)
     {
         _client = client;
         _handle = new HandleCell("", false, "ToolDefinitions");
@@ -3255,28 +3255,28 @@ public sealed class ToolDefinitions : IDisposable, IAsyncDisposable
 /// <summary>The GuardrailChecker class: guardrail.</summary>
 public sealed class GuardrailChecker : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
-    private GuardrailChecker(Client client, HandleCell handle, object? options, object? created)
+    private GuardrailChecker(IshClient client, HandleCell handle, object? options, object? created)
     {
         _client = client;
         _handle = handle;
     }
 
     /// <summary>Creates the handle (`guardrail.create`) and owns it.</summary>
-    public static GuardrailChecker Create(Client client, GuardrailCreateRequest request, CancellationToken cancellationToken = default)
+    public static GuardrailChecker Create(IshClient client, GuardrailCreateRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<GuardrailCreateResponse>("guardrail.create", request, cancellationToken);
         return new GuardrailChecker(client, new HandleCell(response.Handle, true, "GuardrailChecker"), null, null);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<GuardrailChecker> CreateAsync(Client client, GuardrailCreateRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<GuardrailChecker> CreateAsync(IshClient client, GuardrailCreateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
-    public static GuardrailChecker Attach(Client client, string handle) =>
+    public static GuardrailChecker Attach(IshClient client, string handle) =>
         new(client, new HandleCell(handle, true, "GuardrailChecker"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -3328,28 +3328,28 @@ public sealed class GuardrailChecker : IDisposable, IAsyncDisposable
 /// <summary>The CycleDetector class: cycle_detector.</summary>
 public sealed class CycleDetector : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
-    private CycleDetector(Client client, HandleCell handle, object? options, object? created)
+    private CycleDetector(IshClient client, HandleCell handle, object? options, object? created)
     {
         _client = client;
         _handle = handle;
     }
 
     /// <summary>Creates the handle (`cycle_detector.create`) and owns it.</summary>
-    public static CycleDetector Create(Client client, CycleDetectorCreateRequest request, CancellationToken cancellationToken = default)
+    public static CycleDetector Create(IshClient client, CycleDetectorCreateRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<CycleDetectorCreateResponse>("cycle_detector.create", request, cancellationToken);
         return new CycleDetector(client, new HandleCell(response.Handle, true, "CycleDetector"), null, null);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<CycleDetector> CreateAsync(Client client, CycleDetectorCreateRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<CycleDetector> CreateAsync(IshClient client, CycleDetectorCreateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
-    public static CycleDetector Attach(Client client, string handle) =>
+    public static CycleDetector Attach(IshClient client, string handle) =>
         new(client, new HandleCell(handle, true, "CycleDetector"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -3424,28 +3424,28 @@ public sealed class CycleDetector : IDisposable, IAsyncDisposable
 /// <summary>The ObjectTable class: object_table.</summary>
 public sealed class ObjectTable : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
-    private ObjectTable(Client client, HandleCell handle, object? options, object? created)
+    private ObjectTable(IshClient client, HandleCell handle, object? options, object? created)
     {
         _client = client;
         _handle = handle;
     }
 
     /// <summary>Creates the handle (`data.object.create`) and owns it.</summary>
-    public static ObjectTable Create(Client client, DataObjectCreateRequest request, CancellationToken cancellationToken = default)
+    public static ObjectTable Create(IshClient client, DataObjectCreateRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<DataObjectCreateResponse>("data.object.create", request, cancellationToken);
         return new ObjectTable(client, new HandleCell(response.Handle, true, "ObjectTable"), null, null);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<ObjectTable> CreateAsync(Client client, DataObjectCreateRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<ObjectTable> CreateAsync(IshClient client, DataObjectCreateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
-    public static ObjectTable Attach(Client client, string handle) =>
+    public static ObjectTable Attach(IshClient client, string handle) =>
         new(client, new HandleCell(handle, true, "ObjectTable"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -3552,28 +3552,28 @@ public sealed class ObjectTable : IDisposable, IAsyncDisposable
 /// <summary>The BlobTable class: blob_table.</summary>
 public sealed class BlobTable : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
-    private BlobTable(Client client, HandleCell handle, object? options, object? created)
+    private BlobTable(IshClient client, HandleCell handle, object? options, object? created)
     {
         _client = client;
         _handle = handle;
     }
 
     /// <summary>Creates the handle (`data.blob.create`) and owns it.</summary>
-    public static BlobTable Create(Client client, DataBlobCreateRequest request, CancellationToken cancellationToken = default)
+    public static BlobTable Create(IshClient client, DataBlobCreateRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<DataBlobCreateResponse>("data.blob.create", request, cancellationToken);
         return new BlobTable(client, new HandleCell(response.Handle ?? Errors.Host<string>(null, "the creator answered no handle"), true, "BlobTable"), null, null);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<BlobTable> CreateAsync(Client client, DataBlobCreateRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<BlobTable> CreateAsync(IshClient client, DataBlobCreateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
-    public static BlobTable Attach(Client client, string handle) =>
+    public static BlobTable Attach(IshClient client, string handle) =>
         new(client, new HandleCell(handle, true, "BlobTable"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -3722,11 +3722,11 @@ public sealed class BlobTable : IDisposable, IAsyncDisposable
 /// <summary>The Scratchpad class: scratchpad.</summary>
 public sealed class Scratchpad : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
     private readonly ScratchpadCreateResponse? _created;
 
-    private Scratchpad(Client client, HandleCell handle, object? options, ScratchpadCreateResponse? created)
+    private Scratchpad(IshClient client, HandleCell handle, object? options, ScratchpadCreateResponse? created)
     {
         _client = client;
         _handle = handle;
@@ -3734,18 +3734,18 @@ public sealed class Scratchpad : IDisposable, IAsyncDisposable
     }
 
     /// <summary>Creates the handle (`scratchpad.create`) and owns it.</summary>
-    public static Scratchpad Create(Client client, ScratchpadCreateRequest request, CancellationToken cancellationToken = default)
+    public static Scratchpad Create(IshClient client, ScratchpadCreateRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<ScratchpadCreateResponse>("scratchpad.create", request, cancellationToken);
         return new Scratchpad(client, new HandleCell(response.Handle, true, "Scratchpad"), null, response);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<Scratchpad> CreateAsync(Client client, ScratchpadCreateRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<Scratchpad> CreateAsync(IshClient client, ScratchpadCreateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
-    public static Scratchpad Attach(Client client, string handle) =>
+    public static Scratchpad Attach(IshClient client, string handle) =>
         new(client, new HandleCell(handle, true, "Scratchpad"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -3832,28 +3832,28 @@ public sealed class Scratchpad : IDisposable, IAsyncDisposable
 /// <summary>The SecretMasker class: secret_masker.</summary>
 public sealed class SecretMasker : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
-    private SecretMasker(Client client, HandleCell handle, object? options, object? created)
+    private SecretMasker(IshClient client, HandleCell handle, object? options, object? created)
     {
         _client = client;
         _handle = handle;
     }
 
     /// <summary>Creates the handle (`security.masker.create`) and owns it.</summary>
-    public static SecretMasker Create(Client client, SecurityMaskerCreateRequest request, CancellationToken cancellationToken = default)
+    public static SecretMasker Create(IshClient client, SecurityMaskerCreateRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<SecurityMaskerCreateResponse>("security.masker.create", request, cancellationToken);
         return new SecretMasker(client, new HandleCell(response.Handle, true, "SecretMasker"), null, null);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<SecretMasker> CreateAsync(Client client, SecurityMaskerCreateRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<SecretMasker> CreateAsync(IshClient client, SecurityMaskerCreateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
-    public static SecretMasker Attach(Client client, string handle) =>
+    public static SecretMasker Attach(IshClient client, string handle) =>
         new(client, new HandleCell(handle, true, "SecretMasker"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -4006,11 +4006,11 @@ public sealed class SecretMasker : IDisposable, IAsyncDisposable
 /// <summary>The SecurityClient class: has no handle.</summary>
 public sealed class SecurityClient : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
     /// <summary>A SecurityClient of this client: it needs no handle.</summary>
-    public SecurityClient(Client client)
+    public SecurityClient(IshClient client)
     {
         _client = client;
         _handle = new HandleCell("", false, "SecurityClient");
@@ -4074,11 +4074,11 @@ public sealed class SecurityClient : IDisposable, IAsyncDisposable
 /// <summary>The EventBus class: events.</summary>
 public sealed class EventBus : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
     private readonly EventsCreateResponse? _created;
 
-    private EventBus(Client client, HandleCell handle, object? options, EventsCreateResponse? created)
+    private EventBus(IshClient client, HandleCell handle, object? options, EventsCreateResponse? created)
     {
         _client = client;
         _handle = handle;
@@ -4086,18 +4086,18 @@ public sealed class EventBus : IDisposable, IAsyncDisposable
     }
 
     /// <summary>Creates the handle (`events.create`) and owns it.</summary>
-    public static EventBus Create(Client client, EventsCreateRequest request, CancellationToken cancellationToken = default)
+    public static EventBus Create(IshClient client, EventsCreateRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<EventsCreateResponse>("events.create", request, cancellationToken);
         return new EventBus(client, new HandleCell(response.Handle, true, "EventBus"), null, response);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<EventBus> CreateAsync(Client client, EventsCreateRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<EventBus> CreateAsync(IshClient client, EventsCreateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
-    public static EventBus Attach(Client client, string handle) =>
+    public static EventBus Attach(IshClient client, string handle) =>
         new(client, new HandleCell(handle, true, "EventBus"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -4328,28 +4328,28 @@ public sealed class EventBus : IDisposable, IAsyncDisposable
 /// <summary>The DurableMailbox class: durable_mailbox.</summary>
 public sealed class DurableMailbox : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
-    private DurableMailbox(Client client, HandleCell handle, object? options, object? created)
+    private DurableMailbox(IshClient client, HandleCell handle, object? options, object? created)
     {
         _client = client;
         _handle = handle;
     }
 
     /// <summary>Creates the handle (`events.durable_mailbox.open`) and owns it.</summary>
-    public static DurableMailbox Create(Client client, EventsDurableMailboxOpenRequest request, CancellationToken cancellationToken = default)
+    public static DurableMailbox Create(IshClient client, EventsDurableMailboxOpenRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<EventsDurableMailboxOpenResponse>("events.durable_mailbox.open", request, cancellationToken);
         return new DurableMailbox(client, new HandleCell(response.Handle, true, "DurableMailbox"), null, null);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<DurableMailbox> CreateAsync(Client client, EventsDurableMailboxOpenRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<DurableMailbox> CreateAsync(IshClient client, EventsDurableMailboxOpenRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
-    public static DurableMailbox Attach(Client client, string handle) =>
+    public static DurableMailbox Attach(IshClient client, string handle) =>
         new(client, new HandleCell(handle, true, "DurableMailbox"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -4435,28 +4435,28 @@ public sealed class DurableMailbox : IDisposable, IAsyncDisposable
 /// <summary>The AGUIStream class: agui_stream.</summary>
 public sealed class AGUIStream : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
-    private AGUIStream(Client client, HandleCell handle, object? options, object? created)
+    private AGUIStream(IshClient client, HandleCell handle, object? options, object? created)
     {
         _client = client;
         _handle = handle;
     }
 
     /// <summary>Creates the handle (`agui.stream.create`) and owns it.</summary>
-    public static AGUIStream Create(Client client, AguiStreamCreateRequest request, CancellationToken cancellationToken = default)
+    public static AGUIStream Create(IshClient client, AguiStreamCreateRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<AguiStreamCreateResponse>("agui.stream.create", request, cancellationToken);
         return new AGUIStream(client, new HandleCell(response.Handle, true, "AGUIStream"), null, null);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<AGUIStream> CreateAsync(Client client, AguiStreamCreateRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<AGUIStream> CreateAsync(IshClient client, AguiStreamCreateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
-    public static AGUIStream Attach(Client client, string handle) =>
+    public static AGUIStream Attach(IshClient client, string handle) =>
         new(client, new HandleCell(handle, true, "AGUIStream"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -4530,12 +4530,12 @@ public sealed record AGUIEventOptions
 /// <summary>The AGUIEvent class: has no handle.</summary>
 public sealed class AGUIEvent : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
     private readonly AGUIEventOptions _options;
 
     /// <summary>A AGUIEvent of this client: it needs no handle.</summary>
-    public AGUIEvent(Client client, AGUIEventOptions options)
+    public AGUIEvent(IshClient client, AGUIEventOptions options)
     {
         _client = client;
         _handle = new HandleCell("", false, "AGUIEvent");
@@ -4596,11 +4596,11 @@ public sealed class AGUIEvent : IDisposable, IAsyncDisposable
 /// <summary>The AgentsMdMemory class: agents_md.</summary>
 public sealed class AgentsMdMemory : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
     private readonly AgentsMdCreateResponse? _created;
 
-    private AgentsMdMemory(Client client, HandleCell handle, object? options, AgentsMdCreateResponse? created)
+    private AgentsMdMemory(IshClient client, HandleCell handle, object? options, AgentsMdCreateResponse? created)
     {
         _client = client;
         _handle = handle;
@@ -4608,18 +4608,18 @@ public sealed class AgentsMdMemory : IDisposable, IAsyncDisposable
     }
 
     /// <summary>Creates the handle (`agents_md.create`) and owns it.</summary>
-    public static AgentsMdMemory Create(Client client, AgentsMdCreateRequest request, CancellationToken cancellationToken = default)
+    public static AgentsMdMemory Create(IshClient client, AgentsMdCreateRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<AgentsMdCreateResponse>("agents_md.create", request, cancellationToken);
         return new AgentsMdMemory(client, new HandleCell(response.Handle, true, "AgentsMdMemory"), null, response);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<AgentsMdMemory> CreateAsync(Client client, AgentsMdCreateRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<AgentsMdMemory> CreateAsync(IshClient client, AgentsMdCreateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
-    public static AgentsMdMemory Attach(Client client, string handle) =>
+    public static AgentsMdMemory Attach(IshClient client, string handle) =>
         new(client, new HandleCell(handle, true, "AgentsMdMemory"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -4684,28 +4684,28 @@ public sealed class AgentsMdMemory : IDisposable, IAsyncDisposable
 /// <summary>The BM25Index class: bm25.</summary>
 public sealed class BM25Index : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
-    private BM25Index(Client client, HandleCell handle, object? options, object? created)
+    private BM25Index(IshClient client, HandleCell handle, object? options, object? created)
     {
         _client = client;
         _handle = handle;
     }
 
     /// <summary>Creates the handle (`bm25.create`) and owns it.</summary>
-    public static BM25Index Create(Client client, Bm25CreateRequest request, CancellationToken cancellationToken = default)
+    public static BM25Index Create(IshClient client, Bm25CreateRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<Bm25CreateResponse>("bm25.create", request, cancellationToken);
         return new BM25Index(client, new HandleCell(response.Handle, true, "BM25Index"), null, null);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<BM25Index> CreateAsync(Client client, Bm25CreateRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<BM25Index> CreateAsync(IshClient client, Bm25CreateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
-    public static BM25Index Attach(Client client, string handle) =>
+    public static BM25Index Attach(IshClient client, string handle) =>
         new(client, new HandleCell(handle, true, "BM25Index"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -4780,28 +4780,28 @@ public sealed class BM25Index : IDisposable, IAsyncDisposable
 /// <summary>The Plan class: plan.</summary>
 public sealed class Plan : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
-    private Plan(Client client, HandleCell handle, object? options, object? created)
+    private Plan(IshClient client, HandleCell handle, object? options, object? created)
     {
         _client = client;
         _handle = handle;
     }
 
     /// <summary>Creates the handle (`plan.create`) and owns it.</summary>
-    public static Plan Create(Client client, PlanCreateRequest request, CancellationToken cancellationToken = default)
+    public static Plan Create(IshClient client, PlanCreateRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<PlanCreateResponse>("plan.create", request, cancellationToken);
         return new Plan(client, new HandleCell(response.Handle, true, "Plan"), null, null);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<Plan> CreateAsync(Client client, PlanCreateRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<Plan> CreateAsync(IshClient client, PlanCreateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
-    public static Plan Attach(Client client, string handle) =>
+    public static Plan Attach(IshClient client, string handle) =>
         new(client, new HandleCell(handle, true, "Plan"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -4876,11 +4876,11 @@ public sealed class Plan : IDisposable, IAsyncDisposable
 /// <summary>The ContextCompactor class: has no handle.</summary>
 public sealed class ContextCompactor : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
     /// <summary>A ContextCompactor of this client: it needs no handle.</summary>
-    public ContextCompactor(Client client)
+    public ContextCompactor(IshClient client)
     {
         _client = client;
         _handle = new HandleCell("", false, "ContextCompactor");
@@ -4924,28 +4924,28 @@ public sealed class ContextCompactor : IDisposable, IAsyncDisposable
 /// <summary>The AsyncJobStore class: async_jobs.</summary>
 public sealed class AsyncJobStore : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
-    private AsyncJobStore(Client client, HandleCell handle, object? options, object? created)
+    private AsyncJobStore(IshClient client, HandleCell handle, object? options, object? created)
     {
         _client = client;
         _handle = handle;
     }
 
     /// <summary>Creates the handle (`async_jobs.create`) and owns it.</summary>
-    public static AsyncJobStore Create(Client client, AsyncJobsCreateRequest request, CancellationToken cancellationToken = default)
+    public static AsyncJobStore Create(IshClient client, AsyncJobsCreateRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<AsyncJobsCreateResponse>("async_jobs.create", request, cancellationToken);
         return new AsyncJobStore(client, new HandleCell(response.Handle, true, "AsyncJobStore"), null, null);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<AsyncJobStore> CreateAsync(Client client, AsyncJobsCreateRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<AsyncJobStore> CreateAsync(IshClient client, AsyncJobsCreateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
-    public static AsyncJobStore Attach(Client client, string handle) =>
+    public static AsyncJobStore Attach(IshClient client, string handle) =>
         new(client, new HandleCell(handle, true, "AsyncJobStore"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -5163,11 +5163,11 @@ public sealed class AsyncJobStore : IDisposable, IAsyncDisposable
 /// <summary>The PromptAssembler class: has no handle.</summary>
 public sealed class PromptAssembler : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
     /// <summary>A PromptAssembler of this client: it needs no handle.</summary>
-    public PromptAssembler(Client client)
+    public PromptAssembler(IshClient client)
     {
         _client = client;
         _handle = new HandleCell("", false, "PromptAssembler");
@@ -5211,11 +5211,11 @@ public sealed class PromptAssembler : IDisposable, IAsyncDisposable
 /// <summary>The SubagentSupport class: has no handle.</summary>
 public sealed class SubagentSupport : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
     /// <summary>A SubagentSupport of this client: it needs no handle.</summary>
-    public SubagentSupport(Client client)
+    public SubagentSupport(IshClient client)
     {
         _client = client;
         _handle = new HandleCell("", false, "SubagentSupport");
@@ -5319,11 +5319,11 @@ public sealed class SubagentSupport : IDisposable, IAsyncDisposable
 /// <summary>The WebTools class: has no handle.</summary>
 public sealed class WebTools : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
     /// <summary>A WebTools of this client: it needs no handle.</summary>
-    public WebTools(Client client)
+    public WebTools(IshClient client)
     {
         _client = client;
         _handle = new HandleCell("", false, "WebTools");
@@ -5377,11 +5377,11 @@ public sealed class WebTools : IDisposable, IAsyncDisposable
 /// <summary>The CodeEvaluator class: has no handle.</summary>
 public sealed class CodeEvaluator : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
     /// <summary>A CodeEvaluator of this client: it needs no handle.</summary>
-    public CodeEvaluator(Client client)
+    public CodeEvaluator(IshClient client)
     {
         _client = client;
         _handle = new HandleCell("", false, "CodeEvaluator");
@@ -5436,17 +5436,17 @@ public sealed class CodeEvaluator : IDisposable, IAsyncDisposable
 /// <summary>The TransactionalSideEffect class: uses the handle of persistence.</summary>
 public sealed class TransactionalSideEffect : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
-    private TransactionalSideEffect(Client client, HandleCell handle, object? options, object? created)
+    private TransactionalSideEffect(IshClient client, HandleCell handle, object? options, object? created)
     {
         _client = client;
         _handle = handle;
     }
 
     /// <summary>Borrows a handle another class owns; `Close` never releases it.</summary>
-    public static TransactionalSideEffect Borrow(Client client, string handle) =>
+    public static TransactionalSideEffect Borrow(IshClient client, string handle) =>
         new(client, new HandleCell(handle, false, "TransactionalSideEffect"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -5512,28 +5512,28 @@ public sealed class TransactionalSideEffect : IDisposable, IAsyncDisposable
 /// <summary>The MetricsInterceptor class: metrics.</summary>
 public sealed class MetricsInterceptor : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
-    private MetricsInterceptor(Client client, HandleCell handle, object? options, object? created)
+    private MetricsInterceptor(IshClient client, HandleCell handle, object? options, object? created)
     {
         _client = client;
         _handle = handle;
     }
 
     /// <summary>Creates the handle (`metrics.create`) and owns it.</summary>
-    public static MetricsInterceptor Create(Client client, MetricsCreateRequest request, CancellationToken cancellationToken = default)
+    public static MetricsInterceptor Create(IshClient client, MetricsCreateRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<MetricsCreateResponse>("metrics.create", request, cancellationToken);
         return new MetricsInterceptor(client, new HandleCell(response.Handle, true, "MetricsInterceptor"), null, null);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<MetricsInterceptor> CreateAsync(Client client, MetricsCreateRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<MetricsInterceptor> CreateAsync(IshClient client, MetricsCreateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
-    public static MetricsInterceptor Attach(Client client, string handle) =>
+    public static MetricsInterceptor Attach(IshClient client, string handle) =>
         new(client, new HandleCell(handle, true, "MetricsInterceptor"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -5617,11 +5617,11 @@ public sealed class MetricsInterceptor : IDisposable, IAsyncDisposable
 /// <summary>The OTelInterceptor class: otel_exporter.</summary>
 public sealed class OTelInterceptor : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
     private readonly OtelExporterCreateResponse? _created;
 
-    private OTelInterceptor(Client client, HandleCell handle, object? options, OtelExporterCreateResponse? created)
+    private OTelInterceptor(IshClient client, HandleCell handle, object? options, OtelExporterCreateResponse? created)
     {
         _client = client;
         _handle = handle;
@@ -5629,18 +5629,18 @@ public sealed class OTelInterceptor : IDisposable, IAsyncDisposable
     }
 
     /// <summary>Creates the handle (`otel.exporter.create`) and owns it.</summary>
-    public static OTelInterceptor Create(Client client, OtelExporterCreateRequest request, CancellationToken cancellationToken = default)
+    public static OTelInterceptor Create(IshClient client, OtelExporterCreateRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<OtelExporterCreateResponse>("otel.exporter.create", request, cancellationToken);
         return new OTelInterceptor(client, new HandleCell(response.Handle, true, "OTelInterceptor"), null, response);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<OTelInterceptor> CreateAsync(Client client, OtelExporterCreateRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<OTelInterceptor> CreateAsync(IshClient client, OtelExporterCreateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
-    public static OTelInterceptor Attach(Client client, string handle) =>
+    public static OTelInterceptor Attach(IshClient client, string handle) =>
         new(client, new HandleCell(handle, true, "OTelInterceptor"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -5737,11 +5737,11 @@ public sealed class OTelInterceptor : IDisposable, IAsyncDisposable
 /// <summary>The McpClient class: mcp_transport.</summary>
 public sealed class McpClient : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
     private readonly McpTransportStartResponse? _created;
 
-    private McpClient(Client client, HandleCell handle, object? options, McpTransportStartResponse? created)
+    private McpClient(IshClient client, HandleCell handle, object? options, McpTransportStartResponse? created)
     {
         _client = client;
         _handle = handle;
@@ -5749,18 +5749,18 @@ public sealed class McpClient : IDisposable, IAsyncDisposable
     }
 
     /// <summary>Creates the handle (`mcp.transport.start`) and owns it.</summary>
-    public static McpClient Create(Client client, McpTransportStartRequest request, CancellationToken cancellationToken = default)
+    public static McpClient Create(IshClient client, McpTransportStartRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<McpTransportStartResponse>("mcp.transport.start", request, cancellationToken);
         return new McpClient(client, new HandleCell(response.Handle, true, "McpClient"), null, response);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<McpClient> CreateAsync(Client client, McpTransportStartRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<McpClient> CreateAsync(IshClient client, McpTransportStartRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
-    public static McpClient Attach(Client client, string handle) =>
+    public static McpClient Attach(IshClient client, string handle) =>
         new(client, new HandleCell(handle, true, "McpClient"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -5900,28 +5900,28 @@ public sealed class McpClient : IDisposable, IAsyncDisposable
 /// <summary>The McpToolSet class: uses the handle of mcp_transport.</summary>
 public sealed class McpToolSet : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
-    private McpToolSet(Client client, HandleCell handle, object? options, object? created)
+    private McpToolSet(IshClient client, HandleCell handle, object? options, object? created)
     {
         _client = client;
         _handle = handle;
     }
 
     /// <summary>Creates the handle (`mcp.transport.start`) and owns it.</summary>
-    public static McpToolSet Create(Client client, McpTransportStartRequest request, CancellationToken cancellationToken = default)
+    public static McpToolSet Create(IshClient client, McpTransportStartRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<McpTransportStartResponse>("mcp.transport.start", request, cancellationToken);
         return new McpToolSet(client, new HandleCell(response.Handle, true, "McpToolSet"), null, null);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<McpToolSet> CreateAsync(Client client, McpTransportStartRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<McpToolSet> CreateAsync(IshClient client, McpTransportStartRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Borrows a handle another class owns; `Close` never releases it.</summary>
-    public static McpToolSet Borrow(Client client, string handle) =>
+    public static McpToolSet Borrow(IshClient client, string handle) =>
         new(client, new HandleCell(handle, false, "McpToolSet"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -5964,11 +5964,11 @@ public sealed class McpToolSet : IDisposable, IAsyncDisposable
 /// <summary>The ModelProviders class: has no handle.</summary>
 public sealed class ModelProviders : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
     /// <summary>A ModelProviders of this client: it needs no handle.</summary>
-    public ModelProviders(Client client)
+    public ModelProviders(IshClient client)
     {
         _client = client;
         _handle = new HandleCell("", false, "ModelProviders");
@@ -6073,28 +6073,28 @@ public sealed class ModelProviders : IDisposable, IAsyncDisposable
 /// <summary>The RunnerRegisters class: runner_registers.</summary>
 public sealed class RunnerRegisters : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
-    private RunnerRegisters(Client client, HandleCell handle, object? options, object? created)
+    private RunnerRegisters(IshClient client, HandleCell handle, object? options, object? created)
     {
         _client = client;
         _handle = handle;
     }
 
     /// <summary>Creates the handle (`runner.registers.create`) and owns it.</summary>
-    public static RunnerRegisters Create(Client client, RunnerRegistersCreateRequest request, CancellationToken cancellationToken = default)
+    public static RunnerRegisters Create(IshClient client, RunnerRegistersCreateRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<RunnerRegistersCreateResponse>("runner.registers.create", request, cancellationToken);
         return new RunnerRegisters(client, new HandleCell(response.Handle, true, "RunnerRegisters"), null, null);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<RunnerRegisters> CreateAsync(Client client, RunnerRegistersCreateRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<RunnerRegisters> CreateAsync(IshClient client, RunnerRegistersCreateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
-    public static RunnerRegisters Attach(Client client, string handle) =>
+    public static RunnerRegisters Attach(IshClient client, string handle) =>
         new(client, new HandleCell(handle, true, "RunnerRegisters"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -6190,28 +6190,28 @@ public sealed class RunnerRegisters : IDisposable, IAsyncDisposable
 /// <summary>The McpServer class: mcp_server.</summary>
 public sealed class McpServer : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
-    private McpServer(Client client, HandleCell handle, object? options, object? created)
+    private McpServer(IshClient client, HandleCell handle, object? options, object? created)
     {
         _client = client;
         _handle = handle;
     }
 
     /// <summary>Creates the handle (`mcp.server.create`) and owns it.</summary>
-    public static McpServer Create(Client client, McpServerCreateRequest request, CancellationToken cancellationToken = default)
+    public static McpServer Create(IshClient client, McpServerCreateRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<McpServerCreateResponse>("mcp.server.create", request, cancellationToken);
         return new McpServer(client, new HandleCell(response.Handle, true, "McpServer"), null, null);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<McpServer> CreateAsync(Client client, McpServerCreateRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<McpServer> CreateAsync(IshClient client, McpServerCreateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
-    public static McpServer Attach(Client client, string handle) =>
+    public static McpServer Attach(IshClient client, string handle) =>
         new(client, new HandleCell(handle, true, "McpServer"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -6278,7 +6278,7 @@ public sealed class McpServer : IDisposable, IAsyncDisposable
         request = request with { Handle = _handle.Id() };
         var names = handlers.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
         var routes = handlers.ToDictionary(h => h.Key, h => h.Value.AsRoute());
-        return new Prepared("ish_ffi_call_with_completion_handlers", Client.HandlersPayload("mcp.server.handle", request, names), routes, null, 0);
+        return new Prepared("ish_ffi_call_with_completion_handlers", IshClient.HandlersPayload("mcp.server.handle", request, names), routes, null, 0);
     }
 
     /// <summary>Runs `mcp.server.serve_stdio` with one host handler per registered name (the names `Register` answered).</summary>
@@ -6300,35 +6300,35 @@ public sealed class McpServer : IDisposable, IAsyncDisposable
         request = request with { Handle = _handle.Id() };
         var names = handlers.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
         var routes = handlers.ToDictionary(h => h.Key, h => h.Value.AsRoute());
-        return new Prepared("ish_ffi_call_with_completion_handlers", Client.HandlersPayload("mcp.server.serve_stdio", request, names), routes, null, 0);
+        return new Prepared("ish_ffi_call_with_completion_handlers", IshClient.HandlersPayload("mcp.server.serve_stdio", request, names), routes, null, 0);
     }
 }
 
 /// <summary>The WorkflowGraphBuilder class: workflow_graph.</summary>
 public sealed class WorkflowGraphBuilder : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
-    private WorkflowGraphBuilder(Client client, HandleCell handle, object? options, object? created)
+    private WorkflowGraphBuilder(IshClient client, HandleCell handle, object? options, object? created)
     {
         _client = client;
         _handle = handle;
     }
 
     /// <summary>Creates the handle (`workflow.graph.create`) and owns it.</summary>
-    public static WorkflowGraphBuilder Create(Client client, WorkflowGraphCreateRequest request, CancellationToken cancellationToken = default)
+    public static WorkflowGraphBuilder Create(IshClient client, WorkflowGraphCreateRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<WorkflowGraphCreateResponse>("workflow.graph.create", request, cancellationToken);
         return new WorkflowGraphBuilder(client, new HandleCell(response.Handle, true, "WorkflowGraphBuilder"), null, null);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<WorkflowGraphBuilder> CreateAsync(Client client, WorkflowGraphCreateRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<WorkflowGraphBuilder> CreateAsync(IshClient client, WorkflowGraphCreateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
-    public static WorkflowGraphBuilder Attach(Client client, string handle) =>
+    public static WorkflowGraphBuilder Attach(IshClient client, string handle) =>
         new(client, new HandleCell(handle, true, "WorkflowGraphBuilder"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -6445,28 +6445,28 @@ public sealed class WorkflowGraphBuilder : IDisposable, IAsyncDisposable
 /// <summary>The A2ARouter class: a2a.</summary>
 public sealed class A2ARouter : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
-    private A2ARouter(Client client, HandleCell handle, object? options, object? created)
+    private A2ARouter(IshClient client, HandleCell handle, object? options, object? created)
     {
         _client = client;
         _handle = handle;
     }
 
     /// <summary>Creates the handle (`a2a.create`) and owns it.</summary>
-    public static A2ARouter Create(Client client, A2aCreateRequest request, CancellationToken cancellationToken = default)
+    public static A2ARouter Create(IshClient client, A2aCreateRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<A2aCreateResponse>("a2a.create", request, cancellationToken);
         return new A2ARouter(client, new HandleCell(response.Handle, true, "A2ARouter"), null, null);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<A2ARouter> CreateAsync(Client client, A2aCreateRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<A2ARouter> CreateAsync(IshClient client, A2aCreateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
-    public static A2ARouter Attach(Client client, string handle) =>
+    public static A2ARouter Attach(IshClient client, string handle) =>
         new(client, new HandleCell(handle, true, "A2ARouter"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -6610,35 +6610,35 @@ public sealed class A2ARouter : IDisposable, IAsyncDisposable
         request = request with { Handle = _handle.Id() };
         var names = handlers.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
         var routes = handlers.ToDictionary(h => h.Key, h => h.Value.AsRoute());
-        return new Prepared("ish_ffi_call_with_completion_handlers", Client.HandlersPayload("a2a.message.send", request, names), routes, null, 0);
+        return new Prepared("ish_ffi_call_with_completion_handlers", IshClient.HandlersPayload("a2a.message.send", request, names), routes, null, 0);
     }
 }
 
 /// <summary>The ACPServer class: acp.</summary>
 public sealed class ACPServer : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
-    private ACPServer(Client client, HandleCell handle, object? options, object? created)
+    private ACPServer(IshClient client, HandleCell handle, object? options, object? created)
     {
         _client = client;
         _handle = handle;
     }
 
     /// <summary>Creates the handle (`acp.create`) and owns it.</summary>
-    public static ACPServer Create(Client client, AcpCreateRequest request, CancellationToken cancellationToken = default)
+    public static ACPServer Create(IshClient client, AcpCreateRequest request, CancellationToken cancellationToken = default)
     {
         var response = client.Call<AcpCreateResponse>("acp.create", request, cancellationToken);
         return new ACPServer(client, new HandleCell(response.Handle, true, "ACPServer"), null, null);
     }
 
     /// <summary>The async form of `Create`.</summary>
-    public static Task<ACPServer> CreateAsync(Client client, AcpCreateRequest request, CancellationToken cancellationToken = default) =>
+    public static Task<ACPServer> CreateAsync(IshClient client, AcpCreateRequest request, CancellationToken cancellationToken = default) =>
         Task.Run(() => Create(client, request, cancellationToken));
 
     /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
-    public static ACPServer Attach(Client client, string handle) =>
+    public static ACPServer Attach(IshClient client, string handle) =>
         new(client, new HandleCell(handle, true, "ACPServer"), null, null);
 
     /// <summary>The handle this class is bound to.</summary>
@@ -6717,7 +6717,7 @@ public sealed class ACPServer : IDisposable, IAsyncDisposable
         request = request with { Handle = _handle.Id() };
         var names = handlers.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
         var routes = handlers.ToDictionary(h => h.Key, h => h.Value.AsRoute());
-        return new Prepared("ish_ffi_call_with_completion_handlers", Client.HandlersPayload("acp.serve_rpc", request, names), routes, null, 0);
+        return new Prepared("ish_ffi_call_with_completion_handlers", IshClient.HandlersPayload("acp.serve_rpc", request, names), routes, null, 0);
     }
 }
 

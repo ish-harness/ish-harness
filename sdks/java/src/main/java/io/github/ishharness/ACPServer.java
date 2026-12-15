@@ -10,27 +10,27 @@ import java.util.concurrent.CompletableFuture;
 
 /** The ACPServer class: acp. */
 public final class ACPServer implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
 
-  private ACPServer(Client client, HandleCell handle) {
+  private ACPServer(IshClient client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Creates the handle (`acp.create`) and owns it. */
-  public static ACPServer create(Client client, AcpCreateRequest request) {
+  public static ACPServer create(IshClient client, AcpCreateRequest request) {
     AcpCreateResponse response = client.call("acp.create", Json.enc(request, AcpCreateRequest::encode), AcpCreateResponse::decode);
     return new ACPServer(client, new HandleCell(client, response.handle(), true, "ACPServer"));
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<ACPServer> createAsync(Client client, AcpCreateRequest request) {
+  public static CompletableFuture<ACPServer> createAsync(IshClient client, AcpCreateRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static ACPServer attach(Client client, String handle) {
+  public static ACPServer attach(IshClient client, String handle) {
     return new ACPServer(client, new HandleCell(client, handle, true, "ACPServer"));
   }
 

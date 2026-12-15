@@ -10,16 +10,16 @@ import java.util.concurrent.CompletableFuture;
 
 /** The ContextCompactor class: has no handle of its own. */
 public final class ContextCompactor implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
 
-  private ContextCompactor(Client client, HandleCell handle) {
+  private ContextCompactor(IshClient client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** A ContextCompactor over the client: it has no handle of its own, so `close` releases nothing. */
-  public ContextCompactor(Client client) {
+  public ContextCompactor(IshClient client) {
     this(client, new HandleCell(client, "", false, "ContextCompactor"));
   }
 

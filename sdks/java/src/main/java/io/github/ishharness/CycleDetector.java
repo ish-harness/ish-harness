@@ -10,27 +10,27 @@ import java.util.concurrent.CompletableFuture;
 
 /** The CycleDetector class: cycle_detector. */
 public final class CycleDetector implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
 
-  private CycleDetector(Client client, HandleCell handle) {
+  private CycleDetector(IshClient client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Creates the handle (`cycle_detector.create`) and owns it. */
-  public static CycleDetector create(Client client, CycleDetectorCreateRequest request) {
+  public static CycleDetector create(IshClient client, CycleDetectorCreateRequest request) {
     CycleDetectorCreateResponse response = client.call("cycle_detector.create", Json.enc(request, CycleDetectorCreateRequest::encode), CycleDetectorCreateResponse::decode);
     return new CycleDetector(client, new HandleCell(client, response.handle(), true, "CycleDetector"));
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<CycleDetector> createAsync(Client client, CycleDetectorCreateRequest request) {
+  public static CompletableFuture<CycleDetector> createAsync(IshClient client, CycleDetectorCreateRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static CycleDetector attach(Client client, String handle) {
+  public static CycleDetector attach(IshClient client, String handle) {
     return new CycleDetector(client, new HandleCell(client, handle, true, "CycleDetector"));
   }
 

@@ -17,7 +17,7 @@ var streamForms = []string{"stream", "stream_async", "stream_to", "stream_to_asy
 	"stream_sse_to", "stream_sse_to_async"}
 
 // agentStreamForms: every stream form on the Agent and on the client: one Rust pull stream.
-func agentStreamForms(c ish.Client) any {
+func agentStreamForms(c ish.IshClient) any {
 	events := callForm(c, "stream")
 	frames := callForm(c, "stream_sse")
 	content := callForm(c, "run")
@@ -41,7 +41,7 @@ func agentStreamForms(c ish.Client) any {
 
 // agentPolicyForms: run/stream with a policy, blocking and async, on the Agent and the client; the number of policy
 // requests Rust makes in one run (literal arguments sanitized).
-func agentPolicyForms(c ish.Client) any {
+func agentPolicyForms(c ish.IshClient) any {
 	request := map[string]any{"user_prompt": "go", "tools": []any{a_tool("echo", "Echo a value")},
 		"sanitize_literal_arguments": true}
 	s := echoScript(allow)
@@ -62,7 +62,7 @@ func agentPolicyForms(c ish.Client) any {
 // hostHandlerForms: every host handler kind answered synchronously or asynchronously, in a blocking and in an
 // asynchronous call. One completion protocol in Rust for every kind: a pending answer in a blocking call is rejected
 // and ends the call with async_handler_in_sync_call; otherwise the run completes.
-func hostHandlerForms(c ish.Client) any {
+func hostHandlerForms(c ish.IshClient) any {
 	kinds := []string{"tool", "workflow", "subagent", "model", "lifecycle", "policy", "persistence"}
 	completed := a_get(asyncToolRun(c, false), "data", "content")
 	rejected := asyncToolRun(c, true)["code"]
@@ -80,7 +80,7 @@ func hostHandlerForms(c ish.Client) any {
 
 // callableRequirements: what Rust answers when the host reports it was given no callable handler or generate function
 // (operation host.value.require, rule callable); every SDK reports the same fact and raises this error.
-func callableRequirements(c ish.Client) any {
+func callableRequirements(c ish.IshClient) any {
 	refused := func(role string) any {
 		out := a_call(c, "host.value.require", map[string]any{"rule": "callable", "name": role, "kind": "null"})
 		return map[string]any{"code": out["code"], "message": out["error"]}
@@ -90,7 +90,7 @@ func callableRequirements(c ish.Client) any {
 
 // hostArgumentChecks: what Rust answers when the host reports a value it cannot hand over (a wrong sandbox, a host
 // provider given as a model, an option no primitive takes); every SDK reports the same facts and raises these errors.
-func hostArgumentChecks(c ish.Client) any {
+func hostArgumentChecks(c ish.IshClient) any {
 	refused := func(op string, payload map[string]any) any {
 		out := a_call(c, op, payload)
 		return map[string]any{"code": out["code"], "message": out["error"]}

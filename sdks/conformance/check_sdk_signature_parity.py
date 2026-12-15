@@ -41,7 +41,6 @@ from sdk_signature_model import SDKS, key  # noqa: E402
 ROOT = sm.ROOT
 ERROR_CODES = ROOT / "crates/ish-core/schemas/error-codes.json"
 HOLDERS = {"csharp": "functions", "java": "functions"}  # C# and Java have no free functions: the static class `Functions`
-CLIENT = "client"  # the decided name of the client class (Client) in every SDK
 RAW_JSON = {"json", "map<string,json>", "list<json>", "inline-object", "void-json"}
 GLOBAL_CLIENT = re.compile(r"(?i)(default|global|current|shared|ambient)_?client|set_?default|configure(client)?$|^init$")
 STREAM_REQUIRED = ("iter", "aiter", "result", "close")
@@ -53,6 +52,7 @@ OPEN_STRING_SHAPE = "open-string"
 # The members runtime.json itself prescribes (the client's open/close/is_closed/abi_version, the stream's next/request/result/close)
 # have their own decided shape, so the request/response rule does not apply to them and the stream may carry next and request.
 RUNTIME = json.loads((ROOT / "sdks/generator/describe/runtime.json").read_text(encoding="utf-8"))
+CLIENT = key(RUNTIME["client"]["type"])  # the client class, named once in runtime.json, is the same in every SDK
 STREAM_MEMBERS = {m["name"] for m in RUNTIME["streams"]["methods"]}
 # The operations whose Rust response is not an object (the description gives them no response type): the SDK returns the raw JSON value
 # in every language (a wrapper type would be an SDK-only type). Client methods and the facade methods that run such an operation.

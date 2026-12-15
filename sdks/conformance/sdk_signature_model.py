@@ -5,7 +5,7 @@ can compare *signatures*, not names. The only differences it erases are the ones
 ALLOWED below, kept small and explicit:
 
   casing       every name compares by its lower-case alphanumerics (snake_case, camelCase, PascalCase and UPPER_SNAKE of one
-               name are one name); Go drops the package name; Go/Rust `Error` is `IshError` (the client is `Client` in every SDK); a C# interface
+               name are one name); Go drops the package name; Go/Rust `Error` is `IshError` (the client is `IshClient` in every SDK); a C# interface
                has an `I` prefix; `...Error` (Python, TypeScript, Go) and `...Exception` (C#, Java) are one error.
   async        a call's async form is `<name>Async` (`<name>_async`) returning the language's future (coroutine, Promise,
                *Future, Task/ValueTask, CompletableFuture); the future is unwrapped, the result type is what is compared.
@@ -44,7 +44,7 @@ SDKS = (*base.SDKS, "rust")
 LOCKS = base.LOCKS
 
 ALLOWED = {
-    "casing": "names compare by lower-case alphanumerics; Go drops its package prefix; Go/Rust Error is IshError (the client is Client in every SDK); "
+    "casing": "names compare by lower-case alphanumerics; Go drops its package prefix; Go/Rust Error is IshError (the client is IshClient in every SDK); "
               "C# interfaces drop the I prefix; Error (Python, TypeScript, Go) and Exception (C#, Java) are one error suffix",
     "async": "<name>Async returns the language future; the future is unwrapped before comparison",
     "cancellation": "the cancellation parameter of each language is not an option",

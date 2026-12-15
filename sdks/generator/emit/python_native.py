@@ -101,7 +101,7 @@ _PROCESS = _Process()
 
 
 def native_library() -> Any:
-    """The loaded library (`Client.open` loads it)."""
+    """The loaded library (`%%CLIENT%%.open` loads it)."""
     return _PROCESS.library
 
 

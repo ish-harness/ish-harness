@@ -10,29 +10,29 @@ import java.util.concurrent.CompletableFuture;
 
 /** The AgentsMdMemory class: agents_md. */
 public final class AgentsMdMemory implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
   private final AgentsMdCreateResponse created;
 
-  private AgentsMdMemory(Client client, HandleCell handle, AgentsMdCreateResponse created) {
+  private AgentsMdMemory(IshClient client, HandleCell handle, AgentsMdCreateResponse created) {
     this.client = client;
     this.handle = handle;
     this.created = created;
   }
 
   /** Creates the handle (`agents_md.create`) and owns it. */
-  public static AgentsMdMemory create(Client client, AgentsMdCreateRequest request) {
+  public static AgentsMdMemory create(IshClient client, AgentsMdCreateRequest request) {
     AgentsMdCreateResponse response = client.call("agents_md.create", Json.enc(request, AgentsMdCreateRequest::encode), AgentsMdCreateResponse::decode);
     return new AgentsMdMemory(client, new HandleCell(client, response.handle(), true, "AgentsMdMemory"), response);
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<AgentsMdMemory> createAsync(Client client, AgentsMdCreateRequest request) {
+  public static CompletableFuture<AgentsMdMemory> createAsync(IshClient client, AgentsMdCreateRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static AgentsMdMemory attach(Client client, String handle) {
+  public static AgentsMdMemory attach(IshClient client, String handle) {
     return new AgentsMdMemory(client, new HandleCell(client, handle, true, "AgentsMdMemory"), null);
   }
 

@@ -18,9 +18,9 @@ Open an explicit client and call any Rust operation through its typed method. Th
 ```java
 import io.github.ishharness.ClientOptions;
 import io.github.ishharness.CryptoSha256Request;
-import io.github.ishharness.Client;
+import io.github.ishharness.IshClient;
 
-try (Client ish = Client.open(new ClientOptions())) {
+try (IshClient ish = IshClient.open(new ClientOptions())) {
     var digest = ish.cryptoSha256(new CryptoSha256Request().withText("hello"));
     System.out.println(digest.sha256());
 }
@@ -34,12 +34,12 @@ import io.github.ishharness.AgentHandlers;
 import io.github.ishharness.AgentRunRequest;
 import io.github.ishharness.ClientOptions;
 import io.github.ishharness.HostTool;
-import io.github.ishharness.Client;
+import io.github.ishharness.IshClient;
 import io.github.ishharness.ToolDescriptor;
 import io.github.ishharness.ToolHandler;
 import java.util.List;
 
-try (Client ish = Client.open(new ClientOptions())) {
+try (IshClient ish = IshClient.open(new ClientOptions())) {
     ToolHandler weather = ToolHandler.blocking((name, arguments, cancel) -> new ObjectMapper().valueToTree("Sunny"));
     ToolDescriptor descriptor = new ToolDescriptor()
         .withName("weather")

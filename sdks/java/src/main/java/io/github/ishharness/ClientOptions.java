@@ -4,7 +4,7 @@ package io.github.ishharness;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Options of `Client.open`. */
+/** Options of `IshClient.open`. */
 public record ClientOptions(Optional<String> nativeLibrary) {
   /**
    * A ClientOptions with every member given, in declared order.

@@ -10,7 +10,7 @@ from ish import *
 
 @pytest.fixture
 def client():
-    c = Client.open(ClientOptions())
+    c = IshClient.open(ClientOptions())
     yield c
     c.close()
 
@@ -21,7 +21,7 @@ def test_an_operation_returns_its_typed_response(client):
 
 
 def test_a_closed_client_fails_with_rusts_error():
-    c = Client.open(ClientOptions())
+    c = IshClient.open(ClientOptions())
     c.close()
     c.close()
     with pytest.raises(IshError) as caught:

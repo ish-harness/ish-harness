@@ -10,27 +10,27 @@ import java.util.concurrent.CompletableFuture;
 
 /** The McpServer class: mcp_server. */
 public final class McpServer implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
 
-  private McpServer(Client client, HandleCell handle) {
+  private McpServer(IshClient client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Creates the handle (`mcp.server.create`) and owns it. */
-  public static McpServer create(Client client, McpServerCreateRequest request) {
+  public static McpServer create(IshClient client, McpServerCreateRequest request) {
     McpServerCreateResponse response = client.call("mcp.server.create", Json.enc(request, McpServerCreateRequest::encode), McpServerCreateResponse::decode);
     return new McpServer(client, new HandleCell(client, response.handle(), true, "McpServer"));
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<McpServer> createAsync(Client client, McpServerCreateRequest request) {
+  public static CompletableFuture<McpServer> createAsync(IshClient client, McpServerCreateRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static McpServer attach(Client client, String handle) {
+  public static McpServer attach(IshClient client, String handle) {
     return new McpServer(client, new HandleCell(client, handle, true, "McpServer"));
   }
 

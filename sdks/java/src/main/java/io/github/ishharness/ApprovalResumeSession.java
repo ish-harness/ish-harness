@@ -10,27 +10,27 @@ import java.util.concurrent.CompletableFuture;
 
 /** The ApprovalResumeSession class: approval_session. */
 public final class ApprovalResumeSession implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
 
-  private ApprovalResumeSession(Client client, HandleCell handle) {
+  private ApprovalResumeSession(IshClient client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Creates the handle (`approval.resume.session.begin`) and owns it. */
-  public static ApprovalResumeSession create(Client client, ApprovalResumeSessionBeginRequest request) {
+  public static ApprovalResumeSession create(IshClient client, ApprovalResumeSessionBeginRequest request) {
     ApprovalResumeSessionBeginResponse response = client.call("approval.resume.session.begin", Json.enc(request, ApprovalResumeSessionBeginRequest::encode), ApprovalResumeSessionBeginResponse::decode);
     return new ApprovalResumeSession(client, new HandleCell(client, response.handle(), true, "ApprovalResumeSession"));
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<ApprovalResumeSession> createAsync(Client client, ApprovalResumeSessionBeginRequest request) {
+  public static CompletableFuture<ApprovalResumeSession> createAsync(IshClient client, ApprovalResumeSessionBeginRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static ApprovalResumeSession attach(Client client, String handle) {
+  public static ApprovalResumeSession attach(IshClient client, String handle) {
     return new ApprovalResumeSession(client, new HandleCell(client, handle, true, "ApprovalResumeSession"));
   }
 

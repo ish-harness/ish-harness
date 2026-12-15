@@ -71,10 +71,10 @@ class ClassesMixin:
             assert not f["properties"], n
             out.append(f"  private readonly cell: HandleCell;\n" + ("  private engine: ToolHandler | undefined = undefined;\n" if f["host_engine"] else "") + "\n")
             out.append(f"  /** A {n} over the client: it has no handle of its own, so `close` releases nothing and `handleId` fails with Rust's `handle_closed` error. */\n"
-                       f"  constructor(private readonly client: Client{', private readonly options: ' + n + 'Options' if has_opts else ''}) {{\n"
+                       f"  constructor(private readonly client: %%CLIENT%%{', private readonly options: ' + n + 'Options' if has_opts else ''}) {{\n"
                        f"    this.cell = new HandleCell(client.core, \"\", false, {lit(n)});\n  }}\n\n")
         else:
-            out.append("  private constructor(\n    private readonly client: Client,\n    private readonly cell: HandleCell,\n")
+            out.append("  private constructor(\n    private readonly client: %%CLIENT%%,\n    private readonly cell: HandleCell,\n")
             out.append(f"    private readonly options: {n}Options,\n" if has_opts else "")
             out.append(f"    private readonly created: {creator['response']} | undefined,\n" if f["properties"] else "")
             out.append("    private engine: ToolHandler | undefined,\n" if f["host_engine"] else "")
@@ -89,15 +89,15 @@ class ClassesMixin:
             handle = "handleOf(response.handle)" if optional else "response.handle"
             made = f"new {n}({ctor_args('true', 'response').format(h=handle)})"
             default = ""
-            out.append(f"  /** Creates the handle (`{creator['op']}`) and owns it. */\n  static create(client: Client, request: {rq}{default}{opts_param}): {n} {{\n"
+            out.append(f"  /** Creates the handle (`{creator['op']}`) and owns it. */\n  static create(client: %%CLIENT%%, request: {rq}{default}{opts_param}): {n} {{\n"
                        f"    const response = client.call({lit(creator['op'])}, request) as {rs};\n    return {made};\n  }}\n\n"
-                       f"  /** The asynchronous counterpart of `create`. */\n  static async createAsync(client: Client, request: {rq}{default}{opts_param}): Promise<{n}> {{\n"
+                       f"  /** The asynchronous counterpart of `create`. */\n  static async createAsync(client: %%CLIENT%%, request: {rq}{default}{opts_param}): Promise<{n}> {{\n"
                        f"    const response = (await client.callAsync({lit(creator['op'])}, request)) as {rs};\n    return {made};\n  }}\n\n")
         if f["handle_kind"]:
-            out.append(f"  /** Wraps a handle the host already holds; `close` releases it. */\n  static attach(client: Client, handle: string{opts_param}): {n} {{\n"
+            out.append(f"  /** Wraps a handle the host already holds; `close` releases it. */\n  static attach(client: %%CLIENT%%, handle: string{opts_param}): {n} {{\n"
                        f"    return new {n}({ctor_args('true', 'undefined').format(h='handle')});\n  }}\n\n")
         if f["uses_handle"]:
-            out.append(f"  /** Borrows a handle another class owns; `close` never releases it. */\n  static borrow(client: Client, handle: string{opts_param}): {n} {{\n"
+            out.append(f"  /** Borrows a handle another class owns; `close` never releases it. */\n  static borrow(client: %%CLIENT%%, handle: string{opts_param}): {n} {{\n"
                        f"    return new {n}({ctor_args('false', 'undefined').format(h='handle')});\n  }}\n\n")
         out.append("  /** The handle this class is bound to. */\n  handleId(): string {\n    return this.cell.id();\n  }\n\n"
                    "  /** Releases the handle when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error. */\n  close(): void {\n    this.cell.close();\n  }\n\n"
@@ -211,7 +211,7 @@ class ClassesMixin:
 
     def facades_ts(self) -> str:
         body = "".join(self.facade_ts(f) for f in self.d["facades"].values())
-        head = (BANNER + 'import type { Client } from "./client.js";\nimport type { ToolHandler } from "./handlers.js";\n'
+        head = (BANNER + 'import type { %%CLIENT%% } from "./client.js";\nimport type { ToolHandler } from "./handlers.js";\n'
                 'import { HandleCell, fill, defaults, handleOf, registeredNames, type Handlers } from "./runtime.js";\n' + self.type_imports(body) + "\n")
         return head + body
 
@@ -236,7 +236,7 @@ class ClassesMixin:
             methods.append(self.call_pair(m["name"], m["doc"], self.req_param(m["request"]), rt,
                                           f"    const response = this.client.call({lit(m['op'])}, {filled}) as {rs};\n",
                                           f"    const response = (await this.client.callAsync({lit(m['op'])}, {filled})) as {rs};\n", ack, extract))
-        return (doc(c["doc"]) + f"export class {n} {{\n  /** @internal */\n  constructor(\n    private readonly client: Client,\n    private readonly cell: HandleCell,\n    private readonly response: {c['response']},\n  ) {{}}\n\n  /** The typed open response, as Rust answered the open call. */\n  get opened(): {c['response']} {{\n    return this.response;\n  }}\n\n" +
+        return (doc(c["doc"]) + f"export class {n} {{\n  /** @internal */\n  constructor(\n    private readonly client: %%CLIENT%%,\n    private readonly cell: HandleCell,\n    private readonly response: {c['response']},\n  ) {{}}\n\n  /** The typed open response, as Rust answered the open call. */\n  get opened(): {c['response']} {{\n    return this.response;\n  }}\n\n" +
                 "  /** The handle of the opened object. */\n  handleId(): string {\n    return this.cell.id();\n  }\n\n"
                 "  /** Releases the handle; Rust ends the host session with its closed notice. Idempotent. */\n  close(): void {\n    this.cell.close();\n  }\n\n"
                 "  /** The asynchronous counterpart of `close`. */\n  async closeAsync(): Promise<void> {\n    await this.cell.closeAsync();\n  }\n\n" + "".join(methods).rstrip() + "\n}\n\n")
@@ -322,7 +322,7 @@ class ClassesMixin:
                 route_lines.append(f"    ...{by},")
         routes_text = "\n".join(route_lines)
         stream_event = self.tty(self.member("AgentStreamAdvanceResponse", "event")["type"])
-        text = BANNER + f'''import type {{ Client }} from "./client.js";
+        text = BANNER + f'''import type {{ %%CLIENT%% }} from "./client.js";
 import type {{ AgentHandlers, ToolHandler }} from "./handlers.js";
 import {{ Core, HandleCell, NativeToken, decode, drain, fill, openEnvelope, selectedRoute, spawn, StreamPump, type Call, type Handlers, type JsonObject, type Routable, makeCall }} from "./runtime.js";
 
@@ -390,7 +390,7 @@ export class AgentStream {{
   private ended = false;
 
   /** @internal */
-  constructor(private readonly client: Client, id: string, private readonly call: Call, private readonly signal: AbortSignal | undefined) {{
+  constructor(private readonly client: %%CLIENT%%, id: string, private readonly call: Call, private readonly signal: AbortSignal | undefined) {{
     this.cell = new HandleCell(client.core, id, true, "", "stream");
   }}
 
@@ -524,7 +524,7 @@ export class AgentStream {{
 }}
 
 /** @internal A stream over the composed run: it starts with the first pull. */
-export function streamOf(client: Client, id: string, composed: Composed, entry: string, signal: AbortSignal | undefined): AgentStream {{
+export function streamOf(client: %%CLIENT%%, id: string, composed: Composed, entry: string, signal: AbortSignal | undefined): AgentStream {{
   const call = {{ ...makeCall(client.core, entry, {{ ...composed.request, stream_handle: id }}, composed.routes, undefined, composed.mask, true), routed: client.core.retainedFor(composed.request) }};
   return new AgentStream(client, id, call, signal);
 }}

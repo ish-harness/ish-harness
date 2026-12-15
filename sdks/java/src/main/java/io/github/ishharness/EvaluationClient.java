@@ -10,16 +10,16 @@ import java.util.concurrent.CompletableFuture;
 
 /** The EvaluationClient class: has no handle of its own. */
 public final class EvaluationClient implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
 
-  private EvaluationClient(Client client, HandleCell handle) {
+  private EvaluationClient(IshClient client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** A EvaluationClient over the client: it has no handle of its own, so `close` releases nothing. */
-  public EvaluationClient(Client client) {
+  public EvaluationClient(IshClient client) {
     this(client, new HandleCell(client, "", false, "EvaluationClient"));
   }
 

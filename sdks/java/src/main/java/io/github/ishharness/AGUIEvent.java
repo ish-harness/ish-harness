@@ -10,18 +10,18 @@ import java.util.concurrent.CompletableFuture;
 
 /** The AGUIEvent class: has no handle of its own. */
 public final class AGUIEvent implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
   private final AGUIEventOptions options;
 
-  private AGUIEvent(Client client, HandleCell handle, AGUIEventOptions options) {
+  private AGUIEvent(IshClient client, HandleCell handle, AGUIEventOptions options) {
     this.client = client;
     this.handle = handle;
     this.options = Optional.ofNullable(options).orElseGet(() -> new AGUIEventOptions());
   }
 
   /** A AGUIEvent over the client: it has no handle of its own, so `close` releases nothing. */
-  public AGUIEvent(Client client, AGUIEventOptions options) {
+  public AGUIEvent(IshClient client, AGUIEventOptions options) {
     this(client, new HandleCell(client, "", false, "AGUIEvent"), options);
   }
 

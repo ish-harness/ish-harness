@@ -27,20 +27,20 @@ class SdkTest {
     return new AgentHandlers().withTools(tools).withModel(model);
   }
 
-  private static Client client() {
-    return Client.open(new ClientOptions());
+  private static IshClient client() {
+    return IshClient.open(new ClientOptions());
   }
 
   @Test
   void anOperationReturnsItsTypedResponse() {
-    Client c = client();
+    IshClient c = client();
     CryptoSha256Response response = c.cryptoSha256(new CryptoSha256Request().withText("abc"));
     assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", response.sha256());
   }
 
   @Test
   void aClosedClientFailsWithRustsError() {
-    Client c = client();
+    IshClient c = client();
     c.close();
     c.close();
     assertTrue(c.isClosed());
@@ -52,7 +52,7 @@ class SdkTest {
 
   @Test
   void rustRefusesANonFiniteNumberAndAnUnknownEnumValue() {
-    Client c = client();
+    IshClient c = client();
     AgentRunRequest nan = new AgentRunRequest().withTimeout(Double.NaN);
     IshException error = assertThrows(IshException.class, () -> c.agentRun(nan, new AgentHandlers(), null));
     assertEquals("invalid_argument", error.code);
@@ -63,7 +63,7 @@ class SdkTest {
 
   @Test
   void aFacadeOwnsItsHandleAndCloseIsIdempotent() {
-    Client c = client();
+    IshClient c = client();
     Scratchpad scratch = Scratchpad.create(c, new ScratchpadCreateRequest());
     assertFalse(scratch.handleId().isEmpty());
     scratch.close();
@@ -75,7 +75,7 @@ class SdkTest {
 
   @Test
   void theAsyncFormMatchesTheBlockingForm() throws Exception {
-    Client c = client();
+    IshClient c = client();
     CryptoSha256Request request = new CryptoSha256Request().withText("abc");
     CryptoSha256Response blocking = c.cryptoSha256(request);
     CryptoSha256Response asynchronous = c.cryptoSha256Async(request).get(30, TimeUnit.SECONDS);
@@ -100,7 +100,7 @@ class SdkTest {
 
   @Test
   void anAgentRunServesHostToolsAndAHostModel() {
-    Client c = client();
+    IshClient c = client();
     List<JsonNode> seen = new CopyOnWriteArrayList<>();
     ToolHandler tool = ToolHandler.blocking((name, arguments, cancel) -> {
       assertEquals("echo", name);
@@ -116,7 +116,7 @@ class SdkTest {
 
   @Test
   void anAsynchronousHandlerServesTheAsyncForm() throws Exception {
-    Client c = client();
+    IshClient c = client();
     ToolHandler tool = ToolHandler.asynchronous((name, arguments, cancel) -> CompletableFuture.completedFuture(MAPPER.getNodeFactory().textNode("async")));
     AgentHandlers handlers = handlers(List.of(echo(tool)), hostModel(new AtomicInteger()));
     AgentRunResponse response = c.agentRunAsync(new AgentRunRequest().withUserPrompt("go"), handlers, null).get(60, TimeUnit.SECONDS);
@@ -125,7 +125,7 @@ class SdkTest {
 
   @Test
   void aFailingHostToolReportsItsOwnMessage() {
-    Client c = client();
+    IshClient c = client();
     ToolHandler tool = ToolHandler.blocking((name, arguments, cancel) -> {
       throw new IllegalStateException("boom");
     });
@@ -139,7 +139,7 @@ class SdkTest {
 
   @Test
   void anAgentStreamIteratesEventsAndReturnsTheResult() {
-    Client c = client();
+    IshClient c = client();
     AgentHandlers handlers = handlers(List.of(), hostModel(new AtomicInteger(1)));
     try (AgentStream stream = c.agentStream(new AgentRunRequest().withUserPrompt("x"), handlers, null)) {
       List<Map<String, JsonNode>> events = new ArrayList<>();
@@ -151,7 +151,7 @@ class SdkTest {
 
   @Test
   void anAgentStreamIteratesAsynchronouslyThroughAPublisher() throws Exception {
-    Client c = client();
+    IshClient c = client();
     AgentHandlers handlers = handlers(List.of(), hostModel(new AtomicInteger(1)));
     try (AgentStream stream = c.agentStream(new AgentRunRequest().withUserPrompt("x"), handlers, null)) {
       CompletableFuture<List<Map<String, JsonNode>>> events = new CompletableFuture<>();
@@ -197,7 +197,7 @@ class SdkTest {
 
   @Test
   void aCancelledRunStopsItsHostCallback() throws Exception {
-    Client c = client();
+    IshClient c = client();
     Cancellation cancel = new Cancellation();
     CompletableFuture<Void> started = new CompletableFuture<>();
     CompletableFuture<Void> stopped = new CompletableFuture<>();

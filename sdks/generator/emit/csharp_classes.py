@@ -87,7 +87,7 @@ class ClassesMixin:
         opts_ty = f"{n}Options"
         opts_param = f", {opts_ty} options" if has_opts else ""
         created_ty = creator["response"] if f["properties"] else None
-        fields = ["    private readonly Client _client;\n", "    private readonly HandleCell _handle;\n"]
+        fields = ["    private readonly %%CLIENT%% _client;\n", "    private readonly HandleCell _handle;\n"]
         if has_opts:
             fields.append(f"    private readonly {opts_ty} _options;\n")
         if created_ty:
@@ -104,10 +104,10 @@ class ClassesMixin:
             ctor_init.append("        _created = created;")
         body = []
         if handleless:
-            body.append(f"    /// <summary>A {n} of this client: it needs no handle.</summary>\n    public {n}(Client client{opts_param})\n    {{\n"
+            body.append(f"    /// <summary>A {n} of this client: it needs no handle.</summary>\n    public {n}(%%CLIENT%% client{opts_param})\n    {{\n"
                         + "\n".join(x.replace("handle;", f"new HandleCell(\"\", false, {lit(n)});") for x in ctor_init) + "\n    }\n")
         else:
-            body.append(f"    private {n}(Client client, HandleCell handle, {opts_ty if has_opts else 'object?'} options, {(created_ty or 'object') + '?'} created)\n    {{\n" + "\n".join(ctor_init) + "\n    }\n")
+            body.append(f"    private {n}(%%CLIENT%% client, HandleCell handle, {opts_ty if has_opts else 'object?'} options, {(created_ty or 'object') + '?'} created)\n    {{\n" + "\n".join(ctor_init) + "\n    }\n")
         if creator:
             rq, rs = creator["request"], creator["response"]
             hf = self.fld(rs, "handle")
@@ -115,15 +115,15 @@ class ClassesMixin:
             _, optional = self.field_ty(self.T[rs], hf)
             handle_expr = f'response.{hm} ?? Errors.Host<string>(null, "the creator answered no handle")' if optional else f"response.{hm}"
             param, default = self.request_param(rq)
-            body.append(f"\n    /// <summary>Creates the handle (`{creator['op']}`) and owns it.</summary>\n    public static {n} Create(Client client, {param}{opts_param}, CancellationToken cancellationToken = default)\n    {{\n{default}"
+            body.append(f"\n    /// <summary>Creates the handle (`{creator['op']}`) and owns it.</summary>\n    public static {n} Create(%%CLIENT%% client, {param}{opts_param}, CancellationToken cancellationToken = default)\n    {{\n{default}"
                         f"        var response = client.Call<{rs}>({lit(creator['op'])}, request, cancellationToken);\n"
                         f"        return new {n}(client, new HandleCell({handle_expr}, true, {lit(n)}), {'options' if has_opts else 'null'}, {'response' if created_ty else 'null'});\n    }}\n\n"
-                        f"    /// <summary>The async form of `Create`.</summary>\n    public static Task<{n}> CreateAsync(Client client, {param}{opts_param}, CancellationToken cancellationToken = default) =>\n        Task.Run(() => Create(client, request{', options' if has_opts else ''}, cancellationToken));\n")
+                        f"    /// <summary>The async form of `Create`.</summary>\n    public static Task<{n}> CreateAsync(%%CLIENT%% client, {param}{opts_param}, CancellationToken cancellationToken = default) =>\n        Task.Run(() => Create(client, request{', options' if has_opts else ''}, cancellationToken));\n")
         if f["handle_kind"]:
-            body.append(f"\n    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>\n    public static {n} Attach(Client client, string handle{opts_param}) =>\n"
+            body.append(f"\n    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>\n    public static {n} Attach(%%CLIENT%% client, string handle{opts_param}) =>\n"
                         f"        new(client, new HandleCell(handle, true, {lit(n)}), {'options' if has_opts else 'null'}, null);\n")
         if f["uses_handle"]:
-            body.append(f"\n    /// <summary>Borrows a handle another class owns; `Close` never releases it.</summary>\n    public static {n} Borrow(Client client, string handle{opts_param}) =>\n"
+            body.append(f"\n    /// <summary>Borrows a handle another class owns; `Close` never releases it.</summary>\n    public static {n} Borrow(%%CLIENT%% client, string handle{opts_param}) =>\n"
                         f"        new(client, new HandleCell(handle, false, {lit(n)}), {'options' if has_opts else 'null'}, null);\n")
         body.append(f"\n    /// <summary>The handle this class is bound to.</summary>\n    public string HandleId() => _handle.Id();\n\n"
                     f"    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>\n    public void Close() => _handle.Close();\n\n"
@@ -196,7 +196,7 @@ class ClassesMixin:
             src = f"({camel(h)} ?? _engine)" if f["host_engine"] == h else camel(h)
             routes += f"        if ({src} is {{ }} {camel(h)}Handler)\n        {{\n            routes[{lit(h)}] = {camel(h)}Handler.AsRoute();\n            names.Add({lit(h)});\n        }}\n"
         prepare = (f"    private Prepared {n}Prepare({rq} request{decl_params})\n    {{\n{fills}{clear}        var routes = new Dictionary<string, Route>();\n        var names = new List<string>();\n{routes}"
-                   f"        return new Prepared(\"ish_ffi_call_with_completion_handlers\", Client.HandlersPayload({lit(m['op'])}, request, names), routes, null, 0);\n    }}\n")
+                   f"        return new Prepared(\"ish_ffi_call_with_completion_handlers\", %%CLIENT%%.HandlersPayload({lit(m['op'])}, request, names), routes, null, 0);\n    }}\n")
         param, default = self.request_param(rq)
         blocking_ret, async_ret = ("void", "Task") if rt is None else (rt, f"Task<{rt}>")
         tail = "" if rt is None else f"        return {extract};\n"
@@ -250,7 +250,7 @@ class ClassesMixin:
         prepare = (f"    private Prepared {n}Prepare({rq} request, IReadOnlyDictionary<string, ToolHandler> handlers)\n    {{\n{fills}"
                    "        var names = handlers.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();\n"
                    "        var routes = handlers.ToDictionary(h => h.Key, h => h.Value.AsRoute());\n"
-                   f"        return new Prepared(\"ish_ffi_call_with_completion_handlers\", Client.HandlersPayload({lit(m['op'])}, request, names), routes, null, 0);\n    }}\n")
+                   f"        return new Prepared(\"ish_ffi_call_with_completion_handlers\", %%CLIENT%%.HandlersPayload({lit(m['op'])}, request, names), routes, null, 0);\n    }}\n")
         blocking_ret, async_ret = ("void", "Task") if rt is None else (rt, f"Task<{rt}>")
         tail = "" if rt is None else f"        return {extract};\n"
         return (doc(f"Runs `{m['op']}` with one host handler per registered name (the names `Register` answered).", "    ")
@@ -310,8 +310,8 @@ class ClassesMixin:
         names = (f"handlers.Keys{listed}.OrderBy(k => k, StringComparer.Ordinal).ToList()" if names_ty["k"] == "string"
                  else f"handlers.Keys{listed}.OrderBy(k => k, StringComparer.Ordinal).Select(k => new {names_ty['name']}(k)).ToList()")
         names_member = member(names_field["name"], c["request"])
-        cls = (doc(c["doc"]) + f"public sealed class {n} : IDisposable, IAsyncDisposable\n{{\n    private readonly Client _client;\n    private readonly HandleCell _handle;\n\n"
-               f"    internal {n}(Client client, HandleCell handle, {creator_resp} opened)\n    {{\n        _client = client;\n        _handle = handle;\n        Opened = opened;\n    }}\n\n"
+        cls = (doc(c["doc"]) + f"public sealed class {n} : IDisposable, IAsyncDisposable\n{{\n    private readonly %%CLIENT%% _client;\n    private readonly HandleCell _handle;\n\n"
+               f"    internal {n}(%%CLIENT%% client, HandleCell handle, {creator_resp} opened)\n    {{\n        _client = client;\n        _handle = handle;\n        Opened = opened;\n    }}\n\n"
                f"    /// <summary>The typed answer of the open call, as Rust answered it.</summary>\n    public {creator_resp} Opened {{ get; }}\n\n"
                f"    /// <summary>The handle of the opened object.</summary>\n    public string HandleId() => _handle.Id();\n\n"
                f"    /// <summary>Releases the handle (`handle.close`); Rust ends the host session with its closed notice. Idempotent.</summary>\n    public void Close() => _handle.Close();\n\n"
@@ -355,7 +355,7 @@ class ClassesMixin:
             openers.append(opener)
         event_ty = self.cs(self.fld("AgentStreamAdvanceResponse", "event")["type"])
         compose = tpl((HERE / "csharp" / "Compose.cs").read_text(encoding="utf-8"), mask_table=mask_table)
-        return (BANNER + USINGS + f'''public sealed partial class Client
+        return (BANNER + USINGS + f'''public sealed partial class %%CLIENT%%
 {{
 {compose}
     /// <summary>Runs the agent (`agent.run`): the request, the handlers and the cancellation token.</summary>
@@ -401,12 +401,12 @@ class ClassesMixin:
 /// <summary>One Rust pull stream of an agent run: synchronous iteration, asynchronous iteration, `Result` and `Close`.</summary>
 public sealed class AgentStream : IEnumerable<{event_ty}>, IAsyncEnumerable<{event_ty}>, IDisposable, IAsyncDisposable
 {{
-    private readonly Client _client;
+    private readonly %%CLIENT%% _client;
     private readonly HandleCell _stream;
     private readonly Task<string> _done;
     private int _ended;
 
-    internal AgentStream(Client client, HandleCell stream, Task<string> done)
+    internal AgentStream(%%CLIENT%% client, HandleCell stream, Task<string> done)
     {{
         _client = client;
         _stream = stream;

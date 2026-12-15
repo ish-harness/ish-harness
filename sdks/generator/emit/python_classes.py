@@ -80,20 +80,20 @@ class ClassesMixin:
         body = []
         if creator:
             rq, rs = creator["request"], creator["response"]
-            body.append(f"    @classmethod\n    def create(cls, client: Client, request: {rq}{opts_param}) -> {n}:\n"
+            body.append(f"    @classmethod\n    def create(cls, client: %%CLIENT%%, request: {rq}{opts_param}) -> {n}:\n"
                         f"        \"\"\"Creates the handle (`{creator['op']}`) and owns it.\"\"\"\n"
                         f"        response = client._call({json.dumps(creator['op'])}, request, {rs})\n"
                         f"        return bind(cls, client, created_handle(response), True, response{opts_arg})\n\n"
-                        f"    @classmethod\n    async def create_async(cls, client: Client, request: {rq}{opts_param}) -> {n}:\n"
+                        f"    @classmethod\n    async def create_async(cls, client: %%CLIENT%%, request: {rq}{opts_param}) -> {n}:\n"
                         f"        \"\"\"The async version of `create`.\"\"\"\n        return await in_thread(cls.create, client, request{opts_arg})\n\n")
         if f["handle_kind"]:
-            body.append(f"    @classmethod\n    def attach(cls, client: Client, handle: str{opts_param}) -> {n}:\n"
+            body.append(f"    @classmethod\n    def attach(cls, client: %%CLIENT%%, handle: str{opts_param}) -> {n}:\n"
                         f"        \"\"\"Wraps a handle the host already holds; `close` releases it.\"\"\"\n        return bind(cls, client, handle, True, None{opts_arg})\n\n")
         if f["uses_handle"]:
-            body.append(f"    @classmethod\n    def borrow(cls, client: Client, handle: str{opts_param}) -> {n}:\n"
+            body.append(f"    @classmethod\n    def borrow(cls, client: %%CLIENT%%, handle: str{opts_param}) -> {n}:\n"
                         f"        \"\"\"Borrows a handle another class owns; `close` never releases it.\"\"\"\n        return bind(cls, client, handle, False, None{opts_arg})\n\n")
         if not f["handle_kind"] and not f["uses_handle"] and not creator:
-            body.append(f"    def __init__(self, client: Client{opts_param}) -> None:\n"
+            body.append(f"    def __init__(self, client: %%CLIENT%%{opts_param}) -> None:\n"
                         f"        \"\"\"A {n} over the client: it has no handle of its own, so `close` releases nothing.\"\"\"\n"
                         f"        self._client, self._cell = client, HandleCell(\"\", False, {json.dumps(n)})\n"
                         f"        self._created, self._options, self._engine = None, {'options' if has_opts else 'None'}, None\n\n")
@@ -211,7 +211,7 @@ class ClassesMixin:
                 "from __future__ import annotations\n\nimport dataclasses\nfrom dataclasses import dataclass\nfrom typing import TYPE_CHECKING, Any\n\n"
                 "from ._kernel import Cancellation, bind, created_handle, decode, filled, in_thread, offload, registered, route_or_none, routes_of, run_call, run_handlers\n"
                 "from .handlers import ToolHandler\nfrom .types import *\n\n"
-                "if TYPE_CHECKING:\n    from .client import Client\n")
+                "if TYPE_CHECKING:\n    from .client import %%CLIENT%%\n")
         return head + "".join(self.facade_py(f) for f in self.d["facades"].values())
 
     # ---- entry classes (fleet, HTTP server), the persistence connector and the agent entry points ----
@@ -299,7 +299,7 @@ from .handlers import AgentHandlers, StorageCloseHandler, StorageHandler, ToolHa
 from .types import *
 
 if TYPE_CHECKING:
-    from .client import Client
+    from .client import %%CLIENT%%
 '''
 
 AGENT_BODY = '''
@@ -353,7 +353,7 @@ def _masked(handlers: AgentHandlers) -> tuple[dict[str, Callable], int]:
     return {callback: handler._route() for handler, _, callback in given}, sum(bit for _, bit, _ in given)
 
 
-def _compose(client: Client, request: AgentRunRequest, handlers: AgentHandlers) -> tuple[Any, dict[str, Callable], int]:
+def _compose(client: %%CLIENT%%, request: AgentRunRequest, handlers: AgentHandlers) -> tuple[Any, dict[str, Callable], int]:
     """Reports the handlers' facts to Rust's request composition and builds the table of handlers Rust's answer names."""
     primitives = _primitives(handlers)
     composed = client._call_value(_ops.AGENT_REQUEST_COMPOSE, {"request": request, "host": _host_facts(request, handlers, primitives)})
@@ -362,13 +362,13 @@ def _compose(client: Client, request: AgentRunRequest, handlers: AgentHandlers) 
     return composed["request"], {**routes, **masked}, mask
 
 
-def _run(client: Client, request: AgentRunRequest, handlers: AgentHandlers, cancellation: Cancellation | None, loop: Any) -> AgentRunResponse:
+def _run(client: %%CLIENT%%, request: AgentRunRequest, handlers: AgentHandlers, cancellation: Cancellation | None, loop: Any) -> AgentRunResponse:
     client._require_open()
     composed, routes, mask = _compose(client, request, handlers)
     return decode(AgentRunResponse, run_call(client, _RUN_ENTRY, composed, None, routes, cancellation, loop, mask))
 
 
-def _stream(client: Client, request: AgentRunRequest, handlers: AgentHandlers, cancellation: Cancellation | None, loop: Any) -> AgentStream:
+def _stream(client: %%CLIENT%%, request: AgentRunRequest, handlers: AgentHandlers, cancellation: Cancellation | None, loop: Any) -> AgentStream:
     client._require_open()
     opened = client._call(_ops.AGENT_STREAM_OPEN, AgentStreamOpenRequest(), AgentStreamOpenResponse)
     composed, routes, mask = _compose(client, request, handlers)
@@ -446,7 +446,7 @@ def _check_names(handlers: dict[str, ToolHandler], fixed: tuple[str, ...]) -> No
             raise error
 
 
-def _open_entry(client: Client, cls: type, entry: str, request: Any, handlers: dict[str, ToolHandler], fixed: tuple[str, ...], closed: str, response_type: Any) -> Any:
+def _open_entry(client: %%CLIENT%%, cls: type, entry: str, request: Any, handlers: dict[str, ToolHandler], fixed: tuple[str, ...], closed: str, response_type: Any) -> Any:
     """Opens an entry class: the handlers' names are the request's, the session lives until Rust's closed notice."""
     _check_names(handlers, fixed)
     data, session = open_call(client, entry, request, table_route(handlers), {}, (closed,))
@@ -458,7 +458,7 @@ def _closer(handler: StorageCloseHandler | None) -> Callable[[], None] | None:
     return None if handler is None else (lambda: handler._route()("", None, Cancellation(), 0))
 
 
-def _open_connector(client: Client, facade: type, entry: str, request: Any, storage: StorageHandler, storage_close: StorageCloseHandler | None, closed: str, response_type: Any) -> Any:
+def _open_connector(client: %%CLIENT%%, facade: type, entry: str, request: Any, storage: StorageHandler, storage_close: StorageCloseHandler | None, closed: str, response_type: Any) -> Any:
     """Opens a persistence store whose records the host stores."""
     client._require_open()
     session = Session({"__ish_storage": storage._route()}, None, None, (closed,), True)

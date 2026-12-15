@@ -16,10 +16,10 @@ cargo add ish-harness
 Call any Rust operation through its typed method. This needs no model provider:
 
 ```rust
-use ish_harness::{Client, ClientOptions, CryptoSha256Request, Error};
+use ish_harness::{ClientOptions, CryptoSha256Request, Error, IshClient};
 
 fn main() -> Result<(), Error> {
-    let client = Client::open(ClientOptions::default())?;
+    let client = IshClient::open(ClientOptions::default())?;
     let digest = client.crypto_sha256(CryptoSha256Request {
         text: Some("hello".into()),
         ..Default::default()
@@ -33,12 +33,12 @@ Run an agent with a host tool and a host model. The model handler answers with R
 
 ```rust
 use ish_harness::{
-    AgentHandlers, AgentRunRequest, Client, ClientOptions, Error, HostTool, Json, ModelHandler,
+    AgentHandlers, AgentRunRequest, ClientOptions, Error, HostTool, IshClient, Json, ModelHandler,
     ModelResponse, ToolDescriptor, ToolHandler,
 };
 
 fn main() -> Result<(), Error> {
-    let client = Client::open(ClientOptions::default())?;
+    let client = IshClient::open(ClientOptions::default())?;
     let handlers = AgentHandlers {
         tools: vec![HostTool {
             descriptor: ToolDescriptor {
@@ -69,7 +69,7 @@ fn main() -> Result<(), Error> {
 
 ## Calls, async forms and cancellation
 
-- Every operation is one method on `Client` taking one request value and returning one response value; every method has an `_async` twin that returns a future.
+- Every operation is one method on `IshClient` taking one request value and returning one response value; every method has an `_async` twin that returns a future.
 - A call that takes host handlers or can be cancelled ends with the handlers and an optional `CancellationToken` (a reference in the blocking form, owned in the async form); cancelling the token cancels the Rust call.
 - Optional request members are `Option` values. Enums are open string-backed types (`ModelConfigProvider::OPENAI_CHAT`, or `"openai_chat".into()`): Rust validates the value. Open objects carry their unknown members in an `extra` map that is empty when absent.
 

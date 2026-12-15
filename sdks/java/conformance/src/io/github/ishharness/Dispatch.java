@@ -1373,12 +1373,12 @@ public final class Dispatch {
   }
 
   /** One operation sent to the Rust core as the JSON it was given: Rust's own answer, or its own refusal. */
-  public static JsonNode raw(Client client, String operation, JsonNode payload) {
+  public static JsonNode raw(IshClient client, String operation, JsonNode payload) {
     return client.callValue(operation, payload);
   }
 
   /** The answer of the typed client method of `operation`; empty when the SDK has no client method for it. */
-  public static Optional<JsonNode> call(Client client, String operation, JsonNode payload) {
+  public static Optional<JsonNode> call(IshClient client, String operation, JsonNode payload) {
     return Optional.ofNullable(switch (operation) {
       case "a2a.clear" -> A2aClearResponse.encode(client.a2aClear(representable(A2aClearRequest::decode, payload)));
       case "a2a.create" -> A2aCreateResponse.encode(client.a2aCreate(representable(A2aCreateRequest::decode, payload)));

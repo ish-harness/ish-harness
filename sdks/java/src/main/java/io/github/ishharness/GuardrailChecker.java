@@ -10,27 +10,27 @@ import java.util.concurrent.CompletableFuture;
 
 /** The GuardrailChecker class: guardrail. */
 public final class GuardrailChecker implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
 
-  private GuardrailChecker(Client client, HandleCell handle) {
+  private GuardrailChecker(IshClient client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Creates the handle (`guardrail.create`) and owns it. */
-  public static GuardrailChecker create(Client client, GuardrailCreateRequest request) {
+  public static GuardrailChecker create(IshClient client, GuardrailCreateRequest request) {
     GuardrailCreateResponse response = client.call("guardrail.create", Json.enc(request, GuardrailCreateRequest::encode), GuardrailCreateResponse::decode);
     return new GuardrailChecker(client, new HandleCell(client, response.handle(), true, "GuardrailChecker"));
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<GuardrailChecker> createAsync(Client client, GuardrailCreateRequest request) {
+  public static CompletableFuture<GuardrailChecker> createAsync(IshClient client, GuardrailCreateRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static GuardrailChecker attach(Client client, String handle) {
+  public static GuardrailChecker attach(IshClient client, String handle) {
     return new GuardrailChecker(client, new HandleCell(client, handle, true, "GuardrailChecker"));
   }
 

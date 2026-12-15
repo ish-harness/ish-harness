@@ -10,27 +10,27 @@ import java.util.concurrent.CompletableFuture;
 
 /** The RunnerRegisters class: runner_registers. */
 public final class RunnerRegisters implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
 
-  private RunnerRegisters(Client client, HandleCell handle) {
+  private RunnerRegisters(IshClient client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Creates the handle (`runner.registers.create`) and owns it. */
-  public static RunnerRegisters create(Client client, RunnerRegistersCreateRequest request) {
+  public static RunnerRegisters create(IshClient client, RunnerRegistersCreateRequest request) {
     RunnerRegistersCreateResponse response = client.call("runner.registers.create", Json.enc(request, RunnerRegistersCreateRequest::encode), RunnerRegistersCreateResponse::decode);
     return new RunnerRegisters(client, new HandleCell(client, response.handle(), true, "RunnerRegisters"));
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<RunnerRegisters> createAsync(Client client, RunnerRegistersCreateRequest request) {
+  public static CompletableFuture<RunnerRegisters> createAsync(IshClient client, RunnerRegistersCreateRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static RunnerRegisters attach(Client client, String handle) {
+  public static RunnerRegisters attach(IshClient client, String handle) {
     return new RunnerRegisters(client, new HandleCell(client, handle, true, "RunnerRegisters"));
   }
 

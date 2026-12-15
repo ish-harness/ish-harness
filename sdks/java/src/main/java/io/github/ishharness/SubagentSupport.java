@@ -10,16 +10,16 @@ import java.util.concurrent.CompletableFuture;
 
 /** The SubagentSupport class: has no handle of its own. */
 public final class SubagentSupport implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
 
-  private SubagentSupport(Client client, HandleCell handle) {
+  private SubagentSupport(IshClient client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** A SubagentSupport over the client: it has no handle of its own, so `close` releases nothing. */
-  public SubagentSupport(Client client) {
+  public SubagentSupport(IshClient client) {
     this(client, new HandleCell(client, "", false, "SubagentSupport"));
   }
 

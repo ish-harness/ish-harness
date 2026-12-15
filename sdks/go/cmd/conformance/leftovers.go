@@ -21,7 +21,7 @@ func toolCall(name string, arguments map[string]any) map[string]any {
 
 // agentWorkflows: an agent with tool lookup and workflow publish; the model calls the workflow, and a metrics observer
 // of after_tool events counts the call by entity type.
-func agentWorkflows(c ish.Client) any {
+func agentWorkflows(c ish.IshClient) any {
 	metrics := a_get(a_call(c, "metrics.create", nil), "data", "handle")
 	observer := a_get(a_call(c, "metrics.observer", map[string]any{"handle": metrics, "events": []any{"after_tool"}}), "data", "observer")
 	s := a_newScript(nil, toolCall("publish", map[string]any{"value": "q3"}), map[string]any{"content": "published"})
@@ -47,7 +47,7 @@ func agentWorkflows(c ish.Client) any {
 // agentResumeClaim: the agent's resume claim and reconciliation on its persistence store. A pending snapshot has no
 // claim; a resume session that began and was never finished leaves a running claim, which reconcile_resume authorizes
 // for a retry; a snapshot that does not exist is not reconciled.
-func agentResumeClaim(c ish.Client) any {
+func agentResumeClaim(c ish.IshClient) any {
 	store := a_get(a_call(c, "persistence.create", map[string]any{"mode": "Memory"}), "data", "handle")
 	a_call(c, "persistence.snapshot.save", map[string]any{"handle": store, "snapshot_id": "snap_claim", "payload": map[string]any{
 		"snapshot_id": "snap_claim", "trace_id": "tr_claim", "status": "pending_approval",
@@ -92,7 +92,7 @@ func redact(request map[string]any) any {
 }
 
 // agentStreamPolicy: a streamed run whose host policy sanitizes a literal tool argument.
-func agentStreamPolicy(c ish.Client) any {
+func agentStreamPolicy(c ish.IshClient) any {
 	s := a_newScript(redact, toolCall("echo", map[string]any{"value": "password=hunter2"}), map[string]any{"content": "done"})
 	envelope, events := s.stream(c, map[string]any{"user_prompt": "go", "sanitize_literal_arguments": true,
 		"tools": []any{a_tool("echo", "Echo a value")}})
@@ -126,7 +126,7 @@ func agentStreamPolicy(c ish.Client) any {
 }
 
 // sseStream is the stream events of the SSE probe's run and their SSE frames.
-func sseStream(c ish.Client) ([]map[string]any, []string) {
+func sseStream(c ish.IshClient) ([]map[string]any, []string) {
 	s := a_newScript(nil, toolCall("echo", map[string]any{"value": "x"}), map[string]any{"content": "done"})
 	_, events := s.stream(c, map[string]any{"user_prompt": "go", "tools": []any{a_tool("echo", "Echo a value")}})
 	frames := []string{}
@@ -138,7 +138,7 @@ func sseStream(c ish.Client) ([]map[string]any, []string) {
 
 // agentSSEForms: every stream form and its SSE form (Rust has one stream, framed per event); the frames' events
 // against the stream's.
-func agentSSEForms(c ish.Client) any {
+func agentSSEForms(c ish.IshClient) any {
 	events, frames := sseStream(c)
 	streamEvents := []any{}
 	for _, event := range events {
@@ -191,7 +191,7 @@ func frameEvent(frame string) any {
 
 // agentSSE: the SSE frames of an agent stream, in the synchronous and the asynchronous form (one form in Rust, framed
 // twice).
-func agentSSE(c ish.Client) any {
+func agentSSE(c ish.IshClient) any {
 	names := func(frames []string) []any {
 		out := []any{}
 		for _, frame := range frames {
@@ -215,7 +215,7 @@ func agentSSE(c ish.Client) any {
 }
 
 // agentHistory: a run given an earlier exchange as history; what the model first sees, without the system prompt.
-func agentHistory(c ish.Client) any {
+func agentHistory(c ish.IshClient) any {
 	s := a_newScript(nil, map[string]any{"content": "continued"})
 	envelope := s.run(c, map[string]any{"user_prompt": "and now?", "history": []any{
 		map[string]any{"role": "user", "content": "earlier question"},
@@ -242,7 +242,7 @@ func allow(map[string]any) any { return true }
 
 // callForm is the outcome of one form of an agent call: a run's content, a stream's event types, an SSE stream's frame
 // events.
-func callForm(c ish.Client, form string) any {
+func callForm(c ish.IshClient, form string) any {
 	var policy func(map[string]any) any
 	if strings.Contains(form, "with_policy") {
 		policy = allow
@@ -264,7 +264,7 @@ func callForm(c ish.Client, form string) any {
 }
 
 // asyncToolRun is one run whose host tool is asynchronous: blocking (the tool is rejected) or not; the envelope.
-func asyncToolRun(c ish.Client, blocking bool) map[string]any {
+func asyncToolRun(c ish.IshClient, blocking bool) map[string]any {
 	var calls atomic.Int64
 	request := map[string]any{"user_prompt": "go", "tools": []any{a_tool("echo", "Echo a value")}}
 	var handlers ish.AgentHandlers
@@ -288,7 +288,7 @@ func asyncToolRun(c ish.Client, blocking bool) map[string]any {
 // agentCallForms: every agent call (run, stream, stream_sse, run_with_policy, stream_with_policy) in its blocking and
 // its asynchronous form (one entry point in Rust, called once per form); and an asynchronous host tool, which a
 // blocking run rejects with Rust's code and an asynchronous run awaits.
-func agentCallForms(c ish.Client) any {
+func agentCallForms(c ish.IshClient) any {
 	outcomes := []any{}
 	for _, form := range callForms {
 		outcomes = append(outcomes, callForm(c, form))
@@ -307,7 +307,7 @@ func agentCallForms(c ish.Client) any {
 
 // agentRegistrationForms: tools, workflows and subagents registered as lists and one at a time (one request field in
 // Rust, built both ways); the sorted tool names the model sees.
-func agentRegistrationForms(c ish.Client) any {
+func agentRegistrationForms(c ish.IshClient) any {
 	names := func(request map[string]any) []any {
 		s := a_newScript(nil, map[string]any{"content": "done"})
 		s.run(c, request)
@@ -356,7 +356,7 @@ func anys(xs []string) []any {
 
 // leftoverResults runs the probe of a leftover-surface case kind (nil for every other kind).
 func leftoverResults(client *IshClient, kind string) map[string]any {
-	probes := map[string]func(ish.Client) any{
+	probes := map[string]func(ish.IshClient) any{
 		"agent_workflows": agentWorkflows, "agent_resume_claim": agentResumeClaim,
 		"agent_stream_policy": agentStreamPolicy, "agent_sse": agentSSE, "agent_sse_forms": agentSSEForms,
 		"agent_history": agentHistory, "agent_call_forms": agentCallForms, "agent_registration_forms": agentRegistrationForms,

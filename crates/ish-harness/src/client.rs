@@ -9,7 +9,7 @@ use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-/// Options of `Client::open`.
+/// Options of `IshClient::open`.
 #[derive(Debug, Clone, Default)]
 pub struct ClientOptions {
     /// Path of the native library: ignored by the Rust SDK, which links the core in-process.
@@ -18,15 +18,15 @@ pub struct ClientOptions {
 
 /// The explicit client every class and call belongs to.
 #[derive(Clone)]
-pub struct Client {
+pub struct IshClient {
     pub(crate) core: Arc<Core>,
 }
 
-impl Client {
+impl IshClient {
     /// Opens a client.
-    pub fn open(options: ClientOptions) -> Result<Client, Error> {
+    pub fn open(options: ClientOptions) -> Result<IshClient, Error> {
         let _ = options;
-        Ok(Client {
+        Ok(IshClient {
             core: Arc::new(Core {
                 closed: AtomicBool::new(false),
             }),
@@ -34,8 +34,8 @@ impl Client {
     }
 
     /// The asynchronous variant of `open`.
-    pub async fn open_async(options: ClientOptions) -> Result<Client, Error> {
-        blocking(move || Client::open(options)).await
+    pub async fn open_async(options: ClientOptions) -> Result<IshClient, Error> {
+        blocking(move || IshClient::open(options)).await
     }
 
     /// Closes the client; every later call fails with Rust's `client_closed` error. Idempotent.

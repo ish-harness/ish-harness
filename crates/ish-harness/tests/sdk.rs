@@ -3,8 +3,8 @@
 use ish_harness::*;
 use std::collections::BTreeMap;
 
-fn client() -> Client {
-    Client::open(ClientOptions::default()).unwrap()
+fn client() -> IshClient {
+    IshClient::open(ClientOptions::default()).unwrap()
 }
 
 #[test]

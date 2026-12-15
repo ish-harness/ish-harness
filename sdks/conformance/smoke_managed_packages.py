@@ -64,7 +64,7 @@ def main() -> None:
             "using System.Text.Json.Nodes;\n"
             "using Ish.Harness;\n"
             "var path = Environment.GetEnvironmentVariable(\"ISH_NATIVE_LIBRARY\")!;\n"
-            "using var client = Client.Open(new ClientOptions { NativeLibrary = path });\n"
+            "using var client = IshClient.Open(new ClientOptions { NativeLibrary = path });\n"
             "var digest = client.CryptoSha256(new CryptoSha256Request { Text = \"hello\" }).Sha256;\n"
             "if (digest.Length != 64 || !digest.All(Uri.IsHexDigit)) "
             "throw new Exception(\"Installed NuGet package returned an invalid Rust digest.\");\n"
@@ -105,12 +105,12 @@ def main() -> None:
             """package smoke;
 
 import io.github.ishharness.CryptoSha256Request;
-import io.github.ishharness.Client;
+import io.github.ishharness.IshClient;
 import io.github.ishharness.ClientOptions;
 
 public final class PackageSmoke {
   public static void main(String[] args) {
-    try (var client = Client.open(new ClientOptions().withNativeLibrary(System.getenv("ISH_NATIVE_LIBRARY")))) {
+    try (var client = IshClient.open(new ClientOptions().withNativeLibrary(System.getenv("ISH_NATIVE_LIBRARY")))) {
       String digest = client.cryptoSha256(new CryptoSha256Request().withText("hello")).sha256();
       if (!digest.matches("[0-9a-f]{64}")) {
         throw new IllegalStateException("Installed Maven package returned an invalid Rust digest.");

@@ -9,6 +9,7 @@
     "client": "An explicit client is required by every class and method; there is no process-global client."
   },
   "client": {
+    "type": "IshClient",
     "options_type": "ClientOptions",
     "options": [
       {

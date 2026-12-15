@@ -10,29 +10,29 @@ import java.util.concurrent.CompletableFuture;
 
 /** The DurableWorkflow class: uses the handle of persistence. */
 public final class DurableWorkflow implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
   private final DurableWorkflowOptions options;
 
-  private DurableWorkflow(Client client, HandleCell handle, DurableWorkflowOptions options) {
+  private DurableWorkflow(IshClient client, HandleCell handle, DurableWorkflowOptions options) {
     this.client = client;
     this.handle = handle;
     this.options = Optional.ofNullable(options).orElseGet(() -> new DurableWorkflowOptions());
   }
 
   /** Creates the handle (`persistence.create`) and owns it. */
-  public static DurableWorkflow create(Client client, PersistenceCreateRequest request, DurableWorkflowOptions options) {
+  public static DurableWorkflow create(IshClient client, PersistenceCreateRequest request, DurableWorkflowOptions options) {
     PersistenceCreateResponse response = client.call("persistence.create", Json.enc(request, PersistenceCreateRequest::encode), PersistenceCreateResponse::decode);
     return new DurableWorkflow(client, new HandleCell(client, response.handle(), true, "DurableWorkflow"), options);
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<DurableWorkflow> createAsync(Client client, PersistenceCreateRequest request, DurableWorkflowOptions options) {
+  public static CompletableFuture<DurableWorkflow> createAsync(IshClient client, PersistenceCreateRequest request, DurableWorkflowOptions options) {
     return client.async(() -> create(client, request, options));
   }
 
   /** Borrows a handle another class owns; `close` never releases it. */
-  public static DurableWorkflow borrow(Client client, String handle, DurableWorkflowOptions options) {
+  public static DurableWorkflow borrow(IshClient client, String handle, DurableWorkflowOptions options) {
     return new DurableWorkflow(client, new HandleCell(client, handle, false, "DurableWorkflow"), options);
   }
 
@@ -182,8 +182,8 @@ public final class DurableWorkflow implements AutoCloseable {
   private WorkflowGraphRunResponse runGraphImpl(WorkflowGraphRunRequest request, Map<String, ToolHandler> handlers, ToolHandler fallback, Cancellation cancel, boolean allowAsync) {
     WorkflowGraphRunRequest given = Optional.ofNullable(request).orElseGet(() -> new WorkflowGraphRunRequest());
     WorkflowGraphRunRequest prepared = new WorkflowGraphRunRequest(Optional.ofNullable(handle.id()), request.workflowId().or(() -> options.workflowId()), given.graph(), given.initialState(), given.stateOverrides(), given.registeredHandlers(), given.raiseOnPendingApproval());
-    JsonNode payload = Client.graphPayload(Json.enc(prepared, WorkflowGraphRunRequest::encode), "registered_handlers", handlers, fallback);
-    return WorkflowGraphRunResponse.decode(Calls.run(client, "ish_ffi_workflow_graph_run_completion", payload, new Session(client, Client.routes(client, handlers), Client.fallback(client, fallback), allowAsync, List.of()), cancel, 0));
+    JsonNode payload = IshClient.graphPayload(Json.enc(prepared, WorkflowGraphRunRequest::encode), "registered_handlers", handlers, fallback);
+    return WorkflowGraphRunResponse.decode(Calls.run(client, "ish_ffi_workflow_graph_run_completion", payload, new Session(client, IshClient.routes(client, handlers), IshClient.fallback(client, fallback), allowAsync, List.of()), cancel, 0));
   }
 
   /** Runs the graph with one step handler per node handler name, an optional fallback handler and the cancellation primitive. */

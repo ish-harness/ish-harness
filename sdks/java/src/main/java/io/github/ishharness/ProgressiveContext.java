@@ -10,18 +10,18 @@ import java.util.concurrent.CompletableFuture;
 
 /** The ProgressiveContext class: uses the handle of context. */
 public final class ProgressiveContext implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
   private final ProgressiveContextOptions options;
 
-  private ProgressiveContext(Client client, HandleCell handle, ProgressiveContextOptions options) {
+  private ProgressiveContext(IshClient client, HandleCell handle, ProgressiveContextOptions options) {
     this.client = client;
     this.handle = handle;
     this.options = Optional.ofNullable(options).orElseGet(() -> new ProgressiveContextOptions());
   }
 
   /** Borrows a handle another class owns; `close` never releases it. */
-  public static ProgressiveContext borrow(Client client, String handle, ProgressiveContextOptions options) {
+  public static ProgressiveContext borrow(IshClient client, String handle, ProgressiveContextOptions options) {
     return new ProgressiveContext(client, new HandleCell(client, handle, false, "ProgressiveContext"), options);
   }
 

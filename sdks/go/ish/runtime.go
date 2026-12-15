@@ -816,7 +816,7 @@ func checkFixed(handlers map[string]ToolHandler, fixed []string) error {
 
 // ---- running entry points --------------------------------------------------------------------------------------------
 
-func runEntryAs[R any](ctx context.Context, c Client, entry string, payload any, fallback route, routes map[string]route, allowAsync bool, mask uint32) (R, error) {
+func runEntryAs[R any](ctx context.Context, c IshClient, entry string, payload any, fallback route, routes map[string]route, allowAsync bool, mask uint32) (R, error) {
 	var zero R
 	if err := c.requireOpen(); err != nil {
 		return zero, err
@@ -832,7 +832,7 @@ func runEntryAs[R any](ctx context.Context, c Client, entry string, payload any,
 	return decodeAs[R](data)
 }
 
-func runHandlersAs[R any](ctx context.Context, c Client, operation string, request any, handlers map[string]*ToolHandler, allowAsync bool) (R, error) {
+func runHandlersAs[R any](ctx context.Context, c IshClient, operation string, request any, handlers map[string]*ToolHandler, allowAsync bool) (R, error) {
 	var zero R
 	payload, err := withRegistered(request, givenNames(handlers))
 	if err != nil {
@@ -854,7 +854,7 @@ func withRegistered(request any, names []string) (map[string]json.RawMessage, er
 	return members, err
 }
 
-func openOn[R any](c Client, open func(string, uintptr, uint32) (string, bool), request any, s *session) (R, error) {
+func openOn[R any](c IshClient, open func(string, uintptr, uint32) (string, bool), request any, s *session) (R, error) {
 	var zero R
 	text, err := encode(request)
 	if err == nil {

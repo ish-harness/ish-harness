@@ -10,27 +10,27 @@ import java.util.concurrent.CompletableFuture;
 
 /** The MemoryStore class: memory. */
 public final class MemoryStore implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
 
-  private MemoryStore(Client client, HandleCell handle) {
+  private MemoryStore(IshClient client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Creates the handle (`memory.create`) and owns it. */
-  public static MemoryStore create(Client client, MemoryCreateRequest request) {
+  public static MemoryStore create(IshClient client, MemoryCreateRequest request) {
     MemoryCreateResponse response = client.call("memory.create", Json.enc(request, MemoryCreateRequest::encode), MemoryCreateResponse::decode);
     return new MemoryStore(client, new HandleCell(client, response.handle(), true, "MemoryStore"));
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<MemoryStore> createAsync(Client client, MemoryCreateRequest request) {
+  public static CompletableFuture<MemoryStore> createAsync(IshClient client, MemoryCreateRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static MemoryStore attach(Client client, String handle) {
+  public static MemoryStore attach(IshClient client, String handle) {
     return new MemoryStore(client, new HandleCell(client, handle, true, "MemoryStore"));
   }
 

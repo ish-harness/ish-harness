@@ -20,7 +20,7 @@ fn into_value<T: serde::Serialize>(response: T) -> Result<Value, Error> {
 }
 
 /// The answer of the typed client method of `operation`; None when the SDK has no client method for it.
-pub fn call(client: &Client, operation: &str, payload: Value) -> Option<Result<Value, Error>> {
+pub fn call(client: &IshClient, operation: &str, payload: Value) -> Option<Result<Value, Error>> {
     match operation {
         "a2a.clear" => Some(
             from_value::<A2aClearRequest>(payload)

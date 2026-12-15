@@ -10,27 +10,27 @@ import java.util.concurrent.CompletableFuture;
 
 /** The BM25Index class: bm25. */
 public final class BM25Index implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
 
-  private BM25Index(Client client, HandleCell handle) {
+  private BM25Index(IshClient client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Creates the handle (`bm25.create`) and owns it. */
-  public static BM25Index create(Client client, Bm25CreateRequest request) {
+  public static BM25Index create(IshClient client, Bm25CreateRequest request) {
     Bm25CreateResponse response = client.call("bm25.create", Json.enc(request, Bm25CreateRequest::encode), Bm25CreateResponse::decode);
     return new BM25Index(client, new HandleCell(client, response.handle(), true, "BM25Index"));
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<BM25Index> createAsync(Client client, Bm25CreateRequest request) {
+  public static CompletableFuture<BM25Index> createAsync(IshClient client, Bm25CreateRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static BM25Index attach(Client client, String handle) {
+  public static BM25Index attach(IshClient client, String handle) {
     return new BM25Index(client, new HandleCell(client, handle, true, "BM25Index"));
   }
 

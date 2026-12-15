@@ -7,7 +7,7 @@ using System.Text.Json.Serialization;
 
 namespace Ish.Harness;
 
-public sealed partial class Client
+public sealed partial class IshClient
 {
     /// <summary>Reports the handlers' facts to `agent.request.compose` and builds the table of handlers Rust's answer names.</summary>
     private (string Request, Dictionary<string, Route> Routes, uint Mask) ComposeAgent(AgentRunRequest request, AgentHandlers handlers, CancellationToken cancel)
@@ -198,12 +198,12 @@ public sealed partial class Client
 /// <summary>One Rust pull stream of an agent run: synchronous iteration, asynchronous iteration, `Result` and `Close`.</summary>
 public sealed class AgentStream : IEnumerable<IReadOnlyDictionary<string, JsonElement>>, IAsyncEnumerable<IReadOnlyDictionary<string, JsonElement>>, IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _stream;
     private readonly Task<string> _done;
     private int _ended;
 
-    internal AgentStream(Client client, HandleCell stream, Task<string> done)
+    internal AgentStream(IshClient client, HandleCell stream, Task<string> done)
     {
         _client = client;
         _stream = stream;
@@ -292,10 +292,10 @@ public sealed class AgentStream : IEnumerable<IReadOnlyDictionary<string, JsonEl
 /// <summary>A fleet of asynchronous subagent jobs run by host handlers.</summary>
 public sealed class AsyncDelegationFleet : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
-    internal AsyncDelegationFleet(Client client, HandleCell handle, AsyncJobsOpenFleetResponse opened)
+    internal AsyncDelegationFleet(IshClient client, HandleCell handle, AsyncJobsOpenFleetResponse opened)
     {
         _client = client;
         _handle = handle;
@@ -421,10 +421,10 @@ public sealed class AsyncDelegationFleet : IDisposable, IAsyncDisposable
 /// <summary>The agent HTTP server: Rust owns the socket, the host serves the routes.</summary>
 public sealed class AgentHttpServer : IDisposable, IAsyncDisposable
 {
-    private readonly Client _client;
+    private readonly IshClient _client;
     private readonly HandleCell _handle;
 
-    internal AgentHttpServer(Client client, HandleCell handle, HttpServerOpenResponse opened)
+    internal AgentHttpServer(IshClient client, HandleCell handle, HttpServerOpenResponse opened)
     {
         _client = client;
         _handle = handle;

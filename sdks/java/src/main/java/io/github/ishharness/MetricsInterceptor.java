@@ -10,27 +10,27 @@ import java.util.concurrent.CompletableFuture;
 
 /** The MetricsInterceptor class: metrics. */
 public final class MetricsInterceptor implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
 
-  private MetricsInterceptor(Client client, HandleCell handle) {
+  private MetricsInterceptor(IshClient client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Creates the handle (`metrics.create`) and owns it. */
-  public static MetricsInterceptor create(Client client, MetricsCreateRequest request) {
+  public static MetricsInterceptor create(IshClient client, MetricsCreateRequest request) {
     MetricsCreateResponse response = client.call("metrics.create", Json.enc(request, MetricsCreateRequest::encode), MetricsCreateResponse::decode);
     return new MetricsInterceptor(client, new HandleCell(client, response.handle(), true, "MetricsInterceptor"));
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<MetricsInterceptor> createAsync(Client client, MetricsCreateRequest request) {
+  public static CompletableFuture<MetricsInterceptor> createAsync(IshClient client, MetricsCreateRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static MetricsInterceptor attach(Client client, String handle) {
+  public static MetricsInterceptor attach(IshClient client, String handle) {
     return new MetricsInterceptor(client, new HandleCell(client, handle, true, "MetricsInterceptor"));
   }
 

@@ -13,24 +13,24 @@ from .handlers import ToolHandler
 from .types import *
 
 if TYPE_CHECKING:
-    from .client import Client
+    from .client import IshClient
 
 
 class PersistenceStore:
     """The PersistenceStore class: owns the persistence handle."""
     @classmethod
-    def create(cls, client: Client, request: PersistenceCreateRequest) -> PersistenceStore:
+    def create(cls, client: IshClient, request: PersistenceCreateRequest) -> PersistenceStore:
         """Creates the handle (`persistence.create`) and owns it."""
         response = client._call("persistence.create", request, PersistenceCreateResponse)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: PersistenceCreateRequest) -> PersistenceStore:
+    async def create_async(cls, client: IshClient, request: PersistenceCreateRequest) -> PersistenceStore:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def attach(cls, client: Client, handle: str) -> PersistenceStore:
+    def attach(cls, client: IshClient, handle: str) -> PersistenceStore:
         """Wraps a handle the host already holds; `close` releases it."""
         return bind(cls, client, handle, True, None)
 
@@ -389,18 +389,18 @@ class PersistenceStore:
 class ContextStore:
     """The ContextStore class: owns the context handle."""
     @classmethod
-    def create(cls, client: Client, request: ContextCreateRequest) -> ContextStore:
+    def create(cls, client: IshClient, request: ContextCreateRequest) -> ContextStore:
         """Creates the handle (`context.create`) and owns it."""
         response = client._call("context.create", request, ContextCreateResponse)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: ContextCreateRequest) -> ContextStore:
+    async def create_async(cls, client: IshClient, request: ContextCreateRequest) -> ContextStore:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def attach(cls, client: Client, handle: str) -> ContextStore:
+    def attach(cls, client: IshClient, handle: str) -> ContextStore:
         """Wraps a handle the host already holds; `close` releases it."""
         return bind(cls, client, handle, True, None)
 
@@ -678,18 +678,18 @@ class ContextStore:
 class MemoryStore:
     """The MemoryStore class: owns the memory handle."""
     @classmethod
-    def create(cls, client: Client, request: MemoryCreateRequest) -> MemoryStore:
+    def create(cls, client: IshClient, request: MemoryCreateRequest) -> MemoryStore:
         """Creates the handle (`memory.create`) and owns it."""
         response = client._call("memory.create", request, MemoryCreateResponse)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: MemoryCreateRequest) -> MemoryStore:
+    async def create_async(cls, client: IshClient, request: MemoryCreateRequest) -> MemoryStore:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def attach(cls, client: Client, handle: str) -> MemoryStore:
+    def attach(cls, client: IshClient, handle: str) -> MemoryStore:
         """Wraps a handle the host already holds; `close` releases it."""
         return bind(cls, client, handle, True, None)
 
@@ -778,7 +778,7 @@ class MemoryStore:
 
 class EvaluationClient:
     """The EvaluationClient class: has no handle."""
-    def __init__(self, client: Client) -> None:
+    def __init__(self, client: IshClient) -> None:
         """A EvaluationClient over the client: it has no handle of its own, so `close` releases nothing."""
         self._client, self._cell = client, HandleCell("", False, "EvaluationClient")
         self._created, self._options, self._engine = None, None, None
@@ -987,18 +987,18 @@ class EvaluationClient:
 class Sandbox:
     """The Sandbox class: owns the sandbox handle."""
     @classmethod
-    def create(cls, client: Client, request: SandboxCreateRequest) -> Sandbox:
+    def create(cls, client: IshClient, request: SandboxCreateRequest) -> Sandbox:
         """Creates the handle (`sandbox.create`) and owns it."""
         response = client._call("sandbox.create", request, SandboxCreateResponse)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: SandboxCreateRequest) -> Sandbox:
+    async def create_async(cls, client: IshClient, request: SandboxCreateRequest) -> Sandbox:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def attach(cls, client: Client, handle: str) -> Sandbox:
+    def attach(cls, client: IshClient, handle: str) -> Sandbox:
         """Wraps a handle the host already holds; `close` releases it."""
         return bind(cls, client, handle, True, None)
 
@@ -1170,7 +1170,7 @@ class Sandbox:
 
 class HttpServerPolicy:
     """The HttpServerPolicy class: has no handle."""
-    def __init__(self, client: Client) -> None:
+    def __init__(self, client: IshClient) -> None:
         """A HttpServerPolicy over the client: it has no handle of its own, so `close` releases nothing."""
         self._client, self._cell = client, HandleCell("", False, "HttpServerPolicy")
         self._created, self._options, self._engine = None, None, None
@@ -1283,18 +1283,18 @@ class HttpServerPolicy:
 class DataPlanePolicy:
     """The DataPlanePolicy class: owns the data_policy handle."""
     @classmethod
-    def create(cls, client: Client, request: DataPolicyCreateRequest) -> DataPlanePolicy:
+    def create(cls, client: IshClient, request: DataPolicyCreateRequest) -> DataPlanePolicy:
         """Creates the handle (`data_policy.create`) and owns it."""
         response = client._call("data_policy.create", request, DataPolicyCreateResponse)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: DataPolicyCreateRequest) -> DataPlanePolicy:
+    async def create_async(cls, client: IshClient, request: DataPolicyCreateRequest) -> DataPlanePolicy:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def attach(cls, client: Client, handle: str) -> DataPlanePolicy:
+    def attach(cls, client: IshClient, handle: str) -> DataPlanePolicy:
         """Wraps a handle the host already holds; `close` releases it."""
         return bind(cls, client, handle, True, None)
 
@@ -1424,18 +1424,18 @@ class DataPlanePolicy:
 class PermissionsManager:
     """The PermissionsManager class: owns the permissions handle."""
     @classmethod
-    def create(cls, client: Client, request: PermissionsCreateRequest) -> PermissionsManager:
+    def create(cls, client: IshClient, request: PermissionsCreateRequest) -> PermissionsManager:
         """Creates the handle (`permissions.create`) and owns it."""
         response = client._call("permissions.create", request, PermissionsCreateResponse)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: PermissionsCreateRequest) -> PermissionsManager:
+    async def create_async(cls, client: IshClient, request: PermissionsCreateRequest) -> PermissionsManager:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def attach(cls, client: Client, handle: str) -> PermissionsManager:
+    def attach(cls, client: IshClient, handle: str) -> PermissionsManager:
         """Wraps a handle the host already holds; `close` releases it."""
         return bind(cls, client, handle, True, None)
 
@@ -1507,18 +1507,18 @@ class PermissionsManager:
 class DocumentIndex:
     """The DocumentIndex class: owns the document_index handle."""
     @classmethod
-    def create(cls, client: Client, request: DocumentIndexCreateRequest) -> DocumentIndex:
+    def create(cls, client: IshClient, request: DocumentIndexCreateRequest) -> DocumentIndex:
         """Creates the handle (`document_index.create`) and owns it."""
         response = client._call("document_index.create", request, DocumentIndexCreateResponse)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: DocumentIndexCreateRequest) -> DocumentIndex:
+    async def create_async(cls, client: IshClient, request: DocumentIndexCreateRequest) -> DocumentIndex:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def attach(cls, client: Client, handle: str) -> DocumentIndex:
+    def attach(cls, client: IshClient, handle: str) -> DocumentIndex:
         """Wraps a handle the host already holds; `close` releases it."""
         return bind(cls, client, handle, True, None)
 
@@ -1590,18 +1590,18 @@ class DocumentIndex:
 class SkillCatalog:
     """The SkillCatalog class: owns the skills handle."""
     @classmethod
-    def create(cls, client: Client, request: SkillsCreateRequest) -> SkillCatalog:
+    def create(cls, client: IshClient, request: SkillsCreateRequest) -> SkillCatalog:
         """Creates the handle (`skills.create`) and owns it."""
         response = client._call("skills.create", request, SkillsCreateResponse)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: SkillsCreateRequest) -> SkillCatalog:
+    async def create_async(cls, client: IshClient, request: SkillsCreateRequest) -> SkillCatalog:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def attach(cls, client: Client, handle: str) -> SkillCatalog:
+    def attach(cls, client: IshClient, handle: str) -> SkillCatalog:
         """Wraps a handle the host already holds; `close` releases it."""
         return bind(cls, client, handle, True, None)
 
@@ -1795,7 +1795,7 @@ class DecisionsClientOptions:
 
 class DecisionsClient:
     """The DecisionsClient class: has no handle."""
-    def __init__(self, client: Client, options: DecisionsClientOptions) -> None:
+    def __init__(self, client: IshClient, options: DecisionsClientOptions) -> None:
         """A DecisionsClient over the client: it has no handle of its own, so `close` releases nothing."""
         self._client, self._cell = client, HandleCell("", False, "DecisionsClient")
         self._created, self._options, self._engine = None, options, None
@@ -1836,18 +1836,18 @@ class DecisionsClient:
 class ApprovalResumeSession:
     """The ApprovalResumeSession class: owns the approval_session handle."""
     @classmethod
-    def create(cls, client: Client, request: ApprovalResumeSessionBeginRequest) -> ApprovalResumeSession:
+    def create(cls, client: IshClient, request: ApprovalResumeSessionBeginRequest) -> ApprovalResumeSession:
         """Creates the handle (`approval.resume.session.begin`) and owns it."""
         response = client._call("approval.resume.session.begin", request, ApprovalResumeSessionBeginResponse)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: ApprovalResumeSessionBeginRequest) -> ApprovalResumeSession:
+    async def create_async(cls, client: IshClient, request: ApprovalResumeSessionBeginRequest) -> ApprovalResumeSession:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def attach(cls, client: Client, handle: str) -> ApprovalResumeSession:
+    def attach(cls, client: IshClient, handle: str) -> ApprovalResumeSession:
         """Wraps a handle the host already holds; `close` releases it."""
         return bind(cls, client, handle, True, None)
 
@@ -1929,18 +1929,18 @@ class ApprovalResumeSession:
 class ControlPlaneServer:
     """The ControlPlaneServer class: owns the control_plane handle."""
     @classmethod
-    def create(cls, client: Client, request: ControlPlaneStartRequest) -> ControlPlaneServer:
+    def create(cls, client: IshClient, request: ControlPlaneStartRequest) -> ControlPlaneServer:
         """Creates the handle (`control_plane.start`) and owns it."""
         response = client._call("control_plane.start", request, ControlPlaneStartResult)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: ControlPlaneStartRequest) -> ControlPlaneServer:
+    async def create_async(cls, client: IshClient, request: ControlPlaneStartRequest) -> ControlPlaneServer:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def attach(cls, client: Client, handle: str) -> ControlPlaneServer:
+    def attach(cls, client: IshClient, handle: str) -> ControlPlaneServer:
         """Wraps a handle the host already holds; `close` releases it."""
         return bind(cls, client, handle, True, None)
 
@@ -2032,18 +2032,18 @@ class DurableWorkflowOptions:
 class DurableWorkflow:
     """The DurableWorkflow class: uses the persistence handle."""
     @classmethod
-    def create(cls, client: Client, request: PersistenceCreateRequest, options: DurableWorkflowOptions) -> DurableWorkflow:
+    def create(cls, client: IshClient, request: PersistenceCreateRequest, options: DurableWorkflowOptions) -> DurableWorkflow:
         """Creates the handle (`persistence.create`) and owns it."""
         response = client._call("persistence.create", request, PersistenceCreateResponse)
         return bind(cls, client, created_handle(response), True, response, options)
 
     @classmethod
-    async def create_async(cls, client: Client, request: PersistenceCreateRequest, options: DurableWorkflowOptions) -> DurableWorkflow:
+    async def create_async(cls, client: IshClient, request: PersistenceCreateRequest, options: DurableWorkflowOptions) -> DurableWorkflow:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request, options)
 
     @classmethod
-    def borrow(cls, client: Client, handle: str, options: DurableWorkflowOptions) -> DurableWorkflow:
+    def borrow(cls, client: IshClient, handle: str, options: DurableWorkflowOptions) -> DurableWorkflow:
         """Borrows a handle another class owns; `close` never releases it."""
         return bind(cls, client, handle, False, None, options)
 
@@ -2178,18 +2178,18 @@ class DurableWorkflow:
 class RunnerCheckpointStore:
     """The RunnerCheckpointStore class: uses the persistence handle."""
     @classmethod
-    def create(cls, client: Client, request: PersistenceCreateRequest) -> RunnerCheckpointStore:
+    def create(cls, client: IshClient, request: PersistenceCreateRequest) -> RunnerCheckpointStore:
         """Creates the handle (`persistence.create`) and owns it."""
         response = client._call("persistence.create", request, PersistenceCreateResponse)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: PersistenceCreateRequest) -> RunnerCheckpointStore:
+    async def create_async(cls, client: IshClient, request: PersistenceCreateRequest) -> RunnerCheckpointStore:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def borrow(cls, client: Client, handle: str) -> RunnerCheckpointStore:
+    def borrow(cls, client: IshClient, handle: str) -> RunnerCheckpointStore:
         """Borrows a handle another class owns; `close` never releases it."""
         return bind(cls, client, handle, False, None)
 
@@ -2253,7 +2253,7 @@ class ProgressiveContextOptions:
 class ProgressiveContext:
     """The ProgressiveContext class: uses the context handle."""
     @classmethod
-    def borrow(cls, client: Client, handle: str, options: ProgressiveContextOptions) -> ProgressiveContext:
+    def borrow(cls, client: IshClient, handle: str, options: ProgressiveContextOptions) -> ProgressiveContext:
         """Borrows a handle another class owns; `close` never releases it."""
         return bind(cls, client, handle, False, None, options)
 
@@ -2293,18 +2293,18 @@ class ProgressiveContext:
 class BoundedMailbox:
     """The BoundedMailbox class: owns the mailbox handle."""
     @classmethod
-    def create(cls, client: Client, request: EventsMailboxCreateRequest) -> BoundedMailbox:
+    def create(cls, client: IshClient, request: EventsMailboxCreateRequest) -> BoundedMailbox:
         """Creates the handle (`events.mailbox.create`) and owns it."""
         response = client._call("events.mailbox.create", request, EventsMailboxCreateResponse)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: EventsMailboxCreateRequest) -> BoundedMailbox:
+    async def create_async(cls, client: IshClient, request: EventsMailboxCreateRequest) -> BoundedMailbox:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def attach(cls, client: Client, handle: str) -> BoundedMailbox:
+    def attach(cls, client: IshClient, handle: str) -> BoundedMailbox:
         """Wraps a handle the host already holds; `close` releases it."""
         return bind(cls, client, handle, True, None)
 
@@ -2375,7 +2375,7 @@ class BoundedMailbox:
 
 class ContextOffloader:
     """The ContextOffloader class: has no handle."""
-    def __init__(self, client: Client) -> None:
+    def __init__(self, client: IshClient) -> None:
         """A ContextOffloader over the client: it has no handle of its own, so `close` releases nothing."""
         self._client, self._cell = client, HandleCell("", False, "ContextOffloader")
         self._created, self._options, self._engine = None, None, None
@@ -2415,7 +2415,7 @@ class ContextOffloader:
 
 class PromptCache:
     """The PromptCache class: has no handle."""
-    def __init__(self, client: Client) -> None:
+    def __init__(self, client: IshClient) -> None:
         """A PromptCache over the client: it has no handle of its own, so `close` releases nothing."""
         self._client, self._cell = client, HandleCell("", False, "PromptCache")
         self._created, self._options, self._engine = None, None, None
@@ -2464,7 +2464,7 @@ class RemoteAgentOptions:
 
 class RemoteAgent:
     """The RemoteAgent class: has no handle."""
-    def __init__(self, client: Client, options: RemoteAgentOptions) -> None:
+    def __init__(self, client: IshClient, options: RemoteAgentOptions) -> None:
         """A RemoteAgent over the client: it has no handle of its own, so `close` releases nothing."""
         self._client, self._cell = client, HandleCell("", False, "RemoteAgent")
         self._created, self._options, self._engine = None, options, None
@@ -2504,7 +2504,7 @@ class RemoteAgent:
 
 class ToolDefinitions:
     """The ToolDefinitions class: has no handle."""
-    def __init__(self, client: Client) -> None:
+    def __init__(self, client: IshClient) -> None:
         """A ToolDefinitions over the client: it has no handle of its own, so `close` releases nothing."""
         self._client, self._cell = client, HandleCell("", False, "ToolDefinitions")
         self._created, self._options, self._engine = None, None, None
@@ -2545,18 +2545,18 @@ class ToolDefinitions:
 class GuardrailChecker:
     """The GuardrailChecker class: owns the guardrail handle."""
     @classmethod
-    def create(cls, client: Client, request: GuardrailCreateRequest) -> GuardrailChecker:
+    def create(cls, client: IshClient, request: GuardrailCreateRequest) -> GuardrailChecker:
         """Creates the handle (`guardrail.create`) and owns it."""
         response = client._call("guardrail.create", request, GuardrailCreateResponse)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: GuardrailCreateRequest) -> GuardrailChecker:
+    async def create_async(cls, client: IshClient, request: GuardrailCreateRequest) -> GuardrailChecker:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def attach(cls, client: Client, handle: str) -> GuardrailChecker:
+    def attach(cls, client: IshClient, handle: str) -> GuardrailChecker:
         """Wraps a handle the host already holds; `close` releases it."""
         return bind(cls, client, handle, True, None)
 
@@ -2604,18 +2604,18 @@ class GuardrailChecker:
 class CycleDetector:
     """The CycleDetector class: owns the cycle_detector handle."""
     @classmethod
-    def create(cls, client: Client, request: CycleDetectorCreateRequest) -> CycleDetector:
+    def create(cls, client: IshClient, request: CycleDetectorCreateRequest) -> CycleDetector:
         """Creates the handle (`cycle_detector.create`) and owns it."""
         response = client._call("cycle_detector.create", request, CycleDetectorCreateResponse)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: CycleDetectorCreateRequest) -> CycleDetector:
+    async def create_async(cls, client: IshClient, request: CycleDetectorCreateRequest) -> CycleDetector:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def attach(cls, client: Client, handle: str) -> CycleDetector:
+    def attach(cls, client: IshClient, handle: str) -> CycleDetector:
         """Wraps a handle the host already holds; `close` releases it."""
         return bind(cls, client, handle, True, None)
 
@@ -2679,18 +2679,18 @@ class CycleDetector:
 class ObjectTable:
     """The ObjectTable class: owns the object_table handle."""
     @classmethod
-    def create(cls, client: Client, request: DataObjectCreateRequest) -> ObjectTable:
+    def create(cls, client: IshClient, request: DataObjectCreateRequest) -> ObjectTable:
         """Creates the handle (`data.object.create`) and owns it."""
         response = client._call("data.object.create", request, DataObjectCreateResponse)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: DataObjectCreateRequest) -> ObjectTable:
+    async def create_async(cls, client: IshClient, request: DataObjectCreateRequest) -> ObjectTable:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def attach(cls, client: Client, handle: str) -> ObjectTable:
+    def attach(cls, client: IshClient, handle: str) -> ObjectTable:
         """Wraps a handle the host already holds; `close` releases it."""
         return bind(cls, client, handle, True, None)
 
@@ -2779,18 +2779,18 @@ class ObjectTable:
 class BlobTable:
     """The BlobTable class: owns the blob_table handle."""
     @classmethod
-    def create(cls, client: Client, request: DataBlobCreateRequest) -> BlobTable:
+    def create(cls, client: IshClient, request: DataBlobCreateRequest) -> BlobTable:
         """Creates the handle (`data.blob.create`) and owns it."""
         response = client._call("data.blob.create", request, DataBlobCreateResponse)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: DataBlobCreateRequest) -> BlobTable:
+    async def create_async(cls, client: IshClient, request: DataBlobCreateRequest) -> BlobTable:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def attach(cls, client: Client, handle: str) -> BlobTable:
+    def attach(cls, client: IshClient, handle: str) -> BlobTable:
         """Wraps a handle the host already holds; `close` releases it."""
         return bind(cls, client, handle, True, None)
 
@@ -2913,18 +2913,18 @@ class BlobTable:
 class Scratchpad:
     """The Scratchpad class: owns the scratchpad handle."""
     @classmethod
-    def create(cls, client: Client, request: ScratchpadCreateRequest) -> Scratchpad:
+    def create(cls, client: IshClient, request: ScratchpadCreateRequest) -> Scratchpad:
         """Creates the handle (`scratchpad.create`) and owns it."""
         response = client._call("scratchpad.create", request, ScratchpadCreateResponse)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: ScratchpadCreateRequest) -> Scratchpad:
+    async def create_async(cls, client: IshClient, request: ScratchpadCreateRequest) -> Scratchpad:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def attach(cls, client: Client, handle: str) -> Scratchpad:
+    def attach(cls, client: IshClient, handle: str) -> Scratchpad:
         """Wraps a handle the host already holds; `close` releases it."""
         return bind(cls, client, handle, True, None)
 
@@ -3002,18 +3002,18 @@ class Scratchpad:
 class SecretMasker:
     """The SecretMasker class: owns the secret_masker handle."""
     @classmethod
-    def create(cls, client: Client, request: SecurityMaskerCreateRequest) -> SecretMasker:
+    def create(cls, client: IshClient, request: SecurityMaskerCreateRequest) -> SecretMasker:
         """Creates the handle (`security.masker.create`) and owns it."""
         response = client._call("security.masker.create", request, SecurityMaskerCreateResponse)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: SecurityMaskerCreateRequest) -> SecretMasker:
+    async def create_async(cls, client: IshClient, request: SecurityMaskerCreateRequest) -> SecretMasker:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def attach(cls, client: Client, handle: str) -> SecretMasker:
+    def attach(cls, client: IshClient, handle: str) -> SecretMasker:
         """Wraps a handle the host already holds; `close` releases it."""
         return bind(cls, client, handle, True, None)
 
@@ -3132,7 +3132,7 @@ class SecretMasker:
 
 class SecurityClient:
     """The SecurityClient class: has no handle."""
-    def __init__(self, client: Client) -> None:
+    def __init__(self, client: IshClient) -> None:
         """A SecurityClient over the client: it has no handle of its own, so `close` releases nothing."""
         self._client, self._cell = client, HandleCell("", False, "SecurityClient")
         self._created, self._options, self._engine = None, None, None
@@ -3189,18 +3189,18 @@ class SecurityClient:
 class EventBus:
     """The EventBus class: owns the events handle."""
     @classmethod
-    def create(cls, client: Client, request: EventsCreateRequest) -> EventBus:
+    def create(cls, client: IshClient, request: EventsCreateRequest) -> EventBus:
         """Creates the handle (`events.create`) and owns it."""
         response = client._call("events.create", request, EventsCreateResponse)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: EventsCreateRequest) -> EventBus:
+    async def create_async(cls, client: IshClient, request: EventsCreateRequest) -> EventBus:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def attach(cls, client: Client, handle: str) -> EventBus:
+    def attach(cls, client: IshClient, handle: str) -> EventBus:
         """Wraps a handle the host already holds; `close` releases it."""
         return bind(cls, client, handle, True, None)
 
@@ -3385,18 +3385,18 @@ class EventBus:
 class DurableMailbox:
     """The DurableMailbox class: owns the durable_mailbox handle."""
     @classmethod
-    def create(cls, client: Client, request: EventsDurableMailboxOpenRequest) -> DurableMailbox:
+    def create(cls, client: IshClient, request: EventsDurableMailboxOpenRequest) -> DurableMailbox:
         """Creates the handle (`events.durable_mailbox.open`) and owns it."""
         response = client._call("events.durable_mailbox.open", request, EventsDurableMailboxOpenResponse)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: EventsDurableMailboxOpenRequest) -> DurableMailbox:
+    async def create_async(cls, client: IshClient, request: EventsDurableMailboxOpenRequest) -> DurableMailbox:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def attach(cls, client: Client, handle: str) -> DurableMailbox:
+    def attach(cls, client: IshClient, handle: str) -> DurableMailbox:
         """Wraps a handle the host already holds; `close` releases it."""
         return bind(cls, client, handle, True, None)
 
@@ -3468,18 +3468,18 @@ class DurableMailbox:
 class AGUIStream:
     """The AGUIStream class: owns the agui_stream handle."""
     @classmethod
-    def create(cls, client: Client, request: AguiStreamCreateRequest) -> AGUIStream:
+    def create(cls, client: IshClient, request: AguiStreamCreateRequest) -> AGUIStream:
         """Creates the handle (`agui.stream.create`) and owns it."""
         response = client._call("agui.stream.create", request, AguiStreamCreateResponse)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: AguiStreamCreateRequest) -> AGUIStream:
+    async def create_async(cls, client: IshClient, request: AguiStreamCreateRequest) -> AGUIStream:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def attach(cls, client: Client, handle: str) -> AGUIStream:
+    def attach(cls, client: IshClient, handle: str) -> AGUIStream:
         """Wraps a handle the host already holds; `close` releases it."""
         return bind(cls, client, handle, True, None)
 
@@ -3543,7 +3543,7 @@ class AGUIEventOptions:
 
 class AGUIEvent:
     """The AGUIEvent class: has no handle."""
-    def __init__(self, client: Client, options: AGUIEventOptions) -> None:
+    def __init__(self, client: IshClient, options: AGUIEventOptions) -> None:
         """A AGUIEvent over the client: it has no handle of its own, so `close` releases nothing."""
         self._client, self._cell = client, HandleCell("", False, "AGUIEvent")
         self._created, self._options, self._engine = None, options, None
@@ -3592,18 +3592,18 @@ class AGUIEvent:
 class AgentsMdMemory:
     """The AgentsMdMemory class: owns the agents_md handle."""
     @classmethod
-    def create(cls, client: Client, request: AgentsMdCreateRequest) -> AgentsMdMemory:
+    def create(cls, client: IshClient, request: AgentsMdCreateRequest) -> AgentsMdMemory:
         """Creates the handle (`agents_md.create`) and owns it."""
         response = client._call("agents_md.create", request, AgentsMdCreateResponse)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: AgentsMdCreateRequest) -> AgentsMdMemory:
+    async def create_async(cls, client: IshClient, request: AgentsMdCreateRequest) -> AgentsMdMemory:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def attach(cls, client: Client, handle: str) -> AgentsMdMemory:
+    def attach(cls, client: IshClient, handle: str) -> AgentsMdMemory:
         """Wraps a handle the host already holds; `close` releases it."""
         return bind(cls, client, handle, True, None)
 
@@ -3666,18 +3666,18 @@ class AgentsMdMemory:
 class BM25Index:
     """The BM25Index class: owns the bm25 handle."""
     @classmethod
-    def create(cls, client: Client, request: Bm25CreateRequest) -> BM25Index:
+    def create(cls, client: IshClient, request: Bm25CreateRequest) -> BM25Index:
         """Creates the handle (`bm25.create`) and owns it."""
         response = client._call("bm25.create", request, Bm25CreateResponse)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: Bm25CreateRequest) -> BM25Index:
+    async def create_async(cls, client: IshClient, request: Bm25CreateRequest) -> BM25Index:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def attach(cls, client: Client, handle: str) -> BM25Index:
+    def attach(cls, client: IshClient, handle: str) -> BM25Index:
         """Wraps a handle the host already holds; `close` releases it."""
         return bind(cls, client, handle, True, None)
 
@@ -3741,18 +3741,18 @@ class BM25Index:
 class Plan:
     """The Plan class: owns the plan handle."""
     @classmethod
-    def create(cls, client: Client, request: PlanCreateRequest) -> Plan:
+    def create(cls, client: IshClient, request: PlanCreateRequest) -> Plan:
         """Creates the handle (`plan.create`) and owns it."""
         response = client._call("plan.create", request, PlanCreateResponse)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: PlanCreateRequest) -> Plan:
+    async def create_async(cls, client: IshClient, request: PlanCreateRequest) -> Plan:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def attach(cls, client: Client, handle: str) -> Plan:
+    def attach(cls, client: IshClient, handle: str) -> Plan:
         """Wraps a handle the host already holds; `close` releases it."""
         return bind(cls, client, handle, True, None)
 
@@ -3815,7 +3815,7 @@ class Plan:
 
 class ContextCompactor:
     """The ContextCompactor class: has no handle."""
-    def __init__(self, client: Client) -> None:
+    def __init__(self, client: IshClient) -> None:
         """A ContextCompactor over the client: it has no handle of its own, so `close` releases nothing."""
         self._client, self._cell = client, HandleCell("", False, "ContextCompactor")
         self._created, self._options, self._engine = None, None, None
@@ -3856,18 +3856,18 @@ class ContextCompactor:
 class AsyncJobStore:
     """The AsyncJobStore class: owns the async_jobs handle."""
     @classmethod
-    def create(cls, client: Client, request: AsyncJobsCreateRequest) -> AsyncJobStore:
+    def create(cls, client: IshClient, request: AsyncJobsCreateRequest) -> AsyncJobStore:
         """Creates the handle (`async_jobs.create`) and owns it."""
         response = client._call("async_jobs.create", request, AsyncJobsCreateResponse)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: AsyncJobsCreateRequest) -> AsyncJobStore:
+    async def create_async(cls, client: IshClient, request: AsyncJobsCreateRequest) -> AsyncJobStore:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def attach(cls, client: Client, handle: str) -> AsyncJobStore:
+    def attach(cls, client: IshClient, handle: str) -> AsyncJobStore:
         """Wraps a handle the host already holds; `close` releases it."""
         return bind(cls, client, handle, True, None)
 
@@ -4034,7 +4034,7 @@ class AsyncJobStore:
 
 class PromptAssembler:
     """The PromptAssembler class: has no handle."""
-    def __init__(self, client: Client) -> None:
+    def __init__(self, client: IshClient) -> None:
         """A PromptAssembler over the client: it has no handle of its own, so `close` releases nothing."""
         self._client, self._cell = client, HandleCell("", False, "PromptAssembler")
         self._created, self._options, self._engine = None, None, None
@@ -4074,7 +4074,7 @@ class PromptAssembler:
 
 class SubagentSupport:
     """The SubagentSupport class: has no handle."""
-    def __init__(self, client: Client) -> None:
+    def __init__(self, client: IshClient) -> None:
         """A SubagentSupport over the client: it has no handle of its own, so `close` releases nothing."""
         self._client, self._cell = client, HandleCell("", False, "SubagentSupport")
         self._created, self._options, self._engine = None, None, None
@@ -4162,7 +4162,7 @@ class SubagentSupport:
 
 class WebTools:
     """The WebTools class: has no handle."""
-    def __init__(self, client: Client) -> None:
+    def __init__(self, client: IshClient) -> None:
         """A WebTools over the client: it has no handle of its own, so `close` releases nothing."""
         self._client, self._cell = client, HandleCell("", False, "WebTools")
         self._created, self._options, self._engine = None, None, None
@@ -4210,7 +4210,7 @@ class WebTools:
 
 class CodeEvaluator:
     """The CodeEvaluator class: has no handle."""
-    def __init__(self, client: Client) -> None:
+    def __init__(self, client: IshClient) -> None:
         """A CodeEvaluator over the client: it has no handle of its own, so `close` releases nothing."""
         self._client, self._cell = client, HandleCell("", False, "CodeEvaluator")
         self._created, self._options, self._engine = None, None, None
@@ -4259,7 +4259,7 @@ class CodeEvaluator:
 class TransactionalSideEffect:
     """The TransactionalSideEffect class: uses the persistence handle."""
     @classmethod
-    def borrow(cls, client: Client, handle: str) -> TransactionalSideEffect:
+    def borrow(cls, client: IshClient, handle: str) -> TransactionalSideEffect:
         """Borrows a handle another class owns; `close` never releases it."""
         return bind(cls, client, handle, False, None)
 
@@ -4308,18 +4308,18 @@ class TransactionalSideEffect:
 class MetricsInterceptor:
     """The MetricsInterceptor class: owns the metrics handle."""
     @classmethod
-    def create(cls, client: Client, request: MetricsCreateRequest) -> MetricsInterceptor:
+    def create(cls, client: IshClient, request: MetricsCreateRequest) -> MetricsInterceptor:
         """Creates the handle (`metrics.create`) and owns it."""
         response = client._call("metrics.create", request, MetricsCreateResponse)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: MetricsCreateRequest) -> MetricsInterceptor:
+    async def create_async(cls, client: IshClient, request: MetricsCreateRequest) -> MetricsInterceptor:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def attach(cls, client: Client, handle: str) -> MetricsInterceptor:
+    def attach(cls, client: IshClient, handle: str) -> MetricsInterceptor:
         """Wraps a handle the host already holds; `close` releases it."""
         return bind(cls, client, handle, True, None)
 
@@ -4397,18 +4397,18 @@ class MetricsInterceptor:
 class OTelInterceptor:
     """The OTelInterceptor class: owns the otel_exporter handle."""
     @classmethod
-    def create(cls, client: Client, request: OtelExporterCreateRequest) -> OTelInterceptor:
+    def create(cls, client: IshClient, request: OtelExporterCreateRequest) -> OTelInterceptor:
         """Creates the handle (`otel.exporter.create`) and owns it."""
         response = client._call("otel.exporter.create", request, OtelExporterCreateResponse)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: OtelExporterCreateRequest) -> OTelInterceptor:
+    async def create_async(cls, client: IshClient, request: OtelExporterCreateRequest) -> OTelInterceptor:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def attach(cls, client: Client, handle: str) -> OTelInterceptor:
+    def attach(cls, client: IshClient, handle: str) -> OTelInterceptor:
         """Wraps a handle the host already holds; `close` releases it."""
         return bind(cls, client, handle, True, None)
 
@@ -4513,18 +4513,18 @@ class OTelInterceptor:
 class McpClient:
     """The McpClient class: owns the mcp_transport handle."""
     @classmethod
-    def create(cls, client: Client, request: McpTransportStartRequest) -> McpClient:
+    def create(cls, client: IshClient, request: McpTransportStartRequest) -> McpClient:
         """Creates the handle (`mcp.transport.start`) and owns it."""
         response = client._call("mcp.transport.start", request, McpTransportStartResponse)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: McpTransportStartRequest) -> McpClient:
+    async def create_async(cls, client: IshClient, request: McpTransportStartRequest) -> McpClient:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def attach(cls, client: Client, handle: str) -> McpClient:
+    def attach(cls, client: IshClient, handle: str) -> McpClient:
         """Wraps a handle the host already holds; `close` releases it."""
         return bind(cls, client, handle, True, None)
 
@@ -4637,18 +4637,18 @@ class McpClient:
 class McpToolSet:
     """The McpToolSet class: uses the mcp_transport handle."""
     @classmethod
-    def create(cls, client: Client, request: McpTransportStartRequest) -> McpToolSet:
+    def create(cls, client: IshClient, request: McpTransportStartRequest) -> McpToolSet:
         """Creates the handle (`mcp.transport.start`) and owns it."""
         response = client._call("mcp.transport.start", request, McpTransportStartResponse)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: McpTransportStartRequest) -> McpToolSet:
+    async def create_async(cls, client: IshClient, request: McpTransportStartRequest) -> McpToolSet:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def borrow(cls, client: Client, handle: str) -> McpToolSet:
+    def borrow(cls, client: IshClient, handle: str) -> McpToolSet:
         """Borrows a handle another class owns; `close` never releases it."""
         return bind(cls, client, handle, False, None)
 
@@ -4690,7 +4690,7 @@ class McpToolSet:
 
 class ModelProviders:
     """The ModelProviders class: has no handle."""
-    def __init__(self, client: Client) -> None:
+    def __init__(self, client: IshClient) -> None:
         """A ModelProviders over the client: it has no handle of its own, so `close` releases nothing."""
         self._client, self._cell = client, HandleCell("", False, "ModelProviders")
         self._created, self._options, self._engine = None, None, None
@@ -4789,18 +4789,18 @@ class ModelProviders:
 class RunnerRegisters:
     """The RunnerRegisters class: owns the runner_registers handle."""
     @classmethod
-    def create(cls, client: Client, request: RunnerRegistersCreateRequest) -> RunnerRegisters:
+    def create(cls, client: IshClient, request: RunnerRegistersCreateRequest) -> RunnerRegisters:
         """Creates the handle (`runner.registers.create`) and owns it."""
         response = client._call("runner.registers.create", request, RunnerRegistersCreateResponse)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: RunnerRegistersCreateRequest) -> RunnerRegisters:
+    async def create_async(cls, client: IshClient, request: RunnerRegistersCreateRequest) -> RunnerRegisters:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def attach(cls, client: Client, handle: str) -> RunnerRegisters:
+    def attach(cls, client: IshClient, handle: str) -> RunnerRegisters:
         """Wraps a handle the host already holds; `close` releases it."""
         return bind(cls, client, handle, True, None)
 
@@ -4881,18 +4881,18 @@ class RunnerRegisters:
 class McpServer:
     """The McpServer class: owns the mcp_server handle."""
     @classmethod
-    def create(cls, client: Client, request: McpServerCreateRequest) -> McpServer:
+    def create(cls, client: IshClient, request: McpServerCreateRequest) -> McpServer:
         """Creates the handle (`mcp.server.create`) and owns it."""
         response = client._call("mcp.server.create", request, McpServerCreateResponse)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: McpServerCreateRequest) -> McpServer:
+    async def create_async(cls, client: IshClient, request: McpServerCreateRequest) -> McpServer:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def attach(cls, client: Client, handle: str) -> McpServer:
+    def attach(cls, client: IshClient, handle: str) -> McpServer:
         """Wraps a handle the host already holds; `close` releases it."""
         return bind(cls, client, handle, True, None)
 
@@ -4967,18 +4967,18 @@ class McpServer:
 class WorkflowGraphBuilder:
     """The WorkflowGraphBuilder class: owns the workflow_graph handle."""
     @classmethod
-    def create(cls, client: Client, request: WorkflowGraphCreateRequest) -> WorkflowGraphBuilder:
+    def create(cls, client: IshClient, request: WorkflowGraphCreateRequest) -> WorkflowGraphBuilder:
         """Creates the handle (`workflow.graph.create`) and owns it."""
         response = client._call("workflow.graph.create", request, WorkflowGraphCreateResponse)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: WorkflowGraphCreateRequest) -> WorkflowGraphBuilder:
+    async def create_async(cls, client: IshClient, request: WorkflowGraphCreateRequest) -> WorkflowGraphBuilder:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def attach(cls, client: Client, handle: str) -> WorkflowGraphBuilder:
+    def attach(cls, client: IshClient, handle: str) -> WorkflowGraphBuilder:
         """Wraps a handle the host already holds; `close` releases it."""
         return bind(cls, client, handle, True, None)
 
@@ -5077,18 +5077,18 @@ class WorkflowGraphBuilder:
 class A2ARouter:
     """The A2ARouter class: owns the a2a handle."""
     @classmethod
-    def create(cls, client: Client, request: A2aCreateRequest) -> A2ARouter:
+    def create(cls, client: IshClient, request: A2aCreateRequest) -> A2ARouter:
         """Creates the handle (`a2a.create`) and owns it."""
         response = client._call("a2a.create", request, A2aCreateResponse)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: A2aCreateRequest) -> A2ARouter:
+    async def create_async(cls, client: IshClient, request: A2aCreateRequest) -> A2ARouter:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def attach(cls, client: Client, handle: str) -> A2ARouter:
+    def attach(cls, client: IshClient, handle: str) -> A2ARouter:
         """Wraps a handle the host already holds; `close` releases it."""
         return bind(cls, client, handle, True, None)
 
@@ -5204,18 +5204,18 @@ class A2ARouter:
 class ACPServer:
     """The ACPServer class: owns the acp handle."""
     @classmethod
-    def create(cls, client: Client, request: AcpCreateRequest) -> ACPServer:
+    def create(cls, client: IshClient, request: AcpCreateRequest) -> ACPServer:
         """Creates the handle (`acp.create`) and owns it."""
         response = client._call("acp.create", request, AcpCreateResponse)
         return bind(cls, client, created_handle(response), True, response)
 
     @classmethod
-    async def create_async(cls, client: Client, request: AcpCreateRequest) -> ACPServer:
+    async def create_async(cls, client: IshClient, request: AcpCreateRequest) -> ACPServer:
         """The async version of `create`."""
         return await in_thread(cls.create, client, request)
 
     @classmethod
-    def attach(cls, client: Client, handle: str) -> ACPServer:
+    def attach(cls, client: IshClient, handle: str) -> ACPServer:
         """Wraps a handle the host already holds; `close` releases it."""
         return bind(cls, client, handle, True, None)
 

@@ -19,7 +19,7 @@ type composeReply struct {
 }
 
 // composeAgent reports the handlers' facts to `agent.request.compose` and builds the table of handlers Rust's answer names.
-func (c Client) composeAgent(request AgentRunRequest, handlers AgentHandlers) (map[string]any, map[string]route, uint32, error) {
+func (c IshClient) composeAgent(request AgentRunRequest, handlers AgentHandlers) (map[string]any, map[string]route, uint32, error) {
 	primitives, table := hostPrimitives(handlers)
 	host, err := hostFacts(request, handlers, primitives)
 	if err != nil {
@@ -90,7 +90,7 @@ func agentMask(routes map[string]route, handlers AgentHandlers) uint32 {
 		0)
 }
 
-func (c Client) runAgent(ctx context.Context, request AgentRunRequest, handlers AgentHandlers, allowAsync bool) (AgentRunResponse, error) {
+func (c IshClient) runAgent(ctx context.Context, request AgentRunRequest, handlers AgentHandlers, allowAsync bool) (AgentRunResponse, error) {
 	if err := c.requireOpen(); err != nil {
 		return AgentRunResponse{}, err
 	}
@@ -102,16 +102,16 @@ func (c Client) runAgent(ctx context.Context, request AgentRunRequest, handlers 
 }
 
 // AgentRun runs the agent (`agent.run`): the request, the handlers and the cancellation primitive.
-func (c Client) AgentRun(ctx context.Context, request AgentRunRequest, handlers AgentHandlers) (AgentRunResponse, error) {
+func (c IshClient) AgentRun(ctx context.Context, request AgentRunRequest, handlers AgentHandlers) (AgentRunResponse, error) {
 	return c.runAgent(ctx, request, handlers, false)
 }
 
 // AgentRunAsync is the async form of AgentRun.
-func (c Client) AgentRunAsync(ctx context.Context, request AgentRunRequest, handlers AgentHandlers) *Future[AgentRunResponse] {
+func (c IshClient) AgentRunAsync(ctx context.Context, request AgentRunRequest, handlers AgentHandlers) *Future[AgentRunResponse] {
 	return spawn(func() (AgentRunResponse, error) { return c.runAgent(ctx, request, handlers, true) })
 }
 
-func (c Client) openStream(ctx context.Context, request AgentRunRequest, handlers AgentHandlers, allowAsync bool) (*AgentStream, error) {
+func (c IshClient) openStream(ctx context.Context, request AgentRunRequest, handlers AgentHandlers, allowAsync bool) (*AgentStream, error) {
 	if err := c.requireOpen(); err != nil {
 		return nil, err
 	}
@@ -122,7 +122,7 @@ func (c Client) openStream(ctx context.Context, request AgentRunRequest, handler
 	return c.startStream(ctx, opened.Stream, request, handlers, allowAsync)
 }
 
-func (c Client) startStream(ctx context.Context, id string, request AgentRunRequest, handlers AgentHandlers, allowAsync bool) (*AgentStream, error) {
+func (c IshClient) startStream(ctx context.Context, id string, request AgentRunRequest, handlers AgentHandlers, allowAsync bool) (*AgentStream, error) {
 	composed, routes, mask, err := c.composeAgent(request, handlers)
 	if err != nil {
 		return nil, err
@@ -135,7 +135,7 @@ func (c Client) startStream(ctx context.Context, id string, request AgentRunRequ
 	return c.launchStream(ctx, id, payload, newSession(ctx, routes, nil, allowAsync, nil), mask)
 }
 
-func (c Client) launchStream(ctx context.Context, id, payload string, session *session, mask uint32) (*AgentStream, error) {
+func (c IshClient) launchStream(ctx context.Context, id, payload string, session *session, mask uint32) (*AgentStream, error) {
 	token := newToken(ctx)
 	if err := spawnEntry("ish_ffi_agent_run_completion_v2", payload, session, token, mask); err != nil {
 		token.release()
@@ -149,19 +149,19 @@ func (c Client) launchStream(ctx context.Context, id, payload string, session *s
 func releaseToken(token *nativeToken) { token.release() }
 
 // AgentStream starts an agent stream (`agent.stream.open` and the run entry point); the run starts with the first pull.
-func (c Client) AgentStream(ctx context.Context, request AgentRunRequest, handlers AgentHandlers) (*AgentStream, error) {
+func (c IshClient) AgentStream(ctx context.Context, request AgentRunRequest, handlers AgentHandlers) (*AgentStream, error) {
 	return c.openStream(ctx, request, handlers, false)
 }
 
 // AgentStreamAsync is the async form of AgentStream.
-func (c Client) AgentStreamAsync(ctx context.Context, request AgentRunRequest, handlers AgentHandlers) *Future[*AgentStream] {
+func (c IshClient) AgentStreamAsync(ctx context.Context, request AgentRunRequest, handlers AgentHandlers) *Future[*AgentStream] {
 	return spawn(func() (*AgentStream, error) { return c.openStream(ctx, request, handlers, true) })
 }
 
 // AgentStream is one Rust pull stream of an agent run: synchronous iteration (All), asynchronous iteration (NextAsync),
 // Result and Close.
 type AgentStream struct {
-	client  Client
+	client  IshClient
 	stream  *handleCell
 	session *session
 	token   *nativeToken
@@ -279,7 +279,7 @@ func (s *AgentStream) CloseAsync() *Future[struct{}] {
 
 // A fleet of asynchronous subagent jobs run by host handlers.
 type AsyncDelegationFleet struct {
-	client Client
+	client IshClient
 	handle *handleCell
 	opened AsyncJobsOpenFleetResponse
 }
@@ -473,7 +473,7 @@ func (e *AsyncDelegationFleet) ToolDefinitionsAsync(request AsyncFleetToolDefini
 }
 
 // OpenAsyncFleet opens the object. A fleet of asynchronous subagent jobs run by host handlers. The handlers' names are the request's `subagents`.
-func (c Client) OpenAsyncFleet(request AsyncJobsOpenFleetRequest, handlers map[string]ToolHandler) (*AsyncDelegationFleet, error) {
+func (c IshClient) OpenAsyncFleet(request AsyncJobsOpenFleetRequest, handlers map[string]ToolHandler) (*AsyncDelegationFleet, error) {
 	request.Subagents = handlerNames[string](handlers)
 	session := newSession(context.Background(), nil, toolTable(handlers), true, []string{"__ish_fleet_closed"})
 	response, err := openOn[AsyncJobsOpenFleetResponse](c, native.Loaded().AsyncJobsOpenFleet, request, session)
@@ -485,13 +485,13 @@ func (c Client) OpenAsyncFleet(request AsyncJobsOpenFleetRequest, handlers map[s
 }
 
 // OpenAsyncFleetAsync is the async form of OpenAsyncFleet.
-func (c Client) OpenAsyncFleetAsync(request AsyncJobsOpenFleetRequest, handlers map[string]ToolHandler) *Future[*AsyncDelegationFleet] {
+func (c IshClient) OpenAsyncFleetAsync(request AsyncJobsOpenFleetRequest, handlers map[string]ToolHandler) *Future[*AsyncDelegationFleet] {
 	return spawn(func() (*AsyncDelegationFleet, error) { return c.OpenAsyncFleet(request, handlers) })
 }
 
 // The agent HTTP server: Rust owns the socket, the host serves the routes.
 type AgentHttpServer struct {
-	client Client
+	client IshClient
 	handle *handleCell
 	opened HttpServerOpenResponse
 }
@@ -580,7 +580,7 @@ func (e *AgentHttpServer) StopAsync(request HttpServerStopRequest) *Future[HttpS
 }
 
 // OpenHttpServer opens the object. The agent HTTP server: Rust owns the socket, the host serves the routes. The handlers' names are the request's `handlers`.
-func (c Client) OpenHttpServer(request HttpServerOpenRequest, handlers map[string]ToolHandler) (*AgentHttpServer, error) {
+func (c IshClient) OpenHttpServer(request HttpServerOpenRequest, handlers map[string]ToolHandler) (*AgentHttpServer, error) {
 	if err := checkFixed(handlers, []string{"run", "stream", "events", "stream_next", "stream_close", "approval_lookup", "approval_resume", "on_approval_required"}); err != nil {
 		return nil, err
 	}
@@ -595,12 +595,12 @@ func (c Client) OpenHttpServer(request HttpServerOpenRequest, handlers map[strin
 }
 
 // OpenHttpServerAsync is the async form of OpenHttpServer.
-func (c Client) OpenHttpServerAsync(request HttpServerOpenRequest, handlers map[string]ToolHandler) *Future[*AgentHttpServer] {
+func (c IshClient) OpenHttpServerAsync(request HttpServerOpenRequest, handlers map[string]ToolHandler) *Future[*AgentHttpServer] {
 	return spawn(func() (*AgentHttpServer, error) { return c.OpenHttpServer(request, handlers) })
 }
 
 // OpenPersistenceConnector opens a persistence store whose records the host stores. A persistence store whose records the host stores (a storage connector).
-func (c Client) OpenPersistenceConnector(request PersistenceOpenConnectorRequest, storage StorageHandler, storageClose *StorageCloseHandler) (*PersistenceStore, error) {
+func (c IshClient) OpenPersistenceConnector(request PersistenceOpenConnectorRequest, storage StorageHandler, storageClose *StorageCloseHandler) (*PersistenceStore, error) {
 	session := newSession(context.Background(), map[string]route{"__ish_storage": storage.route()}, nil, true, []string{"__ish_storage_closed"})
 	session.setOnClosed(closeAction(storageClose))
 	response, err := openOn[PersistenceOpenConnectorResponse](c, native.Loaded().PersistenceOpenConnector, request, session)
@@ -612,6 +612,6 @@ func (c Client) OpenPersistenceConnector(request PersistenceOpenConnectorRequest
 }
 
 // OpenPersistenceConnectorAsync is the async form of OpenPersistenceConnector.
-func (c Client) OpenPersistenceConnectorAsync(request PersistenceOpenConnectorRequest, storage StorageHandler, storageClose *StorageCloseHandler) *Future[*PersistenceStore] {
+func (c IshClient) OpenPersistenceConnectorAsync(request PersistenceOpenConnectorRequest, storage StorageHandler, storageClose *StorageCloseHandler) *Future[*PersistenceStore] {
 	return spawn(func() (*PersistenceStore, error) { return c.OpenPersistenceConnector(request, storage, storageClose) })
 }

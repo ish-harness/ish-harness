@@ -60,10 +60,10 @@ def test_removed_imports_fail() -> None:
 
 
 def test_current_symbols_pass() -> None:
-    assert check("go", 'client, err := ish.OpenClient(ish.ClientOptions{})\n_ = client\n_ = err') == []
-    assert check("csharp", "using var client = Client.Open(new ClientOptions());") == []
-    assert check("python", 'from ish import AgentRunRequest, Client, ClientOptions\nclient = Client.open(ClientOptions())\nclient.close()\n') == []
-    assert check("typescript", 'import { Client } from "ish-harness";\nconst client = Client.open({});\nclient.close();\n') == []
+    assert check("go", 'client, err := ish.OpenIshClient(ish.ClientOptions{})\n_ = client\n_ = err') == []
+    assert check("csharp", "using var client = IshClient.Open(new ClientOptions());") == []
+    assert check("python", 'from ish import AgentRunRequest, ClientOptions, IshClient\nclient = IshClient.open(ClientOptions())\nclient.close()\n') == []
+    assert check("typescript", 'import { IshClient } from "ish-harness";\nconst client = IshClient.open({});\nclient.close();\n') == []
 
 
 def test_strings_comments_and_declarations_are_ignored() -> None:

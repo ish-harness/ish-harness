@@ -8,7 +8,7 @@ import sys
 import sysconfig
 from pathlib import Path
 
-from ish import AgentHandlers, AgentRunRequest, Client, ClientOptions, ModelHandler, ModelResponse, _kernel
+from ish import AgentHandlers, AgentRunRequest, ClientOptions, IshClient, ModelHandler, ModelResponse, _kernel
 from ish._kernel import ABI_MAJOR, ABI_MINOR
 
 
@@ -22,7 +22,7 @@ def _under(path: Path, parent: Path) -> bool:
 
 async def _run_agent() -> None:
     model = ModelHandler.blocking(lambda _request, _chunks, _cancel: ModelResponse(content="installed wheel works"))
-    client = Client.open(ClientOptions())
+    client = IshClient.open(ClientOptions())
     try:
         request = AgentRunRequest(agent_name="wheel_smoke", user_prompt="Reply with the smoke test phrase.")
         result = await client.agent_run_async(request, AgentHandlers(model=model))

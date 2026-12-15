@@ -12,7 +12,7 @@ mod runtime;
 mod types;
 
 pub use agent::*;
-pub use client::{Client, ClientOptions};
+pub use client::{ClientOptions, IshClient};
 pub use error::*;
 pub use facades::*;
 pub use handlers::*;

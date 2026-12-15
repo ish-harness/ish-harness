@@ -10,29 +10,29 @@ import java.util.concurrent.CompletableFuture;
 
 /** The OTelInterceptor class: otel_exporter. */
 public final class OTelInterceptor implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
   private final OtelExporterCreateResponse created;
 
-  private OTelInterceptor(Client client, HandleCell handle, OtelExporterCreateResponse created) {
+  private OTelInterceptor(IshClient client, HandleCell handle, OtelExporterCreateResponse created) {
     this.client = client;
     this.handle = handle;
     this.created = created;
   }
 
   /** Creates the handle (`otel.exporter.create`) and owns it. */
-  public static OTelInterceptor create(Client client, OtelExporterCreateRequest request) {
+  public static OTelInterceptor create(IshClient client, OtelExporterCreateRequest request) {
     OtelExporterCreateResponse response = client.call("otel.exporter.create", Json.enc(request, OtelExporterCreateRequest::encode), OtelExporterCreateResponse::decode);
     return new OTelInterceptor(client, new HandleCell(client, response.handle(), true, "OTelInterceptor"), response);
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<OTelInterceptor> createAsync(Client client, OtelExporterCreateRequest request) {
+  public static CompletableFuture<OTelInterceptor> createAsync(IshClient client, OtelExporterCreateRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static OTelInterceptor attach(Client client, String handle) {
+  public static OTelInterceptor attach(IshClient client, String handle) {
     return new OTelInterceptor(client, new HandleCell(client, handle, true, "OTelInterceptor"), null);
   }
 

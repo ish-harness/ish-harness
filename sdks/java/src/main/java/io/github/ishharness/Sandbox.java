@@ -10,29 +10,29 @@ import java.util.concurrent.CompletableFuture;
 
 /** The Sandbox class: sandbox. */
 public final class Sandbox implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
   private final SandboxCreateResponse created;
 
-  private Sandbox(Client client, HandleCell handle, SandboxCreateResponse created) {
+  private Sandbox(IshClient client, HandleCell handle, SandboxCreateResponse created) {
     this.client = client;
     this.handle = handle;
     this.created = created;
   }
 
   /** Creates the handle (`sandbox.create`) and owns it. */
-  public static Sandbox create(Client client, SandboxCreateRequest request) {
+  public static Sandbox create(IshClient client, SandboxCreateRequest request) {
     SandboxCreateResponse response = client.call("sandbox.create", Json.enc(request, SandboxCreateRequest::encode), SandboxCreateResponse::decode);
     return new Sandbox(client, new HandleCell(client, response.handle(), true, "Sandbox"), response);
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<Sandbox> createAsync(Client client, SandboxCreateRequest request) {
+  public static CompletableFuture<Sandbox> createAsync(IshClient client, SandboxCreateRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static Sandbox attach(Client client, String handle) {
+  public static Sandbox attach(IshClient client, String handle) {
     return new Sandbox(client, new HandleCell(client, handle, true, "Sandbox"), null);
   }
 

@@ -31,7 +31,7 @@ test("close is idempotent and later calls fail with Rust's client_closed error",
 });
 
 test("an explicit library path that is not a file is refused by Rust's own error vocabulary", () => {
-  assert.throws(() => ish.Client.open({ nativeLibrary: "/definitely/not/a/library" }), (error) => error instanceof ish.IshError);
+  assert.throws(() => ish.IshClient.open({ nativeLibrary: "/definitely/not/a/library" }), (error) => error instanceof ish.IshError);
 });
 
 test("integers beyond 2^53 survive the codec exactly and NaN is a bare token Rust refuses", () => {

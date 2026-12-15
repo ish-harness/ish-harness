@@ -15,6 +15,7 @@ from pathlib import Path
 
 from python_classes import ClassesMixin
 from python_util import BANNER, TAKEN, comment, constant_name, context_methods, docstring, ident, one_line, pascal_words, snake_words
+from client_name import client_type, resolve, resolve_text
 
 HERE = Path(__file__).resolve().parent
 
@@ -27,7 +28,7 @@ class Emitter(ClassesMixin):
         self.T = d["types"]
         self.ops = d["operations"]
         names = list(self.T) + list(d["facades"]) + [c["name"] for c in d["entry_classes"]]
-        clash = sorted({n for n in names if names.count(n) > 1} | (set(names) & TAKEN))
+        clash = sorted({n for n in names if names.count(n) > 1} | (set(names) & (TAKEN | {client_type(d)})))
         if clash:
             raise SystemExit(f"python emitter: names the SDK cannot take twice: {clash}")
         for t in self.T.values():
@@ -297,7 +298,7 @@ class ModelChunks:
 
     def client_py(self) -> str:
         methods = "".join(self.call_method(m["name"], m["op"], m["request"], m["response"], m["doc"]) for m in self.d["client_methods"])
-        return (BANNER + "# ruff: noqa\n" + self.client_head().replace("__CONTEXT__", context_methods("Client").lstrip() + "    ") + methods.rstrip() + "\n" + self.client_agent_methods())
+        return (BANNER + "# ruff: noqa\n" + self.client_head().replace("__CONTEXT__", context_methods("%%CLIENT%%").lstrip() + "    ") + methods.rstrip() + "\n" + self.client_agent_methods())
 
     def client_head(self) -> str:
         return '''"""The explicit client every class and call belongs to: one typed method per operation, blocking and async."""
@@ -320,17 +321,17 @@ from .types import *
 
 @dataclass(kw_only=True)
 class ClientOptions:
-    """Options of `Client.open`."""
+    """Options of `%%CLIENT%%.open`."""
 
     native_library: str | None = None
     """Path of the native ISH library to load."""
 
 
-class Client:
+class %%CLIENT%%:
     """The explicit client every class and call belongs to (there is no process-global client)."""
 
     @classmethod
-    def open(cls, options: ClientOptions) -> Client:
+    def open(cls, options: ClientOptions) -> %%CLIENT%%:
         """Opens a client: loads the native library (the explicit path, ISH_NATIVE_LIBRARY, the bundled copy, the system loader)."""
         load_native(options.native_library)
         client = cls.__new__(cls)
@@ -338,7 +339,7 @@ class Client:
         return client
 
     @classmethod
-    async def open_async(cls, options: ClientOptions) -> Client:
+    async def open_async(cls, options: ClientOptions) -> %%CLIENT%%:
         """The async version of `open`."""
         return await in_thread(cls.open, options)
 
@@ -445,13 +446,13 @@ def kernel_py(description: dict) -> str:
     return BANNER + KERNEL_HEAD + "from __future__ import annotations\n\n" + header + "\n\n\n" + "\n\n\n".join(bodies) + "\n"
 
 
-def render_files(description: dict) -> dict[str, str]:
+def _render_files(description: dict) -> dict[str, str]:
     e = Emitter(description)
     modules = {
         "errors.py": with_all(e.errors_py()),
         "types.py": with_all(e.types_py()),
         "handlers.py": with_all(e.handlers_py()),
-        "client.py": with_all(e.client_py()),
+        "client.py": with_all(resolve_text(description, e.client_py())),
         "facades.py": with_all(e.facades_py()),
         "agent.py": with_all(e.agent_py()),
     }
@@ -461,8 +462,18 @@ def render_files(description: dict) -> dict[str, str]:
     return {"__init__.py": e.init_py(exported), "_ops.py": e.ops_py(), "_kernel.py": kernel_py(description), **modules}
 
 
-def dispatch_py(description: dict) -> str:
+def render_files(description: dict) -> dict[str, str]:
+    result = _render_files(description)
+    return resolve(description, result)
+
+
+def _dispatch_py(description: dict) -> str:
     """Conformance support: the typed client method and request type of an operation, called from an operation name and a JSON payload."""
     rows = "".join(f"    {json.dumps(m['op'])}: ({json.dumps(m['name'])}, {m['request'] or 'None'}),\n" for m in description["client_methods"])
     return (BANNER + '"""Typed dispatch of the conformance runner: an operation name becomes the SDK\'s typed client method and request type."""\n\n'
             "from ish.types import *\n\nTABLE = {\n" + rows + "}\n")
+
+
+def dispatch_py(description: dict) -> str:
+    result = _dispatch_py(description)
+    return resolve_text(description, result)

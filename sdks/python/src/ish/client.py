@@ -20,17 +20,17 @@ from .types import *
 
 @dataclass(kw_only=True)
 class ClientOptions:
-    """Options of `Client.open`."""
+    """Options of `IshClient.open`."""
 
     native_library: str | None = None
     """Path of the native ISH library to load."""
 
 
-class Client:
+class IshClient:
     """The explicit client every class and call belongs to (there is no process-global client)."""
 
     @classmethod
-    def open(cls, options: ClientOptions) -> Client:
+    def open(cls, options: ClientOptions) -> IshClient:
         """Opens a client: loads the native library (the explicit path, ISH_NATIVE_LIBRARY, the bundled copy, the system loader)."""
         load_native(options.native_library)
         client = cls.__new__(cls)
@@ -38,7 +38,7 @@ class Client:
         return client
 
     @classmethod
-    async def open_async(cls, options: ClientOptions) -> Client:
+    async def open_async(cls, options: ClientOptions) -> IshClient:
         """The async version of `open`."""
         return await in_thread(cls.open, options)
 
@@ -50,13 +50,13 @@ class Client:
         """The async version of `close`."""
         self.close()
 
-    def __enter__(self) -> Client:
+    def __enter__(self) -> IshClient:
         return self
 
     def __exit__(self, *_exception: Any) -> None:
         self.close()
 
-    async def __aenter__(self) -> Client:
+    async def __aenter__(self) -> IshClient:
         return self
 
     async def __aexit__(self, *_exception: Any) -> None:
@@ -4064,5 +4064,5 @@ class Client:
 
 __all__ = [
     "ClientOptions",
-    "Client",
+    "IshClient",
 ]

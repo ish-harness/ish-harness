@@ -10,16 +10,16 @@ npm install ish-harness
 
 - Requires Node.js 22 or newer.
 - The package is ESM-only (`import`, not `require`).
-- The npm package bundles `libish_core` for macOS ARM64, Linux x64, Linux ARM64 and Windows x64. On other platforms point `ISH_NATIVE_LIBRARY` (or `Client.open({ nativeLibrary })`) at a library you built.
+- The npm package bundles `libish_core` for macOS ARM64, Linux x64, Linux ARM64 and Windows x64. On other platforms point `ISH_NATIVE_LIBRARY` (or `IshClient.open({ nativeLibrary })`) at a library you built.
 
 ## Quick start
 
-Every operation is a method of an explicit `Client` that takes one typed request object and answers one typed response. The bare name blocks, the `Async` suffix is asynchronous. This needs no model provider:
+Every operation is a method of an explicit `IshClient` that takes one typed request object and answers one typed response. The bare name blocks, the `Async` suffix is asynchronous. This needs no model provider:
 
 ```typescript
-import { Client } from "ish-harness";
+import { IshClient } from "ish-harness";
 
-const client = Client.open({});
+const client = IshClient.open({});
 const digest = client.cryptoSha256({ text: "hello" });
 console.log(digest.sha256);
 client.close();
@@ -28,9 +28,9 @@ client.close();
 Run an agent with a TypeScript tool. This needs a configured model provider (here OpenAI):
 
 ```typescript
-import { Client, ToolHandler } from "ish-harness";
+import { IshClient, ToolHandler } from "ish-harness";
 
-const client = Client.open({});
+const client = IshClient.open({});
 const double = {
   descriptor: {
     name: "double",
@@ -53,7 +53,7 @@ client.close();
 
 ## Shape of the API
 
-- `Client.open({})` opens the client; `close()` is idempotent and every later call fails with Rust's `client_closed` error.
+- `IshClient.open({})` opens the client; `close()` is idempotent and every later call fails with Rust's `client_closed` error.
 - Request and response objects carry the wire member names; enums are open string types with their known values as constants (`ModelProviders`-style `const` objects).
 - Classes (`ContextStore`, `Sandbox`, `Plan`, ...) are created with `X.create(client, request)`, adopt a handle with `X.attach(client, handle)`, release it with `close()` and expose it as `handleId()`.
 - Host callbacks are `ToolHandler`, `ModelHandler`, `StreamHandler`, `LifecycleHandler`, `PolicyDecisionHandler`, `PolicyCheckHandler`, `StorageHandler` and `StorageCloseHandler`, each built with `.blocking(fn)` or `.asynchronous(fn)`; every handler also receives the call's `AbortSignal`.

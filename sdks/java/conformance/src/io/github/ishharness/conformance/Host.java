@@ -17,14 +17,14 @@ import java.util.function.Function;
 public final class Host {
   public static final ObjectMapper MAPPER = new ObjectMapper();
   public static final JsonNodeFactory F = JsonNodeFactory.instance;
-  private static Client client;
+  private static IshClient client;
 
   private Host() {}
 
   /** The one client of the runner. */
-  public static synchronized Client client() {
+  public static synchronized IshClient client() {
     if (client == null) {
-      client = Client.open(new ClientOptions());
+      client = IshClient.open(new ClientOptions());
     }
     return client;
   }

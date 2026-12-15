@@ -155,10 +155,10 @@ public static class Host
         MaxDepth = 1000,
     };
 
-    private static Client? _client;
+    private static IshClient? _client;
 
     /// <summary>The one client of the runner.</summary>
-    public static Client SharedClient() => _client ??= Client.Open(new ClientOptions());
+    public static IshClient SharedClient() => _client ??= IshClient.Open(new ClientOptions());
 
     /// <summary>The SDK's typed request of a JSON value (serde_json::from_value); a mismatch is the coded invalid_argument error.</summary>
     public static T Typed<T>(JsonNode? value)
@@ -178,7 +178,7 @@ public static class Host
     /// own refusal, is what the probe observes.</summary>
     public static JsonNode? Raw(string operation, JsonNode? payload) => Raw(SharedClient(), operation, payload);
 
-    private static JsonNode? Raw(Client _, string operation, JsonNode? payload) => Js.FromEl(Dispatch.Raw(operation, Js.El(payload)));
+    private static JsonNode? Raw(IshClient _, string operation, JsonNode? payload) => Js.FromEl(Dispatch.Raw(operation, Js.El(payload)));
 
     /// <summary>The JSON of a typed value (serde_json::to_value).</summary>
     public static JsonNode? ToJson(object? value) => Js.FromEl(Codec.ToElement(value));

@@ -67,8 +67,6 @@ def type_name(sdk: str, canonical: str, *, interface: bool = False) -> str:
     base = to_pascal(canonical)
     if sdk == "csharp" and interface:
         return "I" + base
-    if sdk == "go" and canonical == "ish_client":
-        return "Client"
     if sdk == "go" and canonical == "ish_error":
         return "Error"
     return base

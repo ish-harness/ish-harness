@@ -10,11 +10,11 @@ import java.util.concurrent.CompletableFuture;
 
 /** A fleet of asynchronous subagent jobs run by host handlers. */
 public final class AsyncDelegationFleet implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
   private final AsyncJobsOpenFleetResponse opened;
 
-  AsyncDelegationFleet(Client client, HandleCell handle, AsyncJobsOpenFleetResponse opened) {
+  AsyncDelegationFleet(IshClient client, HandleCell handle, AsyncJobsOpenFleetResponse opened) {
     this.client = client;
     this.handle = handle;
     this.opened = opened;

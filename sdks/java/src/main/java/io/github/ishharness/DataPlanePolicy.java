@@ -10,28 +10,28 @@ import java.util.concurrent.CompletableFuture;
 
 /** The DataPlanePolicy class: data_policy. */
 public final class DataPlanePolicy implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
   private volatile ToolHandler engine;
 
-  private DataPlanePolicy(Client client, HandleCell handle) {
+  private DataPlanePolicy(IshClient client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Creates the handle (`data_policy.create`) and owns it. */
-  public static DataPlanePolicy create(Client client, DataPolicyCreateRequest request) {
+  public static DataPlanePolicy create(IshClient client, DataPolicyCreateRequest request) {
     DataPolicyCreateResponse response = client.call("data_policy.create", Json.enc(request, DataPolicyCreateRequest::encode), DataPolicyCreateResponse::decode);
     return new DataPlanePolicy(client, new HandleCell(client, response.handle(), true, "DataPlanePolicy"));
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<DataPlanePolicy> createAsync(Client client, DataPolicyCreateRequest request) {
+  public static CompletableFuture<DataPlanePolicy> createAsync(IshClient client, DataPolicyCreateRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static DataPlanePolicy attach(Client client, String handle) {
+  public static DataPlanePolicy attach(IshClient client, String handle) {
     return new DataPlanePolicy(client, new HandleCell(client, handle, true, "DataPlanePolicy"));
   }
 
@@ -132,7 +132,7 @@ public final class DataPlanePolicy implements AutoCloseable {
     DataPolicyEngineCheckRequest given = Optional.ofNullable(request).orElseGet(() -> new DataPolicyEngineCheckRequest());
     DataPolicyEngineCheckRequest prepared = new DataPolicyEngineCheckRequest(Optional.ofNullable(handle.id()), given.agentName(), given.sourceTool(), given.targetTool(), given.payload(), given.registeredHandlers());
     Map<String, ToolHandler> handlers = new LinkedHashMap<>();
-    Client.put(handlers, "policy_engine", Optional.ofNullable(policyEngine).or(() -> Optional.ofNullable(engine)).orElse(null));
+    IshClient.put(handlers, "policy_engine", Optional.ofNullable(policyEngine).or(() -> Optional.ofNullable(engine)).orElse(null));
     DataPolicyEngineCheckResponse response = DataPolicyEngineCheckResponse.decode(client.runHandlers("data_policy.engine.check", Json.enc(prepared, DataPolicyEngineCheckRequest::encode), handlers, cancel, allowAsync));
     return response;
   }
@@ -161,7 +161,7 @@ public final class DataPlanePolicy implements AutoCloseable {
     DataPolicyEngineSanitizeRequest given = Optional.ofNullable(request).orElseGet(() -> new DataPolicyEngineSanitizeRequest());
     DataPolicyEngineSanitizeRequest prepared = new DataPolicyEngineSanitizeRequest(Optional.ofNullable(handle.id()), given.payload(), given.agentName(), given.sourceTool(), given.targetTool(), given.registeredHandlers());
     Map<String, ToolHandler> handlers = new LinkedHashMap<>();
-    Client.put(handlers, "policy_engine", Optional.ofNullable(policyEngine).or(() -> Optional.ofNullable(engine)).orElse(null));
+    IshClient.put(handlers, "policy_engine", Optional.ofNullable(policyEngine).or(() -> Optional.ofNullable(engine)).orElse(null));
     DataPolicyEngineSanitizeResponse response = DataPolicyEngineSanitizeResponse.decode(client.runHandlers("data_policy.engine.sanitize", Json.enc(prepared, DataPolicyEngineSanitizeRequest::encode), handlers, cancel, allowAsync));
     return response;
   }
@@ -190,7 +190,7 @@ public final class DataPlanePolicy implements AutoCloseable {
     DataPolicyEngineUnmaskRequest given = Optional.ofNullable(request).orElseGet(() -> new DataPolicyEngineUnmaskRequest());
     DataPolicyEngineUnmaskRequest prepared = new DataPolicyEngineUnmaskRequest(Optional.ofNullable(handle.id()), given.maskerHandle(), given.value(), given.principal(), given.targetTool(), given.argumentPath(), given.failClosed(), given.registeredHandlers());
     Map<String, ToolHandler> handlers = new LinkedHashMap<>();
-    Client.put(handlers, "policy_engine", Optional.ofNullable(policyEngine).or(() -> Optional.ofNullable(engine)).orElse(null));
+    IshClient.put(handlers, "policy_engine", Optional.ofNullable(policyEngine).or(() -> Optional.ofNullable(engine)).orElse(null));
     DataPolicyEngineUnmaskResponse response = DataPolicyEngineUnmaskResponse.decode(client.runHandlers("data_policy.engine.unmask", Json.enc(prepared, DataPolicyEngineUnmaskRequest::encode), handlers, cancel, allowAsync));
     return response;
   }

@@ -16,6 +16,7 @@ from pathlib import Path
 from typescript_classes import ClassesMixin
 from typescript_native import native_ts
 from typescript_util import BANNER, camel, doc, lit, param, pascal, prop, snake_words
+from client_name import resolve
 
 HERE = Path(__file__).resolve().parent
 
@@ -224,14 +225,14 @@ import {{ PersistenceStore }} from "./facades.js";
 import type {{ AgentHandlers, StorageHandler, StorageCloseHandler, ToolHandler }} from "./handlers.js";
 //@@TYPES@@
 
-/** Options of `Client.open`. */
+/** Options of `%%CLIENT%%.open`. */
 export interface ClientOptions {{
   /** Path of the native ISH library to load; absent: ISH_NATIVE_LIBRARY, the library bundled with the package, the system loader. */
   nativeLibrary?: string;
 }}
 
 /** The explicit client every class and call belongs to. */
-export class Client {{
+export class %%CLIENT%% {{
   /** @internal */
   readonly core: Core;
 
@@ -240,13 +241,13 @@ export class Client {{
   }}
 
   /** Opens a client (loads the native library). */
-  static open(options: ClientOptions): Client {{
-    return new Client(new Core(options.nativeLibrary));
+  static open(options: ClientOptions): %%CLIENT%% {{
+    return new %%CLIENT%%(new Core(options.nativeLibrary));
   }}
 
   /** The asynchronous counterpart of `open`. */
-  static async openAsync(options: ClientOptions): Promise<Client> {{
-    return Client.open(options);
+  static async openAsync(options: ClientOptions): Promise<%%CLIENT%%> {{
+    return %%CLIENT%%.open(options);
   }}
 
   /** Closes the client; every later call fails with Rust's `client_closed` error. Idempotent. */
@@ -390,7 +391,7 @@ export class Client {{
         return json.dumps(cfg, indent=2) + "\n"
 
 
-def render_files(description: dict, header_text: str) -> dict[str, str]:
+def _render_files(description: dict, header_text: str) -> dict[str, str]:
     e = Emitter(description)
     runtime = (HERE / "typescript" / "runtime.ts").read_text(encoding="utf-8")
     close_op = description["handle_kinds"]["persistence"]["close"]
@@ -409,3 +410,8 @@ def render_files(description: dict, header_text: str) -> dict[str, str]:
         "package.json": e.package_json(),
         "tsconfig.json": e.tsconfig_json(),
     }
+
+
+def render_files(description: dict, header_text: str) -> dict[str, str]:
+    result = _render_files(description, header_text)
+    return resolve(description, result)

@@ -10,27 +10,27 @@ import java.util.concurrent.CompletableFuture;
 
 /** The AGUIStream class: agui_stream. */
 public final class AGUIStream implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
 
-  private AGUIStream(Client client, HandleCell handle) {
+  private AGUIStream(IshClient client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Creates the handle (`agui.stream.create`) and owns it. */
-  public static AGUIStream create(Client client, AguiStreamCreateRequest request) {
+  public static AGUIStream create(IshClient client, AguiStreamCreateRequest request) {
     AguiStreamCreateResponse response = client.call("agui.stream.create", Json.enc(request, AguiStreamCreateRequest::encode), AguiStreamCreateResponse::decode);
     return new AGUIStream(client, new HandleCell(client, response.handle(), true, "AGUIStream"));
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<AGUIStream> createAsync(Client client, AguiStreamCreateRequest request) {
+  public static CompletableFuture<AGUIStream> createAsync(IshClient client, AguiStreamCreateRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static AGUIStream attach(Client client, String handle) {
+  public static AGUIStream attach(IshClient client, String handle) {
     return new AGUIStream(client, new HandleCell(client, handle, true, "AGUIStream"));
   }
 

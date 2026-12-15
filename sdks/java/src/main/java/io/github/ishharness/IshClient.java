@@ -15,23 +15,23 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 /** The explicit client every class and call belongs to. `close` ends it: every later call fails with Rust's `client_closed` error. */
-public final class Client implements AutoCloseable {
+public final class IshClient implements AutoCloseable {
   private static final ExecutorService WORKERS = Executors.newCachedThreadPool(Thread.ofPlatform().daemon().factory());
 
   private final Native lib;
   private final AtomicBoolean closed = new AtomicBoolean();
 
-  private Client(Native lib) {
+  private IshClient(Native lib) {
     this.lib = lib;
   }
 
   /** Opens a client: loads the native library (the process's one library) and checks its ABI version. */
-  public static Client open(ClientOptions options) {
-    return new Client(Kernel.load(Optional.ofNullable(options).flatMap(ClientOptions::nativeLibrary).orElse(null)));
+  public static IshClient open(ClientOptions options) {
+    return new IshClient(Kernel.load(Optional.ofNullable(options).flatMap(ClientOptions::nativeLibrary).orElse(null)));
   }
 
   /** The async counterpart of `open`. */
-  public static CompletableFuture<Client> openAsync(ClientOptions options) {
+  public static CompletableFuture<IshClient> openAsync(ClientOptions options) {
     return CompletableFuture.supplyAsync(() -> open(options), WORKERS);
   }
 
@@ -129,13 +129,13 @@ public final class Client implements AutoCloseable {
     return names;
   }
 
-  static Map<String, Session.Route> routes(Client client, Map<String, ToolHandler> handlers) {
+  static Map<String, Session.Route> routes(IshClient client, Map<String, ToolHandler> handlers) {
     Map<String, Session.Route> routes = new HashMap<>();
     handlers.forEach((name, handler) -> routes.put(name, handler.route(client)));
     return routes;
   }
 
-  static Session.Route fallback(Client client, ToolHandler fallback) {
+  static Session.Route fallback(IshClient client, ToolHandler fallback) {
     return Optional.ofNullable(fallback).map(handler -> handler.route(client)).orElse(null);
   }
 
@@ -147,7 +147,7 @@ public final class Client implements AutoCloseable {
     Optional.ofNullable(handler).ifPresent(given -> handlers.put(name, given));
   }
 
-  static void put(Map<String, Session.Route> routes, String name, ToolHandler handler, Client client) {
+  static void put(Map<String, Session.Route> routes, String name, ToolHandler handler, IshClient client) {
     Optional.ofNullable(handler).ifPresent(given -> routes.put(name, given.route(client)));
   }
 
@@ -155,17 +155,17 @@ public final class Client implements AutoCloseable {
     return handler.isPresent() ? mask : 0;
   }
 
-  static void putIfAny(Map<String, Session.Route> routes, String callback, Map<String, ToolHandler> handlers, String field, String subject, Client client) {
+  static void putIfAny(Map<String, Session.Route> routes, String callback, Map<String, ToolHandler> handlers, String field, String subject, IshClient client) {
     Optional.of(handlers).filter(given -> !given.isEmpty()).ifPresent(given -> routes.put(callback, ToolHandler.selected(client, given, field, subject)));
   }
 
-  static void only(Client client, Map<String, ToolHandler> handlers, List<String> fixed) {
+  static void only(IshClient client, Map<String, ToolHandler> handlers, List<String> fixed) {
     handlers.keySet().stream().filter(name -> !fixed.contains(name)).findFirst().ifPresent(name -> {
       throw client.require("handler", "not_registered", name);
     });
   }
 
-  static void closeStorage(Client client, StorageCloseHandler close) {
+  static void closeStorage(IshClient client, StorageCloseHandler close) {
     try {
       close.route(client).serve("", NullNode.getInstance(), new Cancellation(), 0).join();
     } catch (Exception ignored) {
@@ -230,7 +230,7 @@ public final class Client implements AutoCloseable {
   /** The agent HTTP server: Rust owns the socket, the host serves the routes. The handlers' names are the request's `handlers`. */
   public AgentHttpServer openHttpServer(HttpServerOpenRequest request, Map<String, ToolHandler> handlers) {
     requireOpen();
-    Client.only(this, handlers, List.of("run", "stream", "events", "stream_next", "stream_close", "approval_lookup", "approval_resume", "on_approval_required"));
+    IshClient.only(this, handlers, List.of("run", "stream", "events", "stream_next", "stream_close", "approval_lookup", "approval_resume", "on_approval_required"));
     HttpServerOpenRequest given = Optional.ofNullable(request).orElseGet(() -> new HttpServerOpenRequest());
     HttpServerOpenRequest named = new HttpServerOpenRequest(Optional.ofNullable(handlers.keySet().stream().filter(name -> !List.of("stream_next", "stream_close").contains(name)).map(HttpServerOpenRequestHandlersItem::new).toList()), given.options());
     Session session = new Session(this, Map.of(), ToolHandler.table(this, handlers), true, List.of("__ish_http_server_closed"));
@@ -247,7 +247,7 @@ public final class Client implements AutoCloseable {
   public PersistenceStore openPersistenceConnector(PersistenceOpenConnectorRequest request, StorageHandler storage, StorageCloseHandler storageClose) {
     requireOpen();
     Session session = new Session(this, Map.of("__ish_storage", storage.route(this)), null, true, List.of("__ish_storage_closed"));
-    Optional.ofNullable(storageClose).ifPresent(close -> session.onClosed(() -> Client.closeStorage(this, close)));
+    Optional.ofNullable(storageClose).ifPresent(close -> session.onClosed(() -> IshClient.closeStorage(this, close)));
     PersistenceOpenConnectorResponse response = PersistenceOpenConnectorResponse.decode(Calls.open(this, "ish_ffi_persistence_open_connector_completion", Json.enc(request, PersistenceOpenConnectorRequest::encode), session));
     return PersistenceStore.attach(this, response.handle());
   }

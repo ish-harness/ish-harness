@@ -26,7 +26,7 @@ import (
 )
 
 func main() {
-	client, err := ish.OpenClient(ish.ClientOptions{})
+	client, err := ish.Open%%CLIENT%%(ish.ClientOptions{})
 	if err != nil {
 		panic(err)
 	}
@@ -54,7 +54,7 @@ import (
 )
 
 func main() {
-	client, err := ish.OpenClient(ish.ClientOptions{})
+	client, err := ish.Open%%CLIENT%%(ish.ClientOptions{})
 	if err != nil {
 		panic(err)
 	}
@@ -84,7 +84,7 @@ func main() {
 
 ## Calls, async forms and cancellation
 
-- Every operation is one method on `Client` taking one request value and returning one response value; every method has an `Async` twin returning `*ish.Future[T]` (`Wait()` returns `(T, error)`).
+- Every operation is one method on `%%CLIENT%%` taking one request value and returning one response value; every method has an `Async` twin returning `*ish.Future[T]` (`Wait()` returns `(T, error)`).
 - A call that can take host handlers or be cancelled takes a `context.Context` first; cancelling it cancels the Rust call.
 - Optional request members are pointers. Enums are open string-backed types: Rust validates the value.
 
@@ -114,11 +114,11 @@ The lookup is the same in every ISH SDK:
 2. the `ISH_NATIVE_LIBRARY` environment variable, which must name an existing file;
 3. the bare library name (`libish_core.so`, `libish_core.dylib` or `ish_core.dll`) for the system loader.
 
-The Go module bundles no library. One library is loaded per process: the first `OpenClient` decides, and a later path naming another file fails.
+The Go module bundles no library. One library is loaded per process: the first `Open%%CLIENT%%` decides, and a later path naming another file fails.
 
 ### ABI version check
 
-`OpenClient` rejects a library whose ABI major differs from @ABI_MAJOR@ or whose minor is below @ABI_MINOR@.
+`Open%%CLIENT%%` rejects a library whose ABI major differs from @ABI_MAJOR@ or whose minor is below @ABI_MINOR@.
 
 ## Building from source
 

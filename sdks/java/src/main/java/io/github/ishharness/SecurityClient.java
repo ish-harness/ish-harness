@@ -10,16 +10,16 @@ import java.util.concurrent.CompletableFuture;
 
 /** The SecurityClient class: has no handle of its own. */
 public final class SecurityClient implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
 
-  private SecurityClient(Client client, HandleCell handle) {
+  private SecurityClient(IshClient client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** A SecurityClient over the client: it has no handle of its own, so `close` releases nothing. */
-  public SecurityClient(Client client) {
+  public SecurityClient(IshClient client) {
     this(client, new HandleCell(client, "", false, "SecurityClient"));
   }
 

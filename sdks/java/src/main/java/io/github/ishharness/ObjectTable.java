@@ -10,27 +10,27 @@ import java.util.concurrent.CompletableFuture;
 
 /** The ObjectTable class: object_table. */
 public final class ObjectTable implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
 
-  private ObjectTable(Client client, HandleCell handle) {
+  private ObjectTable(IshClient client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Creates the handle (`data.object.create`) and owns it. */
-  public static ObjectTable create(Client client, DataObjectCreateRequest request) {
+  public static ObjectTable create(IshClient client, DataObjectCreateRequest request) {
     DataObjectCreateResponse response = client.call("data.object.create", Json.enc(request, DataObjectCreateRequest::encode), DataObjectCreateResponse::decode);
     return new ObjectTable(client, new HandleCell(client, response.handle(), true, "ObjectTable"));
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<ObjectTable> createAsync(Client client, DataObjectCreateRequest request) {
+  public static CompletableFuture<ObjectTable> createAsync(IshClient client, DataObjectCreateRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static ObjectTable attach(Client client, String handle) {
+  public static ObjectTable attach(IshClient client, String handle) {
     return new ObjectTable(client, new HandleCell(client, handle, true, "ObjectTable"));
   }
 

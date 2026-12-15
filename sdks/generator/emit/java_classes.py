@@ -194,8 +194,8 @@ class ClassesMixin:
         files_extra = {}
         if has_opts:
             files_extra[f"{n}Options.java"] = self.opt_record(f"{n}Options", opt_items, f"Values the constructor of `{n}` carries and a request that leaves them unset gets.")
-        fields = ["  private final Client client;\n", "  private final HandleCell handle;\n"]
-        ctor_params = ["Client client", "HandleCell handle"]
+        fields = ["  private final %%CLIENT%% client;\n", "  private final HandleCell handle;\n"]
+        ctor_params = ["%%CLIENT%% client", "HandleCell handle"]
         ctor_body = ["    this.client = client;\n", "    this.handle = handle;\n"]
         if has_opts:
             fields.append(f"  private final {n}Options options;\n")
@@ -216,19 +216,19 @@ class ClassesMixin:
             hf = self.member(rs, "handle")
             handle_expr = ("response.handle().orElseThrow(() -> IshException.library(\"the creator answered no handle\"))" if self.is_optional(self.T[rs], hf) else "response.handle()")
             created_arg_create = ", response" if f["properties"] else ""
-            body.append(f"  /** Creates the handle (`{creator['op']}`) and owns it. */\n  public static {n} create(Client client, {rq} request{opts_param}) {{\n"
+            body.append(f"  /** Creates the handle (`{creator['op']}`) and owns it. */\n  public static {n} create(%%CLIENT%% client, {rq} request{opts_param}) {{\n"
                         f"    {rs} response = client.call({lit(creator['op'])}, {self.encode_expr(rq, 'request')}, {rs}::decode);\n"
                         f"    return new {n}(client, new HandleCell(client, {handle_expr}, true, {lit(n)}){opts_arg}{created_arg_create});\n  }}\n\n"
-                        f"  /** The async counterpart of `create`. */\n  public static CompletableFuture<{n}> createAsync(Client client, {rq} request{opts_param}) {{\n"
+                        f"  /** The async counterpart of `create`. */\n  public static CompletableFuture<{n}> createAsync(%%CLIENT%% client, {rq} request{opts_param}) {{\n"
                         f"    return client.async(() -> create(client, request{opts_arg}));\n  }}\n\n")
         if f["handle_kind"]:
-            body.append(f"  /** Wraps a handle the host already holds; `close` releases it. */\n  public static {n} attach(Client client, String handle{opts_param}) {{\n"
+            body.append(f"  /** Wraps a handle the host already holds; `close` releases it. */\n  public static {n} attach(%%CLIENT%% client, String handle{opts_param}) {{\n"
                         f"    return new {n}(client, new HandleCell(client, handle, true, {lit(n)}){opts_arg}{created_arg});\n  }}\n\n")
         if f["uses_handle"]:
-            body.append(f"  /** Borrows a handle another class owns; `close` never releases it. */\n  public static {n} borrow(Client client, String handle{opts_param}) {{\n"
+            body.append(f"  /** Borrows a handle another class owns; `close` never releases it. */\n  public static {n} borrow(%%CLIENT%% client, String handle{opts_param}) {{\n"
                         f"    return new {n}(client, new HandleCell(client, handle, false, {lit(n)}){opts_arg}{created_arg});\n  }}\n\n")
         if not f["handle_kind"] and not f["uses_handle"] and not creator:
-            body.append(f"  /** A {n} over the client: it has no handle of its own, so `close` releases nothing. */\n  public {n}(Client client{opts_param}) {{\n"
+            body.append(f"  /** A {n} over the client: it has no handle of its own, so `close` releases nothing. */\n  public {n}(%%CLIENT%% client{opts_param}) {{\n"
                         f"    this(client, new HandleCell(client, \"\", false, {lit(n)}){opts_arg});\n  }}\n\n")
         body.append("  /** The handle this class is bound to. */\n  public String handleId() {\n    return handle.id();\n  }\n\n"
                     "  /** Releases the handle when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error. */\n  @Override\n  public void close() {\n    handle.close();\n  }\n\n"
@@ -296,7 +296,7 @@ class ClassesMixin:
         use = "".join(f", {ident(h)}" for h in m["handlers"])
         engine = f.get("host_engine")
         puts = "".join(
-            f"    Client.put(handlers, {lit(h)}, " + (f"Optional.ofNullable({ident(h)}).or(() -> Optional.ofNullable(engine)).orElse(null)" if engine == h else ident(h)) + ");\n"
+            f"    %%CLIENT%%.put(handlers, {lit(h)}, " + (f"Optional.ofNullable({ident(h)}).or(() -> Optional.ofNullable(engine)).orElse(null)" if engine == h else ident(h)) + ");\n"
             for h in m["handlers"])
         call = f"client.runHandlers({lit(m['op'])}, {self.encode_expr(m['request'], var)}, handlers, cancel, allowAsync)"
         decode = f"{self.resp_ty(m['response'])}.decode({call})" if m["response"] else call
@@ -325,12 +325,12 @@ class ClassesMixin:
         reserved = [r.removeprefix("__ish_") for r in c["reserved"]]
         params = "".join(f", ToolHandler {ident(r)}" for r in reserved)
         use = "".join(f", {ident(r)}" for r in reserved)
-        routes = "".join(f"    Client.put(routes, \"__ish_{r}\", {ident(r)}, client);\n" for r in reserved)
+        routes = "".join(f"    %%CLIENT%%.put(routes, \"__ish_{r}\", {ident(r)}, client);\n" for r in reserved)
         payload = f"{self.encode_expr(rq, var)}"
         if reg_field and self.has_key(rq, reg_field):
             primary = f"{var}.{ident(self.member(rq, by)['name'])}()" if by and self.has_key(rq, by) else "Optional.empty()"
             given = ", ".join(f"{ident(r)} == null ? null : \"__ish_{r}\"" for r in reserved)
-            payload = f"Client.withNames({payload}, {lit(reg_field)}, Client.names({primary}{', ' + given if given else ''}))"
+            payload = f"%%CLIENT%%.withNames({payload}, {lit(reg_field)}, %%CLIENT%%.names({primary}{', ' + given if given else ''}))"
         call = f"Calls.run(client, {lit(completion)}, {payload}, new Session(client, routes, handler.route(client), allowAsync, List.of()), cancel, 0)"
         decode = f"{c['response']}.decode({call})" if c["response"] else call
         if rt == "void":
@@ -368,8 +368,8 @@ class ClassesMixin:
                 f"    return client.call({lit(g['validate_op'])}, {self.encode_expr(vrq, vvar)}, {vrs}::decode);\n  }}\n\n"
                 f"  /** The async counterpart of `validateGraph`. */\n  public CompletableFuture<{vrs}> validateGraphAsync({vrq} request) {{\n    return client.async(() -> validateGraph(request));\n  }}\n\n"
                 f"  private {rs} runGraphImpl({rq} request, Map<String, ToolHandler> handlers, ToolHandler fallback, {CANCEL}, boolean allowAsync) {{\n{prepared}"
-                f"    JsonNode payload = Client.graphPayload({self.encode_expr(rq, var)}, {lit(reg['key'])}, handlers, fallback);\n"
-                f"    return {rs}.decode(Calls.run(client, {lit(completion)}, payload, new Session(client, Client.routes(client, handlers), Client.fallback(client, fallback), allowAsync, List.of()), cancel, 0));\n  }}\n\n"
+                f"    JsonNode payload = %%CLIENT%%.graphPayload({self.encode_expr(rq, var)}, {lit(reg['key'])}, handlers, fallback);\n"
+                f"    return {rs}.decode(Calls.run(client, {lit(completion)}, payload, new Session(client, %%CLIENT%%.routes(client, handlers), %%CLIENT%%.fallback(client, fallback), allowAsync, List.of()), cancel, 0));\n  }}\n\n"
                 f"  /** Runs the graph with one step handler per node handler name, an optional fallback handler and the cancellation primitive. */\n"
                 f"  public {rs} runGraph({rq} request, Map<String, ToolHandler> handlers, ToolHandler fallback, {CANCEL}) {{\n    return runGraphImpl(request, handlers, fallback, cancel, false);\n  }}\n\n"
                 f"  /** The async counterpart of `runGraph`. */\n  public CompletableFuture<{rs}> runGraphAsync({rq} request, Map<String, ToolHandler> handlers, ToolHandler fallback, {CANCEL}) {{\n"
@@ -400,8 +400,8 @@ class ClassesMixin:
                 sync, future, lam = f"{prepared}    {self.resp_ty(m['response'])} response = {call};\n    return {extract};\n", f"CompletableFuture<{rt}>", f"client.async(() -> {name}(request))"
             methods.append(javadoc(m["doc"], "  ") + f"  public {rt} {name}({rq} request) {{\n{sync}  }}\n\n"
                            f"  /** The async counterpart of `{m['name']}`. */\n  public {future} {name}Async({rq} request) {{\n    return {lam};\n  }}\n\n")
-        return (HEAD + IMPORTS + javadoc(c["doc"]) + f"public final class {n} implements AutoCloseable {{\n  private final Client client;\n  private final HandleCell handle;\n  private final {c['response']} opened;\n\n"
-                f"  {n}(Client client, HandleCell handle, {c['response']} opened) {{\n    this.client = client;\n    this.handle = handle;\n    this.opened = opened;\n  }}\n\n"
+        return (HEAD + IMPORTS + javadoc(c["doc"]) + f"public final class {n} implements AutoCloseable {{\n  private final %%CLIENT%% client;\n  private final HandleCell handle;\n  private final {c['response']} opened;\n\n"
+                f"  {n}(%%CLIENT%% client, HandleCell handle, {c['response']} opened) {{\n    this.client = client;\n    this.handle = handle;\n    this.opened = opened;\n  }}\n\n"
                 f"  /** The open call's answer, as Rust gave it. */\n  public {c['response']} opened() {{\n    return opened;\n  }}\n\n"
                 f"  /** The handle of the opened object. */\n  public String handleId() {{\n    return handle.id();\n  }}\n\n"
                 f"  /** Releases the handle; Rust ends the host session with its closed notice. Idempotent. */\n  @Override\n  public void close() {{\n    handle.close();\n  }}\n\n"
@@ -420,7 +420,7 @@ class ClassesMixin:
             handle_expr = ("response.handle().orElseThrow(() -> IshException.library(\"the open call answered no handle\"))" if self.is_optional(self.T[creator_resp], hf) else "response.handle()")
             fixed = ""
             if h.get("fixed"):
-                fixed = f"    Client.only(this, handlers, List.of({', '.join(lit(x) for x in h['fixed'])}));\n"
+                fixed = f"    %%CLIENT%%.only(this, handlers, List.of({', '.join(lit(x) for x in h['fixed'])}));\n"
             names_expr = f"handlers.keySet().stream().filter(name -> !List.of({', '.join(lit(x) for x in h.get('unlisted', []))}).contains(name)){wrap}.toList()"
             out.append(
                 f"  /** {c['doc']} The handlers' names are the request's `{h['names_field']}`. */\n  public {n} {self.camel_open(c['open'])}({c['request']} request, Map<String, ToolHandler> handlers) {{\n    requireOpen();\n{fixed}"
@@ -446,7 +446,7 @@ class ClassesMixin:
         name = ident(c["open"])
         return (f"  /** {c['doc']} */\n  public PersistenceStore {name}({rq} request, StorageHandler storage, StorageCloseHandler storageClose) {{\n    requireOpen();\n"
                 f"    Session session = new Session(this, Map.of(\"__ish_storage\", storage.route(this)), null, true, List.of({lit(c['close_notice'])}));\n"
-                f"    Optional.ofNullable(storageClose).ifPresent(close -> session.onClosed(() -> Client.closeStorage(this, close)));\n"
+                f"    Optional.ofNullable(storageClose).ifPresent(close -> session.onClosed(() -> %%CLIENT%%.closeStorage(this, close)));\n"
                 f"    {resp} response = {resp}.decode(Calls.open(this, {lit(c['entry'])}, {self.encode_expr(rq, 'request')}, session));\n"
                 f"    return PersistenceStore.attach(this, {handle_expr});\n  }}\n\n"
                 f"  /** `{name}` without a storage close handler. */\n  public PersistenceStore {name}({rq} request, StorageHandler storage) {{\n    return {name}(request, storage, null);\n  }}\n\n"
@@ -485,7 +485,7 @@ class ClassesMixin:
         lists = [f for f in ah["fields"] if f.get("list")]
         mask_rows = "".join(
             f"    handlers.{ident(f['name'])}().ifPresent(handler -> routes.put({lit(f['callback'])}, handler.route(client)));\n" for f in ah["fields"] if f.get("mask"))
-        mask_expr = " | ".join(f"Client.bit(handlers.{ident(f['name'])}(), {f['mask']})" for f in ah["fields"] if f.get("mask"))
+        mask_expr = " | ".join(f"%%CLIENT%%.bit(handlers.{ident(f['name'])}(), {f['mask']})" for f in ah["fields"] if f.get("mask"))
         return (HEAD + IMPORTS + "/** Reports the handlers' facts to `agent.request.compose` and builds the table of handlers Rust's answer names. */\nfinal class Agents {\n"
                 "  /** The composed request, the routes by callback name and the handler mask. */\n  record Composed(JsonNode request, Map<String, Session.Route> routes, int mask) {}\n\n"
                 "  private Agents() {}\n\n"
@@ -504,7 +504,7 @@ class ClassesMixin:
                 "    run.handlers().model().ifPresent(model -> models.add(provider(\"model_provider\", config)));\n"
                 "    run.handlers().draftModel().ifPresent(model -> models.add(provider(\"draft_model_provider\", config)));\n    return models;\n  }\n\n"
                 "  /** One agent run's request and handlers. */\n  record AgentRun(AgentRunRequest request, AgentHandlers handlers) {}\n\n"
-                "  static Composed compose(Client client, AgentRunRequest request, AgentHandlers handlers) {\n"
+                "  static Composed compose(%%CLIENT%% client, AgentRunRequest request, AgentHandlers handlers) {\n"
                 "    AgentRun run = new AgentRun(request, handlers);\n    ObjectNode payload = Json.object();\n    payload.set(\"request\", AgentRunRequest.encode(request));\n    payload.set(\"host\", host(run));\n"
                 "    JsonNode composed = client.callValue(\"agent.request.compose\", payload);\n"
                 "    List<String> order = Json.readList(Json::asString).apply(composed.path(\"primitive_order\"));\n"
@@ -512,11 +512,11 @@ class ClassesMixin:
                 "    List<ToolHandler> table = new ArrayList<>();\n    List<Boolean> served = new ArrayList<>();\n"
                 + "".join(f"    handlers.{ident(f['name'])}().forEach(item -> {{\n      table.add(item.handler());\n      served.add({'false' if f['fact'] == 'host_subagent' else 'true'});\n    }});\n" for f in lists) +
                 "    for (int index = 0; index < Math.min(order.size(), table.size()); index++) {\n      assign(client, routes, subagents, order.get(index), table.get(index), served.get(index));\n    }\n"
-                "    Client.putIfAny(routes, \"__ish_host_subagent\", subagents, \"subagent_name\", \"subagent\", client);\n"
-                "    Client.putIfAny(routes, \"__ish_host_persistence\", handlers.hostPersistence(), \"hook\", \"host_persistence\", client);\n"
+                "    %%CLIENT%%.putIfAny(routes, \"__ish_host_subagent\", subagents, \"subagent_name\", \"subagent\", client);\n"
+                "    %%CLIENT%%.putIfAny(routes, \"__ish_host_persistence\", handlers.hostPersistence(), \"hook\", \"host_persistence\", client);\n"
                 f"{mask_rows}"
                 f"    return new Composed(composed.path(\"request\"), routes, {mask_expr});\n  }}\n\n"
-                "  private static void assign(Client client, Map<String, Session.Route> routes, Map<String, ToolHandler> subagents, String name, ToolHandler handler, boolean tool) {\n"
+                "  private static void assign(%%CLIENT%% client, Map<String, Session.Route> routes, Map<String, ToolHandler> subagents, String name, ToolHandler handler, boolean tool) {\n"
                 "    if (tool) {\n      routes.put(name, handler.route(client));\n      return;\n    }\n    subagents.put(name, handler);\n  }\n}\n")
 
     def stream_java(self) -> str:
@@ -525,8 +525,8 @@ class ClassesMixin:
         return (HEAD + IMPORTS + "import java.util.Iterator;\nimport java.util.concurrent.Flow;\nimport java.util.concurrent.atomic.AtomicBoolean;\nimport java.util.concurrent.atomic.AtomicLong;\nimport java.util.stream.Stream;\n\n" +
                 javadoc("One Rust pull stream of an agent run: synchronous iteration (iterator), asynchronous iteration (nextAsync), result and close.") +
                 f"public final class AgentStream implements Iterable<{evt}>, AutoCloseable {{\n"
-                "  private final Client client;\n  private final HandleCell stream;\n  private final Session session;\n  private final NativeToken token;\n  private volatile boolean ended;\n\n"
-                "  AgentStream(Client client, HandleCell stream, Session session, NativeToken token) {\n    this.client = client;\n    this.stream = stream;\n    this.session = session;\n    this.token = token;\n  }\n\n"
+                "  private final %%CLIENT%% client;\n  private final HandleCell stream;\n  private final Session session;\n  private final NativeToken token;\n  private volatile boolean ended;\n\n"
+                "  AgentStream(%%CLIENT%% client, HandleCell stream, Session session, NativeToken token) {\n    this.client = client;\n    this.stream = stream;\n    this.session = session;\n    this.token = token;\n  }\n\n"
                 f"  /** Takes the next event; empty at the end (`agent.stream.advance`). The first call starts the run. */\n  public Optional<{evt}> next() {{\n"
                 "    AgentStreamAdvanceResponse response = client.agentStreamAdvance("+self.make('AgentStreamAdvanceRequest', {'stream': 'stream.id()'})+");\n"
                 "    ended = response.event().isEmpty();\n    return response.event();\n  }\n\n"
@@ -555,13 +555,13 @@ class ClassesMixin:
         entry = '"ish_ffi_agent_run_completion_v2"'
         return (HEAD + IMPORTS + "import java.util.concurrent.ExecutorService;\nimport java.util.concurrent.Executors;\nimport java.util.concurrent.atomic.AtomicBoolean;\nimport java.util.function.Function;\nimport java.util.function.Supplier;\n\n" +
                 javadoc("The explicit client every class and call belongs to. `close` ends it: every later call fails with Rust's `client_closed` error.") +
-                "public final class Client implements AutoCloseable {\n"
+                "public final class %%CLIENT%% implements AutoCloseable {\n"
                 "  private static final ExecutorService WORKERS = Executors.newCachedThreadPool(Thread.ofPlatform().daemon().factory());\n\n"
                 "  private final Native lib;\n  private final AtomicBoolean closed = new AtomicBoolean();\n\n"
-                "  private Client(Native lib) {\n    this.lib = lib;\n  }\n\n"
-                "  /** Opens a client: loads the native library (the process's one library) and checks its ABI version. */\n  public static Client open(ClientOptions options) {\n"
-                "    return new Client(Kernel.load(Optional.ofNullable(options).flatMap(ClientOptions::nativeLibrary).orElse(null)));\n  }\n\n"
-                "  /** The async counterpart of `open`. */\n  public static CompletableFuture<Client> openAsync(ClientOptions options) {\n    return CompletableFuture.supplyAsync(() -> open(options), WORKERS);\n  }\n\n"
+                "  private %%CLIENT%%(Native lib) {\n    this.lib = lib;\n  }\n\n"
+                "  /** Opens a client: loads the native library (the process's one library) and checks its ABI version. */\n  public static %%CLIENT%% open(ClientOptions options) {\n"
+                "    return new %%CLIENT%%(Kernel.load(Optional.ofNullable(options).flatMap(ClientOptions::nativeLibrary).orElse(null)));\n  }\n\n"
+                "  /** The async counterpart of `open`. */\n  public static CompletableFuture<%%CLIENT%%> openAsync(ClientOptions options) {\n    return CompletableFuture.supplyAsync(() -> open(options), WORKERS);\n  }\n\n"
                 "  /** Closes the client; every later call fails with Rust's `client_closed` error. Idempotent. */\n  @Override\n  public void close() {\n    closed.set(true);\n  }\n\n"
                 "  /** The async counterpart of `close`. */\n  public CompletableFuture<Void> closeAsync() {\n    close();\n    return CompletableFuture.completedFuture(null);\n  }\n\n"
                 "  /** Whether `close` was called. */\n  public boolean isClosed() {\n    return closed.get();\n  }\n\n"
@@ -582,17 +582,17 @@ class ClassesMixin:
                 "    return Calls.run(this, \"ish_ffi_call_with_completion_handlers\", payload, new Session(this, routes(this, handlers), null, allowAsync, List.of()), cancel, 0);\n  }\n\n"
                 "  static JsonNode withNames(JsonNode request, String field, List<String> names) {\n    ObjectNode payload = request.deepCopy();\n    payload.set(field, Json.listOf(Json::str).apply(names));\n    return payload;\n  }\n\n"
                 "  static List<String> names(Optional<String> primary, String... reserved) {\n    List<String> names = new ArrayList<>(primary.stream().toList());\n    Arrays.stream(reserved).filter(Objects::nonNull).forEach(names::add);\n    return names;\n  }\n\n"
-                "  static Map<String, Session.Route> routes(Client client, Map<String, ToolHandler> handlers) {\n    Map<String, Session.Route> routes = new HashMap<>();\n    handlers.forEach((name, handler) -> routes.put(name, handler.route(client)));\n    return routes;\n  }\n\n"
-                "  static Session.Route fallback(Client client, ToolHandler fallback) {\n    return Optional.ofNullable(fallback).map(handler -> handler.route(client)).orElse(null);\n  }\n\n"
+                "  static Map<String, Session.Route> routes(%%CLIENT%% client, Map<String, ToolHandler> handlers) {\n    Map<String, Session.Route> routes = new HashMap<>();\n    handlers.forEach((name, handler) -> routes.put(name, handler.route(client)));\n    return routes;\n  }\n\n"
+                "  static Session.Route fallback(%%CLIENT%% client, ToolHandler fallback) {\n    return Optional.ofNullable(fallback).map(handler -> handler.route(client)).orElse(null);\n  }\n\n"
                 "  static JsonNode graphPayload(JsonNode request, String field, Map<String, ToolHandler> handlers, ToolHandler fallback) {\n"
                 "    return fallback == null ? withNames(request, field, List.copyOf(handlers.keySet())) : request;\n  }\n\n"
                 "  static void put(Map<String, ToolHandler> handlers, String name, ToolHandler handler) {\n    Optional.ofNullable(handler).ifPresent(given -> handlers.put(name, given));\n  }\n\n"
-                "  static void put(Map<String, Session.Route> routes, String name, ToolHandler handler, Client client) {\n    Optional.ofNullable(handler).ifPresent(given -> routes.put(name, given.route(client)));\n  }\n\n"
+                "  static void put(Map<String, Session.Route> routes, String name, ToolHandler handler, %%CLIENT%% client) {\n    Optional.ofNullable(handler).ifPresent(given -> routes.put(name, given.route(client)));\n  }\n\n"
                 "  static int bit(Optional<?> handler, int mask) {\n    return handler.isPresent() ? mask : 0;\n  }\n\n"
-                "  static void putIfAny(Map<String, Session.Route> routes, String callback, Map<String, ToolHandler> handlers, String field, String subject, Client client) {\n"
+                "  static void putIfAny(Map<String, Session.Route> routes, String callback, Map<String, ToolHandler> handlers, String field, String subject, %%CLIENT%% client) {\n"
                 "    Optional.of(handlers).filter(given -> !given.isEmpty()).ifPresent(given -> routes.put(callback, ToolHandler.selected(client, given, field, subject)));\n  }\n\n"
-                "  static void only(Client client, Map<String, ToolHandler> handlers, List<String> fixed) {\n    handlers.keySet().stream().filter(name -> !fixed.contains(name)).findFirst().ifPresent(name -> {\n      throw client.require(\"handler\", \"not_registered\", name);\n    });\n  }\n\n"
-                "  static void closeStorage(Client client, StorageCloseHandler close) {\n    try {\n      close.route(client).serve(\"\", NullNode.getInstance(), new Cancellation(), 0).join();\n    } catch (Exception ignored) {\n      // a storage close hook never raises\n    }\n  }\n\n"
+                "  static void only(%%CLIENT%% client, Map<String, ToolHandler> handlers, List<String> fixed) {\n    handlers.keySet().stream().filter(name -> !fixed.contains(name)).findFirst().ifPresent(name -> {\n      throw client.require(\"handler\", \"not_registered\", name);\n    });\n  }\n\n"
+                "  static void closeStorage(%%CLIENT%% client, StorageCloseHandler close) {\n    try {\n      close.route(client).serve(\"\", NullNode.getInstance(), new Cancellation(), 0).join();\n    } catch (Exception ignored) {\n      // a storage close hook never raises\n    }\n  }\n\n"
                 + self.agent_client_methods(entry) + self.entry_open_methods() + self.connector_java() + "".join(methods).rstrip() + "\n}\n")
 
     def agent_client_methods(self, entry: str) -> str:
@@ -614,8 +614,8 @@ class ClassesMixin:
 
     def class_files(self) -> dict[str, str]:
         files = {}
-        files["ClientOptions.java"] = self.opt_record("ClientOptions", [{"name": i["name"], "type": i["type"], "doc": i["doc"]} for i in self.d["runtime"]["client"]["options"]], "Options of `Client.open`.")
-        files["Client.java"] = self.client_java()
+        files["ClientOptions.java"] = self.opt_record("ClientOptions", [{"name": i["name"], "type": i["type"], "doc": i["doc"]} for i in self.d["runtime"]["client"]["options"]], "Options of `%%CLIENT%%.open`.")
+        files["%%CLIENT%%.java"] = self.client_java()
         files.update(self.agent_files())
         files.update(self.facade_files())
         for c in self.d["entry_classes"]:

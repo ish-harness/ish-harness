@@ -13,7 +13,7 @@ from typing import Any, Callable
 from ish import (
     AgentHandlers,
     AgentRunRequest,
-    Client,
+    IshClient,
     ClientOptions,
     HostSubagent,
     HostTool,
@@ -31,16 +31,16 @@ from ish._kernel import decode, encode, parse
 
 import python_dispatch
 
-_CLIENT: Client | None = None
+_CLIENT: IshClient | None = None
 _LOCK = threading.Lock()
 
 
-def client() -> Client:
+def client() -> IshClient:
     """The one client of the runner."""
     global _CLIENT
     with _LOCK:
         if _CLIENT is None:
-            _CLIENT = Client.open(ClientOptions())
+            _CLIENT = IshClient.open(ClientOptions())
         return _CLIENT
 
 

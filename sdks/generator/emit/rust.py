@@ -13,6 +13,7 @@ from pathlib import Path
 
 from rust_classes import ClassesMixin
 from rust_util import BANNER, doc, ident, pascal_words, snake_words
+from client_name import resolve, resolve_text
 
 HERE = Path(__file__).resolve().parent
 
@@ -378,7 +379,7 @@ use serde::Serialize;
 use std::sync::atomic::{{AtomicBool, Ordering}};
 use std::sync::Arc;
 
-/// Options of `Client::open`.
+/// Options of `%%CLIENT%%::open`.
 #[derive(Debug, Clone, Default)]
 pub struct ClientOptions {{
     /// Path of the native library: ignored by the Rust SDK, which links the core in-process.
@@ -387,20 +388,20 @@ pub struct ClientOptions {{
 
 /// The explicit client every class and call belongs to.
 #[derive(Clone)]
-pub struct Client {{
+pub struct %%CLIENT%% {{
     pub(crate) core: Arc<Core>,
 }}
 
-impl Client {{
+impl %%CLIENT%% {{
     /// Opens a client.
-    pub fn open(options: ClientOptions) -> Result<Client, Error> {{
+    pub fn open(options: ClientOptions) -> Result<%%CLIENT%%, Error> {{
         let _ = options;
-        Ok(Client {{ core: Arc::new(Core {{ closed: AtomicBool::new(false) }}) }})
+        Ok(%%CLIENT%% {{ core: Arc::new(Core {{ closed: AtomicBool::new(false) }}) }})
     }}
 
     /// The asynchronous variant of `open`.
-    pub async fn open_async(options: ClientOptions) -> Result<Client, Error> {{
-        blocking(move || Client::open(options)).await
+    pub async fn open_async(options: ClientOptions) -> Result<%%CLIENT%%, Error> {{
+        blocking(move || %%CLIENT%%::open(options)).await
     }}
 
     /// Closes the client; every later call fails with Rust's `client_closed` error. Idempotent.
@@ -451,7 +452,7 @@ impl Client {{
 '''
 
 
-def render_files(description: dict) -> dict[str, str]:
+def _render_files(description: dict) -> dict[str, str]:
     e = Emitter(description)
     runtime = (HERE / "rust" / "runtime.rs").read_text(encoding="utf-8")
     return {
@@ -466,7 +467,12 @@ def render_files(description: dict) -> dict[str, str]:
     }
 
 
-def dispatch_rs(description: dict) -> str:
+def render_files(description: dict) -> dict[str, str]:
+    result = _render_files(description)
+    return resolve(description, result)
+
+
+def _dispatch_rs(description: dict) -> str:
     """Conformance support: the typed client method of an operation, called from an operation name and a JSON payload."""
     arms = []
     for m in description["client_methods"]:
@@ -492,9 +498,14 @@ fn into_value<T: serde::Serialize>(response: T) -> Result<Value, Error> {
 }
 
 /// The answer of the typed client method of `operation`; None when the SDK has no client method for it.
-pub fn call(client: &Client, operation: &str, payload: Value) -> Option<Result<Value, Error>> {
+pub fn call(client: &%%CLIENT%%, operation: &str, payload: Value) -> Option<Result<Value, Error>> {
     match operation {
 """ + "".join(arms) + """        _ => None,
     }
 }
 """)
+
+
+def dispatch_rs(description: dict) -> str:
+    result = _dispatch_rs(description)
+    return resolve_text(description, result)

@@ -14,7 +14,7 @@ from .handlers import AgentHandlers, StorageCloseHandler, StorageHandler, ToolHa
 from .types import *
 
 if TYPE_CHECKING:
-    from .client import Client
+    from .client import IshClient
 
 _MASKED = (('stream', 32, '__ish_event'), ('lifecycle', 2, '__ish_lifecycle'), ('model', 4, '__ish_model'), ('draft_model', 16, '__ish_draft_model'), ('policy_decision', 1, '__ish_policy_decision'), ('tool_stages', 8, '__ish_tool_stage'))
 
@@ -69,7 +69,7 @@ def _masked(handlers: AgentHandlers) -> tuple[dict[str, Callable], int]:
     return {callback: handler._route() for handler, _, callback in given}, sum(bit for _, bit, _ in given)
 
 
-def _compose(client: Client, request: AgentRunRequest, handlers: AgentHandlers) -> tuple[Any, dict[str, Callable], int]:
+def _compose(client: IshClient, request: AgentRunRequest, handlers: AgentHandlers) -> tuple[Any, dict[str, Callable], int]:
     """Reports the handlers' facts to Rust's request composition and builds the table of handlers Rust's answer names."""
     primitives = _primitives(handlers)
     composed = client._call_value(_ops.AGENT_REQUEST_COMPOSE, {"request": request, "host": _host_facts(request, handlers, primitives)})
@@ -78,13 +78,13 @@ def _compose(client: Client, request: AgentRunRequest, handlers: AgentHandlers) 
     return composed["request"], {**routes, **masked}, mask
 
 
-def _run(client: Client, request: AgentRunRequest, handlers: AgentHandlers, cancellation: Cancellation | None, loop: Any) -> AgentRunResponse:
+def _run(client: IshClient, request: AgentRunRequest, handlers: AgentHandlers, cancellation: Cancellation | None, loop: Any) -> AgentRunResponse:
     client._require_open()
     composed, routes, mask = _compose(client, request, handlers)
     return decode(AgentRunResponse, run_call(client, "ish_ffi_agent_run_completion_v2", composed, None, routes, cancellation, loop, mask))
 
 
-def _stream(client: Client, request: AgentRunRequest, handlers: AgentHandlers, cancellation: Cancellation | None, loop: Any) -> AgentStream:
+def _stream(client: IshClient, request: AgentRunRequest, handlers: AgentHandlers, cancellation: Cancellation | None, loop: Any) -> AgentStream:
     client._require_open()
     opened = client._call(_ops.AGENT_STREAM_OPEN, AgentStreamOpenRequest(), AgentStreamOpenResponse)
     composed, routes, mask = _compose(client, request, handlers)
@@ -174,7 +174,7 @@ def _check_names(handlers: dict[str, ToolHandler], fixed: tuple[str, ...]) -> No
             raise error
 
 
-def _open_entry(client: Client, cls: type, entry: str, request: Any, handlers: dict[str, ToolHandler], fixed: tuple[str, ...], closed: str, response_type: Any) -> Any:
+def _open_entry(client: IshClient, cls: type, entry: str, request: Any, handlers: dict[str, ToolHandler], fixed: tuple[str, ...], closed: str, response_type: Any) -> Any:
     """Opens an entry class: the handlers' names are the request's, the session lives until Rust's closed notice."""
     _check_names(handlers, fixed)
     data, session = open_call(client, entry, request, table_route(handlers), {}, (closed,))
@@ -186,7 +186,7 @@ def _closer(handler: StorageCloseHandler | None) -> Callable[[], None] | None:
     return None if handler is None else (lambda: handler._route()("", None, Cancellation(), 0))
 
 
-def _open_connector(client: Client, facade: type, entry: str, request: Any, storage: StorageHandler, storage_close: StorageCloseHandler | None, closed: str, response_type: Any) -> Any:
+def _open_connector(client: IshClient, facade: type, entry: str, request: Any, storage: StorageHandler, storage_close: StorageCloseHandler | None, closed: str, response_type: Any) -> Any:
     """Opens a persistence store whose records the host stores."""
     client._require_open()
     session = Session({"__ish_storage": storage._route()}, None, None, (closed,), True)

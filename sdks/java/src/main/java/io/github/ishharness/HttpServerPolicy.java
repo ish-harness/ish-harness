@@ -10,16 +10,16 @@ import java.util.concurrent.CompletableFuture;
 
 /** The HttpServerPolicy class: has no handle of its own. */
 public final class HttpServerPolicy implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
 
-  private HttpServerPolicy(Client client, HandleCell handle) {
+  private HttpServerPolicy(IshClient client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** A HttpServerPolicy over the client: it has no handle of its own, so `close` releases nothing. */
-  public HttpServerPolicy(Client client) {
+  public HttpServerPolicy(IshClient client) {
     this(client, new HandleCell(client, "", false, "HttpServerPolicy"));
   }
 

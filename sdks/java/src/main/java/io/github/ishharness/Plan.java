@@ -10,27 +10,27 @@ import java.util.concurrent.CompletableFuture;
 
 /** The Plan class: plan. */
 public final class Plan implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
 
-  private Plan(Client client, HandleCell handle) {
+  private Plan(IshClient client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Creates the handle (`plan.create`) and owns it. */
-  public static Plan create(Client client, PlanCreateRequest request) {
+  public static Plan create(IshClient client, PlanCreateRequest request) {
     PlanCreateResponse response = client.call("plan.create", Json.enc(request, PlanCreateRequest::encode), PlanCreateResponse::decode);
     return new Plan(client, new HandleCell(client, response.handle(), true, "Plan"));
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<Plan> createAsync(Client client, PlanCreateRequest request) {
+  public static CompletableFuture<Plan> createAsync(IshClient client, PlanCreateRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static Plan attach(Client client, String handle) {
+  public static Plan attach(IshClient client, String handle) {
     return new Plan(client, new HandleCell(client, handle, true, "Plan"));
   }
 

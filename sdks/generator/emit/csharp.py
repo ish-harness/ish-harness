@@ -15,6 +15,7 @@ from pathlib import Path
 from csharp_classes import ClassesMixin
 from csharp_native import native_cs
 from csharp_util import BANNER, EXCEPTION_MEMBERS, camel, const_name, doc, lit, member, pascal, tpl
+from client_name import client_type, resolve
 
 HERE = Path(__file__).resolve().parent
 
@@ -63,7 +64,7 @@ class Emitter(ClassesMixin):
                     self.unions[v] = n
         public = set(self.T) | set(d["facades"])
         for reserved in ("Session", "Route", "Library", "Runtime", "Codec", "Errors", "NativeToken", "HandleCell", "Prepared", "FloatConverter", "IshUnion",
-                         "OpenEnumConverter", "UnionConverter", "Client", "IshException", "ClientOptions", "AgentHandlers", "HostTool", "HostWorkflow", "HostSubagent",
+                         "OpenEnumConverter", "UnionConverter", client_type(d), "IshException", "ClientOptions", "AgentHandlers", "HostTool", "HostWorkflow", "HostSubagent",
                          "AgentStream", "ModelChunks", "AsyncDelegationFleet", "AgentHttpServer", "Dispatch"):
             if reserved in public:
                 raise SystemExit(f"description type {reserved} collides with an SDK runtime type")
@@ -296,7 +297,7 @@ class Emitter(ClassesMixin):
         return BANNER + tpl((HERE / "csharp" / "Dispatch.cs").read_text(encoding="utf-8"), arms="".join(arms))
 
 
-def render_files(description: dict, header_text: str) -> dict[str, str]:
+def _render_files(description: dict, header_text: str) -> dict[str, str]:
     e = Emitter(description)
     runtime = (HERE / "csharp" / "Runtime.cs").read_text(encoding="utf-8")
     return {
@@ -306,8 +307,13 @@ def render_files(description: dict, header_text: str) -> dict[str, str]:
         "ish/Errors.g.cs": e.errors_cs(),
         "ish/Types.g.cs": e.types_cs(),
         "ish/Handlers.g.cs": e.handlers_cs(),
-        "ish/Client.g.cs": e.client_cs(),
+        "ish/%%CLIENT%%.g.cs": e.client_cs(),
         "ish/Facades.g.cs": e.facades_cs(),
         "ish/Agent.g.cs": e.agent_cs(),
         "conformance/Dispatch.g.cs": e.dispatch_cs(),
     }
+
+
+def render_files(description: dict, header_text: str) -> dict[str, str]:
+    result = _render_files(description, header_text)
+    return resolve(description, result)

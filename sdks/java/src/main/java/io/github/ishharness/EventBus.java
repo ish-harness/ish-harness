@@ -10,29 +10,29 @@ import java.util.concurrent.CompletableFuture;
 
 /** The EventBus class: events. */
 public final class EventBus implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
   private final EventsCreateResponse created;
 
-  private EventBus(Client client, HandleCell handle, EventsCreateResponse created) {
+  private EventBus(IshClient client, HandleCell handle, EventsCreateResponse created) {
     this.client = client;
     this.handle = handle;
     this.created = created;
   }
 
   /** Creates the handle (`events.create`) and owns it. */
-  public static EventBus create(Client client, EventsCreateRequest request) {
+  public static EventBus create(IshClient client, EventsCreateRequest request) {
     EventsCreateResponse response = client.call("events.create", Json.enc(request, EventsCreateRequest::encode), EventsCreateResponse::decode);
     return new EventBus(client, new HandleCell(client, response.handle(), true, "EventBus"), response);
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<EventBus> createAsync(Client client, EventsCreateRequest request) {
+  public static CompletableFuture<EventBus> createAsync(IshClient client, EventsCreateRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static EventBus attach(Client client, String handle) {
+  public static EventBus attach(IshClient client, String handle) {
     return new EventBus(client, new HandleCell(client, handle, true, "EventBus"), null);
   }
 

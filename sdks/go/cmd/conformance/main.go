@@ -831,7 +831,7 @@ func openSequenceFleet(client *IshClient, spec map[string]any) (*gen.AsyncDelega
 	return fleet, map[string]any{"handle": handle}, nil
 }
 
-// runOperationSequence calls each operation_sequence step through the public Client.Invoke entry
+// runOperationSequence calls each operation_sequence step through the public IshClient.Invoke entry
 // point and records its answer. expect_error true records the error message; a string records
 // error_contains when the message contains it. fields records only those dotted paths;
 // record: false keeps a step for later $ref placeholders without recording it. An open_async_fleet

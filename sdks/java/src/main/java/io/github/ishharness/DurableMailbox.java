@@ -10,27 +10,27 @@ import java.util.concurrent.CompletableFuture;
 
 /** The DurableMailbox class: durable_mailbox. */
 public final class DurableMailbox implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
 
-  private DurableMailbox(Client client, HandleCell handle) {
+  private DurableMailbox(IshClient client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Creates the handle (`events.durable_mailbox.open`) and owns it. */
-  public static DurableMailbox create(Client client, EventsDurableMailboxOpenRequest request) {
+  public static DurableMailbox create(IshClient client, EventsDurableMailboxOpenRequest request) {
     EventsDurableMailboxOpenResponse response = client.call("events.durable_mailbox.open", Json.enc(request, EventsDurableMailboxOpenRequest::encode), EventsDurableMailboxOpenResponse::decode);
     return new DurableMailbox(client, new HandleCell(client, response.handle(), true, "DurableMailbox"));
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<DurableMailbox> createAsync(Client client, EventsDurableMailboxOpenRequest request) {
+  public static CompletableFuture<DurableMailbox> createAsync(IshClient client, EventsDurableMailboxOpenRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static DurableMailbox attach(Client client, String handle) {
+  public static DurableMailbox attach(IshClient client, String handle) {
     return new DurableMailbox(client, new HandleCell(client, handle, true, "DurableMailbox"));
   }
 

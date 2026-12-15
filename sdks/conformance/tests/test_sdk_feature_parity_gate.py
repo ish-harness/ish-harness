@@ -38,7 +38,7 @@ def test_the_gate_passes_on_the_sdks() -> None:
 def test_the_description_yields_every_kind_of_feature() -> None:
     features = want()
     assert "a2aclearrequest" in features and "handle" in features["a2aclearrequest"]["fields"]  # a described request and its field
-    assert "a2aclear" in features["client"]["calls"] and "a2aclear" not in features["client"]["once"]  # a client call has two forms
+    assert "a2aclear" in features["ishclient"]["calls"] and "a2aclear" not in features["ishclient"]["once"]  # a client call has two forms
     assert "error:invalidargument" in features and "error:ish" in features  # one error class per type, and the base
     assert "fromname" in features["modelconfig"]["once"]  # a string shorthand has its constructor from the string
     assert "extra" in features["a2aclearresponse"]["fields"]  # an open struct keeps unknown members in `extra`
@@ -67,8 +67,8 @@ def test_a_missing_field_is_a_gap() -> None:
 def test_a_missing_async_form_is_a_gap() -> None:
     expected = want()
     have = have_from(expected)
-    have["client"]["calls"]["a2aclear"] = {"blocking"}
-    assert gate.gaps_for("csharp", expected, have, set()) == ["Client.a2aclear / csharp / async form missing"]
+    have["ishclient"]["calls"]["a2aclear"] = {"blocking"}
+    assert gate.gaps_for("csharp", expected, have, set()) == ["IshClient.a2aclear / csharp / async form missing"]
 
 
 def test_a_feature_the_description_does_not_declare_is_a_gap() -> None:

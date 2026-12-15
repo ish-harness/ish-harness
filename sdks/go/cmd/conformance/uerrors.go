@@ -108,7 +108,7 @@ func (p *uProbe) handlers(request map[string]any) (map[string]any, ish.AgentHand
 }
 
 // runRaw runs request with the probe's model and tool; the SDK error of a failed run.
-func (p *uProbe) runRaw(ctx context.Context, c ish.Client, request map[string]any) (any, error) {
+func (p *uProbe) runRaw(ctx context.Context, c ish.IshClient, request map[string]any) (any, error) {
 	request, handlers, err := p.handlers(request)
 	if err != nil {
 		return nil, err
@@ -117,7 +117,7 @@ func (p *uProbe) runRaw(ctx context.Context, c ish.Client, request map[string]an
 }
 
 // hostToolApproval: a host tool raises the SDK's ApprovalRequired error with details {reason: "needs sign-off"}.
-func hostToolApproval(c ish.Client) any {
+func hostToolApproval(c ish.IshClient) any {
 	probe := newUProbe(toolCallScript("ship"), func(context.Context, any) (string, error) {
 		return "", ish.NewApprovalRequiredError("Approval required: needs sign-off",
 			&ish.ApprovalRequiredDetails{Reason: ref("needs sign-off")})
@@ -147,7 +147,7 @@ func toolErrorResults(raised error, original error) map[string]any {
 
 // streamPull: a streamed run with one tool call starts at the first pull; an early stop closes the stream and the run
 // ends without an error raised.
-func streamPull(c ish.Client) any {
+func streamPull(c ish.IshClient) any {
 	open := func(probe *uProbe) (*ish.AgentStream, error) {
 		request, handlers, err := probe.handlers(toolRequest("lookup"))
 		if err != nil {
@@ -202,7 +202,7 @@ func streamPull(c ish.Client) any {
 }
 
 // cancelCode: a host tool blocks until its own cancellation fires; the caller cancels mid-run.
-func cancelCode(c ish.Client) any {
+func cancelCode(c ish.IshClient) any {
 	var sawCancel, started atomic.Bool
 	probe := newUProbe(toolCallScript("wait_for_cancel"), func(ctx context.Context, _ any) (string, error) {
 		started.Store(true)
@@ -252,7 +252,7 @@ func cancelCode(c ish.Client) any {
 // hostFailureCodes: one host callback fails and the run ends with the catalogue code Rust decides from the failure: a
 // coded error of a fatal tool code, a code the host reports from its model, a failing lifecycle hook or stream handler,
 // and the failure texts Rust itself classifies (HandlerTimeout:, a missing status lookup).
-func hostFailureCodes(c ish.Client) any {
+func hostFailureCodes(c ish.IshClient) any {
 	// result key, failing callback, code the host reports, failure message
 	scenarios := [][4]string{
 		{"ambiguity", "tool", "ambiguity", "host refused"},
@@ -289,7 +289,7 @@ func hostFailureCodes(c ish.Client) any {
 }
 
 // workflowPendingRaise: a durable step needing approval, by default and with raise_on_pending_approval.
-func workflowPendingRaise(c ish.Client) any {
+func workflowPendingRaise(c ish.IshClient) any {
 	handle := asString(a_get(a_call(c, "persistence.create", map[string]any{"mode": "Memory"}), "data", "handle"))
 	workflow := ish.BorrowDurableWorkflow(c, handle, ish.DurableWorkflowOptions{})
 	gate := ish.BlockingToolHandler(func(_ context.Context, _ string, input any) (any, error) { return input, nil })
@@ -321,7 +321,7 @@ func workflowPendingRaise(c ish.Client) any {
 
 // eventBusWait: a poll waiting on an empty subscription, cancelled mid-wait through the native cancellation token its
 // `cancellation_token` member names (the typed request carries the raw token id).
-func eventBusWait(c ish.Client) any {
+func eventBusWait(c ish.IshClient) any {
 	bus := asString(a_get(a_call(c, "events.create", nil), "data", "handle"))
 	subscription := asString(a_get(a_call(c, "events.subscribe", map[string]any{"handle": bus}), "data", "subscription"))
 	lib := native.Loaded()
@@ -342,7 +342,7 @@ func eventBusWait(c ish.Client) any {
 
 // jsonNumbers: an integer beyond 2^53 through an untyped field (an event payload), and a payload with a NaN (which the
 // SDK sends to Rust as a bare NaN).
-func jsonNumbers(c ish.Client) any {
+func jsonNumbers(c ish.IshClient) any {
 	bus := asString(a_get(a_call(c, "events.create", nil), "data", "handle"))
 	subscription := a_get(a_call(c, "events.subscribe", map[string]any{"handle": bus}), "data", "subscription")
 	_, _ = c.EventsPublish(ish.EventsPublishRequest{Handle: ref(bus), Topic: ref("n"),
@@ -365,7 +365,7 @@ func jsonNumbers(c ish.Client) any {
 
 // uErrorResults runs the probe of a u-errors case kind (nil for every other kind).
 func uErrorResults(client *IshClient, kind string) map[string]any {
-	probes := map[string]func(ish.Client) any{
+	probes := map[string]func(ish.IshClient) any{
 		"host_tool_approval": hostToolApproval, "stream_pull": streamPull, "cancel_code": cancelCode, "host_failure_codes": hostFailureCodes,
 		"workflow_pending_raise": workflowPendingRaise, "event_bus_wait": eventBusWait, "json_numbers": jsonNumbers,
 	}

@@ -10,16 +10,16 @@ import java.util.concurrent.CompletableFuture;
 
 /** The PromptCache class: has no handle of its own. */
 public final class PromptCache implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
 
-  private PromptCache(Client client, HandleCell handle) {
+  private PromptCache(IshClient client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** A PromptCache over the client: it has no handle of its own, so `close` releases nothing. */
-  public PromptCache(Client client) {
+  public PromptCache(IshClient client) {
     this(client, new HandleCell(client, "", false, "PromptCache"));
   }
 

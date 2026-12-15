@@ -44,7 +44,7 @@ public final class StorageCloseHandler {
   }
 
   /** The route that serves this handler's requests. */
-  Session.Route route(Client client) {
+  Session.Route route(IshClient client) {
     return (name, arguments, cancel, id) -> Session.work(run.handleAsync(cancel).thenApply(value -> NullNode.getInstance()), asynchronous);
   }
 }

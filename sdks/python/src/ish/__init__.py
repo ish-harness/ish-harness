@@ -12,7 +12,7 @@ from ._kernel import (
 )
 from .client import (
     ClientOptions,
-    Client,
+    IshClient,
 )
 from .errors import (
     IshError,
@@ -1474,7 +1474,7 @@ __all__ = [
     "AgentHttpServer",
     "Cancellation",
     "ClientOptions",
-    "Client",
+    "IshClient",
     "IshError",
     "ApprovalRequiredDetails",
     "ApprovalRequiredError",

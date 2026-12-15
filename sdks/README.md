@@ -200,7 +200,7 @@ The same control plane runs inside the application through `libish_core` (the de
 ```python
 import ish
 
-client = ish.Client.open(ish.ClientOptions())
+client = ish.IshClient.open(ish.ClientOptions())
 server = ish.ControlPlaneServer.create(client, ish.ControlPlaneStartRequest(port=0, database_path="control.sqlite3"))
 print(server.url, server.status(ish.ControlPlaneStatusRequest()).running)
 server.close()

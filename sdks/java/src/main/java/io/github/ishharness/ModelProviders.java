@@ -10,16 +10,16 @@ import java.util.concurrent.CompletableFuture;
 
 /** The ModelProviders class: has no handle of its own. */
 public final class ModelProviders implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
 
-  private ModelProviders(Client client, HandleCell handle) {
+  private ModelProviders(IshClient client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** A ModelProviders over the client: it has no handle of its own, so `close` releases nothing. */
-  public ModelProviders(Client client) {
+  public ModelProviders(IshClient client) {
     this(client, new HandleCell(client, "", false, "ModelProviders"));
   }
 

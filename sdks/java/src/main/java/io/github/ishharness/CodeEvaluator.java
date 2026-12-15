@@ -10,16 +10,16 @@ import java.util.concurrent.CompletableFuture;
 
 /** The CodeEvaluator class: has no handle of its own. */
 public final class CodeEvaluator implements AutoCloseable {
-  private final Client client;
+  private final IshClient client;
   private final HandleCell handle;
 
-  private CodeEvaluator(Client client, HandleCell handle) {
+  private CodeEvaluator(IshClient client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** A CodeEvaluator over the client: it has no handle of its own, so `close` releases nothing. */
-  public CodeEvaluator(Client client) {
+  public CodeEvaluator(IshClient client) {
     this(client, new HandleCell(client, "", false, "CodeEvaluator"));
   }
 

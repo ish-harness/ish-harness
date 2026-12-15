@@ -45,10 +45,10 @@ Build or install the SDK for your language, configure `OPENAI_API_KEY`, and crea
 ### Rust
 
 ```rust
-use ish_harness::{AgentHandlers, AgentRunRequest, Client, ClientOptions, Error, ModelConfig};
+use ish_harness::{AgentHandlers, AgentRunRequest, ClientOptions, Error, IshClient, ModelConfig};
 
 fn main() -> Result<(), Error> {
-    let client = Client::open(ClientOptions::default())?;
+    let client = IshClient::open(ClientOptions::default())?;
     let request = AgentRunRequest {
         agent_name: Some("assistant".into()),
         model: Some(ModelConfig::from_name("gpt-4o-mini")),
@@ -67,10 +67,10 @@ fn main() -> Result<(), Error> {
 ```python
 import asyncio
 
-from ish import AgentHandlers, AgentRunRequest, Client, ClientOptions, ModelConfig
+from ish import AgentHandlers, AgentRunRequest, ClientOptions, IshClient, ModelConfig
 
 async def main():
-    client = await Client.open_async(ClientOptions())
+    client = await IshClient.open_async(ClientOptions())
     request = AgentRunRequest(
         agent_name="assistant",
         model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
@@ -87,9 +87,9 @@ asyncio.run(main())
 ### TypeScript
 
 ```typescript
-import { Client } from "ish-harness";
+import { IshClient } from "ish-harness";
 
-const client = Client.open({});
+const client = IshClient.open({});
 const result = await client.agentRunAsync({
   agent_name: "assistant",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
@@ -111,7 +111,7 @@ import (
     "github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
-client, err := ish.OpenClient(ish.ClientOptions{})
+client, err := ish.OpenIshClient(ish.ClientOptions{})
 if err != nil { log.Fatal(err) }
 defer client.Close()
 
@@ -128,7 +128,7 @@ fmt.Println(result.Content)
 using System;
 using Ish.Harness;
 
-using var client = Client.Open(new ClientOptions());
+using var client = IshClient.Open(new ClientOptions());
 var result = client.AgentRun(new AgentRunRequest
 {
     Model = ModelConfig.FromName("gpt-4o-mini"),
@@ -143,11 +143,11 @@ Console.WriteLine(result.Content);
 ```java
 import io.github.ishharness.AgentHandlers;
 import io.github.ishharness.AgentRunRequest;
-import io.github.ishharness.Client;
+import io.github.ishharness.IshClient;
 import io.github.ishharness.ClientOptions;
 import io.github.ishharness.ModelConfig;
 
-try (Client ish = Client.open(new ClientOptions())) {
+try (IshClient ish = IshClient.open(new ClientOptions())) {
   ModelConfig model = new ModelConfig().withName("gpt-4o-mini");
   AgentRunRequest request = new AgentRunRequest()
       .withModel(model)
@@ -269,7 +269,7 @@ The same control plane is built into `libish_core` (the default-on `server` carg
 ```python
 import ish
 
-client = ish.Client.open(ish.ClientOptions())
+client = ish.IshClient.open(ish.ClientOptions())
 server = ish.ControlPlaneServer.create(client, ish.ControlPlaneStartRequest(port=0, database_path="control.sqlite3"))
 print(server.url, server.status(ish.ControlPlaneStatusRequest()).running)
 server.close()
@@ -279,9 +279,9 @@ client.close()
 #### TypeScript
 
 ```typescript
-import { Client, ControlPlaneServer } from "ish-harness";
+import { ControlPlaneServer, IshClient } from "ish-harness";
 
-const client = Client.open({});
+const client = IshClient.open({});
 const server = ControlPlaneServer.create(client, { port: 0, database_path: "control.sqlite3" });
 console.log(server.url, server.status({}).running);
 server.close();
@@ -290,7 +290,7 @@ client.close();
 
 #### Go
 
-`client` comes from `ish.OpenClient`:
+`client` comes from `ish.OpenIshClient`:
 
 ```go
 port := int64(0)
@@ -311,7 +311,7 @@ fmt.Println(server.Url(), status.Running, status.UptimeSeconds)
 ```csharp
 using Ish.Harness;
 
-using var ish = Client.Open(new ClientOptions());
+using var ish = IshClient.Open(new ClientOptions());
 using var server = ControlPlaneServer.Create(ish, new ControlPlaneStartRequest { Port = 0 });
 Console.WriteLine($"{server.Url} running={server.Status(new ControlPlaneStatusRequest()).Running}");
 ```
@@ -319,7 +319,7 @@ Console.WriteLine($"{server.Url} running={server.Status(new ControlPlaneStatusRe
 #### Java
 
 ```java
-try (Client ish = Client.open(new ClientOptions());
+try (IshClient ish = IshClient.open(new ClientOptions());
      ControlPlaneServer server = ControlPlaneServer.create(ish, new ControlPlaneStartRequest().withPort(0L))) {
     System.out.println(server.url() + " running=" + server.status(new ControlPlaneStatusRequest()).running());
 }

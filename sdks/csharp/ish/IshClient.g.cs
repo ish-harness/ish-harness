@@ -6,7 +6,7 @@ using Ish.Harness.Native;
 
 namespace Ish.Harness;
 
-/// <summary>Options of <see cref="Client.Open"/>.</summary>
+/// <summary>Options of <see cref="IshClient.Open"/>.</summary>
 public sealed record ClientOptions
 {
     /// <summary>Path of the native ISH library to load.</summary>
@@ -17,23 +17,23 @@ public sealed record ClientOptions
 internal sealed record Prepared(string Entry, string Payload, IReadOnlyDictionary<string, Route> Routes, Route? Fallback, uint Mask);
 
 /// <summary>The explicit client every class and call belongs to.</summary>
-public sealed partial class Client : IDisposable, IAsyncDisposable
+public sealed partial class IshClient : IDisposable, IAsyncDisposable
 {
     private int _closed;
 
-    private Client()
+    private IshClient()
     {
     }
 
     /// <summary>Opens a client: loads the native library (or checks the one the process already loaded).</summary>
-    public static Client Open(ClientOptions options)
+    public static IshClient Open(ClientOptions options)
     {
         Library.Load(options.NativeLibrary);
-        return new Client();
+        return new IshClient();
     }
 
     /// <summary>The async form of `Open`.</summary>
-    public static Task<Client> OpenAsync(ClientOptions options) => Task.Run(() => Open(options));
+    public static Task<IshClient> OpenAsync(ClientOptions options) => Task.Run(() => Open(options));
 
     /// <summary>Closes the client; every later call fails with Rust's `client_closed` error. Idempotent.</summary>
     public void Close() => Interlocked.Exchange(ref _closed, 1);
