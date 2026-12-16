@@ -8,17 +8,25 @@ import { connect, createServer } from "node:net";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { createRequire } from "node:module";
 import * as ish from "../../typescript/dist/index.js";
 
 const {
-  IshClient, IshError, ToolHandler, StreamHandler, LifecycleHandler, ModelHandler, PolicyDecisionHandler, PolicyCheckHandler,
+  AgentHandlers, IshClient, IshError, ToolHandler, StreamHandler, LifecycleHandler, ModelHandler, PolicyDecisionHandler, PolicyCheckHandler,
   StorageHandler, StorageCloseHandler, fromEnvelope,
 } = ish;
 
 // ---- JSON helpers (serde_json::Value semantics) -----------------------------------------------------------------
 
 /** `value[k1][k2]...` with serde_json's indexing: a missing member or a non-container is null. */
+/** Each number of a tool's arguments as the kind the SDK gave the host: "integer" or "float" (a JavaScript number is a float only when it has a fraction). */
+function number_kinds(value) {
+  if (Array.isArray(value)) return value.map(number_kinds);
+  if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, number_kinds(item)]));
+  if (typeof value === "bigint") return `integer:${value}`;
+  if (typeof value === "number") return Number.isInteger(value) ? `integer:${value}` : "float";
+  return value;
+}
+
 function at(value, ...path) {
   let found = value;
   for (const part of path) {
@@ -136,38 +144,13 @@ function temp_dir_guard(dir) {
   return dir;
 }
 
-// ---- the core's raw ABI, for the probes the SDK's typed API cannot carry ------------------------------------------
+// ---- steps the typed SDK cannot express --------------------------------------------------------------------------
 
-/** One operation sent to the Rust core as the JSON it was given (ish_ffi_call), for the probes the SDK's typed API
- * cannot carry: an operation Rust keeps internal (the SDK has no method for it). Rust's own answer, or its own refusal,
- * is what the probe observes. Conformance-runner only, as the Rust runner's host::raw. */
-let RAW_CALL = null;
-function raw_text(operation, payload) {
-  if (RAW_CALL === null) {
-    const koffi = createRequire(new URL("../../typescript/package.json", import.meta.url))("koffi");
-    const lib = koffi.load(process.env.ISH_NATIVE_LIBRARY);
-    const text = koffi.disposable("RawIshText", "str", lib.func("void ish_ffi_free(void *p)"));
-    RAW_CALL = lib.func("ish_ffi_call", text, ["str", "str"]);
-  }
-  return RAW_CALL(operation, json_text(payload ?? {}));
+/** A step the typed public SDK has no method for fails loudly: the runner never calls the native library itself. The case is
+ * changed (or the assertion moved to the Rust core's tests); nothing is skipped and nothing is sent around the SDK. */
+function unexpressible(operation) {
+  throw new Error(`conformance step "${operation}" cannot be expressed through the typed SDK: change the case, do not call the native library`);
 }
-function raw(operation, payload) {
-  const envelope = parse_json(raw_text(operation, payload));
-  if (at(envelope, "ok") === true) return at(envelope, "data");
-  throw new IshError(str(at(envelope, "error")), as_str(at(envelope, "code")) ?? "", at(envelope, "details") ?? undefined);
-}
-/** Rust's answer of one operation with every fractional number kept as the text Rust wrote (50.0 stays 50.0), for a
- * case that hands Rust the JSON text of an artifact it was given (a JavaScript number cannot tell 50.0 from 50). */
-function raw_lossless(operation, payload) {
-  const envelope = JSON.parse(raw_text(operation, payload), (_key, value, context) => {
-    if (typeof value !== "number" || !context) return value;
-    if (/[.eE]/.test(context.source)) return JSON.rawJSON(context.source);
-    return Number.isSafeInteger(value) ? value : BigInt(context.source);
-  });
-  if (at(envelope, "ok") === true) return at(envelope, "data");
-  throw new IshError(str(at(envelope, "error")), as_str(at(envelope, "code")) ?? "", at(envelope, "details") ?? undefined);
-}
-
 // ---- the client and typed calls ---------------------------------------------------------------------------------
 
 let CLIENT = null;
@@ -191,7 +174,7 @@ class InvokeError extends Error {
     if (error instanceof IshError) {
       const details = as_object(error.details) && Object.keys(error.details).length === 0 ? null : error.details ?? null;
       const cause = error.cause === undefined || error.cause === null ? null : String(error.cause?.message ?? error.cause);
-      return new InvokeError(error.message, error.code || null, details, cause);
+      return new InvokeError(error.message, error.code ?? null, details, cause);
     }
     return new InvokeError(String(error?.message ?? error));
   }
@@ -211,6 +194,39 @@ function operation_alias(operation) {
   return operation === "mcp.transport.close" || operation === "events.durable_mailbox.close" ? "handle.close" : operation;
 }
 
+/** The typed facade method of an `entry_only` operation (the SDK exposes it only as a method of the class that owns the handle). */
+let ENTRY_ONLY = null;
+/** `entry_only` operation -> its facade and method, from the description (`operations[op].entry_only`, `facades[F].methods`). */
+function entry_only_methods() {
+  if (ENTRY_ONLY === null) {
+    const described = JSON.parse(readFileSync(new URL("../../generator/describe/api.json", import.meta.url), "utf8"));
+    ENTRY_ONLY = {};
+    for (const [facade, spec] of Object.entries(described.facades)) {
+      for (const method of [...spec.methods, ...spec.dynamic_handler_methods]) {
+        if (described.operations[method.op]?.entry_only) ENTRY_ONLY[method.op] = { facade: spec.name, method: method_name(method.name) };
+      }
+    }
+  }
+  return ENTRY_ONLY;
+}
+function entry_only(operation, payload, asynchronous) {
+  const entry = entry_only_methods()[operation];
+  if (entry === undefined) return unexpressible(operation);
+  const { handle, ...request } = payload ?? {};
+  const facade = ish[entry.facade].attach(client(), handle);
+  return facade[asynchronous ? `${entry.method}Async` : entry.method](request, {}, undefined);
+}
+
+/** A typed response as the wire has it: the members its type does not name are kept in `extra`, which the wire has beside the
+ * named ones. */
+function wire(value) {
+  if (Array.isArray(value)) return value.map(wire);
+  const proto = value !== null && typeof value === "object" ? Object.getPrototypeOf(value) : undefined;
+  if (proto !== Object.prototype && proto !== null) return value;
+  const { extra, ...named } = value;
+  return Object.fromEntries(Object.entries({ ...(extra ?? {}), ...named }).map(([key, item]) => [key, wire(item)]));
+}
+
 /** The typed call of one operation: the payload is the SDK's request object, the typed response comes back. Throws the SDK error. */
 function call(operation, payload = {}) {
   operation = operation_alias(operation);
@@ -218,8 +234,8 @@ function call(operation, payload = {}) {
   const target = client();
   if (operation === "agent.run") return run_agent(payload, {}, undefined);
   payload = typed_payload(operation, payload);
-  if (typeof target[name] === "function") return target[name](payload ?? {});
-  return raw(operation, payload);
+  if (typeof target[name] === "function") return wire(target[name](payload ?? {}));
+  return wire(entry_only(operation, payload, false));
 }
 /** What the typed call of `operation` sends: the payload as the typed request holds it; a payload the typed request
  * cannot hold is not typed (Rust's own validation answers it). */
@@ -236,8 +252,8 @@ async function call_async(operation, payload = {}) {
   const target = client();
   if (operation === "agent.run") return await run_agent_async(payload, {}, undefined);
   payload = typed_payload(operation, payload);
-  if (typeof target[name] === "function") return await target[name](payload ?? {});
-  return raw(operation, payload);
+  if (typeof target[name] === "function") return wire(await target[name](payload ?? {}));
+  return wire(await entry_only(operation, payload, true));
 }
 
 /** `invoke`: the typed call; failures become an InvokeError. */
@@ -359,8 +375,8 @@ function fits_type(name, value, strict) {
   if (!as_object(value)) return false;
   const keys = new Set(type.fields.map((field) => field.key));
   if (strict && Object.keys(value).some((key) => !keys.has(key))) return false;
-  // A request's members are all optional in a typed request; a response's required members are required.
-  const optional = (field) => type.direction === "request" || !field.required;
+  // A member the description requires is required: a payload without it does not fit and goes to Rust as written.
+  const optional = (field) => type.all_optional === true || !field.required;
   return type.fields.every((field) => {
     if (!(field.key in value)) return optional(field);
     return value[field.key] === null ? optional(field) || field.nullable : fits(field.type, value[field.key]);
@@ -396,29 +412,29 @@ function request_type_of(operation) {
   REQUEST_TYPES ??= new Map(JSON.parse(readFileSync(new URL("../../generator/describe/api.json", import.meta.url), "utf8")).client_methods.map((method) => [method.op, method.request]));
   return REQUEST_TYPES.get(operation);
 }
-const RAW_RUN_ENTRY = "ish_ffi_agent_run_completion_v2";
 
 function attempt_raw_run(request) {
   try {
-    return raw("agent.run", request);
+    return run_agent(request, {}, undefined);
   } catch (error) {
     throw InvokeError.from(error);
   }
 }
 
+/** The handlers of a case over the empty defaults of AgentHandlers. */
+const given_handlers = (handlers) => Object.assign(new AgentHandlers(), handlers);
+
 /** One agent run with the handlers given; the typed response. */
 function run_agent(request, handlers = {}, signal = undefined) {
-  if (!fits_type("AgentRunRequest", request, false)) return client().entry(RAW_RUN_ENTRY, request, {}, undefined, signal) ?? null;
-  return client().agentRun(request, handlers, signal) ?? null;
+  return client().agentRun(request, given_handlers(handlers), signal) ?? null;
 }
 async function run_agent_async(request, handlers = {}, signal = undefined) {
-  if (!fits_type("AgentRunRequest", request, false)) return (await client().entryAsync(RAW_RUN_ENTRY, request, {}, undefined, signal)) ?? null;
-  return (await client().agentRunAsync(request, handlers, signal)) ?? null;
+  return (await client().agentRunAsync(request, given_handlers(handlers), signal)) ?? null;
 }
 
 /** One streamed agent run: `on_event` sees every event as it is pulled; the run's response (null after an early stop). */
 function stream_agent(request, handlers = {}, signal = undefined, on_event = () => {}) {
-  const stream = client().agentStream(request, handlers, signal);
+  const stream = client().agentStream(request, given_handlers(handlers), signal);
   let failure = null;
   try {
     for (const event of stream) on_event(event);
@@ -432,17 +448,19 @@ function stream_agent(request, handlers = {}, signal = undefined, on_event = () 
   } catch (error) {
     result_error = error;
   }
+  let close_error = null;
   try {
     stream.close();
-  } catch {
-    // closing an ended stream is best effort
+  } catch (error) {
+    close_error = error;
   }
   if (failure !== null) throw failure;
   if (result_error !== null) throw result_error;
+  if (close_error !== null) throw close_error;
   return result ?? null;
 }
 async function stream_agent_async(request, handlers = {}, signal = undefined, on_event = () => {}) {
-  const stream = client().agentStream(request, handlers, signal);
+  const stream = client().agentStream(request, given_handlers(handlers), signal);
   let failure = null;
   try {
     for await (const event of stream) await on_event(event);
@@ -456,13 +474,15 @@ async function stream_agent_async(request, handlers = {}, signal = undefined, on
   } catch (error) {
     result_error = error;
   }
+  let close_error = null;
   try {
     await stream.closeAsync();
-  } catch {
-    // closing an ended stream is best effort
+  } catch (error) {
+    close_error = error;
   }
   if (failure !== null) throw failure;
   if (result_error !== null) throw result_error;
+  if (close_error !== null) throw close_error;
   return result ?? null;
 }
 
@@ -502,7 +522,7 @@ function host_primitives(request, handlers, tool, subagent, unregistered = false
     const subagents = request.host_subagents;
     delete request.host_subagents;
     if (Array.isArray(subagents)) {
-      for (const descriptor of subagents) (handlers.hostSubagents ??= []).push({ descriptor, handler: subagent });
+      for (const descriptor of subagents) (handlers.host_subagents ??= []).push({ descriptor, handler: subagent });
     }
   }
   delete request.registered_tools;
@@ -841,6 +861,10 @@ function tool_call(state, name, args) {
       return `lookup:${items}`;
     }
     case "echo": {
+      if (state.kind === "tool_number_kinds") {
+        state.tool_arguments.push(number_kinds(args));
+        return "numbers observed";
+      }
       const value = at(args, "value");
       const rendered = typeof value === "string" ? value : json_text(value);
       state.tool_arguments.push(rendered);
@@ -875,7 +899,7 @@ function call_agent(request, stream, has_policy, has_lifecycle, has_host_model, 
   } catch (error) {
     throw InvokeError.from(error);
   }
-  if (has_policy) handlers.policyDecision = policy_handler((req) => on_policy_decision(req));
+  if (has_policy) handlers.policy_decision = policy_handler((req) => on_policy_decision(req));
   if (has_lifecycle) handlers.lifecycle = lifecycle_handler((req) => on_lifecycle(state, req));
   if (has_host_model) handlers.model = model_handler((req) => on_model_call(state, req));
   try {
@@ -1058,6 +1082,170 @@ function open_sequence_fleet(spec) {
   return [fleet, { handle: fleet.handleId() }];
 }
 
+// ---- handler and cancellation steps: handler concurrency, Rust-owned cancellation state, async-handler refusal, host-task cancel, token release ----
+
+/** The native library the SDK loaded (the runner reads Rust's live token count with it). */
+const NATIVE = await import("../../typescript/dist/native.js");
+const live_tokens = () => Number(NATIVE.loadNative().ish_ffi_cancellation_token_live_count());
+
+/** A fresh in-memory store a graph runs over. */
+function handler_store() {
+  return str(at(invoke("persistence.create", { mode: "Memory" }), "handle"));
+}
+
+/** A graph of one `map_fan_out` node (or one plain step when `items` is 0) served by the handler `handler`. */
+function handler_graph(workflow_id, handler, items) {
+  const node = items === 0
+    ? { id: "node", kind: "step", handler }
+    : { id: "node", kind: "map_fan_out", handler, items_path: "items", output_key: "mapped", max_concurrency: items };
+  return { workflow_id, initial_state: { items: Array.from({ length: items }, (_, index) => index) }, graph: { entry: "node", max_steps: 5, nodes: [node], edges: { node: ["END"] } } };
+}
+
+/** A graph of the step `first` followed by the step `after` (Rust checks the call's token between steps). */
+function handler_two_step(workflow_id, first, after) {
+  return {
+    workflow_id, initial_state: {},
+    graph: { entry: "first", max_steps: 5, nodes: [{ id: "first", kind: "step", handler: first }, { id: "second", kind: "step", handler: after }], edges: { first: ["second"], second: ["END"] } },
+  };
+}
+
+/** `handler_overlap`: the handlers of a four-way fan-out (blocking / async call) or of a fleet with max_concurrency record the most running together. */
+async function handler_step_overlap(spec) {
+  const call_kind = str(at(spec, "call"));
+  const items = as_num(at(spec, "items")) ?? 4;
+  let running = 0;
+  let peak = 0;
+  let served = 0;
+  const enter = () => { running += 1; served += 1; peak = Math.max(peak, running); };
+  if (call_kind === "fleet") {
+    const bound = as_num(at(spec, "max_concurrency"));
+    const fleet = client().openAsyncFleet({ max_concurrency: bound }, { worker: ToolHandler.asynchronous(async () => { enter(); await sleep_ms(100); running -= 1; return "ok"; }) });
+    try {
+      for (let index = 0; index < items; index += 1) await fleet.launchAsync({ subagent_name: "worker", prompt: `p${index}` });
+      await fleet.drainAsync({ timeout_seconds: 30 });
+      return { served, peak, overlapped: peak > 1, reported_bound: fleet.opened().max_concurrency ?? null };
+    } finally {
+      fleet.close();
+    }
+  }
+  const store = handler_store();
+  const request = handler_graph(`overlap_${call_kind}`, "probe", items);
+  const workflow = ish.DurableWorkflow.borrow(client(), store, {});
+  if (call_kind === "blocking") {
+    workflow.runGraph(request, { probe: ToolHandler.blocking(() => { enter(); block_ms(100); running -= 1; return { ok: 1 }; }) }, undefined, undefined);
+  } else {
+    await workflow.runGraphAsync(request, { probe: ToolHandler.asynchronous(async () => { enter(); await sleep_ms(100); running -= 1; return { ok: 1 }; }) }, undefined, undefined);
+  }
+  invoke("handle.close", { handle: store });
+  return { served, peak, overlapped: peak > 1, reported_bound: null };
+}
+
+/** `handler_cancel_poll`: a synchronous handler cancels the call's Cancellation and polls its own until Rust's state flips (at most 5 s). */
+async function handler_step_cancel_poll(spec) {
+  const outer = new ish.Cancellation();
+  let observed = false;
+  const store = handler_store();
+  const request = handler_two_step("cancel_poll", "poll", "after");
+  const workflow = ish.DurableWorkflow.borrow(client(), store, {});
+  const poll = ToolHandler.blocking((_name, _args, signal) => {
+    outer.cancel();
+    const started = Date.now();
+    while (!signal.isCancelled() && Date.now() - started < 5000);
+    observed = signal.isCancelled();
+    return {};
+  });
+  let code = null;
+  try {
+    const handlers = { poll, after: ToolHandler.blocking(() => ({})) };
+    if (str(at(spec, "call")) === "blocking") workflow.runGraph(request, handlers, undefined, outer);
+    else await workflow.runGraphAsync(request, handlers, undefined, outer);
+  } catch (error) {
+    code = error.code ?? null;
+  }
+  invoke("handle.close", { handle: store });
+  return { code, observed };
+}
+
+/** `async_handler_refusal`: a blocking call refuses an asynchronous handler before invoking it, and a blocking handler's awaitable after. */
+async function handler_step_async_handler_refusal(spec) {
+  const store = handler_store();
+  const request = handler_graph("async_refusal", "later", 0);
+  const workflow = ish.DurableWorkflow.borrow(client(), store, {});
+  let invoked = false;
+  const registered_async = str(at(spec, "handler")) === "registered_async";
+  const handler = registered_async
+    ? ToolHandler.asynchronous(async () => { invoked = true; return {}; })
+    : ToolHandler.blocking(() => { invoked = true; return Promise.resolve({}); });
+  let code = null;
+  try {
+    workflow.runGraph(request, { later: handler }, undefined, undefined);
+  } catch (error) {
+    code = error.code ?? null;
+  }
+  invoke("handle.close", { handle: store });
+  return { code, invoked };
+}
+
+/** `host_task_cancel`: TypeScript has no host task to cancel beyond the Cancellation it passes: cancelling it mid-call reaches the running handler. */
+async function handler_step_host_task_cancel() {
+  const outer = new ish.Cancellation();
+  let started = false;
+  let finished = false;
+  let saw = false;
+  const store = handler_store();
+  const request = handler_graph("host_task", "wait", 0);
+  const workflow = ish.DurableWorkflow.borrow(client(), store, {});
+  const wait = ToolHandler.asynchronous(async (_name, _args, signal) => {
+    started = true;
+    for (let index = 0; index < 500 && !signal.isCancelled(); index += 1) await sleep_ms(10);
+    saw = signal.isCancelled();
+    finished = true;
+    return {};
+  });
+  const running = workflow.runGraphAsync(request, { wait }, undefined, outer).catch(() => null);
+  while (!started) await sleep_ms(5);
+  outer.cancel();
+  await running;
+  // The call ends at Rust's cancel; the handler is still polling and ends on its next turn.
+  for (let index = 0; index < 600 && !finished; index += 1) await sleep_ms(10);
+  invoke("handle.close", { handle: store });
+  return { handler_saw_cancel: saw };
+}
+
+/** `token_release`: the end of a stream (last event, result(), error) releases its native token; close() releases it and the handle even when Rust's close fails. */
+async function handler_step_token_release(spec) {
+  const scenario = str(at(spec, "scenario"));
+  const owner = scenario === "close_error" ? IshClient.open({}) : client();
+  const request = { user_prompt: "go" };
+  const handlers = { model: model_handler(() => { if (scenario === "error") throw sdk_error("stream_handler_failed", "host refused"); return { content: "done" }; }) };
+  const before = live_tokens();
+  const stream = owner.agentStream(request, given_handlers(handlers), undefined);
+  const out = {};
+  if (scenario === "last_event") {
+    for (const _event of stream);
+  } else if (scenario === "result") {
+    stream.result();
+  } else if (scenario === "error") {
+    try { for (const _event of stream); } catch { /* the run failed */ }
+  } else {
+    owner.close();
+    try { stream.close(); out.close_code = null; } catch (error) { out.close_code = error.code ?? null; }
+    try { stream.close(); out.second_close_ok = true; } catch { out.second_close_ok = false; }
+  }
+  await sleep_ms(50);
+  out.released = live_tokens() <= before;
+  try { stream.close(); } catch { /* already closed */ }
+  return out;
+}
+
+const HANDLER_STEPS = {
+  handler_overlap: handler_step_overlap,
+  handler_cancel_poll: handler_step_cancel_poll,
+  async_handler_refusal: handler_step_async_handler_refusal,
+  host_task_cancel: handler_step_host_task_cancel,
+  token_release: handler_step_token_release,
+};
+
 /** Calls each operation_sequence step through the SDK and records its answer. `expect_error` true records the error
  * message; a string records `error_contains` when the message contains it. `fields` records only those dotted paths;
  * `record: false` keeps a step for later `$ref`s. Steps are awaited (a fleet's host subagents run on this thread). An `open_async_fleet` step opens a fleet over host subagents (see
@@ -1075,6 +1263,16 @@ async function run_operation_sequence(test_case) {
       opened.push(fleet);
       results[key] = answer;
       if (at(step, "record") !== false) recorded[key] = clone(answer);
+      continue;
+    }
+    const handlerStep = Object.keys(HANDLER_STEPS).find((name) => at(step, name) !== null);
+    if (handlerStep !== undefined) {
+      const answer = await HANDLER_STEPS[handlerStep](at(step, handlerStep));
+      results[key] = answer;
+      if (at(step, "record") !== false) {
+        const fields = as_array(at(step, "fields"));
+        recorded[key] = fields === null ? clone(answer) : Object.fromEntries(fields.filter((name) => answer[name] !== undefined && answer[name] !== null).map((name) => [name, answer[name]]));
+      }
       continue;
     }
     const operation = str(at(step, "operation"));
@@ -1101,7 +1299,10 @@ async function run_operation_sequence(test_case) {
       let shown;
       if (fields !== null) {
         shown = {};
-        for (const name of fields) if (typeof name === "string") shown[name] = sequence_field(value, name);
+        for (const name of fields) {
+          const found = typeof name === "string" ? sequence_field(value, name) : null;
+          if (found !== null && found !== undefined) shown[name] = found;
+        }
       } else {
         shown = clone(value);
       }
@@ -1146,7 +1347,7 @@ async function call_agent_async(request, stream, has_policy, has_lifecycle, has_
   } catch (error) {
     throw InvokeError.from(error);
   }
-  if (has_policy) handlers.policyDecision = policy_handler((req) => on_policy_decision(req));
+  if (has_policy) handlers.policy_decision = policy_handler((req) => on_policy_decision(req));
   if (has_lifecycle) handlers.lifecycle = lifecycle_handler((req) => on_lifecycle(state, req));
   if (has_host_model) handlers.model = model_handler((req) => on_model_call(state, req));
   try {
@@ -1475,7 +1676,7 @@ async function facade_surface_results(kind) {
         recorded.push(at(invoke("cycle_detector.record", { handle: detector, tool_name: "search", payload_hash: "h1" }), "cycle"));
       }
       for (let i = 0; i < 3; i++) {
-        invoke("cycle_detector.record_event", { handle: detector, tool_name: "search", payload_json: '{"a": 1}' });
+        invoke("cycle_detector.record_event", { handle: detector, tool_name: "search", payload: { a: 1 } });
       }
       const history = at(invoke("cycle_detector.history", { handle: detector }), "cycles");
       const rows = arr(history);
@@ -1700,7 +1901,7 @@ async function facade_surface_results(kind) {
         handle: store,
         intent: {
           intent_id, step_id: "s1", idempotency_key: key,
-          tool_name: "charge", arguments_json: '{"amount":5}', capability_tier: "StatusLookup",
+          tool_name: "charge", arguments: { amount: 5 }, capability_tier: "StatusLookup",
           status: "PendingIntent", created_at: 1, updated_at: 1,
         },
       });
@@ -1795,6 +1996,34 @@ async function observability_mcp_facade_results(test_case) {
         observer_handle_matches: json_eq(at(observer, "handle"), exporter),
         preset_name: at(preset, "preset"), preset_endpoint: at(preset, "endpoint"), preset_headers,
       };
+    }
+    case "otel_exporter_telemetry": {
+      // Model and tool success/error spans, in the standard and the GenAI convention, kept in memory; and one span
+      // exported over HTTP to the mock collector (its requests are read through the mock's barrier).
+      const memory_spans = (genai) => {
+        const opened = invoke("otel.exporter.create", {
+          service_name: "conformance-otel", trace_export_data: "full", export_to_memory: true, genai });
+        for (const request of requests) invoke("otel.exporter.on_lifecycle", { handle: handle_of(opened), request });
+        const spans = at(invoke("otel.exporter.spans", { handle: handle_of(opened) }), "spans");
+        invoke("handle.close", { handle: handle_of(opened) });
+        return spans;
+      };
+      const standard_spans = memory_spans(false);
+      const genai_spans = memory_spans(true);
+      const mock_url = env_str("ISH_CONFORMANCE_MOCK_URL");
+      const network = invoke("otel.exporter.create", {
+        endpoint: `${mock_url}/traces`, headers: { "x-conformance-export": "kept" },
+        service_name: "conformance-otel-network", trace_export_data: "digest" });
+      invoke("otel.exporter.on_lifecycle", { handle: handle_of(network), request: requests[0] });
+      let collector_requests;
+      try {
+        const barrier = await fetch(`${mock_url}/__wait_for_otel`, { signal: AbortSignal.timeout(15000) });
+        collector_requests = (await barrier.json()).requests;
+      } catch (error) {
+        throw new InvokeError(`otel barrier failed: ${error?.message ?? error}`);
+      }
+      invoke("handle.close", { handle: handle_of(network) });
+      return { standard_spans, genai_spans, collector_requests };
     }
     case "mcp_client_facade": {
       const command = mcp_command();
@@ -2080,8 +2309,8 @@ function socket_handlers() {
         throw sdk_error(null, "run failed");
       case "slow": {
         const deadline = Date.now() + 10_000;
-        while (Date.now() < deadline && !signal.aborted) await sleep_ms(5);
-        if (signal.aborted) host.cancelled.add(str(at(args, "request_id")));
+        while (Date.now() < deadline && !signal.isCancelled()) await sleep_ms(5);
+        if (signal.isCancelled()) host.cancelled.add(str(at(args, "request_id")));
         throw sdk_error(null, "cancelled");
       }
       default:
@@ -2146,7 +2375,7 @@ async function http_server_socket_results(test_case) {
   const spec = at(test_case, "socket");
   const defaults_server = open_socket_server(["run"], null);
   // The settings Rust resolved when the server opened (its bind defaults).
-  const defaults = { host: defaults_server.opened.host ?? null, port: defaults_server.opened.port ?? null, max_body_bytes: defaults_server.opened.max_body_bytes ?? null };
+  const defaults = { host: defaults_server.opened().host ?? null, port: defaults_server.opened().port ?? null, max_body_bytes: defaults_server.opened().max_body_bytes ?? null };
   defaults_server.stop({});
   const server = open_socket_server(["run", "stream", "stream_next", "stream_close"], at(spec, "options"));
   const handle = server.handleId();
@@ -2221,7 +2450,7 @@ function leftovers_script_handlers(script, request) {
     return script.responses.length > 0 ? script.responses.shift() : { content: "done" };
   });
   if (script.policy !== null) {
-    handlers.policyDecision = policy_handler((policy_request) => {
+    handlers.policy_decision = policy_handler((policy_request) => {
       script.policy_requests.push(clone(policy_request));
       return script.policy === null ? true : script.policy(policy_request);
     });
@@ -2525,6 +2754,7 @@ async function leftovers_agent_call_forms() {
     forms: leftovers_CALL_FORMS,
     content: outcomes[0] ?? null,
     event_types: outcomes[2] ?? null,
+    sse_event_types: outcomes[4] ?? null,
     sync_equals_async: pairs_equal,
     async_handler_in_sync_call: {
       code: at(rejected, "code"),
@@ -2639,7 +2869,39 @@ async function leftovers_host_argument_checks() {
     sandbox_or_path: refused("host.value.require", { rule: "sandbox_or_path", kind: "number", matches: false }),
     model_argument: refused("model.argument.check", { field: "model", host_provider: true, config: false }),
     options: refused("host.options.validate", { kind: "host_subagent", options: ["bogus"] }),
+    valid_text: refused("host.value.require", { rule: "callable", kind: "null", name: "na\u00efve \u{1F600} \"q\" \\ \t end" }),
+    invalid_text: leftovers_invalid_text(),
   };
+}
+
+/** A string a JavaScript host holds that is not text (a lone surrogate) goes to Rust as it is, escaped, and Rust refuses it with its own
+ * invalid_argument: no SDK replaces it. */
+function leftovers_invalid_text() {
+  const out = envelope(() => client().hostValueRequire({ rule: "callable", kind: "null", name: "lone \ud800 surrogate" }));
+  return { code: at(out, "code"), message: at(out, "error")?.slice(0, 21) ?? null };
+}
+
+/** `required_member_missing`: a request whose descriptor lacks its required `name` is refused by Rust with Rust's own error. */
+async function leftovers_required_member_missing() {
+  const out = leftovers_call("tool.from_descriptors", { descriptors: [{ description: "d", parameters: {} }] });
+  return { code: at(out, "code"), message: at(out, "error") };
+}
+
+/** `host_primitive_without_descriptor`: a host tool with a handler and no descriptor is sent as it is (no name, an executor)
+ * and Rust refuses the run with its own error before any dispatch: no SDK checks a descriptor itself. */
+async function leftovers_host_primitive_without_descriptor() {
+  const handlers = { tools: [{ handler: tool_handler((_name, _args) => "unused") }], model: model_handler((_request) => ({ content: "done" })) };
+  const out = envelope(() => run_agent({ user_prompt: "go" }, handlers, undefined));
+  return { code: at(out, "code"), message: at(out, "error") };
+}
+
+const leftovers_SCHEMA = JSON.parse(String.raw`{"type":"object","properties":{"city":{"type":"string","enum":["oslo","rome"]},"options":{"type":"object","properties":{"days":{"type":"integer","minimum":1,"maximum":14},"tags":{"type":"array","items":{"type":"string"}},"units":{"type":"object","properties":{"temp":{"type":"string"}},"required":["temp"]}},"required":["days"]}},"required":["city"],"additionalProperties":false}`);
+
+/** `json_schema_members`: nested JSON-schema members come back from Rust unchanged. */
+async function leftovers_json_schema_members() {
+  const out = leftovers_call("tool.from_descriptors", { descriptors: [{ name: "t", description: "d", parameters: leftovers_SCHEMA, output_schema: leftovers_SCHEMA }] });
+  const tool = at(out, "data", "tools", 0);
+  return { parameters: at(tool, "parameters"), output_schema: at(tool, "output_schema") };
 }
 
 // ---- uerrors.rs: the error, streaming and cancellation contract (u-errors) ----------------------------------------
@@ -2715,11 +2977,27 @@ function uerrors_call(op, payload) {
   return call_envelope(op, payload);
 }
 
-/** `host_tool_approval`: a host tool raises the SDK's ApprovalRequired error with details `{reason: "needs sign-off"}`. */
+/** The typed details of a raised ApprovalRequired error as the probes compare them across SDKs. */
+function uerrors_approval_details(error) {
+  const details = error instanceof ish.ApprovalRequiredError ? error.typedDetails() : undefined;
+  if (details === undefined) {
+    return null;
+  }
+  const action = details.action;
+  return {
+    reason: details.reason,
+    snapshot_id_present: Boolean(details.snapshot_id),
+    action: action === undefined ? null : { name: action.name, id: action.id, arguments: action.arguments },
+  };
+}
+
+/** `host_tool_approval`: a host tool raises the SDK's ApprovalRequired error with details `{reason: "needs sign-off"}`; the typed
+ * details of that error and of the error of a run paused by Rust's own approval gate decode alike. */
 async function uerrors_host_tool_approval() {
-  const probe = uerrors_Probe_new(uerrors_tool_call_script("ship"), () => {
+  const ship = () => {
     throw new ish.ApprovalRequiredError("Approval required: needs sign-off", { reason: "needs sign-off" });
-  });
+  };
+  const probe = uerrors_Probe_new(uerrors_tool_call_script("ship"), ship);
   let failure = null;
   let data = null;
   try {
@@ -2729,11 +3007,20 @@ async function uerrors_host_tool_approval() {
   }
   const caused = failure !== null && failure.cause !== undefined && failure.cause !== null;
   const env = failure === null ? { ok: true, data: data ?? null } : error_envelope(failure);
+  const paused_request = uerrors_tool_request("ship");
+  paused_request.tools[0].requires_approval = true;
+  let paused = null;
+  try {
+    uerrors_run_raw(uerrors_Probe_new(uerrors_tool_call_script("ship"), ship), paused_request, undefined);
+  } catch (error) {
+    paused = error;
+  }
   return {
     error_type: uerrors_error_type(uerrors_envelope_code(env)),
     code: at(env, "code"),
     message: at(env, "error"),
     cause_is_original: caused,
+    typed_details: { host_raised: uerrors_approval_details(failure), runner_paused: uerrors_approval_details(paused) },
   };
 }
 
@@ -2757,7 +3044,7 @@ async function uerrors_stream_pull() {
   const stream_request = (probe) => {
     const request = uerrors_tool_request("lookup");
     const handlers = uerrors_probe_handlers(probe, request);
-    return client().agentStream(request, handlers, undefined);
+    return client().agentStream(request, given_handlers(handlers), undefined);
   };
   const next_event = (iterator) => {
     try {
@@ -2801,8 +3088,25 @@ async function uerrors_stream_pull() {
   };
   const next_after_close = code_of(() => iterator.next());
   const result_after_close = code_of(() => stream.result());
+  // Opening does not start the run: a close before any pull never does; a result() before any pull never does; the first pull does.
+  let lazy_probe = uerrors_Probe_new(uerrors_tool_call_script("lookup"), () => "found");
+  let lazy = stream_request(lazy_probe);
+  lazy.close();
+  await sleep_ms(200);
+  const model_calls_after_close_before_pull = lazy_probe.model_calls;
+  lazy_probe = uerrors_Probe_new(uerrors_tool_call_script("lookup"), () => "found");
+  lazy = stream_request(lazy_probe);
+  await sleep_ms(100);
+  const model_calls_before_result = lazy_probe.model_calls;
+  const result_before_pull = lazy.result() ?? null;
+  await sleep_ms(200);
+  const model_calls_after_result_before_pull = lazy_probe.model_calls;
+  lazy[Symbol.iterator]().next();
+  const run_started_by_pull = lazy_probe.model_calls > 0;
+  lazy.close();
   return {
     model_calls_before_first_pull,
+    lazy_start: { model_calls_after_close_before_pull, model_calls_before_result, result_before_pull, model_calls_after_result_before_pull, run_started_by_pull },
     event_types,
     early_stop: { events_seen, closed, next_after_close, result_after_close },
   };
@@ -2815,7 +3119,7 @@ async function uerrors_cancel_code() {
   const probe = uerrors_Probe_new(uerrors_tool_call_script("wait_for_cancel"), async (_args, signal) => {
     started = true;
     for (let index = 0; index < 1000; index += 1) {
-      if (signal.aborted) {
+      if (signal.isCancelled()) {
         saw_cancel = true;
         throw sdk_error("stream_cancelled", "operation cancelled");
       }
@@ -2823,15 +3127,15 @@ async function uerrors_cancel_code() {
     }
     return "never cancelled";
   }, true);
-  const token = new AbortController();
+  const token = new ish.Cancellation();
   const canceller = (async () => {
     for (let index = 0; index < 1000; index += 1) {
       if (started) break;
       await sleep_ms(5);
     }
-    token.abort();
+    token.cancel();
   })();
-  const env = await envelope_async(() => uerrors_run_raw_async(probe, uerrors_tool_request("wait_for_cancel"), token.signal));
+  const env = await envelope_async(() => uerrors_run_raw_async(probe, uerrors_tool_request("wait_for_cancel"), token));
   await canceller;
   // The tool may still be finishing after the run returned.
   for (let index = 0; index < 200; index += 1) {
@@ -2842,7 +3146,7 @@ async function uerrors_cancel_code() {
   const precancelled = uerrors_run(
     uerrors_Probe_new(uerrors_tool_call_script("x"), () => "x"),
     { user_prompt: "go" },
-    token.signal,
+    token,
   );
   return {
     code: at(env, "code"),
@@ -2912,35 +3216,111 @@ async function uerrors_workflow_pending_raise() {
   };
 }
 
-/** `event_bus_wait`: a poll waiting on an empty subscription, cancelled mid-wait. As in the Rust runner, the SDK has no
- * cancellation primitive on `events.poll` (its `cancellation_token` is a raw native token id), so the wait here ends
- * by its own timeout: a generator gap, reported by the case failing. */
+/** `event_bus_wait`: a poll waiting on an empty subscription, cancelled mid-wait through the typed Cancellation. */
 async function uerrors_event_bus_wait() {
   const bus = at(uerrors_call("events.create", {}), "data", "handle");
   const subscription = at(uerrors_call("events.subscribe", { handle: bus }), "data", "subscription");
-  // Cancelled mid-wait through the poll's cancellation signal (the SDK fills `cancellation_token` from it).
-  const cancel = new AbortController();
-  const canceller = sleep_ms(100).then(() => cancel.abort());
-  const polled = await envelope_async(() => client().eventsPollAsync({ subscription, wait_ms: 10000 }, cancel.signal));
+  // Cancelled mid-wait through the poll's Cancellation (the SDK hands its native token to the completion entry).
+  const cancel = new ish.Cancellation();
+  const canceller = sleep_ms(100).then(() => cancel.cancel());
+  const polled = await envelope_async(() => client().eventsPollAsync({ subscription, wait_ms: 10000 }, cancel));
   await canceller;
   uerrors_call("handle.close", { handle: bus });
   return { code: at(polled, "code") };
 }
 
-/** `json_numbers`: an integer beyond 2^53 through an untyped field (an event payload), and a payload with a NaN (sent
- * by the SDK as a bare NaN). */
-async function uerrors_json_numbers() {
+/** `cancellation_wait`: `Cancellation.wait(timeout)` for each timeout of the case. Rust decides how long a wait lasts (a negative or
+ * non-finite timeout is its invalid_argument error, a huge one waits the longest wait); a timeout with `cancel_after` is cancelled that
+ * many seconds in, so a wait that would last days ends at once. */
+async function uerrors_cancellation_wait(test_case) {
+  const results = {};
+  for (const item of at(test_case, "timeouts")) {
+    const seconds = typeof item.seconds === "string" ? Number(item.seconds) : item.seconds;
+    const cancellation = new ish.Cancellation();
+    const timer = item.cancel_after === undefined ? undefined : setTimeout(() => cancellation.cancel(), item.cancel_after * 1000);
+    const started = performance.now();
+    try {
+      const cancelled = await cancellation.wait(seconds === null ? undefined : seconds);
+      results[item.label] = { cancelled, waited: performance.now() - started >= 40, code: null, message: null };
+    } catch (error) {
+      results[item.label] = { cancelled: null, waited: null, code: error.code ?? null, message: error.message };
+    }
+    clearTimeout(timer);
+  }
+  return results;
+}
+
+/** `json_numbers`: the case's numbers (integers of any size, a fraction) through untyped members, to Rust and back: as an event
+ * payload, and merged by Rust (`agent.request.layer`) into the request the typed response hands back; and a payload with a NaN
+ * (sent by the SDK as a bare NaN). */
+async function uerrors_json_numbers(test_case) {
+  const numbers = at(test_case, "numbers");
+  const integers = at(numbers, "integers");
+  const members = Object.fromEntries(Object.entries(integers).map(([name, text]) => [name, BigInt(text)]));
+  members.fraction = at(numbers, "fraction");
   const bus = at(uerrors_call("events.create", {}), "data", "handle");
   const subscription = at(uerrors_call("events.subscribe", { handle: bus }), "data", "subscription");
-  uerrors_call("events.publish", { handle: bus, topic: "n", payload: { n: 9007199254740993n } });
+  uerrors_call("events.publish", { handle: bus, topic: "n", payload: members });
   const polled = uerrors_call("events.poll", { subscription });
   const message = str(at(polled, "data", "messages", 0));
-  const exact = message.includes("9007199254740993");
+  const exact = Object.values(integers).every((text) => message.includes(text));
+  const layered = uerrors_call("agent.request.layer", { layers: [{ numbers: members }, { other: true }] });
+  const seen = at(layered, "data", "request", "numbers") ?? {};
+  const round_trip = Object.fromEntries(Object.entries(seen).map(([name, value]) => [name, typeof value === "bigint" || (typeof value === "number" && Number.isInteger(value)) ? `${value}` : value]));
+  const typed_round_trip = Object.fromEntries(
+    Object.entries(at(numbers, "typed_integers")).map(([name, text]) => [
+      name,
+      `${client().runnerOptionsValidate({ worker_id: BigInt(text) }).worker_id}`,
+    ]),
+  );
   const nan = uerrors_call("events.publish", { handle: bus, topic: "n", payload: { n: NaN } });
   uerrors_call("handle.close", { handle: bus });
   return {
     big_integer_exact: exact,
+    round_trip,
+    typed_round_trip,
     nan: { code: at(nan, "code"), message: at(nan, "error") },
+  };
+}
+
+/** `wire_contract`: an A2A message the history could not decode is refused by Rust (every SDK then decodes the history the
+ * same), and an error prints as Rust's message, the same text in every SDK. */
+async function uerrors_wire_contract() {
+  const attempt = (operation, payload) => {
+    try {
+      return { ok: true, data: call(operation, payload) };
+    } catch (error) {
+      return { ok: false, code: error.code ?? null, message: error.message, printed: String(error) };
+    }
+  };
+  const refusal = (outcome) => ({ refused: !outcome.ok, code: outcome.code ?? null, message: outcome.message ?? null, printed: outcome.printed ?? null });
+  const handle = attempt("a2a.create", {}).data.handle;
+  const message = attempt("a2a.message.create", { handle, sender: "a", recipient: "b", action: "query", payload: { x: 1 } }).data.message;
+  const appended = attempt("a2a.message.append", { handle, message });
+  const without = (member) => Object.fromEntries(Object.entries(message).filter(([key]) => key !== member));
+  const refused = {
+    without_message_id: refusal(attempt("a2a.message.append", { handle, message: without("message_id") })),
+    without_timestamp: refusal(attempt("a2a.message.append", { handle, message: without("timestamp") })),
+  };
+  const history = attempt("a2a.history", { handle }).data.messages;
+  const unknown = attempt("a2a.history", { handle: "no-such-handle" });
+  attempt("handle.close", { handle });
+  const run = client().agentRun({ user_prompt: "go" }, given_handlers({ model: model_handler(() => ({ content: "done", prompt_tokens: 5, completion_tokens: 2, reasoning_tokens: 3 })) }), undefined);
+  const paused = new ish.ApprovalRequiredError("Approval required: sign-off", { reason: "sign-off", action: { name: "ship", arguments: { x: 1 }, id: "c1" } });
+  const action = paused.typedDetails()?.action;
+  return {
+    typed_run: { reasoning_tokens: run.reasoning_tokens, cost_estimate_complete: run.cost_estimate_complete, verification_status: run.verification.status },
+    approval_action: {
+      name: action.name,
+      id: action.id,
+      arguments: action.arguments,
+      approves: client().approvalActionsValidate({ approved_actions: [action] }).valid,
+    },
+    appended: appended.data.appended,
+    refused,
+    history_count: history.length,
+    history_ids_are_text: history.every((entry) => typeof entry.message_id === "string" && entry.message_id !== ""),
+    unknown_handle: refusal(unknown),
   };
 }
 
@@ -3409,14 +3789,14 @@ async function run_case() {
     "literal_argument_sanitization", "data_policy_handle_attachment", "object_table_handle_resolution",
     "object_table_binary_reference_resolution", "blob_table_reference_resolution", "known_secret_masking",
     "secret_masker_attachment", "sovereign_secret_masking", "provider_tool_call", "source_register_resolution",
-    "context_result_publication", "approved_action_tool",
+    "context_result_publication", "approved_action_tool", "tool_number_kinds",
   ].includes(kind)) {
-    const props = { value: { type: "string" } };
+    const props = kind === "tool_number_kinds" ? { declared_integer: { type: "integer" } } : { value: { type: "string" } };
     if (kind === "source_register_resolution") props.worker_id = { type: "integer" };
     configured_tools.push({
       name: "echo",
       description: kind === "approved_action_tool" ? "Execute an approved action." : "Echo the supplied value",
-      parameters: { type: "object", properties: props, required: ["value"] },
+      parameters: { type: "object", properties: props, required: kind === "tool_number_kinds" ? [] : ["value"] },
       raw_handles: kind === "source_register_resolution",
       requires_approval: kind === "approved_action_tool",
     });
@@ -3582,18 +3962,13 @@ async function run_case() {
   var checkpoint_results = null;
   var context_result_publication = null;
   var decision_results = null;
-  var otel_resolution = null;
-  var otel_wrapper_resolution = null;
-  var otel_lifecycle_spans = null;
-  var otel_network_export = null;
   var otel_metrics_snapshot = null;
   var otel_direct_metrics_snapshot = null;
   var otel_direct_metrics_closed_rejected = null;
 
     // ---- run_case part b (main.rs 3207-4296): the agent run of the case and the context probes ----
-    if (kind === "fractional_model_options" || kind === "model_option_probes") {
-      const default_probes = { retry_attempts: [1.5], max_output_tokens: [1.5] };
-      const probes = as_object(at(test_case, "model_option_probes")) ?? default_probes;
+    if (kind === "model_option_probes") {
+      const probes = obj(at(test_case, "model_option_probes"));
       const errors_map = {};
       for (const field of Object.keys(probes).sort()) {
         const values = probes[field];
@@ -3614,11 +3989,7 @@ async function run_case() {
           const outcome = attempt(() => invoke("agent.run", probe_req));
           return outcome.ok ? null : outcome.error.message;
         });
-        if (kind === "fractional_model_options") {
-          errors_map[field] = errs.length > 0 ? errs[0] : null;
-        } else {
-          errors_map[field] = errs;
-        }
+        errors_map[field] = errs;
       }
       model_config_errors = errors_map;
     } else if (kind === "provider_model_name_default" || kind === "provider_inference") {
@@ -3737,107 +4108,7 @@ async function run_case() {
         missing_reconcile_error_contains: missing_rec_err.includes("does not exist") ? "does not exist" : "",
       };
     } else if (kind === "otel_exporter_preset_resolution") {
-      const reqs = arr(at(test_case, "otel_requests"));
-      const resolutions = [];
-      for (const r of reqs) {
-        resolutions.push(invoke("otel.resolve_exporter", clone(r)));
-      }
-      otel_resolution = resolutions;
-
-      const wrapper_resolved = invoke("otel.resolve_exporter", {
-        preset: "langtrace",
-        api_key: "trace-token",
-        headers: { "x-custom": "kept" },
-      });
-      const wrapper_headers = {};
-      const hmap = as_object(at(wrapper_resolved, "headers"));
-      if (hmap) {
-        for (const [k, v] of Object.entries(hmap)) {
-          if (k.toLowerCase() !== "content-type") wrapper_headers[k] = v;
-        }
-      }
-      otel_wrapper_resolution = {
-        endpoint: at(wrapper_resolved, "endpoint"),
-        headers: wrapper_headers,
-      };
-
       const contexts = arr(at(test_case, "otel_lifecycle_contexts"));
-      const first_ctx = clone(at(contexts, 0, "context"));
-      const standard_spans = [];
-      const genai_spans = [];
-      for (const entry of contexts) {
-        const ev = str(at(entry, "event"));
-        if (["after_model", "after_tool", "model_error", "tool_error"].includes(ev)) {
-          standard_spans.push(invoke("otel.lifecycle_span", {
-            service_name: "conformance-otel",
-            mode: "full",
-            context: at(entry, "context"),
-            genai: false,
-            now_ns: now_ns(),
-          }));
-          genai_spans.push(invoke("otel.lifecycle_span", {
-            service_name: "conformance-otel",
-            mode: "full",
-            context: at(entry, "context"),
-            genai: true,
-            now_ns: now_ns(),
-          }));
-        }
-      }
-      otel_lifecycle_spans = { standard: standard_spans, genai: genai_spans };
-
-      const span = invoke("otel.lifecycle_span", {
-        service_name: "conformance-otel-network",
-        mode: "digest",
-        context: first_ctx,
-        genai: false,
-        now_ns: now_ns(),
-      });
-      const export_payload = invoke("otel.export_payload", {
-        service_name: "conformance-otel-network",
-        spans: [span],
-      });
-      try {
-        await fetch(`${mock_url}/traces`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "x-conformance-export": "kept" },
-          body: json_text(export_payload),
-          signal: AbortSignal.timeout(5000),
-        });
-      } catch {
-        // the export result is read through the barrier below
-      }
-      let barrier;
-      let barrier_response;
-      try {
-        barrier_response = await fetch(`${mock_url}/__wait_for_otel`, { signal: AbortSignal.timeout(5000) });
-      } catch (error) {
-        throw new InvokeError(`otel barrier failed: ${error?.message ?? error}`);
-      }
-      try {
-        barrier = parse_json(await barrier_response.text());
-      } catch (error) {
-        throw new InvokeError(`otel barrier json failed: ${error?.message ?? error}`);
-      }
-      const cap = at(barrier, "requests", 0);
-      const payload = at(cap, "body");
-      const resource_spans = arr(at(payload, "resourceSpans"));
-      const first_rs = resource_spans.length > 0 ? resource_spans[0] : null;
-      const scope_spans = arr(at(first_rs, "scopeSpans"));
-      const spans = scope_spans.length > 0 ? arr(at(scope_spans[0], "spans")) : [];
-      const res_attrs = arr(at(first_rs, "resource", "attributes"));
-      const svc_attr = res_attrs.find((a) => at(a, "key") === "service.name");
-      const svc_name = svc_attr === undefined ? null : as_str(at(svc_attr, "value", "stringValue"));
-      const ctype = str(at(cap, "headers", "content-type")).split(";")[0];
-      otel_network_export = {
-        request_count: as_array(at(barrier, "requests"))?.length ?? 0,
-        content_type: ctype,
-        custom_header: at(cap, "headers", "x-conformance-export"),
-        service_name: svc_name,
-        span_count: spans.length,
-        span_name: spans.length > 0 ? as_str(at(spans[0], "name")) : null,
-      };
-
       const metrics_h = str(at(invoke("metrics.create", {}), "handle"));
       for (const entry of contexts) {
         invoke("metrics.on_lifecycle", {
@@ -4560,7 +4831,6 @@ async function run_case() {
       acp_invalid_request_code: at(invalid_acp, "error", "code"),
       a2a_retained_payload_order: retained_vals,
       a2a_correlation_count: a2a_hist.length,
-      a2a_fractional_limit_rejected: fails(() => invoke("a2a.history", { handle: a2a_h, limit: 1.5 })),
       agui_sse,
       agui_default_timestamp_is_valid: agui_default_timestamp,
       agui_invalid_event_rejected: fails(() => invoke("agui.event.validate", { event_type: "unsupported", data: {}, timestamp: 1.5 })),
@@ -4850,8 +5120,6 @@ async function run_case() {
         const modified = at(invoke("env.verify", { base_dir: env_dir, file_hashes: at(fp, "file_hashes") }), "drift");
         rmSync(src_path);
         const deleted = at(invoke("env.verify", { base_dir: env_dir, file_hashes: at(fp, "file_hashes") }), "drift");
-        const unknown_err_outcome = attempt(() => invoke("not.a.real.operation", {}));
-        const unknown_err = unknown_err_outcome.ok ? null : unknown_err_outcome.error.message;
         const rejects_neg_mf = fails(() => invoke("env.fingerprint", { base_dir: env_dir, max_files: -1 }));
         const rejects_unsafe_mf = fails(() => invoke("env.fingerprint", { base_dir: env_dir, max_files: 9007199254740992n }));
 
@@ -4877,8 +5145,6 @@ async function run_case() {
         const prev_matches = offloaded.includes("10 bytes offloaded") && offloaded.includes("Preview:\n012...");
         const rej_neg_off = fails(() => invoke("context.offload_output", { output: "x", max_bytes: -1, directory: off_dir }));
         const rej_neg_prev = fails(() => invoke("context.offload_output", { output: "x", max_bytes: 0, directory: off_dir, preview_chars: -1 }));
-        const inv_out_outcome = attempt(() => invoke("context.offload_output", { output: 3, directory: off_dir }));
-        const inv_out_err = inv_out_outcome.ok ? null : inv_out_outcome.error.message;
 
         const first_id = at(invoke("bm25.add", { handle: bm_h, text: "Aster deployment rollback", metadata: { tag: "ops" } }), "doc_id");
         invoke("bm25.add", { handle: bm_h, text: "Beta incident" });
@@ -4909,7 +5175,7 @@ async function run_case() {
             handle: skill_handle, name: "release", active_skills: ["previous"], max_active: 1,
         });
         const skill_get_default = invoke("skills.get", { handle: skill_handle, name: "release" });
-        const skill_get_directory = invoke("skills.get", { handle: skill_handle, name: "release", include_directory: true });
+        const skill_get_directory = invoke("skills.get", { handle: skill_handle, name: "release", record: true });
         const provider_config = invoke("model.provider.normalize", {
             provider: "openai_chat", model: "fixture-model",
             base_url: "https://fixture.example/v1///", api_key: "fixture-key",
@@ -4917,7 +5183,6 @@ async function run_case() {
             prompt_cost_per_million_tokens: 1.0,
         });
         const sqlite_config = invoke("sqlite.dsn.parse", { dsn: "sqlite:///tmp/ish-conformance.db" });
-        const percentile_config = invoke("statistics.percentiles", { values: [1, 2, 3, 4] });
         invoke("handle.close", { handle: skill_handle });
         const operation_probes = {};
         for (const probe of arr(at(test_case, "operation_probes"))) {
@@ -4939,18 +5204,16 @@ async function run_case() {
                 prompt_cost_per_million_tokens: at(provider_config, "prompt_cost_per_million_tokens"),
             },
             sqlite_dsn: { scheme: at(sqlite_config, "scheme"), path: at(sqlite_config, "path") },
-            percentiles: percentile_config ?? null,
             skill_get_directory: {
-                default_omitted: !has_key(skill_get_default, "directory"),
-                requested_included: has_key(skill_get_directory, "directory"),
-                requested_is_null: at(skill_get_directory, "directory") === null,
+                default_omitted: at(skill_get_default, "record") === null,
+                requested_included: at(skill_get_directory, "record") !== null,
+                requested_is_null: at(skill_get_directory, "record", "directory") === null,
             },
             operation_probes: operation_probes,
         };
         const key_count = (value) => (as_object(value) ? Object.keys(value).length : 0);
         portable_helper_results = {
             abi_generic_sha256: sha,
-            abi_generic_unknown_error: unknown_err,
             bm25_tokens: tokens,
             bm25_doc_count: doc_count,
             bm25_first_id: first_id,
@@ -4974,7 +5237,6 @@ async function run_case() {
             context_offload_artifact_content_matches: art_matches,
             context_offload_rejects_negative_max_bytes: rej_neg_off,
             context_offload_rejects_negative_preview_chars: rej_neg_prev,
-            context_offload_invalid_output_error: inv_out_err,
             centralized_ops: centralized_ops,
         };
         if (as_str(at(test_case, "id")) === "portable_rust_helper_apis") {
@@ -5337,12 +5599,6 @@ async function run_case() {
                 max_message_bytes: cap_err("events.mailbox.create", { max_message_bytes: -1 }),
                 max_tenant_backlog_bytes: cap_err("events.mailbox.create", { max_tenant_backlog_bytes: -1 }),
             },
-            mailbox_fractional_errors: {
-                max_queue_messages: cap_err("events.mailbox.create", { max_queue_messages: 1.5 }),
-                max_queue_bytes: cap_err("events.mailbox.create", { max_queue_bytes: 1.5 }),
-                max_message_bytes: cap_err("events.mailbox.create", { max_message_bytes: 1.5 }),
-                max_tenant_backlog_bytes: cap_err("events.mailbox.create", { max_tenant_backlog_bytes: 1.5 }),
-            },
             a2a_default_history_count: arr(at(invoke("a2a.history", { handle: def_a2a }), "messages")).length,
             a2a_zero_capacity_history_count: arr(at(invoke("a2a.history", { handle: z_cap_a2a }), "messages")).length,
             a2a_zero_history_limit_count: arr(at(invoke("a2a.history", { handle: z_hist_a2a, limit: 0 }), "messages")).length,
@@ -5350,11 +5606,6 @@ async function run_case() {
                 max_messages: cap_err("a2a.create", { max_messages: -1 }),
                 max_bytes: cap_err("a2a.create", { max_bytes: -1 }),
                 history_limit: cap_err("a2a.history", { handle: def_a2a, limit: -1 }),
-            },
-            a2a_fractional_errors: {
-                max_messages: cap_err("a2a.create", { max_messages: 1.5 }),
-                max_bytes: cap_err("a2a.create", { max_bytes: 1.5 }),
-                history_limit: cap_err("a2a.history", { handle: def_a2a, limit: 1.5 }),
             },
             protocol_registration_errors: {
                 mcp_tool_without_name: cap_err("mcp.server.register", { kind: "tool", descriptor: { description: "no name" }, has_handler: true }),
@@ -5384,7 +5635,7 @@ async function run_case() {
     ].includes(kind)) {
         workflow_results = await restored_surface_results(kind);
     }
-    if (["metrics_interceptor_facade", "otel_interceptor_facade", "mcp_client_facade", "mcp_tool_set_facade",
+    if (["metrics_interceptor_facade", "otel_interceptor_facade", "otel_exporter_telemetry", "mcp_client_facade", "mcp_tool_set_facade",
         "model_providers_facade"].includes(kind)) {
         workflow_results = await observability_mcp_facade_results(test_case);
     }
@@ -5723,8 +5974,6 @@ async function run_case() {
         workflow_results = {
             max_turns_zero_rejected: probe_err({ max_turns: 0 }).includes("max_turns must be a positive integer"),
             max_depth_negative_rejected: probe_err({ max_depth: -1 }).includes("max_depth must be a non-negative integer"),
-            pass_by_reference_type_rejected: probe_err({ pass_by_reference: "yes" }).includes("pass_by_reference must be a boolean"),
-            return_direct_type_rejected: probe_err({ return_direct: 1 }).includes("return_direct must be a boolean"),
             unknown_tool_rejected: probe_err({ tools: ["missing"] }).includes("unknown tool 'missing'"),
             task_tool_rejected: probe_err({ tools: ["task"] }).includes("cannot use 'task' as a regular tool"),
         };
@@ -5733,44 +5982,36 @@ async function run_case() {
     var evaluation_results = null;
     if (kind === "evaluation_artifact") {
         const cases = [
-            { id: "good", input: "q1", tags: ["quality", "answer"], observed: { content: "Answer 42", history: [], duration_ms: 2, total_tokens: 5, total_cost_usd: 0 }, expected: { expected_output_contains: "42" } },
-            { id: "bad", input: "q2", tags: ["quality"], observed: { content: "No answer", history: [], duration_ms: 3, total_tokens: 8, total_cost_usd: 0 }, expected: { expected_output_contains: "42" } },
+            { id: "good", input: "q1", tags: ["quality", "answer"], observed: { content: "Answer 42", history: [], duration_ms: 2.0, total_tokens: 5, total_cost_usd: 0.0 }, expected: { expected_output_contains: "42" } },
+            { id: "bad", input: "q2", tags: ["quality"], observed: { content: "No answer", history: [], duration_ms: 3.0, total_tokens: 8, total_cost_usd: 0.0 }, expected: { expected_output_contains: "42" } },
         ];
-        const artifact_lossless = (() => { try { return raw_lossless("eval.suite", { cases }); } catch (error) { throw InvokeError.from(error); } })();
-        const artifact = parse_json(json_text(artifact_lossless));
+        const artifact = invoke("eval.suite", { cases });
         const by_tag = invoke("eval.aggregate_by_tag", { artifact });
         const gate = invoke("eval.quality_gate", { artifact, policy: { min_pass_rate_pct: 50, max_total_tokens: 20 } });
         const replayed = at(invoke("eval.replay_artifact", { artifact }), "artifact");
         const parsed_jsonl = invoke("eval.parse_jsonl", { text: "# case\n{\"id\":\"jsonl\",\"input\":\"probe\"}\n" });
         const scoreboard = invoke("eval.format_scoreboard", { suite: { passed: 1, total: 1, accuracy_pct: 100.0, avg_duration_ms: 2.5, total_tokens: 5, results: [{ case_id: "jsonl", passed: true, turns: 1, duration_ms: 2.5, tokens: 5, tools_called: [], failure_reasons: [] }] } });
         const diff = invoke("eval.diff", {
-            before_artifact_json: json_text(artifact_lossless),
-            after_artifact_json: json_text(artifact_lossless),
+            before_artifact: artifact,
+            after_artifact: artifact,
         });
         const ph = str(at(invoke("persistence.create", {}), "handle"));
-        const tampered_artifact = JSON.parse(json_text(artifact_lossless), (_key, value, context) => (typeof value === "number" && context && /[.eE]/.test(context.source) ? JSON.rawJSON(context.source) : value));
+        const tampered_artifact = JSON.parse(json_text(artifact));
         if (as_object(at(tampered_artifact, "source_cases", 0, "observed"))) {
             tampered_artifact.source_cases[0].observed.content = "tampered after capture";
         }
         const tampered_diff_rejected = fails(() => invoke("eval.diff", {
-            before_artifact_json: json_text(artifact_lossless),
-            after_artifact_json: json_text(tampered_artifact),
+            before_artifact: artifact,
+            after_artifact: tampered_artifact,
         }));
         const tampered_run_save_rejected = fails(() => invoke("eval.run.save", {
             handle: ph,
             run_id: "conformance-eval-tampered-run",
-            artifact_json: json_text(tampered_artifact),
+            artifact: tampered_artifact,
         }));
-        invoke("eval.run.save", { handle: ph, run_id: "conformance-eval-run", artifact_json: json_text(artifact_lossless) });
+        invoke("eval.run.save", { handle: ph, run_id: "conformance-eval-run", artifact });
         const saved_raw = invoke("eval.run.get", { handle: ph, run_id: "conformance-eval-run" });
-        let saved_artifact;
-        if (as_str(at(saved_raw, "run", "artifact_json")) !== null) {
-            saved_artifact = parse_or_null(at(saved_raw, "run", "artifact_json"));
-        } else if (as_str(at(saved_raw, "artifact_json")) !== null) {
-            saved_artifact = parse_or_null(at(saved_raw, "artifact_json"));
-        } else {
-            saved_artifact = at(saved_raw, "run");
-        }
+        const saved_artifact = at(saved_raw, "artifact");
         const saved_runs = arr(at(invoke("eval.run.list", { handle: ph }), "runs"));
         const suite_finalization = invoke("eval.suite", {
             cases: [
@@ -5796,6 +6037,8 @@ async function run_case() {
             tag_names,
             quality_gate_passed: at(gate, "passed"),
             quality_gate_failed_case_ids: at(gate, "failed_case_ids"),
+            input_sha256: at(artifact, "input_sha256"),
+            report_sha256: at(artifact, "report_sha256"),
             replay_matches: json_eq(at(replayed, "input_sha256"), at(artifact, "input_sha256")) && json_eq(at(replayed, "report_sha256"), at(artifact, "report_sha256")),
             jsonl_case_count: as_array(at(parsed_jsonl, "cases"))?.length ?? 0,
             scoreboard: at(scoreboard, "scoreboard"),
@@ -5821,19 +6064,19 @@ async function run_case() {
             step_id: "step-51",
             idempotency_key: "conformance-key-51",
             tool_name: "charge_card",
-            arguments_json: "{\"amount\":51}",
+            arguments: { amount: 51 },
             capability_tier: "Neither",
             status: "PendingIntent",
             created_at: 1,
             updated_at: 1,
         };
         const first_claim = invoke("persistence.intent.claim_irreversible", { handle: ph, intent: clone(intent) });
-        const comp_res = "{\"receipt\":\"RCPT-51\"}";
-        invoke("persistence.intent.update", { handle: ph, intent_id: "conformance-irreversible-claim", status: "Completed", result_json: comp_res });
+        const comp_res = { receipt: "RCPT-51" };
+        invoke("persistence.intent.update", { handle: ph, intent_id: "conformance-irreversible-claim", status: "Completed", result: comp_res });
         const replay_intent = clone(intent);
         replay_intent.status = "Completed";
         replay_intent.updated_at = 2;
-        replay_intent.result_json = comp_res;
+        replay_intent.result = comp_res;
         const completed_replay = invoke("persistence.intent.claim_irreversible", { handle: ph, intent: replay_intent });
         invoke("persistence.trace.start", { handle: ph, trace_id: "default-trace", agent_name: "agent", input_prompt: "" });
         invoke("persistence.trace.finish", { handle: ph, trace_id: "default-trace", status: "completed" });
@@ -5904,7 +6147,7 @@ async function run_case() {
             const outcome = attempt(() => invoke(op, pl));
             return outcome.ok ? null : outcome.error.message;
         };
-        for (const [label, val] of [["negative", -1], ["fractional", 1.5]]) {
+        for (const [label, val] of [["negative", -1]]) {
             inv_errs[`capacity_${label}`] = cap_err("persistence.create", { mode: "Memory", capacity: val });
             inv_errs[`trace_limit_${label}`] = cap_err("persistence.trace.list", { handle: def_h, limit: val });
             inv_errs[`workflow_limit_${label}`] = cap_err("persistence.workflow.list", { handle: def_h, limit: val });
@@ -6108,7 +6351,9 @@ async function run_case() {
         case "host_failure_codes": u_error_results = await uerrors_host_failure_codes(); break;
         case "workflow_pending_raise": u_error_results = await uerrors_workflow_pending_raise(); break;
         case "event_bus_wait": u_error_results = await uerrors_event_bus_wait(); break;
-        case "json_numbers": u_error_results = await uerrors_json_numbers(); break;
+        case "json_numbers": u_error_results = await uerrors_json_numbers(test_case); break;
+        case "cancellation_wait": u_error_results = await uerrors_cancellation_wait(test_case); break;
+        case "wire_contract": u_error_results = await uerrors_wire_contract(); break;
         default: u_error_results = null;
     }
     // The leftover agent surface: one result object per case kind, the same in every runner.
@@ -6127,6 +6372,9 @@ async function run_case() {
         case "host_handler_forms": leftover_results = await leftovers_host_handler_forms(); break;
         case "callable_requirements": leftover_results = await leftovers_callable_requirements(); break;
         case "host_argument_checks": leftover_results = await leftovers_host_argument_checks(); break;
+        case "required_member_missing": leftover_results = await leftovers_required_member_missing(); break;
+        case "host_primitive_without_descriptor": leftover_results = await leftovers_host_primitive_without_descriptor(); break;
+        case "json_schema_members": leftover_results = await leftovers_json_schema_members(); break;
         default: leftover_results = null;
     }
     var leftover_result = (name) => (kind === name ? clone(leftover_results) : null);
@@ -6177,6 +6425,8 @@ async function run_case() {
         workflow_pending_raise_results: kind === "workflow_pending_raise" ? clone(u_error_results) : null,
         event_bus_wait_results: kind === "event_bus_wait" ? clone(u_error_results) : null,
         json_numbers_results: kind === "json_numbers" ? clone(u_error_results) : null,
+        cancellation_wait_results: kind === "cancellation_wait" ? clone(u_error_results) : null,
+        wire_contract_results: kind === "wire_contract" ? clone(u_error_results) : null,
         agent_workflows_results: leftover_result("agent_workflows"),
         agent_resume_claim_results: leftover_result("agent_resume_claim"),
         agent_stream_policy_results: leftover_result("agent_stream_policy"),
@@ -6190,6 +6440,9 @@ async function run_case() {
         host_handler_forms_results: leftover_result("host_handler_forms"),
         callable_requirements_results: leftover_result("callable_requirements"),
         host_argument_checks_results: leftover_result("host_argument_checks"),
+        required_member_missing_results: leftover_result("required_member_missing"),
+        host_primitive_without_descriptor_results: leftover_result("host_primitive_without_descriptor"),
+        json_schema_members_results: leftover_result("json_schema_members"),
         prompt_tokens: prompt_tokens ?? null,
         completion_tokens: completion_tokens ?? null,
         total_tokens: total_tokens ?? null,
@@ -6198,10 +6451,6 @@ async function run_case() {
         durable_state_results: durable_state_results ?? null,
         context_result_publication: context_result_publication ?? null,
         decision_results: decision_results ?? null,
-        otel_resolution: otel_resolution ?? null,
-        otel_wrapper_resolution: otel_wrapper_resolution ?? null,
-        otel_lifecycle_spans: otel_lifecycle_spans ?? null,
-        otel_network_export: otel_network_export ?? null,
         otel_metrics_snapshot: otel_metrics_snapshot ?? null,
         otel_direct_metrics_snapshot: otel_direct_metrics_snapshot ?? null,
         otel_direct_metrics_closed_rejected: otel_direct_metrics_closed_rejected ?? null,

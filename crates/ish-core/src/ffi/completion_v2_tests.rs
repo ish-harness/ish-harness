@@ -153,6 +153,37 @@ fn the_cancellation_token_reports_cancellation() {
 }
 
 #[test]
+fn the_cancellation_token_id_reports_the_state_rust_holds() {
+    assert_eq!(ish_ffi_cancellation_token_is_cancelled_id(0), 0);
+    let id = ish_ffi_cancellation_token_create();
+    assert_eq!(ish_ffi_cancellation_token_is_cancelled_id(id), 0);
+    assert_eq!(ish_ffi_cancellation_token_cancel_id(id), 0);
+    assert_eq!(ish_ffi_cancellation_token_is_cancelled_id(id), 1);
+    let failed = ish_ffi_cancellation_token_create();
+    unsafe { ish_ffi_cancellation_token_fail_id(failed, c"boom".as_ptr()) };
+    assert_eq!(ish_ffi_cancellation_token_is_cancelled_id(failed), 1);
+    assert_eq!(ish_ffi_cancellation_token_release(id), 0);
+    ish_ffi_cancellation_token_release(failed);
+    assert_eq!(
+        ish_ffi_cancellation_token_is_cancelled_id(id),
+        0,
+        "a released id reads as not cancelled"
+    );
+    assert_eq!(ish_ffi_cancellation_token_is_cancelled_id(u64::MAX), 0);
+}
+
+#[test]
+fn the_live_token_count_follows_create_and_release() {
+    let a = ish_ffi_cancellation_token_create();
+    let b = ish_ffi_cancellation_token_create();
+    // Other tests create tokens too, so the count is read as an ordering of the ids this test owns.
+    assert!(ish_ffi_cancellation_token_live_count() >= 2);
+    assert_eq!(ish_ffi_cancellation_token_release(a), 0);
+    assert_eq!(ish_ffi_cancellation_token_release(b), 0);
+    assert_eq!(ish_ffi_cancellation_token_release(b), TOKEN_UNKNOWN);
+}
+
+#[test]
 fn model_generate_returns_one_raw_completion() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
@@ -838,5 +869,80 @@ fn a_handler_rejected_as_async_in_a_blocking_call_ends_the_run_with_its_code() {
         REJECT_KIND_CANCELS.lock().is_empty(),
         "{:?}",
         REJECT_KIND_CANCELS.lock()
+    );
+}
+
+static FANOUT_RUNNING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static FANOUT_PEAK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Serves each handler request from its own thread for 40 ms, counting how many run at once.
+unsafe extern "C" fn overlap_counter(
+    id: u64,
+    name: *const c_char,
+    args: *const c_char,
+    user_data: *mut c_void,
+) {
+    use std::sync::atomic::Ordering::SeqCst;
+    if CStr::from_ptr(name).to_bytes() == b"__ish_done" {
+        answer_until_done(id, name, args, user_data);
+    } else if id != 0 {
+        let now = FANOUT_RUNNING.fetch_add(1, SeqCst) + 1;
+        FANOUT_PEAK.fetch_max(now, SeqCst);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(40));
+            FANOUT_RUNNING.fetch_sub(1, SeqCst);
+            assert_eq!(
+                unsafe { ish_ffi_callback_complete(id, c"{\"ok\":1}".as_ptr()) },
+                COMPLETION_OK
+            );
+        });
+    }
+}
+
+/// The most handlers of a four-way fan-out that ran at once, started with `mask`.
+fn fan_out_peak(mask: u32) -> usize {
+    use std::sync::atomic::Ordering::SeqCst;
+    FANOUT_RUNNING.store(0, SeqCst);
+    FANOUT_PEAK.store(0, SeqCst);
+    let handle = invoke("persistence.create", json!({"mode": "Memory"}))["data"]["handle"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let request = CString::new(
+        json!({"handle": handle, "workflow_id": "wf_fan", "initial_state": {"items": [1, 2, 3, 4]},
+               "graph": {"entry": "map", "max_steps": 5, "edges": {"map": ["END"]},
+                         "nodes": [{"id": "map", "kind": "map_fan_out", "handler": "item",
+                                    "items_path": "items", "output_key": "mapped", "max_concurrency": 4}]}})
+        .to_string(),
+    )
+    .unwrap();
+    let (sender, receiver) = std::sync::mpsc::channel::<String>();
+    let status = unsafe {
+        ish_ffi_spawn_completion(
+            c"ish_ffi_workflow_graph_run_completion".as_ptr(),
+            request.as_ptr(),
+            None,
+            Some(overlap_counter),
+            done_user_data(sender),
+            0,
+            0,
+            mask,
+        )
+    };
+    assert_eq!(status, 0);
+    let out: Value =
+        serde_json::from_str(&receiver.recv_timeout(Duration::from_secs(30)).unwrap()).unwrap();
+    assert_eq!(out["ok"], true, "{out}");
+    FANOUT_PEAK.load(SeqCst)
+}
+
+#[test]
+fn a_blocking_call_serves_one_handler_at_a_time_and_an_asynchronous_call_is_not_bounded_by_rust() {
+    // The two runs share the counters, so one test runs both in sequence.
+    assert_eq!(BLOCKING_HANDLER_BOUND, 1);
+    assert_eq!(fan_out_peak(SPAWN_BLOCKING_CALL), 1);
+    assert!(
+        fan_out_peak(0) > 1,
+        "an asynchronous call serves its handlers concurrently"
     );
 }

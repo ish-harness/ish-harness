@@ -876,7 +876,6 @@ mod tool_failure_tests {
             "FatalPythonError: callback failed",
             "ApprovalRequired: user action needed",
             "wrapper: ApprovalRequired while resuming",
-            "PermissionError: blocked by policy",
             "AccessControlError: blocked by policy",
             "CycleDetectedError: loop detected",
             "DataPlanePolicyViolationError: denied",

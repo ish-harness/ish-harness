@@ -137,12 +137,12 @@ public final class CaseSetup {
       try {
         McpServer mcpServer = McpServer.create(Host.client(),
             Host.typed(McpServerCreateRequest.class, obj("server_name", "", "server_version", "")));
-        Optional<Map<String, JsonNode>> response = mcpServer.handle(
+        JsonNode response = mcpServer.handle(
             Host.typed(McpServerHandleRequest.class, obj("request", obj("jsonrpc", "2.0", "id", 1, "method", "initialize",
                 "params", obj("protocolVersion", "2024-11-05")))),
             new TreeMap<>(),
-            null).response();
-        mcpInfo = obj("response", response.<JsonNode>map(CaseSetup::mapNode).orElse(null));
+            null).getResponse();
+        mcpInfo = obj("response", response);
         mcpServer.close();
       } catch (IshException error) {
         throw Host.InvokeError.from(error);
@@ -558,15 +558,16 @@ public final class CaseSetup {
         "provider_tool_call",
         "source_register_resolution",
         "context_result_publication",
-        "approved_action_tool").contains(kind)) {
-      ObjectNode props = obj("value", obj("type", "string"));
+        "approved_action_tool",
+        "tool_number_kinds").contains(kind)) {
+      ObjectNode props = kind.equals("tool_number_kinds") ? obj("declared_integer", obj("type", "integer")) : obj("value", obj("type", "string"));
       if (kind.equals("source_register_resolution")) {
         props.set("worker_id", obj("type", "integer"));
       }
       configuredTools.add(obj(
           "name", "echo",
           "description", kind.equals("approved_action_tool") ? "Execute an approved action." : "Echo the supplied value",
-          "parameters", obj("type", "object", "properties", props, "required", arr("value")),
+          "parameters", obj("type", "object", "properties", props, "required", kind.equals("tool_number_kinds") ? arr() : arr("value")),
           "raw_handles", kind.equals("source_register_resolution"),
           "requires_approval", kind.equals("approved_action_tool")));
     }
@@ -769,15 +770,11 @@ public final class CaseSetup {
     c.checkpointResults = null;
     c.contextResultPublication = null;
     c.decisionResults = null;
-    c.otelResolution = null;
-    c.otelWrapperResolution = null;
-    c.otelLifecycleSpans = null;
-    c.otelNetworkExport = null;
     c.otelMetricsSnapshot = null;
     c.otelDirectMetricsSnapshot = null;
     c.otelDirectMetricsClosedRejected = null;
 
-    if (kind.equals("fractional_model_options") || kind.equals("model_option_probes")) {
+    if (kind.equals("model_option_probes")) {
       modelOptionProbes(c);
     } else if (kind.equals("provider_model_name_default") || kind.equals("provider_inference")) {
       ObjectNode mc;
@@ -911,9 +908,7 @@ public final class CaseSetup {
 
   private static void modelOptionProbes(Ctx c) {
     String kind = c.kind;
-    ObjectNode defaultProbes = obj("retry_attempts", arr(1.5), "max_output_tokens", arr(1.5));
-    JsonNode given = c.testCase.get("model_option_probes");
-    JsonNode probes = given != null && given.isObject() ? given : defaultProbes;
+    JsonNode probes = c.testCase.get("model_option_probes");
     ObjectNode errorsMap = Host.F.objectNode();
     for (Iterator<Map.Entry<String, JsonNode>> it = probes.fields(); it.hasNext();) {
       Map.Entry<String, JsonNode> entry = it.next();
@@ -938,11 +933,7 @@ public final class CaseSetup {
           errs.add(Host.F.textNode(err.message));
         }
       }
-      if (kind.equals("fractional_model_options")) {
-        errorsMap.set(field, errs.isEmpty() ? Host.F.nullNode() : errs.get(0));
-      } else {
-        errorsMap.set(field, arrOf(errs));
-      }
+      errorsMap.set(field, arrOf(errs));
     }
     c.modelConfigErrors = errorsMap;
   }
@@ -1051,127 +1042,7 @@ public final class CaseSetup {
   }
 
   private static void otelExporterPresetResolution(Ctx c) {
-    JsonNode testCase = c.testCase;
-    String mockUrl = c.mockUrl;
-    List<JsonNode> reqs = arrayOrEmpty(idx(testCase, "otel_requests"));
-    ArrayNode resolutions = Host.F.arrayNode();
-    for (JsonNode r : reqs) {
-      resolutions.add(Host.invoke("otel.resolve_exporter", r));
-    }
-    c.otelResolution = resolutions;
-
-    JsonNode wrapperResolved = Host.invoke("otel.resolve_exporter", obj(
-        "preset", "langtrace",
-        "api_key", "trace-token",
-        "headers", obj("x-custom", "kept")));
-    ObjectNode wrapperHeaders = Host.F.objectNode();
-    JsonNode hmap = idx(wrapperResolved, "headers");
-    if (hmap.isObject()) {
-      for (Iterator<Map.Entry<String, JsonNode>> it = hmap.fields(); it.hasNext();) {
-        Map.Entry<String, JsonNode> e = it.next();
-        if (!e.getKey().toLowerCase(java.util.Locale.ROOT).equals("content-type")) {
-          wrapperHeaders.set(e.getKey(), e.getValue().deepCopy());
-        }
-      }
-    }
-    c.otelWrapperResolution = obj(
-        "endpoint", idx(wrapperResolved, "endpoint"),
-        "headers", wrapperHeaders);
-
-    List<JsonNode> contexts = arrayOrEmpty(idx(testCase, "otel_lifecycle_contexts"));
-    JsonNode firstCtx = idx(contexts.get(0), "context").deepCopy();
-    ArrayNode standardSpans = Host.F.arrayNode();
-    ArrayNode genaiSpans = Host.F.arrayNode();
-    for (JsonNode entry : contexts) {
-      String ev = str(idx(entry, "event"));
-      if (ev.equals("after_model") || ev.equals("after_tool") || ev.equals("model_error") || ev.equals("tool_error")) {
-        standardSpans.add(Host.invoke("otel.lifecycle_span", obj(
-            "service_name", "conformance-otel",
-            "mode", "full",
-            "context", idx(entry, "context"),
-            "genai", false,
-            "now_ns", Probes.nowNs())));
-        genaiSpans.add(Host.invoke("otel.lifecycle_span", obj(
-            "service_name", "conformance-otel",
-            "mode", "full",
-            "context", idx(entry, "context"),
-            "genai", true,
-            "now_ns", Probes.nowNs())));
-      }
-    }
-    c.otelLifecycleSpans = obj(
-        "standard", standardSpans,
-        "genai", genaiSpans);
-
-    JsonNode span = Host.invoke("otel.lifecycle_span", obj(
-        "service_name", "conformance-otel-network",
-        "mode", "digest",
-        "context", firstCtx,
-        "genai", false,
-        "now_ns", Probes.nowNs()));
-    JsonNode exportPayload = Host.invoke("otel.export_payload", obj(
-        "service_name", "conformance-otel-network",
-        "spans", arr(span)));
-    HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
-    try {
-      http.send(HttpRequest.newBuilder(URI.create(mockUrl + "/traces"))
-              .timeout(Duration.ofSeconds(5))
-              .header("Content-Type", "application/json")
-              .header("x-conformance-export", "kept")
-              .POST(HttpRequest.BodyPublishers.ofString(exportPayload.toString(), StandardCharsets.UTF_8))
-              .build(),
-          HttpResponse.BodyHandlers.discarding());
-    } catch (IOException | IllegalArgumentException error) {
-      // the export result is not read; the barrier below reports what the collector saw
-    } catch (InterruptedException error) {
-      Thread.currentThread().interrupt();
-    }
-    String barrierBody;
-    try {
-      barrierBody = http.send(HttpRequest.newBuilder(URI.create(mockUrl + "/__wait_for_otel"))
-              .timeout(Duration.ofSeconds(5))
-              .GET()
-              .build(),
-          HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)).body();
-    } catch (IOException | IllegalArgumentException error) {
-      throw new Host.InvokeError("otel barrier failed: " + error.getMessage());
-    } catch (InterruptedException error) {
-      Thread.currentThread().interrupt();
-      throw new Host.InvokeError("otel barrier failed: " + error.getMessage());
-    }
-    JsonNode barrier;
-    try {
-      barrier = Host.MAPPER.readTree(barrierBody);
-      if (barrier == null) {
-        throw new IOException("empty body");
-      }
-    } catch (IOException error) {
-      throw new Host.InvokeError("otel barrier json failed: " + error.getMessage());
-    }
-    JsonNode cap = idx(idx(barrier, "requests"), 0);
-    JsonNode payload = idx(cap, "body");
-    List<JsonNode> resourceSpans = arrayOrEmpty(idx(payload, "resourceSpans"));
-    JsonNode firstRs = resourceSpans.isEmpty() ? Host.F.nullNode() : resourceSpans.get(0);
-    List<JsonNode> scopeSpans = arrayOrEmpty(idx(firstRs, "scopeSpans"));
-    List<JsonNode> spans = scopeSpans.isEmpty() ? new ArrayList<>() : arrayOrEmpty(idx(scopeSpans.get(0), "spans"));
-    List<JsonNode> resAttrs = arrayOrEmpty(at(firstRs, "resource", "attributes"));
-    String svcName = null;
-    for (JsonNode a : resAttrs) {
-      if ("service.name".equals(textOrNull(idx(a, "key")))) {
-        svcName = textOrNull(at(a, "value", "stringValue"));
-        break;
-      }
-    }
-    String ctype = str(at(cap, "headers", "content-type")).split(";", -1)[0];
-    JsonNode requests = idx(barrier, "requests");
-    c.otelNetworkExport = obj(
-        "request_count", requests.isArray() ? requests.size() : 0,
-        "content_type", ctype,
-        "custom_header", at(cap, "headers", "x-conformance-export"),
-        "service_name", svcName,
-        "span_count", spans.size(),
-        "span_name", spans.isEmpty() ? null : textOrNull(idx(spans.get(0), "name")));
-
+    List<JsonNode> contexts = arrayOrEmpty(idx(c.testCase, "otel_lifecycle_contexts"));
     String metricsH = handleOf(Host.invoke("metrics.create", obj()));
     for (JsonNode entry : contexts) {
       Host.invoke("metrics.on_lifecycle", obj(

@@ -71,10 +71,6 @@ public final class Ctx {
   public JsonNode checkpointResults;
   public JsonNode contextResultPublication;
   public JsonNode decisionResults;
-  public JsonNode otelResolution;
-  public JsonNode otelWrapperResolution;
-  public JsonNode otelLifecycleSpans;
-  public JsonNode otelNetworkExport;
   public JsonNode otelMetricsSnapshot;
   public JsonNode otelDirectMetricsSnapshot;
   public Boolean otelDirectMetricsClosedRejected;

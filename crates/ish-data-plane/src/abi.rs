@@ -115,7 +115,10 @@ pub fn validate_json(instance: &Value, schema: &Value) -> Vec<String> {
 /// (a string carrying standard-alphabet base64 bytes; SDK generators derive byte overloads from it, validation
 /// ignores it) and the `x-ish-string-shorthand: <member>` annotation of a value type (a bare string is the value naming
 /// only that member, which the operation resolves; a property taking either says so with `anyOf`, and SDK generators
-/// derive the string-taking forms from it; validation ignores it). Host-supplied schemas (MCP tools,
+/// derive the string-taking forms from it; validation ignores it) and the `x-ish-name: <Type>` annotation of an operation payload (the name SDK
+/// generators give the payload type; validation ignores it) and the `x-ish-type: json` annotation of a member whose SDK type is the
+/// untyped JSON value although validation still requires its schema type (the arguments of a tool call are an object to Rust and one
+/// type, plain JSON, in every SDK; validation ignores the annotation). Host-supplied schemas (MCP tools,
 /// evaluations) keep using [`validate_json`], where those keywords stay unsupported and fail closed.
 pub fn validate_catalog_json(instance: &Value, schema: &Value) -> Vec<String> {
     let mut errors = Vec::new();
@@ -165,6 +168,8 @@ const EXTENDED_KEYWORDS: &[&str] = &[
     "minItems",
     "contentEncoding",
     "x-ish-string-shorthand",
+    "x-ish-name",
+    "x-ish-type",
 ];
 
 /// Validate schema structure and supported keywords without checking an
@@ -756,7 +761,7 @@ mod catalog_tests {
         assert!(!validate_catalog_json(&invalid_approval, &schema).is_empty());
 
         let valid = serde_json::json!({
-            "tools": [{"name":"lookup", "operation":"memory.search", "read_only":true, "mutates":false, "parallel_safe":true}],
+            "tools": [{"name":"lookup", "description":"Search memory", "parameters":{"type":"object"}, "operation":"memory.search", "read_only":true, "mutates":false, "parallel_safe":true}],
             "approved_actions": [{"name":"write_file", "arguments":{"path":"x"}}]
         });
         assert!(validate_catalog_json(&valid, &schema).is_empty());

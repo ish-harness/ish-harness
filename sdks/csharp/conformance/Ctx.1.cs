@@ -54,10 +54,6 @@ public sealed partial class Ctx
     public JsonNode? CheckpointResults;
     public JsonNode? ContextResultPublication;
     public JsonNode? DecisionResults;
-    public JsonNode? OtelResolution;
-    public JsonNode? OtelWrapperResolution;
-    public JsonNode? OtelLifecycleSpans;
-    public JsonNode? OtelNetworkExport;
     public JsonNode? OtelMetricsSnapshot;
     public JsonNode? OtelDirectMetricsSnapshot;
     public bool? OtelDirectMetricsClosedRejected;

@@ -7,28 +7,29 @@ import java.util.concurrent.CompletableFuture;
 final class Calls {
   private Calls() {}
 
-  /** Runs a completion entry point to its end: the session serves its host requests until Rust's `__ish_done` notice delivers the envelope. */
+  /** Runs a completion entry point to its end: the session serves its host requests until Rust's `__ish_done` notice delivers the envelope. The call runs under the token of `cancel`. */
   static JsonNode run(%%CLIENT%% client, String entry, JsonNode payload, Session session, Cancellation cancel, int mask) {
-    try (NativeToken token = new NativeToken(client.library(), cancel, session)) {
-      client.library().spawn(entry, Json.text(payload), session, token.id, 0, mask);
-      return Json.open(session.done.join());
+    try {
+      start(client, entry, payload, session, cancel, mask);
+      return Json.readEnvelope(client.library(), session.done.join());
     } catch (IshException error) {
       session.release();
-      throw session.withCause(error);
+      session.withCause(error);
+      throw error;
     }
   }
 
-  /** Starts a completion entry point on a Rust thread and returns at once; the caller waits on `session.done`. */
-  static NativeToken start(%%CLIENT%% client, String entry, JsonNode payload, Session session, Cancellation cancel, int mask) {
-    NativeToken token = new NativeToken(client.library(), cancel, session);
-    client.library().spawn(entry, Json.text(payload), session, token.id, 0, mask);
-    return token;
+  /** Starts a completion entry point on a Rust thread and returns at once; the caller waits on `session.done`. A blocking call (not the async form) is marked so Rust serves its handlers one at a time. */
+  static void start(%%CLIENT%% client, String entry, JsonNode payload, Session session, Cancellation cancel, int mask) {
+    long token = cancel == null ? 0 : cancel.tokenId();
+    session.callToken(token);
+    client.library().spawn(entry, Json.text(payload), session, token, 0, mask | session.blockingMask());
   }
 
   /** Opens a retained session: the entry point returns the opened object at once and the session lives until its closed notice. */
   static JsonNode open(%%CLIENT%% client, String entry, JsonNode payload, Session session) {
     try {
-      return Json.open(client.library().open(entry, Json.text(payload), session.key, 0));
+      return Json.readEnvelope(client.library().open(entry, Json.text(payload), session.key, 0));
     } catch (IshException error) {
       session.release();
       throw error;

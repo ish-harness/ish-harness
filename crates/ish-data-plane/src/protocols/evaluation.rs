@@ -333,6 +333,36 @@ pub fn aggregate_eval_results(results: &[Value]) -> Value {
     })
 }
 
+/// The value with every whole-number float as the integer of that value (`2.0` and `2` are one number: languages print
+/// them differently). Digests are taken over this form, so a digest never depends on how a host printed a number.
+pub fn normalize_integral_numbers(value: &Value) -> Value {
+    match value {
+        Value::Array(items) => Value::Array(items.iter().map(normalize_integral_numbers).collect()),
+        Value::Object(items) => Value::Object(
+            items
+                .iter()
+                .map(|(key, item)| (key.clone(), normalize_integral_numbers(item)))
+                .collect(),
+        ),
+        Value::Number(number) if number.is_f64() => {
+            let float = number.as_f64().unwrap_or_default();
+            if float.is_finite() && float.fract() == 0.0 && float >= 0.0 && float < u64::MAX as f64
+            {
+                serde_json::Number::from(float as u64).into()
+            } else if float.is_finite()
+                && float.fract() == 0.0
+                && float >= i64::MIN as f64
+                && float < 0.0
+            {
+                serde_json::Number::from(float as i64).into()
+            } else {
+                value.clone()
+            }
+        }
+        _ => value.clone(),
+    }
+}
+
 /// Build a deterministic, bounded evaluation artifact from already observed runs.
 /// Each case has an `id`, an `observed` result (`content`, `history`, metrics),
 /// and an `expected` object using the same assertions as `eval.case`.
@@ -342,7 +372,8 @@ pub fn evaluate_case_suite(cases: &[Value]) -> Result<Value, String> {
     if cases.len() > MAX_CASES {
         return Err(format!("Evaluation suite exceeds {MAX_CASES} cases"));
     }
-    let input = serde_json::to_vec(cases).map_err(|error| error.to_string())?;
+    let input = serde_json::to_vec(&normalize_integral_numbers(&Value::Array(cases.to_vec())))
+        .map_err(|error| error.to_string())?;
     if input.len() > MAX_INPUT_BYTES {
         return Err(format!(
             "Evaluation suite exceeds {MAX_INPUT_BYTES} input bytes"
@@ -469,7 +500,8 @@ pub fn evaluate_case_suite(cases: &[Value]) -> Result<Value, String> {
         "cases": results,
     });
     let report_sha256 = crate::crypto::hash_sha256(
-        &serde_json::to_vec(&artifact).map_err(|error| error.to_string())?,
+        &serde_json::to_vec(&normalize_integral_numbers(&artifact))
+            .map_err(|error| error.to_string())?,
     );
     artifact["report_sha256"] = Value::String(report_sha256);
     Ok(artifact)
@@ -479,6 +511,27 @@ pub fn evaluate_case_suite(cases: &[Value]) -> Result<Value, String> {
 mod eval_suite_tests {
     use super::{evaluate_case_execution_failure, evaluate_case_suite, validate_eval_cases};
     use serde_json::json;
+
+    #[test]
+    fn digests_do_not_depend_on_how_a_host_prints_a_whole_number() {
+        let case = |duration: serde_json::Value| {
+            json!({
+                "id": "answer-1",
+                "observed": {"content":"42", "history":[], "duration_ms":duration, "total_tokens":3},
+                "expected": {"expected_output_contains":"42"}
+            })
+        };
+        let printed_whole = evaluate_case_suite(&[case(json!(2.0))]).unwrap();
+        let printed_integer = evaluate_case_suite(&[case(json!(2))]).unwrap();
+        assert_eq!(
+            printed_whole["input_sha256"],
+            printed_integer["input_sha256"]
+        );
+        assert_eq!(
+            printed_whole["report_sha256"],
+            printed_integer["report_sha256"]
+        );
+    }
 
     #[test]
     fn artifact_is_repeatable_and_contains_per_case_and_aggregate_results() {

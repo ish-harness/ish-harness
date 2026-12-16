@@ -14,11 +14,14 @@ native binding included) from Rust-owned specs plus language-specific spec data.
                         description through emit/typescript.py
 
 Each target module exposes NAME, OUT (its output directory), OWNED_DIRS (directories in which every file must be
-generated) and render(spec) -> {relative path: text}. Hand-written code lives only in each target's kernel directory.
+generated), COMMITTED (the generated files that stay in git, relative to OUT: the SDK README) and
+render(spec) -> {relative path: text}. Generated output is not committed: the repository's .gitignore lists every file a
+target writes except the COMMITTED ones, so run this script once after cloning and before building or testing any SDK.
 
 Usage:
-  generate.py [--target NAME ...]            rewrite the outputs
-  generate.py [--target NAME ...] --check    exit 1 if any checked-in output is stale
+  generate.py [--target NAME ...]            write the outputs
+  generate.py [--target NAME ...] --check    write nothing; exit 1 if a generator fails, a COMMITTED output (the README) differs
+                                             from what the generator writes, or an SDK source file is not written by the generator
 """
 
 from __future__ import annotations
@@ -28,7 +31,6 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent / "targets"))
 
 from spec import ROOT, Spec  # noqa: E402
 from targets import c_abi, csharp, go, go_runner, java, java_runner, python, python_runner, rust, rust_runner, typescript  # noqa: E402
@@ -59,6 +61,7 @@ def unknown_sources(target, files: dict[str, str]) -> list[str]:
 def run_target(target, spec, check: bool, files: dict[str, str] | None = None) -> int:
     files = target.render(spec) if files is None else files
     label = str(target.OUT.relative_to(ROOT))
+    committed = set(getattr(target, "COMMITTED", ()))
     stale = []
     for rel, text in sorted(files.items()):
         path = target.OUT / rel
@@ -68,6 +71,8 @@ def run_target(target, spec, check: bool, files: dict[str, str] | None = None) -
             if not check:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(text, encoding="utf-8")
+    # Only the committed outputs are compared with git; the rest is rewritten by every run and ignored by git.
+    stale = [r for r in stale if r in committed] if check else stale
     # files that are no longer generated must not linger
     owned = {p.relative_to(target.OUT).as_posix() for d in target.OWNED_DIRS for p in (target.OUT / d).glob("*") if p.is_file()}
     owned -= set(getattr(target, "HAND_WRITTEN", ()))  # a kernel file kept in an owned directory (same package)
@@ -77,9 +82,9 @@ def run_target(target, spec, check: bool, files: dict[str, str] | None = None) -
         stale += [f"{r} (no longer generated)" for r in lingering]
         stale += [f"{r} (not written by the generator: an SDK source file must be generated, byte for byte)" for r in unknown]
         if stale:
-            print(f"{label} is stale; run sdks/generator/generate.py:", *stale, sep="\n  ", file=sys.stderr)
+            print(f"{label}: committed output differs from the generator, or a source file is not generated; run sdks/generator/generate.py:", *stale, sep="\n  ", file=sys.stderr)
             return 1
-        print(f"{label} is up to date ({len(files)} files)")
+        print(f"{label}: generator ran cleanly ({len(files)} files); committed output matches ({len(committed)} file(s))")
         return 0
     for rel in lingering:
         (target.OUT / rel).unlink()
@@ -92,7 +97,7 @@ def run_target(target, spec, check: bool, files: dict[str, str] | None = None) -
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--check", action="store_true", help="fail if checked-in output is stale")
+    ap.add_argument("--check", action="store_true", help="write nothing; fail if a generator fails, a committed output differs or an SDK source file is not generated")
     ap.add_argument("--target", action="append", choices=sorted(TARGETS), help="default: every target")
     args = ap.parse_args()
     names = args.target or sorted(TARGETS, reverse=True)

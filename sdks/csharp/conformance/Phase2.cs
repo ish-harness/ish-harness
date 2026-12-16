@@ -9,10 +9,9 @@ public static partial class Runner
 {
     public static void Phase2(Ctx c)
     {
-        if (c.Kind is "fractional_model_options" or "model_option_probes")
+        if (c.Kind == "model_option_probes")
         {
-            var defaultProbes = Js.Obj(("retry_attempts", Js.Arr(1.5)), ("max_output_tokens", Js.Arr(1.5)));
-            var probes = Js.AsObject(Js.At(c.TestCase, "model_option_probes")) ?? defaultProbes;
+            var probes = Js.AsObject(Js.At(c.TestCase, "model_option_probes")) ?? new JsonObject();
             var errorsMap = new JsonObject();
             // serde_json's Map (no preserve_order) iterates its keys sorted.
             foreach (var (field, values) in probes.OrderBy(p => p.Key, StringComparer.Ordinal).ToList())
@@ -43,14 +42,7 @@ public static partial class Runner
                     }
                     errs.Add(outcome);
                 }
-                if (c.Kind == "fractional_model_options")
-                {
-                    errorsMap[field] = errs.Count > 0 ? errs[0] : null;
-                }
-                else
-                {
-                    errorsMap[field] = Js.ArrOf(errs);
-                }
+                errorsMap[field] = Js.ArrOf(errs);
             }
             c.ModelConfigErrors = errorsMap;
         }
@@ -243,129 +235,7 @@ public static partial class Runner
         }
         else if (c.Kind == "otel_exporter_preset_resolution")
         {
-            var reqs = Js.AsArray(Js.At(c.TestCase, "otel_requests"))?.Select(Js.Clone).ToList() ?? new List<JsonNode?>();
-            var resolutions = new List<JsonNode?>();
-            foreach (var r in reqs)
-            {
-                resolutions.Add(Host.Invoke("otel.resolve_exporter", r));
-            }
-            c.OtelResolution = Js.ArrOf(resolutions);
-
-            var wrapperResolved = Host.Invoke(
-                "otel.resolve_exporter",
-                Js.Obj(
-                    ("preset", "langtrace"),
-                    ("api_key", "trace-token"),
-                    ("headers", Js.Obj(("x-custom", "kept")))));
-            var wrapperHeaders = new JsonObject();
-            if (Js.AsObject(Js.At(wrapperResolved, "headers")) is { } hmap)
-            {
-                foreach (var (k, v) in hmap.OrderBy(p => p.Key, StringComparer.Ordinal).ToList())
-                {
-                    if (k.ToLowerInvariant() != "content-type")
-                    {
-                        wrapperHeaders[k] = Js.Clone(v);
-                    }
-                }
-            }
-            c.OtelWrapperResolution = Js.Obj(
-                ("endpoint", Js.At(wrapperResolved, "endpoint")),
-                ("headers", wrapperHeaders));
-
             var contexts = Js.AsArray(Js.At(c.TestCase, "otel_lifecycle_contexts"))?.Select(Js.Clone).ToList() ?? new List<JsonNode?>();
-            var firstCtx = Js.Clone(Js.At(contexts[0], "context"));
-            var standardSpans = new List<JsonNode?>();
-            var genaiSpans = new List<JsonNode?>();
-            foreach (var entry in contexts)
-            {
-                var ev = Js.Str(Js.At(entry, "event")) ?? "";
-                if (ev is "after_model" or "after_tool" or "model_error" or "tool_error")
-                {
-                    standardSpans.Add(Host.Invoke(
-                        "otel.lifecycle_span",
-                        Js.Obj(
-                            ("service_name", "conformance-otel"),
-                            ("mode", "full"),
-                            ("context", Js.At(entry, "context")),
-                            ("genai", false),
-                            ("now_ns", NowNs()))));
-                    genaiSpans.Add(Host.Invoke(
-                        "otel.lifecycle_span",
-                        Js.Obj(
-                            ("service_name", "conformance-otel"),
-                            ("mode", "full"),
-                            ("context", Js.At(entry, "context")),
-                            ("genai", true),
-                            ("now_ns", NowNs()))));
-                }
-            }
-            c.OtelLifecycleSpans = Js.Obj(
-                ("standard", Js.ArrOf(standardSpans)),
-                ("genai", Js.ArrOf(genaiSpans)));
-
-            var span = Host.Invoke(
-                "otel.lifecycle_span",
-                Js.Obj(
-                    ("service_name", "conformance-otel-network"),
-                    ("mode", "digest"),
-                    ("context", firstCtx),
-                    ("genai", false),
-                    ("now_ns", NowNs())));
-            var exportPayload = Host.Invoke(
-                "otel.export_payload",
-                Js.Obj(
-                    ("service_name", "conformance-otel-network"),
-                    ("spans", Js.Arr(span))));
-            using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(5) };
-            try
-            {
-                using var post = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Post, $"{c.MockUrl}/traces");
-                post.Content = new System.Net.Http.StringContent(Js.Dump(exportPayload), System.Text.Encoding.UTF8, "application/json");
-                post.Headers.TryAddWithoutValidation("x-conformance-export", "kept");
-                using var postResponse = http.Send(post);
-            }
-            catch (Exception)
-            {
-            }
-            System.Net.Http.HttpResponseMessage barrierResponse;
-            try
-            {
-                barrierResponse = http.Send(new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, $"{c.MockUrl}/__wait_for_otel"));
-            }
-            catch (Exception e)
-            {
-                throw new InvokeError($"otel barrier failed: {e.Message}");
-            }
-            JsonNode? barrier;
-            try
-            {
-                using (barrierResponse)
-                {
-                    using var reader = new StreamReader(barrierResponse.Content.ReadAsStream());
-                    barrier = Js.Parse(reader.ReadToEnd());
-                }
-            }
-            catch (Exception e)
-            {
-                throw new InvokeError($"otel barrier json failed: {e.Message}");
-            }
-            var cap = Js.At(Js.At(barrier, "requests"), 0);
-            var payload = Js.At(cap, "body");
-            var resourceSpans = Js.AsArray(Js.At(payload, "resourceSpans"))?.Select(Js.Clone).ToList() ?? new List<JsonNode?>();
-            var firstRs = resourceSpans.Count > 0 ? Js.Clone(resourceSpans[0]) : null;
-            var scopeSpans = Js.AsArray(Js.At(firstRs, "scopeSpans"))?.Select(Js.Clone).ToList() ?? new List<JsonNode?>();
-            var spans = (scopeSpans.Count > 0 ? Js.AsArray(Js.At(scopeSpans[0], "spans")) : null)?.Select(Js.Clone).ToList() ?? new List<JsonNode?>();
-            var resAttrs = Js.AsArray(Js.Get(firstRs, "resource", "attributes"))?.Select(Js.Clone).ToList() ?? new List<JsonNode?>();
-            var svcAttr = resAttrs.FirstOrDefault(a => Js.Str(Js.At(a, "key")) == "service.name");
-            var svcName = svcAttr is null ? null : Js.Str(Js.Get(svcAttr, "value", "stringValue"));
-            var ctype = (Js.Str(Js.Get(cap, "headers", "content-type")) ?? "").Split(';')[0];
-            c.OtelNetworkExport = Js.Obj(
-                ("request_count", (long)(Js.AsArray(Js.At(barrier, "requests"))?.Count ?? 0)),
-                ("content_type", ctype),
-                ("custom_header", Js.Clone(Js.Get(cap, "headers", "x-conformance-export"))),
-                ("service_name", svcName),
-                ("span_count", (long)spans.Count),
-                ("span_name", spans.Count > 0 ? Js.Str(Js.At(spans[0], "name")) : null));
 
             var metricsH = Js.Str(Js.At(Host.Invoke("metrics.create", new JsonObject()), "handle")) ?? "";
             foreach (var entry in contexts)

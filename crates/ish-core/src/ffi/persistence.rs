@@ -317,7 +317,7 @@ pub(super) fn dispatch(
                 .list_spans_with_parents(trace_id)
                 .map_err(|error| error.to_string())?;
             Ok(
-                json!({"spans": spans.into_iter().map(|(span_id, trace_id, parent_span_id, name, entity_type, output_json, duration_ms)| json!({"span_id":span_id,"trace_id":trace_id,"parent_span_id":parent_span_id,"name":name,"entity_type":entity_type,"output_json":output_json,"duration_ms":duration_ms,"status":"completed"})).collect::<Vec<_>>()}),
+                json!({"spans": spans.into_iter().map(|(span_id, trace_id, parent_span_id, name, entity_type, output_json, duration_ms)| json!({"span_id":span_id,"trace_id":trace_id,"parent_span_id":parent_span_id,"name":name,"entity_type":entity_type,"output_text":output_json,"duration_ms":duration_ms,"status":"completed"})).collect::<Vec<_>>()}),
             )
         }
         "persistence.session.save_message" => {
@@ -469,14 +469,15 @@ pub(super) fn dispatch(
                 .get("intent")
                 .cloned()
                 .ok_or("persistence.intent.claim_irreversible requires intent")?;
-            let intent: SideEffectIntent = serde_json::from_value(intent_value)
-                .map_err(|e| format!("Invalid side-effect intent: {e}"))?;
+            let intent: SideEffectIntent =
+                serde_json::from_value(intent_from_wire(intent_value))
+                    .map_err(|e| format!("Invalid side-effect intent: {e}"))?;
             let completed_result = logger
                 .claim_irreversible_intent(&intent)
                 .map_err(|e| e.to_string())?;
             Ok(json!({
                 "claimed": completed_result.is_none(),
-                "completed_result_json": completed_result,
+                "completed_result": parsed_json_text(completed_result.as_deref()),
             }))
         }
         "persistence.intent.save" => {
@@ -504,8 +505,9 @@ pub(super) fn dispatch(
                     }
                 }
             }
-            let intent: SideEffectIntent = serde_json::from_value(intent_value)
-                .map_err(|e| format!("Invalid side-effect intent: {e}"))?;
+            let intent: SideEffectIntent =
+                serde_json::from_value(intent_from_wire(intent_value))
+                    .map_err(|e| format!("Invalid side-effect intent: {e}"))?;
             let sequence = logger.persist_intent(&intent).map_err(|e| e.to_string())?;
             Ok(json!({"sequence": sequence}))
         }
@@ -517,7 +519,7 @@ pub(super) fn dispatch(
                 .ok_or("Invalid persistence handle")?;
             let id = args.get("intent_id").and_then(Value::as_str).unwrap_or("");
             let intent = logger.get_intent(id).map_err(|e| e.to_string())?;
-            Ok(json!({"intent": intent}))
+            Ok(json!({"intent": intent_to_wire(intent)?}))
         }
         "persistence.intent.get_by_key" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
@@ -532,7 +534,7 @@ pub(super) fn dispatch(
             let intent = logger
                 .get_intent_by_idempotency_key(key)
                 .map_err(|e| e.to_string())?;
-            Ok(json!({"intent": intent}))
+            Ok(json!({"intent": intent_to_wire(intent)?}))
         }
         "persistence.intent.update" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
@@ -553,11 +555,7 @@ pub(super) fn dispatch(
                 "Failed" => SideEffectStatus::Failed,
                 _ => SideEffectStatus::ManualReconciliationRequired,
             };
-            let result = args
-                .get("result_json")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-                .or_else(|| args.get("result").map(Value::to_string));
+            let result = args.get("result").map(Value::to_string);
             let error = args.get("error").and_then(Value::as_str);
             let sequence = logger
                 .update_intent_status(id, status, result.as_deref(), error)
@@ -570,16 +568,16 @@ pub(super) fn dispatch(
                 .persistence
                 .get(handle)
                 .ok_or("Invalid persistence handle")?;
-            let intent: SideEffectIntent = serde_json::from_value(
+            let intent: SideEffectIntent = serde_json::from_value(intent_from_wire(
                 args.get("intent")
                     .cloned()
                     .ok_or("persistence.side_effect.prepare requires intent")?,
-            )
+            ))
             .map_err(|error| format!("Invalid side-effect intent: {error}"))?;
             let prepared = logger
                 .prepare_transactional_side_effect(&intent)
                 .map_err(|error| error.to_string())?;
-            serde_json::to_value(prepared).map_err(|error| error.to_string())
+            preparation_to_wire(prepared)
         }
         "persistence.side_effect.resolve_status" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
@@ -591,14 +589,14 @@ pub(super) fn dispatch(
             let lookup = match args.get("error").and_then(Value::as_str) {
                 Some(error) => Err(error.to_string()),
                 None => Ok(args
-                    .get("result_json")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned)),
+                    .get("result")
+                    .filter(|result| !result.is_null())
+                    .map(Value::to_string)),
             };
             let resolved: SideEffectPreparation = logger
                 .resolve_side_effect_status_lookup(intent_id, lookup)
                 .map_err(|error| error.to_string())?;
-            serde_json::to_value(resolved).map_err(|error| error.to_string())
+            preparation_to_wire(resolved)
         }
         "persistence.side_effect.finish" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
@@ -607,13 +605,17 @@ pub(super) fn dispatch(
                 .get(handle)
                 .ok_or("Invalid persistence handle")?;
             let intent_id = args.get("intent_id").and_then(Value::as_str).unwrap_or("");
+            let stored_result = args
+                .get("result")
+                .filter(|result| !result.is_null())
+                .map(Value::to_string);
             let result = match (
-                args.get("result_json").and_then(Value::as_str),
+                stored_result.as_deref(),
                 args.get("error").and_then(Value::as_str),
             ) {
                 (Some(result), None) => Ok(result),
                 (None, Some(error)) => Err(error),
-                _ => return Err("provide exactly one of result_json or error".into()),
+                _ => return Err("provide exactly one of result or error".into()),
             };
             logger
                 .finish_transactional_side_effect(intent_id, result)
@@ -626,6 +628,63 @@ pub(super) fn dispatch(
         record_failed_write(op, args, reg, error);
     }
     Some(result)
+}
+
+/// The stored intent record keeps its arguments and result as JSON text; the wire carries them as
+/// JSON values (`arguments`, `result`).
+fn intent_from_wire(mut intent: Value) -> Value {
+    if let Some(object) = intent.as_object_mut() {
+        if let Some(arguments) = object.remove("arguments") {
+            object.insert(
+                "arguments_json".into(),
+                Value::String(arguments.to_string()),
+            );
+        }
+        match object.remove("result") {
+            Some(Value::Null) | None => {}
+            Some(result) => {
+                object.insert("result_json".into(), Value::String(result.to_string()));
+            }
+        }
+    }
+    intent
+}
+
+fn parsed_json_text(text: Option<&str>) -> Value {
+    text.and_then(|text| serde_json::from_str(text).ok())
+        .unwrap_or(Value::Null)
+}
+
+/// The wire form of a stored intent: every member present, the arguments and result as JSON values.
+fn intent_to_wire(intent: Option<SideEffectIntent>) -> Result<Value, String> {
+    let Some(intent) = intent else {
+        return Ok(Value::Null);
+    };
+    let mut wire = serde_json::to_value(&intent).map_err(|error| error.to_string())?;
+    if let Some(object) = wire.as_object_mut() {
+        let arguments = object.remove("arguments_json");
+        object.insert(
+            "arguments".into(),
+            parsed_json_text(arguments.as_ref().and_then(Value::as_str)),
+        );
+        let result = object.remove("result_json");
+        object.insert(
+            "result".into(),
+            parsed_json_text(result.as_ref().and_then(Value::as_str)),
+        );
+    }
+    Ok(wire)
+}
+
+/// A preparation names a stored result as JSON text; the wire carries it as a JSON value.
+fn preparation_to_wire(prepared: SideEffectPreparation) -> Result<Value, String> {
+    let mut wire = serde_json::to_value(prepared).map_err(|error| error.to_string())?;
+    if let Some(object) = wire.as_object_mut() {
+        if let Some(result) = object.remove("result_json") {
+            object.insert("result".into(), parsed_json_text(result.as_str()));
+        }
+    }
+    Ok(wire)
 }
 
 /// Writes whose failure Rust records in the store's bounded diagnostics before the error reaches
@@ -879,7 +938,7 @@ mod tests {
                 "step_id": "step-1",
                 "idempotency_key": key,
                 "tool_name": "charge",
-                "arguments_json": "{\"amount\":3}",
+                "arguments": {"amount": 3},
                 "capability_tier": tier,
                 "status": "PendingIntent",
                 "created_at": 1.0,
@@ -908,10 +967,10 @@ mod tests {
         );
         let resolved = invoke(
             "persistence.side_effect.resolve_status",
-            json!({"handle":handle,"intent_id":"status-intent","result_json":"\"settled\""}),
+            json!({"handle":handle,"intent_id":"status-intent","result":"settled"}),
         );
         assert_eq!(resolved["action"], "completed");
-        assert_eq!(resolved["result_json"], "\"settled\"");
+        assert_eq!(resolved["result"], "settled");
         assert_eq!(
             invoke(
                 "persistence.side_effect.prepare",
@@ -941,7 +1000,7 @@ mod tests {
         );
         let conflicting_intent = intent("conflicting-retry", "stable-key", "StableIdempotency");
         let mut conflicting_intent = conflicting_intent;
-        conflicting_intent["arguments_json"] = json!("{\"amount\":99}");
+        conflicting_intent["arguments"] = json!({"amount": 99});
         let conflict: Value = serde_json::from_str(&ish_invoke_json(
             "persistence.side_effect.prepare",
             &json!({"handle":handle,"intent":conflicting_intent}).to_string(),

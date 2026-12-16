@@ -92,7 +92,7 @@ func fsGuardrailCycle(client *IshClient) (map[string]any, error) {
 		recorded = append(recorded, r["cycle"])
 	}
 	for i := 0; i < 3; i++ {
-		if _, err := invoke(client, "cycle_detector.record_event", map[string]any{"handle": detector, "tool_name": "search", "payload_json": `{"a": 1}`}); err != nil {
+		if _, err := invoke(client, "cycle_detector.record_event", map[string]any{"handle": detector, "tool_name": "search", "payload": map[string]any{"a": 1}}); err != nil {
 			return nil, err
 		}
 	}
@@ -484,10 +484,6 @@ func fsPromptContextSubagent(client *IshClient) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The typed response omits a null context; Rust's response carries the member as null.
-	if _, ok := normalized["context"]; !ok {
-		normalized["context"] = nil
-	}
 	return map[string]any{
 		"compacted_contents": c_pluck(compactedMessages, "content"),
 		"prompt":             prompt["prompt"],
@@ -599,7 +595,7 @@ func fsSideEffect(client *IshClient) (map[string]any, error) {
 	}
 	pending := func(intentID, key string) error {
 		_, err := invoke(client, "persistence.intent.save", map[string]any{"handle": store, "intent": map[string]any{"intent_id": intentID,
-			"step_id": "s1", "idempotency_key": key, "tool_name": "charge", "arguments_json": `{"amount":5}`, "capability_tier": "StatusLookup",
+			"step_id": "s1", "idempotency_key": key, "tool_name": "charge", "arguments": map[string]any{"amount": 5}, "capability_tier": "StatusLookup",
 			"status": "PendingIntent", "created_at": 1, "updated_at": 1}})
 		return err
 	}

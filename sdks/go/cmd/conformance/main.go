@@ -6,9 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math"
-	"net/http"
+	"math/big"
 	"os"
 	"path/filepath"
 	"sort"
@@ -25,6 +24,17 @@ func invoke(client *IshClient, op string, payload map[string]any) (map[string]an
 		payload = map[string]any{}
 	}
 	return client.Invoke(op, payload)
+}
+
+// setMembers is the named members of an answer that are set: an unset member is absent, as in every SDK.
+func setMembers(answer map[string]any, names ...string) map[string]any {
+	out := map[string]any{}
+	for _, name := range names {
+		if value := answer[name]; value != nil {
+			out[name] = value
+		}
+	}
+	return out
 }
 
 func encodeJSON(v any) (string, error) {
@@ -469,6 +479,12 @@ func (s *agentCallbackState) onToolCall(_ context.Context, name string, args map
 		}
 		return nil, fmt.Errorf("Unknown host tool '%s'", name)
 	case "echo":
+		if s.kind == "tool_number_kinds" {
+			s.mu.Lock()
+			s.toolArguments = append(s.toolArguments, numberKinds(args))
+			s.mu.Unlock()
+			return "numbers observed", nil
+		}
 		var rendered string
 		val, exists := args["value"]
 		if !exists || val == nil {
@@ -549,7 +565,7 @@ func callAgentSDK(
 		if err != nil {
 			return nil, err
 		}
-		req.Model = &config.Config
+		req.Model = config.Config
 		delete(req.AdditionalProperties, "model")
 	}
 	ctx := context.Background()
@@ -864,6 +880,16 @@ func runOperationSequence(client *IshClient, testCase map[string]any) (any, erro
 			}
 			continue
 		}
+		if answer, isHandlerStep, err := runHandlerStep(client, step); isHandlerStep {
+			if err != nil {
+				return nil, err
+			}
+			results[key] = answer
+			if record, isBool := step["record"].(bool); !isBool || record {
+				recorded[key] = pickFields(answer, step["fields"])
+			}
+			continue
+		}
 		operation := asString(step["operation"])
 		payload := asMap(sequenceRef(step["payload"], results, testCase))
 		expect := step["expect_error"]
@@ -892,7 +918,9 @@ func runOperationSequence(client *IshClient, testCase map[string]any) (any, erro
 		if hasFields && err == nil {
 			shown := map[string]any{}
 			for _, field := range fields {
-				shown[asString(field)] = sequenceField(answer, asString(field))
+				if found := sequenceField(answer, asString(field)); found != nil {
+					shown[asString(field)] = found
+				}
 			}
 			recorded[key] = shown
 		} else {
@@ -900,6 +928,21 @@ func runOperationSequence(client *IshClient, testCase map[string]any) (any, erro
 		}
 	}
 	return recorded, nil
+}
+
+// pickFields is the dotted paths of fields in answer (all of answer when fields is not a list).
+func pickFields(answer map[string]any, fields any) any {
+	list, ok := fields.([]any)
+	if !ok {
+		return answer
+	}
+	shown := map[string]any{}
+	for _, field := range list {
+		if found := sequenceField(answer, asString(field)); found != nil {
+			shown[asString(field)] = found
+		}
+	}
+	return shown
 }
 
 func runCase() (_ map[string]any, closeErr error) {
@@ -922,6 +965,7 @@ func runCase() (_ map[string]any, closeErr error) {
 		return nil, fmt.Errorf("invalid case json: %w", err)
 	}
 	kind := asString(testCase["kind"])
+	asyncRuns = kind == "tool_metadata_batch"
 	mockURL := os.Getenv("ISH_CONFORMANCE_MOCK_URL")
 
 	var ownedHandles []string
@@ -953,12 +997,12 @@ func runCase() (_ map[string]any, closeErr error) {
 		if _, err := invoke(client, "agent.run", map[string]any{"user_prompt": "x", "tools": []any{map[string]any{"name": "lookup"}}, "registered_tools": []any{}}); err != nil {
 			missingTool = map[string]any{"code": errorCode(err), "error": err.Error()}
 		}
-		mcpServer, err := gen.CreateMcpServer(client.c, gen.McpServerCreateRequest{ServerName: ref(""), ServerVersion: ref("")})
+		mcpServer, err := gen.McpServer{}.Create(client.c, gen.McpServerCreateRequest{ServerName: ref(""), ServerVersion: ref("")})
 		if err != nil {
 			return nil, err
 		}
-		mcpInfo, err := mcpServer.Handle(context.Background(), gen.McpServerHandleRequest{Request: map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize",
-			"params": map[string]any{"protocolVersion": "2024-11-05"}}}, nil)
+		mcpInfo, err := mcpServer.Handle(gen.McpServerHandleRequest{Request: map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize",
+			"params": map[string]any{"protocolVersion": "2024-11-05"}}}, nil, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -974,7 +1018,7 @@ func runCase() (_ map[string]any, closeErr error) {
 			"http_server_policy_results": map[string]any{
 				"bind_resolved": bind, "bind_defaults": bindDefaults, "bind_negative_handler_timeout_rejected": negativeTimeout != nil,
 				"missing_tool_code":    missingTool,
-				"mcp_default_identity": a_get(*mcpInfo.Response, "result", "serverInfo", "name"),
+				"mcp_default_identity": a_get(mcpInfo.Response, "result", "serverInfo", "name"),
 			},
 			"abi": abi,
 		}, nil
@@ -1078,7 +1122,7 @@ func runCase() (_ map[string]any, closeErr error) {
 		if rootModel == "" {
 			rootModel = "gpt-4.1"
 		}
-		modelValue = gen.ModelConfigFromName(rootModel)
+		modelValue = gen.ModelConfig{}.FromName(rootModel)
 	} else {
 		m := cloneMap(asMap(testCase["model_options"]))
 		provider := asString(testCase["provider"])
@@ -1544,8 +1588,14 @@ func runCase() (_ map[string]any, closeErr error) {
 			"provider_tool_call",
 			"source_register_resolution",
 			"context_result_publication",
-			"approved_action_tool":
+			"approved_action_tool",
+			"tool_number_kinds":
 			props := map[string]any{"value": map[string]any{"type": "string"}}
+			required := []string{"value"}
+			if kind == "tool_number_kinds" {
+				props = map[string]any{"declared_integer": map[string]any{"type": "integer"}}
+				required = []string{}
+			}
 			if kind == "source_register_resolution" {
 				props["worker_id"] = map[string]any{"type": "integer"}
 			}
@@ -1560,7 +1610,7 @@ func runCase() (_ map[string]any, closeErr error) {
 					"parameters": map[string]any{
 						"type":       "object",
 						"properties": props,
-						"required":   []string{"value"},
+						"required":   required,
 					},
 					"raw_handles":       kind == "source_register_resolution",
 					"requires_approval": kind == "approved_action_tool",
@@ -1823,11 +1873,7 @@ func runCase() (_ map[string]any, closeErr error) {
 	var checkpointResults any
 	var contextResultPublication any
 	var decisionResults any
-	var otelResolution any
 	var httpSocket map[string]any
-	var otelWrapperResolution any
-	var otelLifecycleSpans any
-	var otelNetworkExport any
 	var otelMetricsSnapshot any
 	var otelDirectMetricsSnapshot any
 	var otelDirectMetricsClosedRejected any
@@ -1835,14 +1881,8 @@ func runCase() (_ map[string]any, closeErr error) {
 	reconcileFlag, _ := asBool(testCase["agent_checkpoint_reconcile"])
 
 	switch {
-	case kind == "fractional_model_options" || kind == "model_option_probes":
+	case kind == "model_option_probes":
 		probes := asMap(testCase["model_option_probes"])
-		if probes == nil {
-			probes = map[string]any{
-				"retry_attempts":    []any{json.Number("1.5")},
-				"max_output_tokens": []any{json.Number("1.5")},
-			}
-		}
 		errMap := map[string]any{}
 		for field, valsRaw := range probes {
 			vals := asSlice(valsRaw)
@@ -1867,15 +1907,7 @@ func runCase() (_ map[string]any, closeErr error) {
 					errs = append(errs, nil)
 				}
 			}
-			if kind == "fractional_model_options" {
-				if len(errs) > 0 {
-					errMap[field] = errs[0]
-				} else {
-					errMap[field] = nil
-				}
-			} else {
-				errMap[field] = errs
-			}
+			errMap[field] = errs
 		}
 		modelConfigErrors = errMap
 
@@ -2064,152 +2096,7 @@ func runCase() (_ map[string]any, closeErr error) {
 		}
 
 	case kind == "otel_exporter_preset_resolution":
-		reqs := asSlice(testCase["otel_requests"])
-		resolutions := make([]any, 0, len(reqs))
-		for _, r := range reqs {
-			resolved, err := invoke(client, "otel.resolve_exporter", asMap(r))
-			if err != nil {
-				return nil, err
-			}
-			resolutions = append(resolutions, resolved)
-		}
-		otelResolution = resolutions
-
-		wrapperResolved, err := invoke(client, "otel.resolve_exporter", map[string]any{
-			"preset":  "langtrace",
-			"api_key": "trace-token",
-			"headers": map[string]any{"x-custom": "kept"},
-		})
-		if err != nil {
-			return nil, err
-		}
-		wrapperHeaders := map[string]any{}
-		if hm := asMap(wrapperResolved["headers"]); hm != nil {
-			for k, v := range hm {
-				if strings.ToLower(k) != "content-type" {
-					wrapperHeaders[k] = v
-				}
-			}
-		}
-		otelWrapperResolution = map[string]any{
-			"endpoint": wrapperResolved["endpoint"],
-			"headers":  wrapperHeaders,
-		}
-
 		contexts := asSlice(testCase["otel_lifecycle_contexts"])
-		firstCtx := asMap(asMap(contexts[0])["context"])
-		standardSpans := []any{}
-		genaiSpans := []any{}
-		for _, rawEntry := range contexts {
-			entry := asMap(rawEntry)
-			ev := asString(entry["event"])
-			if ev == "after_model" || ev == "after_tool" || ev == "model_error" || ev == "tool_error" {
-				s1, err := invoke(client, "otel.lifecycle_span", map[string]any{
-					"service_name": "conformance-otel",
-					"mode":         "full",
-					"context":      entry["context"],
-					"genai":        false,
-					"now_ns":       nowNs(),
-				})
-				if err != nil {
-					return nil, err
-				}
-				standardSpans = append(standardSpans, s1)
-				s2, err := invoke(client, "otel.lifecycle_span", map[string]any{
-					"service_name": "conformance-otel",
-					"mode":         "full",
-					"context":      entry["context"],
-					"genai":        true,
-					"now_ns":       nowNs(),
-				})
-				if err != nil {
-					return nil, err
-				}
-				genaiSpans = append(genaiSpans, s2)
-			}
-		}
-		otelLifecycleSpans = map[string]any{
-			"standard": standardSpans,
-			"genai":    genaiSpans,
-		}
-
-		span, err := invoke(client, "otel.lifecycle_span", map[string]any{
-			"service_name": "conformance-otel-network",
-			"mode":         "digest",
-			"context":      firstCtx,
-			"genai":        false,
-			"now_ns":       nowNs(),
-		})
-		if err != nil {
-			return nil, err
-		}
-		exportPayload, err := invoke(client, "otel.export_payload", map[string]any{
-			"service_name": "conformance-otel-network",
-			"spans":        []any{span},
-		})
-		if err != nil {
-			return nil, err
-		}
-		bodyJSON, err := encodeJSON(exportPayload)
-		if err != nil {
-			return nil, err
-		}
-		httpClient := &http.Client{Timeout: 5 * time.Second}
-		if req, err := http.NewRequest(http.MethodPost, mockURL+"/traces", strings.NewReader(bodyJSON)); err == nil {
-			req.Header.Set("Content-Type", "application/json")
-			req.Header.Set("x-conformance-export", "kept")
-			if resp, doErr := httpClient.Do(req); doErr == nil {
-				_, _ = io.Copy(io.Discard, resp.Body)
-				_ = resp.Body.Close()
-			}
-		}
-		barrierResp, err := httpClient.Get(mockURL + "/__wait_for_otel")
-		if err != nil {
-			return nil, fmt.Errorf("otel barrier failed: %w", err)
-		}
-		barrierRaw, err := io.ReadAll(barrierResp.Body)
-		_ = barrierResp.Body.Close()
-		if err != nil {
-			return nil, err
-		}
-		var barrier map[string]any
-		if err := decodeJSON(string(barrierRaw), &barrier); err != nil {
-			return nil, fmt.Errorf("otel barrier json failed: %w", err)
-		}
-		reqsCap := asSlice(barrier["requests"])
-		capFirst := asMap(reqsCap[0])
-		payloadCap := asMap(capFirst["body"])
-		rs := asSlice(payloadCap["resourceSpans"])
-		var firstRS map[string]any
-		if len(rs) > 0 {
-			firstRS = asMap(rs[0])
-		}
-		var spansCap []any
-		if ss := asSlice(firstRS["scopeSpans"]); len(ss) > 0 {
-			spansCap = asSlice(asMap(ss[0])["spans"])
-		}
-		var svcName any
-		for _, a := range asSlice(asMap(firstRS["resource"])["attributes"]) {
-			am := asMap(a)
-			if asString(am["key"]) == "service.name" {
-				svcName = asMap(am["value"])["stringValue"]
-				break
-			}
-		}
-		capHeaders := asMap(capFirst["headers"])
-		ctype := strings.Split(asString(capHeaders["content-type"]), ";")[0]
-		var spanName any
-		if len(spansCap) > 0 {
-			spanName = asMap(spansCap[0])["name"]
-		}
-		otelNetworkExport = map[string]any{
-			"request_count": len(reqsCap),
-			"content_type":  ctype,
-			"custom_header": capHeaders["x-conformance-export"],
-			"service_name":  svcName,
-			"span_count":    len(spansCap),
-			"span_name":     spanName,
-		}
 
 		metricsRes, err := invoke(client, "metrics.create", map[string]any{})
 		if err != nil {
@@ -2452,7 +2339,7 @@ func runCase() (_ map[string]any, closeErr error) {
 					if err != nil {
 						return nil, err
 					}
-					approvalFinished, err := agentTraceStore.FinishResume(gen.PersistenceSnapshotFinishResumeRequest{SnapshotId: ref("connector-cas"), ClaimToken: ref("connector-owner"), Status: ref(gen.PersistenceSnapshotFinishResumeRequestStatusCompleted)})
+					approvalFinished, err := agentTraceStore.FinishResume(gen.PersistenceSnapshotFinishResumeRequest{SnapshotId: ref("connector-cas"), ClaimToken: ref("connector-owner"), Status: ref(gen.ResumeFinishStatusCompleted)})
 					if err != nil {
 						return nil, err
 					}
@@ -2471,8 +2358,8 @@ func runCase() (_ map[string]any, closeErr error) {
 					}
 					storageConnectorResults = map[string]any{
 						"trace_count": len(traces.Traces), "span_count": len(storedSpans.Spans), "session_message_count": len(messages.Messages),
-						"snapshot_first_claim_saved": first.Saved, "snapshot_stale_claim_rejected": !stale.Saved,
-						"approval_resume_claimed": approvalClaimed.Claimed, "approval_resume_duplicate_rejected": !approvalDuplicate.Claimed,
+						"snapshot_first_claim_saved": first.Saved, "snapshot_stale_claim_rejected": !val(stale.Saved),
+						"approval_resume_claimed": approvalClaimed.Claimed, "approval_resume_duplicate_rejected": !val(approvalDuplicate.Claimed),
 						"approval_resume_finished": approvalFinished.Finished,
 					}
 					runID := asString(asMap(testCase["agent_options"])["checkpoint_run_id"])
@@ -2624,10 +2511,6 @@ func runCase() (_ map[string]any, closeErr error) {
 		"durable_state_results":               sec.durableStateResults,
 		"context_result_publication":          contextResultPublication,
 		"decision_results":                    decisionResults,
-		"otel_resolution":                     otelResolution,
-		"otel_wrapper_resolution":             otelWrapperResolution,
-		"otel_lifecycle_spans":                otelLifecycleSpans,
-		"otel_network_export":                 otelNetworkExport,
 		"otel_metrics_snapshot":               otelMetricsSnapshot,
 		"otel_direct_metrics_snapshot":        otelDirectMetricsSnapshot,
 		"otel_direct_metrics_closed_rejected": otelDirectMetricsClosedRejected,
@@ -2661,7 +2544,7 @@ func runCase() (_ map[string]any, closeErr error) {
 		"verification":                        verification,
 		"abi":                                 abi,
 	}
-	for key, value := range uErrorResults(client, kind) {
+	for key, value := range uErrorResults(client, kind, testCase) {
 		output[key] = value
 	}
 	for key, value := range leftoverResults(client, kind) {
@@ -2682,4 +2565,29 @@ func main() {
 		os.Exit(1)
 	}
 	fmt.Println(encoded)
+}
+
+// numberKinds is each number of a tool's arguments as the kind the SDK gave the host: "integer" or "float".
+func numberKinds(value any) any {
+	switch typed := value.(type) {
+	case map[string]any:
+		kinds := map[string]any{}
+		for key, item := range typed {
+			kinds[key] = numberKinds(item)
+		}
+		return kinds
+	case []any:
+		kinds := make([]any, len(typed))
+		for index, item := range typed {
+			kinds[index] = numberKinds(item)
+		}
+		return kinds
+	case int64:
+		return fmt.Sprintf("integer:%d", typed)
+	case *big.Int:
+		return "integer:" + typed.String()
+	case float64:
+		return "float"
+	}
+	return value
 }

@@ -4,7 +4,7 @@ This directory contains the user-facing language SDKs for the Isolated State Har
 
 ## At a glance
 
-- **C ABI:** version 3.0, with 473 operation names and 473 published request schemas.
+- **C ABI:** version 4.0, with 491 operation names and 491 published request schemas.
 - **Division of work:** the Rust workspace provides shared execution and state operations. SDKs expose typed APIs plus callback, runtime, and native transport adapters.
 - **Conformance:** the declared six-SDK catalog contains 172 cases, or 1019 case-and-SDK pairs (five cases run on a subset of the SDKs). See the [conformance guide](https://github.com/ish-harness/ish-harness/blob/main/sdks/conformance/README.md) for its coverage and platform-specific limits.
 - **SDK API inventory:** 2,396 Python and TypeScript declarations (1,372 Python, 1,024 TypeScript) with zero unmapped items. Go, C#, and Java are generated and checked by [`generator/check_generated.py`](https://github.com/ish-harness/ish-harness/blob/main/sdks/generator/check_generated.py).
@@ -145,6 +145,37 @@ The Rust SDK exposes the shared policy operations. The optional `ish-server` bin
 | Prompt-cache text block | `mark_prompt_cacheable` (Python), `markPromptCacheable` (TypeScript) | `PromptCache` (and the `ModelCacheableText` client operation) | `model.cacheable_text` |
 
 Output offload returns small outputs as absent. Oversized outputs are written to the configured directory and replaced with a bounded preview.
+
+## Host-ergonomics layer (the only allowed differences)
+
+All six SDKs share one surface and one behaviour, decided by the Rust core. The things in this table differ only because each
+language provides them in its own way. They form a bounded host-ergonomics layer: it changes how a call is
+written, never what happens. Rust semantics, results, error codes, error messages and cleanup behaviour are the
+same in all six SDKs, and the shared conformance suite checks them in every SDK.
+
+| Area | Python | TypeScript | Go | C# | Java | Rust | Identical underneath |
+|---|---|---|---|---|---|---|---|
+| Async model | `async`/`await` | `Promise` | `*Future[T]` with `Wait()` | `Task<T>` | `CompletableFuture<T>` | `async fn` (Tokio) | Every async form runs the same Rust operation through the SDK's one generated async helper, with the same result and errors as the blocking form |
+| `Cancellation.wait` | blocks | returns a `Promise` (Node has one thread, so blocking would stop callbacks) | blocks | blocks | blocks | blocks | Rust decides the timeout (`WaitTimeout`) and the cancelled state; a pending wait keeps the process alive everywhere |
+| Error types | exception subclasses | `Error` subclasses | wrapper structs, checked with `errors.As` | exception subclasses | exception subclasses | `IshError` with typed conversion | The same catalogue code, message, details and cause in every SDK |
+| Value types | `int`, `None` | `number` up to 2^53 and exact `bigint` beyond, `undefined` | `int64` / `*big.Int`, `nil` pointer | `long` / `Number`, `null` | `Long` / `BigInteger`, `null` | `i64` / `Number`, `None` | The same value and wire JSON; Rust's `JsonNumber` decides each number's kind |
+| Construction syntax | keyword arguments | object literals with optional fields | pointer fields with `omitzero` | object initializers | `new T().withX(...)` | `Option<T>` with `..Default::default()` | An unset member is absent on the wire; Rust refuses a missing required member |
+| Nullability annotations | `T \| None` | `T?` | `*T` | `T?` | nullable getters, `Optional<T>` | `Option<T>` | Identical wire behaviour |
+| Stream iteration | `for` / `async for` | `for...of` / `for await` | `Iter()` / `AIter()` | `foreach` / `await foreach` | `Iterable` / `Flow.Publisher` | `Iterator` / `Stream` | The same pulls, events and errors |
+| Time and durations | `float` seconds | `number` seconds | `*float64` seconds | `double?` seconds | `Double` seconds | `Option<f64>` seconds | Rust validates the value and converts it to milliseconds (`WaitTimeout`) |
+| Map key order | insertion order | integer keys first | unordered | unordered | insertion order | sorted | JSON objects are unordered, so the wire meaning is the same |
+| Open enums | `str` subclass | string union and constants | `type X string` | `readonly struct` | `record` | `struct` over a string | The same wire strings, and unknown values are accepted the same way |
+| Native library file | bundled in the wheel | bundled in the npm package | embedded per-platform Go module, extracted to a cache file | bundled in the NuGet package | extracted from the jar to a cache file | linked into the crate | The same lookup order (explicit path, `ISH_NATIVE_LIBRARY`, bundled copy, system loader), errors and ABI check |
+| Cleanup without `close` | finalizer | `FinalizationRegistry` | `runtime.AddCleanup` | finalizer | `Cleaner` | `Drop` | Calling `close` gives identical behaviour; only the timing of garbage-collected cleanup differs |
+| Blocking call inside a running event loop | blocks the loop (a handler awaiting that loop deadlocks) | blocks the event loop | blocks one goroutine | blocks one thread | blocks one thread | blocks the runtime thread (single-thread Tokio can deadlock) | Avoid it: use the async form. The Rust operation, result and errors are the same |
+| Process exit with async work in flight | exits when `main` returns | stays alive until in-flight async work finishes | exits when `main` returns | exits when `main` returns | exits when `main` returns | exits when `main` returns | Await or close your work before exiting; Rust behaviour is the same |
+| Null client options | not applicable (types forbid it) | not applicable (types forbid it) | not applicable (value type) | not applicable (types forbid it) | `IshClient.open(null)` means default options | not applicable (types forbid it) | Opening with default options is the same everywhere |
+| "Library already loaded" check | file identity | file identity | file identity | OS module handle | file identity | not applicable (linked in) | The same outcome and catalogue error |
+| Invalid characters in C-string arguments (operation name, error code, library path) | raises Python's `UnicodeEncodeError` | escaped, then refused by Rust | refused by Rust | refused by Rust | refused by Rust | not representable | Invalid characters in JSON text are refused by Rust in all six |
+| Async results from blocking handlers | awaitables | real `Promise`s only | cannot compile | cannot compile | cannot compile | cannot compile | Refused through Rust's `async_handler_in_sync_call` error |
+| Cleanup syntax | `with` / `async with` | `using` / `Symbol.dispose` | `defer Close()` | `using` / `IDisposable` | try-with-resources / `AutoCloseable` | `Drop` | `close` is the same Rust call: closing twice does nothing, and using a closed object raises the same catalogue error |
+
+Anything not in this table is a difference to fix, not a language idiom.
 
 ## Shared runtime contract
 

@@ -529,7 +529,7 @@ impl GuardrailChecker {
         for d in &self.denied_commands {
             if low.contains(d) {
                 return Some((
-                    "PermissionError".to_string(),
+                    "security_policy".to_string(),
                     format!("Security Policy Violation: Command '{}' is blocked.", d),
                 ));
             }
@@ -537,7 +537,7 @@ impl GuardrailChecker {
         for k in &self.blocked_keywords {
             if low.contains(k) {
                 return Some((
-                    "ValueError".to_string(),
+                    "content_policy".to_string(),
                     format!(
                         "Content Policy Violation: Keyword '{}' is not permitted.",
                         k
@@ -713,7 +713,7 @@ mod guardrail_stage_tests {
             check_guardrail_checkers(&checkers, "tool_output", "blocked-keyword and rm -rf"),
             Some((
                 "tool_output".into(),
-                "ValueError".into(),
+                "content_policy".into(),
                 "Content Policy Violation: Keyword 'blocked-keyword' is not permitted.".into(),
             ))
         );
@@ -728,7 +728,7 @@ mod guardrail_stage_tests {
         assert_eq!(
             checker.check("RM   -RF /tmp/data"),
             Some((
-                "PermissionError".to_string(),
+                "security_policy".to_string(),
                 "Security Policy Violation: Command 'rm -rf' is blocked.".to_string(),
             ))
         );

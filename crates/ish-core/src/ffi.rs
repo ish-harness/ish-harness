@@ -272,6 +272,8 @@ fn normalize_webhook_timeout_seconds(timeout_seconds: Option<f64>) -> Result<f64
 }
 use uuid::Uuid;
 
+#[cfg(test)]
+mod absent_equals_null_tests;
 mod agent_host_facts;
 mod agent_request;
 #[cfg(test)]
@@ -285,8 +287,11 @@ mod completion;
 mod completion_abi_tests;
 #[cfg(test)]
 mod completion_v2_tests;
+#[cfg(test)]
+mod conformance_moved_tests;
 mod context_memory;
 mod control_plane;
+mod envelope;
 mod eval;
 mod events;
 pub mod handles;
@@ -1192,6 +1197,69 @@ fn raise_tool_errors(request: &Value) -> Result<bool, String> {
     }
 }
 
+/// Gives every number of `value` the kind its tool's declared parameter schema names, so a host receives the same
+/// number type in every SDK whatever the model's literal was: `number` is always written with a fraction part
+/// (`150` becomes `150.0`), `integer` always without (`150.0` becomes `150`). A value the schema does not describe is
+/// left as it is.
+/// A tool descriptor Rust hands back always names its `description` and `parameters`: an absent or null description is empty
+/// text and absent parameters are the MCP `inputSchema` when the tool has one, else an empty object.
+pub(crate) fn complete_tool_descriptor(mut descriptor: Value) -> Value {
+    if let Some(object) = descriptor.as_object_mut() {
+        if !object.get("description").is_some_and(Value::is_string) {
+            object.insert("description".into(), Value::String(String::new()));
+        }
+        if !object.get("parameters").is_some_and(Value::is_object) {
+            let schema = object
+                .get("inputSchema")
+                .filter(|schema| schema.is_object())
+                .cloned()
+                .unwrap_or_else(|| json!({}));
+            object.insert("parameters".into(), schema);
+        }
+    }
+    descriptor
+}
+
+fn declared_numbers(value: &mut Value, schema: &Value) {
+    let types: Vec<&str> = match schema.get("type") {
+        Some(Value::String(one)) => vec![one.as_str()],
+        Some(Value::Array(many)) => many.iter().filter_map(Value::as_str).collect(),
+        _ => Vec::new(),
+    };
+    match value {
+        Value::Number(number) => {
+            if types.contains(&"number") && !types.contains(&"integer") {
+                if let Some(float) = number.as_f64() {
+                    *value = json!(float);
+                }
+            } else if types.contains(&"integer") && !types.contains(&"number") {
+                if let Some(float) = number.as_f64() {
+                    if number.is_f64() && float.fract() == 0.0 && float.abs() < 9.0e15 {
+                        *value = json!(float as i64);
+                    }
+                }
+            }
+        }
+        Value::Array(items) => {
+            if let Some(item_schema) = schema.get("items") {
+                for item in items {
+                    declared_numbers(item, item_schema);
+                }
+            }
+        }
+        Value::Object(members) => {
+            let properties = schema.get("properties").and_then(Value::as_object);
+            let extra = schema.get("additionalProperties").filter(|v| v.is_object());
+            for (key, member) in members.iter_mut() {
+                if let Some(member_schema) = properties.and_then(|p| p.get(key)).or(extra) {
+                    declared_numbers(member, member_schema);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Error text for a tool descriptor the host callback cannot service.
 pub fn missing_tool_callback_error(name: &str) -> String {
     format!("no callback registered for tool '{name}'")
@@ -1743,7 +1811,8 @@ impl ToolBackend for HostCallbackTool {
             })
     }
 
-    async fn call_classified(&self, arguments: Value) -> Result<String, ToolCallError> {
+    async fn call_classified(&self, mut arguments: Value) -> Result<String, ToolCallError> {
+        declared_numbers(&mut arguments, &self.schema);
         if self.staged {
             let invocation = self.prepare_invocation(arguments).await?;
             let result = async {
@@ -1765,7 +1834,8 @@ impl ToolBackend for HostCallbackTool {
 impl HostCallbackTool {
     /// One plain (unstaged) tool callback. A nonzero status is a host tool failure, classified once
     /// ([`classify_host_tool_failure`]).
-    async fn call_plain(&self, arguments: Value) -> Result<String, ToolCallError> {
+    async fn call_plain(&self, mut arguments: Value) -> Result<String, ToolCallError> {
+        declared_numbers(&mut arguments, &self.schema);
         let (status, output, failure) = call_host_tool_callback(
             self.callback,
             self.release,
@@ -1791,6 +1861,22 @@ impl HostCallbackTool {
 #[cfg(test)]
 mod host_tool_callback_tests {
     use super::*;
+
+    #[test]
+    fn tool_arguments_carry_the_number_kind_their_schema_declares() {
+        let schema = json!({"type": "object", "properties": {
+            "ratio": {"type": "number"}, "count": {"type": "integer"},
+            "list": {"type": "array", "items": {"type": "number"}},
+            "nested": {"type": "object", "properties": {"x": {"type": "number"}}},
+            "free": {}}});
+        let mut arguments =
+            json!({"ratio": 150, "count": 3.0, "list": [1, 2.5], "nested": {"x": 7}, "free": 5});
+        declared_numbers(&mut arguments, &schema);
+        assert_eq!(
+            arguments.to_string(),
+            r#"{"count":3,"free":5,"list":[1.0,2.5],"nested":{"x":7.0},"ratio":150.0}"#
+        );
+    }
 
     #[test]
     fn host_tool_failures_are_classified_from_the_structured_report() {
@@ -2373,23 +2459,55 @@ impl ToolBackend for JsonOperationTool {
     }
 
     async fn call(&self, arguments: Value) -> Result<String, String> {
+        self.invoke(&arguments).map_err(|(message, _)| message)
+    }
+
+    /// A failed operation ends the run when the operation's error code says so (a fatal tool code
+    /// or `permission_denied`), whatever its text says; any other failure is shown to the model.
+    async fn call_classified(&self, arguments: Value) -> Result<String, ToolCallError> {
+        self.invoke(&arguments).map_err(|(message, code)| {
+            if code.as_deref().is_some_and(operation_failure_is_fatal) {
+                ToolCallError::Fatal(message)
+            } else {
+                ToolCallError::Recoverable(ish_data_plane::callback_failure::strip_owned(message))
+            }
+        })
+    }
+}
+
+/// Whether a failed operation tool (a Rust operation served as an agent tool) ends the run, by the
+/// stable code of its error: the fatal tool codes and a path the tool may not read.
+fn operation_failure_is_fatal(code: &str) -> bool {
+    ish_data_plane::host_error::is_fatal_tool_code(code) || code == "permission_denied"
+}
+
+impl JsonOperationTool {
+    /// Run the operation: its answer text, or the error text with the error's stable code.
+    fn invoke(&self, arguments: &Value) -> Result<String, (String, Option<String>)> {
         let payload = operation_tool_payload(
             &self.base_payload,
             self.arguments_field.as_deref(),
-            &arguments,
+            arguments,
         );
         let response: Value =
             serde_json::from_str(&ish_invoke_json(&self.operation, &payload.to_string()))
-                .map_err(|e| format!("Invalid core operation response: {e}"))?;
+                .map_err(|e| (format!("Invalid core operation response: {e}"), None))?;
         if response.get("ok").and_then(Value::as_bool) == Some(true) {
             let data = response.get("data").cloned().unwrap_or(Value::Null);
             operation_tool_result_text(self.result_text_field.as_deref(), &data)
+                .map_err(|message| (message, None))
         } else {
-            Err(response
-                .get("error")
-                .and_then(Value::as_str)
-                .unwrap_or("Core tool operation failed")
-                .to_string())
+            Err((
+                response
+                    .get("error")
+                    .and_then(Value::as_str)
+                    .unwrap_or("Core tool operation failed")
+                    .to_string(),
+                response
+                    .get("code")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+            ))
         }
     }
 }
@@ -2609,7 +2727,7 @@ fn typed_runner_error_text(error: &crate::runner::CoreRunnerError) -> String {
     )
 }
 
-/// The error envelope of a failed native call: `{"ok": false, "error", "code"?, "details"}` with
+/// The error envelope of a failed native call: `{"ok": false, "error", "code", "details"}` (`code` always a non-empty string, `unclassified_error` when Rust has no more specific one) with
 /// `details` always a JSON object (`{}` when there is none). An error that came from a failed host
 /// callback carries its id; the envelope names that callback and its text loses the marker (see
 /// [`host_failure`]).
@@ -2637,9 +2755,7 @@ fn error_envelope(error: String) -> Value {
     }
     // `details` is always an object (`{}` when the failure has none), so a host never branches on
     // its presence or type.
-    if !envelope["details"].is_object() {
-        envelope["details"] = json!({});
-    }
+    envelope::finish_failure(&mut envelope);
     envelope
 }
 
@@ -3755,7 +3871,7 @@ fn run_agent(
                 .cloned()
                 .unwrap_or_else(|| json!({"type":"object","properties":{}}));
             if name.is_empty() {
-                return Err("Each agent tool requires a non-empty 'name' field".to_string());
+                return Err(invalid_argument("Each agent tool requires a non-empty 'name' field"));
             }
             if matches!(operation, "agent.run" | "workflow.run_step") {
                 return Err(
@@ -4182,6 +4298,26 @@ pub fn trace_abi_operation(op: &str, payload_json: &str) {
     }
 }
 
+/// `registered_handlers` is a set of callback names: Rust reads it as one, so a trace lists it in one order (sorted, once each)
+/// whatever order the host listed the names in.
+fn order_name_sets(value: &mut Value) {
+    match value {
+        Value::Object(members) => {
+            for (key, member) in members.iter_mut() {
+                match (key.as_str(), member) {
+                    ("registered_handlers", Value::Array(names)) => {
+                        names.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
+                        names.dedup();
+                    }
+                    (_, other) => order_name_sets(other),
+                }
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(order_name_sets),
+        _ => {}
+    }
+}
+
 /// Appends one `operation<TAB>compact JSON` line as a single write under a process-wide lock.
 /// Operations run on many threads at once (streams, async steps); a line written in pieces
 /// interleaves with another thread's line and leaves rows whose operation name is empty or garbled.
@@ -4189,7 +4325,10 @@ fn append_trace_line(path: &std::path::Path, op: &str, json: &str) {
     use std::io::Write;
     static TRACE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let compact = serde_json::from_str::<Value>(json)
-        .map(|value| value.to_string())
+        .map(|mut value| {
+            order_name_sets(&mut value);
+            value.to_string()
+        })
         .unwrap_or_else(|_| json.replace(['\n', '\r'], " "));
     let line = format!("{op}\t{compact}\n");
     let _guard = TRACE_LOCK
@@ -4669,7 +4808,7 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
                             "descriptors[{index}] requires a non-empty name"
                         )));
                     }
-                    tools.push(descriptor.clone());
+                    tools.push(complete_tool_descriptor(descriptor.clone()));
                 }
                 Ok(json!({ "tools": tools }))
             }
@@ -5476,11 +5615,10 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
                     .ok_or("Invalid cycle detector handle")?;
                 let name = args.get("tool_name").and_then(Value::as_str).unwrap_or("");
                 let payload_json = args
-                    .get("payload_json")
-                    .and_then(Value::as_str)
-                    .unwrap_or("null");
+                    .get("payload")
+                    .map_or_else(|| "null".to_string(), Value::to_string);
                 let (cycle, repeated_calls, record) =
-                    detector.record_and_check_payload(name, payload_json);
+                    detector.record_and_check_payload(name, &payload_json);
                 Ok(json!({"cycle": cycle, "repeated_calls": repeated_calls, "record": record}))
             }
             "cycle_detector.before_tool" => {
@@ -5679,12 +5817,20 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
             "a2a.message.route" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
                 let log = reg.a2a_logs.get(handle).ok_or("Invalid A2A log handle")?;
-                Ok(log.prepare_route(args.get("message").cloned().unwrap_or(Value::Null)))
+                let message = ish_data_plane::protocols::validate_a2a_message(
+                    args.get("message").unwrap_or(&Value::Null),
+                )
+                .map_err(invalid_argument)?;
+                Ok(log.prepare_route(message))
             }
             "a2a.message.append" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
                 let log = reg.a2a_logs.get(handle).ok_or("Invalid A2A log handle")?;
-                let appended = log.try_append(args.get("message").cloned().unwrap_or(Value::Null));
+                let message = ish_data_plane::protocols::validate_a2a_message(
+                    args.get("message").unwrap_or(&Value::Null),
+                )
+                .map_err(invalid_argument)?;
+                let appended = log.try_append(message);
                 Ok(json!({"appended": appended}))
             }
             "a2a.history" => {
@@ -5739,10 +5885,7 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
                 Ok(json!({"status": manager.get_session_status(session_id)}))
             }
             "acp.complete_turn" => {
-                let id = if let Some(raw) = args.get("id_json").and_then(Value::as_str) {
-                    serde_json::from_str::<Value>(raw)
-                        .map_err(|error| format!("Invalid serialized ACP id: {error}"))?
-                } else if let Some(request) = args.get("request").and_then(Value::as_str) {
+                let id = if let Some(request) = args.get("request").and_then(Value::as_str) {
                     serde_json::from_str::<Value>(request)
                         .map_err(|error| format!("Invalid ACP request: {error}"))?
                         .get("id")
@@ -5752,8 +5895,14 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
                     args.get("id").cloned().unwrap_or(Value::Null)
                 };
                 let session_id = args.get("session_id").cloned().unwrap_or(Value::Null);
-                if let Some(error) = args.get("error").and_then(Value::as_str) {
-                    return Ok(acp_turn_failed(id, session_id, error));
+                match args.get("error") {
+                    Some(Value::String(error)) => {
+                        return Ok(acp_turn_failed(id, session_id, error));
+                    }
+                    Some(report @ Value::Object(_)) => {
+                        return Ok(acp_turn_failed(id, session_id, &report.to_string()));
+                    }
+                    _ => {}
                 }
                 let response = args.get("response").cloned().unwrap_or(Value::Null);
                 Ok(
@@ -7309,12 +7458,12 @@ mod a2a_limit_validation_tests {
         assert_eq!(registered["data"]["registered"], true);
         let unknown = invoke(
             "a2a.message.route",
-            serde_json::json!({"handle": handle, "message": {"recipient":"other"}}),
+            serde_json::json!({"handle": handle, "message": {"sender":"ann","recipient":"other","action":"query","payload":null,"message_id":"m1","correlation_id":null,"timestamp":1.0}}),
         );
         assert_eq!(unknown["data"]["status"], "unknown_recipient");
         let routed = invoke(
             "a2a.message.route",
-            serde_json::json!({"handle": handle, "message": {"recipient":"worker"}}),
+            serde_json::json!({"handle": handle, "message": {"sender":"ann","recipient":"worker","action":"query","payload":null,"message_id":"m1","correlation_id":null,"timestamp":1.0}}),
         );
         assert_eq!(routed["data"]["status"], "dispatched");
         let history = invoke("a2a.history", serde_json::json!({"handle": handle}));
@@ -7720,18 +7869,12 @@ mod host_error_code_tests {
             "skills.read_reference",
             format!(r#"{{"skill_dir":"{skill}","skill_name":"skill","relative_path":"none.md"}}"#),
         );
-        assert!(reference["error"]
-            .as_str()
-            .unwrap()
-            .starts_with("FileNotFoundError: "));
-        assert_eq!(reference["code"], "file_not_found");
         assert_eq!(
-            format!(
-                "FileNotFoundError: {}",
-                reference["details"]["message"].as_str().unwrap()
-            ),
-            reference["error"].as_str().unwrap()
+            reference["error"],
+            "Skill file 'none.md' not found in skill 'skill'."
         );
+        assert_eq!(reference["code"], "file_not_found");
+        assert_eq!(reference["details"]["message"], reference["error"]);
         let escape = call(
             "skills.read_reference",
             format!(
@@ -7739,10 +7882,11 @@ mod host_error_code_tests {
             ),
         );
         assert_eq!(escape["code"], "permission_denied");
-        assert!(escape["error"]
-            .as_str()
-            .unwrap()
-            .starts_with("PermissionError: "));
+        assert_eq!(
+            escape["error"],
+            "Access denied: '../../outside.md' outside skill directory."
+        );
+        assert_eq!(escape["details"]["message"], escape["error"]);
 
         let mailbox = call(
             "events.durable_mailbox.open",
@@ -8709,10 +8853,10 @@ mod host_contract_tests {
             assert_eq!(envelope["code"], code, "{error}");
             assert_eq!(envelope["error"], error);
         }
-        // Ordinary failures keep the bare envelope Python and TypeScript already see.
+        // Ordinary failures carry the catalogue's unclassified code.
         assert_eq!(
             error_envelope("boom".into()),
-            json!({"ok": false, "error": "boom", "details": {}})
+            json!({"ok": false, "error": "boom", "code": "unclassified_error", "details": {}})
         );
     }
 
@@ -8850,7 +8994,7 @@ mod stable_error_code_tests {
         );
         let missing = call("context.get", json!({"handle": "missing", "key": "k"}));
         assert_eq!(missing["ok"], false);
-        assert!(missing.get("code").is_none(), "{missing}");
+        assert_eq!(missing["code"], "unclassified_error", "{missing}");
         call("handle.close", json!({"handle": handle}));
     }
 
@@ -8973,6 +9117,24 @@ mod trace_line_tests {
     /// Operations traced from many threads at once (a stream's pulls beside its run) must stay
     /// whole lines: a line written in pieces left rows with an empty operation name, which the
     /// fault-injection sweep then failed to attribute.
+    #[test]
+    fn a_trace_lists_registered_handlers_as_a_set() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("trace.tsv");
+        super::append_trace_line(
+            &path,
+            "agent.request.layer",
+            r#"{"layers":[null,{"registered_handlers":["b","a","b"],"other":["z","y"]},{"handle":"h"}]}"#,
+        );
+        let text = std::fs::read_to_string(&path).unwrap();
+        // The set is sorted and listed once; every other list keeps its order.
+        assert!(
+            text.contains(r#""registered_handlers":["a","b"]"#),
+            "{text}"
+        );
+        assert!(text.contains(r#""other":["z","y"]"#), "{text}");
+    }
+
     #[test]
     fn concurrent_trace_lines_stay_whole() {
         let dir = tempfile::tempdir().unwrap();

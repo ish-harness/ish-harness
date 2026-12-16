@@ -14,6 +14,14 @@ pub(super) fn dispatch(
     })
 }
 
+/// `payload` without its null members: a member the request does not have is absent, never null.
+fn without_null(mut payload: Value) -> Value {
+    if let Some(members) = payload.as_object_mut() {
+        members.retain(|_, member| !member.is_null());
+    }
+    payload
+}
+
 fn operation_data(operation: &str, payload: Value) -> Result<Value, String> {
     let raw = ish_invoke_json(operation, &payload.to_string());
     let envelope: Value = serde_json::from_str(&raw)
@@ -146,7 +154,9 @@ pub(super) fn plan_agent_request(
     for tool in &tools {
         let tool_name = name(tool);
         if tool_name.is_empty() {
-            return Err("Each agent tool requires a non-empty 'name' field".into());
+            return Err(super::invalid_argument(
+                "Each agent tool requires a non-empty 'name' field",
+            ));
         }
         if !user_names.insert(tool_name.to_string()) {
             return Err(format!("Duplicate tool name: {tool_name}"));
@@ -191,10 +201,10 @@ pub(super) fn plan_agent_request(
     if let Some(handle) = skill_handle {
         let skill_data = operation_data(
             "skills.agent_tools",
-            json!({
+            without_null(json!({
                 "handle":handle,
                 "max_active":args.get("max_active_skills").cloned().unwrap_or(Value::Null)
-            }),
+            })),
         )?;
         for tool in skill_data
             .get("tools")
@@ -210,12 +220,12 @@ pub(super) fn plan_agent_request(
     if let Some(handle) = context_handle {
         let context_data = operation_data(
             "context.agent_tools",
-            json!({
+            without_null(json!({
                 "handle":handle,
                 "agent_name":agent_name,
                 "default_key":args.get("context_default_key"),
                 "storage_dir":args.get("context_storage_dir")
-            }),
+            })),
         )?;
         for tool in context_data
             .get("tools")
@@ -325,11 +335,11 @@ pub(super) fn plan_agent_request(
             prompt.contains("[Shared Context Active (") || prompt.contains("### Shared Context:");
         let prompt_data = operation_data(
             "context.prompt",
-            json!({
+            without_null(json!({
                 "handle":handle,
                 "include_context":context_projections.is_empty() && !context_already_attached,
                 "storage_dir":args.get("context_storage_dir")
-            }),
+            })),
         )?;
         let mut block = prompt_data
             .get("prompt")
@@ -608,6 +618,16 @@ mod tests {
 
     fn registry() -> UniversalHandleRegistry {
         UniversalHandleRegistry::default()
+    }
+
+    #[test]
+    fn a_request_rust_plans_with_never_carries_a_null_member() {
+        let sent = without_null(json!({"handle": "h", "storage_dir": null, "default_key": null}));
+        assert_eq!(sent, json!({"handle": "h"}));
+        // what is given stays, however empty: false, 0, "" and {} are values
+        let given = json!({"handle": "h", "include_context": false, "max_active": 0, "storage_dir": "", "extra": {}});
+        assert_eq!(without_null(given.clone()), given);
+        assert_eq!(without_null(json!("not an object")), json!("not an object"));
     }
 
     #[test]
@@ -1067,7 +1087,10 @@ mod tests {
         assert_eq!(error, "Duplicate tool name: task");
         let error =
             refused(json!([{"kind": "tool", "name": "", "has_executor": true}])).unwrap_err();
-        assert_eq!(error, "Each agent tool requires a non-empty 'name' field");
+        assert_eq!(
+            error,
+            super::super::invalid_argument("Each agent tool requires a non-empty 'name' field")
+        );
         let error =
             refused(json!([{"kind": "host_subagent", "has_executor": false, "has_agent": false}]))
                 .unwrap_err();
@@ -1240,11 +1263,26 @@ mod tests {
             registry.contexts.remove(handle);
         }
         let refused = |host: Value| compose(json!({}), host).unwrap_err();
-        let error = refused(json!({"persistence_hooks": []}));
-        assert!(
-            error.contains("host_persistence declares no hooks"),
-            "{error}"
-        );
+        // No hooks is no persistence object: the same as an absent or null list, and not an error.
+        for host in [
+            json!({"persistence_hooks": []}),
+            json!({"persistence_hooks": null}),
+            json!({}),
+        ] {
+            let composed = compose(json!({}), host).unwrap();
+            assert!(composed["request"].get("host_persistence").is_none());
+        }
+        // Empty or null model facts are none given: the request keeps its defaults, no error.
+        let bare = compose(json!({}), json!({})).unwrap();
+        for host in [
+            json!({"model_arguments": []}),
+            json!({"model_arguments": null}),
+            json!({"model_provider_options": null}),
+            json!({"model_provider_options": {}}),
+            json!({"persistence_hooks": [], "model_arguments": [], "model_provider_options": null}),
+        ] {
+            assert_eq!(compose(json!({}), host).unwrap(), bare);
+        }
         let error = refused(json!({"persistence_hooks": ["start_trace", "flush"]}));
         assert!(
             error.contains("host_persistence.hooks entries must be among"),

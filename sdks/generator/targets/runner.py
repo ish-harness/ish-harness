@@ -139,7 +139,7 @@ def go(spec, T, banner: str) -> str:
             "\texpected, _ := config[\"expected_artifacts\"].([]any)",
             "\tprepare := AgentHostRunnerPrepareRequest{Config: config, ModelConfig: options.Model, MaxTurns: config[\"max_turns\"],",
             "\t\tArtifactBarrier: options.ArtifactBarrier, ExpectedArtifacts: expected, MaxArtifactRetries: config[\"max_artifact_retries\"],",
-            "\t\tHandles: &AgentHostRunnerPrepareRequestHandles{}}",
+            "\t\tHandles: &RunnerHandles{}}",
             "\tfor _, key := range []string{" + ", ".join(f'\"{k}\"' for k in TOP) + "} {", "\t\tdelete(config, key)", "\t}",
             "\tr := &Runner{client: c}",
             "\tif options.AgentName != nil {", "\t\tr.AgentName = *options.AgentName", "\t}",
@@ -385,7 +385,7 @@ def csharp(spec, banner: str) -> str:
             "        {", "            Config = config,", "            ModelConfig = options.Model,"]
     out += [f"            {n} = options.{n}," for p, n, _ in cfg if p in TOP and p != "expected_artifacts"]
     out += ["            ExpectedArtifacts = options.ExpectedArtifacts?.Cast<object?>().ToList(),",
-            "            Handles = new AgentHostRunnerPrepareRequestHandles",
+            "            Handles = new RunnerHandles",
             "            {", "                PersistenceHandle = (options.Persistence as PersistenceStore)?.Handle,",
             "                BlobTableHandle = options.BlobTable?.Handle, ObjectTableHandle = options.ObjectTable?.Handle,",
             "                DataPolicyHandle = options.DataPlanePolicy?.Handle, SecretMaskerHandle = options.SecretMasker?.Handle,",

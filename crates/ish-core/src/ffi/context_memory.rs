@@ -1250,7 +1250,7 @@ fn dispatch_operation(
                     }
                     Some(path) if skill_directory.is_some() => Some(
                         read_skill_reference(skill_directory.unwrap(), name, path)
-                            .map_err(|(kind, message)| format!("{kind}: {message}"))?,
+                            .map_err(|(_, message)| message)?,
                     ),
                     Some(_) => None,
                     None => catalog.get(name).or_else(|| {
@@ -1268,15 +1268,6 @@ fn dispatch_operation(
                     result["references"] = json!(skill_directory
                         .map(|directory| list_skill_subdir_files(directory, "references"))
                         .unwrap_or_else(|| catalog.list_references(name)));
-                    if args
-                        .get("include_directory")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false)
-                    {
-                        result["directory"] = json!(catalog
-                            .directory(name)
-                            .map(|path| path.to_string_lossy().into_owned()));
-                    }
                 }
                 Ok(result)
             }
@@ -1685,17 +1676,13 @@ fn dispatch_operation(
                     .get("relative_path")
                     .and_then(Value::as_str)
                     .unwrap_or("");
-                // `permission_denied` (a path outside the skill) or `file_not_found`; details.message is the bare text.
+                // `permission_denied` (a path outside the skill) or `file_not_found`; the message is
+                // the same bare text in the error and in details.message.
                 let content =
-                    read_skill_reference(directory, name, path).map_err(|(kind, message)| {
-                        let code = if kind == "PermissionError" {
-                            "permission_denied"
-                        } else {
-                            "file_not_found"
-                        };
+                    read_skill_reference(directory, name, path).map_err(|(code, message)| {
                         crate::ffi::coded_error_with_details(
                             code,
-                            format!("{kind}: {message}"),
+                            &message,
                             json!({"message": message}),
                         )
                     })?;

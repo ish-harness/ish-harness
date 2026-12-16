@@ -2,8 +2,8 @@
 """Build the Python wheel into one stable, replace-in-place location.
 
 The Python SDK is pure Python over the libish_core C ABI (ctypes). The wheel bundles a prebuilt libish_core in
-``ish/_native/``: this script builds it with ``cargo build -p ish-core --release`` (or takes ``--library PATH``),
-copies it into ``sdks/python/src/ish/_native/`` and runs ``uv build --wheel``.
+``ish/native/<os>-<arch>/``: this script builds it with ``cargo build -p ish-core --release`` (or takes ``--library PATH``),
+copies it into ``sdks/python/src/ish/native/<os>-<arch>/`` (the package-relative path of the generator's one lookup) and runs ``uv build --wheel``.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -20,19 +21,25 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 WHEEL_DIR = ROOT / "dist"
-NATIVE = ROOT / "sdks/python/src/ish/_native"
+SOURCES = ROOT / "sdks/python/src"
+NATIVE = SOURCES / "ish" / "native"
 
 
-def library_name() -> str:
-    if sys.platform == "win32":
-        return "ish_core.dll"
-    return "libish_core.dylib" if sys.platform == "darwin" else "libish_core.so"
+def bundled_path() -> Path:
+    """Where the package's lookup finds the bundled copy on this machine: the generated kernel's own platform table."""
+    sys.path.insert(0, str(SOURCES))
+    from ish import _kernel
+
+    relative = _kernel.bundled_relative(_kernel._system(), platform.machine())
+    if relative is None:
+        raise SystemExit(f"the SDK bundles no library for {sys.platform} {platform.machine()}")
+    return SOURCES / "ish" / relative
 
 
 def built_library() -> Path:
     subprocess.run(["cargo", "build", "-p", "ish-core", "--release", "--locked"], cwd=ROOT, check=True)
     target = Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target")
-    return target / "release" / library_name()
+    return target / "release" / bundled_path().name
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -46,8 +53,9 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"libish_core not found: {library}")
     if NATIVE.exists():
         shutil.rmtree(NATIVE)
-    NATIVE.mkdir(parents=True)
-    shutil.copy2(library, NATIVE / library_name())
+    destination = bundled_path()
+    destination.parent.mkdir(parents=True)
+    shutil.copy2(library, destination)
 
     out_dir = args.out_dir.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)

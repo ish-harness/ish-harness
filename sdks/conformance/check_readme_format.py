@@ -12,6 +12,8 @@ wrong base (or not at all), and none of them understand GitHub-only syntax. This
   NuGet READMEs, whose renderer prints them as text;
 - code fences without a language tag;
 - hard line breaks (a line ending in two spaces or a backslash);
+- an SDK README whose "Library lookup" section is not the one the generator renders (targets/native_library.py: the same
+  order, platform table and failures in every SDK);
 - prose paragraphs longer than ``MAX_PARAGRAPH`` characters of rendered text (link targets dropped). Code blocks,
   tables, lists, headings and block quotes are not paragraphs.
 """
@@ -137,12 +139,24 @@ def check_text(text: str, nuget: bool = False, max_paragraph: int = MAX_PARAGRAP
     return problems
 
 
+def library_lookup_problems(relative: str, text: str) -> list[str]:
+    """The README of an SDK that loads a library carries the generator's one "Library lookup" section, verbatim."""
+    sys.path.append(str(ROOT / "sdks/generator"))
+    from targets import native_library
+
+    sdk = relative.removeprefix("sdks/").removesuffix("/README.md")
+    if sdk not in native_library.PACKAGE_ROOT:
+        return []
+    return [] if native_library.markdown(sdk) in text else ["1: the Library lookup section is not the generator's (sdks/generator/targets/native_library.py markdown())"]
+
+
 def main(argv: list[str] | None = None) -> int:
     paths = (argv if argv else None) or published_readmes()
     failures = 0
     for relative in paths:
         path = ROOT / relative
-        problems = check_text(path.read_text(encoding="utf-8"), nuget=relative in NUGET_READMES)
+        text = path.read_text(encoding="utf-8")
+        problems = check_text(text, nuget=relative in NUGET_READMES) + library_lookup_problems(relative, text)
         for problem in problems:
             print(f"{relative}:{problem}")
         failures += len(problems)

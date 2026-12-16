@@ -42,7 +42,7 @@ CORE = ROOT / "crates/ish-core/src"
 BINDINGS = {
     "python": ("sdks/python/src/ish/_kernel.py",),
     "typescript": ("sdks/typescript/src/native.ts",),
-    "go": ("sdks/go/native/native.go",),
+    "go": ("sdks/go/internal/native/native.go",),
     "csharp": ("sdks/csharp/native/Native.g.cs",),
     "java": ("sdks/java/src/main/java/io/github/ishharness/Native.java",),
     "rust": ("crates/ish-harness/src/runtime.rs",),

@@ -1,5 +1,5 @@
 // Shared by the tests: one client over the native library the environment names (ISH_NATIVE_LIBRARY).
-import { IshClient } from "../dist/index.js";
+import { AgentHandlers, IshClient } from "../dist/index.js";
 
 export const open = () => IshClient.open({});
 
@@ -12,3 +12,6 @@ export function scriptedModel(ish, replies) {
   });
   return { handler, seen };
 }
+
+/** The handlers of one agent run: the given members over the empty defaults of `AgentHandlers`. */
+export const handlers = (given) => Object.assign(new AgentHandlers(), given);

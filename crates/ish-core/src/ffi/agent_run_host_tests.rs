@@ -491,7 +491,7 @@ fn every_runner_error_variant_carries_kind_code_and_fields() {
         ),
         (
             CoreRunnerError::Other("plain".into()),
-            None,
+            Some("unclassified_error"),
             json!({"kind": "other", "message": "plain"}),
         ),
     ];

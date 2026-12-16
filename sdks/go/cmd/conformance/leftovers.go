@@ -268,10 +268,8 @@ func asyncToolRun(c ish.IshClient, blocking bool) map[string]any {
 	var calls atomic.Int64
 	request := map[string]any{"user_prompt": "go", "tools": []any{a_tool("echo", "Echo a value")}}
 	var handlers ish.AgentHandlers
-	tool := ish.AsynchronousToolHandler(func(context.Context, string, any) *ish.Future[any] {
-		done := ish.NewFuture[any]()
-		done.Complete("echo:ok", nil)
-		return done
+	tool := ish.ToolHandler{}.Asynchronous(func(_ string, _ any, _ *ish.Cancellation) func() (any, error) {
+		return func() (any, error) { return "echo:ok", nil }
 	})
 	if err := a_hostPrimitives(request, &handlers, tool, tool); err != nil {
 		return a_envelope(nil, err)
@@ -300,7 +298,7 @@ func agentCallForms(c ish.IshClient) any {
 	rejected := asyncToolRun(c, true)
 	awaited := asyncToolRun(c, false)
 	return map[string]any{"forms": anys(callForms), "content": outcomes[0], "event_types": outcomes[2],
-		"sync_equals_async": same,
+		"sse_event_types": outcomes[4], "sync_equals_async": same,
 		"async_handler_in_sync_call": map[string]any{"code": rejected["code"],
 			"async_form_content": a_get(awaited, "data", "content")}}
 }
@@ -362,7 +360,9 @@ func leftoverResults(client *IshClient, kind string) map[string]any {
 		"agent_history": agentHistory, "agent_call_forms": agentCallForms, "agent_registration_forms": agentRegistrationForms,
 		"agent_stream_forms": agentStreamForms, "agent_policy_forms": agentPolicyForms,
 		"host_handler_forms": hostHandlerForms, "callable_requirements": callableRequirements,
-		"host_argument_checks": hostArgumentChecks,
+		"host_argument_checks": hostArgumentChecks, "required_member_missing": requiredMemberMissing,
+		"host_primitive_without_descriptor": hostPrimitiveWithoutDescriptor,
+		"json_schema_members":               jsonSchemaMembers,
 	}
 	out := map[string]any{}
 	for name := range probes {

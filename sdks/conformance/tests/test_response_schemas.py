@@ -106,7 +106,7 @@ def test_real_responses_for_previously_drifting_operations_validate():
     from_cases = _call(lib, "eval.suite", {"cases": [{"id": "a", "observed": {"output": "x"}, "expected": {"output_contains": "x"}}]})
     _call(lib, "eval.run.prepare", {"handle": store, "run_id": "r1", "cases": cases})
     captured = _call(lib, "eval.suite", {"cases": cases, "captures": [{"id": "a", "observed": {"output": "x"}}], "capture_artifact": True})
-    saved = _call(lib, "eval.run.save_claimed", {"handle": store, "run_id": "r1", "artifact_json": json.dumps(captured["data"]["artifact"])})
+    saved = _call(lib, "eval.run.save_claimed", {"handle": store, "run_id": "r1", "artifact": captured["data"]["artifact"]})
     graph = {"entry": "a", "nodes": [{"id": "a", "handler": "h"}], "edges": {"a": ["END"]}}
     rows = [
         ("server.validate_bind", _call(lib, "server.validate_bind", {})),

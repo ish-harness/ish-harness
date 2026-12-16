@@ -65,12 +65,12 @@ public static class Program
         }
         catch (InvokeError err)
         {
-            Fail(err.Message);
+            Fail(err.ToString());
             return 1;
         }
         catch (IshException err)
         {
-            Fail(err.Message);
+            Fail(err.ToString());
             return 1;
         }
         var stdout = Console.Out;

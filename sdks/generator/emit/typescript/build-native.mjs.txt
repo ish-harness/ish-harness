@@ -11,12 +11,12 @@ const build = spawnSync("cargo", ["build", "-p", "ish-core", "--release", "--loc
 });
 if (build.status !== 0) process.exit(build.status ?? 1);
 
-const coreName = process.platform === "win32"
-  ? "ish_core.dll"
-  : process.platform === "darwin"
-    ? "libish_core.dylib"
-    : "libish_core.so";
-const platformDirectory = `${process.platform}-${process.arch}`;
+// The package-relative path of the bundled copy, from the generator's one platform table (the lookup of src/native.ts reads the same).
+const files = %%FILES%%;
+const architectures = %%ARCHITECTURES%%;
+const system = process.platform === "win32" ? "windows" : process.platform === "darwin" ? "macos" : "linux";
+const platformDirectory = `${system}-${architectures[process.arch]}`;
+const coreName = files[system];
 const outputDirectory = join(sdkDirectory, "native", platformDirectory);
 await mkdir(outputDirectory, { recursive: true });
 const coreDestination = join(outputDirectory, coreName);

@@ -16,6 +16,341 @@ pub extern "C" fn ish_ffi_abi_version() -> u32 {
     0x0004_0000
 }
 
+/// Decides whether this library can serve a host built for ABI `major`.`minor`: the major must be equal and the
+/// library's minor at least `minor`. Answers an envelope: `{"ok":true,"data":{"major","minor"}}` (the library's own
+/// version), or the failure `library_abi_mismatch` (see `host_codes` in `schemas/error-codes.json`) with the
+/// library's version as `details.found`. Hosts call this once after loading the library and before they bind
+/// anything else; release the answer with ish_ffi_free.
+#[no_mangle]
+pub extern "C" fn ish_ffi_abi_check(major: u32, minor: u32) -> *mut c_char {
+    let found = ish_ffi_abi_version();
+    let (have_major, have_minor) = (found >> 16, found & 0xFFFF);
+    let answer = if have_major == major && have_minor >= minor {
+        json!({"ok": true, "data": {"major": have_major, "minor": have_minor}})
+    } else {
+        super::host_failure::host_code_envelope(
+            "library_abi_mismatch",
+            json!({"found": format!("0x{found:08X}"), "major": major, "minor": minor}),
+        )
+    };
+    CString::new(answer.to_string())
+        .expect("an envelope has no NUL")
+        .into_raw()
+}
+
+/// Rust-side union variant selection for `Condition` and `StorageRequest`: returns the variant
+/// struct name or `invalid_argument` if the JSON value does not match any variant.
+pub fn union_variant(union_name: &str, value: &Value) -> Result<&'static str, String> {
+    let Some(object) = value.as_object() else {
+        return Err(invalid_argument(format!(
+            "data did not match any variant of {union_name}"
+        )));
+    };
+    match union_name {
+        "Condition" => {
+            super::workflow_graph::check_condition("abi.union.variant", value)?;
+            if object.contains_key("all") {
+                Ok("ConditionAll")
+            } else if object.contains_key("any") {
+                Ok("ConditionAny")
+            } else if object.contains_key("not") {
+                Ok("ConditionNot")
+            } else if matches!(
+                object.get("op").and_then(Value::as_str),
+                Some("exists" | "is_empty")
+            ) {
+                Ok("ConditionUnary")
+            } else {
+                Ok("ConditionCompare")
+            }
+        }
+        "StorageRequest" => {
+            let op = object.get("op").and_then(Value::as_str).unwrap_or("");
+            let (variant, required, known): (&'static str, &[&str], &[&str]) = match op {
+                "get" => (
+                    "StorageGet",
+                    &["op", "collection", "key"],
+                    &["op", "collection", "key"],
+                ),
+                "put" => (
+                    "StoragePut",
+                    &["op", "collection", "key", "record"],
+                    &["op", "collection", "key", "record"],
+                ),
+                "put_if" => (
+                    "StoragePutIf",
+                    &["op", "collection", "key", "record", "expected_revision"],
+                    &["op", "collection", "key", "record", "expected_revision"],
+                ),
+                "query" => (
+                    "StorageQuery",
+                    &[
+                        "op",
+                        "collection",
+                        "filters",
+                        "order_by",
+                        "descending",
+                        "limit",
+                    ],
+                    &[
+                        "op",
+                        "collection",
+                        "filters",
+                        "order_by",
+                        "descending",
+                        "limit",
+                    ],
+                ),
+                "scan" => ("StorageScan", &["op", "collection"], &["op", "collection"]),
+                "delete" => (
+                    "StorageDelete",
+                    &["op", "collection", "key"],
+                    &["op", "collection", "key"],
+                ),
+                "workflow_adapter" => (
+                    "StorageWorkflowAdapter",
+                    &["op", "method", "arguments"],
+                    &["op", "method", "arguments"],
+                ),
+                _ => {
+                    return Err(invalid_argument(
+                        "data did not match any variant of StorageRequest",
+                    ))
+                }
+            };
+            if let Some(missing) = required.iter().find(|k| !object.contains_key(**k)) {
+                return Err(invalid_argument(format!(
+                    "StorageRequest missing required member '{missing}'"
+                )));
+            }
+            if let Some(unknown) = object.keys().find(|k| !known.contains(&k.as_str())) {
+                return Err(invalid_argument(format!(
+                    "StorageRequest has unexpected member '{unknown}'"
+                )));
+            }
+            Ok(variant)
+        }
+        _ => Err(invalid_argument(format!("unknown union '{union_name}'"))),
+    }
+}
+
+/// The longest delay, in milliseconds, every host timer accepts (the largest signed 32-bit integer, about 24.8 days):
+/// the longest a caller's `Cancellation.wait` timeout is honoured and the delay an unlimited wait arms.
+pub const WAIT_TIMER_LIMIT_MS: u64 = 2_147_483_647;
+
+/// The magnitude up to which an integer is exact in an IEEE double (2^53 - 1).
+const EXACT_DOUBLE_INTEGER: i128 = 9_007_199_254_740_991;
+
+/// `JsonNumber`: which kind of number the JSON literal `value` is:
+/// - `Integer53`: an integer (no fraction or exponent) within 2^53 - 1 (exact in IEEE-754 double and i64)
+/// - `Integer64`: an integer beyond 2^53 - 1 that fits in signed 64-bit (`i64`)
+/// - `WideInteger`: an integer beyond signed 64-bit (exact digits only)
+/// - `Float`: a fraction or an exponent
+///
+/// Every host that cannot keep every integer exact in its native number asks Rust instead of reading the literal itself.
+fn json_number_kind(value: &Value) -> Result<&'static str, String> {
+    let Value::Number(number) = value else {
+        return Err(invalid_argument("a JSON number is required"));
+    };
+    let literal = number.to_string();
+    if literal.contains(['.', 'e', 'E']) {
+        Ok("Float")
+    } else if literal
+        .parse::<i128>()
+        .is_ok_and(|whole| whole.abs() <= EXACT_DOUBLE_INTEGER)
+    {
+        Ok("Integer53")
+    } else if literal.parse::<i64>().is_ok() {
+        Ok("Integer64")
+    } else {
+        Ok("WideInteger")
+    }
+}
+
+/// `WaitTimeout`: how long `Cancellation.wait(timeout)` waits, as `milliseconds` in every answer: a non-negative number of
+/// seconds is `Limited`, rounded up to the millisecond and no more than [`WAIT_TIMER_LIMIT_MS`] (a longer timeout waits that
+/// long); `null` is `Unlimited`, the longest wait; a negative, non-finite or non-number timeout is invalid_argument. Every
+/// SDK waits exactly these milliseconds (or until cancelled) with its language's own timer.
+fn wait_timeout(value: &Value) -> Result<(&'static str, u64), String> {
+    match value {
+        Value::Null => Ok(("Unlimited", WAIT_TIMER_LIMIT_MS)),
+        Value::Number(number) => match number.as_f64() {
+            Some(seconds) if seconds >= 0.0 => {
+                let milliseconds = (seconds * 1000.0).ceil();
+                Ok((
+                    "Limited",
+                    if milliseconds >= WAIT_TIMER_LIMIT_MS as f64 {
+                        WAIT_TIMER_LIMIT_MS
+                    } else {
+                        milliseconds as u64
+                    },
+                ))
+            }
+            _ => Err(invalid_argument(
+                "the timeout must be a non-negative number of seconds",
+            )),
+        },
+        _ => Err(invalid_argument(
+            "the timeout must be a non-negative number of seconds",
+        )),
+    }
+}
+
+/// The answer data of a host value Rust classifies (`JsonNumber`, `WaitTimeout`), or None for another union name.
+fn host_value_answer(name: &str, raw: &str) -> Option<Result<Value, String>> {
+    let decode = || super::parse_request_json(raw);
+    match name {
+        "JsonNumber" => Some(
+            decode()
+                .and_then(|value| json_number_kind(&value))
+                .map(|variant| json!({"variant": variant})),
+        ),
+        "WaitTimeout" => Some(decode().and_then(|value| wait_timeout(&value)).map(
+            |(variant, milliseconds)| json!({"variant": variant, "milliseconds": milliseconds}),
+        )),
+        _ => None,
+    }
+}
+
+/// Decides which variant of a Rust union (`Condition` or `StorageRequest`) `value_json` belongs to, or classifies a host
+/// value: `JsonNumber` (Integer53, Integer64, WideInteger or Float) and `WaitTimeout` (Unlimited or Limited, with `milliseconds`).
+/// Answers `{"ok":true,"data":{"variant":"<VariantName>"}}` or an `invalid_argument` error envelope.
+///
+/// # Safety
+/// `union_name` and `value_json` must each be null or a valid NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn ish_ffi_union_variant(
+    union_name: *const c_char,
+    value_json: *const c_char,
+) -> *mut c_char {
+    let answer = if union_name.is_null() || value_json.is_null() {
+        error_envelope(invalid_argument("union_name and value_json are required"))
+    } else {
+        let name = CStr::from_ptr(union_name).to_string_lossy();
+        let raw = CStr::from_ptr(value_json).to_string_lossy();
+        if let Some(answered) = host_value_answer(&name, &raw) {
+            let answer = match answered {
+                Ok(data) => json!({"ok": true, "data": data}),
+                Err(error) => error_envelope(error),
+            };
+            return CString::new(answer.to_string())
+                .expect("an envelope has no NUL")
+                .into_raw();
+        }
+        match serde_json::from_str::<Value>(&raw) {
+            Ok(value) => match union_variant(&name, &value) {
+                Ok(variant) => json!({"ok": true, "data": {"variant": variant}}),
+                Err(error) => error_envelope(error),
+            },
+            Err(error) => error_envelope(invalid_argument(format!("invalid JSON: {error}"))),
+        }
+    };
+    CString::new(answer.to_string())
+        .expect("an envelope has no NUL")
+        .into_raw()
+}
+
+static CLIENT_NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+fn clients() -> &'static dashmap::DashMap<u64, bool> {
+    static CLIENTS: std::sync::OnceLock<dashmap::DashMap<u64, bool>> = std::sync::OnceLock::new();
+    CLIENTS.get_or_init(dashmap::DashMap::new)
+}
+
+/// Opens a Rust-tracked client handle (`ish_ffi_client_open`).
+#[no_mangle]
+pub extern "C" fn ish_ffi_client_open() -> u64 {
+    let id = CLIENT_NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    clients().insert(id, true);
+    id
+}
+
+/// Closes a Rust-tracked client handle (idempotent).
+#[no_mangle]
+pub extern "C" fn ish_ffi_client_close(id: u64) -> *mut c_char {
+    if let Some(mut open) = clients().get_mut(&id) {
+        *open = false;
+    }
+    CString::new(r#"{"ok":true,"data":{}}"#)
+        .expect("no NUL")
+        .into_raw()
+}
+
+/// Returns 1 if the Rust-tracked client handle is closed (or unknown), 0 if open.
+#[no_mangle]
+pub extern "C" fn ish_ffi_client_is_closed(id: u64) -> i32 {
+    i32::from(!clients().get(&id).is_some_and(|open| *open))
+}
+
+/// Checks whether a Rust-tracked client handle is open; answers `{"ok":true,"data":{}}` or Rust's
+/// `client_closed` error envelope.
+#[no_mangle]
+pub extern "C" fn ish_ffi_client_require_open(id: u64) -> *mut c_char {
+    let answer = if clients().get(&id).is_some_and(|open| *open) {
+        json!({"ok": true, "data": {}})
+    } else {
+        error_envelope(
+            super::host_argument_checks::require_state(
+                &json!({"subject": "client", "state": "closed"}),
+            )
+            .unwrap_err(),
+        )
+    };
+    CString::new(answer.to_string())
+        .expect("an envelope has no NUL")
+        .into_raw()
+}
+
+/// The envelope `{"ok":true,"data":{..}}` text as a C string.
+fn answer_text(answer: Value) -> *mut c_char {
+    CString::new(answer.to_string())
+        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
+        .into_raw()
+}
+
+/// Normalises native answer text `raw` that crossed the boundary (see `ffi/envelope.rs`): a success envelope as it
+/// is; a failure envelope with a non-empty string `code` (`unclassified_error` when it has none) and an object
+/// `details` (`{}` when absent or null); and the failure `envelope_malformed` (see `host_codes` in
+/// `schemas/error-codes.json`) for text that is not an envelope. A NULL `raw` is `envelope_malformed` too.
+/// Release the answer with ish_ffi_free.
+///
+/// # Safety
+/// `raw` must be null or a valid NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn ish_ffi_envelope_normalize(raw: *const c_char) -> *mut c_char {
+    let answer = if raw.is_null() {
+        super::envelope::normalize("")
+    } else {
+        super::envelope::normalize(&CStr::from_ptr(raw).to_string_lossy())
+    };
+    answer_text(answer)
+}
+
+/// The typed details of error `code` with `details_json` per `schemas/error-codes.json`. Answers
+/// `{"ok":true,"data":{"details":{..}}}` (the documented members that are present with their JSON kind, when every
+/// member the error class requires is present) or `{"ok":true,"data":{"details":null}}` (absent) when the code is
+/// unknown, the details are not a JSON object or a required member is missing or mistyped. Never an error.
+/// Release the answer with ish_ffi_free.
+///
+/// # Safety
+/// `code` and `details_json` must each be null or a valid NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn ish_ffi_error_details(
+    code: *const c_char,
+    details_json: *const c_char,
+) -> *mut c_char {
+    let typed = if code.is_null() || details_json.is_null() {
+        None
+    } else {
+        let code = CStr::from_ptr(code).to_string_lossy();
+        let raw = CStr::from_ptr(details_json).to_string_lossy();
+        serde_json::from_str::<Value>(&raw)
+            .ok()
+            .and_then(|details| super::envelope::typed_details(&code, &details))
+    };
+    answer_text(json!({"ok": true, "data": {"details": typed}}))
+}
+
 /// Pass operation and payload as UTF-8, NUL-terminated strings. The return
 /// value is a JSON envelope: {"ok":true,"data":...} or {"ok":false,"error":"..."}.
 /// Release every non-null response with ish_ffi_free.
@@ -76,9 +411,7 @@ pub unsafe extern "C" fn ish_ffi_call(
             error_envelope("Rust core panicked during operation".to_string()).to_string()
         });
     CString::new(response)
-        .unwrap_or_else(|_| {
-            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
-        })
+        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
         .into_raw()
 }
 
@@ -337,9 +670,7 @@ pub unsafe extern "C" fn ish_ffi_workflow_graph_run_cancelable(
         }
     };
     CString::new(envelope.to_string())
-        .unwrap_or_else(|_| {
-            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
-        })
+        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
         .into_raw()
 }
 
@@ -471,9 +802,7 @@ pub unsafe extern "C" fn ish_ffi_workflow_sequence_run(
         }
     };
     CString::new(envelope.to_string())
-        .unwrap_or_else(|_| {
-            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
-        })
+        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
         .into_raw()
 }
 
@@ -684,9 +1013,7 @@ pub unsafe extern "C" fn ish_ffi_workflow_callback_step_run(
         ),
     };
     CString::new(envelope.to_string())
-        .unwrap_or_else(|_| {
-            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
-        })
+        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
         .into_raw()
 }
 
@@ -911,9 +1238,7 @@ pub unsafe extern "C" fn ish_ffi_transactional_side_effect_run(
         ),
     };
     CString::new(envelope.to_string())
-        .unwrap_or_else(|_| {
-            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
-        })
+        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
         .into_raw()
 }
 
@@ -1170,9 +1495,7 @@ pub unsafe extern "C" fn ish_ffi_persistence_open_connector(
         ),
     };
     CString::new(envelope.to_string())
-        .unwrap_or_else(|_| {
-            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
-        })
+        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
         .into_raw()
 }
 
@@ -1269,6 +1592,25 @@ pub extern "C" fn ish_ffi_cancellation_token_cancel_id(id: u64) -> i32 {
         }
         Err(status) => status,
     }
+}
+
+/// 1 when the token `id` was cancelled (by `ish_ffi_cancellation_token_cancel_id`, a failing host handler
+/// reported with `ish_ffi_cancellation_token_fail_id`, or Rust), otherwise 0; an id never issued, released or 0
+/// reads as not cancelled. Callable from any thread, so a host that cannot run a notice while a handler runs
+/// (a single-threaded host) reads the state Rust holds. This is the state a host's `Cancellation` reports.
+#[no_mangle]
+pub extern "C" fn ish_ffi_cancellation_token_is_cancelled_id(id: u64) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        token_by_id(id).is_ok_and(|token| token.token.is_cancelled()) as i32
+    }))
+    .unwrap_or(0)
+}
+
+/// How many token ids are live (created with `ish_ffi_cancellation_token_create` and not yet released): a host
+/// proves with it that it releases every token it creates, whatever way a call or a stream ended.
+#[no_mangle]
+pub extern "C" fn ish_ffi_cancellation_token_live_count() -> u64 {
+    token_registry().lock().len() as u64
 }
 
 /// As `ish_ffi_cancellation_token_fail` for the token `id`; statuses as
@@ -1401,9 +1743,7 @@ fn response_envelope(response: Result<Value, String>) -> *mut c_char {
         Err(error) => error_envelope(error),
     };
     CString::new(envelope.to_string())
-        .unwrap_or_else(|_| {
-            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
-        })
+        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
         .into_raw()
 }
 
@@ -2748,9 +3088,7 @@ unsafe fn open_fleet_envelope(
         }
     };
     CString::new(envelope.to_string())
-        .unwrap_or_else(|_| {
-            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
-        })
+        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
         .into_raw()
 }
 
@@ -2887,9 +3225,7 @@ unsafe fn open_host_callback_envelope(
         ),
     };
     CString::new(envelope.to_string())
-        .unwrap_or_else(|_| {
-            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
-        })
+        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
         .into_raw()
 }
 
@@ -3031,9 +3367,7 @@ unsafe fn open_http_server_envelope(
         }
     };
     CString::new(envelope.to_string())
-        .unwrap_or_else(|_| {
-            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
-        })
+        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
         .into_raw()
 }
 
@@ -3116,9 +3450,7 @@ pub unsafe extern "C" fn ish_ffi_call_with_handlers(
         ),
     };
     CString::new(envelope.to_string())
-        .unwrap_or_else(|_| {
-            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
-        })
+        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
         .into_raw()
 }
 
@@ -3259,9 +3591,7 @@ pub unsafe extern "C" fn ish_ffi_call_with_completion_handlers(
     }));
     if let (Ok(Ok(_)), Some(envelope)) = (&result, plain_envelope) {
         return CString::new(envelope)
-            .unwrap_or_else(|_| {
-                CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
-            })
+            .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
             .into_raw();
     }
     let envelope = match result {
@@ -3272,9 +3602,7 @@ pub unsafe extern "C" fn ish_ffi_call_with_completion_handlers(
         ),
     };
     CString::new(envelope.to_string())
-        .unwrap_or_else(|_| {
-            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
-        })
+        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
         .into_raw()
 }
 
@@ -3776,7 +4104,15 @@ impl SpawnedCall {
                 let operation = request.as_ref().and_then(|r| r["operation"].as_str());
                 let body = request.as_ref().map(|r| r["payload"].to_string());
                 match (operation.map(CString::new), body.map(CString::new)) {
-                    (Some(Ok(op)), Some(Ok(body))) => ish_ffi_call(op.as_ptr(), body.as_ptr()),
+                    (Some(Ok(op)), Some(Ok(body))) => {
+                        // The operation runs under the call's token: a cancellable operation (`cancellable`
+                        // in operation-schemas.json) ends with `stream_cancelled` when it fires, also when it
+                        // was cancelled before the call started.
+                        let cancellation = self.token.as_ref().map(|token| token.token.clone());
+                        super::with_call_cancellation(cancellation, || {
+                            ish_ffi_call(op.as_ptr(), body.as_ptr())
+                        })
+                    }
                     _ => ffi_error(
                         "ish_ffi_call request must be {\"operation\", \"payload\"}".into(),
                     ),
@@ -3806,7 +4142,10 @@ const SPAWN_ENTRIES: [&str; 8] = [
 /// `ish_ffi_transactional_side_effect_run_completion`, `ish_ffi_call` (then `payload_json` is
 /// `{"operation", "payload"}`) or `ish_ffi_call_with_completion_handlers` (its request; the named
 /// handlers are requested through `notify`); the other arguments go to it as it takes them (`on_event` to the
-/// stream only; the token, `callback_timeout_ms` and `handlers` where it has them). `token_id` is
+/// stream only; the token, `callback_timeout_ms` and `handlers` where it has them). A host's blocking call also
+/// sets bit 31 of `handlers` (`SPAWN_BLOCKING_CALL`, stripped before the entry point): Rust then serves the call's
+/// handlers one at a time (`BLOCKING_HANDLER_BOUND`), so a blocking call never overlaps two handlers in any SDK;
+/// without the bit the call's handlers run concurrently (a fleet bounds its own with `max_concurrency`). `token_id` is
 /// 0 or an id from `ish_ffi_cancellation_token_create`; the call holds that token until it ends.
 /// When the entry point returns, Rust calls `notify(0, "__ish_done", response_json, user_data)`
 /// once, its last call to the host for this call, and releases the response itself. Returns 0
@@ -3847,21 +4186,31 @@ pub unsafe extern "C" fn ish_ffi_spawn_completion(
             },
         };
         let payload = CStr::from_ptr(payload_json).to_owned();
+        // A blocking call (the caller waits on its own thread) has Rust serve its handlers one at a time.
+        let blocking = handlers & super::completion::SPAWN_BLOCKING_CALL != 0;
         let call = SpawnedCall {
             on_event,
             notify,
             user_data: user_data as usize,
             token,
             callback_timeout_ms,
-            handlers,
+            handlers: handlers & !super::completion::SPAWN_BLOCKING_CALL,
         };
         let spawned = std::thread::Builder::new()
             .name("ish-spawned-call".into())
             .stack_size(8 << 20)
             .spawn(move || {
                 let call = call;
+                let bound = blocking.then(|| {
+                    super::completion::bound_handlers(
+                        call.notify,
+                        call.user_data,
+                        super::completion::BLOCKING_HANDLER_BOUND,
+                    )
+                });
                 let response = catch_unwind(AssertUnwindSafe(|| call.run(entry, &payload)))
                     .unwrap_or_else(|_| ffi_error(format!("Rust core panicked in {entry}")));
+                drop(bound);
                 let done = CString::new("__ish_done").expect("static name");
                 (call.notify)(0, done.as_ptr(), response, call.user_data as *mut c_void);
                 ish_ffi_free(response);
@@ -4026,9 +4375,7 @@ unsafe fn fail_token(token: &IshCancellationToken, message: *const c_char) {
 
 fn ffi_error(error: String) -> *mut c_char {
     CString::new(error_envelope(error).to_string())
-        .unwrap_or_else(|_| {
-            CString::new(r#"{"ok":false,"error":"CString null byte","details":{}}"#).unwrap()
-        })
+        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
         .into_raw()
 }
 
@@ -4938,7 +5285,7 @@ mod c_policy_callback_tests {
         assert_eq!(state.ids.lock().len(), 1);
         assert_eq!(envelope["ok"], false, "{envelope}");
         assert_eq!(envelope["error"], "ledger mismatch", "{envelope}");
-        assert!(envelope.get("code").is_none(), "{envelope}");
+        assert_eq!(envelope["code"], "unclassified_error", "{envelope}");
         assert!(envelope["details"]["callback_id"].is_null(), "{envelope}");
         assert_eq!(stored.as_deref(), Some("ledger mismatch"));
     }
@@ -5825,6 +6172,33 @@ mod c_host_handler_tests {
     }
 
     #[test]
+    fn rust_decides_abi_compatibility() {
+        let answer = |major, minor| unsafe {
+            let raw = ish_ffi_abi_check(major, minor);
+            let value: serde_json::Value =
+                serde_json::from_str(CStr::from_ptr(raw).to_str().unwrap()).unwrap();
+            ish_ffi_free(raw);
+            value
+        };
+        assert_eq!(
+            answer(4, 0),
+            json!({"ok": true, "data": {"major": 4, "minor": 0}})
+        );
+        let wrong_major = answer(99, 0);
+        assert_eq!(wrong_major["ok"], false);
+        assert_eq!(wrong_major["code"], "library_abi_mismatch");
+        assert_eq!(
+            wrong_major["error"],
+            "unsupported ISH ABI version 0x00040000; this SDK needs major 99, minor >= 0"
+        );
+        assert_eq!(
+            wrong_major["details"],
+            json!({"found": "0x00040000", "major": 99, "minor": 0})
+        );
+        assert_eq!(answer(4, 1)["code"], "library_abi_mismatch");
+    }
+
+    #[test]
     fn handler_call_runs_mcp_tool_through_the_c_callback_and_releases_results() {
         let state = HostState::new();
         let out = call(&mcp_call_request(), &state);
@@ -5873,7 +6247,7 @@ mod c_host_handler_tests {
         );
         let sent = call(
             &json!({"operation": "a2a.message.send", "payload": {
-                "handle": log, "message": {"recipient": "bob", "payload": 1}, "registered_handlers": ["bob"]}}),
+                "handle": log, "message": {"sender":"ann","recipient":"bob","action":"query","payload":1,"message_id":"m1","correlation_id":null,"timestamp":1.0}, "registered_handlers": ["bob"]}}),
             &state,
         );
         assert_eq!(

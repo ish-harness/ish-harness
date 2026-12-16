@@ -12,7 +12,6 @@ import (
 	"fmt"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
-	"github.com/ish-harness/ish-harness/sdks/go/native"
 )
 
 func errUnsupported(what string) error {
@@ -23,7 +22,7 @@ func errUnsupported(what string) error {
 type IshClient struct{ c ish.IshClient }
 
 func newClient() (*IshClient, error) {
-	c, err := ish.OpenIshClient(ish.ClientOptions{})
+	c, err := ish.NewIshClient(ish.ClientOptions{})
 	if err != nil {
 		return nil, err
 	}
@@ -44,59 +43,40 @@ func closeInto(err *error, c interface{ Close() error }) {
 // decodeRequest is the payload of an operation as the SDK's request type (a payload Rust would refuse as invalid is refused the same way).
 func decodeRequest(payload []byte, target any) error {
 	if err := decodeJSON(string(payload), target); err != nil {
-		return typedDecodeError{err}
+		return fmt.Errorf("the typed request cannot express this payload: %w", err)
 	}
 	return nil
 }
 
-// typedDecodeError is a payload the SDK's request type cannot hold (a value of the wrong type for a typed member): no typed call
-// can carry it, so the runner hands Rust the payload as given and reports Rust's own verdict on it.
-type typedDecodeError struct{ error }
-
-// rawInvoke sends a payload to Rust as given (the operation has no typed client method, or the payload has a member of the wrong type).
-func rawInvoke(op string, payload []byte) (any, error) {
-	text, answered := native.Loaded().Call(op, string(payload))
-	if !answered {
-		return nil, ish.NewError("native call returned NULL", "", nil, nil)
+// withoutHandle is the payload of an entry-only operation without its `handle`: the facade that serves it pins the handle itself.
+func withoutHandle(payload []byte) []byte {
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &members); err != nil {
+		return payload
 	}
-	var envelope struct {
-		Ok    bool            `json:"ok"`
-		Data  json.RawMessage `json:"data"`
-		Error string          `json:"error"`
-		Code  string          `json:"code"`
+	delete(members, "handle")
+	out, err := json.Marshal(members)
+	if err != nil {
+		return payload
 	}
-	if err := json.Unmarshal([]byte(text), &envelope); err != nil {
-		return nil, err
-	}
-	if !envelope.Ok {
-		return nil, ish.NewError(envelope.Error, envelope.Code, nil, nil)
-	}
-	var data any
-	err := decodeJSON(string(envelope.Data), &data)
-	return data, err
+	return out
 }
 
 // Invoke runs one operation through the typed client method the SDK generated for it.
 func (c *IshClient) Invoke(op string, payload any) (map[string]any, error) {
-	if op == "mcp.transport.close" || op == "events.durable_mailbox.close" {
-		op = "handle.close"
-	}
 	call, ok := typedCalls[op]
 	if !ok && op == "agent.run" {
 		call, ok = typedAgentRun, true
 	}
 	raw, err := encodeJSON(payload)
 	if err != nil {
-		return nil, ish.NewError(err.Error(), "invalid_argument", nil, nil)
+		return nil, ish.NewError(err.Error(), codeOf("invalid_argument"), nil, nil)
 	}
 	var response any
-	if ok {
-		response, err = call(c.c, []byte(raw))
+	if !ok {
+		return nil, fmt.Errorf("operation '%s' has no typed client method", op)
 	}
-	var notTyped typedDecodeError
-	if !ok || errors.As(err, &notTyped) {
-		response, err = rawInvoke(op, []byte(raw))
-	}
+	response, err = call(c.c, []byte(raw))
 	if err != nil {
 		return nil, err
 	}
@@ -161,11 +141,13 @@ func viaJSON[T any](value any) (T, error) {
 	if err != nil {
 		return out, err
 	}
-	return out, json.Unmarshal(raw, &out)
+	// The typed request keeps every number as it was written (an integer stays an integer); encoding/json would read it as a float.
+	return out, decodeJSON(string(raw), &out)
 }
 
 func hostToolHandler(execute func(ctx context.Context, args map[string]any) (any, error)) ish.ToolHandler {
-	return ish.BlockingToolHandler(func(ctx context.Context, _ string, arguments any) (any, error) {
+	return ish.ToolHandler{}.Blocking(func(_ string, arguments any, cancellation *ish.Cancellation) (any, error) {
+		ctx := contextOf(cancellation)
 		return execute(ctx, asMap(arguments))
 	})
 }
@@ -187,14 +169,14 @@ func (r AgentRunRequest) toSDK() (ish.AgentRunRequest, ish.AgentHandlers, error)
 		if err != nil {
 			return ish.AgentRunRequest{}, handlers, err
 		}
-		handlers.Tools = append(handlers.Tools, ish.HostTool{Descriptor: typed, Handler: hostToolHandler(t.Execute)})
+		handlers.Tools = append(handlers.Tools, ish.HostTool{Descriptor: &typed, Handler: ref(hostToolHandler(t.Execute))})
 	}
 	if len(operationTools) > 0 {
 		members["tools"] = append(asSlice(members["tools"]), operationTools...)
 	}
 	for _, s := range r.Subagents {
 		descriptor := ish.HostSubagentDescriptor{Name: ref(s.Name), Description: ref(s.Description), ReturnDirect: s.ReturnDirect, RequiresApproval: s.RequiresApproval}
-		handlers.HostSubagents = append(handlers.HostSubagents, ish.HostSubagent{Descriptor: descriptor, Handler: hostToolHandler(s.HostExecute)})
+		handlers.HostSubagents = append(handlers.HostSubagents, ish.HostSubagent{Descriptor: &descriptor, Handler: ref(hostToolHandler(s.HostExecute))})
 	}
 	request, err := viaJSON[ish.AgentRunRequest](members)
 	if err != nil {
@@ -210,7 +192,7 @@ func (r AgentRunRequest) toSDK() (ish.AgentRunRequest, ish.AgentHandlers, error)
 		request.ReasoningEffort = r.ReasoningEffort
 	}
 	if r.PolicyDecision != nil {
-		policy := ish.BlockingPolicyDecisionHandler(func(_ context.Context, request any) (any, error) { return r.PolicyDecision(asMap(request)) })
+		policy := ish.PolicyDecisionHandler{}.Blocking(func(request any, _ *ish.Cancellation) (any, error) { return r.PolicyDecision(asMap(request)) })
 		handlers.PolicyDecision = &policy
 	}
 	if r.Lifecycle != nil {
@@ -223,7 +205,8 @@ func (r AgentRunRequest) toSDK() (ish.AgentRunRequest, ish.AgentHandlers, error)
 
 // lifecycleHandler is a host lifecycle hook given Rust's request as a JSON map; the context it answers with replaces the run's (none: nil).
 func lifecycleHandler(f func(context.Context, map[string]any) (any, bool, error)) ish.LifecycleHandler {
-	return ish.BlockingLifecycleHandler(func(ctx context.Context, request ish.LifecycleRequest) (any, error) {
+	return ish.LifecycleHandler{}.Blocking(func(request ish.LifecycleRequest, cancellation *ish.Cancellation) (any, error) {
+		ctx := contextOf(cancellation)
 		answer, replace, err := f(ctx, modelMap(request))
 		if !replace {
 			return nil, err
@@ -232,26 +215,25 @@ func lifecycleHandler(f func(context.Context, map[string]any) (any, bool, error)
 	})
 }
 
-// undecodable is the verdict of Rust on a request the typed SDK cannot hold (see typedDecodeError); the decode failure when Rust accepts it.
-func undecodable(req AgentRunRequest, decodeErr error) error {
-	raw, err := encodeJSON(req.AdditionalProperties)
-	if err != nil {
-		return decodeErr
-	}
-	if _, rustErr := rawInvoke("agent.run", []byte(raw)); rustErr != nil {
-		return rustErr
-	}
-	return decodeErr
-}
+func undecodable(_ AgentRunRequest, decodeErr error) error { return decodeErr }
 
 func (c *IshClient) Run(ctx context.Context, req AgentRunRequest) (map[string]any, error) {
 	request, handlers, err := req.toSDK()
 	if err != nil {
 		return nil, undecodable(req, err)
 	}
-	response, err := c.c.AgentRun(ctx, request, handlers)
+	var response ish.AgentRunResponse
+	if asyncRuns {
+		response, err = c.c.AgentRunAsync(request, handlers, nil).Wait()
+	} else {
+		response, err = c.c.AgentRun(request, handlers, nil)
+	}
 	return decodeRunResponse(&response, err)
 }
+
+// asyncRuns makes Run use the async form: a blocking call serves one handler at a time (Rust decides), so a case that
+// proves tool calls running concurrently runs through the async form.
+var asyncRuns bool
 
 func (c *IshClient) Stream(ctx context.Context, req AgentRunRequest, onEvent func(map[string]any)) (map[string]any, error) {
 	request, handlers, err := req.toSDK()
@@ -263,7 +245,7 @@ func (c *IshClient) Stream(ctx context.Context, req AgentRunRequest, onEvent fun
 
 // streamAgent pulls every event of a streamed run (onEvent sees each as it arrives) and returns the run's response.
 func streamAgent(ctx context.Context, c ish.IshClient, request ish.AgentRunRequest, handlers ish.AgentHandlers, onEvent func(map[string]any)) (map[string]any, error) {
-	stream, err := c.AgentStream(ctx, request, handlers)
+	stream, err := c.AgentStream(request, handlers, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -273,15 +255,21 @@ func streamAgent(ctx context.Context, c ish.IshClient, request ish.AgentRunReque
 			failure = err
 			break
 		}
-		onEvent(event)
+		onEvent(asMap(plain(event)))
 	}
 	result, resultErr := stream.Result()
-	_ = stream.Close()
+	closeErr := stream.Close()
 	if failure != nil {
 		return nil, failure
 	}
-	if resultErr != nil || result == nil {
+	if resultErr != nil {
 		return nil, resultErr
+	}
+	if closeErr != nil {
+		return nil, closeErr
+	}
+	if result == nil {
+		return nil, nil
 	}
 	return decodeRunResponse(result, nil)
 }
@@ -335,23 +323,22 @@ func decodeWasi(r *ish.SandboxWasmExecuteResponse) wasiResult {
 	if r == nil {
 		return wasiResult{}
 	}
-	out, _ := base64.StdEncoding.DecodeString(r.StdoutB64)
-	errb, _ := base64.StdEncoding.DecodeString(r.StderrB64)
+	out, _ := base64.StdEncoding.DecodeString(val(r.StdoutB64))
+	errb, _ := base64.StdEncoding.DecodeString(val(r.StderrB64))
 	code := 0
 	if r.ExitCode != nil {
 		code = int(*r.ExitCode)
 	}
-	return wasiResult{ExitCode: code, TimedOut: r.TimedOut, OutputTruncated: r.OutputTruncated, Stdout: out, Stderr: errb}
+	return wasiResult{ExitCode: code, TimedOut: val(r.TimedOut), OutputTruncated: val(r.OutputTruncated), Stdout: out, Stderr: errb}
 }
 
-// persistence.telemetry publishes an open response schema, so its payload is read from Extra.
+// persistence.telemetry answers with typed members; the conformance runner compares plain data.
 func telemetryDiagnostics(s *ish.PersistenceStore) ([]any, error) {
 	res, err := s.Diagnostics(ish.PersistenceTelemetryRequest{})
 	if err != nil {
 		return nil, err
 	}
-	rows, _ := res.Extra["diagnostics"].([]any)
-	return rows, nil
+	return asSlice(plain(res.Diagnostics)), nil
 }
 
 func telemetryLatency(s *ish.PersistenceStore) (map[string]any, error) {
@@ -359,7 +346,7 @@ func telemetryLatency(s *ish.PersistenceStore) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return res.Extra, nil
+	return asMap(plain(res)), nil
 }
 
 // hid is the handle a facade is bound to (the probes only read a handle of an open class).
@@ -374,18 +361,31 @@ func typedAgentRun(c ish.IshClient, payload []byte) (any, error) {
 	if err := decodeRequest(payload, &request); err != nil {
 		return nil, err
 	}
-	return c.AgentRun(context.Background(), request, ish.AgentHandlers{})
+	return c.AgentRun(request, ish.AgentHandlers{}, nil)
 }
 
-// rawProbe runs one operation and returns Rust's answer as an object exactly as given (no typed decode between).
-func rawProbe(client *IshClient, op string, payload map[string]any) (map[string]any, error) {
-	raw, err := encodeJSON(payload)
-	if err != nil {
-		return nil, ish.NewError(err.Error(), "invalid_argument", nil, nil)
+// contextOf is the context.Context form of the cancellation a handler receives (the runner's own helpers take a context).
+func contextOf(cancellation *ish.Cancellation) context.Context {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancellation.OnCancel(cancel)
+	return ctx
+}
+
+// cancellationOf is the SDK cancellation that fires when ctx is done (nil for a context that never is).
+func cancellationOf(ctx context.Context) *ish.Cancellation {
+	if ctx.Done() == nil {
+		return nil
 	}
-	data, err := rawInvoke(op, []byte(raw))
-	if err != nil {
-		return nil, err
+	cancellation := ish.NewCancellation()
+	context.AfterFunc(ctx, cancellation.Cancel)
+	return cancellation
+}
+
+// val is the value of an optional member (the zero value when it is unset).
+func val[T any](p *T) T {
+	var zero T
+	if p == nil {
+		return zero
 	}
-	return asMap(data), nil
+	return *p
 }

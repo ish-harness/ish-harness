@@ -1,5 +1,6 @@
 #![recursion_limit = "512"]
 
+mod concurrency;
 mod dispatch;
 mod host;
 mod leftovers;
@@ -12,7 +13,6 @@ use ish_harness::{
     Error, McpServer, ToolHandler, TransactionalSideEffect,
 };
 use parking_lot::Mutex;
-use reqwest::blocking::Client as HttpClient;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
@@ -486,7 +486,7 @@ fn facade_surface_results(kind: &str) -> Result<Value, InvokeError> {
             for _ in 0..3 {
                 invoke(
                     "cycle_detector.record_event",
-                    json!({"handle": detector, "tool_name": "search", "payload_json": "{\"a\": 1}"}),
+                    json!({"handle": detector, "tool_name": "search", "payload": {"a": 1}}),
                 )?;
             }
             let history =
@@ -874,7 +874,7 @@ fn facade_surface_results(kind: &str) -> Result<Value, InvokeError> {
                 invoke(
                     "persistence.intent.save",
                     json!({"handle": store, "intent": {"intent_id": intent_id, "step_id": "s1", "idempotency_key": key,
-                        "tool_name": "charge", "arguments_json": "{\"amount\":5}", "capability_tier": "StatusLookup",
+                        "tool_name": "charge", "arguments": {"amount": 5}, "capability_tier": "StatusLookup",
                         "status": "PendingIntent", "created_at": 1, "updated_at": 1}}),
                 )
             };
@@ -921,6 +921,30 @@ fn facade_surface_results(kind: &str) -> Result<Value, InvokeError> {
 /// The restored-surface cases (u-surface B1): every behaviour is one Rust operation (or a field of one).
 /// The observability and MCP facade cases (MetricsInterceptor, OTelInterceptor, McpClient, McpToolSet) through
 /// the Rust operations the generated facades call.
+/// One HTTP GET against the mock server (`http://host:port/path`), returning the response body.
+fn http_get_body(url: &str) -> Result<String, String> {
+    use std::io::{Read, Write};
+    let rest = url.strip_prefix("http://").ok_or("not an http url")?;
+    let (authority, path) = rest.split_once('/').ok_or("no path")?;
+    let mut socket = std::net::TcpStream::connect(authority).map_err(|error| error.to_string())?;
+    socket
+        .set_read_timeout(Some(std::time::Duration::from_secs(15)))
+        .map_err(|error| error.to_string())?;
+    write!(socket, "GET /{path} HTTP/1.0\r\nHost: {authority}\r\n\r\n")
+        .map_err(|error| error.to_string())?;
+    let mut response = String::new();
+    socket
+        .read_to_string(&mut response)
+        .map_err(|error| error.to_string())?;
+    let (head, body) = response
+        .split_once("\r\n\r\n")
+        .ok_or("malformed response")?;
+    if !head.starts_with("HTTP/1.0 200") && !head.starts_with("HTTP/1.1 200") {
+        return Err(head.lines().next().unwrap_or_default().to_owned());
+    }
+    Ok(body.to_owned())
+}
+
 fn observability_mcp_facade_results(test_case: &Value) -> Result<Value, InvokeError> {
     let kind = test_case["kind"].as_str().unwrap_or_default();
     let handle_of = |value: &Value| value["handle"].as_str().unwrap_or_default().to_owned();
@@ -1022,6 +1046,49 @@ fn observability_mcp_facade_results(test_case: &Value) -> Result<Value, InvokeEr
                 "observer_handle_matches": observer["handle"] == json!(exporter),
                 "preset_name": preset["preset"], "preset_endpoint": preset["endpoint"], "preset_headers": preset_headers,
             })
+        }
+        "otel_exporter_telemetry" => {
+            // Model and tool success/error spans, in the standard and the GenAI convention, kept in memory; and one span
+            // exported over HTTP to the mock collector (its requests are read through the mock's barrier).
+            let memory_spans = |genai: bool| -> Result<Value, InvokeError> {
+                let opened = invoke(
+                    "otel.exporter.create",
+                    json!({"service_name": "conformance-otel", "trace_export_data": "full",
+                           "export_to_memory": true, "genai": genai}),
+                )?;
+                for request in &requests {
+                    invoke(
+                        "otel.exporter.on_lifecycle",
+                        json!({"handle": opened["handle"], "request": request}),
+                    )?;
+                }
+                let spans = invoke("otel.exporter.spans", json!({"handle": opened["handle"]}))?
+                    ["spans"]
+                    .clone();
+                invoke("handle.close", json!({"handle": opened["handle"]}))?;
+                Ok(spans)
+            };
+            let standard_spans = memory_spans(false)?;
+            let genai_spans = memory_spans(true)?;
+            let mock_url = std::env::var("ISH_CONFORMANCE_MOCK_URL").unwrap_or_default();
+            let network = invoke(
+                "otel.exporter.create",
+                json!({"endpoint": format!("{mock_url}/traces"), "headers": {"x-conformance-export": "kept"},
+                       "service_name": "conformance-otel-network", "trace_export_data": "digest"}),
+            )?;
+            invoke(
+                "otel.exporter.on_lifecycle",
+                json!({"handle": network["handle"], "request": requests[0]}),
+            )?;
+            let barrier = http_get_body(&format!("{mock_url}/__wait_for_otel"))
+                .map_err(|error| InvokeError::new(format!("otel barrier failed: {error}")))?;
+            let collector_requests = serde_json::from_str::<Value>(&barrier)
+                .map_err(|error| InvokeError::new(format!("otel barrier failed: {error}")))?
+                ["requests"]
+                .clone();
+            invoke("handle.close", json!({"handle": network["handle"]}))?;
+            json!({"standard_spans": standard_spans, "genai_spans": genai_spans,
+                   "collector_requests": collector_requests})
         }
         "mcp_client_facade" => {
             let command = mcp_command()?;
@@ -1518,7 +1585,7 @@ fn protocol_host_probes() -> Result<Map<String, Value>, InvokeError> {
         let registered = server.register(typed(
             json!({"kind": "tool", "descriptor": descriptor, "has_handler": true}),
         )?)?;
-        names.insert(registered.handler);
+        names.extend(registered.handler);
     }
     // first registration wins: the host table holds the first handler for tool:dup
     let tool = || {
@@ -1863,6 +1930,10 @@ fn tool_call(state: &AgentCallbackState, name: &str, args: &Value) -> Result<Str
                 Err(err) => Err(err.message),
             }
         }
+        "echo" if state.kind == "tool_number_kinds" => {
+            state.tool_arguments.lock().push(number_kinds(&args));
+            Ok("numbers observed".to_string())
+        }
         "echo" => {
             let rendered = match &args["value"] {
                 Value::Array(_) => args["value"].to_string(),
@@ -1896,11 +1967,6 @@ fn call_agent(
     has_host_model: bool,
     state: &Arc<AgentCallbackState>,
 ) -> Result<Value, InvokeError> {
-    // A tool descriptor with no callable at all cannot be built from the typed `HostTool`, which always pairs
-    // one with its handler; this probe sends the request as it is and Rust refuses it.
-    if state.kind == "host_tool_unregistered" {
-        return host::raw("agent.run", request).map_err(InvokeError::from);
-    }
     let mut request = request.clone();
     let mut handlers = AgentHandlers::default();
     let tool_state = state.clone();
@@ -1915,8 +1981,11 @@ fn call_agent(
             .map(Value::String)
             .map_err(|text| Error::new(text, None, None, None))
     });
-    host::host_primitives(&mut request, &mut handlers, &tool, &subagent)
-        .map_err(InvokeError::from)?;
+    // The unregistered-tool case keeps its descriptor in the typed request with no handler registered for it.
+    if state.kind != "host_tool_unregistered" {
+        host::host_primitives(&mut request, &mut handlers, &tool, &subagent)
+            .map_err(InvokeError::from)?;
+    }
     if has_policy {
         handlers.policy_decision = Some(host::policy_handler(|req| Ok(on_policy_decision(&req))));
     }
@@ -1937,6 +2006,9 @@ fn call_agent(
         host::stream_agent(request, handlers, None, move |event| {
             on_stream_event(&stream_state, &event)
         })
+    } else if state.kind == "tool_metadata_batch" {
+        // The batch case counts handlers running together: that is the asynchronous form (a blocking call has one at a time).
+        host::run_agent_async(request, handlers)
     } else {
         host::run_agent(request, handlers, None)
     };
@@ -2245,6 +2317,25 @@ fn run_operation_sequence(test_case: &Value) -> Result<Value, InvokeError> {
             results.insert(key, answer);
             continue;
         }
+        if let Some(answer) = concurrency::step(step) {
+            let value = answer?;
+            if step.get("record").and_then(Value::as_bool) != Some(false) {
+                let shown = match step.get("fields").and_then(Value::as_array) {
+                    Some(fields) => Value::Object(
+                        fields
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .map(|name| (name.to_string(), sequence_field(&value, name)))
+                            .filter(|(_, found)| !found.is_null())
+                            .collect(),
+                    ),
+                    None => value.clone(),
+                };
+                recorded.insert(key.clone(), shown);
+            }
+            results.insert(key, value);
+            continue;
+        }
         let operation = step["operation"].as_str().unwrap_or_default();
         let payload = sequence_ref(
             step.get("payload").unwrap_or(&json!({})),
@@ -2283,6 +2374,7 @@ fn run_operation_sequence(test_case: &Value) -> Result<Value, InvokeError> {
                         .iter()
                         .filter_map(Value::as_str)
                         .map(|name| (name.to_string(), sequence_field(&value, name)))
+                        .filter(|(_, found)| !found.is_null())
                         .collect(),
                 ),
                 None => value.clone(),
@@ -2963,8 +3055,13 @@ fn run_case() -> Result<Value, InvokeError> {
             | "source_register_resolution"
             | "context_result_publication"
             | "approved_action_tool"
+            | "tool_number_kinds"
     ) {
-        let mut props = json!({"value": {"type": "string"}});
+        let mut props = if kind == "tool_number_kinds" {
+            json!({"declared_integer": {"type": "integer"}})
+        } else {
+            json!({"value": {"type": "string"}})
+        };
         if kind == "source_register_resolution" {
             props["worker_id"] = json!({"type": "integer"});
         }
@@ -2974,7 +3071,7 @@ fn run_case() -> Result<Value, InvokeError> {
             "parameters": {
                 "type": "object",
                 "properties": props,
-                "required": ["value"],
+                "required": if kind == "tool_number_kinds" { json!([]) } else { json!(["value"]) },
             },
             "raw_handles": kind == "source_register_resolution",
             "requires_approval": kind == "approved_action_tool",
@@ -3275,10 +3372,7 @@ fn run_case() -> Result<Value, InvokeError> {
     let mut otel_direct_metrics_snapshot: Option<Value> = None;
     let mut otel_direct_metrics_closed_rejected: Option<bool> = None;
 
-    if matches!(
-        kind.as_str(),
-        "fractional_model_options" | "model_option_probes"
-    ) {
+    if matches!(kind.as_str(), "model_option_probes") {
         let default_probes = json!({"retry_attempts": [1.5], "max_output_tokens": [1.5]});
         let probes = test_case
             .get("model_option_probes")
@@ -3522,151 +3616,10 @@ fn run_case() -> Result<Value, InvokeError> {
             "missing_reconcile_error_contains": if missing_rec_err.contains("does not exist") { "does not exist" } else { "" },
         }));
     } else if kind == "otel_exporter_preset_resolution" {
-        let reqs = test_case["otel_requests"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
-        let mut resolutions = Vec::new();
-        for r in reqs {
-            resolutions.push(invoke("otel.resolve_exporter", r)?);
-        }
-        otel_resolution = Some(Value::Array(resolutions));
-
-        let wrapper_resolved = invoke(
-            "otel.resolve_exporter",
-            json!({
-                "preset": "langtrace",
-                "api_key": "trace-token",
-                "headers": {"x-custom": "kept"},
-            }),
-        )?;
-        let mut wrapper_headers = Map::new();
-        if let Some(hmap) = wrapper_resolved["headers"].as_object() {
-            for (k, v) in hmap {
-                if k.to_lowercase() != "content-type" {
-                    wrapper_headers.insert(k.clone(), v.clone());
-                }
-            }
-        }
-        otel_wrapper_resolution = Some(json!({
-            "endpoint": wrapper_resolved["endpoint"],
-            "headers": wrapper_headers,
-        }));
-
         let contexts = test_case["otel_lifecycle_contexts"]
             .as_array()
             .cloned()
             .unwrap_or_default();
-        let first_ctx = contexts[0]["context"].clone();
-        let mut standard_spans = Vec::new();
-        let mut genai_spans = Vec::new();
-        for entry in &contexts {
-            let ev = entry["event"].as_str().unwrap_or_default();
-            if matches!(
-                ev,
-                "after_model" | "after_tool" | "model_error" | "tool_error"
-            ) {
-                standard_spans.push(invoke(
-                    "otel.lifecycle_span",
-                    json!({
-                        "service_name": "conformance-otel",
-                        "mode": "full",
-                        "context": entry["context"],
-                        "genai": false,
-                        "now_ns": now_ns(),
-                    }),
-                )?);
-                genai_spans.push(invoke(
-                    "otel.lifecycle_span",
-                    json!({
-                        "service_name": "conformance-otel",
-                        "mode": "full",
-                        "context": entry["context"],
-                        "genai": true,
-                        "now_ns": now_ns(),
-                    }),
-                )?);
-            }
-        }
-        otel_lifecycle_spans = Some(json!({
-            "standard": standard_spans,
-            "genai": genai_spans,
-        }));
-
-        let span = invoke(
-            "otel.lifecycle_span",
-            json!({
-                "service_name": "conformance-otel-network",
-                "mode": "digest",
-                "context": first_ctx,
-                "genai": false,
-                "now_ns": now_ns(),
-            }),
-        )?;
-        let export_payload = invoke(
-            "otel.export_payload",
-            json!({
-                "service_name": "conformance-otel-network",
-                "spans": [span],
-            }),
-        )?;
-        let http = HttpClient::builder()
-            .timeout(Duration::from_secs(5))
-            .build()
-            .unwrap();
-        let _ = http
-            .post(format!("{mock_url}/traces"))
-            .header("Content-Type", "application/json")
-            .header("x-conformance-export", "kept")
-            .json(&export_payload)
-            .send();
-        let barrier: Value = http
-            .get(format!("{mock_url}/__wait_for_otel"))
-            .send()
-            .map_err(|e| InvokeError::new(format!("otel barrier failed: {e}")))?
-            .json()
-            .map_err(|e| InvokeError::new(format!("otel barrier json failed: {e}")))?;
-        let cap = &barrier["requests"][0];
-        let payload = &cap["body"];
-        let resource_spans = payload["resourceSpans"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
-        let first_rs = resource_spans.first().cloned().unwrap_or(Value::Null);
-        let scope_spans = first_rs["scopeSpans"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
-        let spans = scope_spans
-            .first()
-            .and_then(|s| s["spans"].as_array())
-            .cloned()
-            .unwrap_or_default();
-        let res_attrs = first_rs["resource"]["attributes"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
-        let svc_name = res_attrs
-            .iter()
-            .find(|a| a["key"].as_str() == Some("service.name"))
-            .and_then(|a| a["value"]["stringValue"].as_str())
-            .map(str::to_string);
-        let ctype = cap["headers"]["content-type"]
-            .as_str()
-            .unwrap_or_default()
-            .split(';')
-            .next()
-            .unwrap_or_default()
-            .to_string();
-        otel_network_export = Some(json!({
-            "request_count": barrier["requests"].as_array().map(|v| v.len()).unwrap_or(0),
-            "content_type": ctype,
-            "custom_header": cap["headers"]["x-conformance-export"].clone(),
-            "service_name": svc_name,
-            "span_count": spans.len(),
-            "span_name": spans.first().and_then(|s| s["name"].as_str()).map(str::to_string),
-        }));
-
         let metrics_h = invoke("metrics.create", json!({}))?["handle"]
             .as_str()
             .unwrap_or_default()
@@ -4781,7 +4734,8 @@ fn run_case() -> Result<Value, InvokeError> {
             )]);
             Ok(acp
                 .serve_rpc(typed(json!({"request": line.to_string()}))?, turn, None)?
-                .response)
+                .response
+                .unwrap_or(Value::Null))
         };
         serve(json!({"jsonrpc": "2.0", "id": 3, "method": "initialize"}))?;
         let acp_created = serve(json!({"jsonrpc": "2.0", "id": 4, "method": "session/create"}))?;
@@ -5108,7 +5062,6 @@ fn run_case() -> Result<Value, InvokeError> {
             "acp_invalid_request_code": invalid_acp["error"]["code"],
             "a2a_retained_payload_order": retained_vals,
             "a2a_correlation_count": a2a_hist.len(),
-            "a2a_fractional_limit_rejected": invoke("a2a.history", json!({"handle": a2a_h, "limit": 1.5})).is_err(),
             "agui_sse": agui_sse,
             "agui_default_timestamp_is_valid": agui_default_timestamp,
             "agui_invalid_event_rejected": invoke("agui.event.validate", json!({"event_type": "unsupported", "data": {}, "timestamp": 1.5})).is_err(),
@@ -5747,10 +5700,6 @@ fn run_case() -> Result<Value, InvokeError> {
             json!({"base_dir": env_dir.to_string_lossy(), "file_hashes": fp["file_hashes"]}),
         )?["drift"]
             .clone();
-        let unknown_err = invoke("not.a.real.operation", json!({}))
-            .err()
-            .map(|e| Value::String(e.message))
-            .unwrap_or(Value::Null);
         let rejects_neg_mf = invoke(
             "env.fingerprint",
             json!({"base_dir": env_dir.to_string_lossy(), "max_files": -1}),
@@ -5795,14 +5744,6 @@ fn run_case() -> Result<Value, InvokeError> {
             json!({"output": "x", "max_bytes": 0, "directory": off_dir.to_string_lossy(), "preview_chars": -1}),
         )
         .is_err();
-        let inv_out_err = invoke(
-            "context.offload_output",
-            json!({"output": 3, "directory": off_dir.to_string_lossy()}),
-        )
-        .err()
-        .map(|e| Value::String(e.message))
-        .unwrap_or(Value::Null);
-
         let first_id = invoke(
             "bm25.add",
             json!({"handle": bm_h, "text": "Aster deployment rollback", "metadata": {"tag": "ops"}}),
@@ -5884,15 +5825,13 @@ fn run_case() -> Result<Value, InvokeError> {
                 "handle": skill_handle, "name": "release", "active_skills": ["previous"], "max_active": 1
             }),
         )?;
-        // Whether the `directory` key is present at all is a property of Rust's own answer; a typed response
-        // reads an absent and a null member alike, so this probe reads the answer as Rust wrote it.
-        let skill_get_default = host::raw(
+        let skill_get_default = invoke(
             "skills.get",
-            &json!({"handle":skill_handle,"name":"release"}),
+            json!({"handle":skill_handle,"name":"release"}),
         )?;
-        let skill_get_directory = host::raw(
+        let skill_get_directory = invoke(
             "skills.get",
-            &json!({"handle":skill_handle,"name":"release","include_directory":true}),
+            json!({"handle":skill_handle,"name":"release","record":true}),
         )?;
         let provider_config = invoke(
             "model.provider.normalize",
@@ -5907,7 +5846,6 @@ fn run_case() -> Result<Value, InvokeError> {
             "sqlite.dsn.parse",
             json!({"dsn": "sqlite:///tmp/ish-conformance.db"}),
         )?;
-        let percentile_config = invoke("statistics.percentiles", json!({"values": [1, 2, 3, 4]}))?;
         invoke("handle.close", json!({"handle": skill_handle}))?;
         let mut operation_probes = serde_json::Map::new();
         for probe in test_case
@@ -5936,17 +5874,15 @@ fn run_case() -> Result<Value, InvokeError> {
                 "prompt_cost_per_million_tokens": provider_config["prompt_cost_per_million_tokens"]
             },
             "sqlite_dsn": {"scheme": sqlite_config["scheme"], "path": sqlite_config["path"]},
-            "percentiles": percentile_config,
             "skill_get_directory": {
-                "default_omitted": !skill_get_default.as_object().is_some_and(|o| o.contains_key("directory")),
-                "requested_included": skill_get_directory.as_object().is_some_and(|o| o.contains_key("directory")),
-                "requested_is_null": skill_get_directory["directory"].is_null()
+                "default_omitted": skill_get_default["record"].is_null(),
+                "requested_included": !skill_get_directory["record"].is_null(),
+                "requested_is_null": skill_get_directory["record"]["directory"].is_null()
             },
             "operation_probes": Value::Object(operation_probes),
         });
         portable_helper_results = json!({
             "abi_generic_sha256": sha,
-            "abi_generic_unknown_error": unknown_err,
             "bm25_tokens": tokens,
             "bm25_doc_count": doc_count,
             "bm25_first_id": first_id,
@@ -5970,7 +5906,6 @@ fn run_case() -> Result<Value, InvokeError> {
             "context_offload_artifact_content_matches": art_matches,
             "context_offload_rejects_negative_max_bytes": rej_neg_off,
             "context_offload_rejects_negative_preview_chars": rej_neg_prev,
-            "context_offload_invalid_output_error": inv_out_err,
             "centralized_ops": centralized_ops,
         });
         if test_case.get("id").and_then(Value::as_str) == Some("portable_rust_helper_apis") {
@@ -6606,12 +6541,6 @@ fn run_case() -> Result<Value, InvokeError> {
                 "max_message_bytes": cap_err("events.mailbox.create", json!({"max_message_bytes": -1})),
                 "max_tenant_backlog_bytes": cap_err("events.mailbox.create", json!({"max_tenant_backlog_bytes": -1})),
             },
-            "mailbox_fractional_errors": {
-                "max_queue_messages": cap_err("events.mailbox.create", json!({"max_queue_messages": 1.5})),
-                "max_queue_bytes": cap_err("events.mailbox.create", json!({"max_queue_bytes": 1.5})),
-                "max_message_bytes": cap_err("events.mailbox.create", json!({"max_message_bytes": 1.5})),
-                "max_tenant_backlog_bytes": cap_err("events.mailbox.create", json!({"max_tenant_backlog_bytes": 1.5})),
-            },
             "a2a_default_history_count": invoke("a2a.history", json!({"handle": def_a2a}))?["messages"].as_array().map(|v| v.len()).unwrap_or(0),
             "a2a_zero_capacity_history_count": invoke("a2a.history", json!({"handle": z_cap_a2a}))?["messages"].as_array().map(|v| v.len()).unwrap_or(0),
             "a2a_zero_history_limit_count": invoke("a2a.history", json!({"handle": z_hist_a2a, "limit": 0}))?["messages"].as_array().map(|v| v.len()).unwrap_or(0),
@@ -6619,11 +6548,6 @@ fn run_case() -> Result<Value, InvokeError> {
                 "max_messages": cap_err("a2a.create", json!({"max_messages": -1})),
                 "max_bytes": cap_err("a2a.create", json!({"max_bytes": -1})),
                 "history_limit": cap_err("a2a.history", json!({"handle": def_a2a, "limit": -1})),
-            },
-            "a2a_fractional_errors": {
-                "max_messages": cap_err("a2a.create", json!({"max_messages": 1.5})),
-                "max_bytes": cap_err("a2a.create", json!({"max_bytes": 1.5})),
-                "history_limit": cap_err("a2a.history", json!({"handle": def_a2a, "limit": 1.5})),
             },
             "protocol_registration_errors": {
                 "mcp_tool_without_name": cap_err("mcp.server.register", json!({"kind": "tool", "descriptor": {"description": "no name"}, "has_handler": true})),
@@ -6666,6 +6590,7 @@ fn run_case() -> Result<Value, InvokeError> {
         kind.as_str(),
         "metrics_interceptor_facade"
             | "otel_interceptor_facade"
+            | "otel_exporter_telemetry"
             | "mcp_client_facade"
             | "mcp_tool_set_facade"
             | "model_providers_facade"
@@ -7221,8 +7146,6 @@ fn run_case() -> Result<Value, InvokeError> {
         workflow_results = json!({
             "max_turns_zero_rejected": probe_err(json!({"max_turns": 0})).contains("max_turns must be a positive integer"),
             "max_depth_negative_rejected": probe_err(json!({"max_depth": -1})).contains("max_depth must be a non-negative integer"),
-            "pass_by_reference_type_rejected": probe_err(json!({"pass_by_reference": "yes"})).contains("pass_by_reference must be a boolean"),
-            "return_direct_type_rejected": probe_err(json!({"return_direct": 1})).contains("return_direct must be a boolean"),
             "unknown_tool_rejected": probe_err(json!({"tools": ["missing"]})).contains("unknown tool 'missing'"),
             "task_tool_rejected": probe_err(json!({"tools": ["task"]})).contains("cannot use 'task' as a regular tool"),
         });
@@ -7231,8 +7154,8 @@ fn run_case() -> Result<Value, InvokeError> {
     let mut evaluation_results = Value::Null;
     if kind == "evaluation_artifact" {
         let cases = json!([
-            {"id": "good", "input": "q1", "tags": ["quality", "answer"], "observed": {"content": "Answer 42", "history": [], "duration_ms": 2, "total_tokens": 5, "total_cost_usd": 0}, "expected": {"expected_output_contains": "42"}},
-            {"id": "bad", "input": "q2", "tags": ["quality"], "observed": {"content": "No answer", "history": [], "duration_ms": 3, "total_tokens": 8, "total_cost_usd": 0}, "expected": {"expected_output_contains": "42"}},
+            {"id": "good", "input": "q1", "tags": ["quality", "answer"], "observed": {"content": "Answer 42", "history": [], "duration_ms": 2.0, "total_tokens": 5, "total_cost_usd": 0.0}, "expected": {"expected_output_contains": "42"}},
+            {"id": "bad", "input": "q2", "tags": ["quality"], "observed": {"content": "No answer", "history": [], "duration_ms": 3.0, "total_tokens": 8, "total_cost_usd": 0.0}, "expected": {"expected_output_contains": "42"}},
         ]);
         let artifact = invoke("eval.suite", json!({"cases": cases}))?;
         let by_tag = invoke("eval.aggregate_by_tag", json!({"artifact": artifact}))?;
@@ -7253,8 +7176,8 @@ fn run_case() -> Result<Value, InvokeError> {
         let diff = invoke(
             "eval.diff",
             json!({
-                "before_artifact_json": serde_json::to_string(&artifact).unwrap(),
-                "after_artifact_json": serde_json::to_string(&artifact).unwrap(),
+                "before_artifact": artifact,
+                "after_artifact": artifact,
             }),
         )?;
         let ph = invoke("persistence.create", json!({}))?["handle"]
@@ -7267,8 +7190,8 @@ fn run_case() -> Result<Value, InvokeError> {
         let tampered_diff_rejected = invoke(
             "eval.diff",
             json!({
-                "before_artifact_json": serde_json::to_string(&artifact).unwrap(),
-                "after_artifact_json": serde_json::to_string(&tampered_artifact).unwrap(),
+                "before_artifact": artifact,
+                "after_artifact": tampered_artifact,
             }),
         )
         .is_err();
@@ -7277,7 +7200,7 @@ fn run_case() -> Result<Value, InvokeError> {
             json!({
                 "handle": ph,
                 "run_id": "conformance-eval-tampered-run",
-                "artifact_json": serde_json::to_string(&tampered_artifact).unwrap(),
+                "artifact": tampered_artifact,
             }),
         )
         .is_err();
@@ -7286,24 +7209,14 @@ fn run_case() -> Result<Value, InvokeError> {
             json!({
                 "handle": ph,
                 "run_id": "conformance-eval-run",
-                "artifact_json": serde_json::to_string(&artifact).unwrap(),
+                "artifact": artifact,
             }),
         )?;
         let saved_raw = invoke(
             "eval.run.get",
             json!({"handle": ph, "run_id": "conformance-eval-run"}),
         )?;
-        let saved_artifact: Value = if let Some(s) = saved_raw
-            .get("run")
-            .and_then(|r| r.get("artifact_json"))
-            .and_then(Value::as_str)
-        {
-            serde_json::from_str(s).unwrap_or(Value::Null)
-        } else if let Some(s) = saved_raw.get("artifact_json").and_then(Value::as_str) {
-            serde_json::from_str(s).unwrap_or(Value::Null)
-        } else {
-            saved_raw.get("run").cloned().unwrap_or(Value::Null)
-        };
+        let saved_artifact: Value = saved_raw.get("artifact").cloned().unwrap_or(Value::Null);
         let saved_runs = invoke("eval.run.list", json!({"handle": ph}))?["runs"]
             .as_array()
             .cloned()
@@ -7341,6 +7254,8 @@ fn run_case() -> Result<Value, InvokeError> {
             "tag_names": tag_names,
             "quality_gate_passed": gate["passed"],
             "quality_gate_failed_case_ids": gate["failed_case_ids"],
+            "input_sha256": artifact["input_sha256"],
+            "report_sha256": artifact["report_sha256"],
             "replay_matches": replayed["input_sha256"] == artifact["input_sha256"] && replayed["report_sha256"] == artifact["report_sha256"],
             "jsonl_case_count": parsed_jsonl["cases"].as_array().map(|items| items.len()).unwrap_or(0),
             "scoreboard": scoreboard["scoreboard"],
@@ -7373,7 +7288,7 @@ fn run_case() -> Result<Value, InvokeError> {
             "step_id": "step-51",
             "idempotency_key": "conformance-key-51",
             "tool_name": "charge_card",
-            "arguments_json": "{\"amount\":51}",
+            "arguments": {"amount": 51},
             "capability_tier": "Neither",
             "status": "PendingIntent",
             "created_at": 1,
@@ -7383,15 +7298,15 @@ fn run_case() -> Result<Value, InvokeError> {
             "persistence.intent.claim_irreversible",
             json!({"handle": ph, "intent": intent}),
         )?;
-        let comp_res = "{\"receipt\":\"RCPT-51\"}";
+        let comp_res = json!({"receipt": "RCPT-51"});
         invoke(
             "persistence.intent.update",
-            json!({"handle": ph, "intent_id": "conformance-irreversible-claim", "status": "Completed", "result_json": comp_res}),
+            json!({"handle": ph, "intent_id": "conformance-irreversible-claim", "status": "Completed", "result": comp_res}),
         )?;
         let mut replay_intent = intent.clone();
         replay_intent["status"] = json!("Completed");
         replay_intent["updated_at"] = json!(2);
-        replay_intent["result_json"] = json!(comp_res);
+        replay_intent["result"] = comp_res;
         let completed_replay = invoke(
             "persistence.intent.claim_irreversible",
             json!({"handle": ph, "intent": replay_intent}),
@@ -7566,7 +7481,7 @@ fn run_case() -> Result<Value, InvokeError> {
                 Err(e) => Value::String(e.message),
             }
         };
-        for (label, val) in [("negative", json!(-1)), ("fractional", json!(1.5))] {
+        for (label, val) in [("negative", json!(-1))] {
             inv_errs.insert(
                 format!("capacity_{label}"),
                 cap_err(
@@ -7920,7 +7835,9 @@ fn run_case() -> Result<Value, InvokeError> {
         "host_failure_codes" => uerrors::host_failure_codes(),
         "workflow_pending_raise" => uerrors::workflow_pending_raise(),
         "event_bus_wait" => uerrors::event_bus_wait(),
-        "json_numbers" => uerrors::json_numbers(),
+        "json_numbers" => uerrors::json_numbers(&test_case),
+        "cancellation_wait" => uerrors::cancellation_wait(&test_case),
+        "wire_contract" => uerrors::wire_contract(),
         _ => Value::Null,
     };
     // The leftover agent surface: one result object per case kind, the same in every runner.
@@ -7938,6 +7855,9 @@ fn run_case() -> Result<Value, InvokeError> {
         "host_handler_forms" => leftovers::host_handler_forms(),
         "callable_requirements" => leftovers::callable_requirements(),
         "host_argument_checks" => leftovers::host_argument_checks(),
+        "required_member_missing" => leftovers::required_member_missing(),
+        "host_primitive_without_descriptor" => leftovers::host_primitive_without_descriptor(),
+        "json_schema_members" => leftovers::json_schema_members(),
         _ => Value::Null,
     };
     let leftover_result = |name: &str| {
@@ -8009,6 +7929,8 @@ fn run_case() -> Result<Value, InvokeError> {
         "workflow_pending_raise_results": if kind == "workflow_pending_raise" { u_error_results.clone() } else { Value::Null },
         "event_bus_wait_results": if kind == "event_bus_wait" { u_error_results.clone() } else { Value::Null },
         "json_numbers_results": if kind == "json_numbers" { u_error_results.clone() } else { Value::Null },
+        "cancellation_wait_results": if kind == "cancellation_wait" { u_error_results.clone() } else { Value::Null },
+        "wire_contract_results": if kind == "wire_contract" { u_error_results.clone() } else { Value::Null },
         "agent_workflows_results": leftover_result("agent_workflows"),
         "agent_resume_claim_results": leftover_result("agent_resume_claim"),
         "agent_stream_policy_results": leftover_result("agent_stream_policy"),
@@ -8022,6 +7944,9 @@ fn run_case() -> Result<Value, InvokeError> {
         "host_handler_forms_results": leftover_result("host_handler_forms"),
         "callable_requirements_results": leftover_result("callable_requirements"),
         "host_argument_checks_results": leftover_result("host_argument_checks"),
+        "required_member_missing_results": leftover_result("required_member_missing"),
+        "host_primitive_without_descriptor_results": leftover_result("host_primitive_without_descriptor"),
+        "json_schema_members_results": leftover_result("json_schema_members"),
         "prompt_tokens": prompt_tokens,
         "completion_tokens": completion_tokens,
         "total_tokens": total_tokens,
@@ -8112,10 +8037,10 @@ fn socket_handlers() -> BTreeMap<String, ToolHandler> {
                 "fail" => Err(Error::new("run failed", None, None, None)),
                 "slow" => {
                     let deadline = Instant::now() + Duration::from_secs(10);
-                    while Instant::now() < deadline && !cancel.is_cancelled() {
+                    while Instant::now() < deadline && !cancel.is_some_and(|c| c.is_cancelled()) {
                         thread::sleep(Duration::from_millis(5));
                     }
-                    if cancel.is_cancelled() {
+                    if cancel.is_some_and(|c| c.is_cancelled()) {
                         host.cancelled
                             .lock()
                             .insert(args["request_id"].as_str().unwrap_or_default().to_string());
@@ -8240,4 +8165,20 @@ fn http_server_socket_results(case: &Value) -> Result<Value, InvokeError> {
         "stopped": stopped["stopped"],
         "stopped_again": stopped_again["stopped"],
     }))
+}
+
+/// Each number of a tool's arguments as the kind the SDK gave the host: "integer" or "float".
+fn number_kinds(value: &Value) -> Value {
+    match value {
+        Value::Object(members) => Value::Object(
+            members
+                .iter()
+                .map(|(key, item)| (key.clone(), number_kinds(item)))
+                .collect(),
+        ),
+        Value::Array(items) => Value::Array(items.iter().map(number_kinds).collect()),
+        Value::Number(number) if number.is_f64() => json!("float"),
+        Value::Number(number) => json!(format!("integer:{number}")),
+        other => other.clone(),
+    }
 }

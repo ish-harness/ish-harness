@@ -12,9 +12,12 @@ from java_util import BANNER, PKG, lit
 
 # The ish.h functions the runtime (describe/runtime.json) calls: the ABI version and the blocking call, the response free, the
 # spawn entry point of every completion call, the completion of a request, the cancellation tokens.
-CORE = ("ish_ffi_abi_version", "ish_ffi_call", "ish_ffi_free", "ish_ffi_spawn_completion", "ish_ffi_callback_complete", "ish_ffi_callback_fail",
-        "ish_ffi_callback_reject_async", "ish_ffi_callback_chunk", "ish_ffi_cancellation_token_create", "ish_ffi_cancellation_token_cancel_id",
-        "ish_ffi_cancellation_token_release")
+CORE = ("ish_ffi_abi_version", "ish_ffi_abi_check", "ish_ffi_call", "ish_ffi_free", "ish_ffi_spawn_completion", "ish_ffi_callback_complete",
+        "ish_ffi_callback_fail", "ish_ffi_callback_reject_async", "ish_ffi_callback_chunk", "ish_ffi_cancellation_token_create",
+        "ish_ffi_cancellation_token_cancel_id", "ish_ffi_cancellation_token_release", "ish_ffi_union_variant",
+        "ish_ffi_cancellation_token_is_cancelled_id", "ish_ffi_cancellation_token_live_count",
+        "ish_ffi_client_open", "ish_ffi_client_close", "ish_ffi_client_is_closed", "ish_ffi_client_require_open",
+        "ish_ffi_envelope_normalize", "ish_ffi_error_details")
 LAYOUT = {"const char *": "A", "char *": "A", "uint64_t": "ValueLayout.JAVA_LONG", "uint32_t": "ValueLayout.JAVA_INT", "int32_t": "ValueLayout.JAVA_INT",
           "ish_completion_callback": "A", "ish_stream_callback": "A", "void *": "A", "void": None}
 
@@ -82,13 +85,15 @@ final class Native {
 """ + """  private static final Linker LINKER = Linker.nativeLinker();
   private static final AddressLayout A = ValueLayout.ADDRESS;
 
-  // The library is pinned for the process lifetime: the Rust runtime owns threads that outlive any client.
-  private final Arena arena = Arena.global();
+  // The library is pinned for the process lifetime (the arena is never closed once the library is adopted): the Rust runtime owns threads that
+  // outlive any client. A library that fails to bind or to pass the ABI check is unloaded by closing its arena (open, unload).
+  private final Arena arena;
   private final SymbolLookup symbols;
   private final Map<Long, Session> sessions = new ConcurrentHashMap<>();
   private final AtomicLong keys = new AtomicLong();
   private final MemorySegment notifier;
 """ + f"""  private final MethodHandle abiVersion;
+  private final MethodHandle abiCheck;
   private final MethodHandle call;
   private final MethodHandle free;
   private final MethodHandle spawn;
@@ -99,14 +104,42 @@ final class Native {
   private final MethodHandle tokenCreate;
   private final MethodHandle tokenCancel;
   private final MethodHandle tokenRelease;
+  private final MethodHandle tokenIsCancelled;
+  private final MethodHandle tokenLiveCount;
+  private final MethodHandle unionVariant;
+  private final MethodHandle clientOpen;
+  private final MethodHandle clientClose;
+  private final MethodHandle clientIsClosed;
+  private final MethodHandle clientRequireOpen;
+  private final MethodHandle envelopeNormalize;
+  private final MethodHandle errorDetails;
   private final Map<String, MethodHandle> opens;
 
-  /** Loads the library at `path` (or a bare library name) and binds the entry points. */
-  Native(String path) {{
+  /** Loads the library at `path` (or a bare library name) and binds the entry points; whatever fails unloads it again. */
+  static Native open(String path) {{
+    Arena arena = Arena.ofShared();
+    try {{
+      return new Native(path, arena);
+    }} catch (Throwable error) {{
+      arena.close();
+      throw error;
+    }}
+  }}
+
+  /** Unloads a library that failed the ABI check: nothing of it stays in the process. */
+  void unload() {{
+    arena.close();
+  }}
+
+  private Native(String path, Arena arena) {{
+    this.arena = arena;
     symbols = SymbolLookup.libraryLookup(path, arena);
+    free = {bind('ish_ffi_free')};
+    envelopeNormalize = {bind('ish_ffi_envelope_normalize')};
+    errorDetails = {bind('ish_ffi_error_details')};
+    abiCheck = {bind('ish_ffi_abi_check')};
     abiVersion = {bind('ish_ffi_abi_version')};
     call = {bind('ish_ffi_call')};
-    free = {bind('ish_ffi_free')};
     spawn = {bind('ish_ffi_spawn_completion')};
     complete = {bind('ish_ffi_callback_complete')};
     fail = {bind('ish_ffi_callback_fail')};
@@ -115,13 +148,20 @@ final class Native {
     tokenCreate = {bind('ish_ffi_cancellation_token_create')};
     tokenCancel = {bind('ish_ffi_cancellation_token_cancel_id')};
     tokenRelease = {bind('ish_ffi_cancellation_token_release')};
+    tokenIsCancelled = {bind('ish_ffi_cancellation_token_is_cancelled_id')};
+    tokenLiveCount = {bind('ish_ffi_cancellation_token_live_count')};
+    unionVariant = {bind('ish_ffi_union_variant')};
+    clientOpen = {bind('ish_ffi_client_open')};
+    clientClose = {bind('ish_ffi_client_close')};
+    clientIsClosed = {bind('ish_ffi_client_is_closed')};
+    clientRequireOpen = {bind('ish_ffi_client_require_open')};
     opens = Map.ofEntries(
         {open_rows});
     notifier = upcall();
   }}
 """ + """
   private MethodHandle bind(String name, FunctionDescriptor descriptor) {
-    return symbols.find(name).map(address -> LINKER.downcallHandle(address, descriptor)).orElseThrow(() -> IshException.library("missing ISH native symbol '" + name + "'"));
+    return symbols.find(name).map(address -> LINKER.downcallHandle(address, descriptor)).orElseThrow(() -> IshException.hostError("library_symbol_missing", Map.of("symbol", Json.str(name)), null));
   }
 
   private MemorySegment upcall() {
@@ -130,7 +170,7 @@ final class Native {
           .findVirtual(Native.class, "notify", MethodType.methodType(void.class, long.class, MemorySegment.class, MemorySegment.class, MemorySegment.class)).bindTo(this);
       return LINKER.upcallStub(target, FunctionDescriptor.ofVoid(ValueLayout.JAVA_LONG, A, A, A), arena);
     } catch (ReflectiveOperationException error) {
-      throw IshException.library(error.toString());
+      throw IshException.hostError("library_load_failed", Map.of("path", Json.str("")), error);
     }
   }
 
@@ -138,21 +178,60 @@ final class Native {
     return pointer.reinterpret(Long.MAX_VALUE).getString(0);
   }
 
+  private static MemorySegment cString(Arena scope, String value) {
+    if (value == null) {
+      return MemorySegment.NULL;
+    }
+    if (value.indexOf(0) >= 0) {
+      throw IshException.hostError("nul_byte", Map.of(), null);
+    }
+    return scope.allocateFrom(value);
+  }
+
   private Object invoke(MethodHandle handle, Object... arguments) {
     try {
       return handle.invokeWithArguments(arguments);
     } catch (Throwable error) {
-      throw IshException.library(String.valueOf(error));
+      throw IshException.hostError("library_load_failed", Map.of("path", Json.str("")), error);
     }
   }
 
-  private String take(MemorySegment answer) {
+  /** The text of an answer the library allocated (released here), or null for a NULL answer. */
+  private String raw(MemorySegment answer) {
     if (answer.address() == 0) {
       return null;
     }
     String text = text(answer);
     invoke(free, answer);
     return text;
+  }
+
+  /** The text of an answer Rust normalized: native_null when it answered no text. */
+  private String take(MemorySegment answer) {
+    String text = raw(answer);
+    if (text == null) {
+      throw IshException.hostError("native_null", Map.of(), null);
+    }
+    return text;
+  }
+
+  /** An answer of the library as the normalized envelope Rust decides (`ish_ffi_envelope_normalize`); a NULL answer goes through it too. */
+  private String answered(MemorySegment answer) {
+    return normalize(raw(answer));
+  }
+
+  /** Rust's normalization of a raw native answer (null for a NULL answer): a well-formed envelope with a code and details on every failure. */
+  String normalize(String raw) {
+    try (Arena scope = Arena.ofConfined()) {
+      return take((MemorySegment) invoke(envelopeNormalize, cString(scope, raw)));
+    }
+  }
+
+  /** The typed details Rust decides for an error `code` and its `detailsJson`. */
+  String errorDetails(String code, String detailsJson) {
+    try (Arena scope = Arena.ofConfined()) {
+      return take((MemorySegment) invoke(errorDetails, cString(scope, code), cString(scope, detailsJson)));
+    }
   }
 
   /** Every completion notification lands here, on a Rust thread that must not block and must not see an exception. */
@@ -169,19 +248,48 @@ final class Native {
     return Integer.toUnsignedLong((int) invoke(abiVersion));
   }
 
+  /** Checks whether this library can serve ABI `ABI_MAJOR`.`ABI_MINOR`. */
+  String abiCheck() {
+    return answered((MemorySegment) invoke(abiCheck, ABI_MAJOR, ABI_MINOR));
+  }
+
+  /** Decides which variant of a Rust union (`Condition` or `StorageRequest`) `valueJson` belongs to. */
+  String unionVariant(String unionName, String valueJson) {
+    try (Arena scope = Arena.ofConfined()) {
+      return answered((MemorySegment) invoke(unionVariant, cString(scope, unionName), cString(scope, valueJson)));
+    }
+  }
+
+  long clientOpen() {
+    return (long) invoke(clientOpen);
+  }
+
+  String clientClose(long id) {
+    return answered((MemorySegment) invoke(clientClose, id));
+  }
+
+  boolean clientIsClosed(long id) {
+    return (int) invoke(clientIsClosed, id) != 0;
+  }
+
+  String clientRequireOpen(long id) {
+    return answered((MemorySegment) invoke(clientRequireOpen, id));
+  }
+
   /** The blocking call: the operation name and the JSON payload in, the JSON envelope out (null for a null answer). */
   String call(String operation, String payload) {
     try (Arena scope = Arena.ofConfined()) {
-      return take((MemorySegment) invoke(call, scope.allocateFrom(operation), scope.allocateFrom(payload)));
+      return answered((MemorySegment) invoke(call, cString(scope, operation), cString(scope, payload)));
     }
   }
 
   /** Starts a completion entry point on a Rust thread; the session's `__ish_done` notice delivers its envelope. */
   void spawn(String entry, String payload, Session session, long token, int timeoutMs, int mask) {
     try (Arena scope = Arena.ofConfined()) {
-      int status = (int) invoke(spawn, scope.allocateFrom(entry), scope.allocateFrom(payload), MemorySegment.NULL, notifier, MemorySegment.ofAddress(session.key), token, timeoutMs, mask);
+      int status = (int) invoke(spawn, cString(scope, entry), cString(scope, payload), MemorySegment.NULL, notifier, MemorySegment.ofAddress(session.key), token, timeoutMs, mask);
       if (status != 0) {
-        throw IshException.library("ish_ffi_spawn_completion failed with status " + status);
+        Map<String, JsonNode> refused = Map.of("status", Json.integer((long) status));
+        throw IshException.hostError("spawn_failed", refused, null);
       }
     }
   }
@@ -189,19 +297,19 @@ final class Native {
   /** Runs an open entry point of a retained session: the opened object's envelope comes back at once. */
   String open(String entry, String payload, long key, int timeoutMs) {
     try (Arena scope = Arena.ofConfined()) {
-      return take((MemorySegment) invoke(opens.get(entry), scope.allocateFrom(payload), notifier, MemorySegment.ofAddress(key), timeoutMs));
+      return answered((MemorySegment) invoke(opens.get(entry), cString(scope, payload), notifier, MemorySegment.ofAddress(key), timeoutMs));
     }
   }
 
   int callbackComplete(long id, String result) {
     try (Arena scope = Arena.ofConfined()) {
-      return (int) invoke(complete, id, scope.allocateFrom(result));
+      return (int) invoke(complete, id, cString(scope, result));
     }
   }
 
   int callbackFail(long id, String report) {
     try (Arena scope = Arena.ofConfined()) {
-      return (int) invoke(fail, id, scope.allocateFrom(report));
+      return (int) invoke(fail, id, cString(scope, report));
     }
   }
 
@@ -211,7 +319,7 @@ final class Native {
 
   int callbackChunk(long id, String text) {
     try (Arena scope = Arena.ofConfined()) {
-      return (int) invoke(chunk, id, scope.allocateFrom(text));
+      return (int) invoke(chunk, id, cString(scope, text));
     }
   }
 
@@ -225,6 +333,16 @@ final class Native {
 
   int tokenRelease(long id) {
     return (int) invoke(tokenRelease, id);
+  }
+
+  /** Whether Rust's token `id` was cancelled. */
+  boolean tokenIsCancelled(long id) {
+    return (int) invoke(tokenIsCancelled, id) != 0;
+  }
+
+  /** How many cancellation tokens are live in Rust. */
+  long tokenLiveCount() {
+    return (long) invoke(tokenLiveCount);
   }
 
   /** Registers a session; the returned key is the user data Rust hands back with every notification. */

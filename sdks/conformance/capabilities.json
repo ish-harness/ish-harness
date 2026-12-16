@@ -951,7 +951,8 @@
       "differential_status": "covered",
       "cases": [
         "otel_exporter_preset_resolution",
-        "otel_interceptor_facade"
+        "otel_interceptor_facade",
+        "otel_exporter_telemetry_spans_and_http_export"
       ],
       "contract_ids": [],
       "scope": "host-specific",
@@ -1112,7 +1113,8 @@
         "host_subagent_normalized_arguments_and_aliases",
         "host_subagent_unknown_name_rust_owned_error",
         "host_subagent_nested_depth_guard",
-        "host_tool_unregistered_name_rust_owned_error"
+        "host_tool_unregistered_name_rust_owned_error",
+        "a_host_tool_without_a_descriptor_is_refused_by_rust_in_every_sdk"
       ],
       "contract_ids": [],
       "scope": "host-specific",
@@ -1262,8 +1264,7 @@
         "model_decisions_api_retry_default",
         "model_decisions_api_retry_override",
         "model_decisions_api_retry_disabled",
-        "model_decisions_api_timeout_override",
-        "model_decisions_api_fractional_retries_rejected"
+        "model_decisions_api_timeout_override"
       ]
     },
     {
@@ -1366,7 +1367,8 @@
       "cases": [
         "otel_exporter_preset_resolution",
         "metrics_interceptor_facade",
-        "otel_interceptor_facade"
+        "otel_interceptor_facade",
+        "otel_exporter_telemetry_spans_and_http_export"
       ]
     },
     {
@@ -1836,6 +1838,7 @@
         "cancel_reaches_rust_and_the_host_callback_with_one_code",
         "workflow_pending_approval_raise_is_rust_owned",
         "event_bus_wait_is_cancellable",
+        "cancellation_wait_timeouts_are_rust_decided",
         "json_numbers_are_exact_and_nan_is_rejected_by_rust",
         "tool_errors_report_shows_the_host_failure_to_the_model",
         "tool_errors_raise_ends_the_run_with_the_host_error"
@@ -2082,7 +2085,6 @@
         "temperature_maximum",
         "rust_default_system_prompt",
         "provider_retry_default",
-        "fractional_model_options_rejected",
         "provider_retry_one_override",
         "model_retry_attempt_boundaries",
         "model_output_token_limit_boundaries",
@@ -2612,8 +2614,7 @@
         "model_decisions_api_retry_default",
         "model_decisions_api_retry_override",
         "model_decisions_api_retry_disabled",
-        "model_decisions_api_timeout_override",
-        "model_decisions_api_fractional_retries_rejected"
+        "model_decisions_api_timeout_override"
       ],
       "observable": [
         "all SDKs construct the same POST /v1/decisions request",
@@ -2642,7 +2643,8 @@
       "source": "Rust-owned OTel exporter handle (preset resolution, header handling, lifecycle filtering, projected span and OTLP payload construction, memory buffering, and bounded asynchronous HTTP delivery).",
       "cases": [
         "otel_exporter_preset_resolution",
-        "portable_rust_helper_apis"
+        "portable_rust_helper_apis",
+        "otel_exporter_telemetry_spans_and_http_export"
       ],
       "observable": [
         "default OTLP endpoint and preset credential resolution",
@@ -3087,6 +3089,7 @@
         "cancel_reaches_rust_and_the_host_callback_with_one_code",
         "workflow_pending_approval_raise_is_rust_owned",
         "event_bus_wait_is_cancellable",
+        "cancellation_wait_timeouts_are_rust_decided",
         "json_numbers_are_exact_and_nan_is_rejected_by_rust",
         "tool_errors_report_shows_the_host_failure_to_the_model",
         "tool_errors_raise_ends_the_run_with_the_host_error"
@@ -3173,9 +3176,9 @@
     ],
     "required_for_surface_complete": true,
     "note": "Every SDK (python, typescript, go, csharp, java and the Rust crate ish-harness) is generated from sdks/generator/describe/api.json and inventoried from its API lock (sdks/generator/api/<sdk>.txt). Parity of the six is proved by check_sdk_signature_parity.py and check_sdk_feature_parity.py and conformance by run.py; the Rust workspace crates are inventoried separately under rust_public_api_inventory.",
-    "api_item_count": 58734,
-    "public_type_count": 8696,
-    "public_member_count": 37767
+    "api_item_count": 62644,
+    "public_type_count": 8251,
+    "public_member_count": 36575
   },
   "rust_public_api_inventory": {
     "status": "complete",
@@ -3183,11 +3186,11 @@
     "mapping_file": "rust-public-api-map.json",
     "required_for_surface_complete": true,
     "package_count": 12,
-    "public_item_count": 11062,
-    "mapped_item_count": 11062,
+    "public_item_count": 10586,
+    "mapped_item_count": 10586,
     "unmapped_item_count": 0,
     "note": "Rust is the behavioral authority, but its own exported workspace surface must also be mapped to portable capability contracts or explicitly Rust-specific APIs before claiming complete cross-language surface parity.",
-    "surface_fingerprint": "9559145c9852d2ec566c854da43b304ef3be39de2eed5244a5d3f53406dc6f31"
+    "surface_fingerprint": "8774437fef1d9c50abaaed1f3ff26dcf31ec38141909e6defbb8ff7a4e5c5922"
   },
   "abi_version": "1.122",
   "case_inventory": []

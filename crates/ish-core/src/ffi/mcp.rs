@@ -263,11 +263,11 @@ pub(super) fn dispatch(
             )?)
         }
         "mcp.client.route_response" => {
-            let response_json = args
-                .get("response_json")
-                .and_then(Value::as_str)
-                .ok_or("mcp.client.route_response requires response_json")?;
-            let (id, result) = crate::mcp::client_route_response(response_json)?;
+            let response = args
+                .get("response")
+                .filter(|response| response.is_object())
+                .ok_or("mcp.client.route_response requires a response object")?;
+            let (id, result) = crate::mcp::client_route_response(&response.to_string())?;
             match result {
                 Ok(result) => Ok(json!({"id": id, "result": result})),
                 Err(error) => Ok(json!({"id": id, "error": error})),
@@ -277,7 +277,10 @@ pub(super) fn dispatch(
             let result = args
                 .get("result")
                 .ok_or("mcp.client.tools requires result")?;
-            Ok(json!({"tools": crate::mcp::client_tools(result)?}))
+            let tools = crate::mcp::client_tools(result)?;
+            Ok(
+                json!({"tools": tools.into_iter().map(super::complete_tool_descriptor).collect::<Vec<_>>()}),
+            )
         }
         "mcp.client.catalog" => {
             let result = args

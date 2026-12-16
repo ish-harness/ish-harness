@@ -17,5 +17,5 @@ name = "ish"
 path = "src/main.rs"
 
 [dependencies]
-ish-core = { version = "0.1.6", path = "../ish-core" }
+ish-core = { version = "0.1.7", path = "../ish-core" }
 tokio.workspace = true

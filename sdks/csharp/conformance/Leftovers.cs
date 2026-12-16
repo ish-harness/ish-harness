@@ -438,6 +438,7 @@ public static class Leftovers
             ("forms", Js.ArrOf(CallForms)),
             ("content", outcomes[0]),
             ("event_types", outcomes[2]),
+            ("sse_event_types", outcomes[4]),
             ("sync_equals_async", syncEqualsAsync),
             ("async_handler_in_sync_call", Js.Obj(
                 ("code", Js.At(rejected, "code")),
@@ -604,6 +605,56 @@ public static class Leftovers
                 Js.Obj(("field", "model"), ("host_provider", true), ("config", false)))),
             ("options", refused(
                 "host.options.validate",
-                Js.Obj(("kind", "host_subagent"), ("options", Js.Arr("bogus"))))));
+                Js.Obj(("kind", "host_subagent"), ("options", Js.Arr("bogus"))))),
+            ("valid_text", refused(
+                "host.value.require",
+                Js.Obj(("rule", "callable"), ("kind", "null"), ("name", "na\u00efve \U0001F600 \"q\" \\ \t end")))),
+            ("invalid_text", InvalidText()));
+    }
+
+    /// <summary>A string a C# host holds that is not text (a lone surrogate) goes to Rust as it is, escaped, and Rust refuses it with its own
+    /// invalid_argument: no SDK replaces it.</summary>
+    private static JsonNode InvalidText()
+    {
+        try
+        {
+            Host.SharedClient().HostValueRequire(new HostValueRequireRequest { Rule = "callable", Kind = "null", Name = "lone \ud800 surrogate" });
+            return Js.Obj(("code", null), ("message", null));
+        }
+        catch (IshException error)
+        {
+            return Js.Obj(("code", error.Code), ("message", error.Message[..21]));
+        }
+    }
+
+    /// <summary>`required_member_missing`: a request whose descriptor lacks its required `name` is refused by Rust with Rust's own error.</summary>
+    public static JsonNode? RequiredMemberMissing()
+    {
+        var output = Call("tool.from_descriptors", Js.Obj(("descriptors", Js.Arr(Js.Obj(("description", "d"), ("parameters", Js.Obj()))))));
+        return Js.Obj(("code", Js.At(output, "code")), ("message", Js.At(output, "error")));
+    }
+
+    /// <summary>`host_primitive_without_descriptor`: a host tool with a handler and no descriptor is sent as it is (no name, an
+    /// executor) and Rust refuses the run with its own error before any dispatch: no SDK checks a descriptor itself.</summary>
+    public static JsonNode? HostPrimitiveWithoutDescriptor()
+    {
+        var handlers = new AgentHandlers
+        {
+            Tools = [new HostTool { Handler = ToolHandler.Blocking((_name, _args, _cancel) => Js.El(JsonValue.Create("unused"))) }],
+            Model = Host.ModelHandlerOf(_request => Js.Obj(("content", "done"))),
+        };
+        var output = Host.Envelope(() => Host.RunAgent(Js.Obj(("user_prompt", "go")), handlers, null));
+        return Js.Obj(("code", Js.At(output, "code")), ("message", Js.At(output, "error")));
+    }
+
+    private const string NestedSchema = """{"type":"object","properties":{"city":{"type":"string","enum":["oslo","rome"]},"options":{"type":"object","properties":{"days":{"type":"integer","minimum":1,"maximum":14},"tags":{"type":"array","items":{"type":"string"}},"units":{"type":"object","properties":{"temp":{"type":"string"}},"required":["temp"]}},"required":["days"]}},"required":["city"],"additionalProperties":false}""";
+
+    /// <summary>`json_schema_members`: nested JSON-schema members come back from Rust unchanged.</summary>
+    public static JsonNode? JsonSchemaMembers()
+    {
+        var schema = JsonNode.Parse(NestedSchema);
+        var output = Call("tool.from_descriptors", Js.Obj(("descriptors", Js.Arr(Js.Obj(("name", "t"), ("description", "d"), ("parameters", schema!.DeepClone()), ("output_schema", schema.DeepClone()))))));
+        var tool = Js.At(Js.At(Js.At(output, "data"), "tools"), 0);
+        return Js.Obj(("parameters", Js.At(tool, "parameters")), ("output_schema", Js.At(tool, "output_schema")));
     }
 }

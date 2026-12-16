@@ -69,24 +69,12 @@ public static partial class Runner
         }
     }
 
-    private static JsonNode? Phase6ParseOrNull(string text)
-    {
-        try
-        {
-            return Js.Parse(text);
-        }
-        catch (System.Text.Json.JsonException)
-        {
-            return null;
-        }
-    }
-
     private static void Phase6Evaluation(Ctx c)
     {
         var cases = Js.Parse("""
             [
-                {"id": "good", "input": "q1", "tags": ["quality", "answer"], "observed": {"content": "Answer 42", "history": [], "duration_ms": 2, "total_tokens": 5, "total_cost_usd": 0}, "expected": {"expected_output_contains": "42"}},
-                {"id": "bad", "input": "q2", "tags": ["quality"], "observed": {"content": "No answer", "history": [], "duration_ms": 3, "total_tokens": 8, "total_cost_usd": 0}, "expected": {"expected_output_contains": "42"}}
+                {"id": "good", "input": "q1", "tags": ["quality", "answer"], "observed": {"content": "Answer 42", "history": [], "duration_ms": 2.0, "total_tokens": 5, "total_cost_usd": 0.0}, "expected": {"expected_output_contains": "42"}},
+                {"id": "bad", "input": "q2", "tags": ["quality"], "observed": {"content": "No answer", "history": [], "duration_ms": 3.0, "total_tokens": 8, "total_cost_usd": 0.0}, "expected": {"expected_output_contains": "42"}}
             ]
             """);
         var artifact = Host.Invoke("eval.suite", Js.Obj(("cases", cases)));
@@ -104,38 +92,32 @@ public static partial class Runner
         var diff = Host.Invoke(
             "eval.diff",
             Js.Obj(
-                ("before_artifact_json", Js.Dump(artifact)),
-                ("after_artifact_json", Js.Dump(artifact))));
+                ("before_artifact", Js.Clone(artifact)),
+                ("after_artifact", Js.Clone(artifact))));
         var ph = Js.Str(Js.At(Host.Invoke("persistence.create", new JsonObject()), "handle")) ?? "";
         var tamperedArtifact = Js.Clone(artifact)!;
         tamperedArtifact["source_cases"]![0]!["observed"]!["content"] = JsonValue.Create("tampered after capture");
         var tamperedDiffRejected = Phase6IsErr(() => Host.Invoke(
             "eval.diff",
             Js.Obj(
-                ("before_artifact_json", Js.Dump(artifact)),
-                ("after_artifact_json", Js.Dump(tamperedArtifact)))));
+                ("before_artifact", Js.Clone(artifact)),
+                ("after_artifact", Js.Clone(tamperedArtifact)))));
         var tamperedRunSaveRejected = Phase6IsErr(() => Host.Invoke(
             "eval.run.save",
             Js.Obj(
                 ("handle", ph),
                 ("run_id", "conformance-eval-tampered-run"),
-                ("artifact_json", Js.Dump(tamperedArtifact)))));
+                ("artifact", Js.Clone(tamperedArtifact)))));
         Host.Invoke(
             "eval.run.save",
             Js.Obj(
                 ("handle", ph),
                 ("run_id", "conformance-eval-run"),
-                ("artifact_json", Js.Dump(artifact))));
+                ("artifact", Js.Clone(artifact))));
         var savedRaw = Host.Invoke(
             "eval.run.get",
             Js.Obj(("handle", ph), ("run_id", "conformance-eval-run")));
-        JsonNode? savedArtifact;
-        if (Js.Str(Js.At(Js.At(savedRaw, "run"), "artifact_json")) is string s1)
-            savedArtifact = Phase6ParseOrNull(s1);
-        else if (Js.Str(Js.At(savedRaw, "artifact_json")) is string s2)
-            savedArtifact = Phase6ParseOrNull(s2);
-        else
-            savedArtifact = Js.Clone(Js.At(savedRaw, "run"));
+        var savedArtifact = Js.Clone(Js.At(savedRaw, "artifact"));
         var savedRuns = Js.AsArray(Js.At(Host.Invoke("eval.run.list", Js.Obj(("handle", ph))), "runs"))?.ToList() ?? new List<JsonNode?>();
         var suiteFinalization = Host.Invoke(
             "eval.suite",
@@ -170,6 +152,8 @@ public static partial class Runner
             ("tag_names", tagNames),
             ("quality_gate_passed", Js.Clone(Js.At(gate, "passed"))),
             ("quality_gate_failed_case_ids", Js.Clone(Js.At(gate, "failed_case_ids"))),
+            ("input_sha256", Js.At(artifact, "input_sha256")),
+            ("report_sha256", Js.At(artifact, "report_sha256")),
             ("replay_matches", Js.Eq(Js.At(replayed, "input_sha256"), Js.At(artifact, "input_sha256")) && Js.Eq(Js.At(replayed, "report_sha256"), Js.At(artifact, "report_sha256"))),
             ("jsonl_case_count", Js.AsArray(Js.At(parsedJsonl, "cases"))?.Count ?? 0),
             ("scoreboard", Js.Clone(Js.At(scoreboard, "scoreboard"))),
@@ -196,7 +180,7 @@ public static partial class Runner
                 "step_id": "step-51",
                 "idempotency_key": "conformance-key-51",
                 "tool_name": "charge_card",
-                "arguments_json": "{\"amount\":51}",
+                "arguments": {"amount": 51},
                 "capability_tier": "Neither",
                 "status": "PendingIntent",
                 "created_at": 1,
@@ -206,14 +190,14 @@ public static partial class Runner
         var firstClaim = Host.Invoke(
             "persistence.intent.claim_irreversible",
             Js.Obj(("handle", ph), ("intent", Js.Clone(intent))));
-        const string compRes = "{\"receipt\":\"RCPT-51\"}";
+        var compRes = Js.Parse("""{"receipt":"RCPT-51"}""")!;
         Host.Invoke(
             "persistence.intent.update",
-            Js.Obj(("handle", ph), ("intent_id", "conformance-irreversible-claim"), ("status", "Completed"), ("result_json", compRes)));
+            Js.Obj(("handle", ph), ("intent_id", "conformance-irreversible-claim"), ("status", "Completed"), ("result", Js.Clone(compRes))));
         var replayIntent = intent.DeepClone();
         replayIntent["status"] = JsonValue.Create("Completed");
         replayIntent["updated_at"] = JsonValue.Create(2);
-        replayIntent["result_json"] = JsonValue.Create(compRes);
+        replayIntent["result"] = Js.Clone(compRes);
         var completedReplay = Host.Invoke(
             "persistence.intent.claim_irreversible",
             Js.Obj(("handle", ph), ("intent", replayIntent)));
@@ -343,7 +327,7 @@ public static partial class Runner
                 return JsonValue.Create(e.Message);
             }
         }
-        foreach (var (label, val) in new (string, object)[] { ("negative", -1), ("fractional", 1.5) })
+        foreach (var (label, val) in new (string, object)[] { ("negative", -1) })
         {
             invErrs[$"capacity_{label}"] = CapErr(
                 "persistence.create",

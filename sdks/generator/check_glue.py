@@ -34,27 +34,235 @@ import re
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "targets"))
-import python_rules  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from targets import native_library, python_rules  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = Path(__file__).resolve().parent / "glue.json"
 SOURCES = {
-    "go": (ROOT / "sdks/go", ("ish/*.go", "native/*.go")),
+    "go": (ROOT / "sdks/go", ("ish/*.go", "internal/native/*.go")),
+    "go-c": (ROOT / "sdks/go/internal/native", ("bridge.c", "bridge.h")),
     "csharp": (ROOT / "sdks/csharp", ("ish/*.cs", "native/*.cs")),
     # Recursive: ffi/ (the FFM layer and the library locator) and generated/ are scanned like the top-level files.
     "java": (ROOT / "sdks/java/src/main/java/io/github/ishharness", ("**/*.java",)),
+    "typescript": (ROOT / "sdks/typescript/src", ("*.ts",)),
+    "rust": (ROOT / "crates/ish-harness/src", ("*.rs",)),
 }
 # Primitives that mean behaviour beyond marshalling. Allowed only in declared glue files. Unit types such as
 # time.Duration, TimeSpan and java.time.Duration are conversions, not clocks, so only clock and timer calls are banned.
 BANNED = {
-    "go": [r'"net(/http)?"', r'"os/exec"', r'"regexp"', r"\btime\.(Now|Sleep|After|AfterFunc|NewTimer|NewTicker|Tick|Since|Until)\b", r'"bufio"', r"\bgo func\(", r'"io/ioutil"', r'"os"'],
-    "csharp": [r"\bSystem\.Net\b", r"\bnew Thread\(", r"\bRegex\b", r"\bFile\.", r"\bProcess\.", r"\bThread\.Sleep\b",
+    "go": [r'"net(/http)?"', r'"os/exec"', r'"regexp"', r"\btime\.(Now|Sleep|After|AfterFunc|NewTimer|NewTicker|Tick|Since|Until)\b", r'"bufio"', r"\bgo func\(", r'"io/ioutil"'],
+    "csharp": [r"\bSystem\.Net\b", r"\bnew Thread\(", r"\bRegex\b", r"\bProcess\.", r"\bThread\.Sleep\b",
                r"\bTask\.Delay\b", r"\bDateTime(Offset)?\.(Now|UtcNow)\b", r"\bStopwatch\b"],
     "java": [r"\bjava\.net\b", r"\bcom\.sun\.net\b", r"\bnew Thread\(", r"\bjava\.util\.regex\b", r"\bPattern\.compile\b",
-             r"\bjava\.nio\.file\b", r"\bProcessBuilder\b", r"\bThread\.sleep\b", r"\bSystem\.currentTimeMillis\b",
+             r"\bProcessBuilder\b", r"\bThread\.sleep\b", r"\bSystem\.currentTimeMillis\b",
              r"\bInstant\.now\b"],
+    "typescript": [r"\bhttp\.request\b", r"\bhttps\.request\b", r"\bchild_process\b", r"\bsetInterval\b", r"\bsetTimeout\b", r"\bDate\.now\b", r"\bperformance\.now\b"],
+    "rust": [r"\breqwest::", r"\bstd::process::Command\b", r"\bstd::time::(Instant|SystemTime)::now\b", r"\btokio::time::sleep\b", r"\bstd::thread::sleep\b", r"\bthread::sleep\b"],
+    "go-c": [r"\b(?:sleep|usleep|nanosleep|clock_gettime|gettimeofday|time)\s*\(", r"\b(?:socket|connect|system|popen|fork|exec\w*|CreateProcess\w*)\s*\(",
+             r"\b(?:regcomp|regexec)\s*\(", r"\b(?:abort|exit|perror|assert|snprintf|sprintf|fprintf|printf)\s*\("],
 }
+# FILE SYSTEM AND ENVIRONMENT. The one native-library lookup (targets/native_library.py: explicit path, ISH_NATIVE_LIBRARY, the bundled copy, the system
+# loader name) is the only thing in an SDK that touches the file system, and it is generated into ONE file per SDK (native_library.LOADER_FILES).
+# FILESYSTEM names the primitives no SDK source may use; the loader file alone may use the LOADER_ALLOWED ones, for the capabilities
+# native_library.LOADER_CAPABILITIES grants that SDK ("lookup": is-regular-file, same-file identity, the environment variable and the package
+# root; "extract": Java and Go write the bundled copy (a jar entry, a go:embed file) to a content-addressed file because the system loader cannot open either). Every language gets the
+# same capabilities in the same shape; a primitive outside the list, or any of them in another file, fails the gate and no glue.json entry allows it.
+FILESYSTEM = {
+    "go": [r'"os"', r'\bos\.[A-Z]\w*', r'"io/fs"', r'"path/filepath"', r'"io/ioutil"', r'"embed"'],
+    "csharp": [r"\bSystem\.IO\b", r"\b(FileInfo|DirectoryInfo|FileStream|StreamReader|StreamWriter|FileSystemInfo)\b", r"\bFile\.", r"\bDirectory\.",
+               r"\bPath\.\w+", r"\bEnvironment\.(GetEnvironmentVariables?|SetEnvironmentVariable|CurrentDirectory|GetFolderPath)\b",
+               r"\bAppContext\.BaseDirectory\b"],
+    "java": [r"\bjava\.nio\.file\b", r"\bjava\.io\.File(InputStream|OutputStream|Reader|Writer)?\b", r"\bnew File(InputStream|OutputStream|Reader|Writer)?\(",
+             r"\bRandomAccessFile\b", r"\bFile\.createTempFile\b", r"\bFiles\.\w+", r"\bSystem\.(getenv|setProperty)\b", r"\bjava\.io\.tmpdir\b",
+             r"\.getCanonicalFile\(", r"\.class\.getResource(AsStream)?\("],
+    "typescript": [r'from "(node:)?fs(/promises)?"', r"\brequire\(\s*[\"'](node:)?fs", r"\b(statSync|lstatSync|readFileSync|existsSync|readdirSync|openSync|"
+                   r"writeFileSync|realpathSync|readlinkSync|mkdirSync|rmSync|unlinkSync|accessSync)\b",
+                   r"\bprocess\.env\b", r"\bimport\.meta\.url\b", r"\bfileURLToPath\b", r'"node:path"|"node:os"|"node:url"'],
+    "rust": [r"\bstd::fs\b", r"\bstd::env\b"],
+    "go-c": [r"\b(?:getenv|secure_getenv|stat|lstat|access|realpath|fopen|opendir)\s*\("],
+}
+LOADER_ALLOWED = {
+    "go": {"lookup": [r'"os"', r"\bos\.(Stat|SameFile|Getenv)\b"],
+           "extract": [r'"path/filepath"', r"\bfilepath\.Join\b", r"\bos\.(TempDir|MkdirAll|CreateTemp|ReadFile|Rename|Remove)\b"]},
+    "csharp": {"lookup": [r"\bnew FileInfo\(", r"\bPath\.Combine\b", r"\bAppContext\.BaseDirectory\b", r"\bEnvironment\.GetEnvironmentVariable\b"]},
+    "java": {"lookup": [r"\bjava\.io\.File\b", r"\bnew File\(", r"\bSystem\.getenv\b", r"\.getCanonicalFile\(", r"\.class\.getResource(AsStream)?\("],
+             "extract": [r"\bjava\.io\.File(InputStream|OutputStream)\b", r"\bnew File(InputStream|OutputStream)\(", r"\bFile\.createTempFile\b",
+                         r"\bjava\.io\.tmpdir\b"]},
+    "typescript": {"lookup": [r'from "node:fs"', r"\bstatSync\b", r"\bprocess\.env\b", r"\bimport\.meta\.url\b", r"\bfileURLToPath\b",
+                              r'"node:path"|"node:url"']},
+    "python": {"lookup": [r"\bos\.path\.(isfile|samefile|join|dirname)\b", r"\bos\.environ\.get\b", r"\b__file__\b"]},
+}
+FILESYSTEM["python"] = [r"\bos\.(path|environ|getenv|stat|lstat|walk|scandir|listdir|remove|unlink|rename|replace|mkdir|makedirs|rmdir|chdir|getcwd|fspath|"
+                        r"fsync)\b", r"\bpathlib\b", r"\b(shutil|tempfile)\b", r"(?<![\w.])(?<!def )open\(", r"\b__file__\b"]
+LOADER_FILES = native_library.LOADER_FILES
+LOADER_CAPABILITIES = native_library.LOADER_CAPABILITIES
+
+
+LOADER_LOOKUP_FUNCTIONS = {
+    "python": frozenset({"_must_be_file", "_bundled", "_same", "load_native"}),
+    "typescript": frozenset({"isFile", "bundledLibrary", "sameFile", "loadNative"}),
+    "go": frozenset({"mustBeFile", "ExtractBytes", "intact", "publish", "replace", "bundled", "sameFile", "Load"}),
+    "csharp": frozenset({"MustBeFile", "BundledCopy", "Load"}),
+    "java": frozenset({"mustBeFile", "extract", "extractBytes", "intact", "publish", "bundled", "sameFile", "load"}),
+}
+
+
+def _loader_lookup_line_indices(lang: str, text: str) -> set[int]:
+    """0-based line indices of the generated lookup function(s) (plus top-level imports) in a loader file."""
+    names = LOADER_LOOKUP_FUNCTIONS.get(lang, frozenset())
+    if not names:
+        return set()
+    lines = text.splitlines()
+    if lang == "python":
+        allowed: set[int] = set()
+        try:
+            tree = ast.parse(text)
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in names:
+                    allowed.update(range(node.lineno - 1, node.end_lineno or node.lineno))
+            return allowed
+        except SyntaxError:
+            in_py_fn = False
+            base_indent = 0
+            py_pat = re.compile(rf"^(\s*)(?:async\s+)?def\s+(?:{'|'.join(re.escape(n) for n in sorted(names))})\s*\(")
+            for idx, line in enumerate(lines):
+                if m := py_pat.match(line):
+                    in_py_fn = True
+                    base_indent = len(m.group(1))
+                    allowed.add(idx)
+                elif in_py_fn:
+                    if not line.strip() or len(line) - len(line.lstrip()) > base_indent:
+                        allowed.add(idx)
+                    else:
+                        in_py_fn = False
+            return allowed
+    allowed = set()
+    in_go_import = False
+    in_fn = False
+    expr_body = False
+    depth = 0
+    alt = "|".join(re.escape(n) for n in sorted(names))
+    decl_pat = {
+        "typescript": re.compile(rf"\bfunction\s+(?:{alt})\s*\("),
+        "go": re.compile(rf"\bfunc\s+(?:\([^)]*\)\s*)?(?:{alt})\s*\("),
+        "csharp": re.compile(rf"\b(?:{alt})\s*\("),
+        "java": re.compile(rf"\b(?:{alt})\s*\("),
+    }.get(lang)
+    for idx, line in enumerate(lines):
+        stripped = line.strip()
+        if not in_fn:
+            if stripped.startswith("import "):
+                allowed.add(idx)
+                if lang == "go" and "(" in stripped and ")" not in stripped:
+                    in_go_import = True
+                continue
+            if in_go_import:
+                allowed.add(idx)
+                if ")" in stripped:
+                    in_go_import = False
+                continue
+            if decl_pat is not None and decl_pat.search(line):
+                in_fn = True
+                depth = line.count("{") - line.count("}")
+                expr_body = depth == 0 and "=>" in line
+                allowed.add(idx)
+                if (not expr_body and depth <= 0 and "{" in line) or (expr_body and stripped.endswith(";")):
+                    in_fn = False
+                    expr_body = False
+                    depth = 0
+        else:
+            allowed.add(idx)
+            if expr_body:
+                if stripped.endswith(";"):
+                    in_fn = False
+                    expr_body = False
+            else:
+                depth += line.count("{") - line.count("}")
+                if depth <= 0:
+                    in_fn = False
+                    depth = 0
+    return allowed
+
+
+def _strip_loader_allowed(lang: str, text: str) -> str:
+    allowed = _loader_lookup_line_indices(lang, text)
+    if not allowed:
+        return text
+    lines = text.splitlines()
+    patterns = [p for cap in LOADER_CAPABILITIES[lang] for p in LOADER_ALLOWED[lang].get(cap, [])]
+    for idx in allowed:
+        if 0 <= idx < len(lines):
+            ln = lines[idx]
+            for pattern in patterns:
+                ln = re.sub(pattern, " ", ln)
+            lines[idx] = ln
+    return "\n".join(lines)
+
+
+def filesystem_hits(lang: str, rel: str, text: str, already_stripped: bool = False) -> list[str]:
+    """The file-system or environment primitives `text` (the code of file `rel`) uses that its file may not: all of them, except in the
+    language's loader file, inside its generated lookup function(s), for the LOADER_ALLOWED primitives of its LOADER_CAPABILITIES."""
+    if not already_stripped and rel == LOADER_FILES.get(lang):
+        text = _strip_loader_allowed(lang, text)
+    return [m.group(0) for pattern in FILESYSTEM[lang] if (m := re.search(pattern, text))]
+
+
+def filesystem_problems(lang: str, rel: str, text: str, already_stripped: bool = False) -> list[str]:
+    return [f"{lang}: {rel} uses {hit!r}; only the generated native-library lookup ({LOADER_FILES.get(lang, 'none')}) may touch the file system "
+            "or the environment, and only for the lookup's own capabilities (explicit path, ISH_NATIVE_LIBRARY, bundled copy): "
+            "the decision belongs in Rust or in targets/native_library.py, no glue.json entry allows it" for hit in filesystem_hits(lang, rel, text, already_stripped)]
+
+# The one timer an SDK may use: waiting out the caller's own timeout. TypeScript has no blocking wait, so `Cancellation.wait(timeout)` is
+# `setTimeout` for the delay Rust answered (`unionAnswer(.., "WaitTimeout", timeout).milliseconds`) or the caller's `timeout` (the other SDKs
+# wait on their language's timeout primitive, which no rule names). Only the body of a method `wait(timeout...)` is read this way, and only
+# a `setTimeout` whose delay is that answer or mentions `timeout`.
+CALLER_WAIT = re.compile(r"\bwait\s*\(\s*timeout\b[^)]*\)[^{;]*\{")
+CALLER_TIMER_DELAY = re.compile(r"^(?:[A-Za-z_]\w*\.milliseconds|timeout)$")
+
+
+def drop_caller_timers(body: str) -> str:
+    """The body without its `clearTimeout(..)` calls and without each `setTimeout(..)` call whose delay (the argument after the
+    callback, with comments stripped) is the Rust-normalised milliseconds variable (or `timeout`); any literal delay or other
+    `setTimeout` stays and is a finding."""
+    body = re.sub(r"\bclearTimeout\(", "(", body)
+    out, at = [], 0
+    for match in re.finditer(r"\bsetTimeout\(", body):
+        if match.start() < at:
+            continue
+        depth, end = 1, match.end()
+        while end < len(body) and depth:
+            depth += {"(": 1, ")": -1}.get(body[end], 0)
+            end += 1
+        call = body[match.end():end - 1]
+        callback_end = call.find("),") + 2 if call.lstrip().startswith("(") else call.find(",") + 1
+        delay = re.sub(r"/\*.*?\*/|//[^\n]*", "", call[callback_end:], flags=re.S).strip()
+        out.append(body[at:match.start()])
+        if CALLER_TIMER_DELAY.fullmatch(delay):
+            out.append("(")
+        else:
+            out.append(body[match.start():end])
+        at = end
+    return "".join(out) + body[at:]
+
+
+def without_caller_wait_timer(lang: str, text: str) -> str:
+    """The text with the caller's own timeout timer inside `wait(timeout)` removed (TypeScript only)."""
+    if lang != "typescript":
+        return text
+    out, at = [], 0
+    for match in CALLER_WAIT.finditer(text):
+        if match.start() < at:
+            continue
+        depth, end = 1, match.end()
+        while end < len(text) and depth:
+            depth += {"{": 1, "}": -1}.get(text[end], 0)
+            end += 1
+        out.append(text[at:match.end()])
+        out.append(drop_caller_timers(text[match.end():end]))
+        at = end
+    return "".join(out) + text[at:]
+
 # Banned everywhere, declared glue files included.
 _RETRY = (r"\b(for|while)\b[^\n]*\b(retr(y|ies)|backoff|attempts?)\w*\b",
           r"\b(retr(y|ies)|backoff|attempts?)\w*\s*(\+\+|--|\+=|-=|\*=)", r"(\+\+|--)\s*(retr(y|ies)|backoff|attempts?)\w*\b")
@@ -68,18 +276,28 @@ ALWAYS_BANNED = {
     "java": [("retry/backoff loop", p) for p in _RETRY]
     + [("regular expression", r"\bjava\.util\.regex\b|\bPattern\.compile\b|\.(matches|replaceAll|replaceFirst)\(\s*\""),
        ("path traversal or normalisation", r'"\.\."|\.normalize\(\)|\.toRealPath\(|\.getCanonicalPath\(')],
+    "typescript": [("retry/backoff loop", p) for p in _RETRY]
+    + [("path traversal or normalisation", r'"\.\."|\bpath\.(normalize|resolve)\b')],
+    "rust": [("retry/backoff loop", p) for p in _RETRY]
+    + [("path traversal or normalisation", r'"\.\."|\bfs::canonicalize\b')],
+    "go-c": [("retry/backoff loop", p) for p in _RETRY]
+    + [("regular expression", r"\b(?:regcomp|regexec)\s*\("),
+       ("path traversal or normalisation", r'"\.\."|\brealpath\s*\(')],
 }
 # Status-code decisions are the HTTP adapter's alone (it writes the status Rust chose); banned in every other file.
 STATUS_DECISION = {
     "go": r"\bhttp\.Status[A-Z]\w+|\b[sS]tatus\w*\s*(==|!=|<=|>=|<|>)\s*[1-5]\d\d\b",
+    "go-c": r"\b[sS]tatus\w*\s*(==|!=|<=|>=|<|>)\s*[1-5]\d\d\b",
     "csharp": r"\bHttpStatusCode\b|\bStatusCodes\.|\b[sS]tatus\w*\s*(==|!=|<=|>=|<|>)\s*[1-5]\d\d\b",
     "java": r"\bHttpURLConnection\.HTTP_|\bHttpStatus\b|\b[sS]tatus\w*\s*(\(\))?\s*(==|!=|<=|>=|<|>)\s*[1-5]\d\d\b",
+    "typescript": r"\b[sS]tatus\w*\s*(===|!==|==|!=|<=|>=|<|>)\s*[1-5]\d\d\b",
+    "rust": r"\bstatus\w*\s*(==|!=|<=|>=|<|>)\s*[1-5]\d\d\b",
 }
 # The one counting rule of every SDK gate (this file, check_generated.py's kernel cap and
 # sdks/conformance/check_sdk_size_budget.py): a counted line is a non-blank line that is not a comment or documentation:
 # line and block comment lines (doc comments included) and Python docstrings, which are Python's doc comments.
-COMMENT = {"go": ("//", "/*", "*"), "csharp": ("//", "/*", "*", "///"), "java": ("//", "/*", "*"),
-           "python": ("#",)}
+COMMENT = {"go": ("//", "/*", "*"), "go-c": ("//", "/*", "*"), "csharp": ("//", "/*", "*", "///"), "java": ("//", "/*", "*"),
+           "python": ("#",), "typescript": ("//", "/*", "*"), "rust": ("//", "/*", "*", "//!", "///")}
 
 
 def docstring_lines(text: str) -> set[int]:
@@ -204,6 +422,24 @@ def check_python(glue: dict, update: bool, problems: list[str]) -> str:
         if hits:
             problems.append(f"python: schema-derived code in {rel} uses {hits[0]!r}; only glue blocks may do I/O, threading, "
                             "timing, introspection or parsing (move it into a declared glue block, or into Rust)")
+    _KERNEL_PLUMBING = {r"\b_?threading\.", r"\basyncio\.", r"\bctypes\b", r"\b_?inspect\."}
+    for path in sorted((ROOT / PYTHON).rglob("*.py")):
+        if "__pycache__" not in path.parts:  # every module, the hand-skipped kernel and operation table included
+            rel = path.relative_to(ROOT).as_posix()
+            raw = path.read_text(encoding="utf-8")
+            stripped = _strip_loader_allowed("python", raw) if rel == LOADER_FILES.get("python") else raw
+            code = "\n".join(line for _, line in counted(stripped, "python"))
+            problems.extend(filesystem_problems("python", rel, code, already_stripped=True))
+            if path.name in PYTHON_HAND_WRITTEN:
+                for what, hit in python_rules.always_banned_hits(raw, False):
+                    problems.append(f"python: {rel} contains a {what} ({hit!r}); this is portable behaviour: it belongs in Rust, "
+                                    "not in host glue, and no glue.json entry can allow it")
+                scanned = "\n".join(ln for ln in python_rules.code_lines(stripped) if not python_rules._IMPORT.match(ln))
+                for p in python_rules.BANNED:
+                    if p not in _KERNEL_PLUMBING and (m := re.search(p, scanned)):
+                        problems.append(f"python: {rel} uses banned primitive {m.group(0)!r}; move behaviour into Rust")
+    if not (ROOT / LOADER_FILES["python"]).exists():
+        problems.append(f"python: the loader file {LOADER_FILES['python']} is missing")
     budget = sum(entry["budget"] for entry in glue.values())
     return (f"python: glue {glue_lines}/{budget} lines in {len(glue)} files; schema-derived {derived_lines} lines "
             f"in {len(emitted)} files")
@@ -238,6 +474,7 @@ def main(argv: list[str]) -> int:
         for rel, path in emitted.items():
             lines = code_lines(path, lang)
             problems.extend(always_banned(lang, rel, lines, bool(glue.get(rel, {}).get("http_adapter"))))
+            problems.extend(filesystem_problems(lang, rel, "\n".join(lines)))
             if rel in glue:
                 entry = glue[rel]
                 if update:
@@ -248,7 +485,7 @@ def main(argv: list[str]) -> int:
                 glue_lines += len(lines)
                 continue
             derived_lines += len(lines)
-            text = "\n".join(lines)
+            text = without_caller_wait_timer(lang, "\n".join(lines))
             for pattern in BANNED[lang]:
                 match = re.search(pattern, text)
                 if match:

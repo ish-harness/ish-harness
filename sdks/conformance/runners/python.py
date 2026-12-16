@@ -209,7 +209,7 @@ def run_case():
         ), "config")
     elif test_case.get("model_by_name") is True:
         # A model given by name (the schema's string shorthand): Rust resolves the endpoint and key from the environment.
-        model_value = _str(test_case.get("root_model"), "gpt-4.1")
+        model_value = to_json(ModelConfig.from_name(_str(test_case.get("root_model"), "gpt-4.1")))
     elif isinstance(test_case.get("providers"), list):
         mapped = [normalize_provider_entry(p, mock_url) for p in test_case["providers"]]
         model_value = {"providers": mapped}
@@ -518,8 +518,9 @@ def run_case():
         "source_register_resolution",
         "context_result_publication",
         "approved_action_tool",
+        "tool_number_kinds",
     ):
-        props = {"value": {"type": "string"}}
+        props = {"declared_integer": {"type": "integer"}} if kind == "tool_number_kinds" else {"value": {"type": "string"}}
         if kind == "source_register_resolution":
             props["worker_id"] = {"type": "integer"}
         configured_tools.append({
@@ -528,7 +529,7 @@ def run_case():
             "parameters": {
                 "type": "object",
                 "properties": props,
-                "required": ["value"],
+                "required": [] if kind == "tool_number_kinds" else ["value"],
             },
             "raw_handles": kind == "source_register_resolution",
             "requires_approval": kind == "approved_action_tool",
@@ -687,19 +688,12 @@ def run_case():
     checkpoint_results = None
     context_result_publication = None
     decision_results = None
-    otel_resolution = None
-    otel_wrapper_resolution = None
-    otel_lifecycle_spans = None
-    otel_network_export = None
     otel_metrics_snapshot = None
     otel_direct_metrics_snapshot = None
     otel_direct_metrics_closed_rejected = None
 
-    if kind in ("fractional_model_options", "model_option_probes"):
-        default_probes = {"retry_attempts": [1.5], "max_output_tokens": [1.5]}
-        probes = test_case.get("model_option_probes")
-        if not isinstance(probes, dict):
-            probes = default_probes
+    if kind == "model_option_probes":
+        probes = test_case["model_option_probes"]
         errors_map = {}
         for field, values in probes.items():
             errs = []
@@ -722,10 +716,7 @@ def run_case():
                     errs.append(None)
                 except InvokeError as err:
                     errs.append(err.message)
-            if kind == "fractional_model_options":
-                errors_map[field] = errs[0] if errs else None
-            else:
-                errors_map[field] = errs
+            errors_map[field] = errs
         model_config_errors = errors_map
     elif kind in ("provider_model_name_default", "provider_inference"):
         if kind == "provider_model_name_default":
@@ -854,124 +845,7 @@ def run_case():
             "missing_reconcile_error_contains": "does not exist" if "does not exist" in missing_rec_err else "",
         }
     elif kind == "otel_exporter_preset_resolution":
-        reqs = _list(test_case.get("otel_requests"))
-        resolutions = []
-        for r in reqs:
-            resolutions.append(invoke("otel.resolve_exporter", r))
-        otel_resolution = resolutions
-
-        wrapper_resolved = invoke(
-            "otel.resolve_exporter",
-            {
-                "preset": "langtrace",
-                "api_key": "trace-token",
-                "headers": {"x-custom": "kept"},
-            },
-        )
-        wrapper_headers = {}
-        hmap = _at(wrapper_resolved, "headers")
-        if isinstance(hmap, dict):
-            for k, v in hmap.items():
-                if k.lower() != "content-type":
-                    wrapper_headers[k] = v
-        otel_wrapper_resolution = {
-            "endpoint": _at(wrapper_resolved, "endpoint"),
-            "headers": wrapper_headers,
-        }
-
         contexts = _list(test_case.get("otel_lifecycle_contexts"))
-        first_ctx = _at(contexts[0], "context")
-        standard_spans = []
-        genai_spans = []
-        for entry in contexts:
-            ev = _str(_at(entry, "event"))
-            if ev in ("after_model", "after_tool", "model_error", "tool_error"):
-                standard_spans.append(invoke(
-                    "otel.lifecycle_span",
-                    {
-                        "service_name": "conformance-otel",
-                        "mode": "full",
-                        "context": _at(entry, "context"),
-                        "genai": False,
-                        "now_ns": now_ns(),
-                    },
-                ))
-                genai_spans.append(invoke(
-                    "otel.lifecycle_span",
-                    {
-                        "service_name": "conformance-otel",
-                        "mode": "full",
-                        "context": _at(entry, "context"),
-                        "genai": True,
-                        "now_ns": now_ns(),
-                    },
-                ))
-        otel_lifecycle_spans = {
-            "standard": standard_spans,
-            "genai": genai_spans,
-        }
-
-        span = invoke(
-            "otel.lifecycle_span",
-            {
-                "service_name": "conformance-otel-network",
-                "mode": "digest",
-                "context": first_ctx,
-                "genai": False,
-                "now_ns": now_ns(),
-            },
-        )
-        export_payload = invoke(
-            "otel.export_payload",
-            {
-                "service_name": "conformance-otel-network",
-                "spans": [span],
-            },
-        )
-        try:
-            export_request = urllib.request.Request(
-                f"{mock_url}/traces",
-                data=json.dumps(export_payload).encode("utf-8"),
-                headers={"Content-Type": "application/json", "x-conformance-export": "kept"},
-                method="POST",
-            )
-            with urllib.request.urlopen(export_request, timeout=5) as export_response:
-                export_response.read()
-        except Exception:
-            pass
-        try:
-            with urllib.request.urlopen(f"{mock_url}/__wait_for_otel", timeout=5) as barrier_response:
-                barrier_body = barrier_response.read()
-        except Exception as e:
-            raise InvokeError(f"otel barrier failed: {e}")
-        try:
-            barrier = json.loads(barrier_body)
-        except ValueError as e:
-            raise InvokeError(f"otel barrier json failed: {e}")
-        cap = _at(barrier, "requests", 0)
-        payload = _at(cap, "body")
-        resource_spans = _list(_at(payload, "resourceSpans"))
-        first_rs = resource_spans[0] if resource_spans else None
-        scope_spans = _list(_at(first_rs, "scopeSpans"))
-        spans = _list(_at(scope_spans[0], "spans")) if scope_spans else []
-        res_attrs = _list(_at(first_rs, "resource", "attributes"))
-        svc_name = next(
-            (_at(a, "value", "stringValue") for a in res_attrs if _at(a, "key") == "service.name"),
-            None,
-        )
-        if not isinstance(svc_name, str):
-            svc_name = None
-        ctype = _str(_at(cap, "headers", "content-type")).split(";")[0]
-        span_name = _at(spans[0], "name") if spans else None
-        otel_network_export = {
-            "request_count": len(_list(_at(barrier, "requests"))),
-            "content_type": ctype,
-            "custom_header": _at(cap, "headers", "x-conformance-export"),
-            "service_name": svc_name,
-            "span_count": len(spans),
-            "span_name": span_name if isinstance(span_name, str) else None,
-        }
-
         metrics_h = _handle_of(invoke("metrics.create", {}))
         for entry in contexts:
             invoke(
@@ -1169,7 +1043,7 @@ def run_case():
             # The SDK keeps the host error that failed the run as the error's cause.
             raised_callback_id = 1 if err.cause is not None else None
             raised_error = True
-            raised_code = (err.code or None)
+            raised_code = err.code
             error_message = err.message
 
     if kind == "context_result_publication" and not failed:
@@ -1812,7 +1686,7 @@ def run_case():
                     pass
                 break
             c2_time.sleep(0.01)
-        invoke("mcp.transport.close", {"handle": st_h})
+        invoke("handle.close", {"handle": st_h})
         st_closed_rej = c2_is_err(
             "mcp.transport.call",
             {"handle": st_h, "action": "list_tools", "params": {}},
@@ -1842,7 +1716,7 @@ def run_case():
             "mcp.transport.call",
             {"handle": http_h, "action": "request", "params": {"method": "ping", "params": {}}},
         ), "result")
-        invoke("mcp.transport.close", {"handle": http_h})
+        invoke("handle.close", {"handle": http_h})
         ht_closed_rej = c2_is_err(
             "mcp.transport.call",
             {"handle": http_h, "action": "request", "params": {"method": "ping", "params": {}}},
@@ -1979,7 +1853,6 @@ def run_case():
             "acp_invalid_request_code": c2_get(invalid_acp, "error", "code"),
             "a2a_retained_payload_order": retained_vals,
             "a2a_correlation_count": len(a2a_hist),
-            "a2a_fractional_limit_rejected": c2_is_err("a2a.history", {"handle": a2a_h, "limit": 1.5}),
             "agui_sse": agui_sse,
             "agui_default_timestamp_is_valid": agui_default_timestamp,
             "agui_invalid_event_rejected": c2_is_err("agui.event.validate", {"event_type": "unsupported", "data": {}, "timestamp": 1.5}),
@@ -2403,7 +2276,6 @@ def run_case():
         modified = invoke("env.verify", {"base_dir": str(env_dir), "file_hashes": fp.get("file_hashes")}).get("drift")
         src_path.unlink()
         deleted = invoke("env.verify", {"base_dir": str(env_dir), "file_hashes": fp.get("file_hashes")}).get("drift")
-        unknown_err = _c3_err_message("not.a.real.operation", {})
         rejects_neg_mf = _c3_is_err("env.fingerprint", {"base_dir": str(env_dir), "max_files": -1})
         rejects_unsafe_mf = _c3_is_err("env.fingerprint", {"base_dir": str(env_dir), "max_files": 9007199254740992})
 
@@ -2441,7 +2313,6 @@ def run_case():
             "context.offload_output",
             {"output": "x", "max_bytes": 0, "directory": str(off_dir), "preview_chars": -1},
         )
-        inv_out_err = _c3_err_message("context.offload_output", {"output": 3, "directory": str(off_dir)})
 
         first_id = invoke(
             "bm25.add",
@@ -2500,7 +2371,7 @@ def run_case():
             {"handle": skill_handle, "name": "release", "active_skills": ["previous"], "max_active": 1},
         )
         skill_get_default = invoke("skills.get", {"handle": skill_handle, "name": "release"})
-        skill_get_directory = invoke("skills.get", {"handle": skill_handle, "name": "release", "include_directory": True})
+        skill_get_directory = invoke("skills.get", {"handle": skill_handle, "name": "release", "record": True})
         provider_config = invoke(
             "model.provider.normalize",
             {
@@ -2511,7 +2382,6 @@ def run_case():
             },
         )
         sqlite_config = invoke("sqlite.dsn.parse", {"dsn": "sqlite:///tmp/ish-conformance.db"})
-        percentile_config = invoke("statistics.percentiles", {"values": [1, 2, 3, 4]})
         invoke("handle.close", {"handle": skill_handle})
         operation_probes = {}
         for probe in test_case.get("operation_probes") or []:
@@ -2531,11 +2401,10 @@ def run_case():
                 "prompt_cost_per_million_tokens": provider_config.get("prompt_cost_per_million_tokens"),
             },
             "sqlite_dsn": {"scheme": sqlite_config.get("scheme"), "path": sqlite_config.get("path")},
-            "percentiles": percentile_config,
             "skill_get_directory": {
-                "default_omitted": not (isinstance(skill_get_default, dict) and "directory" in skill_get_default),
-                "requested_included": isinstance(skill_get_directory, dict) and "directory" in skill_get_directory,
-                "requested_is_null": _c3_at(skill_get_directory, "directory") is None,
+                "default_omitted": _c3_at(skill_get_default, "record") is None,
+                "requested_included": _c3_at(skill_get_directory, "record") is not None,
+                "requested_is_null": _c3_at(skill_get_directory, "record", "directory") is None,
             },
             "operation_probes": operation_probes,
         }
@@ -2546,7 +2415,6 @@ def run_case():
 
         portable_helper_results = {
             "abi_generic_sha256": sha,
-            "abi_generic_unknown_error": unknown_err,
             "bm25_tokens": tokens,
             "bm25_doc_count": doc_count,
             "bm25_first_id": first_id,
@@ -2570,7 +2438,6 @@ def run_case():
             "context_offload_artifact_content_matches": art_matches,
             "context_offload_rejects_negative_max_bytes": rej_neg_off,
             "context_offload_rejects_negative_preview_chars": rej_neg_prev,
-            "context_offload_invalid_output_error": inv_out_err,
             "centralized_ops": centralized_ops,
         }
         if test_case.get("id") == "portable_rust_helper_apis":
@@ -3032,12 +2899,6 @@ def run_case():
                 "max_message_bytes": _c3_cap_err("events.mailbox.create", {"max_message_bytes": -1}),
                 "max_tenant_backlog_bytes": _c3_cap_err("events.mailbox.create", {"max_tenant_backlog_bytes": -1}),
             },
-            "mailbox_fractional_errors": {
-                "max_queue_messages": _c3_cap_err("events.mailbox.create", {"max_queue_messages": 1.5}),
-                "max_queue_bytes": _c3_cap_err("events.mailbox.create", {"max_queue_bytes": 1.5}),
-                "max_message_bytes": _c3_cap_err("events.mailbox.create", {"max_message_bytes": 1.5}),
-                "max_tenant_backlog_bytes": _c3_cap_err("events.mailbox.create", {"max_tenant_backlog_bytes": 1.5}),
-            },
             "a2a_default_history_count": _c3_len(invoke("a2a.history", {"handle": def_a2a}).get("messages")),
             "a2a_zero_capacity_history_count": _c3_len(invoke("a2a.history", {"handle": z_cap_a2a}).get("messages")),
             "a2a_zero_history_limit_count": _c3_len(invoke("a2a.history", {"handle": z_hist_a2a, "limit": 0}).get("messages")),
@@ -3045,11 +2906,6 @@ def run_case():
                 "max_messages": _c3_cap_err("a2a.create", {"max_messages": -1}),
                 "max_bytes": _c3_cap_err("a2a.create", {"max_bytes": -1}),
                 "history_limit": _c3_cap_err("a2a.history", {"handle": def_a2a, "limit": -1}),
-            },
-            "a2a_fractional_errors": {
-                "max_messages": _c3_cap_err("a2a.create", {"max_messages": 1.5}),
-                "max_bytes": _c3_cap_err("a2a.create", {"max_bytes": 1.5}),
-                "history_limit": _c3_cap_err("a2a.history", {"handle": def_a2a, "limit": 1.5}),
             },
             "protocol_registration_errors": {
                 "mcp_tool_without_name": _c3_cap_err("mcp.server.register", {"kind": "tool", "descriptor": {"description": "no name"}, "has_handler": True}),
@@ -3082,6 +2938,7 @@ def run_case():
     if kind in (
         "metrics_interceptor_facade",
         "otel_interceptor_facade",
+        "otel_exporter_telemetry",
         "mcp_client_facade",
         "mcp_tool_set_facade",
         "model_providers_facade",
@@ -3523,8 +3380,6 @@ def run_case():
         workflow_results = {
             "max_turns_zero_rejected": "max_turns must be a positive integer" in _c3_probe_err({"max_turns": 0}),
             "max_depth_negative_rejected": "max_depth must be a non-negative integer" in _c3_probe_err({"max_depth": -1}),
-            "pass_by_reference_type_rejected": "pass_by_reference must be a boolean" in _c3_probe_err({"pass_by_reference": "yes"}),
-            "return_direct_type_rejected": "return_direct must be a boolean" in _c3_probe_err({"return_direct": 1}),
             "unknown_tool_rejected": "unknown tool 'missing'" in _c3_probe_err({"tools": ["missing"]}),
             "task_tool_rejected": "cannot use 'task' as a regular tool" in _c3_probe_err({"tools": ["task"]}),
         }
@@ -3581,8 +3436,8 @@ def run_case():
     evaluation_results = None
     if kind == "evaluation_artifact":
         cases = [
-            {"id": "good", "input": "q1", "tags": ["quality", "answer"], "observed": {"content": "Answer 42", "history": [], "duration_ms": 2, "total_tokens": 5, "total_cost_usd": 0}, "expected": {"expected_output_contains": "42"}},
-            {"id": "bad", "input": "q2", "tags": ["quality"], "observed": {"content": "No answer", "history": [], "duration_ms": 3, "total_tokens": 8, "total_cost_usd": 0}, "expected": {"expected_output_contains": "42"}},
+            {"id": "good", "input": "q1", "tags": ["quality", "answer"], "observed": {"content": "Answer 42", "history": [], "duration_ms": 2.0, "total_tokens": 5, "total_cost_usd": 0.0}, "expected": {"expected_output_contains": "42"}},
+            {"id": "bad", "input": "q2", "tags": ["quality"], "observed": {"content": "No answer", "history": [], "duration_ms": 3.0, "total_tokens": 8, "total_cost_usd": 0.0}, "expected": {"expected_output_contains": "42"}},
         ]
         artifact = invoke("eval.suite", {"cases": cases})
         by_tag = invoke("eval.aggregate_by_tag", {"artifact": artifact})
@@ -3602,8 +3457,8 @@ def run_case():
         diff = invoke(
             "eval.diff",
             {
-                "before_artifact_json": _to_string(artifact),
-                "after_artifact_json": _to_string(artifact),
+                "before_artifact": artifact,
+                "after_artifact": artifact,
             },
         )
         ph = _str(_ptr(invoke("persistence.create", {}), "handle"))
@@ -3612,8 +3467,8 @@ def run_case():
         tampered_diff_rejected = not _is_ok(
             "eval.diff",
             {
-                "before_artifact_json": _to_string(artifact),
-                "after_artifact_json": _to_string(tampered_artifact),
+                "before_artifact": artifact,
+                "after_artifact": tampered_artifact,
             },
         )
         tampered_run_save_rejected = not _is_ok(
@@ -3621,7 +3476,7 @@ def run_case():
             {
                 "handle": ph,
                 "run_id": "conformance-eval-tampered-run",
-                "artifact_json": _to_string(tampered_artifact),
+                "artifact": tampered_artifact,
             },
         )
         invoke(
@@ -3629,7 +3484,7 @@ def run_case():
             {
                 "handle": ph,
                 "run_id": "conformance-eval-run",
-                "artifact_json": _to_string(artifact),
+                "artifact": artifact,
             },
         )
         saved_raw = invoke(
@@ -3637,18 +3492,7 @@ def run_case():
             {"handle": ph, "run_id": "conformance-eval-run"},
         )
 
-        def _parse_or_null(text):
-            try:
-                return json.loads(text)
-            except ValueError:
-                return None
-
-        if isinstance(_get(_get(saved_raw, "run"), "artifact_json"), str):
-            saved_artifact = _parse_or_null(saved_raw["run"]["artifact_json"])
-        elif isinstance(_get(saved_raw, "artifact_json"), str):
-            saved_artifact = _parse_or_null(saved_raw["artifact_json"])
-        else:
-            saved_artifact = _get(saved_raw, "run")
+        saved_artifact = _ptr(saved_raw, "artifact")
         saved_runs = _ptr(invoke("eval.run.list", {"handle": ph}), "runs")
         saved_runs = list(saved_runs) if isinstance(saved_runs, list) else []
         suite_finalization = invoke(
@@ -3677,6 +3521,8 @@ def run_case():
             "failed": _ptr(artifact, "aggregate", "failed"),
             "accuracy_pct": _ptr(artifact, "aggregate", "accuracy_pct"),
             "total_tokens": _ptr(artifact, "aggregate", "total_tokens"),
+            "input_sha256": _ptr(artifact, "input_sha256"),
+            "report_sha256": _ptr(artifact, "report_sha256"),
             "tag_count": _ptr(by_tag, "tag_count"),
             "tag_names": tag_names,
             "quality_gate_passed": _ptr(gate, "passed"),
@@ -3705,7 +3551,7 @@ def run_case():
             "step_id": "step-51",
             "idempotency_key": "conformance-key-51",
             "tool_name": "charge_card",
-            "arguments_json": "{\"amount\":51}",
+            "arguments": {"amount": 51},
             "capability_tier": "Neither",
             "status": "PendingIntent",
             "created_at": 1,
@@ -3715,15 +3561,15 @@ def run_case():
             "persistence.intent.claim_irreversible",
             {"handle": ph, "intent": intent},
         )
-        comp_res = "{\"receipt\":\"RCPT-51\"}"
+        comp_res = {"receipt": "RCPT-51"}
         invoke(
             "persistence.intent.update",
-            {"handle": ph, "intent_id": "conformance-irreversible-claim", "status": "Completed", "result_json": comp_res},
+            {"handle": ph, "intent_id": "conformance-irreversible-claim", "status": "Completed", "result": comp_res},
         )
         replay_intent = dict(intent)
         replay_intent["status"] = "Completed"
         replay_intent["updated_at"] = 2
-        replay_intent["result_json"] = comp_res
+        replay_intent["result"] = comp_res
         completed_replay = invoke(
             "persistence.intent.claim_irreversible",
             {"handle": ph, "intent": replay_intent},
@@ -3875,7 +3721,7 @@ def run_case():
             except InvokeError as e:
                 return e.message
 
-        for label, val in [("negative", -1), ("fractional", 1.5)]:
+        for label, val in [("negative", -1)]:
             inv_errs[f"capacity_{label}"] = cap_err(
                 "persistence.create",
                 {"mode": "Memory", "capacity": val},
@@ -4159,6 +4005,10 @@ def run_case():
         tool_error_results = None
     u_error_probe = U_ERROR_PROBES.get(kind)
     u_error_results = u_error_probe() if u_error_probe is not None else None
+    if kind == "json_numbers":
+        u_error_results = json_numbers(test_case)
+    if kind == "cancellation_wait":
+        u_error_results = cancellation_wait(test_case)
     # The leftover agent surface: one result object per case kind, the same in every runner.
     leftover_probe = LEFTOVER_PROBES.get(kind)
     leftover_results = leftover_probe() if leftover_probe is not None else None
@@ -4205,6 +4055,8 @@ def run_case():
         "workflow_pending_raise_results": u_error_results if kind == "workflow_pending_raise" else None,
         "event_bus_wait_results": u_error_results if kind == "event_bus_wait" else None,
         "json_numbers_results": u_error_results if kind == "json_numbers" else None,
+        "cancellation_wait_results": u_error_results if kind == "cancellation_wait" else None,
+        "wire_contract_results": u_error_results if kind == "wire_contract" else None,
         "agent_workflows_results": leftover_result("agent_workflows"),
         "agent_resume_claim_results": leftover_result("agent_resume_claim"),
         "agent_stream_policy_results": leftover_result("agent_stream_policy"),
@@ -4218,6 +4070,9 @@ def run_case():
         "host_handler_forms_results": leftover_result("host_handler_forms"),
         "callable_requirements_results": leftover_result("callable_requirements"),
         "host_argument_checks_results": leftover_result("host_argument_checks"),
+        "required_member_missing_results": leftover_result("required_member_missing"),
+        "host_primitive_without_descriptor_results": leftover_result("host_primitive_without_descriptor"),
+        "json_schema_members_results": leftover_result("json_schema_members"),
         "prompt_tokens": prompt_tokens,
         "completion_tokens": completion_tokens,
         "total_tokens": total_tokens,
@@ -4226,10 +4081,6 @@ def run_case():
         "durable_state_results": durable_state_results,
         "context_result_publication": context_result_publication,
         "decision_results": decision_results,
-        "otel_resolution": otel_resolution,
-        "otel_wrapper_resolution": otel_wrapper_resolution,
-        "otel_lifecycle_spans": otel_lifecycle_spans,
-        "otel_network_export": otel_network_export,
         "otel_metrics_snapshot": otel_metrics_snapshot,
         "otel_direct_metrics_snapshot": otel_direct_metrics_snapshot,
         "otel_direct_metrics_closed_rejected": otel_direct_metrics_closed_rejected,

@@ -4,12 +4,15 @@ come from the runtime description (describe/runtime.json `library`), the prototy
 
 from __future__ import annotations
 
+import json
 import re
+import sys
+from pathlib import Path
 
 from typescript_util import BANNER
 
-FILES = {"win32": "ish_core.dll", "darwin": "libish_core.dylib"}
-LINUX = "libish_core.so"
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+from targets import native_library as lib  # noqa: E402
 
 
 def _koffi(ctype: str, callbacks: set, result: bool = False) -> str:
@@ -48,32 +51,25 @@ def prototypes(header_text: str) -> tuple[list[str], dict[str, str]]:
 
 
 def native_ts(d: dict, header_text: str) -> str:
-    lib = d["runtime"]["library"]
     abi = d["abi"]
-    # The texts of the description, rendered here: a change of the description that this emitter does not know fails generation.
-    assert "ISH_NATIVE_LIBRARY=<path> is not a file" in " ".join(lib["lookup"]), lib["lookup"]
-    assert "libish_core is already loaded from <path>; a process loads one library (asked for <path>)" in lib["one_library"]
-    assert "unsupported ISH ABI version 0x%08X; this SDK needs major 4, minor >= 0" in lib["abi"] and abi["major"] == 4 and abi["minor"] == 0
-    assert lib["load_failure"] == "<message>; set ISH_NATIVE_LIBRARY or pass the library path"
-    assert lib["missing_symbol"] == "missing ISH native symbol '<name>'"
     callbacks, protos = prototypes(header_text)
     cb = ",\n".join(f'  "{c}"' for c in callbacks)
     pr = ",\n".join(f'  {name}: "{sig}"' for name, sig in sorted(protos.items()))
-    return BANNER + f'''// Library lookup, the ABI check and the koffi binding of libish_core. The lookup is the same in every ISH SDK: the explicit
-// path given to the client (loaded as given); else ISH_NATIVE_LIBRARY, which must name an existing file; else the library
-// bundled with the package; else the platform file name for the system loader. One library is loaded per process: the first
-// load decides, and a later explicit path naming another file fails.
+    return BANNER + f'''// The library lookup, the ABI check and the koffi binding of libish_core.
+{lib.comment("//")}
 import koffi from "koffi";
-import {{ existsSync, statSync }} from "node:fs";
+import {{ statSync }} from "node:fs";
 import {{ fileURLToPath }} from "node:url";
-import {{ fromEnvelope }} from "./errors.js";
+import {{ hostError, openText }} from "./errors.js";
 
 /** The ABI major of libish_core, and the minimum minor. */
 export const ABI_MAJOR = {abi["major"]};
 export const ABI_MINOR = {abi["minor"]};
-const LIBRARY_ENV = "ISH_NATIVE_LIBRARY";
-const FILES: {{ [platform: string]: string }} = {{ win32: "{FILES["win32"]}", darwin: "{FILES["darwin"]}" }};
-const FILE = FILES[process.platform] ?? "{LINUX}";
+const LIBRARY_ENV = "{lib.ENV}";
+const FILES: {{ [system: string]: string }} = {json.dumps(lib.FILES)};
+const ARCHITECTURES: {{ [machine: string]: string }} = {json.dumps(lib.ARCHITECTURES)};
+const BUNDLED: {{ [platform: string]: string }} = {{
+{"".join(f'  "{s}-{a}": "{lib.bundled_relative(s, a)}",' + chr(10) for s, a in lib.PLATFORMS)}}};
 const CALLBACKS = [
 {cb}
 ];
@@ -83,14 +79,12 @@ const PROTOS: {{ [name: string]: string }} = {{
 
 /** A bound entry point of ish.h; an owned `char *` result is returned as a string (null for NULL) and released. */
 export type NativeFn = (...args: any[]) => any;
-/** Every entry point of ish.h by name, bound on first use. */
+/** Every entry point of ish.h by name, bound at load time. */
 export type Native = {{ [name: string]: NativeFn }};
 interface Loaded {{ lib: ReturnType<typeof koffi.load>; native: Native; path: string }}
 let loaded: Loaded | undefined;
-
-function notFile(configured: string): never {{
-  throw fromEnvelope({{ error: `${{LIBRARY_ENV}}=${{configured}} is not a file` }});
-}}
+let registerKoffi: (() => void) | undefined;
+let freePtr: NativeFn | undefined;
 
 function isFile(path: string): boolean {{
   try {{
@@ -100,16 +94,32 @@ function isFile(path: string): boolean {{
   }}
 }}
 
-function configuredLibrary(): string | undefined {{
-  const configured = process.env[LIBRARY_ENV]?.trim();
-  return configured && !isFile(configured) ? notFile(configured) : configured;
+function mustBeFile(path: string): string {{
+  if (path.includes("\\0")) throw hostError("nul_byte");
+  if (!isFile(path)) throw hostError("library_not_found", {{ path }});
+  return path;
 }}
 
-/** The library to load for `explicit` (empty: none); the bundled library is native/<platform>-<arch>/ of the package. */
-export function locateLibrary(explicit?: string): string {{
-  const given = explicit?.trim() || configuredLibrary();
-  const bundled = fileURLToPath(new URL(`../native/${{process.platform}}-${{process.arch}}/${{FILE}}`, import.meta.url));
-  return given || (existsSync(bundled) ? bundled : FILE);
+function systemKey(): string {{
+  return process.platform === "win32" ? "windows" : process.platform === "darwin" ? "macos" : "linux";
+}}
+
+/** The package-relative path of the bundled copy for an operating system key and a processor name, or undefined. */
+export function bundledRelative(system: string, machine: string): string | undefined {{
+  return BUNDLED[`${{system}}-${{ARCHITECTURES[machine.toLowerCase()]}}`];
+}}
+
+function bundledLibrary(): string | undefined {{
+  const relative = bundledRelative(systemKey(), process.arch);
+  const path = relative ? fileURLToPath(new URL(`../${{relative}}`, import.meta.url)) : undefined;
+  return path && isFile(path) ? path : undefined;
+}}
+
+/** The library to load: the explicit path, else `configured` (the value of ISH_NATIVE_LIBRARY), each an existing file; else the bundled copy;
+ * else the platform file name for the system loader. */
+export function locateLibrary(explicit?: string, configured?: string): string {{
+  const given = explicit?.trim() || configured?.trim();
+  return given ? mustBeFile(given) : (bundledLibrary() ?? (FILES[systemKey()] as string));
 }}
 
 function sameFile(a: string, b: string): boolean {{
@@ -120,50 +130,65 @@ function sameFile(a: string, b: string): boolean {{
   }}
 }}
 
-function abiFailure(version: number): never {{
-  throw fromEnvelope({{ error: `unsupported ISH ABI version 0x${{version.toString(16).toUpperCase().padStart(8, "0")}}; this SDK needs major ${{ABI_MAJOR}}, minor >= ${{ABI_MINOR}}` }});
-}}
-
 function open(path: string): ReturnType<typeof koffi.load> {{
   try {{
     return koffi.load(path);
   }} catch (error) {{
-    throw fromEnvelope({{ error: `${{(error as Error).message}}; set ${{LIBRARY_ENV}} or pass the library path` }}, error);
+    throw hostError("library_load_failed", {{ path }}, error);
   }}
 }}
 
+/** A bound entry point; a string given to it must not hold a NUL, which the C string ABI cannot carry. */
 function bind(lib: ReturnType<typeof koffi.load>, name: string): NativeFn {{
+  let native: NativeFn;
   try {{
-    return lib.func(PROTOS[name] as string) as NativeFn;
+    native = lib.func(PROTOS[name] as string) as NativeFn;
   }} catch {{
-    throw fromEnvelope({{ error: `missing ISH native symbol '${{name}}'` }});
+    throw hostError("library_symbol_missing", {{ symbol: name }});
   }}
-}}
-
-function alreadyFailed(current: Loaded, asked: string): never {{
-  throw fromEnvelope({{ error: `libish_core is already loaded from ${{current.path}}; a process loads one library (asked for ${{asked}})` }});
+  return (...args) => {{
+    if (args.some((arg) => String(arg).includes("\\0"))) throw hostError("nul_byte");
+    return native(...args);
+  }};
 }}
 
 function alreadyLoaded(current: Loaded, explicit: string | undefined): Native {{
   const asked = explicit?.trim();
-  return asked && !sameFile(asked, current.path) ? alreadyFailed(current, asked) : current.native;
+  if (asked?.includes("\\0")) throw hostError("nul_byte");
+  if (asked && !sameFile(asked, current.path)) throw hostError("library_already_loaded", {{ loaded: current.path, asked }});
+  return current.native;
 }}
 
-function checkAbi(version: number): void {{
-  if (version >>> 16 !== ABI_MAJOR || (version & 0xffff) < ABI_MINOR) abiFailure(version);
+/** Rust decides whether the library can serve this SDK's ABI (library_abi_mismatch is its answer). */
+export function checkAbi(native: Native, major: number = ABI_MAJOR, minor: number = ABI_MINOR): void {{
+  openText(native.ish_ffi_abi_check(major, minor) as string | null, (raw) => native.ish_ffi_envelope_normalize(raw) as string | null, JSON.parse);
 }}
 
-/** The process's library, loaded and ABI-checked on first use. */
+function registerTypes(): void {{
+  registerKoffi ??= (() => {{
+    koffi.disposable("IshText", "str", (ptr: unknown) => freePtr?.(ptr));
+    for (const proto of CALLBACKS) koffi.proto(proto);
+    return () => undefined;
+  }})();
+}}
+
+/** The process's library, loaded, bound and ABI-checked on first use. */
 export function loadNative(explicit?: string): Native {{
   if (loaded) return alreadyLoaded(loaded, explicit);
-  const path = locateLibrary(explicit);
+  const path = locateLibrary(explicit, process.env[LIBRARY_ENV]);
   const lib = open(path);
-  checkAbi(lib.func("uint32_t ish_ffi_abi_version()")() as number);
-  koffi.disposable("IshText", "str", lib.func("void ish_ffi_free(void *p)"));
-  for (const proto of CALLBACKS) koffi.proto(proto);
-  const native = new Proxy({{}} as Native, {{ get: (cache, name: string) => (cache[name] ??= bind(lib, name)) }});
-  loaded = {{ lib, native, path }};
-  return native;
+  try {{
+    registerTypes();
+    freePtr = bind(lib, "ish_ffi_free");
+    const native = Object.fromEntries(Object.keys(PROTOS).map((name) => [name, name === "ish_ffi_free" ? freePtr! : bind(lib, name)])) as Native;
+    checkAbi(native);
+    loaded = {{ lib, native, path }};
+    return native;
+  }} catch (error) {{
+    freePtr = undefined;
+    lib.unload();
+    throw error;
+  }}
 }}
 
 /** A host function of the callback type `type` (a name of CALLBACKS) that Rust may call from any of its threads. */

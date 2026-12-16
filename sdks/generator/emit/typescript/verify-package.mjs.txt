@@ -20,15 +20,20 @@ for (const filename of ["dist/index.js", "dist/index.d.ts", "dist/runtime.js", "
   }
 }
 
-const platforms = ["darwin-arm64", "linux-x64", "linux-arm64", "win32-x64"];
+// A release package carries every platform: the CI package job that builds the release tarball sets ISH_PACKAGE_ALL_PLATFORMS=1 and the check then needs all four
+// natives. Without it (a local `npm pack`) only the native of this machine is required.
+const files = %%FILES%%;
+const architectures = %%ARCHITECTURES%%;
+const supported = %%SHIPPED%%;
+const here = `${process.platform === "win32" ? "windows" : process.platform === "darwin" ? "macos" : "linux"}-${architectures[process.arch]}`;
+if (process.env.ISH_PACKAGE_ALL_PLATFORMS !== "1" && !supported.includes(here)) {
+  throw new Error(`Cannot pack the TypeScript SDK on ${here}: no native library is built for it.`);
+}
+const platforms = process.env.ISH_PACKAGE_ALL_PLATFORMS === "1" ? supported : [here];
 
 for (const platform of platforms) {
   const directory = join(nativeDirectory, platform);
-  const coreName = platform.startsWith("darwin-")
-    ? "libish_core.dylib"
-    : platform.startsWith("win32-")
-      ? "ish_core.dll"
-      : "libish_core.so";
+  const coreName = files[platform.slice(0, platform.indexOf("-"))];
   for (const filename of [coreName]) {
     const path = join(directory, filename);
     try {
@@ -47,4 +52,4 @@ for (const platform of platforms) {
   }
 }
 
-console.log("TypeScript package contains libish_core artifacts for all supported platforms.");
+console.log(`TypeScript package contains libish_core artifacts for ${platforms.join(", ")}.`);

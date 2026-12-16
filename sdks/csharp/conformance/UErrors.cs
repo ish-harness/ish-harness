@@ -45,9 +45,9 @@ public static class UErrors
         public readonly object Gate = new();
         public readonly Queue<JsonNode?> Script;
         public long ModelCalls;
-        public readonly Func<JsonNode?, CancellationToken, string> Tool;
+        public readonly Func<JsonNode?, Cancellation, string> Tool;
 
-        public Probe(List<JsonNode?> script, Func<JsonNode?, CancellationToken, string> tool)
+        public Probe(List<JsonNode?> script, Func<JsonNode?, Cancellation, string> tool)
         {
             Script = new Queue<JsonNode?>(script);
             ModelCalls = 0;
@@ -91,7 +91,7 @@ public static class UErrors
     }
 
     /// <summary>Run `request` with the probe's model and tool; throws the SDK error of a failed run.</summary>
-    private static JsonNode? RunRaw(Probe probe, JsonNode? request, CancellationToken? cancel)
+    private static JsonNode? RunRaw(Probe probe, JsonNode? request, Cancellation? cancel)
     {
         request = Js.Clone(request);
         var handlers = ProbeHandlers(probe, request);
@@ -99,21 +99,37 @@ public static class UErrors
     }
 
     /// <summary>The error envelope or `{"ok": true, ...}` of a run.</summary>
-    private static JsonNode Run(Probe probe, JsonNode? request, CancellationToken? cancel) =>
+    private static JsonNode Run(Probe probe, JsonNode? request, Cancellation? cancel) =>
         Host.Envelope(() => RunRaw(probe, request, cancel));
 
     private static JsonNode Call(string op, JsonNode? payload) => Host.CallEnvelope(op, payload);
 
+    private static JsonNode CallWith(string op, JsonNode? payload, Cancellation cancel) => Host.Envelope(() => Host.Call(op, payload, cancel));
+
+    /// <summary>The typed details of a raised ApprovalRequired error as the probes compare them across SDKs.</summary>
+    private static JsonNode? ApprovalDetails(IshException? error)
+    {
+        var details = (error as ApprovalRequiredException)?.TypedDetails();
+        if (details is null)
+        {
+            return null;
+        }
+        var action = details.Action;
+        return Js.Obj(
+            ("reason", details.Reason),
+            ("snapshot_id_present", !string.IsNullOrEmpty(details.SnapshotId)),
+            ("action", action is null ? null : Js.Obj(("name", action.Name), ("id", action.Id), ("arguments", Js.FromEl(Codec.ToElement(action.Arguments))))));
+    }
+
     /// <summary>`host_tool_approval`: a host tool raises the SDK's ApprovalRequired error with details
-    /// `{reason: "needs sign-off"}`.</summary>
+    /// `{reason: "needs sign-off"}`; the typed details of that error and of the error of a run paused by Rust's own
+    /// approval gate decode alike.</summary>
     public static JsonNode? HostToolApproval()
     {
-        var probe = new Probe(
-            ToolCallScript("ship"),
-            (_, _) => throw new IshException(
-                "Approval required: needs sign-off",
-                "approval_required",
-                new Dictionary<string, System.Text.Json.JsonElement> { ["reason"] = Js.El("needs sign-off") }));
+        Func<JsonNode?, Cancellation, string> ship = (_, _) => throw new ApprovalRequiredException(
+            "Approval required: needs sign-off",
+            new ApprovalRequiredDetails { Reason = "needs sign-off" });
+        var probe = new Probe(ToolCallScript("ship"), ship);
         JsonNode? data = null;
         IshException? failure = null;
         try
@@ -126,11 +142,23 @@ public static class UErrors
         }
         var caused = failure is not null && failure.InnerException is not null;
         var envelope = Host.Envelope(() => failure is null ? data : throw failure);
+        var pausedRequest = ToolRequest("ship");
+        pausedRequest["tools"]![0]!["requires_approval"] = true;
+        IshException? paused = null;
+        try
+        {
+            RunRaw(new Probe(ToolCallScript("ship"), ship), pausedRequest, null);
+        }
+        catch (IshException error)
+        {
+            paused = error;
+        }
         return Js.Obj(
             ("error_type", ErrorType(EnvelopeCode(envelope))),
             ("code", Js.At(envelope, "code")),
             ("message", Js.At(envelope, "error")),
-            ("cause_is_original", caused));
+            ("cause_is_original", caused),
+            ("typed_details", Js.Obj(("host_raised", ApprovalDetails(failure)), ("runner_paused", ApprovalDetails(paused)))));
     }
 
     /// <summary>`tool_errors` raise mode: `{raised, original: false, cause_is_original, error_type}` from the
@@ -147,6 +175,15 @@ public static class UErrors
             ("original", false),
             ("cause_is_original", named.HasValue && raisedCallbackId == named),
             ("error_type", ErrorType(code)));
+    }
+
+    /// <summary>An unstarted agent stream of `client` whose model calls the tool "lookup" once; `tool` serves it.</summary>
+    public static AgentStream OpenProbeStream(IshClient client, Func<JsonNode?, Cancellation, string> tool)
+    {
+        var probe = new Probe(ToolCallScript("lookup"), tool);
+        JsonNode? request = ToolRequest("lookup");
+        var handlers = ProbeHandlers(probe, request);
+        return client.AgentStream(Host.AgentRequest(request), handlers);
     }
 
     /// <summary>`stream_pull`: a streamed run with one tool call starts at the first pull; an early stop closes
@@ -166,7 +203,7 @@ public static class UErrors
         var eventTypes = new JsonArray();
         while (true)
         {
-            IReadOnlyDictionary<string, System.Text.Json.JsonElement>? item;
+            StreamEvent? item;
             try
             {
                 item = stream.Next();
@@ -176,7 +213,7 @@ public static class UErrors
                 break;
             }
             if (item is null) break;
-            eventTypes.Add(item.TryGetValue("event_type", out var eventType) ? Js.FromEl(eventType) : null);
+            eventTypes.Add(item.EventType);
         }
         try
         {
@@ -237,8 +274,29 @@ public static class UErrors
         {
             resultAfterClose = failure.Code;
         }
+        // Opening does not start the run: a close before any pull never does; a Result() before any pull never does; the first pull does.
+        var lazyProbe = new Probe(ToolCallScript("lookup"), (_, _) => "found");
+        var lazy = streamRequest(lazyProbe);
+        lazy.Close();
+        Thread.Sleep(TimeSpan.FromMilliseconds(200));
+        var modelCallsAfterCloseBeforePull = Interlocked.Read(ref lazyProbe.ModelCalls);
+        lazy.Dispose();
+        lazyProbe = new Probe(ToolCallScript("lookup"), (_, _) => "found");
+        lazy = streamRequest(lazyProbe);
+        Thread.Sleep(TimeSpan.FromMilliseconds(100));
+        var modelCallsBeforeResult = Interlocked.Read(ref lazyProbe.ModelCalls);
+        var resultBeforePull = lazy.Result();
+        Thread.Sleep(TimeSpan.FromMilliseconds(200));
+        var modelCallsAfterResultBeforePull = Interlocked.Read(ref lazyProbe.ModelCalls);
+        lazy.Next();
+        var runStartedByPull = Interlocked.Read(ref lazyProbe.ModelCalls) > 0;
+        lazy.Close();
+        lazy.Dispose();
         var result = Js.Obj(
             ("model_calls_before_first_pull", modelCallsBeforeFirstPull),
+            ("lazy_start", Js.Obj(("model_calls_after_close_before_pull", modelCallsAfterCloseBeforePull), ("model_calls_before_result", modelCallsBeforeResult),
+                ("result_before_pull", resultBeforePull is null ? null : JsonValue.Create("unexpected")),
+                ("model_calls_after_result_before_pull", modelCallsAfterResultBeforePull), ("run_started_by_pull", runStartedByPull))),
             ("event_types", eventTypes),
             ("early_stop", Js.Obj(("events_seen", eventsSeen), ("closed", closed), ("next_after_close", nextAfterClose), ("result_after_close", resultAfterClose))));
         // Rust drops the streams at the end of the scope, the later one first.
@@ -259,7 +317,7 @@ public static class UErrors
                 Volatile.Write(ref started, 1);
                 for (var i = 0; i < 1000; i++)
                 {
-                    if (cancel.IsCancellationRequested)
+                    if (cancel.IsCancelled())
                     {
                         Volatile.Write(ref sawCancel, 1);
                         throw new IshException("operation cancelled", "stream_cancelled");
@@ -268,7 +326,7 @@ public static class UErrors
                 }
                 return "never cancelled";
             });
-        var token = new CancellationTokenSource();
+        var token = new Cancellation();
         var canceller = new Thread(() =>
         {
             for (var i = 0; i < 1000; i++)
@@ -279,7 +337,7 @@ public static class UErrors
             token.Cancel();
         });
         canceller.Start();
-        var envelope = Run(probe, ToolRequest("wait_for_cancel"), token.Token);
+        var envelope = Run(probe, ToolRequest("wait_for_cancel"), token);
         canceller.Join();
         // The tool's thread may still be finishing after the run returned.
         for (var i = 0; i < 200; i++)
@@ -291,7 +349,7 @@ public static class UErrors
         var precancelled = Run(
             new Probe(ToolCallScript("x"), (_, _) => "x"),
             Js.Obj(("user_prompt", "go")),
-            token.Token);
+            token);
         return Js.Obj(
             ("code", Js.At(envelope, "code")),
             ("error_type", ErrorType(EnvelopeCode(envelope))),
@@ -371,46 +429,168 @@ public static class UErrors
                 ("message", Js.At(raised, "error")))));
     }
 
-    /// <summary>`event_bus_wait`: a poll waiting on an empty subscription, cancelled mid-wait through the native
-    /// cancellation token its `cancellation_token` member names (the typed request carries the raw token id).</summary>
+    /// <summary>`event_bus_wait`: a poll waiting on an empty subscription, cancelled mid-wait through the SDK's Cancellation.</summary>
     public static JsonNode? EventBusWait()
     {
         var bus = Js.Clone(Js.Get(Call("events.create", Js.Obj()), "data", "handle"));
         var subscription = Js.Clone(Js.Get(Call("events.subscribe", Js.Obj(("handle", bus))), "data", "subscription"));
-        var token = Ish.Harness.Native.Library.CancellationTokenCreate();
+        var cancellation = new Cancellation();
         var canceller = Task.Run(() =>
         {
             Thread.Sleep(TimeSpan.FromMilliseconds(100));
-            Ish.Harness.Native.Library.CancellationTokenCancelId(token);
+            cancellation.Cancel();
         });
-        var polled = Call(
-            "events.poll",
-            Js.Obj(("subscription", subscription), ("wait_ms", 10_000), ("cancellation_token", token)));
+        var polled = CallWith("events.poll", Js.Obj(("subscription", subscription), ("wait_ms", 10_000)), cancellation);
         canceller.Wait();
-        Ish.Harness.Native.Library.CancellationTokenRelease(token);
         Call("handle.close", Js.Obj(("handle", bus)));
         return Js.Obj(("code", Js.At(polled, "code")));
     }
 
-    /// <summary>`json_numbers`: an integer beyond 2^53 through an untyped field (an event payload), and a
-    /// payload with a NaN (the SDK's non-finite marker, which it sends as a bare NaN).</summary>
-    public static JsonNode? JsonNumbers()
+    /// <summary>`cancellation_wait`: `Cancellation.Wait(timeout)` for each timeout of the case. Rust decides how long a wait lasts (a negative
+    /// or non-finite timeout is its invalid_argument error, a huge one waits the longest wait); a timeout with `cancel_after` is cancelled that
+    /// many seconds in, so a wait that would last days ends at once.</summary>
+    public static JsonNode? CancellationWait(JsonNode? testCase)
     {
+        var results = new JsonObject();
+        foreach (var item in ((JsonArray)Js.At(testCase, "timeouts")!).Select(entry => entry!.AsObject()))
+        {
+            var seconds = item["seconds"];
+            double? timeout = seconds is null ? null : seconds.GetValueKind() == System.Text.Json.JsonValueKind.String ? double.NaN : seconds.GetValue<double>();
+            var cancellation = new Cancellation();
+            var cancelAfter = item["cancel_after"]?.GetValue<double>();
+            using var timer = cancelAfter is null ? null : new Timer(_ => cancellation.Cancel(), null, TimeSpan.FromSeconds(cancelAfter.Value), Timeout.InfiniteTimeSpan);
+            var started = System.Diagnostics.Stopwatch.StartNew();
+            var label = item["label"]!.GetValue<string>();
+            try
+            {
+                var cancelled = cancellation.Wait(timeout);
+                results[label] = Js.Obj(("cancelled", cancelled), ("waited", started.Elapsed >= TimeSpan.FromMilliseconds(40)), ("code", null), ("message", null));
+            }
+            catch (IshException error)
+            {
+                results[label] = Js.Obj(("cancelled", null), ("waited", null), ("code", error.Code), ("message", error.Message));
+            }
+        }
+        return results;
+    }
+
+    /// <summary>`json_numbers`: the case's numbers (integers of any size, a fraction) through untyped members, to Rust and back: as an
+    /// event payload, and merged by Rust (`agent.request.layer`) into the request the typed response hands back; and a typed
+    /// request with a NaN number, which the SDK sends as a bare NaN and Rust refuses.</summary>
+    public static JsonNode? JsonNumbers(JsonNode? testCase)
+    {
+        var numbers = Js.At(testCase, "numbers");
+        var integers = (JsonObject)Js.At(numbers, "integers")!;
+        JsonObject Members()
+        {
+            var members = new JsonObject();
+            foreach (var (name, text) in integers) members[name] = Js.Parse(Js.Str(text)!);
+            members["fraction"] = Js.Clone(Js.At(numbers, "fraction"));
+            return members;
+        }
         var bus = Js.Clone(Js.Get(Call("events.create", Js.Obj()), "data", "handle"));
         var subscription = Js.Clone(Js.Get(Call("events.subscribe", Js.Obj(("handle", bus))), "data", "subscription"));
-        Call(
-            "events.publish",
-            Js.Obj(("handle", bus), ("topic", "n"), ("payload", Js.Obj(("n", 9007199254740993UL)))));
+        Call("events.publish", Js.Obj(("handle", bus), ("topic", "n"), ("payload", Members())));
         var polled = Call("events.poll", Js.Obj(("subscription", subscription)));
         var message = Js.Str(Js.At(Js.Get(polled, "data", "messages"), 0)) ?? "";
-        var exact = message.Contains("9007199254740993", StringComparison.Ordinal);
-        var nanMarker = "\u0000ish:NaN\u0000";
-        var nan = Call(
-            "events.publish",
-            Js.Obj(("handle", bus), ("topic", "n"), ("payload", Js.Obj(("n", nanMarker)))));
+        var exact = integers.All(pair => message.Contains(Js.Str(pair.Value)!, StringComparison.Ordinal));
+        var layered = Call(
+            "agent.request.layer",
+            Js.Obj(("layers", Js.Arr(Js.Obj(("numbers", Members())), Js.Obj(("other", true))))));
+        var roundTrip = new JsonObject();
+        if (Js.Get(layered, "data", "request", "numbers") is JsonObject seen)
+        {
+            foreach (var (name, value) in seen)
+            {
+                var text = value?.ToJsonString() ?? "";
+                roundTrip[name] = value is JsonValue && text.IndexOfAny(['.', 'e', 'E', '"']) < 0 ? JsonValue.Create(text) : Js.Clone(value);
+            }
+        }
+        var typedRoundTrip = new JsonObject();
+        foreach (var (name, text) in (JsonObject)Js.At(numbers, "typed_integers")!)
+        {
+            var resp = Host.SharedClient().RunnerOptionsValidate(new RunnerOptionsValidateRequest { WorkerId = long.Parse(Js.Str(text)!) });
+            typedRoundTrip[name] = resp.WorkerId?.ToString();
+        }
+        JsonNode? nanCode = null;
+        JsonNode? nanMessage = null;
+        var nan = Call("events.publish", Js.Obj(("handle", bus), ("topic", "n"), ("payload", Js.Obj(("n", "\u0000ish:NaN\u0000")))));
+        nanCode = Js.Clone(Js.At(nan, "code"));
+        nanMessage = Js.Clone(Js.At(nan, "error"));
         Call("handle.close", Js.Obj(("handle", bus)));
         return Js.Obj(
             ("big_integer_exact", exact),
-            ("nan", Js.Obj(("code", Js.At(nan, "code")), ("message", Js.At(nan, "error")))));
+            ("round_trip", roundTrip),
+            ("typed_round_trip", typedRoundTrip),
+            ("nan", Js.Obj(("code", nanCode), ("message", nanMessage))));
+    }
+
+    /// <summary>`wire_contract`: an A2A message the history could not decode is refused by Rust (every SDK then
+    /// decodes the history the same), and an error prints as Rust's message, the same text in every SDK.</summary>
+    public static JsonNode? WireContract()
+    {
+        (JsonNode? Data, JsonNode? Refusal) Attempt(string operation, JsonNode? payload)
+        {
+            try
+            {
+                return (Host.Call(operation, payload), null);
+            }
+            catch (IshException error)
+            {
+                return (null, Js.Obj(
+                    ("refused", true),
+                    ("code", error.Code),
+                    ("message", error.Message),
+                    ("printed", error.ToString())));
+            }
+        }
+
+        JsonNode OrNotRefused(JsonNode? refusal) =>
+            refusal ?? Js.Obj(("refused", false), ("code", null), ("message", null), ("printed", null));
+
+        var handle = Js.Clone(Js.Get(Attempt("a2a.create", Js.Obj()).Data, "handle"));
+        var message = Js.Clone(Js.Get(
+            Attempt("a2a.message.create", Js.Obj(("handle", handle), ("sender", "a"), ("recipient", "b"), ("action", "query"), ("payload", Js.Obj(("x", 1))))).Data,
+            "message"));
+        JsonNode Without(string member)
+        {
+            var copy = Js.Clone(message)!.AsObject();
+            copy.Remove(member);
+            return copy;
+        }
+
+        var appended = Attempt("a2a.message.append", Js.Obj(("handle", handle), ("message", Js.Clone(message))));
+        var noId = Attempt("a2a.message.append", Js.Obj(("handle", handle), ("message", Without("message_id"))));
+        var noTimestamp = Attempt("a2a.message.append", Js.Obj(("handle", handle), ("message", Without("timestamp"))));
+        var history = Attempt("a2a.history", Js.Obj(("handle", handle)));
+        var unknown = Attempt("a2a.history", Js.Obj(("handle", "no-such-handle")));
+        Attempt("handle.close", Js.Obj(("handle", handle)));
+        var entries = Js.Get(history.Data, "messages")?.AsArray() ?? new JsonArray();
+        var idsAreText = entries.All(entry => !string.IsNullOrEmpty(Js.Str(Js.At(entry, "message_id"))));
+        var run = Host.SharedClient().AgentRun(
+            Host.AgentRequest(Js.Obj(("user_prompt", "go"))),
+            new AgentHandlers { Model = Host.ModelHandlerOf(_ => Js.Obj(("content", "done"), ("prompt_tokens", 5), ("completion_tokens", 2), ("reasoning_tokens", 3))) });
+        var paused = new ApprovalRequiredException(
+            "Approval required: sign-off",
+            new ApprovalRequiredDetails
+            {
+                Reason = "sign-off",
+                Action = new ToolInvocation
+                {
+                    Name = "ship",
+                    Arguments = System.Text.Json.JsonDocument.Parse("{\"x\":1}").RootElement.Clone(),
+                    Id = "c1",
+                },
+            });
+        var action = paused.TypedDetails()!.Action!;
+        var approves = Host.SharedClient().ApprovalActionsValidate(new ApprovalActionsValidateRequest { ApprovedActions = [action] }).Valid;
+        return Js.Obj(
+            ("typed_run", Js.Obj(("reasoning_tokens", run.ReasoningTokens), ("cost_estimate_complete", run.CostEstimateComplete), ("verification_status", run.Verification.Status.ToString()))),
+            ("approval_action", Js.Obj(("name", action.Name), ("id", action.Id), ("arguments", Js.FromEl(Codec.ToElement(action.Arguments))), ("approves", approves))),
+            ("appended", Js.Clone(Js.Get(appended.Data, "appended"))),
+            ("refused", Js.Obj(("without_message_id", OrNotRefused(noId.Refusal)), ("without_timestamp", OrNotRefused(noTimestamp.Refusal)))),
+            ("history_count", entries.Count),
+            ("history_ids_are_text", idsAreText),
+            ("unknown_handle", OrNotRefused(unknown.Refusal)));
     }
 }

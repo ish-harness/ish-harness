@@ -388,31 +388,10 @@ pub(super) fn dispatch(
                     .unwrap_or(0)
                     .min(60_000),
             );
-            // `cancellation_token` (an id from `ish_ffi_cancellation_token_create`) or the call's own
-            // token ends the wait with `stream_cancelled`.
-            let token = match args.get("cancellation_token") {
-                None | Some(Value::Null) => None,
-                Some(value) => {
-                    let id = value.as_u64().ok_or_else(|| {
-                        super::invalid_type("cancellation_token must be a token id (integer)")
-                    })?;
-                    Some(
-                        super::c_api::token_by_id(id)
-                            .map_err(|_| {
-                                super::invalid_argument(format!(
-                                    "unknown or released cancellation_token {id}"
-                                ))
-                            })?
-                            .run_cancellation()
-                            .token,
-                    )
-                }
-            };
+            // The call's own cancellation token (the host's Cancellation, passed to the completion entry point)
+            // ends the wait with `stream_cancelled`.
             let call_token = super::call_cancellation();
-            let cancelled = || {
-                token.as_ref().is_some_and(|t| t.is_cancelled())
-                    || call_token.as_ref().is_some_and(|t| t.is_cancelled())
-            };
+            let cancelled = || call_token.as_ref().is_some_and(|t| t.is_cancelled());
             if cancelled() {
                 return Err(super::completion::CANCELLED.into());
             }
@@ -707,16 +686,22 @@ mod tests {
             ["subscription"]
             .clone();
         let token = crate::ffi::c_api::ish_ffi_cancellation_token_create();
+        let call_token = crate::ffi::c_api::token_by_id(token)
+            .unwrap()
+            .run_cancellation()
+            .token;
         let canceller = std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(50));
             crate::ffi::c_api::ish_ffi_cancellation_token_cancel_id(token);
         });
         let started = std::time::Instant::now();
-        let error = dispatch(
-            "events.poll",
-            &json!({"subscription": subscription, "wait_ms": 10_000, "cancellation_token": token}),
-            &registry,
-        )
+        let error = crate::ffi::with_call_cancellation(Some(call_token.clone()), || {
+            dispatch(
+                "events.poll",
+                &json!({"subscription": subscription, "wait_ms": 10_000}),
+                &registry,
+            )
+        })
         .unwrap()
         .unwrap_err();
         canceller.join().unwrap();
@@ -725,27 +710,18 @@ mod tests {
             crate::ffi::agent_run_error_envelope(error)["code"],
             "stream_cancelled"
         );
-        // Already cancelled: no wait at all; an unknown token id is an invalid argument.
-        let error = dispatch(
-            "events.poll",
-            &json!({"subscription": subscription, "cancellation_token": token}),
-            &registry,
-        )
+        // Already cancelled: no wait at all.
+        let error = crate::ffi::with_call_cancellation(Some(call_token), || {
+            dispatch(
+                "events.poll",
+                &json!({"subscription": subscription}),
+                &registry,
+            )
+        })
         .unwrap()
         .unwrap_err();
         assert_eq!(error, "operation cancelled");
         crate::ffi::c_api::ish_ffi_cancellation_token_release(token);
-        let error = dispatch(
-            "events.poll",
-            &json!({"subscription": subscription, "cancellation_token": token}),
-            &registry,
-        )
-        .unwrap()
-        .unwrap_err();
-        assert_eq!(
-            crate::ffi::agent_run_error_envelope(error)["code"],
-            "invalid_argument"
-        );
     }
 
     #[test]

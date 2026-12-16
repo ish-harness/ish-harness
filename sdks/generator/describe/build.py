@@ -7,9 +7,10 @@ Inputs (all Rust-owned or authored once, never per language):
   crates/ish-core/schemas/error-codes.json        the error catalogue
   crates/ish-core/schemas/host-callbacks.json     callback kinds, entry points, notices
   sdks/c/abi/facades.json                         handle kinds and facade classes
-  sdks/generator/surface/{abi_structs,value_types}.json  canonical type names, host value types
+  crates/ish-core/schemas/value-types.json         host value types (named like the schemas: by title)
   sdks/conformance/operation_exposure.json         rust_internal operations (no public method)
   sdks/generator/describe/runtime.json            the authored runtime description
+  sdks/generator/targets/native_library.py        the native-library lookup (runtime.library)
 
 Every emitter reads api.json and nothing else. `--check` fails when the committed file differs.
 """
@@ -26,6 +27,9 @@ ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE))
 from typemodel import JSON, TypeModel, pascal, snake, type_of  # noqa: E402
 
+sys.path.insert(0, str(HERE.parent))
+from targets import native_library  # noqa: E402  (by package: the target modules csharp, go, java... never share a module name with the emitters)
+
 OUT = HERE / "api.json"
 
 
@@ -35,6 +39,15 @@ def load(path: str):
 
 def fn_short(fn: str) -> str:
     return fn.removeprefix("ish_ffi_")
+
+
+def guard_of(types: dict, variant: dict) -> dict:
+    """{member key: the values it may hold} for the required members of a union variant that hold a constant or an enum value."""
+    consts = {f["key"]: [f["const"]] for f in variant["fields"] if f["required"] and "const" in f}
+    if consts:
+        return consts
+    return {f["key"]: [v["value"] for v in types[f["type"]["name"]]["values"]]
+            for f in variant["fields"] if f["required"] and f["type"]["k"] == "type" and types[f["type"]["name"]]["kind"] == "enum"}
 
 
 def workspace_version() -> str:
@@ -47,14 +60,14 @@ def build() -> dict:
     host = load("crates/ish-core/schemas/host-callbacks.json")
     errors = load("crates/ish-core/schemas/error-codes.json")
     facades = load("sdks/c/abi/facades.json")
-    abi_structs = load("sdks/generator/surface/abi_structs.json")
-    value_types = load("sdks/generator/surface/value_types.json")
+    value_types = load("crates/ish-core/schemas/value-types.json")
     exposure = load("sdks/conformance/operation_exposure.json")
     runtime = json.loads((HERE / "runtime.json").read_text(encoding="utf-8"))
+    runtime["library"] = native_library.describe()  # the one lookup, defined once in targets/native_library.py
     ops = manifest["operations"]
     internal = set(exposure["rust_internal"])
 
-    M = TypeModel(abi_structs["structs"], abi_structs.get("enums", {}))
+    M = TypeModel()
     op_types: dict[str, dict] = {}
     for op in ops:
         sch = schemas[op]
@@ -79,12 +92,29 @@ def build() -> dict:
         if t["kind"] == "union":
             for v in t["variants"]:
                 M.types[v]["union_member"] = True
+            # What tells the variants apart, so every SDK decodes a value into the variant Rust meant: a required member holding a
+            # constant (`op: "get"`) or a member of a closed value set (an enum). Variants without one are told apart by their members.
+            t["guards"] = {v: guard_of(M.types, M.types[v]) for v in t["variants"]}
     for cb, name in (("host_subagent", "HostSubagentRequest"), ("fleet_subagent", "FleetSubagentRequest"), ("host_persistence", "HostPersistenceRequest")):
         M.root(name, host["callbacks"][cb]["request_schema"], "response")
     for vname, vschema in value_types["structs"].items():
         M.root(vname, vschema, "response")
 
-    # A struct is "all-optional" (every member optional, Default) unless only operation/entry responses reach it.
+    if M.positional:
+        raise SystemExit("type names the generator would derive from a position; name each with `title` (an inline object or string "
+                         "enum), a `$defs` entry or `x-ish-name` (a payload root) in the Rust schema (crates/ish-core/schemas):\n  "
+                         + "\n  ".join(M.positional))
+
+    facade_names = list(facades["facades"])
+    lowered: dict[str, set[str]] = {}
+    for n in [*M.types, *facade_names]:
+        lowered.setdefault(n.lower(), set()).add(n)
+    clash = {k: sorted(v) for k, v in lowered.items() if len(v) > 1}
+    if clash:
+        raise SystemExit(f"type names that differ only in letter case (their files collide on case-insensitive file systems): {clash}")
+
+    # A struct is "all-optional" (every member optional, Default) only when Rust never sends it: a type a response or a host callback
+    # request carries has its members required as the Rust schema declares (what Rust always sends is never unwrapped by an SDK).
     def reach(names: set[str]) -> set[str]:
         seen: set[str] = set()
         stack = list(names)
@@ -106,10 +136,10 @@ def build() -> dict:
         return seen
 
     response_roots = {t["response"] for t in op_types.values() if t["response"]} | {t["response"] for t in entry_types.values() if t["response"]}
-    response_only = reach(response_roots) - reach(set(M.types) - reach(response_roots) - response_roots | {t["request"] for t in op_types.values() if t["request"]} | {t["request"] for t in entry_types.values() if t["request"]} | set(value_types["structs"]) | {"HostSubagentRequest", "FleetSubagentRequest", "HostPersistenceRequest", "StorageRequest"})
+    rust_sent = reach(response_roots | {"HostModelRequest", "HostSubagentRequest", "FleetSubagentRequest", "HostPersistenceRequest", "LifecycleRequest", "StorageRequest"})
     for n, t in M.types.items():
         if t["kind"] == "struct":
-            t["all_optional"] = n not in response_only
+            t["all_optional"] = n not in rust_sent
 
     M.types["AbiVersion"] = {"kind": "struct", "name": "AbiVersion", "doc": "The ABI version of the native core.", "open": False, "root": None,
                              "string_shorthand": None, "all_optional": False, "direction": "response",
@@ -121,7 +151,8 @@ def build() -> dict:
         if op in internal or op in entry_only:
             continue
         t = op_types[op]
-        client_methods.append({"name": op.replace(".", "_"), "op": op, "request": t["request"], "response": t["response"], "doc": t["doc"]})
+        client_methods.append({"name": op.replace(".", "_"), "op": op, "request": t["request"], "response": t["response"], "doc": t["doc"],
+                               "cancellable": bool(schemas[op].get("cancellable", False))})
 
     def field_type(struct: str | None, field: str):
         if struct is None:
@@ -166,7 +197,7 @@ def build() -> dict:
             t = op_types[m["op"]]
             methods.append({"name": m["name"], "op": m["op"], "request": t["request"], "response": t["response"],
                             "result": result_of(m["op"], m["result"]), "fixed": m.get("fixed", {}), "handlers": m.get("handlers", []),
-                            "doc": t["doc"]})
+                            "doc": t["doc"], "cancellable": bool(schemas[m["op"]].get("cancellable", False))})
         carriers = [t["request"] for t in (op_types[m["op"]] for m in f["methods"])]
         ctor_fields = []
         for name in f.get("constructor_fields", []):
@@ -186,7 +217,7 @@ def build() -> dict:
         props = []
         for prop, field in f.get("constructor_response_properties", {}).items():
             ft = field_type(creator["response"], field)
-            props.append({"name": snake(prop), "field": field, "type": ft["type"], "optional": ft["nullable"] or not ft["required"]})
+            props.append({"name": snake(prop), "field": field, "type": ft["type"], "optional": True})  # owner decision 0.1.7: every member is optional to read (absent for an attached or borrowed handle); Rust refuses what it needs
         callbacks = []
         for c in f.get("callback_methods", []):
             e = entry_types[c["entry"]]
@@ -195,7 +226,8 @@ def build() -> dict:
                                          {"kind": "field", **{k: v for k, v in zip(("field", "name", "type", "nullable"), (c["result"], *(lambda ft: (ft["name"], ft["type"], ft["nullable"] or not ft["required"]))(field_type(e["response"], c["result"]))))}}),
                               "reserved": c.get("reserved", [])})
         dyn = [{"name": m["name"], "entry": m["entry"], "op": m["op"], "request": op_types[m["op"]]["request"],
-                "response": op_types[m["op"]]["response"], "result": result_of(m["op"], m["result"])} for m in f.get("dynamic_handler_methods", [])]
+                "response": op_types[m["op"]]["response"], "result": result_of(m["op"], m["result"]),
+                "cancellable": bool(schemas[m["op"]].get("cancellable", False))} for m in f.get("dynamic_handler_methods", [])]
         graph = None
         if f.get("graph"):
             g = f["graph"]
@@ -225,15 +257,36 @@ def build() -> dict:
         entries[fn_short(fn)] = {"c_function": fn, "callback": e["callback"], "request": entry_types[fn]["request"], "response": entry_types[fn]["response"],
                                  "dispatch": e.get("dispatch"), "retained_until": (e.get("callbacks_outlive_call") or {}).get("until"),
                                  "completion_entry": (e.get("completion_form") or {}).get("entry_point"),
+                                 "cancellable": bool(e.get("cancellable", False)),
                                  "closed_notice": (e.get("completion_form") or {}).get("closed_notice")}
 
     classes: dict[str, dict] = {}
-    for t in errors["codes"].values():
+    every_code = {**errors["codes"], **errors["host_codes"]}
+    if len(every_code) != len(errors["codes"]) + len(errors["host_codes"]):
+        raise SystemExit("error-codes.json: a code is in both codes and host_codes")
+    for code, t in errors["host_codes"].items():
+        placeholders = set(re.findall(r"\{(\w+)\}", t["message"]))
+        if placeholders != set(t["required"]):
+            raise SystemExit(f"host code {code}: message placeholders {sorted(placeholders)} are not exactly its required details {t['required']}")
+    for t in every_code.values():
         c = classes.setdefault(t["type"], {"name": t["type"], "codes": [], "doc": t["description"], "details": {}})
         c["details"].update(t["details"])
-    for code, t in errors["codes"].items():
+        c.setdefault("_required", []).append(set(t.get("required", [])))
+        stray = set(t.get("required", [])) - set(t["details"])
+        if stray:
+            raise SystemExit(f"error {t['type']}: required lists members that are not details members: {sorted(stray)}")
+    for c in classes.values():
+        per_code = c.pop("_required")
+        c["required"] = [m for m in c["details"] if all(m in codes for codes in per_code)]
+    for c in classes.values():
+        for member, spec in c["details"].items():
+            named = spec.get("x-ish-type")
+            if named is not None and (named not in M.types or M.types[named]["kind"] != "struct"):
+                raise SystemExit(f"error {c['name']} details.{member}: x-ish-type {named!r} is not a struct type of the API")
+    for code, t in every_code.items():
         classes[t["type"]]["codes"].append(code)
-    error_out = {"base": runtime["errors"]["base"], "classes": classes, "codes": {c: t["type"] for c, t in errors["codes"].items()},
+    error_out = {"base": runtime["errors"]["base"], "classes": classes, "codes": {c: t["type"] for c, t in every_code.items()},
+                 "host": {c: {"type": t["type"], "message": t["message"], "required": t["required"]} for c, t in errors["host_codes"].items()},
                  "callback_details": errors["callback_details"]}
 
     description = {
@@ -242,7 +295,7 @@ def build() -> dict:
         "abi": manifest["abi_version"],
         "operation_count": len(ops),
         "types": M.types,
-        "operations": {op: {**op_types[op], "internal": op in internal, "entry_only": op in entry_only} for op in ops},
+        "operations": {op: {**op_types[op], "internal": op in internal, "entry_only": op in entry_only, "cancellable": bool(schemas[op].get("cancellable", False))} for op in ops},
         "client_methods": client_methods,
         "handle_kinds": handle_kinds,
         "facades": facade_out,

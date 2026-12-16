@@ -28,7 +28,12 @@ and [the conformance guide](sdks/conformance/README.md).
 
 ## Build and test commands
 
+Generated SDK code is not committed. After cloning, and after changing Rust operations, the generator or the SDK
+description, run `python3 sdks/generator/generate.py` before building or testing anything else (CI does the same as its
+first step). It needs only Python 3, `gofmt` and `rustfmt`.
+
 ```bash
+python3 sdks/generator/generate.py
 cargo build --workspace
 cargo build --workspace --release
 cargo test --workspace
@@ -66,7 +71,8 @@ host SDKs. When you add one:
 1. Implement it in Rust only; SDKs gain no logic. `sdks/c/abi/operations.json` and `sdks/c/include/ish.h` are generated
    from the Rust source by `python3 sdks/generator/generate.py` (a new `extern "C"` entry point or callback alias, its
    `///` doc comment and an ABI version bump all reach the header that way); never edit them by hand.
-2. Run `python3 sdks/generator/generate.py`. All six SDK public APIs are generated from the one language-neutral
+2. Run `python3 sdks/generator/generate.py` (its output is git-ignored; only `sdks/go/README.md` and the API locks
+   `sdks/generator/api/*.txt` are generated files that stay committed). All six SDK public APIs are generated from the one language-neutral
    description `sdks/generator/describe/api.json` (built by `describe/build.py`): the new operation appears as a typed
    method in every SDK with no spec entry and no hand-written code (`check_sdk_ops_generated.py`). Never edit SDK sources by hand except the kernels (`sdks/python/src/ish/_kernel.py`,
    `sdks/typescript/src/kernel.ts`, each Go/C#/Java `kernel/` directory), tests, `cmd`/`conformance` runners and examples;

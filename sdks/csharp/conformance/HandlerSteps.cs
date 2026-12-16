@@ -1,0 +1,318 @@
+// The operation_sequence steps of the handler and cancellation cases: handler_overlap, handler_cancel_poll, async_handler_refusal, host_task_cancel and
+// token_release. Each drives the typed public SDK and answers a JSON object; the step's `fields` pick what is recorded.
+using System.Text.Json.Nodes;
+using Ish.Harness;
+using Ish.Harness.Native;
+
+namespace Ish.Harness.Conformance;
+
+public static class HandlerSteps
+{
+    private static readonly string[] Steps = ["handler_overlap", "handler_cancel_poll", "async_handler_refusal", "host_task_cancel", "token_release"];
+
+    /// <summary>The answer of a handler step, or null when `step` is not one.</summary>
+    public static JsonNode? Run(JsonNode? step)
+    {
+        foreach (var name in Steps)
+        {
+            if (Js.At(step, name) is not { } spec) continue;
+            return name switch
+            {
+                "handler_overlap" => HandlerOverlap(spec),
+                "handler_cancel_poll" => HandlerCancelPoll(spec),
+                "async_handler_refusal" => AsyncHandlerRefusal(spec),
+                "host_task_cancel" => HostTaskCancel(),
+                _ => TokenRelease(spec),
+            };
+        }
+        return null;
+    }
+
+    private static DurableWorkflow Workflow()
+    {
+        var created = Host.Invoke("persistence.create", Js.Obj(("mode", "Memory")));
+        return DurableWorkflow.Borrow(Host.SharedClient(), Js.Str(Js.At(created, "handle")) ?? "", new DurableWorkflowOptions());
+    }
+
+    private static void Close(DurableWorkflow workflow) => Host.Invoke("handle.close", Js.Obj(("handle", workflow.HandleId())));
+
+    /// <summary>A graph of one map_fan_out node (or one plain step when `items` is 0) served by the handler `handler`.</summary>
+    private static WorkflowGraphRunRequest Graph(string workflowId, string handler, int items)
+    {
+        var node = items == 0
+            ? Js.Obj(("id", "node"), ("kind", "step"), ("handler", handler))
+            : Js.Obj(("id", "node"), ("kind", "map_fan_out"), ("handler", handler), ("items_path", "items"), ("output_key", "mapped"), ("max_concurrency", items));
+        return Host.Typed<WorkflowGraphRunRequest>(Js.Obj(
+            ("workflow_id", workflowId), ("initial_state", Js.Obj(("items", Js.ArrOf(Enumerable.Range(0, items).Select(i => (object?)i))))),
+            ("graph", Js.Obj(("entry", "node"), ("max_steps", 5), ("edges", Js.Obj(("node", Js.Arr("END")))), ("nodes", Js.Arr(node))))));
+    }
+
+    /// <summary>The step `first` followed by the step `after`: Rust checks the call's token between them, so a cancel during the first ends the run.</summary>
+    private static WorkflowGraphRunRequest TwoSteps(string workflowId, string first, string after) =>
+        Host.Typed<WorkflowGraphRunRequest>(Js.Obj(
+            ("workflow_id", workflowId), ("initial_state", Js.Obj()),
+            ("graph", Js.Obj(("entry", "first"), ("max_steps", 5), ("edges", Js.Obj(("first", Js.Arr("second")), ("second", Js.Arr("END")))),
+                ("nodes", Js.Arr(Js.Obj(("id", "first"), ("kind", "step"), ("handler", first)), Js.Obj(("id", "second"), ("kind", "step"), ("handler", after))))))));
+
+    private sealed class Overlap
+    {
+        public int Running;
+        public int Peak;
+        public int Served;
+
+        public void Enter()
+        {
+            var now = Interlocked.Increment(ref Running);
+            int seen;
+            while (now > (seen = Volatile.Read(ref Peak)) && Interlocked.CompareExchange(ref Peak, now, seen) != seen) { }
+        }
+
+        public void Leave()
+        {
+            Interlocked.Decrement(ref Running);
+            Interlocked.Increment(ref Served);
+        }
+    }
+
+    private static JsonNode HandlerOverlap(JsonNode spec)
+    {
+        var call = Js.Str(Js.At(spec, "call"));
+        var items = (int)(Js.I64(Js.At(spec, "items")) ?? 4);
+        var state = new Overlap();
+        long? reported = null;
+        if (call == "fleet")
+        {
+            var bound = Js.I64(Js.At(spec, "max_concurrency"));
+            var handlers = new SortedDictionary<string, ToolHandler>(StringComparer.Ordinal)
+            {
+                ["worker"] = ToolHandler.Blocking((_n, _a, _c) =>
+                {
+                    state.Enter();
+                    Thread.Sleep(100);
+                    state.Leave();
+                    return Js.El(JsonValue.Create("done"));
+                }),
+            };
+            using var fleet = Host.SharedClient().OpenAsyncFleet(Host.Typed<AsyncJobsOpenFleetRequest>(Js.Obj(("max_concurrency", bound))), handlers);
+            reported = fleet.Opened().MaxConcurrency;
+            for (var i = 0; i < items; i++)
+            {
+                fleet.Launch(Host.Typed<AsyncFleetLaunchRequest>(Js.Obj(("subagent_name", "worker"), ("prompt", $"p{i}"))));
+            }
+            fleet.Drain(Host.Typed<AsyncFleetDrainRequest>(Js.Obj(("timeout_seconds", 30))));
+        }
+        else
+        {
+            var workflow = Workflow();
+            var request = Graph($"overlap_{call}", "probe", items);
+            var handler = call == "async"
+                ? ToolHandler.Asynchronous(async (_n, _a, _c) =>
+                {
+                    state.Enter();
+                    await Task.Delay(100).ConfigureAwait(false);
+                    state.Leave();
+                    return Js.El(JsonValue.Create("done"));
+                })
+                : ToolHandler.Blocking((_n, _a, _c) =>
+                {
+                    state.Enter();
+                    Thread.Sleep(100);
+                    state.Leave();
+                    return Js.El(JsonValue.Create("done"));
+                });
+            var handlers = new SortedDictionary<string, ToolHandler>(StringComparer.Ordinal) { ["probe"] = handler };
+            if (call == "async") workflow.RunGraphAsync(request, handlers).GetAwaiter().GetResult();
+            else workflow.RunGraph(request, handlers);
+            Close(workflow);
+        }
+        return Js.Obj(("served", Volatile.Read(ref state.Served)), ("peak", Volatile.Read(ref state.Peak)),
+            ("overlapped", Volatile.Read(ref state.Peak) > 1), ("reported_bound", reported));
+    }
+
+    private static string? CodeOf(Action run)
+    {
+        try
+        {
+            run();
+            return null;
+        }
+        catch (IshException error)
+        {
+            return error.Code;
+        }
+    }
+
+    private static JsonNode HandlerCancelPoll(JsonNode spec)
+    {
+        var outer = new Cancellation();
+        var observed = 0;
+        var handler = ToolHandler.Blocking((_n, _a, cancel) =>
+        {
+            outer.Cancel();
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (DateTime.UtcNow < deadline)
+            {
+                if (cancel.IsCancelled())
+                {
+                    Volatile.Write(ref observed, 1);
+                    break;
+                }
+                Thread.Sleep(5);
+            }
+            return Js.El(JsonValue.Create("done"));
+        });
+        var workflow = Workflow();
+        var request = TwoSteps("cancel_poll", "poll", "after");
+        var handlers = new SortedDictionary<string, ToolHandler>(StringComparer.Ordinal) { ["poll"] = handler, ["after"] = ToolHandler.Blocking((_n, _a, _c) => Js.El(JsonValue.Create("after"))) };
+        var code = Js.Str(Js.At(spec, "call")) == "async"
+            ? CodeOf(() => workflow.RunGraphAsync(request, handlers, null, outer).GetAwaiter().GetResult())
+            : CodeOf(() => workflow.RunGraph(request, handlers, null, outer));
+        Close(workflow);
+        return Js.Obj(("code", code), ("observed", Volatile.Read(ref observed) != 0));
+    }
+
+    private static JsonNode AsyncHandlerRefusal(JsonNode spec)
+    {
+        var invoked = 0;
+        // C# has no blocking handler that returns an awaitable (the type of ToolHandler.Blocking is a plain value), so both forms register
+        // the handler as asynchronous; Rust refuses it through ish_ffi_callback_reject_async.
+        var handler = ToolHandler.Asynchronous(async (_n, _a, _c) =>
+        {
+            Interlocked.Exchange(ref invoked, 1);
+            await Task.Yield();
+            return Js.El(JsonValue.Create("done"));
+        });
+        var workflow = Workflow();
+        var request = Graph("async_refusal", "later", 0);
+        var code = CodeOf(() => workflow.RunGraph(request, new SortedDictionary<string, ToolHandler>(StringComparer.Ordinal) { ["later"] = handler }));
+        Close(workflow);
+        // `returns_awaitable` has no C# form (a blocking handler cannot return an awaitable), so it runs the async-registered handler and records only the code.
+        return Js.Str(Js.At(spec, "handler")) == "returns_awaitable"
+            ? Js.Obj(("code", code))
+            : Js.Obj(("code", code), ("invoked", Volatile.Read(ref invoked) != 0));
+    }
+
+    private static JsonNode HostTaskCancel()
+    {
+        var started = 0;
+        var saw = 0;
+        var handler = ToolHandler.Blocking((_n, _a, cancel) =>
+        {
+            Volatile.Write(ref started, 1);
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (DateTime.UtcNow < deadline)
+            {
+                if (cancel.IsCancelled())
+                {
+                    Volatile.Write(ref saw, 1);
+                    break;
+                }
+                Thread.Sleep(5);
+            }
+            return Js.El(JsonValue.Create("done"));
+        });
+        var workflow = Workflow();
+        var request = Graph("host_task", "wait", 0);
+        using var source = new CancellationTokenSource();
+        var task = workflow.RunGraphAsync(request, new SortedDictionary<string, ToolHandler>(StringComparer.Ordinal) { ["wait"] = handler }, null, null, source.Token);
+        for (var i = 0; i < 1000 && Volatile.Read(ref started) == 0; i++) Thread.Sleep(5);
+        source.Cancel();
+        string? code = null;
+        try
+        {
+            task.GetAwaiter().GetResult();
+        }
+        catch (IshException error)
+        {
+            code = error.Code;
+        }
+        for (var i = 0; i < 1000 && Volatile.Read(ref saw) == 0; i++) Thread.Sleep(5);
+        Close(workflow);
+        return Js.Obj(("handler_saw_cancel", Volatile.Read(ref saw) != 0), ("code", code));
+    }
+
+    private static ulong Live() => Library.CancellationTokenLiveCount();
+
+    /// <summary>Waits (the handlers of a finished run release their request tokens on their own workers) until the live count is at most `baseline`.</summary>
+    private static bool Settled(ulong baseline)
+    {
+        for (var i = 0; i < 400; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            if (Live() <= baseline) return true;
+            Thread.Sleep(10);
+        }
+        return false;
+    }
+
+    /// <summary>A stream of one model answer (or of a failing model) on `client`.</summary>
+    private static AgentStream OpenStream(IshClient client, bool failing) =>
+        client.AgentStream(Host.AgentRequest(Js.Obj(("user_prompt", "go"))), new AgentHandlers
+        {
+            Model = Host.ModelHandlerOf(_ => failing ? throw new IshException("model failed", "ambiguity") : Js.Obj(("content", "done"))),
+        });
+
+    private static JsonNode TokenRelease(JsonNode spec)
+    {
+        var scenario = Js.Str(Js.At(spec, "scenario"));
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        var baseline = Live();
+        if (scenario == "close_error")
+        {
+            using var client = IshClient.Open(new ClientOptions());
+            var stream = OpenStream(client, false);
+            client.Close();
+            string? code = null;
+            try
+            {
+                stream.Close();
+            }
+            catch (IshException error)
+            {
+                code = error.Code;
+            }
+            var secondOk = true;
+            try
+            {
+                stream.Close();
+            }
+            catch (IshException)
+            {
+                secondOk = false;
+            }
+            return Js.Obj(("released", Settled(baseline)), ("close_code", code), ("second_close_ok", secondOk));
+        }
+        var failing = scenario == "error";
+        var open = OpenStream(Host.SharedClient(), failing);
+        if (scenario == "result")
+        {
+            // The end of the stream (its result) releases the token: the count is read right after Result(), before any close.
+            try
+            {
+                open.Result();
+                return Js.Obj(("released", Settled(baseline)));
+            }
+            finally
+            {
+                open.Dispose();
+            }
+        }
+        try
+        {
+            try
+            {
+                while (open.Next() is not null) { }
+            }
+            catch (IshException) when (failing)
+            {
+            }
+            return Js.Obj(("released", Settled(baseline)));
+        }
+        finally
+        {
+            open.Dispose();
+        }
+    }
+}

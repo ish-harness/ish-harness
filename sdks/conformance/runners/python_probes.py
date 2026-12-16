@@ -23,13 +23,19 @@ from typing import Any, Callable
 
 from ish import (
     AgentHandlers,
+    ApprovalRequiredDetails,
+    ApprovalRequiredError,
     Cancellation,
     DurableWorkflow,
     DurableWorkflowOptions,
+    EventsPollRequest,
+    HostTool,
+    HostValueRequireRequest,
     HttpServerAddressRequest,
     HttpServerOpenRequest,
     HttpServerStopRequest,
     IshError,
+    RunnerOptionsValidateRequest,
     StreamHandler,
     ToolHandler,
     WorkflowGraphRunRequest,
@@ -135,27 +141,49 @@ def _ucall(op: str, payload: Any) -> dict:
     return host.call_envelope(op, payload)
 
 
+def _approval_details(error: IshError | None) -> dict | None:
+    """The typed details of a raised ApprovalRequired error as the probes compare them across SDKs."""
+    details = error.typed_details() if isinstance(error, ApprovalRequiredError) else None
+    if details is None:
+        return None
+    action = details.action
+    return {
+        "reason": details.reason,
+        "snapshot_id_present": bool(details.snapshot_id),
+        "action": None if action is None else {"name": action.name, "id": action.id, "arguments": action.arguments},
+    }
+
+
 def host_tool_approval() -> dict:
-    """`host_tool_approval`: a host tool raises the SDK's ApprovalRequired error with details
-    `{reason: "needs sign-off"}`."""
+    """`host_tool_approval`: a host tool raises the SDK's ApprovalRequired error with details `{reason: "needs sign-off"}`;
+    the typed details of that error and of the error of a run paused by Rust's own approval gate decode alike."""
 
     def ship(_arguments: Any, _cancel: Cancellation) -> str:
-        raise IshError._from_envelope({"error": "Approval required: needs sign-off", "code": "approval_required",
-                                      "details": {"reason": "needs sign-off"}})
+        raise ApprovalRequiredError("Approval required: needs sign-off", ApprovalRequiredDetails(reason="needs sign-off"))
 
     probe = _Probe(_tool_call_script("ship"), ship)
     caused = False
+    raised: IshError | None = None
     try:
         data = _run_raw(probe, _tool_request("ship"), None)
         envelope: dict = {"ok": True, "data": data}
     except IshError as error:
+        raised = error
         caused = error.cause is not None
         envelope = _error_envelope(error)
+    paused_request = _tool_request("ship")
+    paused_request["tools"][0]["requires_approval"] = True
+    paused: IshError | None = None
+    try:
+        _run_raw(_Probe(_tool_call_script("ship"), ship), paused_request, None)
+    except IshError as error:
+        paused = error
     return {
         "error_type": error_type(_envelope_code(envelope)),
         "code": envelope.get("code"),
         "message": envelope.get("error"),
         "cause_is_original": caused,
+        "typed_details": {"host_raised": _approval_details(raised), "runner_paused": _approval_details(paused)},
     }
 
 
@@ -193,7 +221,7 @@ def stream_pull() -> dict:
             break
         if event is None:
             break
-        event_types.append(event.get("event_type"))
+        event_types.append(event.event_type)
     try:
         stream.result()
     except IshError:
@@ -225,10 +253,30 @@ def stream_pull() -> dict:
             call()
             return None
         except IshError as failure:
-            return (failure.code or None)
+            return failure.code
+
+    # Opening does not start the run: a close before any pull never does; a result() before any pull never does; the first pull does.
+    probe = _Probe(_tool_call_script("lookup"), lambda _a, _c: "found")
+    lazy = stream_request(probe)
+    lazy.close()
+    time.sleep(0.2)
+    calls_after_close = probe.model_calls
+    probe = _Probe(_tool_call_script("lookup"), lambda _a, _c: "found")
+    lazy = stream_request(probe)
+    time.sleep(0.1)
+    calls_before_result = probe.model_calls
+    result_before_pull = lazy.result()
+    time.sleep(0.2)
+    calls_after_result = probe.model_calls
+    lazy.next()
+    started_by_pull = probe.model_calls > 0
+    lazy.close()
 
     return {
         "model_calls_before_first_pull": model_calls_before_first_pull,
+        "lazy_start": {"model_calls_after_close_before_pull": calls_after_close,
+                       "model_calls_before_result": calls_before_result, "result_before_pull": result_before_pull,
+                       "model_calls_after_result_before_pull": calls_after_result, "run_started_by_pull": started_by_pull},
         "event_types": event_types,
         "early_stop": {"events_seen": events_seen, "closed": closed, "next_after_close": code_of(stream.next),
                        "result_after_close": code_of(stream.result)},
@@ -343,40 +391,119 @@ def workflow_pending_raise() -> dict:
 
 
 def event_bus_wait() -> dict:
-    """`event_bus_wait`: a poll waiting on an empty subscription, cancelled mid-wait. The SDK has no cancellation
-    primitive on `events.poll` (its `cancellation_token` is a raw native token id), so the wait here ends by its own
-    timeout: a generator gap, reported by the case failing."""
+    """`event_bus_wait`: a poll waiting on an empty subscription, cancelled mid-wait through the Cancellation parameter."""
     bus = _get(_ucall("events.create", {}), "data", "handle")
     subscription = _get(_ucall("events.subscribe", {"handle": bus}), "data", "subscription")
-    from ish import Cancellation
-    from ish._kernel import NativeToken
-
     cancellation = Cancellation()
-    token = NativeToken(cancellation)
     timer = threading.Timer(0.05, cancellation.cancel)
     timer.start()
-    polled = _ucall("events.poll", {"subscription": subscription, "wait_ms": 10000, "cancellation_token": token.id})
+    request = host.typed(EventsPollRequest, {"subscription": subscription, "wait_ms": 10000})
+    polled = host.envelope(lambda: client().events_poll(request, cancellation))
     timer.join()
-    token.close()
     _ucall("handle.close", {"handle": bus})
     return {"code": polled.get("code")}
 
 
-def json_numbers() -> dict:
-    """`json_numbers`: an integer beyond 2^53 through an untyped field (an event payload), and a payload with a NaN (the
+def json_numbers(case: dict) -> dict:
+    """`json_numbers`: the case's numbers (integers of any size, a fraction) through untyped members, to Rust and back: as an event
+    payload, and merged by Rust (`agent.request.layer`) into the request the typed response hands back. A payload with a NaN (the
     SDK's non-finite marker, which it sends as a bare NaN)."""
+    numbers = case["numbers"]
+    members = {name: int(text) for name, text in numbers["integers"].items()}
+    members["fraction"] = numbers["fraction"]
     bus = _get(_ucall("events.create", {}), "data", "handle")
     subscription = _get(_ucall("events.subscribe", {"handle": bus}), "data", "subscription")
-    _ucall("events.publish", {"handle": bus, "topic": "n", "payload": {"n": 9007199254740993}})
+    _ucall("events.publish", {"handle": bus, "topic": "n", "payload": members})
     polled = _ucall("events.poll", {"subscription": subscription})
     message = _get(polled, "data", "messages", 0)
     message = message if isinstance(message, str) else ""
-    exact = "9007199254740993" in message
+    exact = all(text in message for text in numbers["integers"].values())
+    layered = _ucall("agent.request.layer", {"layers": [{"numbers": members}, {"other": True}]})
+    seen = _get(layered, "data", "request", "numbers") or {}
+    round_trip = {name: f"{value}" if isinstance(value, int) and not isinstance(value, bool) else value for name, value in seen.items()}
+    typed_round_trip = {
+        name: f"{client().runner_options_validate(RunnerOptionsValidateRequest(worker_id=int(text))).worker_id}"
+        for name, text in numbers["typed_integers"].items()
+    }
     nan = _ucall("events.publish", {"handle": bus, "topic": "n", "payload": {"n": float("nan")}})
     _ucall("handle.close", {"handle": bus})
     return {
         "big_integer_exact": exact,
+        "round_trip": round_trip,
+        "typed_round_trip": typed_round_trip,
         "nan": {"code": nan.get("code"), "message": nan.get("error")},
+    }
+
+
+def cancellation_wait(case: dict) -> dict:
+    """`cancellation_wait`: `Cancellation.wait(timeout)` for each timeout of the case. Rust decides how long a wait lasts (a negative or
+    non-finite timeout is its invalid_argument error, a huge one waits the longest wait); a timeout with `cancel_after` is cancelled that
+    many seconds in, so a wait that would last days ends at once."""
+    results = {}
+    for item in case["timeouts"]:
+        seconds = float(item["seconds"]) if isinstance(item["seconds"], str) else item["seconds"]
+        cancellation = Cancellation()
+        timer = threading.Timer(item["cancel_after"], cancellation.cancel) if "cancel_after" in item else None
+        if timer is not None:
+            timer.start()
+        started = time.monotonic()
+        try:
+            cancelled = cancellation.wait(seconds)
+            results[item["label"]] = {"cancelled": cancelled, "waited": time.monotonic() - started >= 0.04, "code": None, "message": None}
+        except IshError as error:
+            results[item["label"]] = {"cancelled": None, "waited": None, "code": error.code, "message": error.message}
+        if timer is not None:
+            timer.cancel()
+    return results
+
+
+def wire_contract() -> dict:
+    """`wire_contract`: an A2A message the history could not decode is refused by Rust (every SDK then decodes the history the
+    same), and an error prints as Rust's message, the same text in every SDK."""
+
+    def attempt(operation: str, payload: Any) -> dict:
+        try:
+            return {"ok": True, "data": host.call(operation, payload)}
+        except IshError as error:
+            return {"ok": False, "code": error.code, "message": error.message, "printed": str(error)}
+
+    def refusal(outcome: dict) -> dict:
+        return {"refused": not outcome["ok"], "code": outcome.get("code"), "message": outcome.get("message"), "printed": outcome.get("printed")}
+
+    handle = attempt("a2a.create", {})["data"]["handle"]
+    message = attempt("a2a.message.create", {"handle": handle, "sender": "a", "recipient": "b", "action": "query", "payload": {"x": 1}})["data"]["message"]
+    appended = attempt("a2a.message.append", {"handle": handle, "message": message})
+    refused = {
+        "without_message_id": refusal(attempt("a2a.message.append", {"handle": handle, "message": {k: v for k, v in message.items() if k != "message_id"}})),
+        "without_timestamp": refusal(attempt("a2a.message.append", {"handle": handle, "message": {k: v for k, v in message.items() if k != "timestamp"}})),
+    }
+    history = attempt("a2a.history", {"handle": handle})["data"]["messages"]
+    unknown = attempt("a2a.history", {"handle": "no-such-handle"})
+    attempt("handle.close", {"handle": handle})
+    from ish import ApprovalActionsValidateRequest, ToolInvocation
+
+    handlers = AgentHandlers()
+    handlers.model = host.model_handler(lambda _request: {"content": "done", "prompt_tokens": 5, "completion_tokens": 2, "reasoning_tokens": 3})
+    response = client().agent_run(host.agent_request({"user_prompt": "go"}), handlers, None)
+    paused = ApprovalRequiredError("Approval required: sign-off", ApprovalRequiredDetails(reason="sign-off", action=ToolInvocation(name="ship", arguments={"x": 1}, id="c1")))
+    action = paused.typed_details().action
+    return {
+        "typed_run": {
+            "reasoning_tokens": response.reasoning_tokens,
+            "cost_estimate_complete": response.cost_estimate_complete,
+            "verification_status": str(response.verification.status),
+        },
+        "approval_action": {
+            "name": action.name,
+            "id": action.id,
+            "arguments": action.arguments,
+            "approves": client().approval_actions_validate(ApprovalActionsValidateRequest(approved_actions=[action])).valid,
+        },
+        "appended": appended["data"]["appended"],
+        "refused": refused,
+        "history_count": len(history),
+        "history_ids_are_text": all(isinstance(entry.get("message_id"), str) and entry["message_id"] != "" for entry in history),
+        "unknown_handle": refusal(unknown),
     }
 
 
@@ -738,6 +865,7 @@ def agent_call_forms() -> dict:
         "forms": CALL_FORMS,
         "content": outcomes[0],
         "event_types": outcomes[2],
+        "sse_event_types": outcomes[4],
         "sync_equals_async": all(outcomes[i] == outcomes[i + 1] for i in range(0, len(outcomes), 2)),
         "async_handler_in_sync_call": {
             "code": rejected.get("code"),
@@ -863,7 +991,50 @@ def host_argument_checks() -> dict:
         "sandbox_or_path": refused("host.value.require", {"rule": "sandbox_or_path", "kind": "number", "matches": False}),
         "model_argument": refused("model.argument.check", {"field": "model", "host_provider": True, "config": False}),
         "options": refused("host.options.validate", {"kind": "host_subagent", "options": ["bogus"]}),
+        "valid_text": refused("host.value.require", {"rule": "callable", "kind": "null", "name": "na\u00efve \U0001F600 \"q\" \\ \t end"}),
+        "invalid_text": invalid_text(),
     }
+
+
+def invalid_text() -> dict:
+    """A string a Python host holds that is not text (a lone surrogate) goes to Rust as it is, escaped, and Rust refuses it with its own
+    invalid_argument: no SDK replaces it."""
+    try:
+        client().host_value_require(HostValueRequireRequest(rule="callable", kind="null", name="lone \ud800 surrogate"))
+    except IshError as error:
+        return {"code": error.code, "message": error.message[:21]}
+    return {"code": None, "message": None}
+
+
+def required_member_missing() -> dict:
+    """`required_member_missing`: a request whose descriptor lacks its required `name`, built by the SDK's own typed path, is
+    refused by Rust with Rust's own error: no SDK checks a required member itself."""
+    out = _call("tool.from_descriptors", {"descriptors": [{"description": "d", "parameters": {}}]})
+    return {"code": out.get("code"), "message": out.get("error")}
+
+
+def host_primitive_without_descriptor() -> dict:
+    """`host_primitive_without_descriptor`: a host tool with a handler and no descriptor is sent as it is (no name, an
+    executor) and Rust refuses the run with its own error before any dispatch: no SDK checks a descriptor itself."""
+    handlers = AgentHandlers()
+    handlers.model = host.model_handler(lambda _request: {"content": "done"})
+    handlers.tools = [HostTool(handler=tool_handler(lambda _name, _arguments: "unused"))]
+    try:
+        client().agent_run(host.agent_request({"user_prompt": "go"}), handlers, None)
+    except IshError as error:
+        return {"code": error.code, "message": error.message}
+    return {"code": None, "message": None}
+
+
+SCHEMA = json.loads('''{"type":"object","properties":{"city":{"type":"string","enum":["oslo","rome"]},"options":{"type":"object","properties":{"days":{"type":"integer","minimum":1,"maximum":14},"tags":{"type":"array","items":{"type":"string"}},"units":{"type":"object","properties":{"temp":{"type":"string"}},"required":["temp"]}},"required":["days"]}},"required":["city"],"additionalProperties":false}''')
+
+
+def json_schema_members() -> dict:
+    """`json_schema_members`: a tool whose parameters and output schema are nested JSON comes back from Rust unchanged: the
+    JSON-schema members are one plain JSON value in every SDK."""
+    out = _call("tool.from_descriptors", {"descriptors": [{"name": "t", "description": "d", "parameters": SCHEMA, "output_schema": SCHEMA}]})
+    tool = out["data"]["tools"][0]
+    return {"parameters": tool["parameters"], "output_schema": tool["output_schema"]}
 
 
 # ==== http_server_socket: the agent HTTP server over a real socket =====================================================
@@ -1043,7 +1214,7 @@ U_ERROR_PROBES: dict[str, Callable[[], Any]] = {
     "host_failure_codes": host_failure_codes,
     "workflow_pending_raise": workflow_pending_raise,
     "event_bus_wait": event_bus_wait,
-    "json_numbers": json_numbers,
+    "wire_contract": wire_contract,
 }
 
 # The leftover agent surface: one result object per case kind, the same in every runner.
@@ -1061,4 +1232,7 @@ LEFTOVER_PROBES: dict[str, Callable[[], Any]] = {
     "host_handler_forms": host_handler_forms,
     "callable_requirements": callable_requirements,
     "host_argument_checks": host_argument_checks,
+    "required_member_missing": required_member_missing,
+    "host_primitive_without_descriptor": host_primitive_without_descriptor,
+    "json_schema_members": json_schema_members,
 }

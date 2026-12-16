@@ -216,6 +216,23 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn an_empty_or_missing_code_is_the_same_absent_code() {
+        let missing = HostError::parse(r#"{"type":"E","message":"m"}"#);
+        for report in [
+            r#"{"type":"E","message":"m","code":""}"#,
+            r#"{"type":"E","message":"m","code":null}"#,
+            r#"{"type":"E","message":"m","code":7}"#,
+        ] {
+            assert_eq!(HostError::parse(report), missing, "{report}");
+        }
+        assert_eq!(missing.code, None);
+        // The details of a code-less report are not read as a typed error's.
+        let empty_with_details =
+            HostError::parse(r#"{"type":"E","message":"m","code":"","details":{"a":1}}"#);
+        assert_eq!(empty_with_details.code, None);
+    }
+
+    #[test]
     fn parses_the_structured_report_and_plain_text() {
         let parsed = HostError::parse(
             r#"{"type":"ApprovalRequiredError","message":"m","code":"approval_required","details":{"reason":"needs sign-off"}}"#,

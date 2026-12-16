@@ -2,24 +2,157 @@
 //! Rust links the core in-process, so there is no library to load; everything else follows the runtime
 //! description (sdks/generator/describe/runtime.json) exactly as the other five SDKs do.
 
-use crate::error::Error;
+use crate::error::{decode_failed, encode_failed, host_error, Error};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
-pub use serde_json::Value as Json;
-pub use tokio_util::sync::CancellationToken;
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+
+pub(crate) type Json = serde_json::Value;
 
 /// A boxed future, the result of an asynchronous handler.
-pub type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
+pub(crate) type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 
-/// A 64-bit float that also carries NaN and the infinities to Rust, which refuses them with its own error.
-#[derive(Clone, Copy, Debug, Default, PartialEq, PartialOrd)]
-pub struct Float(pub f64);
+/// A thread-safe cancellation token that can be cancelled from any thread and awaited or observed via callback. Its state is
+/// the state of a Rust token it owns (`ish_ffi_cancellation_token_create`): `cancel` cancels that token and `is_cancelled` reads it.
+#[derive(Clone, Default)]
+pub struct Cancellation {
+    inner: Arc<CancellationInner>,
+}
+
+struct CancellationInner {
+    /// The id of the Rust token this cancellation owns, released when the last clone is dropped.
+    token: u64,
+    /// The tokens a handler's cancellation also reads: the token of the call it serves.
+    parents: Vec<u64>,
+    state: Mutex<CancellationState>,
+    cv: Condvar,
+}
+
+struct CancellationState {
+    cancelled: bool,
+    next_id: u64,
+    callbacks: BTreeMap<u64, Box<dyn FnOnce() + Send>>,
+}
+
+/// The lock of a mutex; a panic elsewhere never poisons it for the cancellation.
+pub(crate) fn held<T>(lock: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    relocked(lock.lock())
+}
+
+fn relocked<G>(result: Result<G, std::sync::PoisonError<G>>) -> G {
+    match result {
+        Ok(state) => state,
+        Err(poisoned) => poisoned.into_inner(),
+    }
+}
+
+impl Default for CancellationInner {
+    fn default() -> Self {
+        Self {
+            token: ish_core::ffi::ish_ffi_cancellation_token_create(),
+            parents: Vec::new(),
+            state: Mutex::new(CancellationState {
+                cancelled: false,
+                next_id: 0,
+                callbacks: BTreeMap::new(),
+            }),
+            cv: Condvar::new(),
+        }
+    }
+}
+
+impl Drop for CancellationInner {
+    fn drop(&mut self) {
+        ish_core::ffi::ish_ffi_cancellation_token_release(self.token);
+    }
+}
+
+impl Cancellation {
+    /// Creates a new, uncancelled `Cancellation`.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The cancellation a handler of a call under the token `call` receives: its own token (cancelled by the notice of its
+    /// request) and the call's, both read from Rust.
+    pub(crate) fn of_request(call: u64) -> Self {
+        Self {
+            inner: Arc::new(CancellationInner {
+                token: ish_core::ffi::ish_ffi_cancellation_token_create(),
+                parents: vec![call],
+                state: Mutex::new(CancellationState { cancelled: false, next_id: 0, callbacks: BTreeMap::new() }),
+                cv: Condvar::new(),
+            }),
+        }
+    }
+
+    /// The id of the Rust token this cancellation owns: a call given the cancellation runs under it.
+    pub(crate) fn token_id(&self) -> u64 {
+        self.inner.token
+    }
+
+    /// Cancels this token, waking any waiters and invoking registered `on_cancel` callbacks once.
+    pub fn cancel(&self) {
+        let callbacks = {
+            let mut state = held(&self.inner.state);
+            if state.cancelled {
+                return;
+            }
+            state.cancelled = true;
+            self.inner.cv.notify_all();
+            std::mem::take(&mut state.callbacks)
+        };
+        ish_core::ffi::ish_ffi_cancellation_token_cancel_id(self.inner.token);
+        for (_, cb) in callbacks {
+            cb();
+        }
+    }
+
+    /// Whether the Rust token of this cancellation (or, for a handler's, of its call) is cancelled: the state is read from Rust.
+    pub fn is_cancelled(&self) -> bool {
+        let cancelled = |id: u64| ish_core::ffi::ish_ffi_cancellation_token_is_cancelled_id(id) != 0;
+        cancelled(self.inner.token) || self.inner.parents.iter().any(|id| cancelled(*id))
+    }
+
+    /// Blocks until cancelled or `timeout` seconds elapse (no timeout: the longest wait); returns whether it was cancelled. Rust decides how long
+    /// the wait lasts (`ish_ffi_union_variant("WaitTimeout", ..)`): a negative or non-finite timeout is its invalid_argument error and a timeout
+    /// beyond the longest delay a host timer accepts waits that long.
+    pub fn wait(&self, timeout: Option<f64>) -> Result<bool, Error> {
+        let limit = std::time::Duration::from_millis(wait_milliseconds(timeout)?);
+        let state = held(&self.inner.state);
+        drop(relocked(self.inner.cv.wait_timeout_while(state, limit, |state| !state.cancelled)));
+        Ok(self.is_cancelled())
+    }
+
+    /// Registers a callback to run when cancelled (or immediately if already cancelled) and returns an unsubscribe handle.
+    pub fn on_cancel(&self, cb: impl FnOnce() + Send + 'static) -> Box<dyn FnOnce() + Send> {
+        let id = {
+            let mut state = held(&self.inner.state);
+            if state.cancelled {
+                drop(state);
+                cb();
+                None
+            } else {
+                let id = state.next_id;
+                state.next_id += 1;
+                state.callbacks.insert(id, Box::new(cb));
+                Some(id)
+            }
+        };
+        let inner = Arc::clone(&self.inner);
+        Box::new(move || {
+            if let Some(id) = id {
+                let mut state = held(&inner.state);
+                state.callbacks.remove(&id);
+            }
+        })
+    }
+}
 
 const NON_FINITE: [(&str, &str); 3] = [
     ("\"\\u0000ish:NaN\\u0000\"", "NaN"),
@@ -27,31 +160,78 @@ const NON_FINITE: [(&str, &str); 3] = [
     ("\"\\u0000ish:-Inf\\u0000\"", "-Infinity"),
 ];
 
-impl Serialize for Float {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let value = self.0;
-        let marks = [(value.is_nan(), "\u{0}ish:NaN\u{0}"), (value == f64::INFINITY, "\u{0}ish:+Inf\u{0}"), (value == f64::NEG_INFINITY, "\u{0}ish:-Inf\u{0}")];
-        match marks.iter().find(|(hit, _)| *hit) {
-            Some((_, mark)) => serializer.serialize_str(mark),
-            None => serializer.serialize_f64(value),
+/// A non-finite number is sent as the bare token JSON cannot hold (NaN, Infinity): Rust decides it is not a number.
+fn marked<S: serde::Serializer>(value: f64, serializer: S) -> Result<S::Ok, S::Error> {
+    let marks = [
+        (value.is_nan(), "\u{0}ish:NaN\u{0}"),
+        (value == f64::INFINITY, "\u{0}ish:+Inf\u{0}"),
+        (value == f64::NEG_INFINITY, "\u{0}ish:-Inf\u{0}"),
+    ];
+    match marks.iter().find(|(hit, _)| *hit) {
+        Some((_, mark)) => serializer.serialize_str(mark),
+        None => serializer.serialize_f64(value),
+    }
+}
+
+pub(crate) mod serde_f64 {
+    use serde::Serializer;
+
+    pub(crate) fn serialize<S: Serializer>(value: &f64, serializer: S) -> Result<S::Ok, S::Error> {
+        super::marked(*value, serializer)
+    }
+}
+
+pub(crate) mod serde_opt_f64 {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub(crate) fn serialize<S: Serializer>(value: &Option<f64>, serializer: S) -> Result<S::Ok, S::Error> {
+        match value {
+            Some(v) => super::serde_f64::serialize(v, serializer),
+            None => serializer.serialize_none(),
         }
     }
-}
 
-impl<'de> Deserialize<'de> for Float {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        f64::deserialize(deserializer).map(Float)
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<f64>, D::Error> {
+        Option::<f64>::deserialize(deserializer)
     }
 }
 
-impl From<f64> for Float {
-    fn from(value: f64) -> Self {
-        Float(value)
+pub(crate) mod serde_vec_f64 {
+    use serde::{ser::SerializeSeq, Serializer};
+
+    pub(crate) fn serialize<S: Serializer>(value: &Vec<f64>, serializer: S) -> Result<S::Ok, S::Error> {
+        struct Item(f64);
+        impl serde::Serialize for Item {
+            fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                super::marked(self.0, s)
+            }
+        }
+        let mut seq = serializer.serialize_seq(Some(value.len()))?;
+        for v in value {
+            seq.serialize_element(&Item(*v))?;
+        }
+        seq.end()
+    }
+
+}
+
+pub(crate) mod serde_opt_vec_f64 {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub(crate) fn serialize<S: Serializer>(value: &Option<Vec<f64>>, serializer: S) -> Result<S::Ok, S::Error> {
+        match value {
+            Some(v) => super::serde_vec_f64::serialize(v, serializer),
+            None => serializer.serialize_none(),
+        }
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Vec<f64>>, D::Error> {
+        Option::<Vec<f64>>::deserialize(deserializer)
     }
 }
 
 pub(crate) fn encode<T: Serialize + ?Sized>(value: &T) -> Result<String, Error> {
-    let mut text = serde_json::to_string(value).map_err(|e| Error::invalid_argument(e.to_string()))?;
+    let mut text = serde_json::to_string(value).map_err(encode_failed)?;
     for (mark, token) in NON_FINITE {
         if text.contains(mark) {
             text = text.replace(mark, token);
@@ -60,16 +240,57 @@ pub(crate) fn encode<T: Serialize + ?Sized>(value: &T) -> Result<String, Error> 
     Ok(text)
 }
 
+/// Puts an option value the host holds into a request layer when it holds one.
+pub(crate) fn offer<T: Serialize>(layer: &mut serde_json::Map<String, Json>, key: &str, value: &Option<T>) -> Result<(), Error> {
+    if let Some(value) = value {
+        layer.insert(key.to_string(), encode_value(value)?);
+    }
+    Ok(())
+}
+
 pub(crate) fn encode_value<T: Serialize + ?Sized>(value: &T) -> Result<Json, Error> {
-    serde_json::to_value(value).map_err(|e| Error::invalid_argument(e.to_string()))
+    serde_json::to_value(value).map_err(encode_failed)
 }
 
 pub(crate) fn decode<T: DeserializeOwned>(value: Json) -> Result<T, Error> {
-    serde_json::from_value(value).map_err(|e| Error::invalid_argument(e.to_string()))
+    serde_json::from_value(value).map_err(decode_failed)
+}
+
+/// The serde error of a union whose variant Rust named but this SDK has no type for: the catalogue's `decode_failed`.
+pub(crate) fn variant_refused<E: serde::de::Error>(name: &str) -> E {
+    E::custom(decode_failed(name.to_string()))
+}
+
+/// A union written as its active variant: the table of the union holds one reader per variant, exactly one answers.
+pub(crate) fn serialize_union<S: serde::Serializer, U>(
+    serializer: S,
+    union: &U,
+    table: &[fn(&U) -> Option<Result<Json, serde_json::Error>>],
+) -> Result<S::Ok, S::Error> {
+    let written = table.iter().find_map(|pick| pick(union)).ok_or_else(|| encode_failed(std::fmt::Error));
+    written.map_err(serde::ser::Error::custom)?.map_err(serde::ser::Error::custom)?.serialize(serializer)
+}
+
+/// A union read from `json`: Rust names the variant (`ish_ffi_union_variant`), the table of the union gives its decoder.
+pub(crate) fn decode_union<T, E: serde::de::Error>(
+    union: &str,
+    json: Json,
+    table: &[(&str, fn(Json) -> Result<T, serde_json::Error>)],
+) -> Result<T, E> {
+    let variant = ish_core::ffi::c_api::union_variant(union, &json).map_err(E::custom)?;
+    table
+        .iter()
+        .find(|(name, _)| *name == variant)
+        .map_or_else(|| Err(variant_refused(variant)), |(_, decode)| decode(json).map_err(E::custom))
+}
+
+/// The text member `field` of a request Rust sent, when it is a string.
+pub(crate) fn read_member(args: &Json, field: &str) -> Option<String> {
+    args[field].as_str().map(str::to_string)
 }
 
 fn cstring(text: &str) -> Result<CString, Error> {
-    CString::new(text).map_err(|_| Error::invalid_argument("text contains a NUL byte"))
+    CString::new(text).map_err(|_| host_error("nul_byte", None, None))
 }
 
 unsafe fn take(text: *mut c_char) -> Option<String> {
@@ -81,19 +302,76 @@ unsafe fn take(text: *mut c_char) -> Option<String> {
     Some(owned)
 }
 
-/// The answer of a native call: `{"ok": true, "data"}` is the data, anything else the typed error of its code.
-pub(crate) fn open_envelope(text: Option<String>) -> Result<Json, Error> {
-    let text = text.ok_or_else(|| Error::library("native call returned NULL"))?;
-    let envelope: Json = serde_json::from_str(&text).map_err(|e| Error::library(e.to_string()))?;
-    if envelope["ok"].as_bool() == Some(true) {
-        return Ok(envelope.get("data").cloned().unwrap_or(Json::Null));
+#[derive(Deserialize)]
+struct Head {
+    ok: bool,
+}
+
+#[derive(Deserialize)]
+struct Success {
+    data: Option<Json>,
+}
+
+#[derive(Deserialize)]
+struct Failure {
+    error: String,
+    code: String,
+    details: serde_json::Map<String, Json>,
+}
+
+/// The answer of a native call: Rust normalises it (`ish_ffi_envelope_normalize`), so `{"ok": true, "data"}` is the data and
+/// anything else the typed error of its code and details.
+pub(crate) fn decode_envelope(text: Option<String>) -> Result<Json, Error> {
+    let raw = text.and_then(|text| CString::new(text).ok());
+    let answer = unsafe { take(ish_core::ffi::c_api::ish_ffi_envelope_normalize(raw.as_ref().map_or(std::ptr::null(), |raw| raw.as_ptr()))) };
+    let text = answer.ok_or_else(|| host_error("native_null", None, None))?;
+    let malformed = |cause: serde_json::Error| host_error("envelope_malformed", None, Some(Box::new(cause)));
+    if serde_json::from_str::<Head>(&text).map_err(malformed)?.ok {
+        let success: Success = serde_json::from_str(&text).map_err(malformed)?;
+        return Ok(success.data.unwrap_or(Json::Null));
     }
-    Err(Error::from_envelope(&envelope))
+    let failure: Failure = serde_json::from_str(&text).map_err(malformed)?;
+    Err(from_envelope(failure))
+}
+
+/// The handle a creating call answered: Rust's answer carries it; an answer without one is the catalogue's `no_handle`.
+pub(crate) fn handle_of(handle: Option<String>) -> Result<String, Error> {
+    handle.ok_or_else(|| host_error("no_handle", None, None))
+}
+
+/// The typed error of a failure envelope.
+fn from_envelope(failure: Failure) -> Error {
+    Error::new(failure.error, Some(&failure.code), Some(failure.details), None)
+}
+
+/// The typed details of an error: Rust (`ish_ffi_error_details`) decides which members the code's record has; None when it has none.
+pub(crate) fn typed_details<T: DeserializeOwned>(code: Option<&str>, details: &serde_json::Map<String, Json>) -> Result<Option<T>, Error> {
+    let code = code.map(cstring).transpose()?;
+    let details = cstring(&Json::Object(details.clone()).to_string())?;
+    let answer = unsafe { take(ish_core::ffi::c_api::ish_ffi_error_details(code.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()), details.as_ptr())) };
+    let data = decode_envelope(answer)?;
+    match data.get("details") {
+        None | Some(Json::Null) => Ok(None),
+        Some(value) => decode(value.clone()).map(Some),
+    }
+}
+
+/// The milliseconds a wait for `timeout` seconds lasts: Rust's answer (`ish_ffi_union_variant("WaitTimeout", ..)`), or its invalid_argument error.
+pub(crate) fn wait_milliseconds(timeout: Option<f64>) -> Result<u64, Error> {
+    #[derive(Serialize)]
+    struct Seconds(#[serde(with = "serde_opt_f64")] Option<f64>);
+    #[derive(Deserialize)]
+    struct Limit {
+        milliseconds: u64,
+    }
+    let (union, value) = (cstring("WaitTimeout")?, cstring(&encode(&Seconds(timeout))?)?);
+    let data = decode_envelope(unsafe { take(ish_core::ffi::c_api::ish_ffi_union_variant(union.as_ptr(), value.as_ptr())) })?;
+    decode::<Limit>(data).map(|limit| limit.milliseconds)
 }
 
 pub(crate) fn native_call(operation: &str, payload: &str) -> Result<Json, Error> {
     let (op, body) = (cstring(operation)?, cstring(payload)?);
-    open_envelope(unsafe { take(ish_core::ffi::ish_ffi_call(op.as_ptr(), body.as_ptr())) })
+    decode_envelope(unsafe { take(ish_core::ffi::ish_ffi_call(op.as_ptr(), body.as_ptr())) })
 }
 
 fn runtime() -> &'static tokio::runtime::Runtime {
@@ -101,8 +379,48 @@ fn runtime() -> &'static tokio::runtime::Runtime {
     RT.get_or_init(|| tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio runtime"))
 }
 
+/// The `handlers` bit of a blocking call (`session.blocking_call_mask` of the runtime description): Rust then serves its handlers one at a time.
+pub(crate) const BLOCKING_CALL_MASK: u32 = %%BLOCKING_CALL_MASK%%;
+
+/// The mask of a call: `mask`, plus the blocking bit when the call is the blocking form (not `allow_async`).
+pub(crate) fn call_mask(mask: u32, allow_async: bool) -> u32 {
+    if allow_async {
+        mask
+    } else {
+        mask | BLOCKING_CALL_MASK
+    }
+}
+
+/// Cancels its Cancellation when dropped before `disarm`.
+struct CancelOnDrop(Option<Cancellation>);
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        if let Some(cancel) = self.0.take() {
+            cancel.cancel();
+        }
+    }
+}
+
+/// An asynchronous call of a cancellable operation: `work` runs on a blocking thread under a Cancellation of its own that
+/// `cancel` (when given) cancels, and that is cancelled when this future is dropped before it finished, so dropping the
+/// future cancels the Rust operation exactly as `Cancellation::cancel` does.
+pub(crate) async fn cancellable<T: Send + 'static>(cancel: Option<&Cancellation>, work: impl FnOnce(Option<&Cancellation>) -> Result<T, Error> + Send + 'static) -> Result<T, Error> {
+    let stop = Cancellation::new();
+    let unsubscribe = cancel.map(|cancel| {
+        let linked = stop.clone();
+        cancel.on_cancel(move || linked.cancel())
+    });
+    let mut on_drop = CancelOnDrop(Some(stop.clone()));
+    let result = blocking(move || work(Some(&stop))).await;
+    on_drop.0 = None;
+    unsubscribe.into_iter().for_each(|unsubscribe| unsubscribe());
+    result
+}
+
 pub(crate) async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, Error> + Send + 'static) -> Result<T, Error> {
-    tokio::task::spawn_blocking(work).await.map_err(|e| Error::library(e.to_string())).and_then(|result| result)
+    let state = serde_json::Map::from_iter([("subject".to_string(), Json::from("blocking task")), ("state".to_string(), Json::from("failed"))]);
+    tokio::task::spawn_blocking(work).await.map_err(|e| host_error("state_unexpected", Some(state), Some(Box::new(e)))).and_then(|result| result)
 }
 
 /// The Rust core's own error for a state the host found (client closed, handler not registered, ...).
@@ -111,15 +429,44 @@ pub(crate) fn require(subject: &str, state: &str, name: Option<&str>) -> Error {
     if let Some(name) = name {
         payload["name"] = Json::String(name.to_string());
     }
-    match native_call("host.state.require", &payload.to_string()) {
+    match native_call(crate::ops::HOST_STATE_REQUIRE, &payload.to_string()) {
         Err(error) => error,
-        Ok(_) => Error::library(format!("{subject} is {state}")),
+        Ok(_) => {
+            let mut details = serde_json::Map::new();
+            details.insert("subject".to_string(), Json::String(subject.to_string()));
+            details.insert("state".to_string(), Json::String(state.to_string()));
+            host_error("state_unexpected", Some(details), None)
+        }
     }
 }
 
 /// The state shared by a client and everything made from it.
 pub(crate) struct Core {
-    pub(crate) closed: AtomicBool,
+    pub(crate) id: u64,
+}
+
+impl Core {
+    pub(crate) fn open() -> Core {
+        Core { id: ish_core::ffi::c_api::ish_ffi_client_open() }
+    }
+
+    pub(crate) fn close(&self) -> Result<(), Error> {
+        decode_envelope(unsafe { take(ish_core::ffi::c_api::ish_ffi_client_close(self.id)) }).map(|_| ())
+    }
+
+    pub(crate) fn is_closed(&self) -> bool {
+        ish_core::ffi::c_api::ish_ffi_client_is_closed(self.id) != 0
+    }
+
+    pub(crate) fn require_open(&self) -> Result<(), Error> {
+        decode_envelope(unsafe { take(ish_core::ffi::c_api::ish_ffi_client_require_open(self.id)) }).map(|_| ())
+    }
+}
+
+impl Drop for Core {
+    fn drop(&mut self) {
+        let _ = self.close();
+    }
 }
 
 // ---- the completion session -------------------------------------------------------------------------------
@@ -127,16 +474,19 @@ pub(crate) struct Core {
 /// What a route does with one request.
 pub(crate) enum Work {
     Ready(Result<Json, Error>),
-    Pending(BoxFuture<Result<Json, Error>>),
+    /// An asynchronous handler: the future is made only when the work is awaited, so a blocking call refuses it before invoking it.
+    Pending(Box<dyn FnOnce() -> BoxFuture<Result<Json, Error>> + Send>),
 }
 
-pub(crate) type Route = Arc<dyn Fn(&str, Json, CancellationToken, u64) -> Work + Send + Sync>;
+pub(crate) type Route = Arc<dyn Fn(&str, Json, Option<&Cancellation>, u64) -> Work + Send + Sync>;
 
 /// The handlers of one call (or of a retained session) by callback name, and what ends it.
 pub(crate) struct Session {
     routes: HashMap<String, Route>,
     fallback: Option<Route>,
-    pending: Mutex<HashMap<u64, CancellationToken>>,
+    pending: Mutex<HashMap<u64, Cancellation>>,
+    /// The cancellation the call runs under (its token is the parent of every handler's cancellation), held until the call ends.
+    call: Mutex<Option<Cancellation>>,
     allow_async: bool,
     done: Mutex<Option<std::sync::mpsc::Sender<String>>>,
     closed: Vec<String>,
@@ -146,7 +496,7 @@ pub(crate) struct Session {
 
 impl Session {
     pub(crate) fn new(routes: HashMap<String, Route>, fallback: Option<Route>, allow_async: bool, closed: Vec<String>) -> Arc<Session> {
-        Arc::new(Session { routes, fallback, pending: Mutex::new(HashMap::new()), allow_async, done: Mutex::new(None), closed, on_closed: Mutex::new(None), last_failure: Mutex::new(HashMap::new()) })
+        Arc::new(Session { routes, fallback, pending: Mutex::new(HashMap::new()), call: Mutex::new(None), allow_async, done: Mutex::new(None), closed, on_closed: Mutex::new(None), last_failure: Mutex::new(HashMap::new()) })
     }
 
     /// The pointer Rust keeps as `user_data`: one strong count, released by the terminal notice.
@@ -161,33 +511,69 @@ impl Session {
         }
     }
 
+    /// The call runs under `cancel`'s token (a call without one runs under none).
+    pub(crate) fn run_under(&self, cancel: Option<&Cancellation>) -> u64 {
+        *held(&self.call) = cancel.cloned();
+        cancel.map_or(0, Cancellation::token_id)
+    }
+
+    /// The call ended: its token is no longer held here (the caller's Cancellation frees it when the caller drops it).
+    pub(crate) fn end(&self) {
+        drop(held(&self.call).take());
+    }
+
+    fn call_token(&self) -> u64 {
+        held(&self.call).as_ref().map_or(0, Cancellation::token_id)
+    }
+
     /// The error object of a failed request, for the cause of the call's error.
     pub(crate) fn failure(&self, id: u64) -> Option<Error> {
         self.last_failure.lock().ok()?.remove(&id)
     }
 }
 
-unsafe extern "C" fn notify(id: u64, name: *const c_char, args: *const c_char, user_data: *mut c_void) {
-    let (name, args) = (CStr::from_ptr(name).to_string_lossy().into_owned(), CStr::from_ptr(args).to_string_lossy().into_owned());
-    Arc::increment_strong_count(user_data as *const Session);
-    let session = Arc::from_raw(user_data as *const Session);
-    if id != 0 {
-        std::thread::spawn(move || serve(session, id, name, args));
+fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
+    if let Some(s) = payload.downcast_ref::<&str>() {
+        (*s).to_string()
+    } else if let Some(s) = payload.downcast_ref::<String>() {
+        s.clone()
     } else {
-        control(&session, &name, args, user_data);
+        "unknown panic".to_string()
     }
+}
+
+unsafe extern "C" fn notify(id: u64, name: *const c_char, args: *const c_char, user_data: *mut c_void) {
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let (name, args) = (CStr::from_ptr(name).to_string_lossy().into_owned(), CStr::from_ptr(args).to_string_lossy().into_owned());
+        Arc::increment_strong_count(user_data as *const Session);
+        let session = Arc::from_raw(user_data as *const Session);
+        if id != 0 {
+            std::thread::spawn(move || {
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    serve(Arc::clone(&session), id, name, args);
+                }));
+                if let Err(payload) = outcome {
+                    let state = serde_json::Map::from_iter([("subject".to_string(), Json::from("host callback")), ("state".to_string(), Json::from("panicked"))]);
+                    refuse(&session, id, host_error("state_unexpected", Some(state), Some(panic_message(&*payload).into())));
+                    let _ = session.pending.lock().map(|mut pending| pending.remove(&id));
+                }
+            });
+        } else {
+            control(&session, &name, args, user_data);
+        }
+    }));
 }
 
 /// A notice of the session itself (id 0): a cancellation request, the end of the call, or a closed notice.
 unsafe fn control(session: &Session, name: &str, args: String, user_data: *mut c_void) {
     match name {
-        "__ish_cancel" => cancel_request(session, &args),
+        "__ish_cancel" => read_cancel_request(session, &args),
         "__ish_done" => finish_call(session, args, user_data),
         other => closed_notice(session, other, user_data),
     }
 }
 
-fn cancel_request(session: &Session, args: &str) {
+fn read_cancel_request(session: &Session, args: &str) {
     let id = serde_json::from_str::<Json>(args).ok().and_then(|v| v["id"].as_u64());
     let token = id.and_then(|id| session.pending.lock().ok().and_then(|p| p.get(&id).cloned()));
     token.iter().for_each(|token| token.cancel());
@@ -207,18 +593,19 @@ unsafe fn closed_notice(session: &Session, name: &str, user_data: *mut c_void) {
     }
 }
 
-fn report(error: &Error) -> String {
+/// The failure report Rust parses: {"type", "message"} plus "code" and "details" for an error that has a code.
+fn encode_report(error: &Error) -> String {
     let mut report = serde_json::json!({"type": error.r#type(), "message": error.message()});
-    if !error.code().is_empty() {
-        report["code"] = Json::String(error.code().to_string());
+    if let Some(code) = error.code() {
+        report["code"] = Json::from(code);
         report["details"] = Json::Object(error.details().clone());
     }
     report.to_string()
 }
 
 /// What the route of `name` does with the request `args`: a malformed request or an unregistered name is Rust's error.
-fn route_work(session: &Session, id: u64, name: &str, args: &str, cancel: CancellationToken) -> Work {
-    let parsed = serde_json::from_str::<Json>(args).map_err(|e| Error::invalid_argument(e.to_string()));
+fn route_work(session: &Session, id: u64, name: &str, args: &str, cancel: Option<&Cancellation>) -> Work {
+    let parsed = serde_json::from_str::<Json>(args).map_err(decode_failed);
     let route = session.routes.get(name).or(session.fallback.as_ref()).ok_or_else(|| require("handler", "not_registered", Some(name)));
     match (parsed, route) {
         (Ok(value), Ok(route)) => route(name, value, cancel, id),
@@ -226,11 +613,21 @@ fn route_work(session: &Session, id: u64, name: &str, args: &str, cancel: Cancel
     }
 }
 
+/// Runs `Work` to completion (awaiting `Work::Pending` on the Tokio runtime).
+pub(crate) fn run_work(work: Work) {
+    match work {
+        Work::Ready(_) => {}
+        Work::Pending(start) => {
+            let _ = runtime().block_on(start());
+        }
+    }
+}
+
 /// The result of a request's work; None when an asynchronous handler was refused (the call is answered by Rust).
 fn settle(session: &Session, id: u64, work: Work) -> Option<Result<Json, Error>> {
     match work {
         Work::Ready(result) => Some(result),
-        Work::Pending(future) if session.allow_async => Some(runtime().block_on(future)),
+        Work::Pending(start) if session.allow_async => Some(runtime().block_on(start())),
         Work::Pending(_) => {
             ish_core::ffi::ish_ffi_callback_reject_async(id);
             None
@@ -239,69 +636,22 @@ fn settle(session: &Session, id: u64, work: Work) -> Option<Result<Json, Error>>
 }
 
 fn answer(session: &Session, id: u64, result: Result<Json, Error>) {
-    let sent = result.and_then(|value| encode(&value)).map(|text| {
-        let text = cstring(&text).unwrap_or_default();
-        unsafe { ish_core::ffi::ish_ffi_callback_complete(id, text.as_ptr()) }
-    });
+    let sent = result.and_then(|value| encode(&value)).and_then(|text| cstring(&text)).map(|text| unsafe { ish_core::ffi::ish_ffi_callback_complete(id, text.as_ptr()) });
     sent.err().into_iter().for_each(|error| refuse(session, id, error));
 }
 
 fn refuse(session: &Session, id: u64, error: Error) {
-    let text = cstring(&report(&error)).unwrap_or_default();
+    let text = cstring(&encode_report(&error));
     let _ = session.last_failure.lock().map(|mut failures| failures.insert(id, error));
-    unsafe { ish_core::ffi::ish_ffi_callback_fail(id, text.as_ptr()) };
+    let _ = text.map(|text| unsafe { ish_core::ffi::ish_ffi_callback_fail(id, text.as_ptr()) });
 }
 
 fn serve(session: Arc<Session>, id: u64, name: String, args: String) {
-    let cancel = CancellationToken::new();
+    let cancel = Cancellation::of_request(session.call_token());
     let _ = session.pending.lock().map(|mut pending| pending.insert(id, cancel.clone()));
-    let work = route_work(&session, id, &name, &args, cancel);
+    let work = route_work(&session, id, &name, &args, Some(&cancel));
     settle(&session, id, work).into_iter().for_each(|result| answer(&session, id, result));
     let _ = session.pending.lock().map(|mut pending| pending.remove(&id));
-}
-
-/// The cancellation primitive bridged to a native token for the length of one call.
-pub(crate) struct NativeToken {
-    id: u64,
-    stop: Option<tokio::sync::oneshot::Sender<()>>,
-}
-
-impl NativeToken {
-    pub(crate) fn new(cancel: Option<&CancellationToken>) -> NativeToken {
-        let id = ish_core::ffi::ish_ffi_cancellation_token_create();
-        let Some(cancel) = cancel else { return NativeToken { id, stop: None } };
-        if cancel.is_cancelled() {
-            ish_core::ffi::ish_ffi_cancellation_token_cancel_id(id);
-            return NativeToken { id, stop: None };
-        }
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        let cancel = cancel.clone();
-        runtime().spawn(async move {
-            tokio::select! {
-                _ = cancel.cancelled() => { ish_core::ffi::ish_ffi_cancellation_token_cancel_id(id); }
-                _ = rx => {}
-            }
-        });
-        NativeToken { id, stop: Some(tx) }
-    }
-
-    pub(crate) fn id(&self) -> u64 {
-        self.id
-    }
-
-    #[allow(dead_code)]
-    pub(crate) fn fail(&self, message: &str) {
-        if let Ok(text) = cstring(message) {
-            unsafe { ish_core::ffi::ish_ffi_cancellation_token_fail_id(self.id, text.as_ptr()) };
-        }
-    }
-}
-
-impl Drop for NativeToken {
-    fn drop(&mut self) {
-        drop(self.stop.take());
-        ish_core::ffi::ish_ffi_cancellation_token_release(self.id);
-    }
 }
 
 /// Start a completion entry point on a Rust thread and return the receiver of its response envelope.
@@ -309,10 +659,11 @@ pub(crate) fn spawn_entry(
     entry: &str,
     payload: &str,
     session: &Arc<Session>,
-    token: &NativeToken,
+    cancel: Option<&Cancellation>,
     timeout_ms: u32,
     mask: u32,
 ) -> Result<std::sync::mpsc::Receiver<String>, Error> {
+    let token = session.run_under(cancel);
     let (tx, rx) = std::sync::mpsc::channel();
     if let Ok(mut done) = session.done.lock() {
         *done = Some(tx);
@@ -320,11 +671,14 @@ pub(crate) fn spawn_entry(
     let (entry, payload) = (cstring(entry)?, cstring(payload)?);
     let user_data = session.user_data();
     let status = unsafe {
-        ish_core::ffi::ish_ffi_spawn_completion(entry.as_ptr(), payload.as_ptr(), None, Some(notify), user_data, token.id(), timeout_ms, mask)
+        ish_core::ffi::ish_ffi_spawn_completion(entry.as_ptr(), payload.as_ptr(), None, Some(notify), user_data, token, timeout_ms, mask)
     };
     (status == 0).then_some(rx).ok_or_else(|| {
         unsafe { Arc::decrement_strong_count(user_data as *const Session) };
-        Error::library(format!("ish_ffi_spawn_completion failed with status {status}"))
+        session.end();
+        let mut details = serde_json::Map::new();
+        details.insert("status".to_string(), Json::from(status));
+        host_error("spawn_failed", Some(details), None)
     })
 }
 
@@ -333,14 +687,14 @@ pub(crate) fn run_entry(
     entry: &str,
     payload: &str,
     session: Arc<Session>,
-    cancel: Option<&CancellationToken>,
+    cancel: Option<&Cancellation>,
     timeout_ms: u32,
     mask: u32,
 ) -> Result<Json, Error> {
-    let token = NativeToken::new(cancel);
-    let rx = spawn_entry(entry, payload, &session, &token, timeout_ms, mask)?;
-    let envelope = rx.recv().map_err(|_| Error::library("the call ended without an answer"))?;
-    open_envelope(Some(envelope)).map_err(|error| error.with_cause(&session))
+    let rx = spawn_entry(entry, payload, &session, cancel, timeout_ms, mask)?;
+    let envelope = rx.recv().map_err(|_| host_error("native_null", None, None));
+    session.end();
+    decode_envelope(Some(envelope?)).map_err(|error| error.with_cause(&session))
 }
 
 /// Open a retained session: the entry point returns the opened object at once and the session lives until its closed notice.
@@ -353,7 +707,7 @@ pub(crate) fn open_retained(
     let payload = cstring(payload)?;
     let user_data = session.user_data();
     let answer = unsafe { take(open(payload.as_ptr(), Some(notify), user_data, timeout_ms)) };
-    let result = open_envelope(answer);
+    let result = decode_envelope(answer);
     if result.is_err() {
         unsafe { Arc::decrement_strong_count(user_data as *const Session) };
     }
@@ -374,11 +728,6 @@ impl ModelChunks {
     }
 }
 
-/// A member of any JSON value: an explicit null is a value of the member, not its absence.
-pub(crate) fn present<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<Json>, D::Error> {
-    Json::deserialize(deserializer).map(Some)
-}
-
 pub(crate) fn json_args<T: DeserializeOwned>(value: Json) -> Result<T, Error> {
     decode(value)
 }
@@ -388,22 +737,22 @@ pub(crate) struct HandleCell {
     id: String,
     owned: bool,
     closed: AtomicBool,
-    label: &'static str,
+    label: Option<&'static str>,
     subject: &'static str,
 }
 
 impl HandleCell {
     pub(crate) fn new(id: String, owned: bool, label: &'static str) -> HandleCell {
-        HandleCell { id, owned, closed: AtomicBool::new(false), label, subject: "handle" }
+        HandleCell { id, owned, closed: AtomicBool::new(false), label: Some(label), subject: "handle" }
     }
 
     /// A handle whose closed state Rust words by its own subject (a stream is `stream_closed`, not `handle_closed`).
     pub(crate) fn of_subject(id: String, subject: &'static str) -> HandleCell {
-        HandleCell { id, owned: true, closed: AtomicBool::new(false), label: "", subject }
+        HandleCell { id, owned: true, closed: AtomicBool::new(false), label: None, subject }
     }
 
     pub(crate) fn id(&self) -> Result<&str, Error> {
-        let closed = self.closed.load(Ordering::SeqCst).then(|| require(self.subject, "closed", Some(self.label).filter(|label| !label.is_empty())));
+        let closed = self.closed.load(Ordering::SeqCst).then(|| require(self.subject, "closed", self.label));
         closed.map_or(Ok(&self.id[..]), Err)
     }
 
@@ -411,14 +760,14 @@ impl HandleCell {
         if self.closed.swap(true, Ordering::SeqCst) || !self.owned {
             return Ok(());
         }
-        native_call("handle.close", &serde_json::json!({"handle": self.id}).to_string()).map(|_| ())
+        native_call(crate::ops::HANDLE_CLOSE, &serde_json::json!({"handle": self.id}).to_string()).map(|_| ())
     }
 }
 
 impl Drop for HandleCell {
     fn drop(&mut self) {
         if self.owned && !self.closed.load(Ordering::SeqCst) {
-            let _ = native_call("handle.close", &serde_json::json!({"handle": self.id}).to_string());
+            let _ = native_call(crate::ops::HANDLE_CLOSE, &serde_json::json!({"handle": self.id}).to_string());
         }
     }
 }

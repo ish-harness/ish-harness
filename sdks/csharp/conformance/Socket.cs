@@ -43,11 +43,11 @@ public static partial class Runner
                 case "slow":
                     {
                         var deadline = Stopwatch.StartNew();
-                        while (deadline.Elapsed < TimeSpan.FromSeconds(10) && !cancel.IsCancellationRequested)
+                        while (deadline.Elapsed < TimeSpan.FromSeconds(10) && !cancel.IsCancelled())
                         {
                             Thread.Sleep(TimeSpan.FromMilliseconds(5));
                         }
-                        if (cancel.IsCancellationRequested)
+                        if (cancel.IsCancelled())
                         {
                             lock (host.Gate) host.Cancelled.Add(Js.Str(Js.At(args, "request_id")) ?? "");
                         }

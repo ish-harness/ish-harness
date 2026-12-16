@@ -505,9 +505,6 @@ public static partial class Runner
         var deleted = Js.Clone(Js.At(Host.Invoke(
             "env.verify",
             Js.Obj(("base_dir", envDir), ("file_hashes", Js.At(fp, "file_hashes")))), "drift"));
-        JsonNode? unknownErr = Phase4ErrMessage(() => Host.Invoke("not.a.real.operation", Js.Obj())) is { } unknownMessage
-            ? JsonValue.Create(unknownMessage)
-            : null;
         var rejectsNegMf = Phase4IsErr(() => Host.Invoke(
             "env.fingerprint",
             Js.Obj(("base_dir", envDir), ("max_files", -1))));
@@ -543,12 +540,6 @@ public static partial class Runner
         var rejNegPrev = Phase4IsErr(() => Host.Invoke(
             "context.offload_output",
             Js.Obj(("output", "x"), ("max_bytes", 0), ("directory", offDir), ("preview_chars", -1))));
-        JsonNode? invOutErr = Phase4ErrMessage(() => Host.Invoke(
-            "context.offload_output",
-            Js.Obj(("output", 3), ("directory", offDir)))) is { } invOutMessage
-            ? JsonValue.Create(invOutMessage)
-            : null;
-
         var firstId = Js.Clone(Js.At(Host.Invoke(
             "bm25.add",
             Js.Obj(("handle", bmH), ("text", "Aster deployment rollback"), ("metadata", Js.Obj(("tag", "ops"))))), "doc_id"));
@@ -605,12 +596,12 @@ public static partial class Runner
             "skills.activate_stateless",
             Js.Obj(
                 ("handle", skillHandle), ("name", "release"), ("active_skills", Js.Arr("previous")), ("max_active", 1)));
-        var skillGetDefault = Host.Raw(
+        var skillGetDefault = Host.Invoke(
             "skills.get",
             Js.Obj(("handle", skillHandle), ("name", "release")));
-        var skillGetDirectory = Host.Raw(
+        var skillGetRecord = Host.Invoke(
             "skills.get",
-            Js.Obj(("handle", skillHandle), ("name", "release"), ("include_directory", true)));
+            Js.Obj(("handle", skillHandle), ("name", "release"), ("record", true)));
         var providerConfig = Host.Invoke(
             "model.provider.normalize",
             Js.Obj(
@@ -621,7 +612,6 @@ public static partial class Runner
         var sqliteConfig = Host.Invoke(
             "sqlite.dsn.parse",
             Js.Obj(("dsn", "sqlite:///tmp/ish-conformance.db")));
-        var percentileConfig = Host.Invoke("statistics.percentiles", Js.Obj(("values", Js.Arr(1, 2, 3, 4))));
         Host.Invoke("handle.close", Js.Obj(("handle", skillHandle)));
         var operationProbes = new JsonObject();
         foreach (var probe in Js.AsArray(Js.At(c.TestCase, "operation_probes"))?.ToList() ?? new List<JsonNode?>())
@@ -641,15 +631,13 @@ public static partial class Runner
                 ("retry_attempts", Js.At(providerConfig, "retry_attempts")),
                 ("prompt_cost_per_million_tokens", Js.At(providerConfig, "prompt_cost_per_million_tokens")))),
             ("sqlite_dsn", Js.Obj(("scheme", Js.At(sqliteConfig, "scheme")), ("path", Js.At(sqliteConfig, "path")))),
-            ("percentiles", percentileConfig),
             ("skill_get_directory", Js.Obj(
-                ("default_omitted", !(skillGetDefault is JsonObject defaultObject && defaultObject.ContainsKey("directory"))),
-                ("requested_included", skillGetDirectory is JsonObject directoryObject && directoryObject.ContainsKey("directory")),
-                ("requested_is_null", Js.At(skillGetDirectory, "directory") is null))),
+                ("default_omitted", Js.At(skillGetDefault, "record") is null),
+                ("requested_included", Js.At(skillGetRecord, "record") is not null),
+                ("requested_is_null", Js.At(Js.At(skillGetRecord, "record"), "directory") is null))),
             ("operation_probes", operationProbes));
         c.PortableHelperResults = Js.Obj(
             ("abi_generic_sha256", sha),
-            ("abi_generic_unknown_error", unknownErr),
             ("bm25_tokens", tokens),
             ("bm25_doc_count", docCount),
             ("bm25_first_id", firstId),
@@ -673,7 +661,6 @@ public static partial class Runner
             ("context_offload_artifact_content_matches", artMatches),
             ("context_offload_rejects_negative_max_bytes", rejNegOff),
             ("context_offload_rejects_negative_preview_chars", rejNegPrev),
-            ("context_offload_invalid_output_error", invOutErr),
             ("centralized_ops", centralizedOps));
         if (Js.Str(Js.At(c.TestCase, "id")) == "portable_rust_helper_apis")
         {

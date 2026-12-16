@@ -394,13 +394,13 @@ mod tests {
         note(9_100_001, "tool", Some("t"));
         // A recovered failure with this very text: the error carries no marker, so nothing is named.
         let built = envelope("Tool failed: stale failure".to_string());
-        assert!(built.get("code").is_none(), "{built}");
+        assert_eq!(built["code"], "unclassified_error", "{built}");
         assert_eq!(built["details"], json!({}), "{built}");
         // A marker naming a failure Rust never noted names nothing, and is still removed.
         let built = envelope(tagged(9_100_999, "unknown"));
         assert_eq!(
             built,
-            json!({"ok": false, "error": "unknown", "details": {}})
+            json!({"ok": false, "error": "unknown", "code": "unclassified_error", "details": {}})
         );
     }
 
@@ -457,6 +457,25 @@ mod tests {
         assert_eq!(built["details"]["callback_id"], json!(id));
         assert_eq!(built["error"], "identified failure");
     }
+}
+
+/// The error envelope of a failure the catalogue's `host_codes` define (the ones an SDK raises itself, and
+/// `library_abi_mismatch`, which Rust answers): the entry's `message` template with every `{name}` replaced by the
+/// `details` member of that name, the entry's code and the details.
+pub(crate) fn host_code_envelope(code: &str, details: Value) -> Value {
+    let catalogue: Value = serde_json::from_str(include_str!("../../schemas/error-codes.json"))
+        .expect("error-codes.json is JSON");
+    let template = catalogue["host_codes"][code]["message"]
+        .as_str()
+        .unwrap_or_else(|| panic!("error-codes.json host_codes has no {code}"));
+    let mut message = template.to_owned();
+    for (name, value) in details.as_object().into_iter().flatten() {
+        let text = value
+            .as_str()
+            .map_or_else(|| value.to_string(), str::to_owned);
+        message = message.replace(&format!("{{{name}}}"), &text);
+    }
+    json!({"ok": false, "error": message, "code": code, "details": details})
 }
 
 /// The error-code catalogue (`schemas/error-codes.json`) lists every code Rust emits.
@@ -634,5 +653,175 @@ mod catalogue_tests {
             catalogue["codes"]["invalid_argument"]["python_builtin"],
             "ValueError"
         );
+    }
+
+    /// Every member a code lists in `required` is present, with a non-null value, in the details of
+    /// every envelope Rust raises with that code (the SDKs type these members non-optional).
+    #[test]
+    fn required_members_are_always_sent() {
+        use crate::engine::errors::{
+            ApprovalRequiredDetails, BudgetExceededDetails, CoreRunnerError,
+            GuardrailViolationDetails, HostHandleAccessError, ModelUsageError,
+            RunnerCheckpointError, SecurityPolicyViolationDetails, SourceRegisterResolutionError,
+            ToolDispatchError,
+        };
+        use serde_json::json;
+        let text = |value: &str| value.to_string();
+        let errors = vec![
+            CoreRunnerError::ApprovalRequired(ApprovalRequiredDetails {
+                reason: text("r"),
+                snapshot_id: text("s"),
+                action: json!({"name": "t", "arguments": {}}),
+                paused_state: json!({}),
+            }),
+            CoreRunnerError::SourceRegisterResolution(SourceRegisterResolutionError::Missing {
+                reference: text("r"),
+                target_tool: text("t"),
+            }),
+            CoreRunnerError::SourceRegisterResolution(
+                SourceRegisterResolutionError::AmbiguousLocal {
+                    reference: text("r"),
+                    sources: vec![text("a")],
+                },
+            ),
+            CoreRunnerError::SourceRegisterResolution(
+                SourceRegisterResolutionError::AmbiguousInherited {
+                    reference: text("r"),
+                    sources: vec![text("a")],
+                },
+            ),
+            CoreRunnerError::SourceRegisterResolution(SourceRegisterResolutionError::PolicyError {
+                message: text("m"),
+            }),
+            CoreRunnerError::ToolDispatch(ToolDispatchError::InvalidArguments {
+                tool_name: text("t"),
+            }),
+            CoreRunnerError::ToolDispatch(ToolDispatchError::InvalidUnfoldStrategy {
+                tool_name: text("t"),
+            }),
+            CoreRunnerError::ToolDispatch(ToolDispatchError::EmptyUnfoldArray {
+                parameter_name: text("p"),
+                tool_name: text("t"),
+            }),
+            CoreRunnerError::ToolDispatch(ToolDispatchError::FanOutLimitExceeded {
+                call_count: 3,
+                limit: 2,
+            }),
+            CoreRunnerError::ToolDispatch(ToolDispatchError::UnknownTool {
+                tool_name: text("t"),
+            }),
+            CoreRunnerError::BudgetExceeded(BudgetExceededDetails {
+                reason: text("tokens"),
+                total_tokens: 1,
+                total_cost_usd: 0.5,
+            }),
+            CoreRunnerError::ModelUsage(ModelUsageError::UnpricedCachedTokens),
+            CoreRunnerError::ModelUsage(ModelUsageError::InvalidEstimatedCost),
+            CoreRunnerError::ModelUsage(ModelUsageError::MissingCostProvenance),
+            CoreRunnerError::ModelUsage(ModelUsageError::InvalidCostProvenance(text("m"))),
+            CoreRunnerError::ModelUsage(ModelUsageError::NonFiniteAggregateCost),
+            CoreRunnerError::ModelFailure(crate::models::ModelError::Other(text("m"))),
+            CoreRunnerError::HostHandleAccess(HostHandleAccessError::Denied {
+                calling_agent: text("a"),
+                target_tool: text("t"),
+                resource: text("r"),
+                handle: text("h"),
+                callback_failure: None,
+            }),
+            CoreRunnerError::SecurityPolicyViolation(Box::new(SecurityPolicyViolationDetails {
+                target_tool: text("t"),
+                argument_path: text("p"),
+                marker: None,
+                error: crate::data_plane::masking::SecurityPolicyError::UnissuedToken(text("x")),
+            })),
+            CoreRunnerError::GuardrailConfiguration(text("m")),
+            CoreRunnerError::GuardrailViolation(GuardrailViolationDetails {
+                stage: text("input"),
+                violation_type: text("content_policy"),
+                message: text("m"),
+            }),
+            CoreRunnerError::CostConfiguration(text("m")),
+            CoreRunnerError::StructuredOutputConfiguration(text("m")),
+            CoreRunnerError::Checkpoint(RunnerCheckpointError::InvalidOptions),
+            CoreRunnerError::Checkpoint(RunnerCheckpointError::MissingLogger),
+            CoreRunnerError::Checkpoint(RunnerCheckpointError::Execution(text("m"))),
+            CoreRunnerError::SessionHistory(text("m")),
+            CoreRunnerError::Trace(text("m")),
+            CoreRunnerError::ToolExecution(text("m")),
+            CoreRunnerError::Other(text("DataPlanePolicyViolationError: m")),
+            CoreRunnerError::Other(text("MissingHandleError: m")),
+            CoreRunnerError::Other(text("AmbiguityError: m")),
+        ];
+        let catalogue = catalogue();
+        let mut checked = std::collections::BTreeSet::new();
+        for error in errors {
+            let (code, details) = error.abi_error_details();
+            let code = code.expect("a typed error has a code");
+            let required = catalogue["codes"][code]["required"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            for member in required {
+                let member = member.as_str().unwrap();
+                assert!(
+                    !details[member].is_null(),
+                    "{code}: required member {member} is missing from {details}"
+                );
+            }
+            checked.insert(code);
+        }
+        // Every code with required members is covered by a Rust-raised error above, except those
+        // Rust raises outside the typed run error (checked by the conformance suite).
+        for (code, entry) in catalogue["codes"].as_object().unwrap() {
+            if entry.get("required").is_some() {
+                let covered = checked.contains(code.as_str())
+                    || [
+                        "subagent_depth_exceeded",
+                        "subagent_cycle",
+                        "invalid_delegation",
+                    ]
+                    .contains(&code.as_str());
+                assert!(
+                    covered,
+                    "{code} lists required members but no test raises it"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn host_codes_render_from_their_required_details() {
+        let catalogue = catalogue();
+        let host = catalogue["host_codes"].as_object().unwrap();
+        assert!(host.len() >= 13);
+        for (code, entry) in host {
+            assert!(
+                entry["type"]
+                    .as_str()
+                    .is_some_and(|ty| ty.chars().next().is_some_and(|c| c.is_ascii_uppercase())),
+                "{code}: type"
+            );
+            assert!(!catalogue["codes"].as_object().unwrap().contains_key(code));
+            let mut details = serde_json::Map::new();
+            for name in entry["required"].as_array().unwrap() {
+                let name = name.as_str().unwrap();
+                let kind = entry["details"][name]["type"].as_str().unwrap();
+                details.insert(
+                    name.to_owned(),
+                    if kind == "integer" {
+                        Value::from(7)
+                    } else {
+                        Value::from("x")
+                    },
+                );
+            }
+            let envelope = super::host_code_envelope(code, Value::Object(details));
+            let message = envelope["error"].as_str().unwrap();
+            assert!(
+                !message.contains('{'),
+                "{code}: unfilled placeholder in {message}"
+            );
+            assert_eq!(envelope["code"], *code);
+        }
     }
 }

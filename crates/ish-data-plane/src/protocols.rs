@@ -16,8 +16,8 @@ pub use async_jobs::{AsyncJobStore, AsyncJobStoreError};
 mod evaluation;
 pub use evaluation::{
     aggregate_eval_results, evaluate_case_assertions, evaluate_case_execution_failure,
-    evaluate_case_result, evaluate_case_suite, evaluate_expected_tool_calls, validate_eval_cases,
-    ExpectedToolCall,
+    evaluate_case_result, evaluate_case_suite, evaluate_expected_tool_calls,
+    normalize_integral_numbers, validate_eval_cases, ExpectedToolCall,
 };
 
 /// Generate an opaque identifier in the shared format used by all language bindings.
@@ -243,6 +243,50 @@ impl Default for A2AMessageLog {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// The A2A message a host hands back to the router, as the history will hold it. A message names its sender, recipient,
+/// action and `message_id` as strings and its `timestamp` as a number (a message from `a2a.message.create` has all of
+/// them); a message without one is refused, so the history always decodes the same in every SDK. A missing `payload` and
+/// `correlation_id` are stored as null.
+pub fn validate_a2a_message(message: &Value) -> Result<Value, String> {
+    let Some(object) = message.as_object() else {
+        return Err("A2A message must be an object".into());
+    };
+    for member in ["sender", "recipient", "action", "message_id"] {
+        if !object.get(member).is_some_and(Value::is_string) {
+            return Err(format!("A2A message needs a string {member}"));
+        }
+    }
+    if object["message_id"].as_str() == Some("") {
+        return Err("A2A message needs a non-empty message_id".into());
+    }
+    if !object.get("timestamp").is_some_and(Value::is_number) {
+        return Err("A2A message needs a numeric timestamp".into());
+    }
+    match object.get("correlation_id") {
+        None | Some(Value::Null) | Some(Value::String(_)) => {}
+        Some(_) => return Err("A2A message correlation_id must be a string or null".into()),
+    }
+    if let Some(extra) = object.keys().find(|key| {
+        !matches!(
+            key.as_str(),
+            "sender"
+                | "recipient"
+                | "action"
+                | "payload"
+                | "message_id"
+                | "correlation_id"
+                | "timestamp"
+        )
+    }) {
+        return Err(format!("A2A message has an unknown member {extra}"));
+    }
+    let mut stored = object.clone();
+    for member in ["payload", "correlation_id"] {
+        stored.entry(member).or_insert(Value::Null);
+    }
+    Ok(Value::Object(stored))
 }
 
 pub(super) fn now_seconds() -> f64 {

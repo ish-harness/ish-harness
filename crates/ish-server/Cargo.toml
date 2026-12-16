@@ -36,9 +36,9 @@ hyper-util = { version = "0.1", features = ["full"] }
 http-body-util = "0.1"
 
 # Workspace crates
-ish-data-plane = { version = "0.1.6", path = "../ish-data-plane" }
-ish-engine = { version = "0.1.6", path = "../ish-engine" }
-ish-context = { version = "0.1.6", path = "../ish-context" }
-ish-models = { version = "0.1.6", path = "../ish-models" }
-ish-storage = { version = "0.1.6", path = "../ish-storage" }
-ish-caps = { version = "0.1.6", path = "../ish-caps" }
+ish-data-plane = { version = "0.1.7", path = "../ish-data-plane" }
+ish-engine = { version = "0.1.7", path = "../ish-engine" }
+ish-context = { version = "0.1.7", path = "../ish-context" }
+ish-models = { version = "0.1.7", path = "../ish-models" }
+ish-storage = { version = "0.1.7", path = "../ish-storage" }
+ish-caps = { version = "0.1.7", path = "../ish-caps" }

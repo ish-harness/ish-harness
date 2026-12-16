@@ -393,7 +393,6 @@ impl ToolCallError {
             || message.contains("FatalPythonError")
             || message.starts_with("ApprovalRequired")
             || message.contains("ApprovalRequired")
-            || message.contains("PermissionError")
             || message.contains("AccessControlError")
             || message.contains("CycleDetectedError")
             || message.contains("DataPlanePolicyViolationError")

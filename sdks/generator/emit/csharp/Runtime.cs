@@ -14,17 +14,37 @@ using Ish.Harness.Native;
 
 namespace Ish.Harness;
 
-/// <summary>Writes a 64-bit float; a non-finite value is written as the bare token NaN, Infinity or -Infinity so Rust refuses it itself.</summary>
+/// <summary>Writes a 64-bit float; a non-finite value is written as the bare token NaN, Infinity or -Infinity, which Rust refuses itself.</summary>
 internal sealed class FloatConverter : JsonConverter<double>
 {
     public override double Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => reader.GetDouble();
 
+    /// <summary>The shortest text that reads back as the same float; a whole float keeps its fraction part (150.0), so Rust reads a float.</summary>
+    private static string WholeFloat(double value)
+    {
+        var text = value.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+        return text.AsSpan().IndexOfAny('.', 'E') < 0 ? text + ".0" : text;
+    }
+
     public override void Write(Utf8JsonWriter writer, double value, JsonSerializerOptions options)
     {
-        if (double.IsNaN(value)) writer.WriteRawValue("NaN", true);
-        else if (double.IsPositiveInfinity(value)) writer.WriteRawValue("Infinity", true);
-        else if (double.IsNegativeInfinity(value)) writer.WriteRawValue("-Infinity", true);
-        else writer.WriteNumberValue(value);
+        writer.WriteRawValue(double.IsFinite(value) ? WholeFloat(value) : double.IsNaN(value) ? "NaN" : value > 0 ? "Infinity" : "-Infinity", true);
+    }
+}
+
+/// <summary>
+/// Writes a string with every character that is not an ASCII letter, digit or space as a \u escape: System.Text.Json would replace a lone
+/// surrogate with U+FFFD, so the escape is what carries it to Rust, which refuses it with its own invalid_argument.
+/// </summary>
+internal sealed class TextConverter : JsonConverter<string>
+{
+    public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => reader.GetString();
+
+    private static string EscapedText(char c) => char.IsAsciiLetterOrDigit(c) || c == ' ' ? c.ToString() : $"\\u{(int)c:x4}";
+
+    public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options)
+    {
+        writer.WriteRawValue("\"" + string.Concat(value.Select(EscapedText)) + "\"", true);
     }
 }
 
@@ -36,56 +56,162 @@ internal sealed class OpenEnumConverter<T> : JsonConverter<T> where T : struct
 
     public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
-        if (reader.TokenType != JsonTokenType.String) Errors.Fail("invalid_argument", $"invalid type: expected a string for {typeof(T).Name}");
+        if (reader.TokenType != JsonTokenType.String) HostErrors.Fail("decode_failed", null);
         return (T)Make.Invoke([reader.GetString()!]);
     }
 
-    public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) => writer.WriteStringValue((string?)Text.GetValue(value) ?? "");
+    public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) => JsonSerializer.Serialize(writer, (string?)Text.GetValue(value), options);
 }
 
-/// <summary>The variants of a union, in the order they are tried.</summary>
-[AttributeUsage(AttributeTargets.Class)]
-internal sealed class IshUnionAttribute(params Type[] variants) : Attribute
+/// <summary>A union: Rust names the variant of the JSON value (ish_ffi_union_variant), the generated table of the union decodes it.</summary>
+internal abstract class UnionConverter<T> : JsonConverter<T> where T : class
 {
-    public Type[] Variants { get; } = variants;
-}
+    protected abstract string Union { get; }
 
-/// <summary>An optional JSON member: an absent member is left out, a JSON null is a value (a present null), as Rust reads it.</summary>
-internal sealed class PresentJsonConverter : JsonConverter<JsonElement?>
-{
-    public override bool HandleNull => true;
-
-    public override JsonElement? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => JsonElement.ParseValue(ref reader);
-
-    public override void Write(Utf8JsonWriter writer, JsonElement? value, JsonSerializerOptions options)
-    {
-        if (value is { } element) element.WriteTo(writer);
-        else writer.WriteNullValue();
-    }
-}
-
-/// <summary>An untagged union: it holds exactly one variant, decoded by trying the variants in listed order.</summary>
-internal sealed class UnionConverter<T> : JsonConverter<T> where T : class
-{
-    private static readonly Type[] Variants = typeof(T).GetCustomAttribute<IshUnionAttribute>()!.Variants;
+    protected abstract IReadOnlyDictionary<string, Func<JsonElement, JsonSerializerOptions, T?>> Variants { get; }
 
     public override T? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         using var document = JsonDocument.ParseValue(ref reader);
-        foreach (var variant in Variants)
-        {
-            try
-            {
-                if (document.RootElement.Deserialize(variant, options) is T value) return value;
-            }
-            catch (JsonException)
-            {
-            }
-        }
-        return Errors.Host<T>("invalid_argument", $"data did not match any variant of untagged enum {typeof(T).Name}");
+        var root = document.RootElement;
+        return Variants.TryGetValue(Runtime.UnionVariant(Union, root), out var decode) ? decode(root, options) : HostErrors.Raise<T>("decode_failed", null);
     }
 
     public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) => JsonSerializer.Serialize(writer, value, value.GetType(), options);
+}
+
+/// <summary>A JSON member that was never set is a JSON null, as it is in every other SDK.</summary>
+internal sealed class JsonValueConverter : JsonConverter<JsonElement>
+{
+    public override JsonElement Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => JsonElement.ParseValue(ref reader);
+
+    public override void Write(Utf8JsonWriter writer, JsonElement value, JsonSerializerOptions options)
+    {
+        if (value.ValueKind == JsonValueKind.Undefined) writer.WriteNullValue();
+        else value.WriteTo(writer);
+    }
+}
+
+/// <summary>
+/// A cancellation token backed by a Rust token it owns: `Cancel()` cancels it, `IsCancelled()` reads the state Rust holds, a call given the
+/// Cancellation runs under that token, and the token is released when the Cancellation is collected. Rust then ends the call with `stream_cancelled`.
+/// The Cancellation a handler receives owns its request's token and also reads the token of the call that made the request.
+/// </summary>
+public sealed class Cancellation
+{
+    private readonly object _gate = new();
+    private readonly ManualResetEventSlim _signal = new(false);
+    private readonly ulong _token;
+    private readonly ulong _parent;
+    private bool _cancelled;
+    private int _released;
+    private List<Action> _callbacks = new();
+
+    /// <summary>A cancellation nobody has fired.</summary>
+    public Cancellation()
+    {
+        _token = Library.CancellationTokenCreate();
+    }
+
+    internal Cancellation(ulong parent) : this()
+    {
+        _parent = parent;
+    }
+
+    ~Cancellation() => Release();
+
+    /// <summary>The Rust token this Cancellation owns (a call given the Cancellation runs under it).</summary>
+    internal ulong Token => _token;
+
+    /// <summary>Releases the Rust token (the finalizer does it for a Cancellation nobody released).</summary>
+    internal void Release()
+    {
+        GC.SuppressFinalize(this);
+        if (Interlocked.Exchange(ref _released, 1) != 0) return;
+        try
+        {
+            Library.CancellationTokenRelease(_token);
+        }
+        catch
+        {
+        }
+    }
+
+    /// <summary>Cancels: the Rust token is cancelled and every registered callback runs once; later calls do nothing.</summary>
+    public void Cancel()
+    {
+        List<Action> callbacks;
+        Library.CancellationTokenCancelId(_token);
+        lock (_gate)
+        {
+            if (_cancelled) return;
+            _cancelled = true;
+            callbacks = _callbacks;
+            _callbacks = new();
+            _signal.Set();
+        }
+        foreach (var callback in callbacks) callback();
+    }
+
+    /// <summary>Whether the token Rust holds is cancelled (the call's too, for the Cancellation a handler receives).</summary>
+    public bool IsCancelled() => Library.CancellationTokenIsCancelledId(_token) != 0 || (_parent != 0 && Library.CancellationTokenIsCancelledId(_parent) != 0);
+
+    /// <summary>
+    /// Blocks until cancelled or the timeout, in seconds, passes (no timeout: the longest wait); whether it was cancelled. Rust decides how
+    /// long the wait lasts (`ish_ffi_union_variant("WaitTimeout", ..)`): a negative or non-finite timeout is its invalid_argument and a timeout
+    /// beyond the longest delay a host timer accepts waits that long.
+    /// </summary>
+    public bool Wait(double? timeout = null)
+    {
+        _signal.Wait(TimeSpan.FromMilliseconds(Runtime.WaitMilliseconds(timeout)));
+        return IsCancelled();
+    }
+
+    /// <summary>Runs `callback` when cancelled (at once when it already is); returns the action that unregisters it.</summary>
+    public Action OnCancel(Action callback)
+    {
+        lock (_gate)
+        {
+            if (!_cancelled)
+            {
+                _callbacks.Add(callback);
+                return () =>
+                {
+                    lock (_gate) _callbacks.Remove(callback);
+                };
+            }
+        }
+        callback();
+        return static () => { };
+    }
+}
+
+/// <summary>A host task's CancellationToken linked to the Cancellation a call runs under: cancelling the task cancels the Rust operation exactly as `Cancel()` does.</summary>
+internal sealed class TaskLink : IDisposable
+{
+    private Cancellation? _owned;
+    private CancellationTokenRegistration _registration;
+
+    internal TaskLink(Cancellation? cancellation, CancellationToken token)
+    {
+        Cancellation = cancellation;
+        if (token.CanBeCanceled) Own(cancellation, token);
+    }
+
+    internal Cancellation? Cancellation { get; private set; }
+
+    private void Own(Cancellation? cancellation, CancellationToken token)
+    {
+        _owned = cancellation is null ? new Cancellation() : null;
+        Cancellation = cancellation ?? _owned;
+        _registration = token.CanBeCanceled ? token.Register(Cancellation!.Cancel) : default;
+    }
+
+    public void Dispose()
+    {
+        _registration.Dispose();
+        _owned?.Release();
+    }
 }
 
 /// <summary>The one JSON codec: every request, response, handler argument and handler result goes through it.</summary>
@@ -99,91 +225,160 @@ internal static class Codec
         {
             DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
             Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-            MaxDepth = 1000,
+            MaxDepth = int.MaxValue,
         };
         options.Converters.Add(new FloatConverter());
+        options.Converters.Add(new TextConverter());
+        options.Converters.Add(new JsonValueConverter());
         return options;
     }
 
     internal static JsonElement Null { get; } = Parse("null");
 
-    internal static JsonElement Parse(string text)
+    internal static JsonElement Parse(string? text)
     {
+        if (text is null) return HostErrors.Raise<JsonElement>("native_null", null);
         try
         {
-            using var document = JsonDocument.Parse(text, new JsonDocumentOptions { MaxDepth = 1000 });
+            using var document = JsonDocument.Parse(text, new JsonDocumentOptions { MaxDepth = int.MaxValue });
             return document.RootElement.Clone();
         }
         catch (JsonException error)
         {
-            return Errors.Host<JsonElement>("invalid_argument", error.Message);
+            return HostErrors.Raise<JsonElement>("decode_failed", error);
         }
     }
 
     /// <summary>The compact JSON text of a value (a JSON value that was never set is null).</summary>
     internal static string Encode(object? value)
     {
-        var text = value is null ? "null" : value is JsonElement element ? EncodeElement(element) : EncodeValue(value);
-        return text.Contains("\\u0000ish:", StringComparison.Ordinal) ? NonFinite(text) : text;
+        return value is null ? "null" : EncodeValue(value);
     }
-
-    /// <summary>A non-finite number marker (what the one JSON codec writes for NaN and the infinities) becomes the bare token Rust refuses itself.</summary>
-    private static string NonFinite(string text) =>
-        text.Replace("\"\\u0000ish:NaN\\u0000\"", "NaN", StringComparison.Ordinal)
-            .Replace("\"\\u0000ish:+Inf\\u0000\"", "Infinity", StringComparison.Ordinal)
-            .Replace("\"\\u0000ish:-Inf\\u0000\"", "-Infinity", StringComparison.Ordinal);
-
-    private static string EncodeElement(JsonElement element) => element.ValueKind == JsonValueKind.Undefined ? "null" : element.GetRawText();
 
     private static string EncodeValue(object value)
     {
         try
         {
-            return JsonSerializer.Serialize(value, value.GetType(), Options);
+            return RestoreNonFinite(JsonSerializer.Serialize(value, value.GetType(), Options));
         }
         catch (Exception error) when (error is JsonException or NotSupportedException or InvalidOperationException or ArgumentException)
         {
-            return Errors.Host<string>("invalid_argument", error.Message);
+            return HostErrors.Raise<string>("encode_failed", error);
         }
     }
 
-    /// <summary>The value the caller gave, else the facade's default.</summary>
-    internal static T? Or<T>(T? given, T? fallback) where T : class => given ?? fallback;
-
-    internal static T? Or<T>(T? given, T? fallback) where T : struct => given ?? fallback;
+    /// <summary>A non-finite number held in an untyped value (a JsonElement cannot hold one) is the marker text every SDK shares; it is written as the bare token
+    /// NaN, Infinity or -Infinity, which Rust refuses itself.</summary>
+    private static string RestoreNonFinite(string text) =>
+        text.Replace("\"\\u0000ish:NaN\\u0000\"", "NaN", StringComparison.Ordinal)
+            .Replace("\"\\u0000ish:+Inf\\u0000\"", "Infinity", StringComparison.Ordinal)
+            .Replace("\"\\u0000ish:-Inf\\u0000\"", "-Infinity", StringComparison.Ordinal);
 
     /// <summary>The open enum `T` of a text (null stays null).</summary>
     internal static T? Enum<T>(string? text) where T : struct => text is null ? null : (T?)Activator.CreateInstance(typeof(T), text);
 
-    /// <summary>The string member `field` of a JSON object ("" when it is absent or not a string).</summary>
-    internal static string Text(JsonElement value, string field) => Member(value, field, JsonValueKind.String)?.GetString() ?? "";
+    /// <summary>The value read as a `T` that a JSON of another type does not hold: such a value is absent (default).</summary>
+    internal static T? Lenient<T>(JsonElement element)
+    {
+        try
+        {
+            return element.Deserialize<T>(Options);
+        }
+        catch (Exception error) when (error is JsonException or InvalidOperationException or FormatException)
+        {
+            return default;
+        }
+    }
 
-    /// <summary>The member `name` of a JSON object (null when the value is no object or has no such member).</summary>
-    internal static JsonElement? Member(JsonElement value, string name) =>
-        value.ValueKind == JsonValueKind.Object && value.TryGetProperty(name, out var member) ? member : null;
+    /// <summary>The member `name` of an object read as a `T` (absent when there is no such member or it holds another type).</summary>
+    internal static T? Member<T>(IReadOnlyDictionary<string, JsonElement>? members, string name) =>
+        members is not null && members.TryGetValue(name, out var value) ? Lenient<T>(value) : default;
 
-    /// <summary>The member `name` of a JSON object when it is of the given kind (null otherwise).</summary>
-    internal static JsonElement? Member(JsonElement value, string name, JsonValueKind kind) =>
-        Member(value, name) is { } member && member.ValueKind == kind ? member : null;
+    /// <summary>The text read as a `T` (absent when it is no such JSON).</summary>
+    internal static T? Lenient<T>(string? text)
+    {
+        try
+        {
+            return text is null ? default : JsonSerializer.Deserialize<T>(text, Options);
+        }
+        catch (JsonException)
+        {
+            return default;
+        }
+    }
 
     internal static JsonElement ToElement(object? value) => Parse(Encode(value));
 
     /// <summary>The members of a JSON object value (empty for null).</summary>
-    internal static IReadOnlyDictionary<string, JsonElement> ToObject(object? value) =>
-        JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(Encode(value), Options) ?? new Dictionary<string, JsonElement>();
+    internal static IReadOnlyDictionary<string, JsonElement>? ToObject(object? value) =>
+        JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(Encode(value), Options);
 
     internal static T Decode<T>(JsonElement element)
     {
         if (typeof(T) == typeof(JsonElement)) return (T)(object)element;
         try
         {
-            return element.Deserialize<T>(Options) ?? Errors.Host<T>("invalid_argument", $"invalid type: null, expected {typeof(T).Name}");
+            return element.Deserialize<T>(Options) ?? HostErrors.Raise<T>("decode_failed", null);
         }
-        catch (JsonException error)
+        catch (Exception error) when (error is JsonException or InvalidOperationException or FormatException)
         {
-            return Errors.Host<T>("invalid_argument", error.Message);
+            return HostErrors.Raise<T>("decode_failed", error);
         }
     }
+}
+
+/// <summary>A native answer: success with data, or failure with the error's message, code and details.</summary>
+internal sealed record Envelope
+{
+    [JsonPropertyName("ok")]
+    public bool? Ok { get; set; }
+
+    [JsonPropertyName("data")]
+    public JsonElement? Data { get; set; }
+
+    [JsonPropertyName("error")]
+    public string? Error { get; set; }
+
+    [JsonPropertyName("code")]
+    public string? Code { get; set; }
+
+    [JsonPropertyName("details")]
+    public Dictionary<string, JsonElement>? Details { get; set; }
+}
+
+/// <summary>The answer of `ish_ffi_error_details`.</summary>
+internal sealed record ErrorDetailsReply<T>
+{
+    [JsonPropertyName("details")]
+    public T? Details { get; set; }
+}
+
+/// <summary>The answer of `ish_ffi_union_variant`.</summary>
+internal sealed record UnionVariantReply
+{
+    [JsonPropertyName("variant")]
+    public string? Variant { get; set; }
+}
+
+/// <summary>The answer of `ish_ffi_union_variant("WaitTimeout", ..)`: the milliseconds a wait lasts.</summary>
+internal sealed record WaitTimeoutReply
+{
+    [JsonPropertyName("milliseconds")]
+    public long Milliseconds { get; set; }
+}
+
+/// <summary>An opened object's answer: the handle to release when the answer cannot be used.</summary>
+internal sealed record HandleReply
+{
+    [JsonPropertyName("handle")]
+    public string? Handle { get; set; }
+}
+
+/// <summary>The notice that cancels one host request.</summary>
+internal sealed record CancelNotice
+{
+    [JsonPropertyName("id")]
+    public ulong? Id { get; set; }
 }
 
 /// <summary>Streams the chunks of a host model's answer to Rust.</summary>
@@ -197,40 +392,57 @@ public sealed class ModelChunks
     public void Send(string text) => Library.CallbackChunk(_id, text);
 }
 
-/// <summary>What a route does with one request: the handler's result as JSON text (a pending task is an asynchronous handler).</summary>
-internal delegate Task<string> Route(string name, JsonElement arguments, CancellationToken cancel, ulong id);
+/// <summary>The work one request asks of a handler: whether the handler was registered as asynchronous (known before it is invoked) and the start
+/// that invokes it and answers the result as JSON text.</summary>
+internal readonly record struct Pending(bool IsAsync, Func<Task<string>> Start);
+
+/// <summary>What a route does with one request: it finds the handler without invoking it.</summary>
+internal delegate Pending Route(string name, JsonElement arguments, Cancellation cancel, ulong id);
 
 internal static class Runtime
 {
-    /// <summary>The answer of a native call: {"ok": true, "data"} is the data, anything else the typed error of its code.</summary>
+    /// <summary>The answer of a native call: Rust normalises the raw answer (a failure has a code and details, anything malformed is its
+    /// envelope_malformed); {"ok": true, "data"} is the data, anything else the typed error of its code.</summary>
     internal static JsonElement OpenEnvelope(string? text, Session? session = null)
     {
-        var envelope = ParseEnvelope(text);
-        return Codec.Member(envelope, "ok", JsonValueKind.True) is null
-            ? Errors.Raise<JsonElement>(Errors.FromEnvelope(envelope, session))
-            : Codec.Member(envelope, "data") ?? Codec.Null;
+        var envelope = ReadEnvelope(Library.EnvelopeNormalize(text));
+        return envelope.Ok == true ? envelope.Data ?? Codec.Null : Errors.Raise<JsonElement>(Errors.FromEnvelope(envelope, session));
     }
 
-    private static JsonElement ParseEnvelope(string? text)
+    private static Envelope ReadEnvelope(string? text)
     {
-        var source = text ?? Errors.Host<string>(null, "native call returned NULL");
+        if (text is null) return HostErrors.Raise<Envelope>("native_null", null);
         try
         {
-            using var document = JsonDocument.Parse(source);
-            return document.RootElement.Clone();
+            return JsonSerializer.Deserialize<Envelope>(text, Codec.Options) ?? HostErrors.Raise<Envelope>("envelope_malformed", null);
         }
         catch (JsonException error)
         {
-            return Errors.Host<JsonElement>(null, error.Message);
+            return HostErrors.Raise<Envelope>("envelope_malformed", error);
         }
     }
 
+    /// <summary>The handle a creating call answered: Rust's answer carries it; an answer without one is the catalogue's no_handle.</summary>
+    internal static string HandleOf(string? handle) => handle ?? HostErrors.Raise<string>("no_handle", null);
+
+    /// <summary>The typed details of an error: Rust's answer (`ish_ffi_error_details`), null when it gives none.</summary>
+    internal static T? ErrorDetails<T>(string? code, IReadOnlyDictionary<string, JsonElement> details) where T : class =>
+        Codec.Decode<ErrorDetailsReply<T>>(OpenEnvelope(Library.ErrorDetails(code, Codec.Encode(details)))).Details;
+
+    /// <summary>Asks the Rust core which variant of union `unionName` the JSON `value` is.</summary>
+    internal static string UnionVariant(string unionName, JsonElement value) =>
+        Codec.Decode<UnionVariantReply>(OpenEnvelope(Library.UnionVariant(unionName, Codec.Encode(value)))).Variant ?? HostErrors.Raise<string>("decode_failed", null);
+
+    /// <summary>The milliseconds a wait for `timeout` seconds lasts, as Rust decides (an invalid timeout is its invalid_argument error).</summary>
+    internal static long WaitMilliseconds(double? timeout) =>
+        Codec.Decode<WaitTimeoutReply>(OpenEnvelope(Library.UnionVariant("WaitTimeout", Codec.Encode(timeout)))).Milliseconds;
+
     /// <summary>One native call (ish_ffi_call); a call whose token can be cancelled runs as a completion entry so Rust sees the cancellation.</summary>
-    internal static JsonElement NativeCall(string operation, string payload, CancellationToken cancel = default)
+    internal static JsonElement NativeCall(string operation, string payload, Cancellation? cancel = null, Session? session = null)
     {
-        if (!cancel.CanBeCanceled) return OpenEnvelope(Library.Call(operation, payload));
+        if (cancel is null) return OpenEnvelope(Library.Call(operation, payload), session);
         var request = $"{{\"operation\":{Codec.Encode(operation)},\"payload\":{payload}}}";
-        return OpenEnvelope(RunEntry("ish_ffi_call", request, new Session(null, null, false), cancel, 0));
+        return OpenEnvelope(RunEntry("ish_ffi_call", request, new Session(null, null, false), cancel, 0), session);
     }
 
     /// <summary>The Rust core's own error for a state the host found (client closed, handler not registered, ...).</summary>
@@ -246,41 +458,34 @@ internal static class Runtime
         {
             return Errors.Raise<T>(error);
         }
-        return Errors.Host<T>(null, $"{subject} is {state}");
+        return HostErrors.StateUnexpected<T>(subject, state);
     }
 
-    /// <summary>Starts a completion entry point; the response envelope arrives with the session's __ish_done notice.</summary>
-    internal static Task<string> RunEntryAsync(string entry, string payload, Session session, CancellationToken cancel, uint mask)
+    /// <summary>The bit a blocking call or-s into the handler mask: Rust then serves its handlers one at a time (describe/runtime.json session.blocking_call_mask).</summary>
+    internal const uint BlockingCallMask = %%blocking_mask%%u;
+
+    /// <summary>Starts a completion entry point under the token of `cancel` (none: no token); the response envelope arrives with the session's __ish_done notice.</summary>
+    internal static Task<string> RunEntryAsync(string entry, string payload, Session session, Cancellation? cancel, uint mask)
     {
-        var token = new NativeToken(cancel);
-        session.CallCancel = cancel;
+        session.CallToken = cancel is null ? 0 : cancel.Token;
         try
         {
-            Session.Spawn(entry, payload, session, token, mask);
+            Session.Spawn(entry, payload, session, session.CallToken, mask);
         }
         catch
         {
-            token.Dispose();
             session.Release();
             throw;
         }
-        return Wait(session, token);
+        return session.Done.Task;
     }
 
-    internal static string RunEntry(string entry, string payload, Session session, CancellationToken cancel, uint mask) =>
-        RunEntryAsync(entry, payload, session, cancel, mask).GetAwaiter().GetResult();
+    /// <summary>The handler mask of an agent stream: the blocking forms of the stream set the blocking bit, the async forms do not.</summary>
+    internal static uint StreamMask(uint mask, bool allowAsync) => allowAsync ? mask : mask | BlockingCallMask;
 
-    private static async Task<string> Wait(Session session, NativeToken token)
-    {
-        try
-        {
-            return await session.Done.Task.ConfigureAwait(false);
-        }
-        finally
-        {
-            token.Dispose();
-        }
-    }
+    /// <summary>A blocking call: Rust serves its handlers one at a time.</summary>
+    internal static string RunEntry(string entry, string payload, Session session, Cancellation? cancel, uint mask) =>
+        RunEntryAsync(entry, payload, session, cancel, mask | BlockingCallMask).GetAwaiter().GetResult();
 
     /// <summary>Opens a retained session: the entry point answers at once and the session lives until its closed notice.</summary>
     internal static JsonElement OpenRetained(string entry, string payload, Session session)
@@ -314,7 +519,7 @@ internal static class Runtime
     {
         try
         {
-            CloseHandle(Codec.Member(data, "handle", JsonValueKind.String));
+            CloseHandle(Codec.Lenient<HandleReply>(data)?.Handle);
         }
         catch
         {
@@ -322,44 +527,61 @@ internal static class Runtime
         session.Release();
     }
 
-    private static void CloseHandle(JsonElement? handle)
+    private static void CloseHandle(string? handle)
     {
-        if (handle is { } id) NativeCall("handle.close", $"{{\"handle\":{Codec.Encode(id.GetString())}}}");
+        if (handle is not null) NativeCall("handle.close", $"{{\"handle\":{Codec.Encode(handle)}}}");
     }
 
     /// <summary>A handler's failure report: compact JSON {"type", "message"} plus "code" and "details" for a typed ISH error.</summary>
     internal static string Report(Exception error)
     {
-        if (error is IshException ish && ish.Code.Length > 0)
-            return $"{{\"type\":{Codec.Encode(ish.GetType().Name)},\"message\":{Codec.Encode(ish.Message)},\"code\":{Codec.Encode(ish.Code)},\"details\":{Codec.Encode(ish.Details)}}}";
-        return $"{{\"type\":{Codec.Encode(error.GetType().Name)},\"message\":{Codec.Encode(error.Message)}}}";
+        var ish = error as IshException;
+        return Codec.Encode(new FailureReport { Type = error.GetType().Name, Message = error.Message, Code = ish?.Code, Details = ish?.Details });
     }
+}
+
+/// <summary>What a failed host request tells Rust.</summary>
+internal sealed record FailureReport
+{
+    [JsonPropertyName("type")]
+    public string? Type { get; set; }
+
+    [JsonPropertyName("message")]
+    public string? Message { get; set; }
+
+    [JsonPropertyName("code")]
+    public string? Code { get; set; }
+
+    [JsonPropertyName("details")]
+    public IReadOnlyDictionary<string, JsonElement>? Details { get; set; }
 }
 
 /// <summary>The handlers of one call (or of a retained session) by callback name, and what ends it.</summary>
 internal sealed unsafe class Session
 {
+    private static readonly IReadOnlyDictionary<string, Route> NoRoutes = new Dictionary<string, Route>();
     private readonly IReadOnlyDictionary<string, Route> _routes;
     private readonly Route? _fallback;
     private readonly bool _allowAsync;
-    private readonly Dictionary<string, Action<string>> _notices;
-    private readonly ConcurrentDictionary<ulong, CancellationTokenSource> _pending = new();
+    private readonly Dictionary<string, Action<string?>> _notices;
+    private readonly ConcurrentDictionary<ulong, Cancellation> _pending = new();
     private readonly ConcurrentDictionary<ulong, Exception> _failures = new();
     private GCHandle _self;
     private Action? _onClosed;
 
+    /// <summary>The Rust token the call runs under (0: none); the handlers' Cancellations read it.</summary>
+    internal ulong CallToken { get; set; }
+
     internal Session(IReadOnlyDictionary<string, Route>? routes, Route? fallback, bool allowAsync, params string[] closedNotices)
     {
-        _routes = routes ?? new Dictionary<string, Route>();
+        _routes = routes ?? NoRoutes;
         _fallback = fallback;
         _allowAsync = allowAsync;
-        var notices = new Dictionary<string, Action<string>> { ["__ish_cancel"] = Cancel, ["__ish_done"] = Finished };
+        var notices = new Dictionary<string, Action<string?>> { ["__ish_cancel"] = Cancel, ["__ish_done"] = Finished };
         foreach (var notice in closedNotices) notices[notice] = Closed;
         _notices = notices;
         _self = GCHandle.Alloc(this);
     }
-
-    internal CancellationToken CallCancel { get; set; }
 
     internal TaskCompletionSource<string> Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -375,13 +597,14 @@ internal sealed unsafe class Session
     internal void OnClosed(Action action) => Volatile.Write(ref _onClosed, action);
 
     /// <summary>The host error of a failed request, for the cause of the call's error.</summary>
-    internal Exception? Failure(ulong id) => _failures.TryRemove(id, out var error) ? error : null;
+    internal Exception? Failure(IReadOnlyDictionary<string, JsonElement>? details) =>
+        Codec.Member<ulong?>(details, "callback_id") is { } number && _failures.TryRemove(number, out var error) ? error : null;
 
     /// <summary>Starts a completion entry point (ish_ffi_spawn_completion) whose notifications reach this session.</summary>
-    internal static void Spawn(string entry, string payload, Session session, NativeToken token, uint mask)
+    internal static void Spawn(string entry, string payload, Session session, ulong token, uint mask)
     {
-        var status = Library.SpawnCompletion(entry, payload, null, &Notify, session.UserData, token.Id, 0, mask);
-        if (status != 0) Errors.Fail(null, $"ish_ffi_spawn_completion failed with status {status}");
+        var status = Library.SpawnCompletion(entry, payload, null, &Notify, session.UserData, token, 0, mask);
+        if (status != 0) HostErrors.Fail("spawn_failed", null, ("status", status));
     }
 
     /// <summary>Runs a retained-session open entry point: it answers at once and the session lives until its closed notice.</summary>
@@ -393,23 +616,23 @@ internal sealed unsafe class Session
         try
         {
             var session = (Session)GCHandle.FromIntPtr((nint)userData).Target!;
-            session.Receive(id, Utf8(name), Utf8(arguments));
+            session.Receive(id, Utf8(name)!, Utf8(arguments));
         }
         catch
         {
         }
     }
 
-    private static string Utf8(byte* text) => Marshal.PtrToStringUTF8((nint)text) ?? "";
+    private static string? Utf8(byte* text) => Marshal.PtrToStringUTF8((nint)text);
 
     /// <summary>A notice (id 0) is told to the session; a request runs on its own worker so the native thread is never blocked.</summary>
-    private void Receive(ulong id, string name, string arguments)
+    private void Receive(ulong id, string name, string? arguments)
     {
         if (id == 0) Notice(name, arguments);
         else Spawn(id, name, arguments);
     }
 
-    private void Spawn(ulong id, string name, string arguments)
+    private void Spawn(ulong id, string name, string? arguments)
     {
         try
         {
@@ -421,47 +644,24 @@ internal sealed unsafe class Session
         }
     }
 
-    private void Notice(string name, string arguments)
+    private void Notice(string name, string? arguments)
     {
         if (_notices.TryGetValue(name, out var tell)) tell(arguments);
     }
 
-    private void Cancel(string arguments)
+    private void Cancel(string? arguments)
     {
-        try
-        {
-            using var document = JsonDocument.Parse(arguments);
-            Interrupt(document.RootElement);
-        }
-        catch (JsonException)
-        {
-        }
+        var id = Codec.Lenient<CancelNotice>(arguments)?.Id;
+        if (id is not null && _pending.TryGetValue(id.Value, out var cancel)) Task.Run(cancel.Cancel);
     }
 
-    private void Interrupt(JsonElement notice)
+    private void Finished(string? arguments)
     {
-        if (Codec.Member(notice, "id", JsonValueKind.Number) is { } id && id.TryGetUInt64(out var number) && _pending.TryGetValue(number, out var source))
-            Task.Run(() => Stop(source));
-    }
-
-    private static void Stop(CancellationTokenSource source)
-    {
-        try
-        {
-            source.Cancel();
-        }
-        catch (ObjectDisposedException)
-        {
-        }
-    }
-
-    private void Finished(string arguments)
-    {
-        Done.TrySetResult(arguments);
+        Done.TrySetResult(arguments!);
         Release();
     }
 
-    private void Closed(string arguments)
+    private void Closed(string? arguments)
     {
         var action = Interlocked.Exchange(ref _onClosed, null);
         try
@@ -474,13 +674,13 @@ internal sealed unsafe class Session
         Release();
     }
 
-    private void Serve(ulong id, string name, string arguments)
+    private void Serve(ulong id, string name, string? arguments)
     {
-        using var source = CancellationTokenSource.CreateLinkedTokenSource(CallCancel);
-        _pending[id] = source;
+        var cancel = new Cancellation(CallToken);
+        _pending[id] = cancel;
         try
         {
-            Answer(id, Begin(id, name, arguments, source.Token));
+            Answer(id, Begin(id, name, arguments, cancel));
         }
         catch (Exception error)
         {
@@ -490,10 +690,11 @@ internal sealed unsafe class Session
         finally
         {
             _pending.TryRemove(id, out _);
+            cancel.Release();
         }
     }
 
-    private Task<string> Begin(ulong id, string name, string arguments, CancellationToken cancel)
+    private Pending Begin(ulong id, string name, string? arguments, Cancellation cancel)
     {
         var value = Codec.Parse(arguments);
         return RouteOf(name)(name, value, cancel, id);
@@ -502,32 +703,21 @@ internal sealed unsafe class Session
     private Route RouteOf(string name) =>
         _routes.TryGetValue(name, out var found) ? found : _fallback ?? Runtime.Require<Route>("handler", "not_registered", name);
 
-    private void Answer(ulong id, Task<string> work)
+    /// <summary>A blocking call refuses a handler registered as asynchronous before it is invoked, and one that answers with an unfinished task after;
+    /// both through ish_ffi_callback_reject_async (Rust words the error).</summary>
+    private void Answer(ulong id, Pending work)
     {
-        if (!work.IsCompleted && !_allowAsync) Library.CallbackRejectAsync(id);
-        else Library.CallbackComplete(id, work.GetAwaiter().GetResult());
-    }
-}
-
-/// <summary>The cancellation primitive bridged to a native token for the length of one call.</summary>
-internal sealed class NativeToken : IDisposable
-{
-    private readonly CancellationTokenRegistration _registration;
-
-    internal NativeToken(CancellationToken cancel)
-    {
-        Id = Library.CancellationTokenCreate();
-        if (cancel.IsCancellationRequested) Library.CancellationTokenCancelId(Id);
-        else if (cancel.CanBeCanceled) _registration = cancel.Register(static state => Library.CancellationTokenCancelId((ulong)state!), Id);
+        if (Refuses(work.IsAsync)) Library.CallbackRejectAsync(id);
+        else Complete(id, work.Start());
     }
 
-    internal ulong Id { get; }
-
-    public void Dispose()
+    private void Complete(ulong id, Task<string> task)
     {
-        _registration.Dispose();
-        Library.CancellationTokenRelease(Id);
+        if (Refuses(!task.IsCompleted)) Library.CallbackRejectAsync(id);
+        else Library.CallbackComplete(id, task.GetAwaiter().GetResult());
     }
+
+    private bool Refuses(bool pending) => pending && !_allowAsync;
 }
 
 /// <summary>The handle of a class: released by Close (when owned) or, as the finalizer, when the class is garbage collected.</summary>

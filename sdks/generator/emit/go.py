@@ -10,17 +10,25 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from pathlib import Path
 
 from go_classes import ClassesMixin
 from go_native import native_files
+
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+from targets import native_library  # noqa: E402
 from go_util import BANNER, MODULE, SCALARS, camel_words, doc, pascal_words, snake_words
 from client_name import client_type, resolve, resolve_text
 
 HERE = Path(__file__).resolve().parent
-RESERVED_NAMES = {"ClientOptions", "Error", "Future", "ModelChunks", "AgentStream", "AgentHandlers", "HostTool", "HostWorkflow", "HostSubagent",
+RESERVED_NAMES = {"ClientOptions", "Error", "Cancellation", "ModelChunks", "AgentStream", "AgentHandlers", "HostTool", "HostWorkflow", "HostSubagent",
                   "AsyncDelegationFleet", "AgentHttpServer"}
-INTERNAL = {"route", "work", "session", "envelope", "handleCell", "handleState", "nativeToken", "ptr", "spawn", "widen", "encode", "decode"}
+INTERNAL = {"route", "work", "session", "envelope", "handleCell", "handleState", "tokenState", "awaitable", "ptr", "spawn", "widen", "encode", "decode"}
+
+
+def lower_first_name(name: str) -> str:
+    return name[:1].lower() + name[1:]
 
 
 class Emitter(ClassesMixin):
@@ -29,6 +37,8 @@ class Emitter(ClassesMixin):
         self.header_text = header_text
         self.T = d["types"]
         self.ops = d["operations"]
+        for method in d["client_methods"] + [m for f in d["facades"].values() for k in ("methods", "dynamic_handler_methods") for m in f[k]]:
+            method["cancellable"] = bool(self.ops[method["op"]].get("cancellable"))
         self.recursive = self._recursive()
         self.union_of = {v: n for n, t in self.T.items() if t["kind"] == "union" for v in t["variants"]}
         self._check_names()
@@ -107,19 +117,15 @@ class Emitter(ClassesMixin):
         return self.kind_of(t) in ("list", "map", "json", "union")
 
     def field_optional(self, struct: dict, f: dict) -> bool:
-        return bool(struct.get("all_optional") or not f["required"] or f["nullable"])
+        return True  # no SDK enforces a required member: every member is optional to set and an unset one is absent (Rust refuses it)
 
     def field_ty(self, struct: dict, f: dict) -> tuple[str, bool]:
         """(Go type of a struct member, optional)."""
         base = self.rty(f["type"])
         optional = self.field_optional(struct, f)
         if self.nilable(f["type"]):
-            if f["required"] and f["nullable"] and not struct.get("all_optional"):
-                return "*" + base, optional  # a required nullable member: nil marshals as Rust's explicit null, and the member is optional as in every SDK
             return base, optional
-        if optional or (struct["name"], f["key"]) in self.recursive:
-            return "*" + base, optional
-        return base, optional
+        return "*" + base, optional
 
     def opt_ty(self, t: dict) -> str:
         """Type a facade options struct keeps a value in: an enum is kept as its text."""
@@ -129,10 +135,7 @@ class Emitter(ClassesMixin):
         return base if self.nilable(t) else "*" + base
 
     def tag(self, struct: dict, f: dict) -> str:
-        omit = self.field_optional(struct, f)
-        if f["required"] and not struct.get("all_optional") and f["nullable"]:
-            omit = False  # a required member is always sent: its null (a nullable value) is part of the request and of Rust's answer
-        return f'`json:"{f["key"]}{",omitzero" if omit else ""}"`'
+        return f'`json:"{f["key"]},omitzero"`'
 
     def enum_consts(self, t: dict) -> dict[str, str]:
         out: dict[str, str] = {}
@@ -207,8 +210,8 @@ class Emitter(ClassesMixin):
             arg = "value" if ty.startswith("*") is False else "value"
             expr = "ptr(value)" if ty.startswith("*") else "value"
             base = ty.lstrip("*")
-            lines.append(f"// {n}From{self.go_field(f['name'])} is the value naming only its `{key}` (the schema's string shorthand): Rust resolves the rest.\n"
-                         f"func {n}From{self.go_field(f['name'])}({arg} {base}) {n} {{\n\treturn {n}{{{self.go_field(f['name'])}: {expr}}}\n}}\n\n")
+            lines.append(f"// From{self.go_field(f['name'])} returns a {n} naming only its `{key}` (the schema's string shorthand): Rust resolves the rest.\n"
+                         f"func ({n}) From{self.go_field(f['name'])}(value {base}) {n} {{\n\treturn {n}{{{self.go_field(f['name'])}: {expr}}}\n}}\n\n")
         return "".join(lines)
 
     @staticmethod
@@ -237,14 +240,11 @@ class Emitter(ClassesMixin):
 
     def union_go(self, t: dict) -> str:
         n = t["name"]
-        decoders = []
-        for v in t["variants"]:
-            vt = self.T[v]
-            keys = ", ".join(json.dumps(f["key"]) for f in vt["fields"])
-            consts = ", ".join(f"{json.dumps(f['key'])}: {json.dumps(f['const'])}" for f in vt["fields"] if "const" in f)
-            decoders.append(f"\t\tdecodeVariant[{v}]([]string{{{keys}}}, map[string]string{{{consts}}}),\n")
+        rows = "".join(f"\t{json.dumps(v)}: func(raw []byte) ({n}, error) {{ return decodeAs[{v}](raw) }},\n" for v in t["variants"])
         return (doc(t["doc"]) + f"type {n} interface {{\n\tis{n}()\n}}\n\n"
-                f"func decode{n}(raw []byte) ({n}, error) {{\n\tvalue, err := decodeUnion(raw, []variantDecoder{{\n{''.join(decoders)}\t}})\n\tif err != nil {{\n\t\treturn nil, err\n\t}}\n\treturn value.({n}), nil\n}}\n\n")
+                f"// {lower_first_name(n)}Variants decode the variants Rust names, by variant name.\n"
+                f"var {lower_first_name(n)}Variants = map[string]func([]byte) ({n}, error){{\n{rows}}}\n\n"
+                f"func decode{n}(raw []byte) ({n}, error) {{\n\treturn decodeRustVariant({json.dumps(n)}, raw, {lower_first_name(n)}Variants)\n}}\n\n")
 
     # ---- errors ----
     def errors_go(self) -> str:
@@ -256,63 +256,77 @@ package ish
 
 import (
 	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/ish-harness/ish-harness/sdks/go/internal/native"
 )
 
 var _ = json.Marshal
 
-// Error is the one error of the SDK: Rust's message verbatim, its stable code, its details (a JSON object, never nil) and,
+// Error is the one error of the SDK: Rust's message verbatim, its stable code (nil when Rust sent none), its details (a JSON object, never nil) and,
 // when a host callback failed, the host error that caused it. Every class below embeds it.
 type Error struct {
-	code    string
+	code    *string
 	message string
 	details map[string]any
 	cause   error
 }
 
-// Error is Rust's message, verbatim.
+// Error is Rust's message, verbatim (empty for the zero value of an error class, which carries none).
 func (e *Error) Error() string {
-	return e.message
+	return e.Message()
 }
 
 // Message is Rust's message, verbatim.
 func (e *Error) Message() string {
+	if e == nil {
+		return ""
+	}
 	return e.message
 }
 
-// Code is the stable machine code, empty when Rust sent none.
-func (e *Error) Code() string {
+// Code is the stable machine code, nil when Rust sent none.
+func (e *Error) Code() *string {
+	if e == nil {
+		return nil
+	}
 	return e.code
 }
 
 // Details is the details object ({} when Rust sent none).
 func (e *Error) Details() map[string]any {
+	if e == nil {
+		return orEmpty(nil)
+	}
 	return orEmpty(e.details)
 }
 
 // Cause is the host error that caused this one, when a host callback failed.
 func (e *Error) Cause() error {
+	if e == nil {
+		return nil
+	}
 	return e.cause
 }
 
 // Unwrap is the host error that caused this one.
 func (e *Error) Unwrap() error {
-	return e.cause
+	return e.Cause()
 }
 
-// Type is the class name of the error's code (<Type>Error), or Error for a code the catalogue does not know.
+// Type is the catalogue type of the error ("Ish" for the base error).
 func (e *Error) Type() string {
-	return e.typeName()
+	return "Ish"
 }
 
 func (e *Error) base() *Error {
 	return e
 }
 
-func (e *Error) typeName() string {
-	if name, ok := errorTypeNames[e.code]; ok {
-		return name
-	}
-	return "Error"
+// stringPointer is a pointer to a copy of the text: the code of an error that has one.
+func stringPointer(text string) *string {
+	return &text
 }
 
 func orEmpty(details map[string]any) map[string]any {
@@ -324,28 +338,33 @@ func orEmpty(details map[string]any) map[string]any {
 
 // fromEnvelope is the typed error of an envelope Rust returned: the class of its code, or the base error.
 func fromEnvelope(code, message string, details map[string]any) error {
-	return classOf(message, code, details, nil)
+	return classOf(message, &code, details, nil)
 }
 
 // NewError builds the typed error of a code: what a host raises to report a failure of its own. details may be nil (an empty object) and cause the host error behind it.
-func NewError(message, code string, details map[string]any, cause error) error {
+func NewError(message string, code *string, details map[string]any, cause error) error {
 	return classOf(message, code, details, cause)
 }
 
-func classOf(message, code string, details map[string]any, cause error) error {
+func classOf(message string, code *string, details map[string]any, cause error) error {
 	base := &Error{code: code, message: message, details: details, cause: cause}
-	wrap, ok := errorClasses[code]
+	if code == nil {
+		return base
+	}
+	wrap, ok := errorClasses[*code]
 	if !ok {
 		return base
 	}
 	return wrap(base)
 }
 
-func invalidArgument(err error) error {
-	if err == nil {
-		return nil
+// hostError is the error of a failure the SDK raises itself (error-codes.json host_codes): the catalogue's message with its details filled in; the host library's own text is only the cause.
+func hostError(code string, details map[string]any, cause error) error {
+	message := hostMessages[code]
+	for name, value := range details {
+		message = strings.ReplaceAll(message, "{"+name+"}", fmt.Sprint(value))
 	}
-	return fromEnvelope("invalid_argument", err.Error(), nil)
+	return classOf(message, &code, orEmpty(details), cause)
 }
 
 func detailsMap(value any) map[string]any {
@@ -355,12 +374,24 @@ func detailsMap(value any) map[string]any {
 	return out
 }
 
-// detailsOf reads the details of an error into a typed struct; a member that is absent or mistyped stays absent.
-func detailsOf[D any](e *Error) D {
-	var out D
+// typedDetails reads the details of an error into its typed record through Rust's `ish_ffi_error_details` (which answers null when a
+// required member is absent or mistyped); nil then. It never fails.
+func typedDetails[D any](e *Error) *D {
+	library := native.Loaded()
+	if library == nil || e.Code() == nil {
+		return nil
+	}
 	raw, _ := encodeMarked(e.Details())
-	_ = decodeInto(raw, &out)
-	return out
+	answer, answered := library.ErrorDetails(*e.Code(), string(raw))
+	data, err := openEnvelope(answer, answered)
+	if err != nil {
+		return nil
+	}
+	var reply struct {
+		Details *D `json:"details"`
+	}
+	_ = decodeInto(data, &reply)
+	return reply.Details
 }
 ''']
         classnames = []
@@ -370,26 +401,29 @@ func detailsOf[D any](e *Error) D {
             wraps.append(f'\t{{{json.dumps(v["codes"][0])}, func(b *Error) error {{ return &{cls}{{b}} }}}},\n')
             out.append(doc(f"{cls} ({', '.join(v['codes'])}): {v['doc']}") + f"type {cls} struct{{ root *Error }}\n\n"
                        + "".join(f"func (e *{cls}) {m} {{\n\treturn {body}\n}}\n" for m, body in (
-                           ("Error() string", "e.root.message"), ("Message() string", "e.root.message"), ("Code() string", "e.root.code"),
-                           ("Details() map[string]any", "e.root.Details()"), ("Cause() error", "e.root.cause"), ("Unwrap() error", "e.root.cause"),
-                           ("Type() string", "e.root.typeName()"), ("base() *Error", "e.root"))) + "\n")
+                           ("Error() string", "e.root.Message()"), ("Message() string", "e.root.Message()"), ("Code() *string", "e.root.Code()"),
+                           ("Details() map[string]any", "e.root.Details()"), ("Cause() error", "e.root.Cause()"), ("Unwrap() error", "e.root.Cause()"),
+                           ("Type() string", json.dumps(c)), ("base() *Error", "e.root")))
+                       + f"func (e *{cls}) As(target any) bool {{\n\tif out, ok := target.(**Error); ok {{\n\t\t*out = e.root\n\t\treturn true\n\t}}\n\treturn false\n}}\n\n")
             if v["details"]:
                 fields = []
                 for member, spec in v["details"].items():
                     ts = spec["type"] if isinstance(spec["type"], list) else [spec["type"]]
                     ts = [x for x in ts if x != "null"]
-                    ty = kinds[ts[0]] if len(ts) == 1 else "any"
-                    fields.append(doc(spec.get("description", ""), "\t") + f'\t{pascal_words(member)} {ty} `json:"{member},omitzero"`\n')
+                    ty = "*" + spec["x-ish-type"] if spec.get("x-ish-type") else (kinds[ts[0]] if len(ts) == 1 else "any")
+                    needed = False  # every member is optional: unset is absent, Rust refuses what it needs
+                    fields.append(doc(spec.get("description", ""), "\t") + f'\t{pascal_words(member)} {ty} `json:"{member}{"" if needed else ",omitzero"}"`\n')
                 out.append(f"// {c}Details are the details members of a {cls}.\ntype {c}Details struct {{\n{''.join(fields)}}}\n\n")
+                signature = f"details *{c}Details"
                 out.append(f"// New{cls} builds a {cls} (code {v['codes'][0]}) with typed details.\n"
-                           f"func New{cls}(message string, details *{c}Details) *{cls} {{\n\treturn &{cls}{{root: &Error{{code: {json.dumps(v['codes'][0])}, message: message, details: detailsMap(details)}}}}\n}}\n\n"
-                           f"// TypedDetails reads the details of the error; an absent or mistyped member stays absent.\n"
-                           f"func (e *{cls}) TypedDetails() {c}Details {{\n\treturn detailsOf[{c}Details](e.root)\n}}\n\n")
+                           f"func New{cls}(message string, {signature}) *{cls} {{\n\treturn &{cls}{{root: &Error{{code: stringPointer({json.dumps(v['codes'][0])}), message: message, details: detailsMap(details)}}}}\n}}\n\n"
+                           f"// TypedDetails reads the details of the error through Rust (`ish_ffi_error_details`); nil when Rust answers none. It never fails.\n"
+                           f"func (e *{cls}) TypedDetails() *{c}Details {{\n\treturn typedDetails[{c}Details](e.root)\n}}\n\n")
             else:
                 out.append(f"// New{cls} builds a {cls} (code {v['codes'][0]}).\n"
-                           f"func New{cls}(message string) *{cls} {{\n\treturn &{cls}{{root: &Error{{code: {json.dumps(v['codes'][0])}, message: message}}}}\n}}\n\n")
-        names = "".join(f"\t{json.dumps(code)}: {json.dumps(cls + 'Error')},\n" for code, cls in e["codes"].items())
-        out.append(f"var errorTypeNames = map[string]string{{\n{names}}}\n\n")
+                           f"func New{cls}(message string) *{cls} {{\n\treturn &{cls}{{root: &Error{{code: stringPointer({json.dumps(v['codes'][0])}), message: message}}}}\n}}\n\n")
+        messages = "".join(f"\t{json.dumps(code)}: {json.dumps(v['message'])},\n" for code, v in e["host"].items())
+        out.append(f"var hostMessages = map[string]string{{\n{messages}}}\n\n")
         wrap_rows = "".join(f"\t{json.dumps(code)}: classWrap{cls},\n" for code, cls in e["codes"].items())
         helpers = "".join(f"func classWrap{c}(b *Error) error {{ return &{c}Error{{root: b}} }}\n" for c in classes)
         out.append(f"var errorClasses = map[string]func(*Error) error{{\n{wrap_rows}}}\n\n{helpers}")
@@ -405,63 +439,76 @@ func detailsOf[D any](e *Error) D {
 
     def handlers_go(self) -> str:
         kinds = self.d["runtime"]["handlers"]["kinds"]
-        out = [BANNER, '\npackage ish\n\nimport (\n\t"context"\n\t"slices"\n\t"sort"\n)\n\nvar _ = sort.Strings\n\n']
+        out = [BANNER, '\npackage ish\n\nimport (\n\t"encoding/json"\n\t"slices"\n)\n\n']
         for kind, h in kinds.items():
             n = pascal_words(kind) + "Handler"
             params = [(camel_words(p["name"]), self.hty(p["type"])) for p in h["params"]]
-            plist = "".join(f", {p} {t}" for p, t in params)
+            sig_params = ", ".join([f"{p} {t}" for p, t in params] + ["cancellation *Cancellation"])
             ret = self.hty(h["returns"])
-            blocking = f"func(ctx context.Context{plist}) ({ret}, error)" if ret else f"func(ctx context.Context{plist}) error"
-            asynchronous = f"func(ctx context.Context{plist}) *Future[{ret or 'struct{}'}]"
-            args = "".join(f", {p}" for p, _ in params)
+            blocking = f"func({sig_params}) ({ret}, error)" if ret else f"func({sig_params}) error"
+            asynchronous = f"func({sig_params}) func() ({ret}, error)" if ret else f"func({sig_params}) func() error"
+            args = ", ".join([p for p, _ in params] + ["cancellation"])
             out.append(doc(h["doc"]))
             out.append(f"type {n} struct {{\n\tblocking {blocking}\n\tasync    {asynchronous}\n}}\n\n")
-            out.append(f"// Blocking{n} is a handler that runs to completion on the worker serving the request.\nfunc Blocking{n}(run {blocking}) {n} {{\n\treturn {n}{{blocking: run}}\n}}\n\n"
-                       f"// Asynchronous{n} is a handler whose result is a future (usable with the async forms of the calls).\nfunc Asynchronous{n}(run {asynchronous}) {n} {{\n\treturn {n}{{async: run}}\n}}\n\n")
-            label = "name" if kind == "tool" else json.dumps(kind)
+            out.append(f"// Blocking returns a {n} that runs to completion on the worker serving the request.\nfunc ({n}) Blocking(run {blocking}) {n} {{\n\treturn {n}{{blocking: run}}\n}}\n\n"
+                       f"// Asynchronous returns a {n} whose run starts the work and returns the function that awaits its result (usable with the async forms of the calls).\nfunc ({n}) Asynchronous(run {asynchronous}) {n} {{\n\treturn {n}{{async: run}}\n}}\n\n")
+            label = "&name" if kind == "tool" else f"ptr({json.dumps(kind)})"
             if ret:
-                run = f"\tif h.blocking != nil {{\n\t\tvalue, err := h.blocking(ctx{args})\n\t\treturn work{{value: value, err: err}}\n\t}}\n"
+                run = f"\tif h.blocking != nil {{\n\t\tvalue, err := h.blocking({args})\n\t\treturn work{{value: value, err: err}}\n\t}}\n"
             else:
-                run = f"\tif h.blocking != nil {{\n\t\treturn work{{err: h.blocking(ctx{args})}}\n\t}}\n"
-            out.append(f"func (h {n}) work(ctx context.Context{plist}) work {{\n\tif h.async != nil {{\n\t\treturn work{{pending: widen(h.async(ctx{args}))}}\n\t}}\n{run}"
+                run = f"\tif h.blocking != nil {{\n\t\treturn work{{err: h.blocking({args})}}\n\t}}\n"
+            pending = f"func() (any, error) {{ return widen(h.async({args}))() }}" if ret else f"func() (any, error) {{ return nil, h.async({args})() }}"
+            out.append(f"func (h {n}) work({sig_params}) work {{\n\tif h.async != nil {{\n\t\treturn work{{pending: {pending}}}\n\t}}\n{run}"
                        f"\treturn work{{err: require(\"handler\", \"not_registered\", {label})}}\n}}\n\n")
             out.append(self.route_go(kind, n, h))
         out.append('''// toolTable is a route serving every callback name from a table of handlers (a name not in the table is not registered).
 func toolTable(table map[string]ToolHandler) route {
-	return func(ctx context.Context, name string, raw []byte, _ uint64) work {
-		return decodeThen(raw, func(arguments any) work { return table[name].work(ctx, name, arguments) })
+	return func(name string, raw []byte, _ uint64, cancellation *Cancellation) work {
+		return decodeThen(raw, func(arguments any) work { return table[name].work(name, arguments, cancellation) })
 	}
 }
 
 // selectedRoute is a route for one reserved callback name whose requests pick the handler by the member `field` of their arguments.
-func selectedRoute(table map[string]ToolHandler, field, subject string) route {
-	return func(ctx context.Context, _ string, raw []byte, _ uint64) work {
+func selectedRoute(table map[string]*ToolHandler, field, subject string) route {
+	return func(_ string, raw []byte, _ uint64, cancellation *Cancellation) work {
 		return decodeThen(raw, func(arguments any) work {
-			key := memberString(arguments, field)
-			handler, ok := table[key]
-			if !ok {
+			key := decodeMember(raw, field)
+			var handler *ToolHandler
+			if key != nil {
+				handler = table[*key]
+			}
+			if handler == nil {
 				return work{err: require(subject, "not_registered", key)}
 			}
-			return handler.work(ctx, key, arguments)
+			return handler.work(*key, arguments, cancellation)
 		})
 	}
 }
 
-func memberString(arguments any, field string) string {
-	object, _ := arguments.(map[string]any)
-	text, _ := object[field].(string)
+func decodeMember(raw []byte, field string) *string {
+	var members map[string]json.RawMessage
+	if err := decodeInto(raw, &members); err != nil {
+		return nil
+	}
+	value, ok := members[field]
+	if !ok {
+		return nil
+	}
+	var text *string
+	if err := decodeInto(value, &text); err != nil {
+		return nil
+	}
 	return text
 }
 
-// handlerNames are the names of a table of handlers, sorted, without the unlisted ones (served but not named in the request).
+// handlerNames are the names of a table of handlers except those the request does not list (Rust orders them).
 func handlerNames[T ~string](table map[string]ToolHandler, unlisted ...string) []T {
-	names := make([]T, 0, len(table))
+	var names []T
 	for name := range table {
 		if !slices.Contains(unlisted, name) {
 			names = append(names, T(name))
 		}
 	}
-	sort.Slice(names, func(i, j int) bool { return names[i] < names[j] })
 	return names
 }
 
@@ -482,16 +529,16 @@ func addRoute[H routable](routes map[string]route, name string, bit uint32, hand
 
     def route_go(self, kind: str, n: str, h: dict) -> str:
         params = h["params"]
-        head = f"func (h {n}) route() route {{\n\treturn func(ctx context.Context, name string, raw []byte, id uint64) work {{\n"
+        head = f"func (h {n}) route() route {{\n\treturn func(name string, raw []byte, id uint64, cancellation *Cancellation) work {{\n"
         tail = "\t}\n}\n\n"
         if kind == "tool":
-            return head + "\t\treturn decodeThen(raw, func(arguments any) work { return h.work(ctx, name, arguments) })\n" + tail
+            return head + "\t\treturn decodeThen(raw, func(arguments any) work { return h.work(name, arguments, cancellation) })\n" + tail
         if not params:
-            return head + "\t\treturn h.work(ctx)\n" + tail
+            return head + "\t\treturn h.work(cancellation)\n" + tail
         p = params[0]
         pname, pty = camel_words(p["name"]), self.hty(p["type"])
         extra = ", &ModelChunks{id: id}" if len(params) > 1 else ""
-        call = f"h.work(ctx, {pname}{extra})"
+        call = f"h.work({pname}{extra}, cancellation)"
         if p["type"]["k"] == "type" and self.T[p["type"]["name"]]["kind"] == "union":
             return head + f"\t\treturn decodeWith(raw, decode{p['type']['name']}, func({pname} {pty}) work {{ return {call} }})\n" + tail
         return head + f"\t\treturn decodeThen(raw, func({pname} {pty}) work {{ return {call} }})\n" + tail
@@ -499,27 +546,38 @@ func addRoute[H routable](routes map[string]route, name string, bit uint32, hand
     def agent_handlers_go(self) -> str:
         ah = self.d["runtime"]["agent_handlers"]
         out = [doc(ah["description"])]
-        out.append("// HostTool is a host tool: its descriptor and the handler that runs it.\ntype HostTool struct {\n\tDescriptor ToolDescriptor\n\tHandler    ToolHandler\n}\n\n")
-        out.append("// HostWorkflow is an agent-callable workflow: its descriptor and the handler that runs it.\ntype HostWorkflow struct {\n\tDescriptor ToolDescriptor\n\tHandler    ToolHandler\n}\n\n")
-        out.append("// HostSubagent is a host subagent: its descriptor and the handler that runs it.\ntype HostSubagent struct {\n\tDescriptor HostSubagentDescriptor\n\tHandler    ToolHandler\n}\n\n")
+        out.append("// HostTool is a host tool: its descriptor and the handler that runs it.\ntype HostTool struct {\n\tDescriptor *ToolDescriptor\n\tHandler    *ToolHandler\n}\n\n")
+        out.append("// HostWorkflow is an agent-callable workflow: its descriptor and the handler that runs it.\ntype HostWorkflow struct {\n\tDescriptor *ToolDescriptor\n\tHandler    *ToolHandler\n}\n\n")
+        out.append("// HostSubagent is a host subagent: its descriptor and the handler that runs it.\ntype HostSubagent struct {\n\tDescriptor *HostSubagentDescriptor\n\tHandler    *ToolHandler\n}\n\n")
         fields = []
         for f in ah["fields"]:
             kn = pascal_words(f["kind"]) + "Handler"
             ty = f"[]{f['list']}" if f.get("list") else f"map[string]{kn}" if f.get("map") else f"*{kn}"
             fields.append(doc(f["doc"], "\t") + f"\t{pascal_words(f['name'])} {ty}\n")
         out.append("type AgentHandlers struct {\n" + "".join(fields) + "}\n\n")
+        empty = "".join(f"\t\t{pascal_words(f['name'])}: {f'[]{f['list']}{{}}' if f.get('list') else f'map[string]{pascal_words(f['kind'])}Handler{{}}'},\n"
+                        for f in ah["fields"] if f.get("list") or f.get("map"))
+        out.append("// NewAgentHandlers returns handlers whose lists and maps are empty, as the handlers of every other SDK start; a callback is set on a field.\n"
+                   "func NewAgentHandlers() AgentHandlers {\n\treturn AgentHandlers{\n" + empty + "\t}\n}\n\n")
         return "".join(out)
 
     # ---- client ----
-    def call_method(self, name: str, op: str, req: str | None, resp: str | None, docs: str = "") -> str:
+    def call_method(self, name: str, op: str, req: str | None, resp: str | None, docs: str = "", cancellable: bool = False) -> str:
         go = pascal_words(name)
         rq, rs = req or "any", resp or "any"
+        if cancellable:
+            return (f"func (c %%CLIENT%%) {name[:1].lower()}{go[1:]}Impl(request {rq}, cancellation *Cancellation, allowAsync bool) ({rs}, error) {{\n"
+                    f"\treturn runOperationAs[{rs}](cancellation, c, {json.dumps(op)}, request, allowAsync)\n}}\n\n"
+                    + doc(docs or f"{go} runs `{op}` with the cancellation primitive (nil for none).") +
+                    f"func (c %%CLIENT%%) {go}(request {rq}, cancellation *Cancellation) ({rs}, error) {{\n\treturn c.{name[:1].lower()}{go[1:]}Impl(request, cancellation, false)\n}}\n\n"
+                    f"// {go}Async is the async form of {go}.\nfunc (c %%CLIENT%%) {go}Async(request {rq}, cancellation *Cancellation) *Future[{rs}] {{\n"
+                    f"\treturn spawn(func() ({rs}, error) {{ return c.{name[:1].lower()}{go[1:]}Impl(request, cancellation, true) }})\n}}\n\n")
         return (doc(docs or f"{go} runs `{op}`.") +
                 f"func (c %%CLIENT%%) {go}(request {rq}) ({rs}, error) {{\n\treturn callOp[{rs}](c, {json.dumps(op)}, request)\n}}\n\n"
                 f"// {go}Async is the async form of {go}.\nfunc (c %%CLIENT%%) {go}Async(request {rq}) *Future[{rs}] {{\n\treturn spawn(func() ({rs}, error) {{ return c.{go}(request) }})\n}}\n\n")
 
     def client_go(self) -> str:
-        methods = "".join(self.call_method(m["name"], m["op"], m["request"], m["response"], m["doc"]) for m in self.d["client_methods"])
+        methods = "".join(self.call_method(m["name"], m["op"], m["request"], m["response"], m["doc"], bool(m.get("cancellable"))) for m in self.d["client_methods"])
         taken = {pascal_words(m["name"]) for m in self.d["client_methods"]}
         for reserved in ("Close", "IsClosed", "AbiVersion", "CloseAsync", "AbiVersionAsync"):
             if reserved in taken:
@@ -527,25 +585,23 @@ func addRoute[H routable](routes map[string]route, name string, bit uint32, hand
         abi = self.T["AbiVersion"]
         major, minor = (self.go_field(f["name"]) for f in abi["fields"])
         for f in abi["fields"]:
-            if self.field_ty(abi, f)[0] != "int64":
+            if self.field_ty(abi, f)[0] != "*int64":
                 raise SystemExit("AbiVersion members must be int64")
         return BANNER + f'''
 package ish
 
 import (
-	"sync/atomic"
-
-	"github.com/ish-harness/ish-harness/sdks/go/native"
+	"github.com/ish-harness/ish-harness/sdks/go/internal/native"
 )
 
-// ClientOptions are the options of Open%%CLIENT%%.
+// ClientOptions are the options of New%%CLIENT%%.
 type ClientOptions struct {{
 	// NativeLibrary is the path of the native ISH library to load.
 	NativeLibrary *string `json:"native_library,omitzero"`
 }}
 
 type clientCore struct {{
-	closed atomic.Bool
+	id uint64
 }}
 
 // %%CLIENT%% is the explicit client every class and call belongs to.
@@ -553,17 +609,17 @@ type %%CLIENT%% struct {{
 	core *clientCore
 }}
 
-// Open%%CLIENT%% opens a client: it loads (once per process) and checks the native library.
-func Open%%CLIENT%%(options ClientOptions) (%%CLIENT%%, error) {{
-	if message := native.Load(deref(options.NativeLibrary)); message != "" {{
-		return %%CLIENT%%{{}}, fromEnvelope("", message, nil)
+// New%%CLIENT%% opens a client: it loads (once per process) and checks the native library.
+func New%%CLIENT%%(options ClientOptions) (%%CLIENT%%, error) {{
+	if err := loadNative(deref(options.NativeLibrary)); err != nil {{
+		return %%CLIENT%%{{}}, err
 	}}
-	return %%CLIENT%%{{core: &clientCore{{}}}}, nil
+	return %%CLIENT%%{{core: &clientCore{{id: native.Loaded().ClientOpen()}}}}, nil
 }}
 
-// Open%%CLIENT%%Async is the async form of Open%%CLIENT%%.
-func Open%%CLIENT%%Async(options ClientOptions) *Future[%%CLIENT%%] {{
-	return spawn(func() (%%CLIENT%%, error) {{ return Open%%CLIENT%%(options) }})
+// New%%CLIENT%%Async is the async form of New%%CLIENT%%.
+func New%%CLIENT%%Async(options ClientOptions) *Future[%%CLIENT%%] {{
+	return spawn(func() (%%CLIENT%%, error) {{ return New%%CLIENT%%(options) }})
 }}
 
 func deref[T any](value *T) T {{
@@ -576,8 +632,11 @@ func deref[T any](value *T) T {{
 
 // Close closes the client; every later call fails with Rust's client_closed error. Idempotent.
 func (c %%CLIENT%%) Close() error {{
-	c.core.closed.Store(true)
-	return nil
+	if c.core == nil {{
+		return nil
+	}}
+	_, err := openEnvelope(native.Loaded().ClientClose(c.core.id))
+	return err
 }}
 
 // CloseAsync is the async form of Close.
@@ -587,7 +646,10 @@ func (c %%CLIENT%%) CloseAsync() *Future[struct{{}}] {{
 
 // IsClosed reports whether Close was called.
 func (c %%CLIENT%%) IsClosed() bool {{
-	return c.core.closed.Load()
+	if c.core == nil {{
+		return true
+	}}
+	return native.Loaded().ClientIsClosed(c.core.id) != 0
 }}
 
 // AbiVersion is the ABI version of the native core.
@@ -596,7 +658,7 @@ func (c %%CLIENT%%) AbiVersion() (AbiVersion, error) {{
 		return AbiVersion{{}}, err
 	}}
 	encoded := native.Loaded().AbiVersion()
-	return AbiVersion{{{major}: int64(encoded >> 16), {minor}: int64(encoded & 0xffff)}}, nil
+	return AbiVersion{{{major}: ptr(int64(encoded >> 16)), {minor}: ptr(int64(encoded & 0xffff))}}, nil
 }}
 
 // AbiVersionAsync is the async form of AbiVersion.
@@ -605,10 +667,17 @@ func (c %%CLIENT%%) AbiVersionAsync() *Future[AbiVersion] {{
 }}
 
 func (c %%CLIENT%%) requireOpen() error {{
-	if c.IsClosed() {{
-		return require("client", "closed", "")
+	lib, err := loadedLibrary()
+	if err != nil {{
+		return err
 	}}
-	return nil
+	var id uint64
+	if c.core != nil {{
+		id = c.core.id
+	}}
+	answer, answered := lib.ClientRequireOpen(id)
+	_, err = openEnvelopeOn(lib, answer, answered)
+	return err
 }}
 
 func (c %%CLIENT%%) callRaw(operation string, request any) ([]byte, error) {{
@@ -635,7 +704,12 @@ func callOp[R any](c %%CLIENT%%, operation string, request any) (R, error) {{
 '''
 
     def go_mod(self) -> str:
-        return f"module {MODULE}\n\ngo 1.26\n"
+        """The module and its per-platform library modules: required at v0.0.0 and replaced by the directories beside it, so a tree that
+        stages a library (or has only the placeholder) builds without a published version; the release replaces both (the release workflow)."""
+        modules = sorted(native_library.go_modules(), key=lambda m: m["dir"])
+        requires = "".join(f"\t{m['module']} v0.0.0\n" for m in modules)
+        replaces = "".join(f"\t{m['module']} => ./{m['dir']}\n" for m in modules)
+        return f"module {MODULE}\n\ngo 1.26\n\nrequire (\n{requires})\n\nreplace (\n{replaces})\n"
 
 
 _NAMED_RESULT = re.compile(r"^(func .*\)) (?:\(result (.+), err error\)|\(err error\)) \{$")
@@ -671,7 +745,7 @@ def _render_files(description: dict, header_text: str) -> dict[str, str]:
     runtime = (HERE / "go" / "runtime.go.txt").read_text(encoding="utf-8")
     files = {
         "go.mod": e.go_mod(),
-        "ish/runtime.go": BANNER + "\n" + runtime,
+        "ish/runtime.go": BANNER + "\n" + runtime.replace("%%BLOCKING_MASK%%", str(description["runtime"]["session"]["blocking_call_mask"])),
         "ish/errors.go": e.errors_go(),
         "ish/types.go": e.types_go(),
         "ish/handlers.go": e.handlers_go(),
@@ -679,6 +753,7 @@ def _render_files(description: dict, header_text: str) -> dict[str, str]:
         "ish/facades.go": unnamed_results(e.facades_go()),
         "ish/agent.go": unnamed_results(e.agent_go()),
         "README.md": (HERE / "go" / "README.md.txt").read_text(encoding="utf-8")
+        .replace("@LIBRARY_LOOKUP@", native_library.markdown("go").rstrip("\n"))
         .replace("@ABI_MAJOR@", str(description["abi"]["major"])).replace("@ABI_MINOR@", f'{description["abi"]["major"]}.{description["abi"]["minor"]}'),
     }
     files.update(native_files(description, header_text))
@@ -697,7 +772,18 @@ def _dispatch_go(description: dict) -> str:
         request = "ish." + m["request"] if m["request"] else "any"
         arms.append(f"\t\t{json.dumps(m['op'])}: func(c ish.%%CLIENT%%, payload []byte) (any, error) {{\n"
                     f"\t\t\tvar request {request}\n\t\t\tif err := decodeRequest(payload, &request); err != nil {{\n\t\t\t\treturn nil, err\n\t\t\t}}\n"
-                    f"\t\t\treturn c.{pascal_words(m['name'])}(request)\n\t\t}},\n")
+                    f"\t\t\treturn c.{pascal_words(m['name'])}(request{', nil' if description['operations'][m['op']].get('cancellable') else ''})\n\t\t}},\n")
+    covered = {m["op"] for m in description["client_methods"]}
+    for name, facade in description["facades"].items():
+        for m in facade["dynamic_handler_methods"]:
+            if m["op"] in covered or not description["operations"][m["op"]].get("entry_only"):
+                continue
+            covered.add(m["op"])
+            options = f", ish.{name}Options{{}}" if facade["constructor_fields"] + facade["request_defaults"] else ""
+            arms.append(f"\t\t{json.dumps(m['op'])}: func(c ish.%%CLIENT%%, payload []byte) (any, error) {{\n"
+                        f"\t\t\tvar request ish.{m['request']}\n\t\t\tif err := decodeRequest(withoutHandle(payload), &request); err != nil {{\n\t\t\t\treturn nil, err\n\t\t\t}}\n"
+                        f"\t\t\tvar owner struct {{\n\t\t\t\tHandle string `json:\"handle\"`\n\t\t\t}}\n\t\t\tif err := decodeJSON(string(payload), &owner); err != nil {{\n\t\t\t\treturn nil, err\n\t\t\t}}\n"
+                        f"\t\t\treturn ish.{name}{{}}.{"Attach" if facade["handle_kind"] else "Borrow"}(c, owner.Handle{options}).{pascal_words(m['name'])}(request, nil{', nil' if description['operations'][m['op']].get('cancellable') else ''})\n\t\t}},\n")
     return (BANNER + """
 package main
 

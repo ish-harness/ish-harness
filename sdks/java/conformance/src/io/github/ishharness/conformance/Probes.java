@@ -569,7 +569,7 @@ public final class Probes {
           recorded.add(g(invoke("cycle_detector.record", obj("handle", detector, "tool_name", "search", "payload_hash", "h1")), "cycle"));
         }
         for (int index = 0; index < 3; index++) {
-          invoke("cycle_detector.record_event", obj("handle", detector, "tool_name", "search", "payload_json", "{\"a\": 1}"));
+          invoke("cycle_detector.record_event", obj("handle", detector, "tool_name", "search", "payload", obj("a", 1)));
         }
         JsonNode history = g(invoke("cycle_detector.history", obj("handle", detector)), "cycles");
         JsonNode first = g(invoke("guardrail.check", obj("handle", guard, "payload", "please run rm -rf /")), "violation");
@@ -808,7 +808,7 @@ public final class Probes {
         };
         java.util.function.BiConsumer<String, String> pending = (intentId, key) -> invoke("persistence.intent.save", obj(
             "handle", store, "intent", obj("intent_id", intentId, "step_id", "s1", "idempotency_key", key,
-                "tool_name", "charge", "arguments_json", "{\"amount\":5}", "capability_tier", "StatusLookup",
+                "tool_name", "charge", "arguments", obj("amount", 5), "capability_tier", "StatusLookup",
                 "status", "PendingIntent", "created_at", 1, "updated_at", 1)));
         JsonNode first = run.run("i1", "k1", "StableIdempotency", null);
         JsonNode replay = run.run("i1", "k1", "StableIdempotency", null);
@@ -911,6 +911,39 @@ public final class Probes {
             "observer_handle_matches", same(g(observer, "handle"), F.textNode(exporter)),
             "preset_name", g(preset, "preset"), "preset_endpoint", g(preset, "endpoint"), "preset_headers", presetHeaders);
       }
+      case "otel_exporter_telemetry": {
+        // Model and tool success/error spans, in the standard and the GenAI convention, kept in memory; and one span
+        // exported over HTTP to the mock collector (its requests are read through the mock's barrier).
+        Function<Boolean, JsonNode> memorySpans = genai -> {
+          String opened = handleOf(invoke("otel.exporter.create", obj("service_name", "conformance-otel",
+              "trace_export_data", "full", "export_to_memory", true, "genai", genai)));
+          for (JsonNode request : requests) {
+            invoke("otel.exporter.on_lifecycle", obj("handle", opened, "request", request));
+          }
+          JsonNode spans = g(invoke("otel.exporter.spans", obj("handle", opened)), "spans");
+          invoke("handle.close", obj("handle", opened));
+          return spans;
+        };
+        JsonNode standardSpans = memorySpans.apply(false);
+        JsonNode genaiSpans = memorySpans.apply(true);
+        String mockUrl = System.getenv().getOrDefault("ISH_CONFORMANCE_MOCK_URL", "");
+        String network = handleOf(invoke("otel.exporter.create", obj("endpoint", mockUrl + "/traces",
+            "headers", obj("x-conformance-export", "kept"), "service_name", "conformance-otel-network",
+            "trace_export_data", "digest")));
+        invoke("otel.exporter.on_lifecycle", obj("handle", network, "request", requests.get(0)));
+        JsonNode collectorRequests;
+        try {
+          java.net.http.HttpResponse<String> barrier = java.net.http.HttpClient.newHttpClient().send(
+              java.net.http.HttpRequest.newBuilder(java.net.URI.create(mockUrl + "/__wait_for_otel"))
+                  .timeout(java.time.Duration.ofSeconds(15)).GET().build(),
+              java.net.http.HttpResponse.BodyHandlers.ofString());
+          collectorRequests = g(STRICT.readTree(barrier.body()), "requests");
+        } catch (IOException | InterruptedException error) {
+          throw new InvokeError("otel barrier failed: " + error.getMessage());
+        }
+        invoke("handle.close", obj("handle", network));
+        return obj("standard_spans", standardSpans, "genai_spans", genaiSpans, "collector_requests", collectorRequests);
+      }
       case "mcp_client_facade": {
         JsonNode command = mcpCommand.get();
         String url = System.getenv().getOrDefault("ISH_CONFORMANCE_MOCK_URL", "") + "/mcp";
@@ -922,7 +955,7 @@ public final class Probes {
             return v(error.code);
           }
           try {
-            invoke("mcp.transport.close", obj("handle", g(started, "handle")));
+            invoke("handle.close", obj("handle", g(started, "handle")));
           } catch (InvokeError ignored) {
             // the refusal probe only reads whether the start failed
           }
@@ -951,7 +984,7 @@ public final class Probes {
         results.set("missing_transport_code", missing);
         results.set("both_transports_code", both);
         call.apply("mcp.transport.notify", obj("method", "notifications/progress", "params", obj("token", "facade")));
-        invoke("mcp.transport.close", obj("handle", mcp));
+        invoke("handle.close", obj("handle", mcp));
         results.put("closed_rejected", failure(() -> call.apply("mcp.transport.list_tools", obj())) != null);
         return results;
       }
@@ -975,11 +1008,11 @@ public final class Probes {
         JsonNode command = mcpCommand.get();
         String owned = handleOf(invoke("mcp.transport.start", obj("command", command, "timeout", 5)));
         JsonNode ownedTools = g(invoke("mcp.transport.agent_tools", obj("handle", owned)), "tools");
-        invoke("mcp.transport.close", obj("handle", owned));
+        invoke("handle.close", obj("handle", owned));
         String mcp = handleOf(invoke("mcp.transport.start", obj("command", command, "timeout", 5)));
         JsonNode borrowedTools = g(invoke("mcp.transport.agent_tools", obj("handle", mcp)), "tools");
         boolean pong = same(g(invoke("mcp.transport.request", obj("handle", mcp, "method", "ping")), "result", "pong"), F.booleanNode(true));
-        invoke("mcp.transport.close", obj("handle", mcp));
+        invoke("handle.close", obj("handle", mcp));
         return obj(
             "owned_tool_names", pluck(ownedTools, "name"),
             "owned_required", g(ownedTools, 0, "parameters", "required"),
@@ -1344,7 +1377,7 @@ public final class Probes {
       for (JsonNode descriptor : items(dupTools)) {
         McpServerRegisterResponse registered = server.register(Host.typed(McpServerRegisterRequest.class,
             obj("kind", "tool", "descriptor", descriptor, "has_handler", true)));
-        names.add(registered.handler());
+        names.add(registered.getHandler());
       }
       // first registration wins: the host table holds the first handler for tool:dup
       Supplier<Map<String, ToolHandler>> tool = () -> {
@@ -1381,7 +1414,7 @@ public final class Probes {
         }
         return F.nullNode();
       }));
-      Long served = server.serveStdio(Host.typed(McpServerServeStdioRequest.class, obj()), stdioHandlers, null).messages();
+      Long served = server.serveStdio(Host.typed(McpServerServeStdioRequest.class, obj()), stdioHandlers, null).getMessages();
       ArrayNode responses = F.arrayNode();
       String text;
       synchronized (written) {
@@ -1615,6 +1648,10 @@ public final class Probes {
         return "lookup:" + items;
       }
       case "echo": {
+        if (state.kind.equals("tool_number_kinds")) {
+          state.toolArguments.add(numberKinds(args));
+          return "numbers observed";
+        }
         JsonNode value = g(args, "value");
         // serde_json renders objects with sorted keys
         String rendered = value.isTextual() ? value.asText() : canonicalJson(value).toString();
@@ -1651,7 +1688,7 @@ public final class Probes {
     // A tool descriptor with no callable at all cannot be built from the typed `HostTool`, which always pairs
     // one with its handler; this probe sends the request as it is and Rust refuses it.
     if (state.kind.equals("host_tool_unregistered")) {
-      return Host.raw("agent.run", request);
+      return Host.runAgent(request, new AgentHandlers(), null);
     }
     JsonNode copy = request.deepCopy();
     ToolHandler tool = toolHandler((name, args) -> F.textNode(toolCall(state, name, args)));
@@ -1667,7 +1704,7 @@ public final class Probes {
       if (stream) {
         return Host.streamAgent(copy, handlers, null, event -> onStreamEvent(state, event));
       }
-      return Host.runAgent(copy, handlers, null);
+      return state.kind.equals("tool_metadata_batch") ? Host.runAgentAsync(copy, handlers, new Cancellation()) : Host.runAgent(copy, handlers, null);
     } catch (IshException error) {
       InvokeError failure = InvokeError.from(error);
       String message = state.takeCallbackFailure();
@@ -1914,6 +1951,29 @@ public final class Probes {
         }
         continue;
       }
+      JsonNode custom;
+      try {
+        custom = HandlerSteps.run(step);
+      } catch (RuntimeException failed) {
+        throw failed;
+      } catch (Exception failed) {
+        throw new IllegalStateException(failed);
+      }
+      if (custom != null) {
+        JsonNode customRecord = step.get("record");
+        if (!(customRecord != null && customRecord.isBoolean() && !customRecord.asBoolean())) {
+          ObjectNode shown = F.objectNode();
+          JsonNode picks = step.get("fields");
+          if (picks != null && picks.isArray()) {
+            picks.forEach(field -> shown.set(field.asText(), custom.get(field.asText())));
+            recorded.set(key, shown);
+          } else {
+            recorded.set(key, custom.deepCopy());
+          }
+        }
+        results.set(key, custom);
+        continue;
+      }
       String operation = s(g(step, "operation"));
       JsonNode payload = sequenceRef(step.has("payload") ? step.get("payload") : obj(), results, testCase);
       JsonNode expect = step.get("expect_error");
@@ -1951,7 +2011,10 @@ public final class Probes {
           ObjectNode shown = F.objectNode();
           for (JsonNode field : fields) {
             if (field.isTextual()) {
-              shown.set(field.asText(), sequenceField(value, field.asText()));
+              JsonNode found = sequenceField(value, field.asText());
+              if (found != null && !found.isNull()) {
+                shown.set(field.asText(), found);
+              }
             }
           }
           recorded.set(key, shown);
@@ -1967,5 +2030,23 @@ public final class Probes {
       }
     }
     return recorded;
+  }
+
+  /** Each number of a tool's arguments as the kind the SDK gave the host: "integer" or "float". */
+  static JsonNode numberKinds(JsonNode value) {
+    if (value.isObject()) {
+      ObjectNode kinds = F.objectNode();
+      value.fields().forEachRemaining(entry -> kinds.set(entry.getKey(), numberKinds(entry.getValue())));
+      return kinds;
+    }
+    if (value.isArray()) {
+      com.fasterxml.jackson.databind.node.ArrayNode kinds = F.arrayNode();
+      value.forEach(item -> kinds.add(numberKinds(item)));
+      return kinds;
+    }
+    if (value.isNumber()) {
+      return F.textNode(value.isFloatingPointNumber() ? "float" : "integer:" + value.bigIntegerValue());
+    }
+    return value;
   }
 }

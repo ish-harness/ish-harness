@@ -87,6 +87,9 @@ jobs:
         with:
           ref: ${{ needs.guard.outputs.source_sha }}
 
+      - name: Generate the SDK sources (not committed)
+        run: python3 sdks/generator/generate.py
+
       - name: Read the release version from the workspace
         id: version
         run: |
@@ -242,10 +245,10 @@ jobs:
             cp "$source" "$destination/"
           }
 
-          copy_runtime dist/ci-native/linux-x86_64 libish_core.so sdks/csharp/runtimes/linux-x64/native
-          copy_runtime dist/ci-native/linux-aarch64 libish_core.so sdks/csharp/runtimes/linux-arm64/native
-          copy_runtime dist/ci-native/macos-arm64 libish_core.dylib sdks/csharp/runtimes/osx-arm64/native
-          copy_runtime dist/ci-native/windows-x86_64 ish_core.dll sdks/csharp/runtimes/win-x64/native
+          copy_runtime dist/ci-native/linux-x86_64 libish_core.so sdks/csharp/native-bundle/linux-x86_64
+          copy_runtime dist/ci-native/linux-aarch64 libish_core.so sdks/csharp/native-bundle/linux-aarch64
+          copy_runtime dist/ci-native/macos-arm64 libish_core.dylib sdks/csharp/native-bundle/macos-aarch64
+          copy_runtime dist/ci-native/windows-x86_64 ish_core.dll sdks/csharp/native-bundle/windows-x86_64
 
           dotnet pack sdks/csharp/Ish.Harness.csproj --configuration Release --output dist/prepared/nuget
 
@@ -266,7 +269,7 @@ jobs:
           }
           copy_runtime dist/ci-native/linux-x86_64 libish_core.so sdks/java/src/main/resources/native/linux-x86_64
           copy_runtime dist/ci-native/linux-aarch64 libish_core.so sdks/java/src/main/resources/native/linux-aarch64
-          copy_runtime dist/ci-native/macos-arm64 libish_core.dylib sdks/java/src/main/resources/native/macos-arm64
+          copy_runtime dist/ci-native/macos-arm64 libish_core.dylib sdks/java/src/main/resources/native/macos-aarch64
           copy_runtime dist/ci-native/windows-x86_64 ish_core.dll sdks/java/src/main/resources/native/windows-x86_64
 
           mvn -B -f sdks/java/pom.xml -DskipTests package
@@ -274,13 +277,13 @@ jobs:
           from pathlib import Path
           from zipfile import ZipFile
 
-          jars = list(Path("sdks/java/target").glob("ish-harness-0.1.6.jar"))
+          jars = list(Path("sdks/java/target").glob("ish-harness-0.1.7.jar"))
           if len(jars) != 1:
               raise SystemExit(f"Expected one Java SDK jar, found {jars}")
           expected = {
               "native/linux-x86_64/libish_core.so",
               "native/linux-aarch64/libish_core.so",
-              "native/macos-arm64/libish_core.dylib",
+              "native/macos-aarch64/libish_core.dylib",
               "native/windows-x86_64/ish_core.dll",
           }
           with ZipFile(jars[0]) as archive:
@@ -290,10 +293,32 @@ jobs:
           print(f"Verified all {len(expected)} Rust runtime assets in {jars[0]}")
           PY
           mkdir -p dist/prepared/java
-          cp sdks/java/target/ish-harness-0.1.6.jar dist/prepared/java/
-          cp sdks/java/target/ish-harness-0.1.6-sources.jar dist/prepared/java/
-          cp sdks/java/target/ish-harness-0.1.6-javadoc.jar dist/prepared/java/
-          cp sdks/java/pom.xml dist/prepared/java/ish-harness-0.1.6.pom
+          cp sdks/java/target/ish-harness-0.1.7.jar dist/prepared/java/
+          cp sdks/java/target/ish-harness-0.1.7-sources.jar dist/prepared/java/
+          cp sdks/java/target/ish-harness-0.1.7-javadoc.jar dist/prepared/java/
+          cp sdks/java/pom.xml dist/prepared/java/ish-harness-0.1.7.pom
+
+      - name: Stage the Go platform module libraries from CI native libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          # One Go module per shipped platform (sdks/go/native/<goos>-<goarch>) embeds its library from native/<os>-<arch>/<file>;
+          # the Go tag job copies this tree into sdks/go/native.
+          stage() {
+            local source_root="$1" source_name="$2" module="$3" bundled="$4"
+            local source
+            source="$(find "$source_root" -type f -name "$source_name" -print -quit)"
+            if [[ -z "$source" ]]; then
+              echo "Missing $source_name in $source_root" >&2
+              exit 1
+            fi
+            mkdir -p "dist/prepared/go-native/$module/native/$bundled"
+            cp "$source" "dist/prepared/go-native/$module/native/$bundled/"
+          }
+          stage dist/ci-native/linux-x86_64 libish_core.so linux-amd64 linux-x86_64
+          stage dist/ci-native/linux-aarch64 libish_core.so linux-arm64 linux-aarch64
+          stage dist/ci-native/macos-arm64 libish_core.dylib darwin-arm64 macos-aarch64
+          stage dist/ci-native/windows-x86_64 ish_core.dll windows-amd64 windows-x86_64
 
       - name: Verify prepared release set and write provenance manifest
         env:
@@ -312,6 +337,15 @@ jobs:
           nuget = sorted(p.name for p in (root / "nuget").glob("*.nupkg"))
           java = sorted(p.name for p in (root / "java").iterdir())
           npm = sorted(p.name for p in (root / "npm").glob("*.tgz"))
+          go_native = sorted(p.relative_to(root / "go-native").as_posix() for p in (root / "go-native").rglob("*") if p.is_file())
+          expected_go_native = [
+              "darwin-arm64/native/macos-aarch64/libish_core.dylib",
+              "linux-amd64/native/linux-x86_64/libish_core.so",
+              "linux-arm64/native/linux-aarch64/libish_core.so",
+              "windows-amd64/native/windows-x86_64/ish_core.dll",
+          ]
+          if go_native != expected_go_native:
+              raise SystemExit(f"Unexpected Go platform library set: {go_native}")
           if len([name for name in pypi if name.endswith(".whl")]) != 4 or not any(name.endswith(".tar.gz") for name in pypi):
               raise SystemExit(f"Unexpected PyPI artifact set: {pypi}")
           if nuget != [f"Ish.Harness.{os.environ['RELEASE_VERSION']}.nupkg"]:
@@ -333,6 +367,7 @@ jobs:
               "nuget": nuget,
               "maven": java,
               "npm": npm,
+              "go_native": go_native,
           }, indent=2) + "\n")
           print("Prepared PyPI, NuGet, Maven, and npm package sets from tested CI artifacts.")
           PY
@@ -366,6 +401,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.source_sha }}
+      - name: Generate the SDK sources (not committed)
+        run: python3 sdks/generator/generate.py
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-python@v7
@@ -709,11 +746,15 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.source_sha }}
           fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: false
       - uses: actions/download-artifact@v7
         with:
           name: ish-prepared-release
           path: dist/prepared
-      - name: Validate manifest and create tag
+      - name: Validate manifest and create tags
         env:
           RELEASE_VERSION: ${{ needs.prepare.outputs.release_version }}
           SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
@@ -726,19 +767,43 @@ jobs:
           if manifest.get('version') != os.environ['RELEASE_VERSION'] or manifest.get('git_sha') != os.environ['SOURCE_SHA']:
               raise SystemExit('Go tag does not match the approved release manifest')
           PY
-          tag="sdks/go/v${RELEASE_VERSION}"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          remote_refs="$(git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}")"
-          if [[ -n "$remote_refs" ]]; then
-            tagged_sha="$(printf '%s\n' "$remote_refs" | awk '$2 ~ /\^\{\}$/ { print $1; exit }')"
-            if [[ -z "$tagged_sha" ]]; then tagged_sha="$(printf '%s\n' "$remote_refs" | awk -v tag="refs/tags/$tag" '$2 == tag { print $1; exit }')"; fi
-            if [[ "$tagged_sha" != "$SOURCE_SHA" ]] && ! git diff --quiet "$tagged_sha" "$SOURCE_SHA" -- sdks/go; then
-              echo "$tag points to $tagged_sha and the Go module differs from approved source $SOURCE_SHA." >&2
-              exit 1
+          # The generated Go module is not committed: generate it and commit it on a detached commit whose parent is the
+          # approved source commit. Only the tags are pushed, never the commit to a branch.
+          python3 sdks/generator/generate.py
+          # The library of each platform lives in its own module (sdks/go/native/<goos>-<goarch>), so `go get` downloads the library
+          # of the user's platform only. Stage the tested libraries into them and prove the bundled copy loads with no library path set.
+          cp -R dist/prepared/go-native/. sdks/go/native/
+          (cd sdks/go && env -u ISH_NATIVE_LIBRARY go test ./ish ./tests)
+          # The released go.mod requires the platform modules at this version instead of the development replace directives.
+          modules=(darwin-arm64 linux-amd64 linux-arm64 windows-amd64)
+          for module in "${modules[@]}"; do
+            path="github.com/ish-harness/ish-harness/sdks/go/native/$module"
+            (cd sdks/go && go mod edit -dropreplace="$path" -require="$path@v${RELEASE_VERSION}")
+          done
+          git ls-files --others --ignored --exclude-standard -z -- sdks/go | xargs -0 git add -f --
+          git add -f -- sdks/go/native
+          git commit -q -m "chore(go): generated Go modules for v${RELEASE_VERSION}"
+          go_sha="$(git rev-parse HEAD)"
+          tags=("sdks/go/v${RELEASE_VERSION}")
+          for module in "${modules[@]}"; do tags+=("sdks/go/native/$module/v${RELEASE_VERSION}"); done
+          pending=()
+          for tag in "${tags[@]}"; do
+            directory="${tag%/v${RELEASE_VERSION}}"
+            remote_refs="$(git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}")"
+            if [[ -n "$remote_refs" ]]; then
+              tagged_sha="$(printf '%s\n' "$remote_refs" | awk '$2 ~ /\^\{\}$/ { print $1; exit }')"
+              if [[ -z "$tagged_sha" ]]; then tagged_sha="$(printf '%s\n' "$remote_refs" | awk -v tag="refs/tags/$tag" '$2 == tag { print $1; exit }')"; fi
+              if [[ "$tagged_sha" != "$go_sha" ]] && ! git diff --quiet "$tagged_sha" "$go_sha" -- "$directory"; then
+                echo "$tag points to $tagged_sha and the Go module differs from the one generated from approved source $SOURCE_SHA." >&2
+                exit 1
+              fi
+              echo "$tag already represents the approved Go module source."
+            else
+              git tag -a "$tag" -m "chore(go): release $tag" "$go_sha"
+              pending+=("$tag")
             fi
-            echo "$tag already represents the approved Go module source."
-            exit 0
-          fi
-          git tag -a "$tag" -m "chore(go): release $tag"
-          git push origin "$tag"
+          done
+          # The platform modules are tagged beside the module that requires them: all new tags go out in one atomic push.
+          if (( ${#pending[@]} )); then git push --atomic origin "${pending[@]}"; fi

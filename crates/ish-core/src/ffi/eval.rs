@@ -326,8 +326,8 @@ pub(super) fn dispatch(
             if let Some(body) = replayed_body.as_object_mut() {
                 body.remove("report_sha256");
             }
-            let report_body_matches = normalize_integral_eval_numbers(&supplied_body)
-                == normalize_integral_eval_numbers(&replayed_body);
+            let report_body_matches = crate::protocols::normalize_integral_numbers(&supplied_body)
+                == crate::protocols::normalize_integral_numbers(&replayed_body);
             if !input_digest_matches || !report_digest_matches || !report_body_matches {
                 return Err("Evaluation artifact replay digest mismatch".into());
             }
@@ -739,28 +739,24 @@ pub(super) fn dispatch(
                     evaluate_case_suite(after.as_array().ok_or("after_cases must be an array")?)?,
                 ),
                 (None, None) => {
-                    let before_json = args.get("before_artifact_json").and_then(Value::as_str)
-                        .ok_or("eval.diff requires before_cases and after_cases, or both artifact JSON strings")?;
-                    let after_json = args
-                        .get("after_artifact_json")
-                        .and_then(Value::as_str)
-                        .ok_or("eval.diff requires both artifact JSON strings")?;
-                    if before_json.len() > crate::eval_diff::MAX_EVAL_ARTIFACT_JSON_BYTES
-                        || after_json.len() > crate::eval_diff::MAX_EVAL_ARTIFACT_JSON_BYTES
-                    {
-                        return Err(format!(
-                            "eval.diff artifacts exceed {} bytes",
-                            crate::eval_diff::MAX_EVAL_ARTIFACT_JSON_BYTES
-                        ));
+                    let before = args.get("before_artifact").ok_or(
+                        "eval.diff requires before_cases and after_cases, or both artifacts",
+                    )?;
+                    let after = args
+                        .get("after_artifact")
+                        .ok_or("eval.diff requires both artifacts")?;
+                    for artifact in [before, after] {
+                        let size = serde_json::to_vec(artifact)
+                            .map_err(|error| format!("Invalid evaluation artifact: {error}"))?
+                            .len();
+                        if size > crate::eval_diff::MAX_EVAL_ARTIFACT_JSON_BYTES {
+                            return Err(format!(
+                                "eval.diff artifacts exceed {} bytes",
+                                crate::eval_diff::MAX_EVAL_ARTIFACT_JSON_BYTES
+                            ));
+                        }
                     }
-                    (
-                        serde_json::from_str(before_json).map_err(|error| {
-                            format!("Invalid before evaluation artifact JSON: {error}")
-                        })?,
-                        serde_json::from_str(after_json).map_err(|error| {
-                            format!("Invalid after evaluation artifact JSON: {error}")
-                        })?,
-                    )
+                    (before.clone(), after.clone())
                 }
                 _ => return Err("eval.diff requires both before_cases and after_cases".into()),
             };
@@ -796,10 +792,12 @@ pub(super) fn dispatch(
                 .get(handle)
                 .ok_or("Invalid persistence handle")?;
             let run_id = args.get("run_id").and_then(Value::as_str).unwrap_or("");
-            let artifact_json = args
-                .get("artifact_json")
-                .and_then(Value::as_str)
-                .ok_or("eval.run.save requires artifact_json string")?;
+            let artifact_json = serde_json::to_string(
+                args.get("artifact")
+                    .ok_or("eval.run.save requires artifact")?,
+            )
+            .map_err(|error| format!("Invalid evaluation artifact: {error}"))?;
+            let artifact_json = artifact_json.as_str();
             let created_at = match args.get("created_at") {
                 None => std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
@@ -848,10 +846,12 @@ pub(super) fn dispatch(
                 .get(handle)
                 .ok_or("Invalid persistence handle")?;
             let run_id = args.get("run_id").and_then(Value::as_str).unwrap_or("");
-            let artifact_json = args
-                .get("artifact_json")
-                .and_then(Value::as_str)
-                .ok_or("eval.run.save_claimed requires artifact_json string")?;
+            let artifact_json = serde_json::to_string(
+                args.get("artifact")
+                    .ok_or("eval.run.save_claimed requires artifact")?,
+            )
+            .map_err(|error| format!("Invalid evaluation artifact: {error}"))?;
+            let artifact_json = artifact_json.as_str();
             let created_at = match args.get("created_at") {
                 None => std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
@@ -866,7 +866,8 @@ pub(super) fn dispatch(
             Ok(json!({
                 "saved": true,
                 "run_id": run_id,
-                "artifact_json": canonical_artifact_json,
+                "artifact": serde_json::from_str::<Value>(&canonical_artifact_json)
+                    .map_err(|error| format!("Stored evaluation artifact is invalid: {error}"))?,
             }))
         }
         "eval.run.prepare" => {
@@ -967,9 +968,11 @@ pub(super) fn dispatch(
                 "concurrency": concurrency,
                 "capture_artifact": capture_artifact,
                 "capture_inputs": capture_inputs,
-                "run_id": run_id,
                 "claimed": handle.is_some(),
             });
+            if let Some(run_id) = run_id {
+                response["run_id"] = json!(run_id);
+            }
             if let Some(run_handle) = run_handle {
                 response["run_handle"] = json!(run_handle);
                 response["assignments"] = json!(assignments);
@@ -1209,8 +1212,12 @@ pub(super) fn dispatch(
                 .get(handle)
                 .ok_or("Invalid persistence handle")?;
             let run_id = args.get("run_id").and_then(Value::as_str).unwrap_or("");
-            let artifact_json = logger.get_eval_run(run_id)?;
-            Ok(json!({"artifact_json": artifact_json}))
+            let artifact = match logger.get_eval_run(run_id)? {
+                Some(text) => serde_json::from_str::<Value>(&text)
+                    .map_err(|error| format!("Stored evaluation artifact is invalid: {error}"))?,
+                None => Value::Null,
+            };
+            Ok(json!({"artifact": artifact}))
         }
         "eval.run.list" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
@@ -1309,36 +1316,6 @@ pub(super) fn dispatch(
         }
         _ => unreachable!("operation name was checked above"),
     })())
-}
-
-fn normalize_integral_eval_numbers(value: &Value) -> Value {
-    match value {
-        Value::Array(items) => {
-            Value::Array(items.iter().map(normalize_integral_eval_numbers).collect())
-        }
-        Value::Object(items) => Value::Object(
-            items
-                .iter()
-                .map(|(key, item)| (key.clone(), normalize_integral_eval_numbers(item)))
-                .collect(),
-        ),
-        Value::Number(number) if number.is_f64() => {
-            let float = number.as_f64().unwrap_or_default();
-            if float.is_finite() && float.fract() == 0.0 && float >= 0.0 && float < u64::MAX as f64
-            {
-                serde_json::Number::from(float as u64).into()
-            } else if float.is_finite()
-                && float.fract() == 0.0
-                && float >= i64::MIN as f64
-                && float < 0.0
-            {
-                serde_json::Number::from(float as i64).into()
-            } else {
-                value.clone()
-            }
-        }
-        _ => value.clone(),
-    }
 }
 
 #[cfg(test)]

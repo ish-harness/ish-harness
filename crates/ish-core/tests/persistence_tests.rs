@@ -599,13 +599,13 @@ fn test_eval_run_persistence_round_trips_and_lists_through_generic_abi() {
     let built: Value =
         serde_json::from_str(&ish_invoke_json("eval.suite", &cases.to_string())).unwrap();
     assert_eq!(built["ok"], true);
-    let exact_artifact_json = built["data"].to_string();
+    let artifact = built["data"].clone();
     let saved: Value = serde_json::from_str(&ish_invoke_json(
         "eval.run.save",
         &json!({
             "handle": handle,
             "run_id": "smoke-run",
-            "artifact_json": exact_artifact_json,
+            "artifact": artifact,
             "created_at": 10.0
         })
         .to_string(),
@@ -622,7 +622,7 @@ fn test_eval_run_persistence_round_trips_and_lists_through_generic_abi() {
         .to_string(),
     ))
     .unwrap();
-    assert_eq!(fetched["data"]["artifact_json"], exact_artifact_json);
+    assert_eq!(fetched["data"]["artifact"], artifact);
 
     let listed: Value = serde_json::from_str(&ish_invoke_json(
         "eval.run.list",
@@ -641,7 +641,7 @@ fn test_eval_run_persistence_round_trips_and_lists_through_generic_abi() {
         &json!({
             "handle": handle,
             "run_id": "smoke-run",
-            "artifact_json": exact_artifact_json,
+            "artifact": artifact,
             "created_at": 11.0
         })
         .to_string(),
@@ -940,7 +940,7 @@ fn a2a_ffi_configures_bounded_retention_and_limited_history() {
             "a2a.message.append",
             &json!({
                 "handle": handle,
-                "message": {"number": number, "correlation_id": "batch"}
+                "message": a2a_message(number, "batch", json!(null))
             })
             .to_string(),
         ))
@@ -954,14 +954,52 @@ fn a2a_ffi_configures_bounded_retention_and_limited_history() {
     ))
     .unwrap();
     assert_eq!(history["data"]["messages"].as_array().unwrap().len(), 1);
-    assert_eq!(history["data"]["messages"][0]["number"], 3);
+    assert_eq!(history["data"]["messages"][0]["message_id"], "msg-3");
 
     let rejected: serde_json::Value = serde_json::from_str(&ish_invoke_json(
         "a2a.message.append",
-        &json!({"handle": handle, "message": {"payload": "x".repeat(300)}}).to_string(),
+        &json!({"handle": handle, "message": a2a_message(4, "batch", json!("x".repeat(300)))})
+            .to_string(),
     ))
     .unwrap();
     assert_eq!(rejected["data"]["appended"], false);
+}
+
+fn a2a_message(number: u64, correlation: &str, payload: serde_json::Value) -> serde_json::Value {
+    json!({"sender": "a", "recipient": "b", "action": "query", "payload": payload,
+           "message_id": format!("msg-{number}"), "correlation_id": correlation, "timestamp": number as f64})
+}
+
+/// A message the router stores always decodes as an `A2aMessage`: one without its id or timestamp (or with an unknown
+/// member) is refused by every operation that stores it, and the history is left untouched.
+#[test]
+fn a2a_ffi_refuses_a_message_that_history_could_not_decode() {
+    use ish_core::ffi::ish_invoke_json;
+
+    let created: serde_json::Value =
+        serde_json::from_str(&ish_invoke_json("a2a.create", "{}")).unwrap();
+    let handle = created["data"]["handle"].as_str().unwrap();
+    for message in [
+        json!({"sender": "a", "recipient": "b", "action": "query", "payload": null}),
+        json!({"sender": "a", "recipient": "b", "action": "query", "payload": null, "message_id": "m"}),
+        json!({"sender": "a", "recipient": "b", "action": "query", "payload": null, "message_id": "m", "timestamp": 1.0, "extra": 1}),
+        json!({"number": 1}),
+    ] {
+        for op in ["a2a.message.append", "a2a.message.route"] {
+            let answer: serde_json::Value = serde_json::from_str(&ish_invoke_json(
+                op,
+                &json!({"handle": handle, "message": message}).to_string(),
+            ))
+            .unwrap();
+            assert_eq!(answer["ok"], false, "{op} accepted {message}");
+        }
+    }
+    let history: serde_json::Value = serde_json::from_str(&ish_invoke_json(
+        "a2a.history",
+        &json!({"handle": handle}).to_string(),
+    ))
+    .unwrap();
+    assert_eq!(history["data"]["messages"].as_array().unwrap().len(), 0);
 }
 
 fn ffi_call(op: &str, payload: serde_json::Value) -> serde_json::Value {

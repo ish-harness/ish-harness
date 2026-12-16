@@ -1,9 +1,12 @@
 """Language-neutral type model of the Rust JSON Schemas: the one place the public data types of every SDK are named.
 
 Walks the operation schemas, the host entry points and callbacks (host-callbacks.json) and the host value types
-(surface/value_types.json) and produces named types: structs, open string-backed enums and unions. Naming is mechanical:
-`<Parent><Property>`, `<Parent><Property>Item`, `<Parent><Property>Value`, a `$defs` type by its definition name, a repeated
-name gets a number suffix; sdks/generator/surface/abi_structs.json renames a derived name to its canonical one.
+(crates/ish-core/schemas/value-types.json) and produces named types: structs, open string-backed enums and unions. Every
+type name is chosen in the Rust schemas and only read here: a `$defs` type by its definition name, an inline object or string
+enum by its `title`, an operation payload root by `x-ish-name` (default `<Operation>Request` / `<Operation>Response`). Two
+schemas with the same title are one type (they must describe the same shape; a difference fails the build). A name the
+generator would have to derive from a position (`<Parent><Property>`, an `Item` or number suffix) is an error: `positional`
+lists them and build.py refuses to run until the Rust schema names the type.
 
 A TypeRef is one of
   {"k": "string"|"integer"|"number"|"boolean"|"json"}      json = any JSON value
@@ -17,6 +20,7 @@ from __future__ import annotations
 import json
 import re
 
+TITLE = re.compile(r"[A-Z][A-Za-z0-9]*(?<!Item)(?<!Variant)(?<!Element)(?<!Inner)(?<![0-9])")
 SCALARS = {"string": {"k": "string"}, "integer": {"k": "integer"}, "number": {"k": "number"}, "boolean": {"k": "boolean"}}
 JSON = {"k": "json"}
 
@@ -39,11 +43,11 @@ def type_of(name: str) -> dict:
 
 
 class TypeModel:
-    def __init__(self, canonical_structs: dict, canonical_enums: dict):
+    def __init__(self):
         self.types: dict[str, dict] = {}
         self.names: set[str] = set()
-        self.canonical_structs = canonical_structs
-        self.canonical_enums = canonical_enums
+        self.positional: list[str] = []
+        self.def_names: set[str] = set()
         self.defs: dict = {}
         self.def_types: dict = {}
         self.direction = "request"
@@ -57,13 +61,17 @@ class TypeModel:
         self.names.add(name)
         return name
 
-    def canonical(self, derived: str, table: dict) -> str:
-        name = table.get(derived, derived)
-        if name != derived:
-            if name in self.names:
-                raise SystemExit(f"canonical type {name} (of {derived}) collides with another generated type")
+    def chosen(self, schema: dict, hint: str, key: str = "title") -> str:
+        """The name the Rust schema chose for an inline type; without one the type is positional (recorded, refused by build.py)."""
+        name = schema.get(key)
+        if isinstance(name, str) and TITLE.fullmatch(name):
             self.names.add(name)
-        return name
+            return name
+        if name is not None:
+            self.positional.append(f"{hint}: {key} {name!r} is not a PascalCase type name")
+        else:
+            self.positional.append(hint)
+        return self.unique(hint)
 
     # ---- roots ----
     def root(self, name: str, schema: dict, direction: str) -> dict | None:
@@ -74,7 +82,7 @@ class TypeModel:
         ts = [t] if isinstance(t, str) else list(t or [])
         if "properties" in schema or ts == ["object"]:
             if ts == ["object"] or "properties" in schema:
-                return type_of(self.struct(name, schema, root=direction))
+                return type_of(self.struct(schema.get("x-ish-name") or name, schema, root=direction))
         return None
 
     # ---- schema -> TypeRef ----
@@ -82,7 +90,7 @@ class TypeModel:
         if schema is True or schema in ({}, None):
             return JSON
         if "x-ish-type" in schema:
-            return type_of(schema["x-ish-type"])
+            return JSON if schema["x-ish-type"] == "json" else type_of(schema["x-ish-type"])
         if "$ref" in schema:
             return self.def_ref(schema["$ref"])
         if "const" in schema and "type" not in schema:
@@ -102,7 +110,7 @@ class TypeModel:
         if k == "string":
             enum = [v for v in schema.get("enum", []) if isinstance(v, str)]
             if enum and all(isinstance(v, str) or v is None for v in schema["enum"]):
-                return type_of(self.enum(hint, enum, schema.get("description", "")))
+                return type_of(self.enum(self.chosen(schema, hint), enum, schema.get("description", "")))
             return SCALARS["string"]
         if k in SCALARS:
             return SCALARS[k]
@@ -110,7 +118,7 @@ class TypeModel:
             return {"k": "list", "of": self.ref(schema.get("items"), hint + "Item")}
         if k == "object":
             if schema.get("properties"):
-                return type_of(self.struct(hint, schema))
+                return type_of(self.struct(self.chosen(schema, hint), schema, hint=hint))
             ap = schema.get("additionalProperties", True)
             return {"k": "map", "of": self.ref(ap, hint + "Value") if isinstance(ap, dict) else JSON}
         return JSON
@@ -123,21 +131,30 @@ class TypeModel:
         key = (name, json.dumps(definition, sort_keys=True))
         if key not in self.def_types:
             if "oneOf" in definition:
-                tname = self.unique(pascal(name))
+                tname = self.def_name(name)
                 self.def_types[key] = type_of(tname)
                 variants = [self.def_ref(v["$ref"]) for v in definition["oneOf"]]
                 self.types[tname] = {"kind": "union", "name": tname, "doc": definition.get("description", ""),
                                      "variants": [v["name"] for v in variants]}
             elif definition.get("type") == "object" and definition.get("properties"):
-                tname = self.unique(pascal(name))
+                tname = self.def_name(name)
                 self.def_types[key] = type_of(tname)
                 self.struct(tname, definition, reserved=True)
             else:
-                self.def_types[key] = self.ref(definition, pascal(name))
+                self.def_types[key] = self.ref({"title": pascal(name), **definition}, pascal(name))
         return self.def_types[key]
 
+    def def_name(self, name: str) -> str:
+        """A `$defs` type is named by its definition; two different definitions of one name are a positional (numbered) name."""
+        wanted = pascal(name)
+        if wanted in self.def_names:
+            self.positional.append(f"$defs {name}: two different definitions share the name")
+            return self.unique(wanted)
+        self.def_names.add(wanted)
+        self.names.add(wanted)
+        return wanted
+
     def enum(self, name: str, values: list, doc: str) -> str:
-        name = self.canonical(self.unique(name), self.canonical_enums)
         rows, seen = [], set()
         for v in values:
             member = snake(v) or "empty"
@@ -145,24 +162,30 @@ class TypeModel:
                 member += "_"
             seen.add(member)
             rows.append({"name": member, "value": v})
+        if name in self.types:
+            same = {r["value"] for r in self.types[name]["values"]} == {r["value"] for r in rows}
+            if not same:
+                raise SystemExit(f"type {name} is named by two string enums with different values")
+            return name
         self.types[name] = {"kind": "enum", "name": name, "doc": doc, "values": rows}
         return name
 
-    def struct(self, name: str, schema: dict, root: str | None = None, reserved: bool = False) -> str:
-        if not reserved:
-            name = self.unique(name)
-        derived = name
-        name = self.canonical(derived, self.canonical_structs) if derived in self.canonical_structs else derived
-        if name in self.types and self.types[name]["kind"] == "struct":
+    def struct(self, name: str, schema: dict, root: str | None = None, reserved: bool = False, hint: str | None = None) -> str:
+        if root is not None and name in self.types:
             raise SystemExit(f"duplicate type {name}")
+        existing = self.types.get(name) if root is None else None
+        if root is not None:
+            self.names.add(name)
         props = schema.get("properties", {})
         required = set(schema.get("required", []))
         direction = root or self.direction
         fields, used = [], set()
         entry = {"kind": "struct", "name": name, "doc": schema.get("description", ""), "fields": fields,
                  "open": schema.get("additionalProperties", True) is not False, "root": root,
-                 "string_shorthand": schema.get("x-ish-string-shorthand")}
-        self.types[name] = entry  # reserve before the members so recursive references resolve
+                 "string_shorthand": schema.get("x-ish-string-shorthand"),
+                 "required_order": [k for k in schema.get("required", []) if k in props]}
+        if existing is None:
+            self.types[name] = entry  # reserve before the members so recursive references resolve
         for key, ps in props.items():
             member = snake(key)
             while member in used:
@@ -171,7 +194,7 @@ class TypeModel:
             ps = ps if isinstance(ps, dict) else {}
             t = ps.get("type")
             nullable = isinstance(t, list) and "null" in t
-            ftype = self.ref(ps, derived + pascal(key))
+            ftype = self.ref(ps, (hint or name) + pascal(key))
             field = {"key": key, "name": member, "type": ftype, "required": key in required, "nullable": nullable,
                      "doc": ps.get("description", "")}
             if "const" in ps:
@@ -180,4 +203,11 @@ class TypeModel:
                 field["default"] = ps["default"]
             fields.append(field)
         entry["direction"] = direction
+        if existing is not None:
+            if shape(existing) != shape(entry):
+                raise SystemExit(f"type {name} is named by two different shapes:\n  {shape(existing)}\n  {shape(entry)}")
         return name
+
+
+def shape(entry: dict):
+    return (entry["open"], sorted((f["key"], json.dumps(f["type"], sort_keys=True), f["required"], f["nullable"]) for f in entry["fields"]))

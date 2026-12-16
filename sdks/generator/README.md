@@ -21,7 +21,7 @@ templates, with its public API unchanged; see `TS_GENERATION_PLAN.md`.
 | `generate.py`, `spec.py`, `targets/` | Python stdlib generator, `--check` mode | yes (generator) |
 | `sdks/c/include/ish.h`, `sdks/c/abi/operations.json` | the C header (entry points, callback typedefs, doc comments) and the operation manifest, read from `crates/ish-core/src` by `targets/c_abi.py` and rendered before every other target | generated |
 | `sdks/go/internal/kernel/kernel.go` | `Call(op, bytes)` bridge, completion session, retained session, cancel-token bridge | **yes (the kernel)** |
-| `sdks/go/native/` | cgo layer: dlopen + symbol table, one wrapper per `ish.h` entry point, one exported trampoline per callback typedef, copy of `ish.h` | generated |
+| `sdks/go/internal/native/` | cgo layer: dlopen + symbol table, one wrapper per `ish.h` entry point, one exported trampoline per callback typedef, copy of `ish.h` | generated |
 | `sdks/go/ish/` | typed request/response structs, one method per operation, handle types, `Error`, typed callbacks, entry-point methods, registries, agent adapter, fleet, HTTP server | generated |
 | `sdks/go/go.mod`, `sdks/go/README.md`, `sdks/go/internal/apiprobe/` | module `github.com/ish-harness/ish-harness/sdks/go`, README and the public-API probe | generated |
 | `sdks/go/tests/` | smoke, mutation, facade, host and trace-replay tests | tests |
@@ -37,14 +37,21 @@ Inputs: `sdks/c/abi/operations.json`, `crates/ish-core/schemas/operation-schemas
 `sdks/c/abi/facades.json` and the host-callback spec. `ish.h` and `operations.json` are themselves generated from the Rust
 source (`targets/c_abi.py`: the `#[no_mangle] pub extern "C"` functions, the `pub type Ish* = unsafe extern "C" fn`
 callback aliases and their `///` doc comments, the dispatcher's operation arms and the ABI version literal), so a Rust
-entry point added without running `generate.py` fails `generate.py --check`.
+entry point is in every SDK the next time `generate.py` runs.
+
+Nothing the generator writes is committed except `sdks/go/README.md`: the `.gitignore` lists every other generated file
+(the SDK sources, the generated tests, `go.mod`, `pom.xml`, `package.json`, the conformance dispatchers, `ish.h` and
+`operations.json`). Run `python3 sdks/generator/generate.py` once after cloning and before building or testing anything; CI
+runs it as the first step of every job, and the Go release tag is the one commit that carries the generated Go files. The
+inputs that stay committed are `sdks/c/abi/facades.json` (hand-maintained, read by the Rust core's tests and the generator),
+the schemas under `crates/ish-core/schemas`, `describe/api.json` (the built description) and the API locks `api/*.txt`.
 The header matters: the C header is a Rust-owned spec, and the whole cgo bridge (dlsym table, trampolines,
 free-callback pairing, cancellation-token plumbing) is generated from its typedefs and prototypes.
 
 ```sh
 cargo build --release -p ish-core                     # target/release/libish_core.dylib
 python3 sdks/generator/generate.py                    # write ish.h, operations.json and every SDK (--target go|csharp|java|typescript|python|c)
-python3 sdks/generator/check_generated.py             # CI gate (runs generate.py --check)
+python3 sdks/generator/check_generated.py             # CI gate (runs generate.py --check: generators run, the committed Go README matches, no hand-written SDK source)
 (cd sdks/go && go vet ./... && go test ./...)
 dotnet run --project sdks/csharp/tests/Ish.Harness.Tests.csproj -c Release
 (cd sdks/java && mvn test)
@@ -77,9 +84,14 @@ Operations without a schema would get `func (c *IshClient) X(payload map[string]
 and be listed in `go/NEEDS_SCHEMA.txt` (also exported as `ish.NeedsSchema`); that list is now empty. Responses whose
 schema is not a JSON object (`context.compact_messages`, `mcp.client.result`, `security.masker.unmask_nested`) have no
 named type in any SDK: Go returns `json.RawMessage`, C# `JsonElement`, Java `JsonNode`, Python and TypeScript the JSON
-value. Every SDK declares the same named value types, taken from one model (`schema_model.py`: Go's namer walking the
-operation schemas, host entry points and the host persistence request): `<Parent><Property>` objects, `...Item` array
-items, `...Value` map values, string enums, `$defs` types by their definition name, and `extra` exactly where the
+value. Every SDK declares the same named value types, taken from one model (`describe/typemodel.py` walking the operation
+schemas, host entry points and the host persistence request). Every type name is chosen in the Rust schemas
+(`crates/ish-core/schemas`) and only read here: an inline object or string enum by its `title`, a `$defs` type by its
+definition name, an operation payload by `x-ish-name` (default `<Operation>Request` / `<Operation>Response`). Schemas with
+the same title are one type everywhere (they must describe the same shape; a difference fails the build). A name the
+generator would have to derive from a position (`<Parent><Property>`, an `Item`/`Value` suffix, a number suffix) fails
+generation (`describe/build.py` lists them): the fix is always a `title` in the Rust schema. Type names must also differ
+beyond letter case (their files collide on macOS and Windows). `extra` exists exactly where the
 schema keeps unknown members. A field has one spelling, its schema name: no `xxxBytes`/`xxxDuration`/`xxxMap` twin.
 
 Not derivable from the specs, so stored as small tables in `generate.py` (each is a Rust-side work item):
@@ -126,7 +138,7 @@ The numbers below were recorded at the swap (372 operations then; the manifest i
 | Check | Result |
 |---|---|
 | `go build ./...`, `go vet ./...`, `gofmt -l` | clean |
-| `generate.py --check` | up to date; a one-line edit to a generated file makes it exit 1 (shown) |
+| `generate.py --check` | generators run cleanly; the committed Go README matches; a one-line edit to the README makes it exit 1 (shown) |
 | `go test ./tests/` | pass (typed handle round trip, error envelope to `*ish.Error`, typed and untyped ops, unsupported-callback rejection) |
 | Conformance (`sdks/conformance/run.py`, unchanged, mock server and all per-kind assertions) | **154 of 154 cases pass** |
 | Operations Rust saw from the generated SDK during that run | 228 of 372 |
@@ -264,7 +276,7 @@ conventions per callback kind) is still a table in `generate.py`; only the stora
 ## C# target
 
 The same generator (`generator/spec.py` reads the specs, `generator/targets/{go,csharp}.py` emit) also produces a C# SDK
-under `csharp/`, namespace and assembly `Ish.Harness` (NuGet package id `Ish.Harness`, 0.1.6, project `csharp/Ish.Harness.csproj`;
+under `csharp/`, namespace and assembly `Ish.Harness` (NuGet package id `Ish.Harness`, 0.1.7, project `csharp/Ish.Harness.csproj`;
 `generator/targets/csharp_agent.py` emits the host-side agent adapter). The Go output is unchanged by the refactor (`generate.py --check`).
 
 | Path | What | Hand-written? |
@@ -297,7 +309,7 @@ generated typed handles and facades already cover, so no behaviour was left out 
 ## Java target
 
 The same generator emits a Java 25 (FFM, `java.lang.foreign`) SDK under `java/`, package `io.github.ishharness`
-(`generator/targets/java.py`, `java_agent.py`, `java_templates/`). Maven project (coordinates `io.github.ish-harness:ish-harness:0.1.6`,
+(`generator/targets/java.py`, `java_agent.py`, `java_templates/`). Maven project (coordinates `io.github.ish-harness:ish-harness:0.1.7`,
 with license, scm, developer, source and javadoc plugins and the `maven-central-release` profile), Jackson for JSON.
 `generate.py --check` covers it.
 
@@ -305,7 +317,7 @@ with license, scm, developer, source and javadoc plugins and the `maven-central-
 |---|---|---|
 | `java/src/main/java/.../kernel/Kernel.java` | `call`, completion `session`/`retain` with per-request cancellation, cancellation bridge | **yes (the kernel, under the one hard `HAND_WRITTEN_CAP` of `check_generated.py`)** |
 | `java/src/main/java/.../ffi/NativeLib.java` | downcall handles and the one completion upcall stub from `ish.h` | generated |
-| `java/src/main/java/.../ffi/NativeLocator.java` | library lookup: explicit path, `ISH_NATIVE_LIBRARY`, `java.library.path`, jar extraction of `native/<os-arch>/` | generated |
+| `java/src/main/java/.../Kernel.java` | library lookup (the one lookup of `targets/native_library.py`: explicit path, `ISH_NATIVE_LIBRARY`, the jar's `native/<os>-<arch>/` copy extracted to a content-addressed file, the system loader) | generated |
 | `java/src/main/java/.../IshClient.java`, `Agent.java`, `ModelCascade.java`, `DataPlanePolicyEngine.java`, `TransactionalSideEffect.java` | the agent-run adapter: `AgentRequest` builder, tool table feeding `registered_tools`, host subagents over `__ish_host_subagent`, delegation propagation, result encoding, run/stream and their `...Async` forms, policy bindings, cancellation token | generated (from `java_templates/`) |
 | `java/src/main/java/.../*.java` | about 980 further files: records and enums per schema, `Ops` (one method per operation), `OpNames`, handle types, facades, host-callback interfaces and `Callbacks`, `IshJson`, `IshException` | generated |
 | `java/src/test/java/` | 276 JUnit tests: smoke, callbacks, workflow and storage, mutation probes, `AgentAdapterTest`, `NativeLocatorTest`, and the ports of the old sdks/java tests (`Port*`, see `TEST_PORT_LEDGER.md`) | test code |
@@ -332,3 +344,70 @@ Mutation spot-check: poisoning ten operations the shims use with `ISH_ABI_MUTATE
 `otel.exporter.spans`, `acp.session_status`) makes 11 cases fail in one `--all` run (143 of 154 pass), and each operation on its
 own fails the case that reads it (`ISH_ABI_MUTATE=OP run.py --sdk java --case ID`). The results come from Rust, not from the glue.
 
+
+## Null and absent members
+
+A response or request member is one of two things, decided once in the Rust schemas and generated the same in every SDK:
+
+- **Required and nullable** (`required` lists it and its type includes `null`): Rust always sends the member, as `null` when it has no
+  value. Every generated type keeps it: Python writes it back as `null`, TypeScript keeps `null`, Go uses a pointer without `omitzero`,
+  C# sets `JsonIgnoreCondition.Never`, Java uses `Optional` and Rust serde writes `null`.
+- **Optional** (not in `required`): Rust omits the member when it has no value, and every SDK reads an absent and a `null` member as
+  the same "no value". A schema never needs an observer to tell them apart: a case that must see a value or its absence reads a member
+  that is required and nullable (`skills.get` with `record: true` answers `record.directory` as a string or `null`).
+
+A member that carries a JSON value is declared with a JSON type (`{}` for any value), never as a string holding JSON text. The text
+members that remain (`payload_text`, `tool_calls_text`, `output_text`, the `request` line of the JSON-RPC and ACP operations,
+`config_text`) are text on purpose: the host stores or sends the exact characters, and non-JSON text is valid.
+
+## Required members, named details and printed errors
+
+A type that Rust sends (a response, or a host callback request) has its members required exactly as the Rust schema declares
+them, so no SDK makes a caller unwrap a member Rust always sends: `all_optional` (every member optional) applies only to a
+type no response or callback request reaches. A type both a request and a response carries is required where Rust always sends
+the member (`ToolDescriptor`: `name`, `description`, `parameters`); the schema in `crates/ish-core/schemas` is where that is
+decided, and `sdks/conformance/tests/test_required_members.py` pins the audited ones.
+
+An error details member in `error-codes.json` may name an API type with `"x-ish-type": "<Type>"` (a struct type of the API):
+the typed details of every SDK then hold that type (`ApprovalRequiredDetails.action` is a `ToolInvocation`, the value
+`approved_actions` takes back); a member that is absent or does not fit the type reads as absent.
+
+An error prints as Rust's message in every SDK (`str(error)`, `error.Error()`, `String(error)`, `error.ToString()`,
+`String.valueOf(error)`, `error.to_string()`): the case `wire_contract_messages_decode_and_errors_print_identically` compares
+the printed text across the six.
+
+A number a host tool receives is written by Rust with the kind its tool's declared parameter schema names (`number` always with
+a fraction part, `integer` without), so a host decodes the same kind in every SDK; an untyped Go value is `int64` for an integer
+literal and `float64` otherwise, never `uint64`.
+
+A host tool's arguments and a tool call's arguments are one type, plain JSON, in every SDK (`ToolCall.arguments`,
+`ToolInvocation.arguments`, the `arguments` of the tool-action operations): a member whose Rust schema keeps `"type": "object"`
+for validation says `"x-ish-type": "json"` and the SDKs type it as the untyped JSON value. The value a host sends keeps its kind where its language has two number kinds: a float with no fraction part is written `150.0`
+by Python, Java, C# and Rust, so Rust reads a float and hands the host a float. Go and TypeScript cannot: a Go value decoded by
+`encoding/json` into an untyped member is a `float64` even for an integer literal (writing it `5.0` would make Rust refuse an
+integer member), and JavaScript has one number type, so a whole `float64` or `number` is written as an integer.
+
+A handler returns any value of its language that the SDK's JSON codec writes, including the SDK's own types (a `StreamEvent`, a
+`StorageRecord`): Java handlers return `Object`, which Jackson writes through each SDK type's own encoder (every generated record
+names it with `@JsonSerialize`), as the Python, TypeScript and Go handlers return `Any`/`unknown`/`any`. `tests/generated_values` of every SDK returns a typed `StreamEvent` and `StorageRecord`
+from a tool handler. The Rust SDK's `Error` converts from `serde_json::Error` (an `invalid_argument` error), so `?` works on
+serde_json results.
+
+A guardrail violation's type is `security_policy` (a denied command) or `content_policy` (a blocked keyword), never a host
+language's exception name; the printed error is `GuardrailViolationError: <stage>: <type>: <message>` and
+`typed_details().message` is the same `<message>`.
+
+An error class's details carry the members the catalogue lists under `required` (error-codes.json) as non-optional: Rust's own
+raise sites always send them, so the typed details type has them as plain members, the typed error's constructor takes the details
+(a host raising `ApprovalRequiredError` must give its `reason`), and `typed_details()` returns the details or nothing when an error
+lacks or mistypes a required member (Python `D | None`, TypeScript `D | undefined`, Go `*D` (nil), C# `D?`, Java `Optional<D>`,
+Rust `Option<D>`); a class whose members are all optional returns its details always. Members that only name the Rust path that
+raised the error (`kind`, `error_class`, `resolution`, `access`) and members a legitimate raiser omits stay optional: an approval
+paused by Rust's gate carries `snapshot_id` and `action`, a host-raised approval only `reason`, and both decode through
+`typed_details()` alike (case `host_tool_approval_pauses_the_run_in_every_sdk` checks it in all six SDKs). A class with several codes
+requires only the members all of its codes require.
+
+A failed Rust operation served as an agent tool ends the run by the stable code of its error (`permission_denied` or a fatal tool
+code), never by words in its text. The text of `skills.read_reference` failures is the bare message
+(`Access denied: '<path>' outside skill directory.`, `Skill file '<path>' not found in skill '<name>'.`), the same as
+`details.message`; it names no Python exception.

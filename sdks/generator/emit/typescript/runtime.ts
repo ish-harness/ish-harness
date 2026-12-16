@@ -2,14 +2,17 @@
 // runtime description (sdks/generator/describe/runtime.json) exactly as the other five SDKs do. Node runs the host on one
 // thread: a call that serves host callbacks while it blocks (the blocking forms) runs through a Rust pump and answers every
 // callback on the calling thread; the async forms run the call on a Rust thread and answer callbacks on the event loop.
+import { types } from "node:util";
 import { MessageChannel, type MessagePort } from "node:worker_threads";
-import { fromEnvelope, IshError } from "./errors.js";
+import { hostError, IshError, openText } from "./errors.js";
 import { loadNative, registerCallback, type Native } from "./native.js";
+import { OPERATIONS, SHAPES, UNIONS, type Ref, type StructShape } from "./shapes.js";
 
-/** Any JSON value. */
-export type Json = unknown;
 /** A JSON object. */
 export type JsonObject = { [key: string]: unknown };
+
+/** The bit a blocking call or pull or-es into the `handlers` argument it spawns with: Rust then serves its handlers one at a time. */
+const BLOCKING_CALL_MASK = @@BLOCKING_MASK@@;
 
 // ---- the JSON codec ------------------------------------------------------------------------------------------------
 
@@ -17,14 +20,9 @@ const NON_FINITE: { [text: string]: string } = { NaN: "\u0000ish:NaN\u0000", Inf
 const rawJSON = (JSON as unknown as { rawJSON: (text: string) => unknown }).rawJSON;
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-const nameOf = (error: unknown): string => (error instanceof Error ? error.constructor.name : "Error");
 
-/** The error Rust words for a value the codec cannot encode or decode: code invalid_argument, the codec's own message. */
-function invalid(error: unknown): never {
-  throw fromEnvelope({ error: messageOf(error), code: "invalid_argument" });
-}
 
-function replacer(_key: string, value: unknown): unknown {
+function encodeReplacer(_key: string, value: unknown): unknown {
   return typeof value === "bigint" ? rawJSON(value.toString()) : typeof value === "number" && !Number.isFinite(value) ? NON_FINITE[String(value)] : value;
 }
 
@@ -35,112 +33,390 @@ function bareTokens(text: string): string {
 /** Compact JSON: bigint values exact, non-finite numbers as the bare tokens NaN, Infinity and -Infinity (Rust refuses them). */
 export function encode(value: unknown): string {
   try {
-    return bareTokens(JSON.stringify(value, replacer) ?? "null");
+    return bareTokens(JSON.stringify(value === undefined ? null : value, encodeReplacer) as string);
   } catch (error) {
-    return invalid(error);
+    throw hostError("encode_failed", {}, error);
   }
 }
 
-const isFraction = (source: string): boolean => [".", "e", "E"].some((mark) => source.includes(mark));
-const isBeyondSafe = (value: unknown): boolean => typeof value === "number" && Number.isInteger(value) && !Number.isSafeInteger(value);
+// Rust decides what every JSON number literal is (`ish_ffi_union_variant("JsonNumber", literal)`):
+// - Integer53: exact in IEEE-754 double -> native number
+// - Integer64: fits in signed 64-bit integer (beyond 2^53 - 1) -> bigint (TS has no native i64; observable value is exact)
+// - WideInteger: integer beyond signed 64-bit -> bigint
+// - Float: fraction or exponent -> native number
+const EXACT_NUMBER_KINDS: Record<string, (value: unknown, source: string) => unknown> = {
+  Integer53: (value) => value,
+  Integer64: (_value, source) => BigInt(source),
+  WideInteger: (_value, source) => BigInt(source),
+  Float: (value) => value,
+};
 
-function exact(_key: string, value: unknown, context: { source: string }): unknown {
-  return isBeyondSafe(value) && !isFraction(context.source) ? BigInt(context.source) : value;
+function decodeExact(_key: string, value: unknown, context: { source: string }): unknown {
+  const answer = openEnvelope(loadNative().ish_ffi_union_variant("JsonNumber", context.source) as string | null) as { variant: string };
+  const map = EXACT_NUMBER_KINDS[answer.variant];
+  return map ? map(value, context.source) : value;
+}
+
+// The reviver asks Rust about the numbers only: a string, a boolean and a null are what the parser read.
+function decodeNumbers(key: string, value: unknown, context: { source: string }): unknown {
+  return value !== null && typeof value === "number" ? decodeExact(key, value, context) : value;
+}
+
+/** Parses JSON text; an integer beyond 2^53 is an exact bigint. */
+function parseJson(text: string): unknown {
+  return JSON.parse(text, decodeNumbers as never);
 }
 
 /** Parses JSON; an integer beyond 2^53 is an exact bigint. */
 export function decode(text: string): unknown {
   try {
-    return JSON.parse(text, exact as never);
+    return parseJson(text);
   } catch (error) {
-    return invalid(error);
+    if (error instanceof IshError) throw error;
+    throw hostError("decode_failed", {}, error);
   }
+}
+
+type Walk = (value: never, of: never) => unknown;
+
+/**
+ * A value of a generated type with every null member left out: null and unset are the same thing for a typed member, so a
+ * request never carries a null member and an answer never has one. The walk follows shapes.ts; members the type does not
+ * declare, and the content of an untyped (any JSON) member, are kept exactly as they are.
+ */
+function codecIsRecord(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function decodeError(): never {
+  throw hostError("decode_failed");
+}
+
+function encodeShape(value: unknown, ref: Ref): unknown {
+  return ref === 0 || typeof ref === "string" ? value : encodeWalk(value, ref);
+}
+
+function encodeWalk(value: unknown, ref: Exclude<Ref, 0 | string>): unknown {
+  return typeof value === "object" && value !== null ? (ENCODE_WALKS[ref[0]] as Walk)(value as never, ref[1] as never) : value;
+}
+
+function encodeExtra(value: JsonObject, shape: StructShape): JsonObject {
+  return shape.open && codecIsRecord(value.extra) ? { ...value.extra } : {};
+}
+
+function encodeKnownField(out: JsonObject, key: string, item: unknown, ref: Ref): void {
+  if (item !== null && item !== undefined) out[key] = encodeShape(item, ref);
+}
+
+function encodeField(out: JsonObject, key: string, item: unknown, shape: StructShape): void {
+  if (key in shape.fields) encodeKnownField(out, key, item, shape.fields[key]!);
+  else if (!shape.open || key !== "extra") out[key] = item;
+}
+
+function encodeStructFields(value: JsonObject, shape: StructShape): JsonObject {
+  const out = encodeExtra(value, shape);
+  for (const [key, item] of Object.entries(value)) encodeField(out, key, item, shape);
+  return out;
+}
+
+function encodeStruct(value: JsonObject, name: string): JsonObject {
+  return encodeStructFields(value, SHAPES[name]!);
+}
+
+function encodeUnion(value: JsonObject, name: string): JsonObject {
+  const fields = Object.assign({}, ...UNIONS[name]!.map((v) => SHAPES[v]!.fields));
+  return encodeStructFields(value, { open: false, fields });
+}
+
+function encodeList(value: unknown[], of: Ref): unknown[] {
+  return Array.isArray(value) ? value.map((item) => encodeShape(item, of)) : value;
+}
+
+function encodeMap(value: JsonObject, of: Ref): JsonObject {
+  return codecIsRecord(value) ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, encodeShape(item, of)])) : value;
+}
+
+const ENCODE_WALKS = { s: encodeStruct, u: encodeUnion, l: encodeList, m: encodeMap };
+
+function decodeScalar(value: unknown, kind: string): unknown {
+  const table: Record<string, (v: unknown) => unknown> = {
+    s: (v) => (typeof v === "string" ? v : decodeError()),
+    e: (v) => (typeof v === "string" ? v : decodeError()),
+    b: (v) => (typeof v === "boolean" ? v : decodeError()),
+    i: (v) => (typeof v === "number" || typeof v === "bigint" ? v : decodeError()),
+    n: (v) => (typeof v === "number" ? v : typeof v === "bigint" ? Number(v) : decodeError()),
+  };
+  return table[kind]!(value);
+}
+
+export function decodeShape(value: unknown, ref: Ref): unknown {
+  return ref === 0 ? value : decodeTyped(value, ref);
+}
+
+function decodeTyped(value: unknown, ref: Exclude<Ref, 0>): unknown {
+  if (value === null || value === undefined) decodeError();
+  return typeof ref === "string" ? decodeScalar(value, ref) : (DECODE_WALKS[ref[0]] as Walk)(value as never, ref[1] as never);
+}
+
+function decodeKnownMember(out: JsonObject, key: string, item: unknown, ref: Ref): void {
+  if (item !== null && item !== undefined) out[key] = decodeShape(item, ref);
+}
+
+function decodeMember(out: JsonObject, extra: JsonObject, key: string, item: unknown, shape: StructShape): void {
+  if (key in shape.fields) decodeKnownMember(out, key, item, shape.fields[key]!);
+  else if (shape.open) extra[key] = item;
+}
+
+function decodeAttachExtra(out: JsonObject, extra: JsonObject, open: boolean): JsonObject {
+  if (open && Object.keys(extra).length > 0) out.extra = extra;
+  return out;
+}
+
+function decodeStruct(value: unknown, name: string): JsonObject {
+  if (!codecIsRecord(value)) decodeError();
+  const shape = SHAPES[name]!;
+  const out: JsonObject = {};
+  const extra: JsonObject = {};
+  for (const [key, item] of Object.entries(value)) decodeMember(out, extra, key, item, shape);
+  return decodeAttachExtra(out, extra, shape.open);
+}
+
+function decodeSum(value: unknown, name: string): JsonObject {
+  if (!codecIsRecord(value)) decodeError();
+  let variant: string;
+  try {
+    variant = unionVariant(loadNative(), name, value);
+  } catch {
+    decodeError();
+  }
+  return UNIONS[name]?.includes(variant) ? decodeStruct(value, variant) : decodeError();
+}
+
+function decodeList(value: unknown, of: Ref): unknown[] {
+  return Array.isArray(value) ? value.map((item) => decodeShape(item, of)) : decodeError();
+}
+
+function decodeMap(value: unknown, of: Ref): JsonObject {
+  return codecIsRecord(value) ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, decodeShape(item, of)])) : decodeError();
+}
+
+const DECODE_WALKS = { s: decodeStruct, u: decodeSum, l: decodeList, m: decodeMap };
+
+export const unsetNulls = encodeShape;
+
+function typesOf(operation: string): [Ref, Ref] {
+  return OPERATIONS[operation] ?? [0, 0];
 }
 
 // ---- envelopes and errors -------------------------------------------------------------------------------------------
 
-interface Envelope { ok?: boolean; data?: unknown; error?: unknown; code?: unknown; details?: unknown }
-
-function failure(envelope: Envelope, session: Session | undefined): never {
-  throw fromEnvelope(envelope, session?.causeOf(envelope));
-}
-
-function nullAnswer(): never {
-  throw fromEnvelope({ error: "@@NULL_ANSWER@@" });
-}
-
 /** The data of a response envelope, or its error: the typed error of its code with Rust's message verbatim. */
 export function openEnvelope(text: string | null, session?: Session): unknown {
-  const envelope = (text === null ? nullAnswer() : decode(text)) as Envelope | null;
-  return envelope?.ok === true ? envelope.data : failure(envelope ?? {}, session);
+  const native = loadNative();
+  return openText(text, (raw) => native.ish_ffi_envelope_normalize(raw) as string | null, parseJson, session === undefined ? undefined : (details) => session.causeOf(details));
 }
 
-/** A host error as Rust's failure report: {type, message}, plus code and details when it is a typed ISH error. */
+/** A host error as Rust's failure report: {type, message}, plus code and details when it is a typed ISH error that has a code; Rust derives everything else. */
 export function report(error: unknown): string {
-  const typed = error instanceof IshError && error.code !== undefined;
-  return encode({ type: nameOf(error), message: messageOf(error), ...(typed ? { code: error.code, details: error.details } : {}) });
+  const known = error instanceof IshError ? error : undefined;
+  const type = known !== undefined ? known.type : error instanceof Error ? error.name : typeof error;
+  return encode({ type, message: messageOf(error), code: known?.code, details: known?.details });
+}
+
+/** Rust's answer for the JSON `value` under `unionName` (`ish_ffi_union_variant`): the variant it belongs to and what the union adds. */
+export function unionAnswer(native: Native, unionName: string, value: unknown): { variant: string; milliseconds: number } {
+  return openEnvelope(native.ish_ffi_union_variant(unionName, encode(value)) as string | null) as { variant: string; milliseconds: number };
+}
+
+/** Asks Rust which variant of `unionName` the JSON `value` belongs to. */
+export function unionVariant(native: Native, unionName: string, value: unknown): string {
+  return unionAnswer(native, unionName, value).variant;
 }
 
 /** Rust's own error for a state the host found (the client is closed, a handler is not registered, ...). */
 export function requireState(native: Native, subject: string, state: string, name?: string): never {
   const payload = encode({ subject, state, name });
   openEnvelope(native.ish_ffi_call("@@REQUIRE_OP@@", payload));
-  throw fromEnvelope({ error: `${subject} is ${state}` });
+  throw hostError("state_unexpected", { subject, state });
 }
 
 // ---- the process: one library, one notify trampoline ----------------------------------------------------------------
 
-/** What a route does with one request: a value, or a pending value only an asynchronous call can wait for. */
-export class Pending {
-  constructor(readonly run: () => Promise<unknown>) {}
+/** Releases the Rust token of a Cancellation that is collected without having been released. */
+const tokenFinalizer = new FinalizationRegistry<{ native: Native; id: Id }>(({ native, id }) => {
+  try {
+    native.ish_ffi_cancellation_token_release(id);
+  } catch {
+    // a finalizer never raises
+  }
+});
+
+/**
+ * A cancellation token: a call (and every handler of it) observes it; `cancel()` fires once and is idempotent. The state is Rust's:
+ * the Cancellation owns one Rust token (`cancel()` cancels it, `isCancelled()` reads it), a call given the Cancellation runs under
+ * that token, and the token is released when the Cancellation is collected. The Cancellation a handler receives owns the token of
+ * its request and also reads the token of its call, so a handler that polls it sees a cancel delivered while it runs.
+ */
+export class Cancellation {
+  private readonly native: Native = loadNative();
+  private readonly token: Id = this.native.ish_ffi_cancellation_token_create() as Id;
+  private parent: Id = 0;
+  private listeners = new Set<() => void>();
+
+  constructor() {
+    tokenFinalizer.register(this, { native: this.native, id: this.token }, this);
+  }
+
+  /** Fires the cancellation; every registered callback runs once. Idempotent. */
+  cancel(): void {
+    this.native.ish_ffi_cancellation_token_cancel_id(this.token);
+    const current = [...this.listeners];
+    this.listeners.clear();
+    for (const cb of current) cb();
+  }
+
+  /** Whether the cancellation fired (Rust's token state). */
+  isCancelled(): boolean {
+    const read = (id: Id): boolean => id !== 0 && (this.native.ish_ffi_cancellation_token_is_cancelled_id(id) as number) === 1;
+    return read(this.token) || read(this.parent);
+  }
+
+  /** Runs `cb` when cancelled (at once when already cancelled); returns an unsubscribe function. */
+  onCancel(cb: () => void): () => void {
+    if (this.isCancelled()) {
+      cb();
+      return () => undefined;
+    }
+    this.listeners.add(cb);
+    return () => {
+      this.listeners.delete(cb);
+    };
+  }
+
+  /**
+   * Waits until cancelled or `timeout` seconds pass (no timeout: the longest wait); returns whether it was cancelled. Rust decides how
+   * long the wait lasts (`ish_ffi_union_variant("WaitTimeout", ..)`): a negative or non-finite timeout is its invalid_argument and a
+   * timeout beyond the longest delay a host timer accepts waits that long.
+   */
+  async wait(timeout?: number): Promise<boolean> {
+    const limit = unionAnswer(loadNative(), "WaitTimeout", timeout);
+    if (this.isCancelled()) return true;
+    return new Promise<boolean>((resolve) => {
+      // A referenced timer keeps the process alive while the wait is pending, as a blocking wait does in every other SDK.
+      const timer = setTimeout(() => settle(), limit.milliseconds);
+      const unsubscribe = this.onCancel(() => settle());
+      const settle = (): void => {
+        clearTimeout(timer);
+        unsubscribe();
+        resolve(this.isCancelled());
+      };
+    });
+  }
+}
+
+/** The Rust token a call runs under: the Cancellation's own, or 0 (no token) when the caller gave none. */
+export function tokenIdOf(cancellation: Cancellation | undefined): Id {
+  return cancellation === undefined ? 0 : (cancellation as unknown as { token: Id }).token;
+}
+
+/** The Cancellation of one handler request: its own Rust token, and the token of its call as the parent it also reads. */
+export function requestCancellation(callToken: Id | undefined): Cancellation {
+  const cancellation = new Cancellation();
+  if (callToken !== undefined) (cancellation as unknown as { parent: Id }).parent = callToken;
+  return cancellation;
+}
+
+/** Releases the Rust token of a Cancellation now (a handler's, when its request ends). */
+export function releaseCancellation(cancellation: Cancellation): void {
+  const { native, token } = cancellation as unknown as { native: Native; token: Id };
+  tokenFinalizer.unregister(cancellation);
+  native.ish_ffi_cancellation_token_release(token);
+}
+
+/** A native id (a request, a token, a client): a number, or a bigint beyond 2^53. */
+export type Id = number | bigint;
+
+/** Whether a handler's answer is a promise: a value only an asynchronous call can wait for. */
+const isThenable = (value: unknown): boolean => types.isPromise(value);
+
+/** What a route does with one request: a value now, or a later value only an asynchronous call can wait for. */
+export class Work {
+  private constructor(readonly value: unknown, readonly later: (() => Promise<unknown>) | undefined) {}
+
+  /** A value now; a promise (an asynchronous function's answer) is a later value, which a blocking call refuses. */
+  static ready(value: unknown): Work {
+    return isThenable(value) ? new Work(undefined, () => Promise.resolve(value)) : new Work(value, undefined);
+  }
+
+  static deferred(later: () => Promise<unknown>): Work {
+    return new Work(undefined, later);
+  }
 }
 
 /** One request of Rust to the host. */
-export interface Ctx { name: string; args: unknown; signal: AbortSignal; id: bigint; core: Core }
-export type Route = (ctx: Ctx) => unknown;
+export interface Ctx { name: string; args: unknown; cancellation: Cancellation; id: Id; core: Core }
+/** Serves one request under the callback name `name` (the table or selector route that chose the handler gives it). */
+export type Route = (ctx: Ctx, name: string) => Work;
 
 /** The handlers of one call, or of a retained session, by callback name; and what ends it. */
 export class Session {
   readonly id: number;
-  readonly pending = new Map<bigint, AbortController>();
-  readonly failures = new Map<bigint, unknown>();
+  readonly pending = new Map<string, Cancellation>();
+  /** The keys of the host failures this session raised in `Host.failures`; they are forgotten when its call ends. */
+  private raised: string[] = [];
   done: ((text: string) => void) | undefined;
   onClosed: (() => void) | undefined;
+  /** The Rust token the call runs under (0: none); the Cancellation of each of its requests reads it too. */
+  callToken: Id | undefined;
 
   constructor(readonly core: Core, readonly routes: Map<string, Route>, readonly fallback: Route | undefined, readonly closed: string[]) {
     this.id = core.host.nextId();
   }
 
   /** Starts one request: its cancellation primitive and the route's answer. */
-  work(name: string, args: unknown, id: bigint): unknown {
-    const controller = new AbortController();
-    this.pending.set(id, controller);
+  work(name: string, args: unknown, id: Id): Work {
+    const cancellation = requestCancellation(this.callToken);
+    this.pending.set(String(id), cancellation);
     const route = this.routes.get(name) ?? this.fallback;
-    return route === undefined ? requireState(this.core.native, "handler", "not_registered", name) : route({ name, args, signal: controller.signal, id, core: this.core });
+    return route === undefined ? requireState(this.core.native, "handler", "not_registered", name) : route({ name, args, cancellation, id, core: this.core }, name);
   }
 
-  /** The host error of the callback an error envelope names (details.callback_id), when this session served it. */
-  causeOf(envelope: Envelope): unknown {
-    const id = (envelope.details as JsonObject | undefined)?.callback_id;
-    return id === undefined ? undefined : this.failures.get(BigInt(id as number));
+  /** The host error of the callback an error envelope names (details.callback_id), when a host callback of this process raised it. */
+  causeOf(details: JsonObject): unknown {
+    return this.core.host.failures.get(String(details.callback_id));
   }
 
-  keep(id: bigint, error: unknown): void {
-    this.failures.set(id, error);
-    this.failures.size > 4096 && this.failures.delete(this.failures.keys().next().value as bigint);
+  keep(id: Id, error: unknown): void {
+    this.core.host.failures.set(String(id), error);
+    this.raised.push(String(id));
+  }
+
+  /** Ends a request: forgets its Cancellation and releases that Cancellation's Rust token. */
+  settle(id: Id): void {
+    const cancellation = this.pending.get(String(id));
+    this.pending.delete(String(id));
+    cancellation !== undefined && releaseCancellation(cancellation);
+  }
+
+  /** Forgets the failures this session raised (its call ended, or it was released). */
+  forget(): void {
+    this.raised.forEach((key) => this.core.host.failures.delete(key));
+    this.raised = [];
   }
 }
 
 /** Every session of the process by the id Rust holds as user_data, and the keep-alive of the event loop. */
 export class Host {
   readonly sessions = new Map<number, Session>();
+  /** The host errors of failed callbacks by callback id, until the call that served them ends. */
+  readonly failures = new Map<string, unknown>();
   readonly trampoline: unknown;
   private counter = 1;
   private waiting = 0;
   private port: MessagePort | undefined;
 
   constructor(readonly native: Native) {
-    this.trampoline = registerCallback("ish_completion_callback", (id: number | bigint, name: string, args: string, user: number) => this.notify(id, name, args, user));
+    this.trampoline = registerCallback("ish_completion_callback", (id: Id, name: string, args: string, user: number) => this.notify(id, name, args, user));
   }
 
   nextId(): number {
@@ -155,35 +431,52 @@ export class Host {
   }
 
   /** The notifier Rust calls from its own threads: it never blocks and never throws. */
-  notify(id: number | bigint, name: string, args: string, user: number): void {
-    const session = this.sessions.get(user);
-    if (session === undefined) return;
-    if (BigInt(id) === 0n) this.notice(session, name, args);
-    else void serve(this, session, BigInt(id), name, args);
+  notify(id: Id, name: string, args: string, user: number): void {
+    try {
+      const session = this.sessions.get(user);
+      if (session === undefined) return;
+      if (String(id) === "0") this.notice(session, name, args);
+      else void serve(this, session, id, name, args);
+    } catch {
+      // Never unwind into native koffi trampoline
+    }
   }
 
   /** The reserved notices (id 0): none of them runs a handler. */
   notice(session: Session, name: string, args: string): void {
-    if (name === "__ish_cancel") session.pending.get(BigInt((decode(args) as { id: number }).id))?.abort();
-    else if (name === "__ish_done") session.done?.(args);
-    else if (session.closed.includes(name)) this.release(session);
+    try {
+      (NOTICES[name] ?? closedNotice)(this, session, name, args);
+    } catch {
+      // Never unwind into native koffi trampoline
+    }
   }
 
   /** Ends a retained session: it is released and its closed hook runs. */
   release(session: Session): void {
     this.sessions.delete(session.id);
+    session.forget();
     session.onClosed?.();
   }
 
-  complete(id: bigint, value: unknown): void {
+  complete(id: Id, value: unknown): void {
     this.native.ish_ffi_callback_complete(id, encode(value ?? null));
   }
 
-  fail(session: Session, id: bigint, error: unknown): void {
+  fail(session: Session, id: Id, error: unknown): void {
     session.keep(id, error);
     this.native.ish_ffi_callback_fail(id, report(error));
   }
 }
+
+/** The reserved notices by name; any other name is the closed notice of a retained session. */
+const NOTICES: { [name: string]: ((host: Host, session: Session, name: string, args: string) => void) | undefined } = {
+  __ish_cancel: (_host, session, _name, args) => session.pending.get(String((decode(args) as { id: Id }).id))?.cancel(),
+  __ish_done: (_host, session, _name, args) => session.done?.(args),
+};
+
+const closedNotice = (host: Host, session: Session, name: string): void => {
+  session.closed.includes(name) && host.release(session);
+};
 
 let shared: Host | undefined;
 
@@ -193,30 +486,30 @@ export function hostFor(explicit?: string): Host {
   return (shared ??= new Host(native));
 }
 
-async function valueOf(session: Session, name: string, argsText: string, id: bigint): Promise<unknown> {
+async function valueOf(session: Session, name: string, argsText: string, id: Id): Promise<unknown> {
   const work = session.work(name, decode(argsText), id);
-  return work instanceof Pending ? work.run() : work;
+  return work.later === undefined ? work.value : work.later();
 }
 
-async function serve(host: Host, session: Session, id: bigint, name: string, argsText: string): Promise<void> {
+async function serve(host: Host, session: Session, id: Id, name: string, argsText: string): Promise<void> {
   try {
     host.complete(id, await valueOf(session, name, argsText, id));
   } catch (error) {
     host.fail(session, id, error);
   } finally {
-    session.pending.delete(id);
+    session.settle(id);
   }
 }
 
-/** One request served on the calling thread (a blocking call): a pending answer is rejected, Rust words the error. */
-function serveInline(host: Host, session: Session, id: bigint, name: string, argsText: string): void {
+/** One request served on the calling thread (a blocking call): a later answer is rejected, Rust words the error. */
+function serveInline(host: Host, session: Session, id: Id, name: string, argsText: string): void {
   try {
     const work = session.work(name, decode(argsText), id);
-    work instanceof Pending ? host.native.ish_ffi_callback_reject_async(id) : host.complete(id, work);
+    work.later === undefined ? host.complete(id, work.value) : host.native.ish_ffi_callback_reject_async(id);
   } catch (error) {
     host.fail(session, id, error);
   } finally {
-    session.pending.delete(id);
+    session.settle(id);
   }
 }
 
@@ -224,7 +517,7 @@ function serveInline(host: Host, session: Session, id: bigint, name: string, arg
 
 /** What every class made from one client shares. */
 export class Core {
-  closed = false;
+  readonly id: Id;
   readonly host: Host;
   readonly native: Native;
   /** The retained sessions (storage connector, fleet, HTTP server) by the handle they serve. */
@@ -233,52 +526,76 @@ export class Core {
   constructor(explicit?: string) {
     this.host = hostFor(explicit);
     this.native = this.host.native;
+    this.id = this.native.ish_ffi_client_open() as Id;
   }
 
-  /** Rust's own `client_closed` error. */
-  requireClosed(): never {
-    return requireState(this.native, "client", "closed");
+  /** Closes the Rust-tracked client handle. Idempotent. */
+  close(): void {
+    openEnvelope(this.native.ish_ffi_client_close(this.id) as string | null);
+  }
+
+  /** Whether the Rust-tracked client handle is closed. */
+  isClosed(): boolean {
+    return (this.native.ish_ffi_client_is_closed(this.id) as number) !== 0;
+  }
+
+  /** Rust's own `client_closed` error when the client is closed. */
+  requireOpen(): void {
+    openEnvelope(this.native.ish_ffi_client_require_open(this.id) as string | null);
   }
 
   /** A blocking operation: a plain native call, or a pump when the request names a handle a retained session serves. */
-  call(operation: string, request: unknown): unknown {
+  call(operation: string, request: unknown, cancellation?: Cancellation, causeSession?: Session): unknown {
     const payload = encode(request);
     const routed = this.retainedFor(request);
-    return routed === undefined ? openEnvelope(this.native.ish_ffi_call(operation, payload)) : this.runBlocking(this.operationCall(operation, payload, routed), undefined);
+    return routed === undefined && cancellation === undefined ? openEnvelope(this.native.ish_ffi_call(operation, payload), causeSession) : this.runBlocking(this.operationCall(operation, payload, routed), cancellation, causeSession);
   }
 
   /** An asynchronous operation: the call runs on a Rust thread and the event loop stays free. */
-  callAsync(operation: string, request: unknown): Promise<unknown> {
-    return this.runAsync(this.operationCall(operation, encode(request), undefined), undefined);
+  callAsync(operation: string, request: unknown, cancellation?: Cancellation, causeSession?: Session): Promise<unknown> {
+    return this.runAsync(this.operationCall(operation, encode(request), undefined), cancellation, causeSession);
   }
 
   private operationCall(operation: string, payload: string, routed: Session | undefined): Call {
     return { entry: "ish_ffi_call", payload: `{"operation":${JSON.stringify(operation)},"payload":${payload}}`, session: new Session(this, new Map(), undefined, []), mask: 0, events: false, routed };
   }
 
+  /** The retained session that serves a handle the request names, if any. */
   retainedFor(request: unknown): Session | undefined {
-    const held = Object.values((request ?? {}) as JsonObject).find((value) => typeof value === "string" && this.retained.has(value));
-    return held === undefined ? undefined : this.retained.get(held as string);
+    const held = Object.values(Object(request) as JsonObject).find((value) => this.retained.has(value as string));
+    return this.retained.get(held as string);
   }
 
   /** Runs a call to its end on this thread, serving its callbacks as they come. */
-  runBlocking(call: Call, signal: AbortSignal | undefined): unknown {
-    const token = new NativeToken(this.native, signal);
+  runBlocking(call: Call, cancellation: Cancellation | undefined, causeSession?: Session): unknown {
+    const token = tokenIdOf(cancellation);
+    call.session.callToken = token;
     try {
-      return openEnvelope(drain(pump(this, call, token.id)), call.session);
+      return openEnvelope(drain(pump(this, call, token)), causeSession ?? call.session);
     } finally {
-      token.release();
+      call.session.forget();
     }
   }
 
   /** Runs a call on a Rust thread; its callbacks are served on the event loop. */
-  async runAsync(call: Call, signal: AbortSignal | undefined): Promise<unknown> {
-    const token = new NativeToken(this.native, signal);
+  async runAsync(call: Call, cancellation: Cancellation | undefined, causeSession?: Session): Promise<unknown> {
+    const token = tokenIdOf(cancellation);
+    call.session.callToken = token;
     try {
-      return openEnvelope(await spawn(this, call, token.id), call.session);
+      return openEnvelope(await spawn(this, call, token), causeSession ?? call.session);
     } finally {
-      token.release();
+      call.session.forget();
     }
+  }
+
+  /** A blocking operation that serves the named handlers: the native call of the handler path. */
+  withHandlers(operation: string, request: object, handlers: Handlers, cancellation: Cancellation | undefined): unknown {
+    return this.runBlocking(handlersCall(this, operation, request, handlers), cancellation);
+  }
+
+  /** The asynchronous form of `withHandlers`. */
+  withHandlersAsync(operation: string, request: object, handlers: Handlers, cancellation: Cancellation | undefined): Promise<unknown> {
+    return this.runAsync(handlersCall(this, operation, request, handlers), cancellation);
   }
 
   /** Opens a retained session: the entry point answers at once and the session lives until its closed notice. */
@@ -293,15 +610,81 @@ export class Core {
   }
 }
 
+const coreKey = Symbol("ish.core");
+
+/** The core a client object runs on, kept on the object itself. */
+export function registerClient(client: object, core: Core): void {
+  Object.defineProperty(client, coreKey, { value: core });
+}
+
+export function coreOf(client: object): Core {
+  return (client as { [coreKey]: Core })[coreKey];
+}
+
+export function clientCall(client: object, operation: string, request: unknown, cancellation?: Cancellation, session?: Session): unknown {
+  const core = coreOf(client);
+  core.requireOpen();
+  const [asked, answered] = typesOf(operation);
+  return decodeShape(core.call(operation, encodeShape(request, asked), cancellation, session), answered);
+}
+
+export async function clientCallAsync(client: object, operation: string, request: unknown, cancellation?: Cancellation, session?: Session): Promise<unknown> {
+  const core = coreOf(client);
+  core.requireOpen();
+  const [asked, answered] = typesOf(operation);
+  return decodeShape(await core.callAsync(operation, encodeShape(request, asked), cancellation, session), answered);
+}
+
+export function clientWithHandlers(client: object, operation: string, request: object, handlers: Handlers, cancellation: Cancellation | undefined): unknown {
+  const core = coreOf(client);
+  core.requireOpen();
+  const [asked, answered] = typesOf(operation);
+  return decodeShape(core.withHandlers(operation, encodeShape(request, asked) as object, handlers, cancellation), answered);
+}
+
+export async function clientWithHandlersAsync(client: object, operation: string, request: object, handlers: Handlers, cancellation: Cancellation | undefined): Promise<unknown> {
+  const core = coreOf(client);
+  core.requireOpen();
+  const [asked, answered] = typesOf(operation);
+  return decodeShape(await core.withHandlersAsync(operation, encodeShape(request, asked) as object, handlers, cancellation), answered);
+}
+
+/** Runs a non-completion native step asynchronously on a microtask turn (never synchronously on the caller). */
+export async function offload<T>(work: () => T): Promise<T> {
+  await Promise.resolve();
+  return work();
+}
+
+export function clientEntry(client: object, entry: string, payload: object, handlers: Handlers, fallback: Routable | undefined, cancellation: Cancellation | undefined): unknown {
+  const core = coreOf(client);
+  core.requireOpen();
+  return core.runBlocking(makeCall(core, entry, payload, handlers, fallback, 0, false), cancellation);
+}
+
+export async function clientEntryAsync(client: object, entry: string, payload: object, handlers: Handlers, fallback: Routable | undefined, cancellation: Cancellation | undefined): Promise<unknown> {
+  const core = coreOf(client);
+  core.requireOpen();
+  return core.runAsync(makeCall(core, entry, payload, handlers, fallback, 0, false), cancellation);
+}
+
+export function clientRetain(client: object, open: string, payload: object, session: Session): { handle: string; [key: string]: unknown } {
+  const core = coreOf(client);
+  core.requireOpen();
+  const data = core.openRetained(open, encode(payload), session) as { handle: string; [key: string]: unknown };
+  core.retained.set(data.handle, session);
+  session.onClosed = () => core.retained.delete(data.handle);
+  return data;
+}
+
 /** A call: its entry point, its payload, the handlers it serves and the callback kinds it announces. */
 export interface Call { entry: string; payload: string; session: Session; mask: number; events: boolean; routed: Session | undefined }
 
 function spawnFailed(core: Core, session: Session, status: number): never {
   core.host.sessions.delete(session.id);
-  throw fromEnvelope({ error: `ish_ffi_spawn_completion failed with status ${status}` });
+  throw hostError("spawn_failed", { status });
 }
 
-export function spawn(core: Core, call: Call, tokenId: bigint): Promise<string> {
+export function spawn(core: Core, call: Call, tokenId: Id): Promise<string> {
   return new Promise((resolve) => {
     core.host.sessions.set(call.session.id, call.session);
     call.session.done = (text) => {
@@ -314,16 +697,21 @@ export function spawn(core: Core, call: Call, tokenId: bigint): Promise<string> 
   });
 }
 
-interface Item { id?: number | bigint; name?: string; args?: string; event?: string; routed?: boolean }
+interface Item { id?: Id; name?: string; args?: string; event?: string; routed?: boolean }
+
+function nextPumpItem(native: Native, id: unknown): Item {
+  const text = native.ish_ffi_pump_next(id) as string | null;
+  return text === null ? (openEnvelope(null) as never) : (decode(text) as Item);
+}
 
 /** The items of a pump: the events of a stream (when the call has events) and, at its end, the response envelope. */
-export function* pump(core: Core, call: Call, tokenId: bigint): Generator<string, string> {
+export function* pump(core: Core, call: Call, tokenId: Id): Generator<string, string> {
   const native = core.native;
   const id = native.ish_ffi_pump_create();
   try {
     spawnPump(core, call, id, tokenId);
     for (;;) {
-      const item = decode(native.ish_ffi_pump_next(id) as string) as Item;
+      const item = nextPumpItem(native, id);
       if (item.event !== undefined) yield item.event;
       else if (item.name === "__ish_done") return item.args as string;
       else serveItem(core, call, item);
@@ -333,17 +721,17 @@ export function* pump(core: Core, call: Call, tokenId: bigint): Generator<string
   }
 }
 
-function spawnPump(core: Core, call: Call, id: unknown, tokenId: bigint): void {
+function spawnPump(core: Core, call: Call, id: unknown, tokenId: Id): void {
   const native = core.native;
   if (call.routed) native.ish_ffi_pump_route(id, core.host.trampoline, call.routed.id);
-  const status = native.ish_ffi_pump_spawn(id, call.entry, call.payload, call.events ? 1 : 0, tokenId, 0, call.mask) as number;
+  const status = native.ish_ffi_pump_spawn(id, call.entry, call.payload, call.events ? 1 : 0, tokenId, 0, BLOCKING_CALL_MASK | call.mask) as number;
   if (status !== 0) spawnFailed(core, call.session, status);
 }
 
 function serveItem(core: Core, call: Call, item: Item): void {
   const session = (item.routed ? call.routed : call.session) as Session;
-  const id = BigInt(item.id as number);
-  id === 0n ? core.host.notice(session, item.name as string, item.args as string) : serveInline(core.host, session, id, item.name as string, item.args as string);
+  const id = item.id as Id;
+  String(id) === "0" ? core.host.notice(session, item.name as string, item.args as string) : serveInline(core.host, session, id, item.name as string, item.args as string);
 }
 
 /**
@@ -356,12 +744,12 @@ export class StreamPump {
   private readonly id: unknown;
   private done: string | undefined;
 
-  constructor(private readonly core: Core, private readonly call: Call, tokenId: bigint) {
+  constructor(private readonly core: Core, private readonly call: Call, tokenId: Id) {
     const native = core.native;
     this.id = native.ish_ffi_pump_create();
     try {
       if (call.routed) native.ish_ffi_pump_route(this.id, core.host.trampoline, call.routed.id);
-      const status = native.ish_ffi_pump_spawn(this.id, call.entry, call.payload, 0, tokenId, 0, call.mask) as number;
+      const status = native.ish_ffi_pump_spawn(this.id, call.entry, call.payload, 0, tokenId, 0, BLOCKING_CALL_MASK | call.mask) as number;
       if (status !== 0) spawnFailed(core, call.session, status);
     } catch (error) {
       native.ish_ffi_pump_release(this.id);
@@ -370,8 +758,7 @@ export class StreamPump {
   }
 
   private next(): Item {
-    const text = this.core.native.ish_ffi_pump_next(this.id) as string | null;
-    return text === null ? (failure({ error: "the pump of the stream was released" }, undefined) as never) : (decode(text) as Item);
+    return nextPumpItem(this.core.native, this.id);
   }
 
   private serve(item: Item): void {
@@ -397,7 +784,10 @@ export class StreamPump {
     for (;;) {
       const item = this.next();
       const text = this.answerOf(item, answer);
-      if (text !== undefined) return openEnvelope(text);
+      if (text !== undefined) {
+        const [, answered] = typesOf(operation);
+        return decodeShape(openEnvelope(text, this.call.session), answered);
+      }
       this.serve(item);
     }
   }
@@ -415,8 +805,8 @@ export class StreamPump {
 }
 
 function answers(envelope: string, member: string): boolean {
-  const answer = decode(envelope) as Envelope | null;
-  return answer?.ok === true && typeof answer.data === "object" && answer.data !== null && member in answer.data;
+  const answer = decode(envelope) as { ok?: unknown; data?: unknown } | null;
+  return answer?.ok === false || member in Object(answer?.data);
 }
 
 /** Runs a generator to its return value. */
@@ -424,31 +814,6 @@ export function drain<T>(items: Generator<unknown, T>): T {
   let step = items.next();
   while (!step.done) step = items.next();
   return step.value;
-}
-
-// ---- cancellation -------------------------------------------------------------------------------------------------
-
-/** The cancellation primitive (an AbortSignal) bridged to a native token for the length of one call. */
-export class NativeToken {
-  readonly id: bigint;
-  private unsubscribe: () => void = () => undefined;
-
-  constructor(private readonly native: Native, signal: AbortSignal | undefined) {
-    this.id = BigInt(native.ish_ffi_cancellation_token_create());
-    if (signal !== undefined) this.follow(signal);
-  }
-
-  private follow(signal: AbortSignal): void {
-    const cancel = (): unknown => this.native.ish_ffi_cancellation_token_cancel_id(this.id);
-    this.unsubscribe = () => signal.removeEventListener("abort", cancel);
-    signal.aborted ? cancel() : signal.addEventListener("abort", cancel, { once: true });
-  }
-
-  /** Releases the token when the call ends; cancelling afterwards is silent. */
-  release(): void {
-    this.unsubscribe();
-    this.native.ish_ffi_cancellation_token_release(this.id);
-  }
 }
 
 // ---- classes' handles ------------------------------------------------------------------------------------------------
@@ -479,7 +844,7 @@ export class HandleCell {
 
   /** The handle id; Rust's `handle_closed` error once the class is closed. */
   id(): string {
-    return this.state === "closed" || this.owned.id === "" ? requireState(this.core.native, this.subject, "closed", this.label || undefined) : this.owned.id;
+    return this.state === "closed" ? requireState(this.core.native, this.subject, "closed", this.label || undefined) : this.owned.id;
   }
 
   /** Whether close() was called. */
@@ -506,10 +871,24 @@ export class HandleCell {
   }
 }
 
+/** The members of a handler list a caller left out: a member that is not given holds nothing. */
+export function listOf<T>(list: T[] | undefined): T[] {
+  return list === undefined ? [] : list;
+}
+
+/** The entries of a handler table a caller left out: a member that is not given holds nothing. */
+export function tableOf<T>(table: { [name: string]: T } | undefined): { [name: string]: T } {
+  return table === undefined ? {} : table;
+}
+
+/** Makes an instance of a class whose constructor is private: the SDK hands these classes out, the host never makes them. */
+export function construct<T>(cls: Function, ...args: unknown[]): T {
+  return Reflect.construct(cls, args) as T;
+}
+
 /** Streams one chunk of a host model answer. */
 export class ModelChunks {
-  /** @internal */
-  constructor(private readonly core: Core, private readonly id: bigint) {}
+  private constructor(private readonly core: Core, private readonly id: Id) {}
 
   /** Sends one partial text of the answer; the handler's result is the final value. */
   send(text: string): void {
@@ -517,82 +896,108 @@ export class ModelChunks {
   }
 }
 
-/** Sets the members of `values` on a copy of `request` (the handle, the fixed members). */
-export function fill<T extends object>(request: T, values: JsonObject): T {
-  return { ...request, ...values };
+/** Rust's own layering of requests (`agent.request.layer`): later layers override the members they hold; the SDK merges nothing itself. */
+function layered(...layers: unknown[]): object {
+  const answer = openEnvelope(loadNative().ish_ffi_call("agent.request.layer", encode({ layers })) as string | null) as { request: object };
+  return answer.request;
 }
 
-/** Sets the members of `values` the request leaves unset (the facade's constructor values). */
-export function defaults<T extends object>(request: T, values: JsonObject): T {
-  const missing = Object.entries(values).filter(([key]) => (request as JsonObject)[key] === undefined);
-  return { ...request, ...Object.fromEntries(missing) };
+/** `request` laid over the facade's option values (`base`) and under the members the call fixes (`pinned`, the handle among them): one layering by Rust. */
+export function layer<T extends object>(request: T, base: JsonObject | null, pinned: JsonObject | null): T {
+  return layered(base, request, pinned) as T;
+}
+
+/** `request` with the one member the call names itself (the registered handler names, the stream handle). */
+export function withMember<T extends object>(request: T, key: string, value: unknown): T {
+  const copy = Object.assign({}, request) as Record<string, unknown>;
+  copy[key] = value;
+  return copy as T;
 }
 
 // ---- calls that serve handlers ---------------------------------------------------------------------------------------
 
-/** Something that answers Rust's requests for one callback name. */
-export interface Routable {
-  /** @internal */
-  route(): Route;
-}
+/** Something that answers Rust's requests for one callback name: an object whose route `registerRoute` recorded. */
+export type Routable = object;
 /** Handlers by the callback name they serve; an absent one is not registered. */
 export type Handlers = { [name: string]: Routable | undefined };
 
-function routesOf(handlers: Handlers): Map<string, Route> {
-  const given = Object.entries(handlers).filter(([, handler]) => handler !== undefined);
-  return new Map(given.map(([name, handler]) => [name, (handler as Routable).route()]));
+const routeKey = Symbol("ish.route");
+
+/** The route a handler object serves its requests with, kept on the object itself. */
+export function registerRoute(handler: object, route: Route): void {
+  Object.defineProperty(handler, routeKey, { value: route });
 }
 
-/** The names of the handlers given, sorted (Rust's own order), without the `except` ones (served like the others, but never declared to Rust). */
-export function namesOf(handlers: Handlers, except: string[] = []): string[] {
-  return Object.keys(handlers).filter((name) => handlers[name] !== undefined && !except.includes(name)).sort();
+/** A handler object that serves its requests with `route`. */
+export function routed(route: Route): Routable {
+  const holder = {};
+  registerRoute(holder, route);
+  return holder;
+}
+
+export function routeOf(handler: Routable): Route {
+  return (handler as { [routeKey]: Route })[routeKey];
+}
+
+function routesOf(handlers: Handlers): Map<string, Route> {
+  const given = Object.entries(handlers).filter(([, handler]) => handler !== undefined);
+  return new Map(given.map(([name, handler]) => [name, routeOf(handler as Routable)]));
+}
+
+/** The names of the handlers given: what the call declares to Rust (`registered_handlers`), whose order Rust decides. */
+export function namesOf(handlers: Handlers): string[] {
+  return Object.keys(handlers).filter((name) => handlers[name] !== undefined);
 }
 
 /** One route serving every callback name from a table of handlers (a name that is not in the table is not registered). */
 export function tableRoute(handlers: Handlers): Route {
-  return (ctx) => {
+  return (ctx, name) => {
     const handler = handlers[ctx.name];
-    return handler === undefined ? requireState(ctx.core.native, "handler", "not_registered", ctx.name) : handler.route()(ctx);
+    return handler === undefined ? requireState(ctx.core.native, "handler", "not_registered", ctx.name) : routeOf(handler)(ctx, name);
   };
+}
+
+function decodeSelectedKey(args: unknown, field: string): string | undefined {
+  const raw = codecIsRecord(args) ? args[field] : undefined;
+  return typeof raw === "string" ? raw : undefined;
 }
 
 /** A route for one reserved callback name whose requests pick the handler by the member `field` of their arguments. */
 export function selectedRoute(handlers: Handlers, field: string, subject: string): Route {
   return (ctx) => {
-    const key = String((ctx.args as JsonObject)[field] ?? "");
-    const handler = handlers[key];
-    return handler === undefined ? requireState(ctx.core.native, subject, "not_registered", key) : handler.route()({ ...ctx, name: key });
+    const key = decodeSelectedKey(ctx.args, field);
+    const handler = key === undefined ? undefined : handlers[key];
+    return handler === undefined ? requireState(ctx.core.native, subject, "not_registered", key) : routeOf(handler)(ctx, key!);
   };
 }
 
 /** A call of an entry point with the handlers it serves. */
-export function makeCall(core: Core, entry: string, payload: unknown, handlers: Handlers, fallback: Routable | undefined, mask: number, events = false): Call {
-  const session = new Session(core, routesOf(handlers), fallback?.route(), []);
-  return { entry, payload: encode(payload), session, mask, events, routed: undefined };
+export function makeCall(core: Core, entry: string, payload: unknown, handlers: Handlers, fallback: Routable | undefined, mask: number, events: boolean): Call {
+  const session = new Session(core, routesOf(handlers), fallback ? routeOf(fallback) : undefined, []);
+  return { entry, payload: encode(payload), session, mask, events, routed: core.retainedFor(payload) };
 }
 
 /** A blocking call of an operation that serves the named handlers (`registered_handlers`). */
 export function handlersCall(core: Core, operation: string, request: object, handlers: Handlers): Call {
-  const payload = { operation, payload: { ...request, registered_handlers: namesOf(handlers) } };
-  const call = makeCall(core, "ish_ffi_call_with_completion_handlers", payload, handlers, undefined, 0);
-  return { ...call, routed: core.retainedFor(request) };
+  const payload = { operation, payload: withMember(request, "registered_handlers", namesOf(handlers)) };
+  const call = makeCall(core, "ish_ffi_call_with_completion_handlers", payload, handlers, undefined, 0, false);
+  call.routed = core.retainedFor(request);
+  return call;
 }
 
 /** Runs the call that ends a retained session's class: the closing handler, its answer ignored. */
 export function fireAndForget(core: Core, handler: Routable | undefined): void {
-  const answer = handler?.route()({ name: "", args: null, signal: new AbortController().signal, id: 0n, core });
-  answer instanceof Pending && answer.run().catch(() => undefined);
-}
-
-/** The ids of an entry class's handlers that Rust may not be given: the names the request does not declare. */
-export function onlyNames(core: Core, handlers: Handlers, allowed: string[]): void {
-  const extra = Object.keys(handlers).find((name) => !allowed.includes(name));
-  extra === undefined || requireState(core.native, "handler", "not_registered", extra);
+  try {
+    const answer = handler ? routeOf(handler)({ name: "", args: null, cancellation: new Cancellation(), id: 0, core }, "") : undefined;
+    answer?.later?.().catch(() => undefined);
+  } catch {
+    // Best-effort close hook; never unwind into native koffi trampoline
+  }
 }
 
 /** The handle a creator answered: Rust's answer carries it; an answer without one is an error of the call. */
 export function handleOf(handle: string | null | undefined): string {
-  return handle ?? failure({ error: "the call answered no handle" }, undefined);
+  return handle ?? (() => { throw hostError("no_handle"); })();
 }
 
 /** The names a call registers (`registered_handlers`): the primary handler's name, then the reserved callback names given. */

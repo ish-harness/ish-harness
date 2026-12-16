@@ -5,8 +5,8 @@ All six SDKs (sdks/python, sdks/typescript, sdks/go, sdks/csharp, sdks/java and 
 sdks/generator from the Rust-owned description and contain no hand-written line. "Generated" is not taken on trust: wrapper-only,
 signature parity, the public API inventory and the size cap apply to every SDK. ``verify()`` adds:
 
-1. sdks/generator/check_generated.py passes (checked-in output equals generator output, a generated banner on every source
-   file, the loader and native-binding files spell no operation name), and
+1. sdks/generator/check_generated.py passes (the generators run and the committed README equals the generator output, no
+   source file the generator does not write, the loader and native-binding files spell no operation name), and
 2. each SDK's generated sources spell exactly the Rust ABI manifest's operations (no missing, no extra, the same
    unreached internal operations everywhere): the per-SDK literal scan of check_sdk_ops_generated.py.
 

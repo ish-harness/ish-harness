@@ -20,6 +20,7 @@ from typing import Any
 from ish import IshError, McpServer, McpServerCreateRequest, McpServerHandleRequest, McpServerRegisterRequest
 from ish import McpServerServeStdioRequest, AgentHandlers, AsyncJobsOpenFleetRequest
 
+import python_concurrency
 import python_host
 from python_host import InvokeError, client, invoke, tool_handler, typed
 
@@ -28,7 +29,7 @@ def invoke_failed(op: str, payload: Any) -> Any:
     try:
         invoke(op, payload)
     except InvokeError as error:
-        return {"error": error.message, "code": (error.code or None)}
+        return {"error": error.message, "code": error.code}
     return None
 
 
@@ -353,9 +354,20 @@ def host_subagent_invocation(state: AgentCallbackState, args: Any) -> str:
         except InvokeError as error:
             with state.lock:
                 results["nested_error"] = error.message
-                results["nested_error_code"] = (error.code or None)
+                results["nested_error_code"] = error.code
         return "nested run refused"
     raise _HostError(f"unexpected host subagent invocation for kind {kind}")
+
+
+def _number_kinds(value: Any) -> Any:
+    """Each number of a tool's arguments as the kind the SDK gave the host: "integer:<digits>" (every digit, whatever its size) or "float"."""
+    if isinstance(value, dict):
+        return {key: _number_kinds(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_number_kinds(item) for item in value]
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return value
+    return f"integer:{value}" if isinstance(value, int) else "float"
 
 
 def tool_call(state: AgentCallbackState, name: str, args: Any) -> str:
@@ -421,6 +433,9 @@ def tool_call(state: AgentCallbackState, name: str, args: Any) -> str:
             return f"Error: Unknown subagent '{sname}'. Available: reviewer"
         push(prompt)
         return "host-child-result"
+    if name == "echo" and state.kind == "tool_number_kinds":
+        push(_number_kinds(args))
+        return "numbers observed"
     if name == "echo":
         value = _get(args, "value")
         rendered = value if isinstance(value, str) else _to_string(value)
@@ -473,6 +488,8 @@ def call_agent(
     try:
         if stream:
             return python_host.stream_agent(request, handlers, None, lambda event: on_stream_event(state, event))
+        if state.kind == "tool_metadata_batch":  # parallel-safe tools batch only where Rust lets handlers run together: the async form
+            return python_host.run_agent_async(request, handlers, None)
         return python_host.run_agent(request, handlers, None)
     except IshError as error:
         failure = InvokeError.from_error(error)
@@ -716,6 +733,15 @@ def run_operation_sequence(test_case: Any) -> Any:
             if step.get("record") is not False:
                 recorded[key] = answer
             continue
+        probe = next((name for name in python_concurrency.STEPS if step.get(name) is not None), None)
+        if probe is not None:
+            answer = python_concurrency.STEPS[probe](step[probe])
+            fields = step.get("fields")
+            shown = {name: answer[name] for name in fields} if isinstance(fields, list) else answer
+            results[key] = answer
+            if step.get("record") is not False:
+                recorded[key] = shown
+            continue
         operation = _str(_get(step, "operation"))
         payload = sequence_ref(step.get("payload", {}), results, test_case)
         expect = step.get("expect_error")
@@ -735,13 +761,13 @@ def run_operation_sequence(test_case: Any) -> Any:
                 shown = {"error_contains": expect}
             else:
                 shown = {"error": failed.message}
-            shown["code"] = (failed.code or None)
-            shown["error_type"] = error_type((failed.code or None))
+            shown["code"] = failed.code
+            shown["error_type"] = error_type(failed.code)
             value = shown
         if step.get("record") is not False:
             fields = step.get("fields")
             if isinstance(fields, list) and expect is None:
-                shown = {name: sequence_field(value, name) for name in fields if isinstance(name, str)}
+                shown = {name: found for name in fields if isinstance(name, str) and (found := sequence_field(value, name)) is not None}
             else:
                 shown = value
             recorded[key] = shown

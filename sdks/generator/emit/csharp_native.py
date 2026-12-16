@@ -10,14 +10,17 @@ import re
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "targets"))
-import native_library as nl  # noqa: E402
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+from targets import native_library as nl  # noqa: E402
 
 from csharp_util import BANNER, camel, pascal  # noqa: E402
 
 CORE = [
-    "ish_ffi_abi_version", "ish_ffi_free", "ish_ffi_call", "ish_ffi_callback_complete", "ish_ffi_callback_fail", "ish_ffi_callback_reject_async",
+    "ish_ffi_abi_version", "ish_ffi_abi_check", "ish_ffi_union_variant", "ish_ffi_envelope_normalize", "ish_ffi_error_details",
+    "ish_ffi_client_open", "ish_ffi_client_close", "ish_ffi_client_is_closed", "ish_ffi_client_require_open",
+    "ish_ffi_free", "ish_ffi_call", "ish_ffi_callback_complete", "ish_ffi_callback_fail", "ish_ffi_callback_reject_async",
     "ish_ffi_callback_chunk", "ish_ffi_cancellation_token_create", "ish_ffi_cancellation_token_cancel_id", "ish_ffi_cancellation_token_release",
+    "ish_ffi_cancellation_token_is_cancelled_id", "ish_ffi_cancellation_token_live_count",
     "ish_ffi_spawn_completion",
 ]
 SCALARS = {"uint64_t": "ulong", "uint32_t": "uint", "int32_t": "int", "int": "int", "void": "void", "size_t": "nuint"}
@@ -124,7 +127,7 @@ def native_cs(description: dict, header_text: str) -> str:
     arms = "".join(f"        [\"{e}\"] = {pascal(e.removeprefix('ish_ffi_'))},\n" for e in entries)
     abi = description["abi"]
     return BANNER + f'''#nullable enable
-{"".join("// " + line + chr(10) for line in nl.ORDER)}
+{nl.comment("//")}
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -140,23 +143,53 @@ internal static unsafe class Library
     private static nint _library;
     private static string? _path;
 {"".join(fields)}
-    /// <summary>The platform file name of the native library.</summary>
-    public static string FileName => OperatingSystem.IsWindows() ? "{nl.FILES['windows']}"
-        : OperatingSystem.IsMacOS() ? "{nl.FILES['macos']}" : "{nl.FILES['linux']}";
-
-    /// <summary>The trimmed text, or null when it is empty or blank.</summary>
-    private static string? Present(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
-
-    /// <summary>The library ISH_NATIVE_LIBRARY names (null when unset); it must be an existing file.</summary>
-    private static string? Configured()
+    private static readonly IReadOnlyDictionary<string, string> Files = new Dictionary<string, string>
     {{
-        var configured = Present(Environment.GetEnvironmentVariable(Env));
-        return configured is null || new FileInfo(configured).Exists ? configured : Errors.Host<string>(null, $"{nl.NOT_FILE.replace('%s', '{configured}')}");
+{"".join(f'        ["{s}"] = "{f}",' + chr(10) for s, f in nl.FILES.items())}    }};
+
+    private static readonly IReadOnlyDictionary<string, string> Architectures = new Dictionary<string, string>
+    {{
+{"".join(f'        ["{m}"] = "{a}",' + chr(10) for m, a in nl.ARCHITECTURES.items())}    }};
+
+    private static readonly IReadOnlyDictionary<string, string> Bundled = new Dictionary<string, string>
+    {{
+{"".join(f'        ["{s}-{a}"] = "{nl.bundled_relative(s, a)}",' + chr(10) for s, a in nl.PLATFORMS)}    }};
+
+    /// <summary>The operating system key: windows, macos or linux.</summary>
+    internal static string OsKey => OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "macos" : "linux";
+
+    /// <summary>The platform file name of the native library.</summary>
+    public static string FileName => Files[OsKey];
+
+    /// <summary>The package-relative path of the bundled copy for an operating system key and a processor name, or null.</summary>
+    internal static string? BundledRelative(string system, string machine) =>
+        Architectures.TryGetValue(machine.ToLowerInvariant(), out var architecture) && Bundled.TryGetValue($"{{system}}-{{architecture}}", out var relative) ? relative : null;
+
+    /// <summary>The trimmed text, or null when it is empty or blank; a NUL byte fails with `nul_byte`.</summary>
+    private static string? Present(string? text)
+    {{
+        if (text is not null && text.Contains('\\0')) HostErrors.Fail("nul_byte", null);
+        return string.IsNullOrWhiteSpace(text) ? null : text.Trim();
     }}
 
-    /// <summary>The library to load: the explicit path, else the environment's, else the platform file name, which the system loader finds
-    /// (the copy bundled next to the assembly first).</summary>
-    private static string Locate(string? explicitPath) => Present(explicitPath) ?? Configured() ?? FileName;
+    private static string MustBeFile(string path) =>
+        new FileInfo(path).Exists ? path : HostErrors.Raise<string>("library_not_found", null, ("path", path));
+
+    /// <summary>The bundled copy beside the application (null when this platform has none or the file is absent).</summary>
+    private static string? BundledCopy()
+    {{
+        var relative = BundledRelative(OsKey, RuntimeInformation.OSArchitecture.ToString());
+        var path = relative is null ? null : Path.Combine(AppContext.BaseDirectory, relative);
+        return path is not null && new FileInfo(path).Exists ? path : null;
+    }}
+
+    /// <summary>The library to load: the explicit path, else <c>configured</c> (the value of ISH_NATIVE_LIBRARY), each an existing file; else
+    /// the bundled copy; else the platform file name for the system loader.</summary>
+    internal static string Locate(string? explicitPath, string? configured)
+    {{
+        var given = Present(explicitPath) ?? Present(configured);
+        return given is not null ? MustBeFile(given) : BundledCopy() ?? FileName;
+    }}
 
     private static nint Open(string path)
     {{
@@ -166,7 +199,7 @@ internal static unsafe class Library
         }}
         catch (Exception error) when (error is DllNotFoundException or BadImageFormatException)
         {{
-            return Errors.Host<nint>(null, error.Message + "{nl.HINT}", error);
+            return HostErrors.Raise<nint>("library_load_failed", error, ("path", path));
         }}
     }}
 
@@ -176,13 +209,15 @@ internal static unsafe class Library
         lock (Gate)
         {{
             if (_library != 0) Reuse(Present(explicitPath));
-            else Adopt(Locate(explicitPath));
+            else Adopt(Locate(explicitPath, Environment.GetEnvironmentVariable(Env)));
         }}
     }}
 
     private static void Adopt(string path)
     {{
         var handle = Open(path);
+        _library = handle;
+        _path = path;
         try
         {{
             Bind(handle);
@@ -190,25 +225,23 @@ internal static unsafe class Library
         }}
         catch
         {{
+            _library = 0;
+            _path = null;
             NativeLibrary.Free(handle);
             throw;
         }}
-        _library = handle;
-        _path = path;
     }}
 
     private static void CheckAbi()
     {{
-        var abi = _abi_version();
-        if (abi >> 16 != {abi['major']}u || (abi & 0xFFFF) < {abi['minor']}u)
-            Errors.Fail(null, $"unsupported ISH ABI version 0x{{abi:X8}}; this SDK needs major {abi['major']}, minor >= {abi['minor']}");
+        Ish.Harness.Runtime.OpenEnvelope(Take(_abi_check({abi['major']}u, {abi['minor']}u)));
     }}
 
     /// <summary>A later explicit path must name the file already loaded; the system loader answers that by handing back the same module.</summary>
     private static void Reuse(string? asked)
     {{
         if (asked is not null && !Same(asked))
-            Errors.Fail(null, $"{nl.ALREADY.replace('%s', '{_path}', 1).replace('%s', '{asked}', 1)}");
+            HostErrors.Fail("library_already_loaded", null, ("loaded", _path!), ("asked", asked));
     }}
 
     private static bool Same(string path)
@@ -219,7 +252,7 @@ internal static unsafe class Library
     }}
 
     private static void* Export(nint handle, string name) =>
-        NativeLibrary.TryGetExport(handle, name, out var address) ? (void*)address : (void*)Errors.Host<nint>(null, $"missing ISH native symbol '{{name}}'");
+        NativeLibrary.TryGetExport(handle, name, out var address) ? (void*)address : (void*)HostErrors.Raise<nint>("library_symbol_missing", null, ("symbol", name));
 
     private static void Bind(nint handle)
     {{
@@ -227,14 +260,14 @@ internal static unsafe class Library
 
     private static void Ensure()
     {{
-        if (Volatile.Read(ref _library) == 0) Errors.Fail(null, "the native ISH library is not loaded");
+        if (Volatile.Read(ref _library) == 0) HostErrors.Fail("library_load_failed", null, ("path", FileName));
     }}
 
     // Copies a string as UTF-8 and appends the NUL terminator C expects.
     private static byte[]? Z(string? text)
     {{
         if (text is null) return null;
-        if (text.Contains('\\0')) Errors.Fail("invalid_argument", "text contains a NUL byte");
+        if (text.Contains('\\0')) HostErrors.Fail("nul_byte", null);
         var utf8 = new byte[Encoding.UTF8.GetByteCount(text) + 1];
         Encoding.UTF8.GetBytes(text, 0, text.Length, utf8, 0);
         return utf8;
@@ -263,6 +296,6 @@ internal static unsafe class Library
 
     /// <summary>Runs one retained-session open entry point by name.</summary>
     public static string? OpenCompletion(string entry, string? payload, {notify} notify, void* userData, uint timeoutMs) =>
-        OpenEntries.TryGetValue(entry, out var open) ? open(payload, notify, userData, timeoutMs) : Errors.Host<string?>(null, $"unknown open entry point {{entry}}");
+        OpenEntries.TryGetValue(entry, out var open) ? open(payload, notify, userData, timeoutMs) : HostErrors.Raise<string?>("state_unexpected", null, ("subject", "open_entry"), ("state", "unknown"));
 }}
 '''

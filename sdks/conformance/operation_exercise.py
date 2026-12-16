@@ -76,6 +76,7 @@ def evaluate(traces: dict[tuple[str, str], list[tuple[str, str]]], write: bool =
             elif not str(reason).strip() or str(reason).strip() == "baseline":
                 errors.append(f"untested.{sdk}['{op}'] needs a real reason")
     errors.extend(differential_errors(traces))
+    errors.extend(null_member_errors(traces))
     if write:
         MATRIX.write_text(json.dumps({"schema_version": 1, "operations": matrix}, indent=2) + "\n", encoding="utf-8")
     return errors
@@ -182,3 +183,55 @@ def request_differences(traces: dict[tuple[str, str], list[tuple[str, str]]]) ->
 
 def differential_errors(traces: dict[tuple[str, str], list[tuple[str, str]]]) -> list[str]:
     return [f"request {kind} differ between SDKs: {row}" for kind, rows in request_differences(traces).items() for row in rows]
+
+
+DESCRIPTION = ROOT / "sdks/generator/describe/api.json"
+
+
+def member_types(shape: dict, types: dict) -> dict:
+    """The members a typed value may carry: a struct's fields; a union's are those of its variants (one variant applies,
+    and a null member of any of them is a null member)."""
+    if shape["kind"] == "union":
+        return {key: ref for variant in shape["variants"] for key, ref in member_types(types[variant], types).items()}
+    return {field["key"]: field["type"] for field in shape.get("fields", [])}
+
+
+def null_members(value, ref, types: dict, path: str = "") -> list[str]:
+    """The paths of every null member of a typed value (`ref` is a type reference of the description). The content of an
+    untyped (any JSON) member is data, not a member of a generated type, and is not read."""
+    kind = ref["k"]
+    if kind == "list" and isinstance(value, list):
+        return [found for index, item in enumerate(value) for found in null_members(item, ref["of"], types, f"{path}/{index}")]
+    if kind == "map" and isinstance(value, dict):
+        return [found for key, item in value.items() for found in null_members(item, ref["of"], types, f"{path}/{key}")]
+    shape = types.get(ref.get("name", "")) if kind == "type" else None
+    if shape is None or not isinstance(value, dict):
+        return []
+    fields = member_types(shape, types)
+    out: list[str] = []
+    for key, item in value.items():
+        if item is None and key in fields:
+            out.append(f"{path}/{key}")
+        elif key in fields:
+            out.extend(null_members(item, fields[key], types, f"{path}/{key}"))
+    return out
+
+
+def null_member_errors(traces: dict[tuple[str, str], list[tuple[str, str]]]) -> list[str]:
+    """No host SDK sends a null member of a generated request type to Rust: an unset member is absent, and null and unset
+    are the same thing in every SDK (a typed value cannot tell them apart), so a null member on the wire is an SDK deciding
+    something Rust must. Read from the request type of each operation in the SDK description."""
+    description = json.loads(DESCRIPTION.read_text(encoding="utf-8"))
+    errors: list[str] = []
+    for (case, sdk), rows in sorted(traces.items()):
+        if sdk not in HOST_SDKS:
+            continue
+        for op, payload in rows:
+            request = description["operations"].get(op, {}).get("request")
+            try:
+                found = null_members(json.loads(payload), {"k": "type", "name": request}, description["types"]) if request else []
+            except ValueError:
+                continue
+            if found:
+                errors.append(f"{sdk} sent a null member in {case}/{op}: {sorted(set(found))[:5]}")
+    return errors

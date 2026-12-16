@@ -311,7 +311,7 @@ pub fn extract_structured_json(content: &str) -> Result<&str, String> {
     structured_json_candidate(content).map(|(candidate, _)| candidate)
 }
 
-pub(crate) fn parse_structured_json(content: &str) -> Result<serde_json::Value, String> {
+pub fn parse_structured_json(content: &str) -> Result<serde_json::Value, String> {
     structured_json_candidate(content).map(|(_, value)| value)
 }
 

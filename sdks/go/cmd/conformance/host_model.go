@@ -13,7 +13,8 @@ func mapModel(fn func(context.Context, map[string]any) (map[string]any, error)) 
 	if fn == nil {
 		return nil
 	}
-	handler := ish.BlockingModelHandler(func(ctx context.Context, request ish.HostModelRequest, _ *ish.ModelChunks) (ish.ModelResponse, error) {
+	handler := ish.ModelHandler{}.Blocking(func(request ish.HostModelRequest, _ *ish.ModelChunks, cancellation *ish.Cancellation) (ish.ModelResponse, error) {
+		ctx := contextOf(cancellation)
 		out, err := fn(ctx, modelMap(request))
 		if err != nil {
 			return ish.ModelResponse{}, err
@@ -23,23 +24,20 @@ func mapModel(fn func(context.Context, map[string]any) (map[string]any, error)) 
 	return &handler
 }
 
-// mapModelAsync is mapModel with an asynchronous handler.
-func mapModelAsync(fn func(context.Context, map[string]any) *ish.Future[map[string]any]) *ish.ModelHandler {
+// mapModelAsync is mapModel with an asynchronous handler: the run starts the work and returns the function that awaits it.
+func mapModelAsync(fn func(context.Context, map[string]any) func() (map[string]any, error)) *ish.ModelHandler {
 	if fn == nil {
 		return nil
 	}
-	handler := ish.AsynchronousModelHandler(func(ctx context.Context, request ish.HostModelRequest, _ *ish.ModelChunks) *ish.Future[ish.ModelResponse] {
-		pending := fn(ctx, modelMap(request))
-		done := ish.NewFuture[ish.ModelResponse]()
-		go func() {
-			out, err := pending.Wait()
+	handler := ish.ModelHandler{}.Asynchronous(func(request ish.HostModelRequest, _ *ish.ModelChunks, cancellation *ish.Cancellation) func() (ish.ModelResponse, error) {
+		pending := fn(contextOf(cancellation), modelMap(request))
+		return func() (ish.ModelResponse, error) {
+			out, err := pending()
 			if err != nil {
-				done.Complete(ish.ModelResponse{}, err)
-				return
+				return ish.ModelResponse{}, err
 			}
-			done.Complete(asResponse(out))
-		}()
-		return done
+			return asResponse(out)
+		}
 	})
 	return &handler
 }
@@ -47,7 +45,7 @@ func mapModelAsync(fn func(context.Context, map[string]any) *ish.Future[map[stri
 func modelMap(v any) map[string]any {
 	raw, _ := json.Marshal(v)
 	var out map[string]any
-	_ = json.Unmarshal(raw, &out)
+	_ = decodeJSON(string(raw), &out)
 	return out
 }
 

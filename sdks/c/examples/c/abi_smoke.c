@@ -270,7 +270,7 @@ int main(int argc, char **argv) {
     free_response(response);
 
     response = call("eval.diff",
-                    "{\"before_artifact_json\":\"{}\",\"after_artifact_json\":\"{}\"}");
+                    "{\"before_artifact\":{\"artifact_version\":1},\"after_artifact\":{\"artifact_version\":1}}");
     if (response == NULL || strstr(response, "\"ok\":false") == NULL ||
         strstr(response, "must be version 2") == NULL) {
         fprintf(stderr, "eval.diff was not dispatched through the C ABI: %s\n",
@@ -620,7 +620,7 @@ int main(int argc, char **argv) {
     free_response(response);
 
     response = call("abi.validate",
-                    "{\"operation\":\"agent.run\",\"payload\":{\"tools\":[{\"name\":\"lookup\"}]}}");
+                    "{\"operation\":\"agent.run\",\"payload\":{\"tools\":[{\"name\":\"lookup\",\"description\":\"Look up\",\"parameters\":{}}]}}");
     if (response == NULL || strstr(response, "\"schema_available\":true") == NULL ||
         strstr(response, "\"valid\":true") == NULL) {
         fprintf(stderr, "unexpected nested validation response: %s\n",
@@ -649,7 +649,7 @@ int main(int argc, char **argv) {
     free_response(response);
 
     response = call("mcp.client.catalog_page",
-                    "{\"result\":{\"tools\":[{\"name\":\"lookup\"}],\"nextCursor\":\"opaque\"},\"kind\":\"tools\"}");
+                    "{\"result\":{\"tools\":[{\"name\":\"lookup\",\"description\":\"Look up\",\"parameters\":{}}],\"nextCursor\":\"opaque\"},\"kind\":\"tools\"}");
     if (response == NULL || strstr(response, "\"ok\":true") == NULL ||
         strstr(response, "\"name\":\"lookup\"") == NULL ||
         strstr(response, "\"next_cursor\":\"opaque\"") == NULL) {

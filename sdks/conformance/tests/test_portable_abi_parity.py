@@ -34,6 +34,21 @@ class PortableAbiParityTests(unittest.TestCase):
             )
             self.assertFalse(checker.operation_reaches_binding("python", root, "server.route"))
 
+    def test_go_generic_helper_call_is_followed_only_to_a_bridged_helper(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            helper = 'func runOp[R any](op string) R {\n\treturn runEntryAs[R](op)\n}\n'
+            (root / "wrapper.go").write_text(
+                'package x\n' + helper + 'func Route() R {\n\treturn runOp[Resp]("server.route")\n}\n'
+            )
+            self.assertTrue(checker.operation_reaches_binding("go", root, "server.route"))
+            # the helper never reaches a native call: the generic call is not evidence
+            (root / "wrapper.go").write_text(
+                'package x\nfunc runOp[R any](op string) R {\n\treturn noop[R](op)\n}\n'
+                'func Route() R {\n\treturn runOp[Resp]("server.route")\n}\n'
+            )
+            self.assertFalse(checker.operation_reaches_binding("go", root, "server.route"))
+
 
 if __name__ == "__main__":
     unittest.main()

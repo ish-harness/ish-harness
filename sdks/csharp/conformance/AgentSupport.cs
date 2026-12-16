@@ -216,6 +216,16 @@ public static partial class Runner
     }
 
     /// <summary>Rust's `str::lines`: split at `\n`, a trailing `\r` stripped from each line, no final empty line.</summary>
+    /// <summary>Each number of a tool's arguments as the kind the SDK gave the host: "integer" or "float" (by the literal it was written as).</summary>
+    private static JsonNode? NumberKinds(JsonNode? value) => value switch
+    {
+        JsonObject members => new JsonObject(members.Select(pair => KeyValuePair.Create(pair.Key, NumberKinds(pair.Value)))),
+        JsonArray items => new JsonArray(items.Select(NumberKinds).ToArray()),
+        JsonValue number when number.GetValueKind() == System.Text.Json.JsonValueKind.Number =>
+            JsonValue.Create(number.ToJsonString().IndexOfAny(['.', 'e', 'E']) >= 0 ? "float" : "integer:" + number.ToJsonString()),
+        _ => Js.Clone(value),
+    };
+
     private static List<string> RustLines(string text)
     {
         var lines = new List<string>();
@@ -541,6 +551,9 @@ public static partial class Runner
                         return "host-child-result";
                     }
                 }
+            case "echo" when state.Kind == "tool_number_kinds":
+                lock (state.Gate) state.ToolArguments.Add(NumberKinds(args));
+                return "numbers observed";
             case "echo":
                 {
                     var valueNode = Js.At(args, "value");
@@ -578,19 +591,6 @@ public static partial class Runner
         bool hasHostModel,
         AgentCallbackState state)
     {
-        // A tool descriptor with no callable at all cannot be built from the typed `HostTool`, which always pairs one with its
-        // handler; this probe sends the request as it is and Rust refuses it.
-        if (state.Kind == "host_tool_unregistered")
-        {
-            try
-            {
-                return Host.Raw("agent.run", request);
-            }
-            catch (IshException error)
-            {
-                throw InvokeError.From(error);
-            }
-        }
         var req = Js.Clone(request);
         var handlers = new AgentHandlers();
         var toolState = state;
@@ -599,7 +599,8 @@ public static partial class Runner
         var subagent = Host.ToolHandlerOf((_name, args) => JsonValue.Create(HostSubagentInvocation(subagentState, args)));
         try
         {
-            handlers = Host.HostPrimitives(req, handlers, tool, subagent);
+            // A tool descriptor that stays in the request with no handler registered for it: Rust refuses it.
+            if (state.Kind != "host_tool_unregistered") handlers = Host.HostPrimitives(req, handlers, tool, subagent);
         }
         catch (IshException error)
         {
@@ -628,6 +629,9 @@ public static partial class Runner
             }
             else
             {
+                // Rust serves one handler at a time in a blocking call; the metadata batch observes parallel dispatch, which only the async form has.
+                if (state.Kind == "tool_metadata_batch")
+                    return Host.ToJson(Host.SharedClient().AgentRunAsync(Host.AgentRequest(req), handlers).GetAwaiter().GetResult());
                 return Host.RunAgent(req, handlers, null);
             }
         }
@@ -968,6 +972,20 @@ public static partial class Runner
                 }
                 continue;
             }
+            if (HandlerSteps.Run(step) is { } custom)
+            {
+                if (Js.Bool(Js.At(step, "record")) != false)
+                {
+                    var picked = new JsonObject();
+                    foreach (var f in Js.AsArray(Js.At(step, "fields")) ?? new JsonArray())
+                    {
+                        if (Js.Str(f) is { } fieldName && SequenceField(custom, fieldName) is { } found) picked[fieldName] = found;
+                    }
+                    recorded[key] = picked;
+                }
+                results[key] = custom;
+                continue;
+            }
             var operation = Js.Str(Js.At(step, "operation")) ?? "";
             var payloadSource = step is JsonObject so && so.TryGetPropertyValue("payload", out var p) ? p : Js.Obj();
             var payload = SequenceRef(payloadSource, results, testCase);
@@ -1021,9 +1039,9 @@ public static partial class Runner
                     var obj = new JsonObject();
                     foreach (var f in fields)
                     {
-                        if (Js.Str(f) is { } fieldName)
+                        if (Js.Str(f) is { } fieldName && SequenceField(value, fieldName) is { } found)
                         {
-                            obj[fieldName] = SequenceField(value, fieldName);
+                            obj[fieldName] = found;
                         }
                     }
                     shownValue = obj;

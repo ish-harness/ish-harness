@@ -13,6 +13,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "describe"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "emit"))
 
 import build  # noqa: E402
+import facade_tests  # noqa: E402
+import envelope_tests  # noqa: E402
+import native_tests  # noqa: E402
 import java as emitter  # noqa: E402
 from spec import ROOT  # noqa: E402
 
@@ -163,4 +166,11 @@ def render(spec):
     description = build.build()
     files = emitter.render_files(description, spec.header_text)
     files["pom.xml"] = POM.replace("@VERSION@", description["package_version"])
+    # The facade construction test runs with the SDK's own test command (mvn test).
+    files["src/test/java/io/github/ishharness/GeneratedFacadeTest.java"] = facade_tests.java(description)
+    files["src/test/java/io/github/ishharness/GeneratedUnionTest.java"] = facade_tests.java_unions(description)
+    files["src/test/java/io/github/ishharness/GeneratedValueTest.java"] = facade_tests.java_values()
+    files["src/test/java/io/github/ishharness/GeneratedNativeExtractionTest.java"] = facade_tests.java_native()
+    files["src/test/java/io/github/ishharness/GeneratedLibraryLookupTest.java"] = native_tests.java(description)
+    files["src/test/java/io/github/ishharness/GeneratedEnvelopeTest.java"] = envelope_tests.java(description)
     return files

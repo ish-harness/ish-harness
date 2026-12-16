@@ -86,6 +86,8 @@ def split_param(text: str, index: int) -> Param:
 # points it uses itself.
 COMPLETION_MODE_TYPEDEFS = {"ish_completion_callback"}
 COMPLETION_MODE_ENTRY_POINTS = {
+    # The loader's ABI check (it takes two integers, which no raw binding classifies): Rust decides, every SDK's loader calls it.
+    "ish_ffi_abi_check",
     "ish_ffi_callback_complete",
     "ish_ffi_callback_fail",
     "ish_ffi_callback_cancel",
@@ -108,6 +110,8 @@ COMPLETION_MODE_ENTRY_POINTS = {
     "ish_ffi_spawn_completion",
     "ish_ffi_cancellation_token_create",
     "ish_ffi_cancellation_token_cancel_id",
+    "ish_ffi_cancellation_token_is_cancelled_id",
+    "ish_ffi_cancellation_token_live_count",
     "ish_ffi_cancellation_token_fail_id",
     "ish_ffi_cancellation_token_release",
     # Host pumps (a JavaScript thread blocked in a native call serves its callbacks): bound by the koffi kernel only.
@@ -116,6 +120,15 @@ COMPLETION_MODE_ENTRY_POINTS = {
     "ish_ffi_pump_route",
     "ish_ffi_pump_next",
     "ish_ffi_pump_release",
+    # Rust-decided ABI check, union variant selection, and client liveness: bound by the kernel only.
+    "ish_ffi_abi_check",
+    "ish_ffi_union_variant",
+    "ish_ffi_client_open",
+    "ish_ffi_client_close",
+    "ish_ffi_client_is_closed",
+    "ish_ffi_client_require_open",
+    "ish_ffi_envelope_normalize",
+    "ish_ffi_error_details",
 }
 
 
@@ -294,27 +307,6 @@ def facade_field_note(response_schema, field):
         return ""
     desc = response_schema.get("properties", {}).get(field, {}).get("description", "").strip().rstrip(".")
     return f" Returns the response's '{field}' field" + (f": {desc[0].lower() + desc[1:]}." if desc else ".")
-
-
-def canonical_struct_names() -> dict[str, str]:
-    """Surface value types that are exactly one Rust object schema (sdks/generator/surface/abi_structs.json): the struct
-    name the schema namer derives -> the canonical surface type name every SDK declares for it."""
-    import json
-    return json.loads((ROOT / "sdks/generator/surface/abi_structs.json").read_text(encoding="utf-8"))["structs"]
-
-
-def canonical_enum_names() -> dict[str, str]:
-    """Surface enums that are exactly one Rust string enum (sdks/generator/surface/abi_structs.json `enums`): the enum name
-    the schema namer derives -> the canonical surface type name every SDK declares for it."""
-    import json
-    return json.loads((ROOT / "sdks/generator/surface/abi_structs.json").read_text(encoding="utf-8")).get("enums", {})
-
-
-def surface_value_types() -> dict[str, dict]:
-    """The value types no Rust operation payload spells exactly (sdks/generator/surface/value_types.json): name -> object
-    schema. Every SDK declares each one from the same schema."""
-    import json
-    return json.loads((ROOT / "sdks/generator/surface/value_types.json").read_text(encoding="utf-8"))["structs"]
 
 
 def surface_functions() -> list[dict]:

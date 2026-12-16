@@ -61,6 +61,12 @@ RAW_RESPONSE = {(CLIENT, key(m["name"])) for m in DESCRIPTION["client_methods"] 
     (key(cls), key(m["name"])) for cls, f in DESCRIPTION["facades"].items()
     for m in (*f["methods"], *f["callback_methods"], *f["dynamic_handler_methods"]) if m["response"] is None}
 CLIENT_MEMBERS = {key(m) for m in RUNTIME["client"]["methods"]}
+OPTIONAL_EVERYWHERE_TYPES = (
+    {key(name) for name, t in DESCRIPTION["types"].items() if t.get("kind") == "struct"}
+    | {key(name + "Options") for name in DESCRIPTION["facades"]}
+    | {key(cls + "Details") for cls, spec in DESCRIPTION["errors"]["classes"].items() if spec.get("details")}
+    | {key(RUNTIME["client"]["options_type"]), key(RUNTIME["agent_handlers"]["type"])}
+)
 
 
 class Findings:
@@ -74,7 +80,7 @@ class Findings:
 def eq_cat(a: str, b: str) -> bool:
     if a == b:
         return True
-    host_error = {"error", "error:base", "error:ish", "exception", "throwable"}
+    host_error = {"error", "error:base", "error:ish", "exception", "throwable", "cause"}  # Rust: the crate's `Cause`, the boxed std error
     if a in host_error and b in host_error:  # the host language's own error base type as a `cause`: TS `Error`, Python `BaseException`, C# `Exception`, Java `Throwable`
         return True
     number = {"number", "int", "float"}
@@ -115,10 +121,10 @@ def groups_of(items: dict, same) -> list[list[str]]:
 
 
 # Types that are a language's own async / cancellation primitive or value wrapper, not part of the described API: the async
-# primitive (Go `Future`, Rust `BoxFuture`, the nested `Async`/`Blocking` handler interfaces of Java), the cancellation primitive
+# primitive (Rust `BoxFuture`, the nested `Async`/`Blocking` handler interfaces of Java), the cancellation primitive
 # (Python/Java `Cancellation`, Rust `CancellationToken`) and Rust's `Float`/`Json` wrappers of the number and JSON
 # value types. Only casing, the async primitive and the cancellation primitive may differ, so these are not compared.
-NATIVE_TYPES = {"async", "blocking", "boxfuture", "future", "cancellation", "cancellationtoken", "float", "json"}
+NATIVE_TYPES = {"async", "blocking", "boxfuture", "cancellation", "cancellationtoken", "float", "json"}
 
 
 def holder_move(models: dict) -> None:
@@ -150,13 +156,13 @@ def enum_keys(models: dict) -> set:
 
 def check_members(models: dict, f: Findings) -> None:
     skip = enum_keys(models)
-    modules = [("<module>", {s: models[s].module for s in SDKS})]
+    modules = [("", "<module>", {s: models[s].module for s in SDKS})]
     # A type missing from an SDK is a `type` finding of its own; it must not hide the differences among the SDKs that have it.
     names = collections.Counter(k for m in models.values() for k in m.types)
     common = {k for k, n in names.items() if n >= 2} - skip
-    types = [(next(m.types[k].name for m in models.values() if k in m.types), {s: models[s].types[k] for s in SDKS if k in models[s].types})
+    types = [(k, next(m.types[k].name for m in models.values() if k in m.types), {s: models[s].types[k] for s in SDKS if k in models[s].types})
              for k in sorted(common)]
-    for tname, per in modules + types:
+    for tkey, tname, per in modules + types:
         keys = set().union(*(t.members for t in per.values()))
         for mk in sorted(keys):
             have = {s: t.members[mk] for s, t in per.items() if mk in t.members}
@@ -176,6 +182,9 @@ def check_members(models: dict, f: Findings) -> None:
                 if len(set(opts.values())) > 1:
                     f.add("signature", feature, "field optional in " + ", ".join(s for s in per if s in opts and opts[s]) + "; required in "
                           + ", ".join(s for s in per if s in opts and not opts[s]), list(per))
+                elif tkey in OPTIONAL_EVERYWHERE_TYPES and not all(opts.values()):
+                    f.add("signature", feature, "required in " + ", ".join(s for s in per if s in opts and not opts[s])
+                          + " (every member of a generated type must be optional)", list(per))
             else:
                 gs = groups_of(single, eq_sig)
             if len(gs) > 1:
@@ -394,8 +403,9 @@ def check_handlers(models: dict, f: Findings) -> None:
 
 
 def check_errors(models: dict, f: Findings) -> None:
-    codes = json.loads(ERROR_CODES.read_text(encoding="utf-8"))["codes"]
-    expected = {"error:" + key(spec["type"]) for spec in codes.values()}
+    catalogue = json.loads(ERROR_CODES.read_text(encoding="utf-8"))
+    # the classes are the types of `codes` (Rust's) and of `host_codes` (the host-side failures the catalogue defines)
+    expected = {"error:" + key(spec["type"]) for spec in (*catalogue["codes"].values(), *catalogue["host_codes"].values())}
     expected.add("error:ish")
     for sdk, model in models.items():
         builtin_bases = {"exception", "baseexception", "runtimeexception", "throwable", "error", "error:ish"}
@@ -409,7 +419,7 @@ def check_errors(models: dict, f: Findings) -> None:
             if k == "error:ish":
                 continue
             others = [b for b in t.bases if b != "error:ish"]
-            if sdk != "go" and (others or "error:ish" not in t.bases):
+            if others or "error:ish" not in t.bases:
                 f.add("error-class", t.name, f"{sdk}: bases {t.bases or ['(none)']}; the only base must be IshError", [sdk])
     root = {s: models[s].types.get("error:ish") for s in SDKS}
     for s, t in root.items():
@@ -442,6 +452,9 @@ def run(locks: Path | None = None) -> Findings:
     for sdk, m in models.items():
         for p in m.problems:
             f.add("type", p, "lock line does not parse", [sdk])
+    for sdk, m in models.items():
+        for p in m.construction:
+            f.add("construction", p, "construction does not match the getters of the class", [sdk])
     check_types(models, f)
     check_members(models, f)
     check_async_forms(models, f)
