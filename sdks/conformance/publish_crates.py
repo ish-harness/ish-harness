@@ -136,6 +136,8 @@ def main() -> int:
             "publish",
             "--locked",
             "--no-verify",
+            # The SDK sources are generated in the release job, not committed.
+            "--allow-dirty",
             "--package",
             name,
         ]
