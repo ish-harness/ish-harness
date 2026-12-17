@@ -94,6 +94,21 @@ class OperationReachTests(unittest.TestCase):
         counts = {("c", "go"): [("op", '{"a":1}')], ("c", "java"): [("op", '{"a":1}'), ("op", '{"a":1}')]}
         self.assertTrue(any("counts" in e for e in ox.differential_errors(counts)))
 
+    def test_a_null_member_on_the_wire_fails(self):
+        clean = {("c", "go"): [("a2a.clear", '{"handle":"h"}')]}
+        self.assertEqual(ox.null_member_errors(clean), [])
+        self.assertTrue(any("/handle" in e for e in ox.null_member_errors({("c", "go"): [("a2a.clear", '{"handle":null}')]})))
+        untyped = {("c", "java"): [("abi.validate", '{"operation":"x","payload":{"a":null}}')]}
+        self.assertEqual(ox.null_member_errors(untyped), [])
+
+    def test_a_null_member_of_a_union_variant_fails(self):
+        types = json.loads(ox.DESCRIPTION.read_text(encoding="utf-8"))["types"]
+        union = {"k": "type", "name": "Condition"}
+        self.assertEqual(ox.null_members({"op": "eq", "path": "a", "value": {"x": None}}, union, types), [])  # the content of untyped JSON is data
+        self.assertEqual(ox.null_members({"op": "eq", "path": "a"}, union, types), [])
+        self.assertEqual(ox.null_members({"op": "eq", "path": None}, union, types), ["/path"])
+        self.assertEqual(ox.null_members({"all": [{"op": "eq", "path": None}]}, union, types), ["/all/0/path"])
+
     def test_unit_test_traces_cannot_count_as_reach(self):
         self.assertFalse(hasattr(ox, "collect_unit_test_ops"))
         self.assertNotIn("unit_test_ops", ox.evaluate.__code__.co_varnames)

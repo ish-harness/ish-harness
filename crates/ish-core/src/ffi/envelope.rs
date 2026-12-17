@@ -1,0 +1,577 @@
+//! The shape of a failure envelope, and the two operations hosts use instead of deciding it themselves:
+//! `ish_ffi_envelope_normalize` (a native answer that crossed the boundary) and `ish_ffi_error_details`
+//! (the typed details of an error code).
+//!
+//! Every failure envelope Rust produces is `{"ok": false, "error": <non-empty string>, "code": <non-empty
+//! string>, "details": <JSON object>}`: a failure Rust has no more specific code for carries
+//! [`UNCLASSIFIED`], so no host defaults `code` or type-checks `details`.
+
+use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
+
+/// The code of a failure Rust has no more specific code for (`codes` in `schemas/error-codes.json`).
+pub(crate) const UNCLASSIFIED: &str = "unclassified_error";
+
+/// The answer when a response cannot be turned into a C string (it holds a NUL byte).
+pub(crate) const NUL_BYTE_ENVELOPE: &str =
+    r#"{"ok":false,"error":"CString null byte","code":"unclassified_error","details":{}}"#;
+
+const CATALOGUE: &str = include_str!("../../schemas/error-codes.json");
+
+fn catalogue() -> &'static Value {
+    static PARSED: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    PARSED.get_or_init(|| serde_json::from_str(CATALOGUE).expect("error-codes.json is JSON"))
+}
+
+/// Make a failure envelope carry a non-empty string `code` (a missing, null, empty or non-string one becomes
+/// [`UNCLASSIFIED`]) and an object `details`.
+pub(crate) fn finish_failure(envelope: &mut Value) {
+    if !envelope["code"]
+        .as_str()
+        .is_some_and(|code| !code.is_empty())
+    {
+        envelope["code"] = json!(UNCLASSIFIED);
+    }
+    if !envelope["details"].is_object() {
+        envelope["details"] = json!({});
+    }
+}
+
+fn malformed() -> Value {
+    super::host_failure::host_code_envelope("envelope_malformed", json!({}))
+}
+
+/// The normalised form of native answer text `raw`: a success envelope as it is; a failure envelope with a
+/// non-empty `code` ([`UNCLASSIFIED`] when it has none) and object `details` (`{}` when absent or null); and the
+/// catalogue's `envelope_malformed` for anything that is not an envelope (not JSON, not an object, an `ok` that
+/// is not a boolean, a failure whose `error` is not a string or whose `code` is neither absent, null nor a string,
+/// or whose `details` are neither absent, null nor an object).
+pub(crate) fn normalize(raw: &str) -> Value {
+    let Ok(Value::Object(envelope)) = serde_json::from_str::<Value>(raw) else {
+        return malformed();
+    };
+    match envelope.get("ok") {
+        Some(Value::Bool(true)) => return Value::Object(envelope),
+        Some(Value::Bool(false)) => {}
+        _ => return malformed(),
+    }
+    let code_ok = matches!(
+        envelope.get("code"),
+        None | Some(Value::Null | Value::String(_))
+    );
+    let details_ok = matches!(
+        envelope.get("details"),
+        None | Some(Value::Null | Value::Object(_))
+    );
+    if !envelope.get("error").is_some_and(Value::is_string) || !code_ok || !details_ok {
+        return malformed();
+    }
+    let mut envelope = Value::Object(envelope);
+    finish_failure(&mut envelope);
+    envelope
+}
+
+/// Whether `value` has JSON kind `kind` (a JSON Schema type keyword): an integer is a number without a fraction
+/// and a boolean is never a number.
+fn has_kind(value: &Value, kind: &str) -> bool {
+    match kind {
+        "string" => value.is_string(),
+        "boolean" => value.is_boolean(),
+        "object" => value.is_object(),
+        "array" => value.is_array(),
+        "null" => value.is_null(),
+        "number" => value.is_number(),
+        "integer" => value
+            .as_f64()
+            .is_some_and(|number| number.is_finite() && number.fract() == 0.0),
+        _ => true,
+    }
+}
+
+/// Whether `value` matches a member schema's `type` (one keyword or a list); a member with no `type` takes any value.
+fn matches_schema(value: &Value, schema: &Value) -> bool {
+    match schema.get("type") {
+        None => true,
+        Some(Value::String(kind)) => has_kind(value, kind),
+        Some(Value::Array(kinds)) => kinds
+            .iter()
+            .filter_map(Value::as_str)
+            .any(|kind| has_kind(value, kind)),
+        Some(_) => true,
+    }
+}
+
+/// The typed details of error `code` with `details`, or `None` (absent): the members the code's error class
+/// documents (every code of one type contributes; a member two codes describe differently takes any value), each
+/// kept only when present with its kind, and answered only when every member the class requires (the ones every
+/// one of its codes requires) is present. An unknown code, or details that are not an object, answer `None`.
+pub(crate) fn typed_details(code: &str, details: &Value) -> Option<Value> {
+    let catalogue = catalogue();
+    let entry = catalogue["codes"]
+        .get(code)
+        .or_else(|| catalogue["host_codes"].get(code))?;
+    let given = details.as_object()?;
+    let class = entry["type"].as_str()?;
+    let mut members: BTreeMap<&str, Value> = BTreeMap::new();
+    let mut required: Option<Vec<&str>> = None;
+    for group in ["codes", "host_codes"] {
+        for sibling in catalogue[group]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(_, entry)| entry)
+        {
+            if sibling["type"].as_str() != Some(class) {
+                continue;
+            }
+            for (name, schema) in sibling["details"].as_object().into_iter().flatten() {
+                match members.get(name.as_str()) {
+                    Some(seen) if seen != schema => {
+                        members.insert(name, json!({}));
+                    }
+                    Some(_) => {}
+                    None => {
+                        members.insert(name, schema.clone());
+                    }
+                }
+            }
+            let names: Vec<&str> = sibling["required"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
+            required = Some(match required {
+                None => names,
+                Some(kept) => kept
+                    .into_iter()
+                    .filter(|name| names.contains(name))
+                    .collect(),
+            });
+        }
+    }
+    let mut typed = Map::new();
+    for (name, schema) in &members {
+        if let Some(value) = given
+            .get(*name)
+            .filter(|value| matches_schema(value, schema))
+        {
+            typed.insert((*name).to_owned(), value.clone());
+        }
+    }
+    let complete = required
+        .unwrap_or_default()
+        .iter()
+        .all(|name| typed.contains_key(*name));
+    complete.then_some(Value::Object(typed))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rust_failures_always_carry_a_code_and_object_details() {
+        for error in ["boom", "", "Tool failed: x"] {
+            let envelope = super::super::error_envelope(error.to_string());
+            assert!(
+                envelope["code"].as_str().is_some_and(|c| !c.is_empty()),
+                "{envelope}"
+            );
+            assert!(envelope["details"].is_object(), "{envelope}");
+            assert!(envelope["error"].as_str().is_some_and(|e| !e.is_empty()));
+        }
+        assert_eq!(
+            super::super::error_envelope("boom".into())["code"],
+            UNCLASSIFIED
+        );
+        let nul: Value = serde_json::from_str(NUL_BYTE_ENVELOPE).unwrap();
+        assert_eq!(nul["code"], UNCLASSIFIED);
+        assert!(catalogue()["codes"].get(UNCLASSIFIED).is_some());
+    }
+
+    #[test]
+    fn normalize_fills_code_and_details_and_refuses_what_is_not_an_envelope() {
+        let ok = r#"{"ok":true,"data":{"a":1}}"#;
+        assert_eq!(normalize(ok), json!({"ok": true, "data": {"a": 1}}));
+        assert_eq!(
+            normalize(r#"{"ok":false,"error":"x"}"#),
+            json!({"ok": false, "error": "x", "code": UNCLASSIFIED, "details": {}})
+        );
+        assert_eq!(
+            normalize(r#"{"ok":false,"error":"x","code":"","details":null}"#),
+            json!({"ok": false, "error": "x", "code": UNCLASSIFIED, "details": {}})
+        );
+        assert_eq!(
+            normalize(r#"{"ok":false,"error":"x","code":"budget_exceeded","details":{"k":1}}"#),
+            json!({"ok": false, "error": "x", "code": "budget_exceeded", "details": {"k": 1}})
+        );
+        for bad in [
+            "not json",
+            "[]",
+            "3",
+            r#"{"data":1}"#,
+            r#"{"ok":"yes"}"#,
+            r#"{"ok":false}"#,
+            r#"{"ok":false,"error":3}"#,
+            r#"{"ok":false,"error":"x","code":3}"#,
+            r#"{"ok":false,"error":"x","details":[1]}"#,
+            r#"{"ok":false,"error":"x","details":"d"}"#,
+        ] {
+            let answer = normalize(bad);
+            assert_eq!(answer["ok"], false, "{bad}");
+            assert_eq!(answer["code"], "envelope_malformed", "{bad}");
+            assert_eq!(answer["details"], json!({}), "{bad}");
+            assert_eq!(
+                answer["error"],
+                "the native answer is not a valid ISH envelope"
+            );
+        }
+    }
+
+    #[test]
+    fn typed_details_follow_the_catalogue() {
+        let full = json!({"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5, "extra": 1});
+        assert_eq!(
+            typed_details("budget_exceeded", &full),
+            Some(json!({"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5}))
+        );
+        // A whole-valued float is an integer; a fractional one and a boolean are not; a missing required member is absent.
+        assert!(typed_details(
+            "budget_exceeded",
+            &json!({"reason": "r", "total_tokens": 7.0, "total_cost_usd": 1})
+        )
+        .is_some());
+        assert!(typed_details(
+            "budget_exceeded",
+            &json!({"reason": "r", "total_tokens": 7.5, "total_cost_usd": 1})
+        )
+        .is_none());
+        assert!(typed_details(
+            "budget_exceeded",
+            &json!({"reason": "r", "total_tokens": true, "total_cost_usd": 1})
+        )
+        .is_none());
+        assert!(typed_details(
+            "budget_exceeded",
+            &json!({"reason": "r", "total_tokens": 7})
+        )
+        .is_none());
+        // A mistyped optional member is dropped; the rest stay.
+        assert_eq!(
+            typed_details("approval_required", &json!({"reason": "r", "kind": 4})),
+            Some(json!({"reason": "r"}))
+        );
+        // A class with no members answers an empty object; a class's requirement is what all its codes require.
+        assert_eq!(
+            typed_details("client_closed", &json!({"x": 1})),
+            Some(json!({}))
+        );
+        assert_eq!(
+            typed_details(
+                "source_register_missing",
+                &json!({"reference": "a", "target_tool": "t"})
+            ),
+            Some(json!({"reference": "a", "target_tool": "t"}))
+        );
+        // Unknown codes and non-object details are absent, never an error.
+        assert_eq!(typed_details("no_such_code", &json!({})), None);
+        assert_eq!(typed_details("client_closed", &json!([1])), None);
+        assert_eq!(typed_details("client_closed", &Value::Null), None);
+    }
+
+    #[test]
+    fn a_code_with_all_its_members_has_typed_details() {
+        for (code, entry) in catalogue()["codes"].as_object().unwrap() {
+            let mut sample = Map::new();
+            for (name, schema) in entry["details"].as_object().unwrap() {
+                let kind = schema["type"].as_str().unwrap_or("string");
+                sample.insert(
+                    name.clone(),
+                    match kind {
+                        "integer" | "number" => json!(1),
+                        "object" => json!({}),
+                        "array" => json!([]),
+                        "boolean" => json!(true),
+                        _ => json!("s"),
+                    },
+                );
+            }
+            // Every documented member present with its kind: the class's answer is present and complete.
+            let answer = typed_details(code, &Value::Object(sample.clone()));
+            assert_eq!(answer, Some(Value::Object(sample)), "{code}");
+        }
+    }
+
+    fn call(function: impl FnOnce() -> *mut std::os::raw::c_char) -> Value {
+        let raw = function();
+        let text = unsafe { std::ffi::CStr::from_ptr(raw) }
+            .to_string_lossy()
+            .into_owned();
+        unsafe { super::super::c_api::ish_ffi_free(raw) };
+        serde_json::from_str(&text).unwrap()
+    }
+
+    #[test]
+    fn the_c_entry_points_relay_the_rust_answers() {
+        use std::ffi::CString;
+        let raw = CString::new(r#"{"ok":false,"error":"x"}"#).unwrap();
+        let answer =
+            call(|| unsafe { super::super::c_api::ish_ffi_envelope_normalize(raw.as_ptr()) });
+        assert_eq!(answer["code"], UNCLASSIFIED);
+        let answer =
+            call(|| unsafe { super::super::c_api::ish_ffi_envelope_normalize(std::ptr::null()) });
+        assert_eq!(answer["code"], "envelope_malformed");
+        let code = CString::new("budget_exceeded").unwrap();
+        let details =
+            CString::new(r#"{"reason":"r","total_tokens":1,"total_cost_usd":2}"#).unwrap();
+        let answer = call(|| unsafe {
+            super::super::c_api::ish_ffi_error_details(code.as_ptr(), details.as_ptr())
+        });
+        assert_eq!(answer["data"]["details"]["total_tokens"], 1);
+        let bad = CString::new("{").unwrap();
+        for (code, details) in [
+            (code.as_ptr(), bad.as_ptr()),
+            (std::ptr::null(), details.as_ptr()),
+            (code.as_ptr(), std::ptr::null()),
+        ] {
+            let answer =
+                call(|| unsafe { super::super::c_api::ish_ffi_error_details(code, details) });
+            assert_eq!(answer, json!({"ok": true, "data": {"details": null}}));
+        }
+    }
+}
+
+#[cfg(test)]
+mod host_value_tests {
+    use serde_json::{json, Value};
+    use std::ffi::CString;
+
+    fn answer(name: &str, value: &str) -> Value {
+        let (name, value) = (CString::new(name).unwrap(), CString::new(value).unwrap());
+        let raw =
+            unsafe { super::super::c_api::ish_ffi_union_variant(name.as_ptr(), value.as_ptr()) };
+        let text = unsafe { std::ffi::CStr::from_ptr(raw) }
+            .to_string_lossy()
+            .into_owned();
+        unsafe { super::super::c_api::ish_ffi_free(raw) };
+        serde_json::from_str(&text).unwrap()
+    }
+
+    #[test]
+    fn rust_classifies_every_json_number_literal() {
+        for (literal, kind) in [
+            ("150", "Integer53"),
+            ("-150", "Integer53"),
+            ("9007199254740991", "Integer53"),
+            ("-9007199254740991", "Integer53"),
+            ("9007199254740992", "Integer64"),
+            ("-9007199254740992", "Integer64"),
+            ("-9007199254740993", "Integer64"),
+            ("9223372036854775807", "Integer64"),
+            ("-9223372036854775808", "Integer64"),
+            ("9223372036854775808", "WideInteger"),
+            ("-9223372036854775809", "WideInteger"),
+            ("1180591620717411303424", "WideInteger"),
+            ("-1180591620717411303424", "WideInteger"),
+            ("150.0", "Float"),
+            ("1.5", "Float"),
+            ("2.5e-1", "Float"),
+            ("1e3", "Float"),
+            ("1E3", "Float"),
+        ] {
+            assert_eq!(
+                answer("JsonNumber", literal),
+                json!({"ok": true, "data": {"variant": kind}}),
+                "{literal}"
+            );
+        }
+        assert_eq!(answer("JsonNumber", "\"1\"")["code"], "invalid_argument");
+    }
+
+    #[test]
+    fn rust_decides_how_long_a_cancellation_wait_lasts() {
+        for (timeout, variant, milliseconds) in [
+            ("null", "Unlimited", 2_147_483_647u64),
+            ("0", "Limited", 0),
+            ("-0.0", "Limited", 0),
+            ("0.05", "Limited", 50),
+            ("0.0004", "Limited", 1),
+            ("2", "Limited", 2000),
+            ("1e300", "Limited", 2_147_483_647),
+            ("2147483.647", "Limited", 2_147_483_647),
+        ] {
+            assert_eq!(
+                answer("WaitTimeout", timeout),
+                json!({"ok": true, "data": {"variant": variant, "milliseconds": milliseconds}}),
+                "{timeout}"
+            );
+        }
+        for refused in [
+            "-1",
+            "-0.001",
+            "\"1\"",
+            "true",
+            "NaN",
+            "Infinity",
+            "-Infinity",
+        ] {
+            let refusal = answer("WaitTimeout", refused);
+            assert_eq!(refusal["ok"], false, "{refused}");
+            assert_eq!(refusal["code"], "invalid_argument", "{refused}");
+        }
+        assert_eq!(
+            answer("WaitTimeout", "NaN")["error"],
+            "payload contains a non-finite number (NaN or Infinity)"
+        );
+        assert_eq!(
+            answer("WaitTimeout", "-1")["error"],
+            "the timeout must be a non-negative number of seconds"
+        );
+    }
+}
+
+#[cfg(test)]
+mod storage_union_tests {
+    use super::super::c_api::union_variant;
+    use serde_json::{json, Value};
+
+    /// `ish_ffi_union_variant("StorageRequest", ..)` accepts exactly the members `host-callbacks.json` declares.
+    #[test]
+    fn storage_request_variants_match_the_host_callbacks_schema() {
+        let schema: Value =
+            serde_json::from_str(include_str!("../../schemas/host-callbacks.json")).unwrap();
+        fn defs(value: &Value) -> Option<&Value> {
+            match value {
+                Value::Object(map) => {
+                    if map.get("StorageQuery").is_some_and(Value::is_object) {
+                        return Some(value);
+                    }
+                    map.values().find_map(defs)
+                }
+                Value::Array(items) => items.iter().find_map(defs),
+                _ => None,
+            }
+        }
+        let defs = defs(&schema)
+            .expect("StorageRequest variants")
+            .as_object()
+            .unwrap();
+        let mut checked = 0;
+        for (name, variant) in defs.iter().filter(|(name, _)| name.starts_with("Storage")) {
+            let Some(properties) = variant["properties"].as_object() else {
+                continue;
+            };
+            let mut request = serde_json::Map::new();
+            for member in properties.keys() {
+                request.insert(
+                    member.clone(),
+                    if member == "op" {
+                        variant["properties"]["op"]["const"].clone()
+                    } else {
+                        json!(null)
+                    },
+                );
+            }
+            assert_eq!(
+                union_variant("StorageRequest", &Value::Object(request.clone())),
+                Ok(name.as_str()),
+                "{name}"
+            );
+            for required in variant["required"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(Value::as_str)
+                .filter(|m| *m != "op")
+            {
+                let mut missing = request.clone();
+                missing.remove(required);
+                assert!(
+                    union_variant("StorageRequest", &Value::Object(missing)).is_err(),
+                    "{name} without {required}"
+                );
+            }
+            request.insert("zz_unknown".into(), json!(1));
+            assert!(
+                union_variant("StorageRequest", &Value::Object(request)).is_err(),
+                "{name}"
+            );
+            checked += 1;
+        }
+        assert!(checked >= 7);
+    }
+}
+
+#[cfg(test)]
+mod cancellable_tests {
+    use serde_json::Value;
+
+    /// The operations whose Rust handler honours the call's cancellation token (`call_cancellation()`) are exactly
+    /// those `operation-schemas.json` marks `"cancellable": true`; the descriptor and every SDK follow that flag.
+    #[test]
+    fn the_declared_cancellable_operations_are_the_ones_that_honour_the_call_token() {
+        let schemas: Value =
+            serde_json::from_str(include_str!("../../schemas/operation-schemas.json")).unwrap();
+        let mut declared: Vec<&str> = schemas["operations"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .filter(|(_, entry)| entry["cancellable"] == true)
+            .map(|(name, _)| name.as_str())
+            .collect();
+        declared.sort_unstable();
+        assert_eq!(
+            declared,
+            [
+                "a2a.message.send",
+                "acp.serve_rpc",
+                "agent.run",
+                "data_policy.engine.check",
+                "data_policy.engine.sanitize",
+                "data_policy.engine.unmask",
+                "events.poll",
+                "mcp.server.handle",
+                "mcp.server.serve_stdio",
+                "mcp.transport.agent_tools",
+                "mcp.transport.call",
+                "mcp.transport.notify",
+                "mcp.transport.start_http",
+                "mcp.transport.start_stdio",
+                "remote_agent.run",
+                "sandbox.execute",
+                "workflow.run_step",
+            ]
+        );
+        // The entry points that take the call's token (agent runs, streams and workflow sequences are entry
+        // classes declared cancellable by the surface; these are the callback entry points).
+        let host: Value =
+            serde_json::from_str(include_str!("../../schemas/host-callbacks.json")).unwrap();
+        let mut entries: Vec<&str> = host["entry_points"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .filter(|(_, entry)| entry["cancellable"] == true)
+            .map(|(name, _)| name.as_str())
+            .collect();
+        entries.sort_unstable();
+        assert_eq!(
+            entries,
+            [
+                "ish_ffi_call_with_handlers",
+                "ish_ffi_transactional_side_effect_run",
+                "ish_ffi_workflow_callback_step_run",
+                "ish_ffi_workflow_graph_run",
+            ]
+        );
+        // The request has no native token member: cancellation is the call's, not the payload's.
+        for name in declared {
+            assert!(
+                schemas["operations"][name]["request_schema"]["properties"]
+                    .get("cancellation_token")
+                    .is_none(),
+                "{name}"
+            );
+        }
+    }
+}

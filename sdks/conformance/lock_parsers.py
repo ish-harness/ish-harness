@@ -48,6 +48,7 @@ class Decl:
     type_kind: str = ""  # class | interface | record | enum | delegate | alias | func
     path: str = ""  # C#/Java: the full owner path of a nested declaration (Outer.Inner)
     module: str = ""  # Python: the declaring module
+    default: str = ""  # Python: the default of a class-level field (optionality is read from the type, not from this)
 
 
 def split_top(text: str, sep: str = ",") -> list[str]:
@@ -126,9 +127,10 @@ def parse_python(sdk: str, line: str) -> Decl:
         elif any(last_name(b) in ("Enum", "StrEnum", "IntEnum") for b in d.bases):
             d.type_kind = "enum"
         return d
-    m = re.match(r"^(field|attribute) (\w+)\.(\w+)(?:: (.*?))?(?: = .*)?$", rest)
+    m = re.match(r"^(field|attribute) (\w+)\.(\w+)(?:: (.*?))?(?: = (.*))?$", rest)
     if m:
         d.owner, d.name, d.kind, d.ret = m.group(2), m.group(3), "field", m.group(4) or ""
+        d.default = m.group(5) or ""
         return d
     m = re.match(r"^name (\w+)(?: = (.*))?$", rest)
     if m:
@@ -238,7 +240,7 @@ def parse_go(sdk: str, line: str) -> Decl:
         body = "(" + m.group(4)
         j = close_paren(body, 0)
         d.params, d.ret = go_params(body[1:j]), body[j + 1:].strip()
-        if not d.owner and d.name.startswith("New") and len(d.name) > 3:
+        if not d.owner and d.name.startswith("New") and not d.name.endswith("Async") and len(d.name) > 3:
             d.kind, d.owner = "ctor", d.name[3:]
         else:
             d.kind = "method" if d.owner else "function"

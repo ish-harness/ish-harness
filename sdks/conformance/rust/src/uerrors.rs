@@ -4,8 +4,8 @@
 
 use crate::host::{self, client, tool_handler};
 use ish_harness::{
-    AgentHandlers, CancellationToken, DurableWorkflow, DurableWorkflowOptions, Error,
-    StreamHandler, ToolHandler,
+    AgentHandlers, Cancellation, DurableWorkflow, DurableWorkflowOptions, Error, StreamHandler,
+    ToolHandler,
 };
 use parking_lot::Mutex;
 use serde_json::{json, Value};
@@ -30,7 +30,7 @@ fn envelope_code(envelope: &Value) -> Option<&str> {
 }
 
 /// The host tool of a probe: its arguments and its own cancellation token in, the answer or the host error out.
-type ToolFn = Box<dyn Fn(&Value, &CancellationToken) -> Result<String, Error> + Send + Sync>;
+type ToolFn = Box<dyn Fn(&Value, Option<&Cancellation>) -> Result<String, Error> + Send + Sync>;
 
 /// A scripted host model and one host tool.
 struct Probe {
@@ -68,13 +68,13 @@ fn tool_request(tool: &str) -> Value {
 fn run_raw(
     probe: &Arc<Probe>,
     request: &Value,
-    cancel: Option<&CancellationToken>,
+    cancel: Option<&Cancellation>,
 ) -> Result<Value, Error> {
     let mut request = request.clone();
     let mut handlers = AgentHandlers::default();
     let tool_probe = probe.clone();
     let tool = ToolHandler::blocking(move |_name, arguments, cancel| {
-        (tool_probe.tool)(&arguments, &cancel).map(Value::String)
+        (tool_probe.tool)(&arguments, cancel).map(Value::String)
     });
     host::host_primitives(&mut request, &mut handlers, &tool, &tool)?;
     let model_probe = probe.clone();
@@ -90,7 +90,7 @@ fn run_raw(
 }
 
 /// The error envelope or `{"ok": true, ...}` of a run.
-fn run(probe: &Arc<Probe>, request: &Value, cancel: Option<&CancellationToken>) -> Value {
+fn run(probe: &Arc<Probe>, request: &Value, cancel: Option<&Cancellation>) -> Value {
     host::envelope(run_raw(probe, request, cancel))
 }
 
@@ -98,33 +98,67 @@ fn call(op: &str, payload: Value) -> Value {
     host::call_envelope(op, payload)
 }
 
+/// The typed details of a raised ApprovalRequired error as the probes compare them across SDKs.
+fn approval_details(error: Option<&Error>) -> Value {
+    let details = error
+        .and_then(|error| ish_harness::ApprovalRequiredError::try_from(error.clone()).ok())
+        .and_then(|approval| approval.typed_details().ok().flatten());
+    let Some(details) = details else {
+        return Value::Null;
+    };
+    json!({
+        "reason": details.reason,
+        "snapshot_id_present": details.snapshot_id.is_some_and(|id| !id.is_empty()),
+        "action": details.action.map(|action| json!({"name": action.name, "id": action.id, "arguments": action.arguments})),
+    })
+}
+
+/// The host tool of `host_tool_approval`: it raises the SDK's ApprovalRequired error.
+fn approval_tool() -> ToolFn {
+    Box::new(|_, _| {
+        Err(ish_harness::ApprovalRequiredError::new(
+            "Approval required: needs sign-off",
+            Some(ish_harness::ApprovalRequiredDetails {
+                kind: None,
+                reason: Some("needs sign-off".into()),
+                snapshot_id: None,
+                action: None,
+                history: None,
+                source_data: None,
+                inherited_source_data: None,
+                step_name: None,
+                state: None,
+            }),
+        )
+        .into())
+    })
+}
+
 /// `host_tool_approval`: a host tool raises the SDK's ApprovalRequired error with details
-/// `{reason: "needs sign-off"}`.
+/// `{reason: "needs sign-off"}`; the typed details of that error and of the error of a run paused by Rust's own approval
+/// gate decode alike.
 pub fn host_tool_approval() -> Value {
-    let probe = Probe::new(
-        tool_call_script("ship"),
-        Box::new(|_, _| {
-            Err(ish_harness::ApprovalRequiredError::new(
-                "Approval required: needs sign-off",
-                Some(ish_harness::ApprovalRequiredDetails {
-                    reason: Some("needs sign-off".into()),
-                    ..Default::default()
-                }),
-            )
-            .into())
-        }),
-    );
+    let probe = Probe::new(tool_call_script("ship"), approval_tool());
     let outcome = run_raw(&probe, &tool_request("ship"), None);
     let caused = outcome
         .as_ref()
         .err()
         .is_some_and(|error| error.cause().is_some());
+    let raised = outcome.as_ref().err().cloned();
     let envelope = host::envelope(outcome);
+    let mut paused_request = tool_request("ship");
+    paused_request["tools"][0]["requires_approval"] = json!(true);
+    let paused = run_raw(
+        &Probe::new(tool_call_script("ship"), approval_tool()),
+        &paused_request,
+        None,
+    );
     json!({
         "error_type": error_type(envelope_code(&envelope)),
         "code": envelope["code"],
         "message": envelope["error"],
         "cause_is_original": caused,
+        "typed_details": {"host_raised": approval_details(raised.as_ref()), "runner_paused": approval_details(paused.as_ref().err())},
     })
 }
 
@@ -168,7 +202,7 @@ pub fn host_failure_codes() -> Value {
         let mut handlers = AgentHandlers::default();
         let tool_probe = probe.clone();
         let tool = ToolHandler::blocking(move |_name, arguments, cancel| {
-            (tool_probe.tool)(&arguments, &cancel).map(Value::String)
+            (tool_probe.tool)(&arguments, cancel).map(Value::String)
         });
         let outcome =
             host::host_primitives(&mut request, &mut handlers, &tool, &tool).and_then(|()| {
@@ -194,7 +228,9 @@ pub fn host_failure_codes() -> Value {
                 }
                 host::run_agent(request, handlers, None)
             });
-        let code = outcome.err().map(|error| error.code().to_string());
+        let code = outcome
+            .err()
+            .and_then(|error| error.code().map(str::to_string));
         results.insert(
             name.into(),
             json!({"code": code, "error_type": error_type(code.as_deref())}),
@@ -231,7 +267,7 @@ pub fn stream_pull() -> Value {
         let mut handlers = AgentHandlers::default();
         let tool_probe = probe.clone();
         let tool = ToolHandler::blocking(move |_name, arguments, cancel| {
-            (tool_probe.tool)(&arguments, &cancel).map(Value::String)
+            (tool_probe.tool)(&arguments, cancel).map(Value::String)
         });
         host::host_primitives(&mut request, &mut handlers, &tool, &tool)?;
         let model_probe = probe.clone();
@@ -254,7 +290,7 @@ pub fn stream_pull() -> Value {
     let model_calls_before_first_pull = probe.model_calls.load(Ordering::SeqCst);
     let mut event_types = Vec::new();
     while let Ok(Some(event)) = stream.next() {
-        event_types.push(event.get("event_type").cloned().unwrap_or(Value::Null));
+        event_types.push(json!(event.event_type));
     }
     let _ = stream.result();
     let _ = stream.close();
@@ -271,11 +307,41 @@ pub fn stream_pull() -> Value {
     let first = stream.next();
     let events_seen = usize::from(matches!(first, Ok(Some(_))));
     let closed = stream.close().is_ok();
-    let code = |error: Option<Error>| error.map(|e| e.code().to_string());
+    let code = |error: Option<Error>| error.and_then(|e| e.code().map(str::to_string));
     let next_after_close = code(stream.next().err());
     let result_after_close = code(stream.result().err());
+    // Opening does not start the run: a close before any pull never does; a result() before any pull never does; the first pull does.
+    let lazy_probe = Probe::new(
+        tool_call_script("lookup"),
+        Box::new(|_, _| Ok("found".into())),
+    );
+    let lazy = stream_request(&lazy_probe).expect("open the agent stream");
+    let _ = lazy.close();
+    std::thread::sleep(Duration::from_millis(200));
+    let model_calls_after_close_before_pull = lazy_probe.model_calls.load(Ordering::SeqCst);
+    let lazy_probe = Probe::new(
+        tool_call_script("lookup"),
+        Box::new(|_, _| Ok("found".into())),
+    );
+    let lazy = stream_request(&lazy_probe).expect("open the agent stream");
+    std::thread::sleep(Duration::from_millis(100));
+    let model_calls_before_result = lazy_probe.model_calls.load(Ordering::SeqCst);
+    let result_before_pull = match lazy.result() {
+        Ok(None) => Value::Null,
+        _ => json!("unexpected"),
+    };
+    std::thread::sleep(Duration::from_millis(200));
+    let model_calls_after_result_before_pull = lazy_probe.model_calls.load(Ordering::SeqCst);
+    let _ = lazy.next();
+    let run_started_by_pull = lazy_probe.model_calls.load(Ordering::SeqCst) > 0;
+    let _ = lazy.close();
     json!({
         "model_calls_before_first_pull": model_calls_before_first_pull,
+        "lazy_start": {"model_calls_after_close_before_pull": model_calls_after_close_before_pull,
+                       "model_calls_before_result": model_calls_before_result,
+                       "result_before_pull": result_before_pull,
+                       "model_calls_after_result_before_pull": model_calls_after_result_before_pull,
+                       "run_started_by_pull": run_started_by_pull},
         "event_types": event_types,
         "early_stop": {"events_seen": events_seen, "closed": closed,
                        "next_after_close": next_after_close, "result_after_close": result_after_close},
@@ -293,7 +359,7 @@ pub fn cancel_code() -> Value {
         Box::new(move |_, cancel| {
             tool_started.store(true, Ordering::SeqCst);
             for _ in 0..1000 {
-                if cancel.is_cancelled() {
+                if cancel.is_some_and(|c| c.is_cancelled()) {
                     saw.store(true, Ordering::SeqCst);
                     return Err(Error::new(
                         "operation cancelled",
@@ -307,7 +373,7 @@ pub fn cancel_code() -> Value {
             Ok("never cancelled".into())
         }),
     );
-    let token = CancellationToken::new();
+    let token = Cancellation::new();
     let canceller = {
         let started = started.clone();
         let token = token.clone();
@@ -390,38 +456,138 @@ pub fn workflow_pending_raise() -> Value {
 /// `event_bus_wait`: a poll waiting on an empty subscription, cancelled mid-wait through the native cancellation
 /// token its `cancellation_token` member names (the typed request carries the raw token id).
 pub fn event_bus_wait() -> Value {
+    let client = host::client();
     let bus = call("events.create", json!({}))["data"]["handle"].clone();
-    let subscription =
-        call("events.subscribe", json!({"handle": bus}))["data"]["subscription"].clone();
-    let token = ish_core::ffi::ish_ffi_cancellation_token_create();
+    let subscription = call("events.subscribe", json!({"handle": bus}))["data"]["subscription"]
+        .as_str()
+        .map(str::to_string);
+    let cancel = Cancellation::new();
+    let trigger = cancel.clone();
     let canceller = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(100));
-        ish_core::ffi::ish_ffi_cancellation_token_cancel_id(token)
+        trigger.cancel();
     });
-    let polled = call(
-        "events.poll",
-        json!({"subscription": subscription, "wait_ms": 10_000, "cancellation_token": token}),
+    let polled = client.events_poll(
+        ish_harness::EventsPollRequest {
+            subscription,
+            wait_ms: Some(10_000),
+            ..Default::default()
+        },
+        Some(&cancel),
     );
     let _ = canceller.join();
-    ish_core::ffi::ish_ffi_cancellation_token_release(token);
     call("handle.close", json!({"handle": bus}));
-    json!({"code": polled["code"]})
+    json!({"code": polled.err().and_then(|error| error.code().map(str::to_string))})
 }
 
-/// `json_numbers`: an integer beyond 2^53 through an untyped field (an event payload), and a
-/// payload with a NaN (the SDK's non-finite marker, which it sends as a bare NaN).
-pub fn json_numbers() -> Value {
+/// `cancellation_wait`: `Cancellation::wait(timeout)` for each timeout of the case. Rust decides how long a wait lasts (a negative or
+/// non-finite timeout is its invalid_argument error, a huge one waits the longest wait); a timeout with `cancel_after` is cancelled that
+/// many seconds in, so a wait that would last days ends at once.
+pub fn cancellation_wait(test_case: &Value) -> Value {
+    let mut results = serde_json::Map::new();
+    for item in test_case["timeouts"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+    {
+        let timeout = match &item["seconds"] {
+            Value::String(_) => Some(f64::NAN),
+            seconds => seconds.as_f64(),
+        };
+        let cancellation = Cancellation::new();
+        let trigger = cancellation.clone();
+        let canceller = item["cancel_after"].as_f64().map(|after| {
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs_f64(after));
+                trigger.cancel();
+            })
+        });
+        let started = std::time::Instant::now();
+        let outcome = match cancellation.wait(timeout) {
+            Ok(cancelled) => {
+                json!({"cancelled": cancelled, "waited": started.elapsed() >= Duration::from_millis(40), "code": null, "message": null})
+            }
+            Err(error) => {
+                json!({"cancelled": null, "waited": null, "code": error.code(), "message": error.message()})
+            }
+        };
+        cancellation.cancel();
+        if let Some(canceller) = canceller {
+            let _ = canceller.join();
+        }
+        results.insert(
+            item["label"].as_str().unwrap_or_default().to_string(),
+            outcome,
+        );
+    }
+    Value::Object(results)
+}
+
+/// `json_numbers`: the case's numbers (integers of any size, a fraction) through untyped members, to Rust and back: as an event
+/// payload, and merged by Rust (`agent.request.layer`) into the request the typed response hands back. A payload with a NaN
+/// (the SDK's non-finite marker, which it sends as a bare NaN).
+pub fn json_numbers(test_case: &Value) -> Value {
+    let integers = test_case["numbers"]["integers"]
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+    let mut members = serde_json::Map::new();
+    for (name, text) in &integers {
+        let number: Value =
+            serde_json::from_str(text.as_str().unwrap_or_default()).unwrap_or(Value::Null);
+        members.insert(name.clone(), number);
+    }
+    members.insert(
+        "fraction".to_string(),
+        test_case["numbers"]["fraction"].clone(),
+    );
     let bus = call("events.create", json!({}))["data"]["handle"].clone();
     let subscription =
         call("events.subscribe", json!({"handle": bus}))["data"]["subscription"].clone();
     call(
         "events.publish",
-        json!({"handle": bus, "topic": "n", "payload": {"n": 9007199254740993u64}}),
+        json!({"handle": bus, "topic": "n", "payload": members}),
     );
     let polled = call("events.poll", json!({"subscription": subscription}));
     let message = polled["data"]["messages"][0].as_str().unwrap_or_default();
-    let exact = message.contains("9007199254740993");
-    let nan_marker = serde_json::to_value(ish_harness::Float(f64::NAN)).unwrap_or(Value::Null);
+    let exact = integers
+        .values()
+        .all(|text| message.contains(text.as_str().unwrap_or_default()));
+    let layered = call(
+        "agent.request.layer",
+        json!({"layers": [{"numbers": members}, {"other": true}]}),
+    );
+    let mut round_trip = serde_json::Map::new();
+    if let Some(seen) = layered["data"]["request"]["numbers"].as_object() {
+        for (name, value) in seen {
+            let whole = matches!(value, Value::Number(number) if !number.is_f64());
+            round_trip.insert(
+                name.clone(),
+                if whole {
+                    Value::String(value.to_string())
+                } else {
+                    value.clone()
+                },
+            );
+        }
+    }
+    let mut typed_round_trip = serde_json::Map::new();
+    if let Some(typed_integers) = test_case["numbers"]["typed_integers"].as_object() {
+        for (name, text) in typed_integers {
+            let worker_id = text.as_str().unwrap_or_default().parse::<i64>().unwrap();
+            let resp = client()
+                .runner_options_validate(ish_harness::RunnerOptionsValidateRequest {
+                    worker_id: Some(worker_id),
+                    ..Default::default()
+                })
+                .unwrap();
+            typed_round_trip.insert(
+                name.clone(),
+                Value::String(resp.worker_id.unwrap().to_string()),
+            );
+        }
+    }
+    let nan_marker = Value::String("\u{0}ish:NaN\u{0}".to_string());
     let nan = call(
         "events.publish",
         json!({"handle": bus, "topic": "n", "payload": {"n": nan_marker}}),
@@ -429,6 +595,111 @@ pub fn json_numbers() -> Value {
     call("handle.close", json!({"handle": bus}));
     json!({
         "big_integer_exact": exact,
+        "round_trip": round_trip,
+        "typed_round_trip": typed_round_trip,
         "nan": {"code": nan["code"], "message": nan["error"]},
+    })
+}
+
+/// `wire_contract`: an A2A message the history could not decode is refused by Rust (every SDK then decodes the history
+/// the same), and an error prints as Rust's message, the same text in every SDK.
+pub fn wire_contract() -> Value {
+    fn attempt(operation: &str, payload: Value) -> Result<Value, Value> {
+        host::call(operation, payload).map_err(|error| {
+            json!({
+                "refused": true,
+                "code": error.code(),
+                "message": error.message(),
+                "printed": error.to_string(),
+            })
+        })
+    }
+    fn or_not_refused(outcome: Result<Value, Value>) -> Value {
+        outcome.err().unwrap_or_else(
+            || json!({"refused": false, "code": null, "message": null, "printed": null}),
+        )
+    }
+    let handle = attempt("a2a.create", json!({})).unwrap_or_default()["handle"].clone();
+    let message = attempt(
+        "a2a.message.create",
+        json!({"handle": handle, "sender": "a", "recipient": "b", "action": "query", "payload": {"x": 1}}),
+    )
+    .unwrap_or_default()["message"]
+        .clone();
+    let without = |member: &str| {
+        let mut copy = message.clone();
+        copy.as_object_mut().map(|object| object.remove(member));
+        copy
+    };
+    let appended = attempt(
+        "a2a.message.append",
+        json!({"handle": handle, "message": message}),
+    )
+    .unwrap_or_default();
+    let no_id = attempt(
+        "a2a.message.append",
+        json!({"handle": handle, "message": without("message_id")}),
+    );
+    let no_timestamp = attempt(
+        "a2a.message.append",
+        json!({"handle": handle, "message": without("timestamp")}),
+    );
+    let history = attempt("a2a.history", json!({"handle": handle})).unwrap_or_default();
+    let unknown = attempt("a2a.history", json!({"handle": "no-such-handle"}));
+    let _ = attempt("handle.close", json!({"handle": handle}));
+    let entries = history["messages"].as_array().cloned().unwrap_or_default();
+    let run = host::client()
+        .agent_run(
+            host::agent_request(json!({"user_prompt": "go"})).expect("request"),
+            AgentHandlers {
+                model: Some(host::model_handler(|_| {
+                    Ok(json!({"content": "done", "prompt_tokens": 5, "completion_tokens": 2, "reasoning_tokens": 3}))
+                })),
+                ..Default::default()
+            },
+            None,
+        )
+        .expect("typed run");
+    let paused = ish_harness::ApprovalRequiredError::new(
+        "Approval required: sign-off",
+        Some(ish_harness::ApprovalRequiredDetails {
+            kind: None,
+            reason: Some("sign-off".into()),
+            snapshot_id: None,
+            action: Some(ish_harness::ToolInvocation {
+                name: Some("ship".into()),
+                arguments: Some(json!({"x": 1})),
+                id: Some("c1".into()),
+            }),
+            history: None,
+            source_data: None,
+            inherited_source_data: None,
+            step_name: None,
+            state: None,
+        }),
+    );
+    let action = paused
+        .typed_details()
+        .ok()
+        .flatten()
+        .and_then(|details| details.action)
+        .expect("typed action");
+    let approves = host::client()
+        .approval_actions_validate(ish_harness::ApprovalActionsValidateRequest {
+            approved_actions: Some(vec![action.clone()]),
+        })
+        .map(|answer| answer.valid == Some(true))
+        .unwrap_or(false);
+    json!({
+        "typed_run": {"reasoning_tokens": run.reasoning_tokens, "cost_estimate_complete": run.cost_estimate_complete, "verification_status": serde_json::to_value(run.verification.as_ref().map(|verification| &verification.status)).unwrap_or(Value::Null)},
+        "approval_action": {"name": action.name, "id": action.id, "arguments": action.arguments, "approves": approves},
+        "appended": appended["appended"],
+        "refused": {
+            "without_message_id": or_not_refused(no_id),
+            "without_timestamp": or_not_refused(no_timestamp),
+        },
+        "history_count": entries.len(),
+        "history_ids_are_text": entries.iter().all(|entry| entry["message_id"].as_str().is_some_and(|id| !id.is_empty())),
+        "unknown_handle": or_not_refused(unknown),
     })
 }

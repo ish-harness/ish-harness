@@ -207,7 +207,7 @@ impl SkillCatalog {
             .and_then(|skill| skill.directory.clone())
             .ok_or_else(|| format!("Skill '{name}' has no directory."))?;
         read_skill_reference(&directory.to_string_lossy(), name, relative_path)
-            .map_err(|(kind, message)| format!("{kind}: {message}"))
+            .map_err(|(_, message)| message)
     }
 
     /// Lists reference files for a directory-backed skill using the same
@@ -383,11 +383,14 @@ fn normalize_under(base: &Path, rel: &str) -> Result<PathBuf, String> {
     Ok(norm)
 }
 
+/// Read a reference file of a directory-backed skill. The failure is the stable error code of the
+/// catalogue (`permission_denied` for a path outside the skill directory, `file_not_found` for a
+/// missing file) and the bare message.
 pub fn read_skill_reference(
     skill_dir: &str,
     skill_name: &str,
     rel_path: &str,
-) -> Result<String, (String, String)> {
+) -> Result<String, (&'static str, String)> {
     let base =
         ish_data_plane::paths::canonicalize(skill_dir).unwrap_or_else(|_| PathBuf::from(skill_dir));
     let candidates = [
@@ -404,11 +407,11 @@ pub fn read_skill_reference(
                     }
                 }
             }
-            Err(msg) => return Err(("PermissionError".to_string(), msg)),
+            Err(msg) => return Err(("permission_denied", msg)),
         }
     }
     Err((
-        "FileNotFoundError".to_string(),
+        "file_not_found",
         format!(
             "Skill file '{}' not found in skill '{}'.",
             rel_path, skill_name

@@ -88,3 +88,11 @@ def test_the_language_protocol_members_are_not_features() -> None:
     have = have_from(expected)
     have["a2aclearrequest"]["calls"]["iter"] = {"blocking"}
     assert gate.gaps_for("python", expected, have, {"iter"}) == []
+
+
+def test_future_is_not_excluded_by_native_types() -> None:
+    assert "future" not in gate.NATIVE_TYPES
+    expected = want()
+    have = have_from(expected)
+    have["future"] = {"name": "Future", "fields": set(), "calls": {}}
+    assert "Future / python / type not in the description" in gate.gaps_for("python", expected, have, set())

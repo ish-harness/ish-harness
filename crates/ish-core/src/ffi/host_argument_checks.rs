@@ -59,6 +59,8 @@ const OPTION_KINDS: &[(&str, &[&str])] = &[
             "parameters",
         ],
     ),
+    // A client of an SDK that links the core in process (the Rust crate) has no native library to name: it takes no option.
+    ("linked_client", &[]),
 ];
 
 /// The model arguments given as wire values (a model name or configuration) and the host provider each is paired with.
@@ -309,6 +311,12 @@ const STATE_RULES: &[StateRule] = &[
     },
     StateRule {
         subject: "host_persistence",
+        state: "not_registered",
+        code: "host_callback_not_registered",
+        text: "host persistence hook '{name}' is not registered",
+    },
+    StateRule {
+        subject: "host_persistence",
         state: "not_implemented",
         code: "host_callback_not_registered",
         text: "host persistence does not implement {name}",
@@ -337,7 +345,7 @@ const STATE_RULES: &[StateRule] = &[
 /// subagent that is not registered, a hook the host object does not implement, a stream that is not open) and
 /// Rust raises the error: the coded failure with Rust's text, the same in every SDK. The operation always
 /// fails; a pair Rust has no error for is `invalid_argument`.
-fn require_state(args: &Value) -> Result<Value, String> {
+pub(super) fn require_state(args: &Value) -> Result<Value, String> {
     let op = "host.state.require";
     let subject = text(args, op, "subject")?;
     let state = text(args, op, "state")?;
@@ -394,6 +402,14 @@ pub(super) fn dispatch(op: &str, args: &Value) -> Option<Result<Value, String>> 
     Some(run(op, args))
 }
 
+/// Whether the host holds the text of the option `name` and that text is blank (only whitespace): a blank option is no option.
+fn is_blank(args: &Value, name: &str) -> bool {
+    args.get("values")
+        .and_then(|values| values.get(name))
+        .and_then(Value::as_str)
+        .is_some_and(|value| value.trim().is_empty())
+}
+
 fn run(op: &str, args: &Value) -> Result<Value, String> {
     match op {
         "host.value.require" => require_value(args),
@@ -425,12 +441,17 @@ fn run(op: &str, args: &Value) -> Result<Value, String> {
                 let key = key.as_str().ok_or_else(|| {
                     super::invalid_argument(format!("{op} options must be strings"))
                 })?;
-                if !allowed.contains(&key) {
+                if !allowed.contains(&key) && !is_blank(args, key) {
                     let mut names = allowed.to_vec();
                     names.sort_unstable();
                     return Err(super::invalid_argument(format!(
-                        "unknown option '{key}'; options are [{}]",
-                        names.join(", ")
+                        "unknown option '{key}'; options are [{}]{}",
+                        names.join(", "),
+                        if kind == "linked_client" {
+                            " (this SDK links the core in-process and loads no native library)"
+                        } else {
+                            ""
+                        }
                     )));
                 }
             }
@@ -541,6 +562,36 @@ mod tests {
         assert!(call(
             "host.options.validate",
             json!({"kind": "workflow", "options": ["name", "parameters"]})
+        )
+        .is_ok());
+        let error = call(
+            "host.options.validate",
+            json!({"kind": "linked_client", "options": ["native_library"]}),
+        )
+        .unwrap_err();
+        assert!(
+            error.contains("unknown option 'native_library'; options are []"),
+            "{error}"
+        );
+        assert!(error.contains("links the core in-process"), "{error}");
+        for blank in ["", "   ", "\t\n"] {
+            assert!(
+                call(
+                    "host.options.validate",
+                    json!({"kind": "linked_client", "options": ["native_library"], "values": {"native_library": blank}})
+                )
+                .is_ok(),
+                "{blank:?}"
+            );
+        }
+        assert!(call(
+            "host.options.validate",
+            json!({"kind": "linked_client", "options": ["native_library"], "values": {"native_library": "/opt/libish_core.so"}})
+        )
+        .is_err());
+        assert!(call(
+            "host.options.validate",
+            json!({"kind": "linked_client", "options": []})
         )
         .is_ok());
     }

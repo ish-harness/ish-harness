@@ -24,21 +24,23 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: darwin-arm64
+          - platform: macos-aarch64
             os: macos-15
             library: libish_core.dylib
-          - platform: linux-x64
+          - platform: linux-x86_64
             os: ubuntu-latest
             library: libish_core.so
-          - platform: linux-arm64
+          - platform: linux-aarch64
             os: ubuntu-24.04-arm
             library: libish_core.so
-          - platform: win32-x64
+          - platform: windows-x86_64
             os: windows-latest
             library: ish_core.dll
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+      - name: Generate the SDK sources (not committed)
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} sdks/generator/generate.py
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
@@ -69,6 +71,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Generate the SDK sources (not committed)
+        run: python3 sdks/generator/generate.py
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -87,6 +91,8 @@ jobs:
         working-directory: sdks/typescript
       - run: npm pack --pack-destination ../../dist
         working-directory: sdks/typescript
+        env:
+          ISH_PACKAGE_ALL_PLATFORMS: "1"
       - name: Install and exercise the assembled npm tarball
         run: |
           mkdir -p /tmp/ish-npm-smoke
@@ -110,6 +116,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Generate the SDK sources (not committed)
+        run: python3 sdks/generator/generate.py
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
@@ -117,14 +125,14 @@ jobs:
           cache-dependency-path: sdks/typescript/package-lock.json
       - uses: actions/download-artifact@v7
         with:
-          name: ish-typescript-native-linux-x64
+          name: ish-typescript-native-linux-x86_64
           path: sdks/typescript/native
       - run: npm ci
         working-directory: sdks/typescript
       - run: npm test
         working-directory: sdks/typescript
         env:
-          ISH_NATIVE_LIBRARY: ${{ github.workspace }}/sdks/typescript/native/linux-x64/libish_core.so
+          ISH_NATIVE_LIBRARY: ${{ github.workspace }}/sdks/typescript/native/linux-x86_64/libish_core.so
 
   rust:
     name: Rust format, check, and test (${{ matrix.platform }})
@@ -147,6 +155,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+      - name: Generate the SDK sources (not committed)
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} sdks/generator/generate.py
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
@@ -197,6 +207,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Generate the SDK sources (not committed)
+        run: python3 sdks/generator/generate.py
       - uses: astral-sh/setup-uv@v10.4.1
         with:
           enable-cache: true
@@ -218,6 +230,8 @@ jobs:
         python-version: ${{ fromJSON(github.ref == 'refs/heads/main' && '["3.11", "3.12", "3.13", "3.14", "3.15"]' || '["3.11", "3.13"]') }}
     steps:
       - uses: actions/checkout@v7
+      - name: Generate the SDK sources (not committed)
+        run: python3 sdks/generator/generate.py
       - uses: astral-sh/setup-uv@v10.4.1
         with:
           enable-cache: true
@@ -267,6 +281,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+      - name: Generate the SDK sources (not committed)
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} sdks/generator/generate.py
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
@@ -328,6 +344,7 @@ jobs:
           python3 sdks/conformance/check_sdk_size_budget.py
           python3 sdks/generator/check_generated.py
           python3 sdks/generator/check_glue.py
+          python3 sdks/generator/check_template_decisions.py
           python3 sdks/generator/api_lock.py
           python3 sdks/conformance/check_sdk_feature_parity.py
           python3 sdks/conformance/generated_sdks.py
@@ -376,6 +393,8 @@ jobs:
       ISH_NATIVE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
     steps:
       - uses: actions/checkout@v7
+      - name: Generate the SDK sources (not committed)
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} sdks/generator/generate.py
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
@@ -444,6 +463,8 @@ jobs:
       ISH_NATIVE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
     steps:
       - uses: actions/checkout@v7
+      - name: Generate the SDK sources (not committed)
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} sdks/generator/generate.py
       - uses: actions/download-artifact@v7
         with:
           name: ish-c-abi-${{ matrix.platform }}
@@ -488,6 +509,8 @@ jobs:
       PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v7
+      - name: Generate the SDK sources (not committed)
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} sdks/generator/generate.py
       - uses: actions/download-artifact@v7
         with:
           name: ish-c-abi-${{ matrix.platform }}
@@ -510,7 +533,7 @@ jobs:
           find . -maxdepth 4 \( -name 'hs_err_pid*.log' -o -name '*.dump*' \) -print -exec head -n 80 {} +
       - name: Export Java package and POM for clean-consumer smoke test
         run: |
-          python -c "import pathlib, shutil; src=pathlib.Path.home()/'.m2/repository/io/github/ish-harness/ish-harness/0.1.6'; dst=pathlib.Path('dist/java-package'); dst.mkdir(parents=True, exist_ok=True); [shutil.copy2(src/name, dst/name) for name in ('ish-harness-0.1.6.jar', 'ish-harness-0.1.6.pom')]"
+          python -c "import pathlib, shutil; src=pathlib.Path.home()/'.m2/repository/io/github/ish-harness/ish-harness/0.1.7'; dst=pathlib.Path('dist/java-package'); dst.mkdir(parents=True, exist_ok=True); [shutil.copy2(src/name, dst/name) for name in ('ish-harness-0.1.7.jar', 'ish-harness-0.1.7.pom')]"
       - uses: actions/upload-artifact@v6
         with:
           name: ish-java-package-${{ matrix.platform }}
@@ -551,6 +574,8 @@ jobs:
         with:
           go-version: "1.26"
           cache: false
+      - name: Generate the SDK sources (not committed)
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} sdks/generator/generate.py
       - uses: msys2/setup-msys2@v2
         if: runner.os == 'Windows'
         with:
@@ -590,6 +615,8 @@ jobs:
       PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v7
+      - name: Generate the SDK sources (not committed)
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} sdks/generator/generate.py
       - uses: actions/download-artifact@v7
         with:
           name: ish-c-abi-${{ matrix.platform }}
@@ -621,6 +648,6 @@ jobs:
           name: ish-managed-sdk-packages-${{ matrix.platform }}
           path: |
             dist/nuget/*.nupkg
-            dist/java-package/ish-harness-0.1.6.jar
+            dist/java-package/ish-harness-0.1.7.jar
           if-no-files-found: error
           retention-days: 7

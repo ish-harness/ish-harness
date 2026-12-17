@@ -141,6 +141,31 @@
       }
     },
     {
+      "id": "host_tool_numbers_keep_their_kind",
+      "kind": "tool_number_kinds",
+      "temperature": null,
+      "agent_name": "number-kinds",
+      "user_prompt": "Observe the numbers.",
+      "model_arguments": "{\"declared_integer\":150.0,\"integer\":150,\"fraction\":1.5,\"exponent\":2.5e-1,\"beyond_64\":1180591620717411303424,\"negative_beyond_64\":-1180591620717411303424,\"beyond_i64\":9223372036854775808}",
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "Numbers observed.",
+        "model_calls": 2,
+        "tool_calls": 1,
+        "tool_arguments": [
+          {
+            "declared_integer": "integer:150",
+            "integer": "integer:150",
+            "fraction": "float",
+            "exponent": "float",
+            "beyond_64": "integer:1180591620717411303424",
+            "negative_beyond_64": "integer:-1180591620717411303424",
+            "beyond_i64": "integer:9223372036854775808"
+          }
+        ]
+      }
+    },
+    {
       "id": "workflow_approval_resume_and_replay",
       "kind": "workflow_approval_resume",
       "temperature": null,
@@ -242,6 +267,8 @@
         "model_calls": 1,
         "evaluation_results": {
           "artifact_version": 2,
+          "input_sha256": "8463d0d17a04ab0ca27888ae9855c8368be9e4cba63bf71cb0e550bdbda74b44",
+          "report_sha256": "d1762e3eff8a97ba9b158baf9f3dfa83751f167548116ae5e7656ab107a3cefe",
           "total": 2,
           "passed": 1,
           "failed": 1,
@@ -280,12 +307,13 @@
         "model_calls": 1,
         "persistence_results": {
           "first_claim": {
-            "claimed": true,
-            "completed_result_json": null
+            "claimed": true
           },
           "completed_replay": {
             "claimed": false,
-            "completed_result_json": "{\"receipt\":\"RCPT-51\"}"
+            "completed_result": {
+              "receipt": "RCPT-51"
+            }
           },
           "trace_defaults": {
             "agent_name": "agent",
@@ -303,8 +331,7 @@
             "revision": 2
           },
           "snapshot_claim_conflict": {
-            "saved": false,
-            "revision": null
+            "saved": false
           },
           "workflow_default_shape_keys": [
             "step_count",
@@ -331,11 +358,8 @@
           "zero_workflow_limit_count": 0,
           "invalid_errors": {
             "capacity_negative": "capacity must be a non-negative integer in range",
-            "capacity_fractional": "capacity must be a non-negative integer in range",
             "trace_limit_negative": "limit must be a non-negative integer in range",
-            "trace_limit_fractional": "limit must be a non-negative integer in range",
-            "workflow_limit_negative": "limit must be a non-negative integer in range",
-            "workflow_limit_fractional": "limit must be a non-negative integer in range"
+            "workflow_limit_negative": "limit must be a non-negative integer in range"
           },
           "telemetry": {
             "fifo_messages": [
@@ -838,21 +862,10 @@
             "max_message_bytes": "max_message_bytes must be a non-negative integer in range",
             "max_tenant_backlog_bytes": "max_tenant_backlog_bytes must be a non-negative integer in range"
           },
-          "mailbox_fractional_errors": {
-            "max_queue_messages": "max_queue_messages must be a non-negative integer in range",
-            "max_queue_bytes": "max_queue_bytes must be a non-negative integer in range",
-            "max_message_bytes": "max_message_bytes must be a non-negative integer in range",
-            "max_tenant_backlog_bytes": "max_tenant_backlog_bytes must be a non-negative integer in range"
-          },
           "a2a_default_history_count": 0,
           "a2a_zero_capacity_history_count": 0,
           "a2a_zero_history_limit_count": 0,
           "a2a_negative_errors": {
-            "max_messages": "max_messages must be a non-negative integer in range",
-            "max_bytes": "max_bytes must be a non-negative integer in range",
-            "history_limit": "limit must be a non-negative integer in range"
-          },
-          "a2a_fractional_errors": {
             "max_messages": "max_messages must be a non-negative integer in range",
             "max_bytes": "max_bytes must be a non-negative integer in range",
             "history_limit": "limit must be a non-negative integer in range"
@@ -1270,7 +1283,6 @@
         "model_calls": 1,
         "portable_helper_results": {
           "abi_generic_sha256": "6c1d6cedf276ea3fd7486a212fd62b32fbb9ecaa4dea70545486737199dd24ed",
-          "abi_generic_unknown_error": "Unknown operation 'not.a.real.operation'",
           "bm25_tokens": [
             "aster",
             "beta_2"
@@ -1294,8 +1306,6 @@
             "reason": "denied by rule 0 matching 'secret/**'"
           },
           "permission_write_tool_allowed": true,
-          "permission_unknown_tool_allowed": null,
-          "permission_unknown_tool_explanation": null,
           "environment_max_files_one_count": 1,
           "environment_max_files_zero_count": 0,
           "environment_max_files_safe_boundary_count": 1,
@@ -1309,7 +1319,6 @@
           "context_offload_artifact_content_matches": true,
           "context_offload_rejects_negative_max_bytes": true,
           "context_offload_rejects_negative_preview_chars": true,
-          "context_offload_invalid_output_error": "output must be a string",
           "async_delegation": {
             "tool_names": [
               "launch_subagent",
@@ -1368,12 +1377,6 @@
             "sqlite_dsn": {
               "scheme": "sqlite",
               "path": "/tmp/ish-conformance.db"
-            },
-            "percentiles": {
-              "count": 4,
-              "p50": 2.0,
-              "p95": 3.0,
-              "p99": 3.0
             },
             "skill_get_directory": {
               "default_omitted": true,
@@ -1467,7 +1470,6 @@
                 }
               },
               "subagent.task.normalize": {
-                "context": null,
                 "prompt": "Review the evidence",
                 "subagent_name": ""
               },
@@ -1481,36 +1483,6 @@
               "subagent.task.format_report": {
                 "agent": "reviewer",
                 "text": "[Subagent Report stored by reference in Context: key='report' (18 chars)]\nSummary Preview:\nAll checks passed.\nUse `read_context('report')` to inspect full details as needed."
-              },
-              "approval.snapshot.prepare": {
-                "history": [
-                  {
-                    "content": "",
-                    "role": "assistant",
-                    "tool_calls": [
-                      {
-                        "arguments": {
-                          "env": "prod"
-                        },
-                        "id": "call-1",
-                        "name": "deploy"
-                      }
-                    ]
-                  }
-                ],
-                "pending_actions": [
-                  {
-                    "arguments": {
-                      "env": "prod"
-                    },
-                    "id": "call-1",
-                    "name": "deploy"
-                  }
-                ],
-                "snapshot_data": {
-                  "snapshot_id": "snap-1"
-                },
-                "status": "pending_approval"
               },
               "schema.provider.normalize": {
                 "schema": {
@@ -1632,7 +1604,15 @@
                       },
                       "type": "object"
                     },
-                    "name": "echo"
+                    "name": "echo",
+                    "parameters": {
+                      "properties": {
+                        "text": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    }
                   }
                 ]
               },
@@ -1707,8 +1687,7 @@
                   }
                 ],
                 "claimed": false,
-                "concurrency": 2,
-                "run_id": null
+                "concurrency": 2
               },
               "eval.run.record_case": {
                 "capture": {
@@ -1765,7 +1744,7 @@
                       }
                     ],
                     "input_sha256": "38ccde68fe300252f0ae2c5c29198210f9781276eb621d6ef9ad1557c4bc7585",
-                    "report_sha256": "8964ba326637a802963d00b1d5b32be819c18d6f303c57a3acfe549f707de084",
+                    "report_sha256": "4da16dcd07c60deed5d47f4ea11f30a58d2ec5b34e30ab3ab43d386c6efbc47c",
                     "source_cases": [
                       {
                         "expected": {
@@ -1809,8 +1788,7 @@
                 "provider": "openai_chat",
                 "model": "gpt-test",
                 "max_output_tokens": 123,
-                "base_url": "https://api.openai.com/v1",
-                "api_key": null
+                "base_url": "https://api.openai.com/v1"
               },
               "agent.host_runner.prepare": {
                 "host_model": false,
@@ -1824,7 +1802,6 @@
                     "timeout": 7.5
                   },
                   "secret_masker_handle": "masker_1",
-                  "system_prompt": null,
                   "tools": [
                     {
                       "name": "base"
@@ -1850,7 +1827,8 @@
                       },
                       "requires_approval": false
                     }
-                  ]
+                  ],
+                  "system_prompt": null
                 },
                 "tool_names": [
                   "lookup",
@@ -1874,7 +1852,9 @@
                 "warnings": []
               }
             }
-          }
+          },
+          "permission_unknown_tool_allowed": null,
+          "permission_unknown_tool_explanation": null
         }
       },
       "operation_probes": [
@@ -1949,20 +1929,6 @@
             "key": "report",
             "agent": "reviewer",
             "report": "All checks passed."
-          }
-        },
-        {
-          "operation": "approval.snapshot.prepare",
-          "payload": {
-            "snapshot_id": "snap-1",
-            "history": [],
-            "action": {
-              "id": "call-1",
-              "name": "deploy",
-              "arguments": {
-                "env": "prod"
-              }
-            }
           }
         },
         {
@@ -2460,7 +2426,6 @@
             "recall_memory",
             "persist_memory"
           ],
-          "cleared_value": null,
           "persisted_value": "Stored by agent",
           "store_get_search_roundtrip": true,
           "duplicate_scope_project_value": "Beta deployment target",
@@ -2791,7 +2756,6 @@
             "third"
           ],
           "a2a_correlation_count": 2,
-          "a2a_fractional_limit_rejected": true,
           "agui_sse": "event: token\ndata: {\"event_type\": \"token\", \"data\": {\"text\":\"λ\"}, \"timestamp\": 1.5}\n\n",
           "agui_default_timestamp_is_valid": true,
           "agui_invalid_event_rejected": true,
@@ -2842,20 +2806,6 @@
         "request_temperature": 0.7,
         "content": "ok",
         "model_calls": 4
-      }
-    },
-    {
-      "id": "fractional_model_options_rejected",
-      "kind": "fractional_model_options",
-      "temperature": null,
-      "fractional_model_option_probes": true,
-      "expected": {
-        "request_temperature": 0.7,
-        "model_calls": 0,
-        "model_config_errors": {
-          "retry_attempts": "ModelConfigurationError: retry_attempts must be an integer",
-          "max_output_tokens": "ModelConfigurationError: max_output_tokens must be a positive 32-bit integer"
-        }
       }
     },
     {
@@ -4213,7 +4163,6 @@
         "max_output_tokens": [
           0,
           -1,
-          1.5,
           4294967296
         ]
       },
@@ -4222,7 +4171,6 @@
         "model_calls": 0,
         "model_config_errors": {
           "max_output_tokens": [
-            "ModelConfigurationError: max_output_tokens must be a positive 32-bit integer",
             "ModelConfigurationError: max_output_tokens must be a positive 32-bit integer",
             "ModelConfigurationError: max_output_tokens must be a positive 32-bit integer",
             "ModelConfigurationError: max_output_tokens must be a positive 32-bit integer"
@@ -4248,14 +4196,7 @@
       "kind": "model_option_probes",
       "temperature": null,
       "model_option_probes": {
-        "extra_headers": [
-          [],
-          {
-            "x-bad": 1
-          }
-        ],
         "extra_body": [
-          [],
           {
             "messages": []
           }
@@ -4271,12 +4212,7 @@
         "request_temperature": 0.7,
         "model_calls": 0,
         "model_config_errors": {
-          "extra_headers": [
-            "ModelConfigurationError: extra_headers must be a JSON object of string values",
-            "ModelConfigurationError: extra header 'x-bad' must have a string value"
-          ],
           "extra_body": [
-            "ModelConfigurationError: extra_body must be a JSON object",
             "ModelConfigurationError: extra_body cannot override provider request field 'messages'"
           ],
           "anthropic_prompt_caching": [
@@ -4426,8 +4362,6 @@
         "workflow_results": {
           "max_turns_zero_rejected": true,
           "max_depth_negative_rejected": true,
-          "pass_by_reference_type_rejected": true,
-          "return_direct_type_rejected": true,
           "unknown_tool_rejected": true,
           "task_tool_rejected": true
         }
@@ -4539,8 +4473,7 @@
           {
             "name": "is_open",
             "answer": true,
-            "confidence": 0.95,
-            "probabilities": null
+            "confidence": 0.95
           },
           {
             "name": "priority",
@@ -4553,9 +4486,7 @@
           },
           {
             "name": "severity",
-            "answer": "critical",
-            "confidence": null,
-            "probabilities": null
+            "answer": "critical"
           }
         ]
       }
@@ -4675,21 +4606,15 @@
         "answers": [
           {
             "name": "is_open",
-            "answer": true,
-            "confidence": null,
-            "probabilities": null
+            "answer": true
           },
           {
             "name": "priority",
-            "answer": "high",
-            "confidence": null,
-            "probabilities": null
+            "answer": "high"
           },
           {
             "name": "severity",
-            "answer": "critical",
-            "confidence": null,
-            "probabilities": null
+            "answer": "critical"
           }
         ]
       }
@@ -4809,21 +4734,15 @@
         "answers": [
           {
             "name": "is_open",
-            "answer": true,
-            "confidence": null,
-            "probabilities": null
+            "answer": true
           },
           {
             "name": "priority",
-            "answer": "high",
-            "confidence": null,
-            "probabilities": null
+            "answer": "high"
           },
           {
             "name": "severity",
-            "answer": "critical",
-            "confidence": null,
-            "probabilities": null
+            "answer": "critical"
           }
         ]
       }
@@ -4933,21 +4852,15 @@
         "answers": [
           {
             "name": "is_open",
-            "answer": true,
-            "confidence": null,
-            "probabilities": null
+            "answer": true
           },
           {
             "name": "priority",
-            "answer": "high",
-            "confidence": null,
-            "probabilities": null
+            "answer": "high"
           },
           {
             "name": "severity",
-            "answer": "critical",
-            "confidence": null,
-            "probabilities": null
+            "answer": "critical"
           }
         ]
       }
@@ -5041,21 +4954,15 @@
         "answers": [
           {
             "name": "is_open",
-            "answer": true,
-            "confidence": null,
-            "probabilities": null
+            "answer": true
           },
           {
             "name": "priority",
-            "answer": "high",
-            "confidence": null,
-            "probabilities": null
+            "answer": "high"
           },
           {
             "name": "severity",
-            "answer": "critical",
-            "confidence": null,
-            "probabilities": null
+            "answer": "critical"
           }
         ]
       }
@@ -5149,21 +5056,15 @@
         "answers": [
           {
             "name": "is_open",
-            "answer": true,
-            "confidence": null,
-            "probabilities": null
+            "answer": true
           },
           {
             "name": "priority",
-            "answer": "high",
-            "confidence": null,
-            "probabilities": null
+            "answer": "high"
           },
           {
             "name": "severity",
-            "answer": "critical",
-            "confidence": null,
-            "probabilities": null
+            "answer": "critical"
           }
         ]
       }
@@ -5435,8 +5336,7 @@
           {
             "name": "is_open",
             "answer": true,
-            "confidence": 0.95,
-            "probabilities": null
+            "confidence": 0.95
           },
           {
             "name": "priority",
@@ -5449,9 +5349,7 @@
           },
           {
             "name": "severity",
-            "answer": "critical",
-            "confidence": null,
-            "probabilities": null
+            "answer": "critical"
           }
         ]
       }
@@ -5617,8 +5515,7 @@
           {
             "name": "is_open",
             "answer": true,
-            "confidence": 0.95,
-            "probabilities": null
+            "confidence": 0.95
           },
           {
             "name": "priority",
@@ -5631,9 +5528,7 @@
           },
           {
             "name": "severity",
-            "answer": "critical",
-            "confidence": null,
-            "probabilities": null
+            "answer": "critical"
           }
         ]
       }
@@ -5844,49 +5739,6 @@
       }
     },
     {
-      "kind": "model_decisions_api",
-      "provider": "openai",
-      "model": "gpt-decisions-conformance",
-      "temperature": null,
-      "retry_attempts": 1.5,
-      "input": "Ticket 418 is open, has high priority, and is critical severity.",
-      "questions": [
-        {
-          "type": "predicate",
-          "name": "is_open",
-          "instructions": "Is the ticket open?"
-        },
-        {
-          "type": "choice",
-          "name": "priority",
-          "instructions": "Choose the priority.",
-          "choices": [
-            "high",
-            "low"
-          ]
-        },
-        {
-          "type": "score",
-          "name": "severity",
-          "instructions": "Choose the severity.",
-          "levels": [
-            "low",
-            "medium",
-            "critical"
-          ]
-        }
-      ],
-      "id": "model_decisions_api_fractional_retries_rejected",
-      "expected": {
-        "model_calls": 0,
-        "request_temperature": null,
-        "request_temperatures": [],
-        "request_models": [],
-        "request_paths": [],
-        "error": true
-      }
-    },
-    {
       "id": "speculative_readonly_prefetch",
       "kind": "speculative_prefetch",
       "provider": "openai_chat",
@@ -5915,31 +5767,6 @@
       "id": "otel_exporter_preset_resolution",
       "kind": "otel_exporter_preset_resolution",
       "temperature": null,
-      "otel_requests": [
-        {
-          "headers": {}
-        },
-        {
-          "preset": "langfuse",
-          "langfuse_host": "https://traces.example///",
-          "api_key": "public",
-          "secret_key": "secret",
-          "headers": {
-            "x-custom": "kept"
-          }
-        },
-        {
-          "preset": "langtrace",
-          "endpoint": "https://custom.example/v1/traces",
-          "api_key": "trace-token",
-          "headers": {
-            "x-custom": "kept"
-          }
-        },
-        {
-          "preset": "phoenix"
-        }
-      ],
       "otel_lifecycle_contexts": [
         {
           "event": "after_model",
@@ -6007,45 +5834,6 @@
       ],
       "expected": {
         "request_temperature": 0.7,
-        "otel_resolution": [
-          {
-            "endpoint": "http://localhost:4318/v1/traces",
-            "headers": {}
-          },
-          {
-            "endpoint": "https://traces.example/api/public/otel/v1/traces",
-            "headers": {
-              "x-custom": "kept",
-              "Authorization": "Basic cHVibGljOnNlY3JldA=="
-            }
-          },
-          {
-            "endpoint": "https://custom.example/v1/traces",
-            "headers": {
-              "x-custom": "kept",
-              "x-api-key": "trace-token"
-            }
-          },
-          {
-            "endpoint": "http://localhost:6006/v1/traces",
-            "headers": {}
-          }
-        ],
-        "otel_wrapper_resolution": {
-          "endpoint": "https://api.langtrace.ai/api/trace",
-          "headers": {
-            "x-custom": "kept",
-            "x-api-key": "trace-token"
-          }
-        },
-        "otel_network_export": {
-          "request_count": 1,
-          "content_type": "application/json",
-          "custom_header": "kept",
-          "service_name": "conformance-otel-network",
-          "span_count": 1,
-          "span_name": "model:gpt-4.1"
-        },
         "otel_metrics_snapshot": {
           "calls": {
             "model": 1,
@@ -6174,9 +5962,7 @@
             "keepalive_seconds": 15.0,
             "max_body_bytes": 1048576,
             "port": 8000,
-            "public_base_url": null,
-            "request_timeout_seconds": 15.0,
-            "webhook_url": null
+            "request_timeout_seconds": 15.0
           },
           "bind_negative_handler_timeout_rejected": true,
           "bind_resolved": {
@@ -6187,9 +5973,7 @@
             "keepalive_seconds": 15.0,
             "max_body_bytes": 0,
             "port": 0,
-            "public_base_url": null,
-            "request_timeout_seconds": 15.0,
-            "webhook_url": null
+            "request_timeout_seconds": 15.0
           },
           "mcp_default_identity": "ish-mcp-server",
           "missing_tool_code": {
@@ -6248,21 +6032,21 @@
           },
           "route_health": {
             "action": "health",
-            "prompt": null,
             "ndjson": false,
-            "topic": null,
-            "snapshot_id": null,
             "approved": false,
             "feedback": null,
-            "path": null
+            "path": null,
+            "prompt": null,
+            "snapshot_id": null,
+            "topic": null
           },
           "route_run": {
             "action": "run",
             "prompt": "hello",
             "ndjson": false,
+            "approved": false,
             "topic": null,
             "snapshot_id": null,
-            "approved": false,
             "feedback": null,
             "path": null
           },
@@ -6270,51 +6054,51 @@
             "action": "stream",
             "prompt": "hello world",
             "ndjson": true,
+            "approved": false,
             "topic": null,
             "snapshot_id": null,
-            "approved": false,
             "feedback": null,
             "path": null
           },
           "route_events": {
             "action": "events",
-            "prompt": null,
             "ndjson": false,
             "topic": "agent/done",
-            "snapshot_id": null,
             "approved": false,
             "feedback": null,
-            "path": null
+            "path": null,
+            "prompt": null,
+            "snapshot_id": null
           },
           "route_lookup": {
             "action": "approval_lookup",
-            "prompt": null,
             "ndjson": false,
-            "topic": null,
             "snapshot_id": "snap-1",
             "approved": false,
+            "prompt": null,
+            "topic": null,
             "feedback": null,
             "path": null
           },
           "route_resume": {
             "action": "approval_resume",
-            "prompt": null,
             "ndjson": false,
-            "topic": null,
             "snapshot_id": "snap-2",
             "approved": false,
             "feedback": "retry",
+            "prompt": null,
+            "topic": null,
             "path": null
           },
           "route_not_found": {
             "action": "not_found",
-            "prompt": null,
             "ndjson": false,
+            "approved": false,
+            "path": "/missing",
+            "prompt": null,
             "topic": null,
             "snapshot_id": null,
-            "approved": false,
-            "feedback": null,
-            "path": "/missing"
+            "feedback": null
           },
           "invalid_enum_error": "Unsupported stream format 'bogus'",
           "invalid_route_body_rejected": true,
@@ -6460,7 +6244,6 @@
         "model_calls": 1,
         "portable_helper_results": {
           "abi_generic_sha256": "6c1d6cedf276ea3fd7486a212fd62b32fbb9ecaa4dea70545486737199dd24ed",
-          "abi_generic_unknown_error": "Unknown operation 'not.a.real.operation'",
           "bm25_tokens": [
             "aster",
             "beta_2"
@@ -6484,8 +6267,6 @@
             "reason": "denied by rule 0 matching 'secret/**'"
           },
           "permission_write_tool_allowed": true,
-          "permission_unknown_tool_allowed": null,
-          "permission_unknown_tool_explanation": null,
           "environment_max_files_one_count": 1,
           "environment_max_files_zero_count": 0,
           "environment_max_files_safe_boundary_count": 1,
@@ -6499,7 +6280,6 @@
           "context_offload_artifact_content_matches": true,
           "context_offload_rejects_negative_max_bytes": true,
           "context_offload_rejects_negative_preview_chars": true,
-          "context_offload_invalid_output_error": "output must be a string",
           "centralized_ops": {
             "skill_activation": {
               "name": "release",
@@ -6522,12 +6302,6 @@
             "sqlite_dsn": {
               "scheme": "sqlite",
               "path": "/tmp/ish-conformance.db"
-            },
-            "percentiles": {
-              "count": 4,
-              "p50": 2.0,
-              "p95": 3.0,
-              "p99": 3.0
             },
             "skill_get_directory": {
               "default_omitted": true,
@@ -6569,7 +6343,9 @@
             "branch_a_calls": 1,
             "branch_b_calls": 1,
             "draft_calls": 2
-          }
+          },
+          "permission_unknown_tool_allowed": null,
+          "permission_unknown_tool_explanation": null
         }
       },
       "operation_probes": [
@@ -6612,7 +6388,6 @@
         "model_calls": 1,
         "portable_helper_results": {
           "abi_generic_sha256": "6c1d6cedf276ea3fd7486a212fd62b32fbb9ecaa4dea70545486737199dd24ed",
-          "abi_generic_unknown_error": "Unknown operation 'not.a.real.operation'",
           "bm25_tokens": [
             "aster",
             "beta_2"
@@ -6636,8 +6411,6 @@
             "reason": "denied by rule 0 matching 'secret/**'"
           },
           "permission_write_tool_allowed": true,
-          "permission_unknown_tool_allowed": null,
-          "permission_unknown_tool_explanation": null,
           "environment_max_files_one_count": 1,
           "environment_max_files_zero_count": 0,
           "environment_max_files_safe_boundary_count": 1,
@@ -6651,7 +6424,6 @@
           "context_offload_artifact_content_matches": true,
           "context_offload_rejects_negative_max_bytes": true,
           "context_offload_rejects_negative_preview_chars": true,
-          "context_offload_invalid_output_error": "output must be a string",
           "centralized_ops": {
             "skill_activation": {
               "name": "release",
@@ -6674,12 +6446,6 @@
             "sqlite_dsn": {
               "scheme": "sqlite",
               "path": "/tmp/ish-conformance.db"
-            },
-            "percentiles": {
-              "count": 4,
-              "p50": 2.0,
-              "p95": 3.0,
-              "p99": 3.0
             },
             "skill_get_directory": {
               "default_omitted": true,
@@ -6741,7 +6507,9 @@
               "replay_status": "completed",
               "replay_added_calls": 0
             }
-          }
+          },
+          "permission_unknown_tool_allowed": null,
+          "permission_unknown_tool_explanation": null
         }
       },
       "operation_probes": [
@@ -7276,9 +7044,9 @@
             ]
           },
           "agent_options_invalid": {
-            "code": null,
+            "code": "unclassified_error",
             "error": "context_window_tokens must be a positive integer or None",
-            "error_type": "IshError"
+            "error_type": "Unclassified"
           },
           "agent_options_named": {
             "agent_name": "planner",
@@ -7293,21 +7061,19 @@
           "approved_action_index_hit": {
             "index": 1
           },
-          "approved_action_index_miss": {
-            "index": null
-          },
+          "approved_action_index_miss": {},
           "approved_actions_invalid": {
-            "code": null,
+            "code": "unclassified_error",
             "error": "approved_actions entries require a string name and object arguments",
-            "error_type": "IshError"
+            "error_type": "Unclassified"
           },
           "approved_actions_valid": {
             "valid": true
           },
           "checkpoint_controls_invalid": {
-            "code": null,
+            "code": "unclassified_error",
             "error": "checkpoint_run_id is required when resume_checkpoint or execution_fingerprint is set",
-            "error_type": "IshError"
+            "error_type": "Unclassified"
           },
           "checkpoint_controls_valid": {
             "valid": true
@@ -7316,9 +7082,9 @@
             "fingerprint": "e474a8c97fcaebe9abd81b3d29f1428e9a6e6f46ca44b022eaf339e0497b4b28"
           },
           "checkpoint_fingerprint_missing": {
-            "code": null,
+            "code": "unclassified_error",
             "error": "Checkpointing an arbitrary Python model requires an explicit execution_fingerprint",
-            "error_type": "IshError"
+            "error_type": "Unclassified"
           },
           "execution_metadata_explicit": {
             "mutates": true,
@@ -7326,13 +7092,12 @@
             "read_only": false
           },
           "execution_metadata_invalid": {
-            "code": null,
+            "code": "unclassified_error",
             "error": "read_only must be a boolean or None",
-            "error_type": "IshError"
+            "error_type": "Unclassified"
           },
           "execution_metadata_read_only": {
             "mutates": false,
-            "parallel_safe": null,
             "read_only": true
           },
           "host_runner_host_model": {
@@ -7371,17 +7136,15 @@
             }
           },
           "operation_tool_request_recursive": {
-            "code": null,
+            "code": "unclassified_error",
             "error": "agent.run cannot recursively invoke itself as a tool",
-            "error_type": "IshError"
+            "error_type": "Unclassified"
           },
-          "operation_tool_result_json": {
-            "text": null
-          },
+          "operation_tool_result_json": {},
           "operation_tool_result_missing_field": {
-            "code": null,
+            "code": "unclassified_error",
             "error": "Core tool operation omitted text result field 'output'",
-            "error_type": "IshError"
+            "error_type": "Unclassified"
           },
           "operation_tool_result_text": {
             "text": "hello"
@@ -7420,9 +7183,9 @@
             "trace_id": "trace-plan"
           },
           "resume_plan_consumed": {
-            "code": null,
+            "code": "unclassified_error",
             "error_contains": "not resumable",
-            "error_type": "IshError"
+            "error_type": "Unclassified"
           },
           "resume_plan_rejected": {
             "actions": [],
@@ -7441,9 +7204,9 @@
             "trace_id": "tr_default"
           },
           "runner_options_invalid": {
-            "code": null,
+            "code": "unclassified_error",
             "error": "timeout must be a positive finite number",
-            "error_type": "IshError"
+            "error_type": "Unclassified"
           },
           "runner_options_valid": {
             "valid": true,
@@ -7457,20 +7220,22 @@
             "keepalive_seconds": 15.0,
             "max_body_bytes": 1048576,
             "port": 8000,
-            "public_base_url": null,
-            "request_timeout_seconds": 15.0,
-            "webhook_url": null
+            "request_timeout_seconds": 15.0
           },
           "structured_json_fenced": {
-            "json": "{\"status\": \"ok\"}"
+            "value": {
+              "status": "ok"
+            }
           },
           "structured_json_plain": {
-            "json": "{\"a\": 1}"
+            "value": {
+              "a": 1
+            }
           },
           "tool_names_duplicate": {
-            "code": null,
+            "code": "unclassified_error",
             "error": "Duplicate tool name: search",
-            "error_type": "IshError"
+            "error_type": "Unclassified"
           },
           "tool_names_valid": {
             "valid": true
@@ -7833,10 +7598,7 @@
           "acp_turn_from_id": {
             "id": "req-9",
             "jsonrpc": "2.0",
-            "result": {
-              "response": null,
-              "sessionId": null
-            }
+            "result": {}
           },
           "acp_turn_from_request": {
             "id": 41,
@@ -7852,22 +7614,18 @@
             "text": "Job 'job-1' (worker) is still RUNNING. (Elapsed: 23.0s)"
           },
           "async_job_name_blank": {
-            "code": null,
+            "code": "unclassified_error",
             "error": "subagent name must not be blank",
-            "error_type": "IshError"
+            "error_type": "Unclassified"
           },
           "async_job_name_valid": {
             "valid": true
           },
-          "forged_secret_absent": {
-            "path": null
-          },
+          "forged_secret_absent": {},
           "forged_secret_found": {
             "path": "args[1].token"
           },
-          "forged_secret_opaque": {
-            "path": null
-          },
+          "forged_secret_opaque": {},
           "http_ndjson_chunk": {
             "record": "b\r\n{\"t\":\"é\"}\n\r\n"
           },
@@ -8130,8 +7888,8 @@
           "fields": [
             "step.status",
             "step.step_key",
-            "step.input_json",
-            "step.output_json",
+            "step.input",
+            "step.output",
             "step.error"
           ]
         },
@@ -8201,23 +7959,35 @@
           "payload": {
             "name": "fetch",
             "step_key": "k1",
-            "input_json": "{\"a\":1}"
+            "input": {
+              "a": 1
+            }
           }
         },
         {
           "key": "step_input_reordered_matches",
           "operation": "workflow.step_input_matches",
           "payload": {
-            "stored_json": "{\"a\":1,\"b\":2}",
-            "current_json": "{\"b\":2,\"a\":1}"
+            "stored": {
+              "a": 1,
+              "b": 2
+            },
+            "current": {
+              "b": 2,
+              "a": 1
+            }
           }
         },
         {
           "key": "step_input_changed",
           "operation": "workflow.step_input_matches",
           "payload": {
-            "stored_json": "{\"a\":1}",
-            "current_json": "{\"a\":2}"
+            "stored": {
+              "a": 1
+            },
+            "current": {
+              "a": 2
+            }
           }
         }
       ],
@@ -8263,9 +8033,9 @@
             "status": "completed"
           },
           "run_step_rejects_agent_run": {
-            "code": null,
+            "code": "unclassified_error",
             "error": "Workflow step cannot recursively invoke agent.run or workflow.run_step",
-            "error_type": "IshError"
+            "error_type": "Unclassified"
           },
           "run_step_replay": {
             "output": {
@@ -8283,15 +8053,16 @@
             "matches": true
           },
           "step_result_completed": {
-            "step.error": null,
-            "step.input_json": "{\"q\":\"a\"}",
-            "step.output_json": "{\"rows\":2}",
+            "step.input": {
+              "q": "a"
+            },
+            "step.output": {
+              "rows": 2
+            },
             "step.status": "completed",
             "step.step_key": "fetch-0"
           },
-          "step_result_missing": {
-            "step": null
-          }
+          "step_result_missing": {}
         }
       }
     },
@@ -8498,9 +8269,9 @@
             "snapshot_id": "snap-next"
           },
           "reapproval_claim_released": {
-            "code": null,
+            "code": "unclassified_error",
             "error_contains": "no longer owned",
-            "error_type": "IshError"
+            "error_type": "Unclassified"
           },
           "reapproval_resume_plan": {
             "actions": [
@@ -8547,8 +8318,7 @@
                     "duration_ms": 12.5,
                     "entity_type": "model",
                     "name": "model:gpt-4.1",
-                    "output_json": "{\"content\":\"ok\"}",
-                    "parent_span_id": null,
+                    "output_text": "{\"content\":\"ok\"}",
                     "span_id": "span-a",
                     "status": "completed",
                     "trace_id": "trace-a"
@@ -8557,7 +8327,6 @@
                     "duration_ms": 2.0,
                     "entity_type": "tool",
                     "name": "tool:lookup",
-                    "output_json": null,
                     "parent_span_id": "span-a",
                     "span_id": "span-b",
                     "status": "completed",
@@ -8767,7 +8536,7 @@
         },
         {
           "key": "mailbox_close",
-          "operation": "events.durable_mailbox.close",
+          "operation": "handle.close",
           "payload": {
             "handle": "$ref:mailbox.handle"
           }
@@ -9055,23 +8824,21 @@
           "disk_blob_purge": {
             "purged": true
           },
-          "guardrails_clean": {
-            "violation": null
-          },
+          "guardrails_clean": {},
           "guardrails_violation": {
             "violation": {
               "message": "Content Policy Violation: Keyword 'password' is not permitted.",
               "stage": "tool_output",
-              "violation_type": "ValueError"
+              "violation_type": "content_policy"
             }
           },
           "mailbox_close": {
             "closed": true
           },
           "mailbox_send_after_close": {
-            "code": null,
+            "code": "unclassified_error",
             "error": "Invalid durable mailbox handle",
-            "error_type": "IshError"
+            "error_type": "Unclassified"
           },
           "policy_sanitized": {
             "sanitized": {
@@ -9087,9 +8854,9 @@
             "output": "1: sandbox note"
           },
           "sandbox_resolve_escape": {
-            "code": null,
+            "code": "unclassified_error",
             "error_contains": "Access denied",
-            "error_type": "IshError"
+            "error_type": "Unclassified"
           },
           "sandbox_write": {
             "output": "Successfully wrote 12 characters to 'notes/a.txt'."
@@ -9402,7 +9169,7 @@
         },
         {
           "key": "close",
-          "operation": "mcp.transport.close",
+          "operation": "handle.close",
           "payload": {
             "handle": "$ref:client.handle"
           },
@@ -9526,7 +9293,6 @@
           },
           "opened": {
             "created": true,
-            "db_path": null,
             "memory": true,
             "wal_mode": "Memory"
           },
@@ -9537,7 +9303,6 @@
           },
           "reused": {
             "created": false,
-            "db_path": null,
             "memory": true,
             "wal_mode": "Memory"
           }
@@ -9556,7 +9321,25 @@
           "error_type": "ApprovalRequired",
           "code": "approval_required",
           "message": "Approval required: needs sign-off",
-          "cause_is_original": true
+          "cause_is_original": true,
+          "typed_details": {
+            "host_raised": {
+              "reason": "needs sign-off",
+              "snapshot_id_present": false,
+              "action": null
+            },
+            "runner_paused": {
+              "reason": "Action 'ship' requires manual approval",
+              "snapshot_id_present": true,
+              "action": {
+                "name": "ship",
+                "id": "call_1",
+                "arguments": {
+                  "value": "x"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -9570,6 +9353,13 @@
         "model_calls": 1,
         "stream_pull_results": {
           "model_calls_before_first_pull": 0,
+          "lazy_start": {
+            "model_calls_after_close_before_pull": 0,
+            "model_calls_before_result": 0,
+            "model_calls_after_result_before_pull": 0,
+            "run_started_by_pull": true,
+            "result_before_pull": null
+          },
           "event_types": [
             "tool_start",
             "tool_end",
@@ -9633,18 +9423,168 @@
       }
     },
     {
+      "id": "cancellation_wait_timeouts_are_rust_decided",
+      "kind": "cancellation_wait",
+      "temperature": null,
+      "timeouts": [
+        {
+          "label": "zero",
+          "seconds": 0
+        },
+        {
+          "label": "fifty_ms",
+          "seconds": 0.05
+        },
+        {
+          "label": "negative",
+          "seconds": -1
+        },
+        {
+          "label": "nan",
+          "seconds": "nan"
+        },
+        {
+          "label": "huge",
+          "seconds": 1e+300,
+          "cancel_after": 0.05
+        },
+        {
+          "label": "none",
+          "seconds": null,
+          "cancel_after": 0.05
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "cancellation_wait_results": {
+          "zero": {
+            "cancelled": false,
+            "waited": false,
+            "code": null,
+            "message": null
+          },
+          "fifty_ms": {
+            "cancelled": false,
+            "waited": true,
+            "code": null,
+            "message": null
+          },
+          "negative": {
+            "cancelled": null,
+            "waited": null,
+            "code": "invalid_argument",
+            "message": "the timeout must be a non-negative number of seconds"
+          },
+          "nan": {
+            "cancelled": null,
+            "waited": null,
+            "code": "invalid_argument",
+            "message": "payload contains a non-finite number (NaN or Infinity)"
+          },
+          "huge": {
+            "cancelled": true,
+            "waited": true,
+            "code": null,
+            "message": null
+          },
+          "none": {
+            "cancelled": true,
+            "waited": true,
+            "code": null,
+            "message": null
+          }
+        }
+      }
+    },
+    {
       "id": "json_numbers_are_exact_and_nan_is_rejected_by_rust",
       "kind": "json_numbers",
       "temperature": null,
+      "numbers": {
+        "integers": {
+          "beyond_53": "9007199254740993",
+          "beyond_i64": "9223372036854775808",
+          "beyond_64": "1180591620717411303424",
+          "negative_beyond_64": "-1180591620717411303424"
+        },
+        "typed_integers": {
+          "beyond_53": "9007199254740993",
+          "i64_max": "9223372036854775807",
+          "i64_min": "-9223372036854775808"
+        },
+        "fraction": 123456789012.375
+      },
       "expected": {
         "request_temperature": 0.7,
         "content": "ok",
         "model_calls": 1,
         "json_numbers_results": {
           "big_integer_exact": true,
+          "round_trip": {
+            "beyond_53": "9007199254740993",
+            "beyond_i64": "9223372036854775808",
+            "beyond_64": "1180591620717411303424",
+            "negative_beyond_64": "-1180591620717411303424",
+            "fraction": 123456789012.375
+          },
+          "typed_round_trip": {
+            "beyond_53": "9007199254740993",
+            "i64_max": "9223372036854775807",
+            "i64_min": "-9223372036854775808"
+          },
           "nan": {
             "code": "invalid_argument",
             "message": "payload contains a non-finite number (NaN or Infinity)"
+          }
+        }
+      }
+    },
+    {
+      "id": "wire_contract_messages_decode_and_errors_print_identically",
+      "kind": "wire_contract",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "wire_contract_results": {
+          "appended": true,
+          "refused": {
+            "without_message_id": {
+              "refused": true,
+              "code": "invalid_argument",
+              "message": "A2A message needs a string message_id",
+              "printed": "A2A message needs a string message_id"
+            },
+            "without_timestamp": {
+              "refused": true,
+              "code": "invalid_argument",
+              "message": "A2A message needs a numeric timestamp",
+              "printed": "A2A message needs a numeric timestamp"
+            }
+          },
+          "history_count": 1,
+          "history_ids_are_text": true,
+          "unknown_handle": {
+            "refused": true,
+            "code": "unclassified_error",
+            "message": "Invalid A2A log handle",
+            "printed": "Invalid A2A log handle"
+          },
+          "approval_action": {
+            "name": "ship",
+            "id": "c1",
+            "arguments": {
+              "x": 1
+            },
+            "approves": true
+          },
+          "typed_run": {
+            "reasoning_tokens": 3,
+            "cost_estimate_complete": true,
+            "verification_status": "not_configured"
           }
         }
       }
@@ -9916,9 +9856,7 @@
         "model_calls": 1,
         "operation_sequence_results": {
           "sandbox_default": {
-            "default_timeout": 30.0,
-            "max_cpu_seconds": null,
-            "max_memory_bytes": null
+            "default_timeout": 30.0
           },
           "sandbox_set": {
             "default_timeout": 0.5,
@@ -10102,7 +10040,9 @@
           "operation": "server.notify_webhook",
           "payload": {
             "url": "http://127.0.0.1:9/hook",
-            "payload": {},
+            "snapshot_id": "s",
+            "reason": "r",
+            "action": {},
             "max_redirects": 99,
             "allow_private_hosts": true
           },
@@ -10158,7 +10098,7 @@
           "payload": {
             "handle": "$ref:context.handle",
             "key": "gone",
-            "text": "x"
+            "content": "x"
           },
           "expect_error": "Key 'gone' not found in context store"
         },
@@ -10210,17 +10150,21 @@
           "key": "acp_turn_failed",
           "operation": "acp.complete_turn",
           "payload": {
-            "id_json": "7",
+            "id": 7,
             "session_id": "sess_1",
             "response": null,
-            "error": "{\"type\":\"ValueError\",\"message\":\"boom\",\"code\":\"invalid_argument\"}"
+            "error": {
+              "type": "ValueError",
+              "message": "boom",
+              "code": "invalid_argument"
+            }
           }
         },
         {
           "key": "acp_turn_failed_text",
           "operation": "acp.complete_turn",
           "payload": {
-            "id_json": "8",
+            "id": 8,
             "session_id": "sess_1",
             "response": null,
             "error": "plain failure"
@@ -10506,14 +10450,11 @@
         "model_calls": 1,
         "operation_sequence_results": {
           "sandbox_defaults": {
-            "default_timeout": 30.0,
-            "max_cpu_seconds": null,
-            "max_memory_bytes": null
+            "default_timeout": 30.0
           },
           "process_sandbox": {
             "default_timeout": 0.5,
-            "max_cpu_seconds": 15,
-            "max_memory_bytes": null
+            "max_cpu_seconds": 15
           },
           "process_sandbox_echo": {
             "output": "hi\n[exit_code: 0]"
@@ -10528,11 +10469,10 @@
           },
           "model_missing_api_key": {
             "error": "ModelConfigurationError: no API key for provider 'gemini': pass api_key or set GEMINI_API_KEY",
-            "code": null,
-            "error_type": "IshError"
+            "code": "unclassified_error",
+            "error_type": "Unclassified"
           },
           "provider_normalize_reads_no_env": {
-            "api_key": null,
             "model": "gemini-2.5-flash"
           },
           "host_persistence_no_hooks": {
@@ -10578,19 +10518,6 @@
               "model": "gemini-2.5-flash"
             },
             "timeout": 0
-          },
-          "expect_error": true
-        },
-        {
-          "key": "run_worker_id_not_integer",
-          "operation": "agent.run",
-          "payload": {
-            "user_prompt": "hi",
-            "model_config": {
-              "provider": "gemini",
-              "model": "gemini-2.5-flash"
-            },
-            "worker_id": 1.5
           },
           "expect_error": true
         },
@@ -10778,13 +10705,8 @@
         "operation_sequence_results": {
           "run_timeout_not_positive": {
             "error": "timeout must be a positive finite number",
-            "code": null,
-            "error_type": "IshError"
-          },
-          "run_worker_id_not_integer": {
-            "error": "worker_id must be an integer or None",
-            "code": null,
-            "error_type": "IshError"
+            "code": "unclassified_error",
+            "error_type": "Unclassified"
           },
           "plan_skill_and_context_prompt": {
             "request.system_prompt": "Base.\n\nKnown context.\n\nUse the skills."
@@ -10808,8 +10730,8 @@
           },
           "cancelled_again": {
             "error_contains": "is not running; current status is cancelled",
-            "code": null,
-            "error_type": "IshError"
+            "code": "unclassified_error",
+            "error_type": "Unclassified"
           },
           "late_result": {
             "job.status": "cancelled",
@@ -10821,8 +10743,8 @@
           },
           "fleet_cancel_unknown_handle": {
             "error": "Invalid async fleet handle",
-            "code": null,
-            "error_type": "IshError"
+            "code": "unclassified_error",
+            "error_type": "Unclassified"
           }
         }
       }
@@ -11203,15 +11125,14 @@
         "request_temperature": 0.7,
         "model_calls": 1,
         "workflow_results": {
-          "clean_violation": null,
           "record_cycles": [
             false,
             true,
             true
           ],
-          "denied_violation_type": "PermissionError",
+          "denied_violation_type": "security_policy",
           "check_all_stage": "tool_input",
-          "check_all_violation_type": "ValueError",
+          "check_all_violation_type": "content_policy",
           "cycle_tools": [
             "search",
             "search"
@@ -11219,7 +11140,8 @@
           "cycle_counts": [
             2,
             3
-          ]
+          ],
+          "clean_violation": null
         }
       }
     },
@@ -11405,7 +11327,6 @@
             "reason": "cycle"
           },
           "normalized_task": {
-            "context": null,
             "prompt": "do x",
             "subagent_name": ""
           }
@@ -11583,18 +11504,14 @@
         "content": "ok",
         "model_calls": 1,
         "operation_sequence_results": {
-          "outside": {
-            "request.delegation": null
-          },
+          "outside": {},
           "inside": {
             "request.delegation": {
               "agent": "child",
               "depth": 1
             }
           },
-          "after": {
-            "request.delegation": null
-          }
+          "after": {}
         }
       }
     },
@@ -11693,7 +11610,6 @@
           "export_to_memory": true,
           "disabled": false,
           "genai": true,
-          "preset": null,
           "headers": {
             "x-facade": "kept"
           },
@@ -11712,6 +11628,560 @@
           "preset_endpoint": "https://api.langtrace.ai/api/trace",
           "preset_headers": {
             "x-api-key": "trace-token"
+          },
+          "preset": null
+        }
+      }
+    },
+    {
+      "id": "otel_exporter_telemetry_spans_and_http_export",
+      "kind": "otel_exporter_telemetry",
+      "temperature": null,
+      "lifecycle_requests": [
+        {
+          "event": "after_model",
+          "context": {
+            "trace_id": "trace-otel-model",
+            "span_id": "span-otel-model",
+            "parent_span_id": "span-otel-parent",
+            "entity_type": "model",
+            "entity_name": "gpt-4.1",
+            "input_payload": [
+              {
+                "role": "user",
+                "content": "Find the status."
+              }
+            ],
+            "output_payload": {
+              "content": "Operational."
+            },
+            "duration_ms": 125.0,
+            "metadata": {
+              "prompt_tokens": 8,
+              "completion_tokens": 3
+            }
+          }
+        },
+        {
+          "event": "after_tool",
+          "context": {
+            "trace_id": "trace-otel-tool-success",
+            "span_id": "span-otel-tool-success",
+            "parent_span_id": "span-otel-parent",
+            "entity_type": "tool",
+            "entity_name": "fetch_status",
+            "input_payload": {
+              "service": "payments"
+            },
+            "output_payload": "operational",
+            "duration_ms": 21.0,
+            "metadata": {
+              "result_bytes": 11
+            }
+          }
+        },
+        {
+          "event": "tool_error",
+          "context": {
+            "trace_id": "trace-otel-tool",
+            "span_id": "span-otel-tool",
+            "parent_span_id": "span-otel-parent",
+            "entity_type": "tool",
+            "entity_name": "fetch_status",
+            "input_payload": {
+              "service": "payments"
+            },
+            "error": "upstream unavailable",
+            "duration_ms": 45.0,
+            "metadata": {
+              "attempt": 2
+            }
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "model_calls": 1,
+        "workflow_results": {
+          "standard_spans": [
+            {
+              "attributes": [
+                {
+                  "key": "entity.name",
+                  "value": {
+                    "stringValue": "gpt-4.1"
+                  }
+                },
+                {
+                  "key": "entity.type",
+                  "value": {
+                    "stringValue": "model"
+                  }
+                },
+                {
+                  "key": "input.payload",
+                  "value": {
+                    "stringValue": "[{\"content\":\"Find the status.\",\"role\":\"user\"}]"
+                  }
+                },
+                {
+                  "key": "input.value",
+                  "value": {
+                    "stringValue": "[{\"content\":\"Find the status.\",\"role\":\"user\"}]"
+                  }
+                },
+                {
+                  "key": "langfuse.observation.input",
+                  "value": {
+                    "stringValue": "[{\"content\":\"Find the status.\",\"role\":\"user\"}]"
+                  }
+                },
+                {
+                  "key": "langfuse.observation.output",
+                  "value": {
+                    "stringValue": "{\"content\":\"Operational.\"}"
+                  }
+                },
+                {
+                  "key": "output.payload",
+                  "value": {
+                    "stringValue": "{\"content\":\"Operational.\"}"
+                  }
+                },
+                {
+                  "key": "output.value",
+                  "value": {
+                    "stringValue": "{\"content\":\"Operational.\"}"
+                  }
+                },
+                {
+                  "key": "service.name",
+                  "value": {
+                    "stringValue": "conformance-otel"
+                  }
+                }
+              ],
+              "kind": 1,
+              "name": "model:gpt-4.1",
+              "parentSpanId": "e6f99acd1642a44b",
+              "spanId": "a2331410aea86632",
+              "status": {
+                "code": 1
+              },
+              "traceId": "9f1927cdd2b99c68a1a3ef219485575d"
+            },
+            {
+              "attributes": [
+                {
+                  "key": "entity.name",
+                  "value": {
+                    "stringValue": "fetch_status"
+                  }
+                },
+                {
+                  "key": "entity.type",
+                  "value": {
+                    "stringValue": "tool"
+                  }
+                },
+                {
+                  "key": "input.payload",
+                  "value": {
+                    "stringValue": "{\"service\":\"payments\"}"
+                  }
+                },
+                {
+                  "key": "input.value",
+                  "value": {
+                    "stringValue": "{\"service\":\"payments\"}"
+                  }
+                },
+                {
+                  "key": "langfuse.observation.input",
+                  "value": {
+                    "stringValue": "{\"service\":\"payments\"}"
+                  }
+                },
+                {
+                  "key": "langfuse.observation.output",
+                  "value": {
+                    "stringValue": "operational"
+                  }
+                },
+                {
+                  "key": "output.payload",
+                  "value": {
+                    "stringValue": "operational"
+                  }
+                },
+                {
+                  "key": "output.value",
+                  "value": {
+                    "stringValue": "operational"
+                  }
+                },
+                {
+                  "key": "service.name",
+                  "value": {
+                    "stringValue": "conformance-otel"
+                  }
+                }
+              ],
+              "kind": 1,
+              "name": "tool:fetch_status",
+              "parentSpanId": "e6f99acd1642a44b",
+              "spanId": "b8b9ffe020bffee7",
+              "status": {
+                "code": 1
+              },
+              "traceId": "bb0837ab6eecee7a218fff7ede3bb2b1"
+            },
+            {
+              "attributes": [
+                {
+                  "key": "entity.name",
+                  "value": {
+                    "stringValue": "fetch_status"
+                  }
+                },
+                {
+                  "key": "entity.type",
+                  "value": {
+                    "stringValue": "tool"
+                  }
+                },
+                {
+                  "key": "error",
+                  "value": {
+                    "boolValue": true
+                  }
+                },
+                {
+                  "key": "error.message",
+                  "value": {
+                    "stringValue": "upstream unavailable"
+                  }
+                },
+                {
+                  "key": "input.payload",
+                  "value": {
+                    "stringValue": "{\"service\":\"payments\"}"
+                  }
+                },
+                {
+                  "key": "input.value",
+                  "value": {
+                    "stringValue": "{\"service\":\"payments\"}"
+                  }
+                },
+                {
+                  "key": "langfuse.observation.input",
+                  "value": {
+                    "stringValue": "{\"service\":\"payments\"}"
+                  }
+                },
+                {
+                  "key": "service.name",
+                  "value": {
+                    "stringValue": "conformance-otel"
+                  }
+                }
+              ],
+              "kind": 1,
+              "name": "tool:fetch_status",
+              "parentSpanId": "e6f99acd1642a44b",
+              "spanId": "5ac640c78d8af13a",
+              "status": {
+                "code": 2
+              },
+              "traceId": "cdf35473f817cb44d21e1699b9f76a35"
+            }
+          ],
+          "genai_spans": [
+            {
+              "attributes": [
+                {
+                  "key": "entity.name",
+                  "value": {
+                    "stringValue": "gpt-4.1"
+                  }
+                },
+                {
+                  "key": "entity.type",
+                  "value": {
+                    "stringValue": "model"
+                  }
+                },
+                {
+                  "key": "gen_ai.completion",
+                  "value": {
+                    "stringValue": "{\"content\":\"Operational.\"}"
+                  }
+                },
+                {
+                  "key": "gen_ai.prompt",
+                  "value": {
+                    "stringValue": "[{\"content\":\"Find the status.\",\"role\":\"user\"}]"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "gpt-4.1"
+                  }
+                },
+                {
+                  "key": "gen_ai.system",
+                  "value": {
+                    "stringValue": "ish"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.completion_tokens",
+                  "value": {
+                    "intValue": "3"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.prompt_tokens",
+                  "value": {
+                    "intValue": "8"
+                  }
+                },
+                {
+                  "key": "input.payload",
+                  "value": {
+                    "stringValue": "[{\"content\":\"Find the status.\",\"role\":\"user\"}]"
+                  }
+                },
+                {
+                  "key": "input.value",
+                  "value": {
+                    "stringValue": "[{\"content\":\"Find the status.\",\"role\":\"user\"}]"
+                  }
+                },
+                {
+                  "key": "langfuse.observation.input",
+                  "value": {
+                    "stringValue": "[{\"content\":\"Find the status.\",\"role\":\"user\"}]"
+                  }
+                },
+                {
+                  "key": "langfuse.observation.output",
+                  "value": {
+                    "stringValue": "{\"content\":\"Operational.\"}"
+                  }
+                },
+                {
+                  "key": "output.payload",
+                  "value": {
+                    "stringValue": "{\"content\":\"Operational.\"}"
+                  }
+                },
+                {
+                  "key": "output.value",
+                  "value": {
+                    "stringValue": "{\"content\":\"Operational.\"}"
+                  }
+                },
+                {
+                  "key": "service.name",
+                  "value": {
+                    "stringValue": "conformance-otel"
+                  }
+                },
+                {
+                  "key": "traceloop.entity.name",
+                  "value": {
+                    "stringValue": "gpt-4.1"
+                  }
+                },
+                {
+                  "key": "traceloop.span.kind",
+                  "value": {
+                    "stringValue": "agent"
+                  }
+                }
+              ],
+              "kind": 1,
+              "name": "model:gpt-4.1",
+              "parentSpanId": "e6f99acd1642a44b",
+              "spanId": "a2331410aea86632",
+              "status": {
+                "code": 1
+              },
+              "traceId": "9f1927cdd2b99c68a1a3ef219485575d"
+            },
+            {
+              "attributes": [
+                {
+                  "key": "entity.name",
+                  "value": {
+                    "stringValue": "fetch_status"
+                  }
+                },
+                {
+                  "key": "entity.type",
+                  "value": {
+                    "stringValue": "tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.system",
+                  "value": {
+                    "stringValue": "ish"
+                  }
+                },
+                {
+                  "key": "input.payload",
+                  "value": {
+                    "stringValue": "{\"service\":\"payments\"}"
+                  }
+                },
+                {
+                  "key": "input.value",
+                  "value": {
+                    "stringValue": "{\"service\":\"payments\"}"
+                  }
+                },
+                {
+                  "key": "langfuse.observation.input",
+                  "value": {
+                    "stringValue": "{\"service\":\"payments\"}"
+                  }
+                },
+                {
+                  "key": "langfuse.observation.output",
+                  "value": {
+                    "stringValue": "operational"
+                  }
+                },
+                {
+                  "key": "output.payload",
+                  "value": {
+                    "stringValue": "operational"
+                  }
+                },
+                {
+                  "key": "output.value",
+                  "value": {
+                    "stringValue": "operational"
+                  }
+                },
+                {
+                  "key": "service.name",
+                  "value": {
+                    "stringValue": "conformance-otel"
+                  }
+                },
+                {
+                  "key": "traceloop.entity.name",
+                  "value": {
+                    "stringValue": "fetch_status"
+                  }
+                },
+                {
+                  "key": "traceloop.span.kind",
+                  "value": {
+                    "stringValue": "tool"
+                  }
+                }
+              ],
+              "kind": 1,
+              "name": "tool:fetch_status",
+              "parentSpanId": "e6f99acd1642a44b",
+              "spanId": "b8b9ffe020bffee7",
+              "status": {
+                "code": 1
+              },
+              "traceId": "bb0837ab6eecee7a218fff7ede3bb2b1"
+            },
+            {
+              "attributes": [
+                {
+                  "key": "entity.name",
+                  "value": {
+                    "stringValue": "fetch_status"
+                  }
+                },
+                {
+                  "key": "entity.type",
+                  "value": {
+                    "stringValue": "tool"
+                  }
+                },
+                {
+                  "key": "error",
+                  "value": {
+                    "boolValue": true
+                  }
+                },
+                {
+                  "key": "error.message",
+                  "value": {
+                    "stringValue": "upstream unavailable"
+                  }
+                },
+                {
+                  "key": "gen_ai.system",
+                  "value": {
+                    "stringValue": "ish"
+                  }
+                },
+                {
+                  "key": "input.payload",
+                  "value": {
+                    "stringValue": "{\"service\":\"payments\"}"
+                  }
+                },
+                {
+                  "key": "input.value",
+                  "value": {
+                    "stringValue": "{\"service\":\"payments\"}"
+                  }
+                },
+                {
+                  "key": "langfuse.observation.input",
+                  "value": {
+                    "stringValue": "{\"service\":\"payments\"}"
+                  }
+                },
+                {
+                  "key": "service.name",
+                  "value": {
+                    "stringValue": "conformance-otel"
+                  }
+                },
+                {
+                  "key": "traceloop.entity.name",
+                  "value": {
+                    "stringValue": "fetch_status"
+                  }
+                },
+                {
+                  "key": "traceloop.span.kind",
+                  "value": {
+                    "stringValue": "tool"
+                  }
+                }
+              ],
+              "kind": 1,
+              "name": "tool:fetch_status",
+              "parentSpanId": "e6f99acd1642a44b",
+              "spanId": "5ac640c78d8af13a",
+              "status": {
+                "code": 2
+              },
+              "traceId": "cdf35473f817cb44d21e1699b9f76a35"
+            }
+          ],
+          "network_export": {
+            "request_count": 1,
+            "content_type": "application/json",
+            "custom_header": "kept",
+            "service_name": "conformance-otel-network",
+            "span_count": 1,
+            "span_name": "model:gpt-4.1"
           }
         }
       }
@@ -11909,13 +12379,13 @@
         "content": "ok",
         "model_calls": 1,
         "agent_resume_claim_results": {
-          "claim_before": null,
           "claim_during_status": "running",
           "reconciled": true,
           "claim_after_status": "retry_authorized",
           "missing_reconciled": false,
           "session_state_ok": true,
-          "unknown_resolution_code": "invalid_argument"
+          "unknown_resolution_code": "invalid_argument",
+          "claim_before": null
         }
       }
     },
@@ -12065,17 +12535,6 @@
           "expect_error": "resolution must be 'retry' or 'completed'"
         },
         {
-          "key": "reconcile_process_stopped_not_bool",
-          "operation": "persistence.snapshot.reconcile_resume",
-          "payload": {
-            "handle": "$ref:store.handle",
-            "snapshot_id": "snap",
-            "resolution": "completed",
-            "process_stopped": "yes"
-          },
-          "expect_error": "process_stopped must be a boolean"
-        },
-        {
           "key": "reconcile_valid",
           "operation": "persistence.snapshot.reconcile_resume",
           "payload": {
@@ -12137,11 +12596,6 @@
             "code": "invalid_argument",
             "error_type": "InvalidArgument"
           },
-          "reconcile_process_stopped_not_bool": {
-            "error_contains": "process_stopped must be a boolean",
-            "code": "invalid_type",
-            "error_type": "InvalidType"
-          },
           "reconcile_valid": {
             "reconciled": false
           }
@@ -12198,6 +12652,12 @@
           ],
           "content": "done",
           "event_types": [
+            "tool_start",
+            "tool_end",
+            "token",
+            "done"
+          ],
+          "sse_event_types": [
             "tool_start",
             "tool_end",
             "token",
@@ -12448,10 +12908,21 @@
           "payload": {
             "names": [
               "b",
+              "a"
+            ]
+          }
+        },
+        {
+          "key": "duplicate_in_names",
+          "operation": "host.handlers.add",
+          "payload": {
+            "names": [
+              "b",
               "a",
               "b"
             ]
-          }
+          },
+          "expect_error": true
         },
         {
           "key": "added",
@@ -12462,10 +12933,24 @@
               "a"
             ],
             "names": [
+              "c"
+            ]
+          }
+        },
+        {
+          "key": "duplicate_with_table",
+          "operation": "host.handlers.add",
+          "payload": {
+            "table": [
+              "b",
+              "a"
+            ],
+            "names": [
               "c",
               "a"
             ]
-          }
+          },
+          "expect_error": true
         },
         {
           "key": "empty_name",
@@ -12492,12 +12977,22 @@
               "a"
             ]
           },
+          "duplicate_in_names": {
+            "error": "host handler 'b' is registered twice",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
           "added": {
             "table": [
               "b",
               "a",
               "c"
             ]
+          },
+          "duplicate_with_table": {
+            "error": "host handler 'a' is registered twice",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
           },
           "empty_name": {
             "error": "every names entry must be a non-empty host handler name",
@@ -12937,6 +13432,14 @@
           "options": {
             "code": "invalid_argument",
             "message": "unknown option 'bogus'; options are [requires_approval, return_direct]"
+          },
+          "valid_text": {
+            "code": "invalid_argument",
+            "message": "naïve 😀 \"q\" \\ \t end is required"
+          },
+          "invalid_text": {
+            "code": "invalid_argument",
+            "message": "Invalid JSON payload:"
           }
         }
       }
@@ -13204,7 +13707,7 @@
             "error_type": "Checkpoint"
           },
           "guardrail_violation": {
-            "error": "GuardrailViolationError: input: ValueError: Content Policy Violation: Keyword 'hi' is not permitted.",
+            "error": "GuardrailViolationError: input: content_policy: Content Policy Violation: Keyword 'hi' is not permitted.",
             "code": "guardrail_violation",
             "error_type": "GuardrailViolation"
           }
@@ -13645,7 +14148,7 @@
             "error_type": "ToolDispatch"
           },
           "tool_execution": {
-            "error": "ToolExecutionError: PermissionError: Access denied: '../../x' outside skill directory.",
+            "error": "ToolExecutionError: Access denied: '../../x' outside skill directory.",
             "code": "tool_execution",
             "error_type": "ToolExecution"
           },
@@ -13977,8 +14480,7 @@
           },
           "history_before_clear": {
             "messages.0.recipient": "worker",
-            "messages.0.correlation_id": "corr-1",
-            "messages.1": null
+            "messages.0.correlation_id": "corr-1"
           },
           "clear": {
             "cleared": true
@@ -14417,12 +14919,10 @@
           },
           "complete": {
             "job.status": "completed",
-            "job.result": "done",
-            "job.error": null
+            "job.result": "done"
           },
           "fail": {
             "job.status": "failed",
-            "job.result": null,
             "job.error": "boom"
           },
           "claim": {
@@ -14431,9 +14931,7 @@
             "job.claim.attempt": 1,
             "job.claim.worker_id": "w1"
           },
-          "claim_while_claimed": {
-            "job": null
-          },
+          "claim_while_claimed": {},
           "renew": {
             "job.status": "running",
             "job.claim.attempt": 1,
@@ -14445,8 +14943,8 @@
           },
           "complete_claimed_again": {
             "error_contains": "is expired or no longer owned by this worker",
-            "code": null,
-            "error_type": "IshError"
+            "code": "unclassified_error",
+            "error_type": "Unclassified"
           },
           "update_claimed": {
             "job.status": "running",
@@ -14472,8 +14970,7 @@
             "jobs.2.status": "failed",
             "jobs.3.status": "completed",
             "jobs.4.status": "failed",
-            "jobs.5.status": "cancelled",
-            "jobs.6": null
+            "jobs.5.status": "cancelled"
           }
         }
       }
@@ -14677,8 +15174,7 @@
             "tools.2.name": "update_subagent",
             "tools.3.name": "cancel_subagent",
             "tools.4.name": "list_subagents",
-            "tools.5.name": "reconcile_subagent",
-            "tools.6": null
+            "tools.5.name": "reconcile_subagent"
           },
           "register": {
             "registered": true
@@ -14698,8 +15194,7 @@
           },
           "list": {
             "jobs.0.status": "completed",
-            "jobs.0.subagent_name": "worker",
-            "jobs.1": null
+            "jobs.0.subagent_name": "worker"
           },
           "drain_broken": {
             "idle": true,
@@ -14723,8 +15218,8 @@
           },
           "action_cancel_finished": {
             "error_contains": "is not running",
-            "code": null,
-            "error_type": "IshError"
+            "code": "unclassified_error",
+            "error_type": "Unclassified"
           },
           "close": {
             "cancelled": 0,
@@ -14732,8 +15227,8 @@
           },
           "launch_after_close": {
             "error": "Invalid async fleet handle",
-            "code": null,
-            "error_type": "IshError"
+            "code": "unclassified_error",
+            "error_type": "Unclassified"
           }
         }
       }
@@ -14888,7 +15383,24 @@
           "payload": {
             "handle": "$ref:store.handle",
             "run_id": "run-1",
-            "artifact_json": "{\"artifact_version\":2,\"source_cases\":[{\"id\":\"c1\",\"input\":\"hello\",\"observed\":{\"content\":\"hello world\",\"history\":[],\"total_tokens\":2,\"duration_ms\":1.5},\"expected\":{\"expected_output_contains\":\"hello\"}}]}",
+            "artifact": {
+              "artifact_version": 2,
+              "source_cases": [
+                {
+                  "id": "c1",
+                  "input": "hello",
+                  "observed": {
+                    "content": "hello world",
+                    "history": [],
+                    "total_tokens": 2,
+                    "duration_ms": 1.5
+                  },
+                  "expected": {
+                    "expected_output_contains": "hello"
+                  }
+                }
+              ]
+            },
             "created_at": 12
           },
           "fields": [
@@ -14967,8 +15479,8 @@
           },
           "invalid_case": {
             "error_contains": "requires string input",
-            "code": null,
-            "error_type": "IshError"
+            "code": "unclassified_error",
+            "error_type": "Unclassified"
           },
           "aggregate": {
             "accuracy_pct": 50.0,
@@ -14997,8 +15509,8 @@
           },
           "claim_again": {
             "error_contains": "is already in progress",
-            "code": null,
-            "error_type": "IshError"
+            "code": "unclassified_error",
+            "error_type": "Unclassified"
           },
           "save_claimed": {
             "saved": true,
@@ -15020,8 +15532,7 @@
             "runs.0.run_id": "run-1",
             "runs.0.total": 1,
             "runs.0.passed": 1,
-            "runs.0.failed": 0,
-            "runs.1": null
+            "runs.0.failed": 0
           }
         }
       }
@@ -15327,8 +15838,7 @@
             "failures.0.error_type": "CallbackError",
             "failures.1.event_id": "evt-2",
             "failures.1.error": "boom",
-            "failures.1.error_type": "CallbackError",
-            "failures.2": null
+            "failures.1.error_type": "CallbackError"
           },
           "clear_failures": {
             "cleared": true
@@ -15338,8 +15848,7 @@
           },
           "history": {
             "events.0.topic": "orders.created",
-            "events.0.payload": "{\"id\":1}",
-            "events.1": null
+            "events.0.payload": "{\"id\":1}"
           },
           "clear_history": {
             "cleared": true
@@ -15379,9 +15888,7 @@
             "message.seq": 2,
             "message.payload": "{\"n\":2}"
           },
-          "pop_empty": {
-            "message": null
-          }
+          "pop_empty": {}
         }
       }
     },
@@ -15438,14 +15945,45 @@
           "key": "route_result",
           "operation": "mcp.client.route_response",
           "payload": {
-            "response_json": "{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{\"ok\":true}}"
+            "response": {
+              "jsonrpc": "2.0",
+              "id": 5,
+              "result": {
+                "ok": true
+              }
+            }
           }
         },
         {
           "key": "route_error",
           "operation": "mcp.client.route_response",
           "payload": {
-            "response_json": "{\"jsonrpc\":\"2.0\",\"id\":6,\"error\":{\"code\":-1,\"message\":\"bad\"}}"
+            "response": {
+              "jsonrpc": "2.0",
+              "id": 6,
+              "error": {
+                "code": -1,
+                "message": "bad"
+              }
+            }
+          }
+        },
+        {
+          "key": "result",
+          "operation": "mcp.client.result",
+          "payload": {
+            "response": {
+              "jsonrpc": "2.0",
+              "id": 7,
+              "result": {
+                "ok": true,
+                "items": [
+                  1,
+                  2
+                ]
+              }
+            },
+            "expected_id": 7
           }
         },
         {
@@ -15617,10 +16155,10 @@
             "arguments": {},
             "callback_id": "resource:file:///a.txt",
             "id": 2,
-            "mime_type": null,
             "modern": false,
             "name": "a",
-            "uri": "file:///a.txt"
+            "uri": "file:///a.txt",
+            "mime_type": null
           },
           "complete_resource": {
             "id": 2,
@@ -15641,6 +16179,13 @@
             },
             "id": 3,
             "jsonrpc": "2.0"
+          },
+          "result": {
+            "ok": true,
+            "items": [
+              1,
+              2
+            ]
           }
         }
       }
@@ -15934,8 +16479,8 @@
         "operation_sequence_results": {
           "storage_path_escape": {
             "error_contains": "Access outside storage_dir is denied.",
-            "code": null,
-            "error_type": "IshError"
+            "code": "unclassified_error",
+            "error_type": "Unclassified"
           },
           "list": {
             "entries": [
@@ -16074,7 +16619,9 @@
               "step_id": "step-1",
               "idempotency_key": "key-1",
               "tool_name": "charge",
-              "arguments_json": "{\"amount\":5}",
+              "arguments": {
+                "amount": 5
+              },
               "capability_tier": "StableIdempotency",
               "status": "PendingIntent",
               "created_at": 1.0,
@@ -16093,7 +16640,7 @@
               "step_id": "step-0",
               "idempotency_key": "key-0",
               "tool_name": "noop",
-              "arguments_json": "{}",
+              "arguments": {},
               "capability_tier": "StableIdempotency",
               "status": "PendingIntent",
               "created_at": 1.0,
@@ -16112,9 +16659,9 @@
             "intent.intent_id",
             "intent.status",
             "intent.tool_name",
-            "intent.arguments_json",
+            "intent.arguments",
             "intent.capability_tier",
-            "intent.result_json"
+            "intent.result"
           ]
         },
         {
@@ -16135,7 +16682,9 @@
           "payload": {
             "handle": "$ref:store.handle",
             "intent_id": "intent-1",
-            "result_json": "{\"ok\":true}"
+            "result": {
+              "ok": true
+            }
           }
         },
         {
@@ -16147,7 +16696,7 @@
           },
           "fields": [
             "intent.status",
-            "intent.result_json"
+            "intent.result"
           ]
         },
         {
@@ -16160,7 +16709,9 @@
               "step_id": "step-1",
               "idempotency_key": "key-1",
               "tool_name": "charge",
-              "arguments_json": "{\"amount\":5}",
+              "arguments": {
+                "amount": 5
+              },
               "capability_tier": "StableIdempotency",
               "status": "PendingIntent",
               "created_at": 1.0,
@@ -16178,7 +16729,7 @@
               "step_id": "step-2",
               "idempotency_key": "key-2",
               "tool_name": "lookup",
-              "arguments_json": "{}",
+              "arguments": {},
               "capability_tier": "StatusLookup",
               "status": "PendingIntent",
               "created_at": 1.0,
@@ -16196,7 +16747,9 @@
           "payload": {
             "handle": "$ref:store.handle",
             "intent_id": "intent-2",
-            "result_json": "{\"found\":true}"
+            "result": {
+              "found": true
+            }
           }
         },
         {
@@ -16314,9 +16867,10 @@
             "intent.intent_id": "intent-1",
             "intent.status": "CommittedIntent",
             "intent.tool_name": "charge",
-            "intent.arguments_json": "{\"amount\":5}",
-            "intent.capability_tier": "StableIdempotency",
-            "intent.result_json": null
+            "intent.arguments": {
+              "amount": 5
+            },
+            "intent.capability_tier": "StableIdempotency"
           },
           "intent_by_key": {
             "intent.intent_id": "intent-1",
@@ -16327,12 +16881,16 @@
           },
           "intent_completed": {
             "intent.status": "Completed",
-            "intent.result_json": "{\"ok\":true}"
+            "intent.result": {
+              "ok": true
+            }
           },
           "prepare_again": {
             "action": "completed",
             "intent_id": "intent-1",
-            "result_json": "{\"ok\":true}"
+            "result": {
+              "ok": true
+            }
           },
           "prepare_lookup": {
             "action": "execute",
@@ -16341,7 +16899,9 @@
           "resolve_status": {
             "action": "completed",
             "intent_id": "intent-2",
-            "result_json": "{\"found\":true}"
+            "result": {
+              "found": true
+            }
           },
           "durable_ack": {
             "acknowledged": true,
@@ -16350,7 +16910,6 @@
           "inspect": {
             "revision": 1,
             "blocked": false,
-            "warning": null,
             "drift": {},
             "snapshot.status": "pending_approval",
             "snapshot.pending_actions": [
@@ -16380,8 +16939,8 @@
           },
           "begin_again": {
             "error": "Approval snapshot 'snap-a' changed or is already claimed/consumed; reload and reconcile before retrying",
-            "code": null,
-            "error_type": "IshError"
+            "code": "unclassified_error",
+            "error_type": "Unclassified"
           },
           "finish_resume": {
             "finished": true
@@ -16665,7 +17224,6 @@
               {
                 "content": "# Review\nDo it",
                 "description": "Review code",
-                "directory": null,
                 "name": "review"
               }
             ],
@@ -17294,14 +17852,14 @@
               "trace_flags": "01",
               "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
               "version": "00"
-            },
-            "tracestate": null
+            }
           },
           "tool_from_descriptors": {
             "tools": [
               {
                 "description": "Echo",
-                "name": "echo"
+                "name": "echo",
+                "parameters": {}
               }
             ]
           },
@@ -17369,6 +17927,976 @@
             "projected": {
               "a": "secret text"
             }
+          }
+        }
+      }
+    },
+    {
+      "id": "a_missing_required_member_is_refused_by_rust_in_every_sdk",
+      "kind": "required_member_missing",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "required_member_missing_results": {
+          "code": "invalid_argument",
+          "message": "descriptors[0] requires a non-empty name"
+        }
+      }
+    },
+    {
+      "id": "a_host_tool_without_a_descriptor_is_refused_by_rust_in_every_sdk",
+      "kind": "host_primitive_without_descriptor",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "host_primitive_without_descriptor_results": {
+          "code": "invalid_argument",
+          "message": "Each agent tool requires a non-empty 'name' field"
+        }
+      }
+    },
+    {
+      "id": "a_nested_parameters_schema_round_trips_as_plain_json_in_every_sdk",
+      "kind": "json_schema_members",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "json_schema_members_results": {
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "city": {
+                "type": "string",
+                "enum": [
+                  "oslo",
+                  "rome"
+                ]
+              },
+              "options": {
+                "type": "object",
+                "properties": {
+                  "days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 14
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "units": {
+                    "type": "object",
+                    "properties": {
+                      "temp": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "temp"
+                    ]
+                  }
+                },
+                "required": [
+                  "days"
+                ]
+              }
+            },
+            "required": [
+              "city"
+            ],
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "properties": {
+              "city": {
+                "type": "string",
+                "enum": [
+                  "oslo",
+                  "rome"
+                ]
+              },
+              "options": {
+                "type": "object",
+                "properties": {
+                  "days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 14
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "units": {
+                    "type": "object",
+                    "properties": {
+                      "temp": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "temp"
+                    ]
+                  }
+                },
+                "required": [
+                  "days"
+                ]
+              }
+            },
+            "required": [
+              "city"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "id": "handler_concurrency_is_decided_by_rust_in_every_sdk",
+      "kind": "basic",
+      "temperature": null,
+      "description": "Rust alone decides how many handlers of one call run at once, the same in every SDK. A blocking call (a workflow graph run whose map_fan_out node asks for four concurrent handlers) serves one handler at a time, so its handlers never overlap; the same run through the asynchronous form overlaps them; an async delegation fleet opened with max_concurrency 2 runs at most two job handlers at once and reports the bound it enforces. Each handler records the most handlers running together; no SDK counts, queues or limits handlers itself.",
+      "operation_sequence": [
+        {
+          "key": "blocking",
+          "handler_overlap": {
+            "call": "blocking",
+            "items": 4
+          },
+          "fields": [
+            "served",
+            "peak"
+          ]
+        },
+        {
+          "key": "async",
+          "handler_overlap": {
+            "call": "async",
+            "items": 4
+          },
+          "fields": [
+            "served",
+            "overlapped"
+          ]
+        },
+        {
+          "key": "fleet",
+          "handler_overlap": {
+            "call": "fleet",
+            "items": 6,
+            "max_concurrency": 2
+          },
+          "fields": [
+            "served",
+            "peak",
+            "reported_bound"
+          ]
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "blocking": {
+            "served": 4,
+            "peak": 1
+          },
+          "async": {
+            "served": 4,
+            "overlapped": true
+          },
+          "fleet": {
+            "served": 6,
+            "peak": 2,
+            "reported_bound": 2
+          }
+        }
+      }
+    },
+    {
+      "id": "a_cancel_reaches_a_running_handler_through_rust_state_in_every_sdk",
+      "kind": "basic",
+      "temperature": null,
+      "description": "The Cancellation a handler receives reads the state Rust holds, the same in every SDK, so a synchronous handler that polls it sees a cancel delivered while it runs (a single-threaded host cannot run a notice meanwhile). The runner's graph-run handler cancels the call's Cancellation and then polls its own Cancellation (bounded by five seconds) until it reports cancelled, in a blocking and in an asynchronous call; the run ends with Rust's cancelled code. The graph has a second step after the polling step (Rust checks the call's token between steps), so the run ends cancelled whatever the handler returns.",
+      "operation_sequence": [
+        {
+          "key": "blocking",
+          "handler_cancel_poll": {
+            "call": "blocking"
+          },
+          "fields": [
+            "code",
+            "observed"
+          ]
+        },
+        {
+          "key": "async",
+          "handler_cancel_poll": {
+            "call": "async"
+          },
+          "fields": [
+            "code",
+            "observed"
+          ]
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "blocking": {
+            "code": "stream_cancelled",
+            "observed": true
+          },
+          "async": {
+            "code": "stream_cancelled",
+            "observed": true
+          }
+        }
+      }
+    },
+    {
+      "id": "async_handlers_in_blocking_calls_are_refused_by_rust_in_every_sdk",
+      "kind": "basic",
+      "temperature": null,
+      "description": "One rule in every SDK: a handler registered as asynchronous is refused before it is invoked when the call is blocking, and a blocking call's handler that returns an awaitable (promise, future, task, coroutine) is refused after it returns; both through ish_ffi_callback_reject_async, so Rust ends the call with async_handler_in_sync_call and its own message. A language whose blocking handler type cannot return an awaitable (C#, Java, Rust: the type system refuses it at compile time) runs the returns_awaitable step through an asynchronously registered handler, so every SDK records the same code; invoked is recorded for the registered_async step only.",
+      "operation_sequence": [
+        {
+          "key": "registered_async",
+          "async_handler_refusal": {
+            "handler": "registered_async"
+          },
+          "fields": [
+            "code",
+            "invoked"
+          ]
+        },
+        {
+          "key": "returns_awaitable",
+          "async_handler_refusal": {
+            "handler": "returns_awaitable"
+          },
+          "fields": [
+            "code"
+          ]
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "registered_async": {
+            "code": "async_handler_in_sync_call",
+            "invoked": false
+          },
+          "returns_awaitable": {
+            "code": "async_handler_in_sync_call"
+          }
+        }
+      }
+    },
+    {
+      "id": "a_host_task_cancel_cancels_the_rust_operation_in_every_sdk",
+      "kind": "basic",
+      "temperature": null,
+      "description": "Cancelling the host's own task cancels the Rust operation exactly as Cancellation.cancel() does: the runner starts an asynchronous workflow graph run whose handler waits for its Cancellation, cancels the in-flight call the way the language does (Python asyncio task.cancel(), C# a CancellationToken passed to the async method, Java CompletableFuture.cancel, Rust dropping the future; TypeScript and Go cancel the Cancellation they pass), and the running handler sees Rust's cancel.",
+      "operation_sequence": [
+        {
+          "key": "host_task",
+          "host_task_cancel": {},
+          "fields": [
+            "handler_saw_cancel"
+          ]
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "host_task": {
+            "handler_saw_cancel": true
+          }
+        }
+      }
+    },
+    {
+      "id": "explicit_cleanup_releases_native_tokens_in_every_sdk",
+      "kind": "basic",
+      "temperature": null,
+      "description": "Explicit cleanup is identical in every SDK (only an object that is never closed is left to the garbage collector): the end of an agent stream (its last event, its error, or result()) releases the native cancellation token it held, and close() releases the local handle and token even when Rust's close operation fails (here the client was closed first, so Rust answers client_closed) and still surfaces Rust's error; a second close is then a no-op. The runner compares ish_ffi_cancellation_token_live_count before and after.",
+      "operation_sequence": [
+        {
+          "key": "last_event",
+          "token_release": {
+            "scenario": "last_event"
+          },
+          "fields": [
+            "released"
+          ]
+        },
+        {
+          "key": "result",
+          "token_release": {
+            "scenario": "result"
+          },
+          "fields": [
+            "released"
+          ]
+        },
+        {
+          "key": "error",
+          "token_release": {
+            "scenario": "error"
+          },
+          "fields": [
+            "released"
+          ]
+        },
+        {
+          "key": "close_error",
+          "token_release": {
+            "scenario": "close_error"
+          },
+          "fields": [
+            "released",
+            "close_code",
+            "second_close_ok"
+          ]
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "last_event": {
+            "released": true
+          },
+          "result": {
+            "released": true
+          },
+          "error": {
+            "released": true
+          },
+          "close_error": {
+            "released": true,
+            "close_code": "client_closed",
+            "second_close_ok": true
+          }
+        }
+      }
+    },
+    {
+      "id": "each_rust_answer_is_the_sdk_result",
+      "kind": "basic",
+      "temperature": null,
+      "temporary_directory": true,
+      "description": "Every operation below answers a value the SDK must hand back exactly as Rust gave it; each step is a plain call whose answer is recorded, so a wrapper that computed, dropped or rewrote the answer differs from the expected one in every SDK.",
+      "operation_sequence": [
+        {
+          "key": "agui_stream",
+          "operation": "agui.stream.create",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "agui_emit",
+          "operation": "agui.stream.emit",
+          "payload": {
+            "handle": "$ref:agui_stream.handle",
+            "event_type": "status",
+            "data": {
+              "run_id": "r1"
+            },
+            "timestamp": 2.0
+          },
+          "fields": [
+            "timestamp"
+          ]
+        },
+        {
+          "key": "approval_store",
+          "operation": "persistence.create",
+          "payload": {
+            "mode": "Memory"
+          },
+          "record": false
+        },
+        {
+          "key": "approval_snapshot",
+          "operation": "persistence.snapshot.save",
+          "payload": {
+            "handle": "$ref:approval_store.handle",
+            "snapshot_id": "snap_state",
+            "payload": {
+              "snapshot_id": "snap_state",
+              "trace_id": "tr_state",
+              "status": "pending_approval",
+              "step_index": 0,
+              "history_json": "[]",
+              "pending_actions_json": "[{\"id\":\"call_1\",\"name\":\"write\",\"arguments\":{}}]"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "approval_session",
+          "operation": "approval.resume.session.begin",
+          "payload": {
+            "persistence_handle": "$ref:approval_store.handle",
+            "snapshot_id": "snap_state"
+          },
+          "record": false
+        },
+        {
+          "key": "approval_state",
+          "operation": "approval.resume.session.state",
+          "payload": {
+            "handle": "$ref:approval_session.handle"
+          },
+          "fields": [
+            "snapshot_id",
+            "revision",
+            "finished",
+            "plan.status",
+            "plan.snapshot_id",
+            "plan.trace_id"
+          ]
+        },
+        {
+          "key": "bm25",
+          "operation": "bm25.create",
+          "payload": {
+            "k1": 1.2,
+            "b": 0.75
+          },
+          "record": false
+        },
+        {
+          "key": "bm25_add_first",
+          "operation": "bm25.add",
+          "payload": {
+            "handle": "$ref:bm25.handle",
+            "text": "rust ownership and borrowing"
+          },
+          "fields": [
+            "doc_id"
+          ]
+        },
+        {
+          "key": "bm25_add_second",
+          "operation": "bm25.add",
+          "payload": {
+            "handle": "$ref:bm25.handle",
+            "text": "python asyncio event loop"
+          },
+          "fields": [
+            "doc_id"
+          ]
+        },
+        {
+          "key": "workspace",
+          "operation": "context.storage.create",
+          "payload": {
+            "storage_dir": "$case:storage_path"
+          },
+          "record": false
+        },
+        {
+          "key": "context_file",
+          "operation": "context.file.write",
+          "payload": {
+            "storage_dir": "$ref:workspace.path",
+            "filename": "notes.txt",
+            "content": "shared storage note\n"
+          },
+          "fields": [
+            "output"
+          ]
+        },
+        {
+          "key": "context",
+          "operation": "context.create",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "context_set",
+          "operation": "context.set",
+          "payload": {
+            "handle": "$ref:context.handle",
+            "key": "goal",
+            "value": "ship it"
+          },
+          "fields": [
+            "stored",
+            "revision"
+          ]
+        },
+        {
+          "key": "context_prompt",
+          "operation": "context.prompt",
+          "payload": {
+            "handle": "$ref:context.handle",
+            "include_context": true
+          },
+          "fields": [
+            "prompt"
+          ]
+        },
+        {
+          "key": "cycle",
+          "operation": "cycle_detector.create",
+          "payload": {
+            "max_repeated_calls": 2,
+            "window_size": 4
+          },
+          "record": false
+        },
+        {
+          "key": "cycle_first",
+          "operation": "cycle_detector.record_event",
+          "payload": {
+            "handle": "$ref:cycle.handle",
+            "tool_name": "search",
+            "payload": {
+              "a": 1
+            }
+          },
+          "fields": [
+            "cycle",
+            "repeated_calls"
+          ]
+        },
+        {
+          "key": "cycle_second",
+          "operation": "cycle_detector.record_event",
+          "payload": {
+            "handle": "$ref:cycle.handle",
+            "tool_name": "search",
+            "payload": {
+              "a": 1
+            }
+          },
+          "fields": [
+            "cycle",
+            "repeated_calls"
+          ]
+        },
+        {
+          "key": "object",
+          "operation": "data.object.create",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "object_store",
+          "operation": "data.object.store",
+          "payload": {
+            "handle": "$ref:object.handle",
+            "text": "portable object payload"
+          },
+          "fields": [
+            "reference"
+          ]
+        },
+        {
+          "key": "object_len",
+          "operation": "data.object.len",
+          "payload": {
+            "handle": "$ref:object.handle"
+          },
+          "fields": [
+            "count"
+          ]
+        },
+        {
+          "key": "jsonl",
+          "operation": "eval.parse_jsonl",
+          "payload": {
+            "text": "# case\n{\"id\":\"jsonl\",\"input\":\"probe\"}\n"
+          },
+          "fields": [
+            "cases.0.input",
+            "cases.0.id"
+          ]
+        },
+        {
+          "key": "mailbox",
+          "operation": "events.mailbox.create",
+          "payload": {
+            "max_queue_messages": 2,
+            "overflow_policy": "DropOldest"
+          },
+          "record": false
+        },
+        {
+          "key": "mailbox_first",
+          "operation": "events.mailbox.send",
+          "payload": {
+            "handle": "$ref:mailbox.handle",
+            "topic": "t",
+            "payload": {
+              "n": 0
+            }
+          },
+          "fields": [
+            "sequence"
+          ]
+        },
+        {
+          "key": "mailbox_second",
+          "operation": "events.mailbox.send",
+          "payload": {
+            "handle": "$ref:mailbox.handle",
+            "topic": "t",
+            "payload": {
+              "n": 1
+            }
+          },
+          "fields": [
+            "sequence"
+          ]
+        },
+        {
+          "key": "bus",
+          "operation": "events.create",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "bus_batch",
+          "operation": "events.publish_batch",
+          "payload": {
+            "handle": "$ref:bus.handle",
+            "source": "conformance",
+            "events": [
+              {
+                "topic": "task.first",
+                "payload": {
+                  "mark": "first"
+                }
+              },
+              {
+                "topic": "other",
+                "payload": {
+                  "mark": "other"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "delivered",
+            "events.0.topic"
+          ]
+        },
+        {
+          "key": "id_prefix_only",
+          "operation": "id.generate",
+          "payload": {
+            "prefix": "run",
+            "hex_chars": 0
+          },
+          "fields": [
+            "id"
+          ]
+        },
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "mode": "Memory"
+          },
+          "record": false
+        },
+        {
+          "key": "intent_save",
+          "operation": "persistence.intent.save",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "intent": {
+              "intent_id": "i1",
+              "step_id": "s1",
+              "tool_name": "charge",
+              "arguments": {
+                "amount": 5
+              },
+              "idempotency_key": "k1",
+              "status": "PendingIntent",
+              "capability_tier": "StatusLookup",
+              "created_at": 1.0,
+              "updated_at": 1.0
+            }
+          },
+          "fields": [
+            "sequence"
+          ]
+        },
+        {
+          "key": "intent_update",
+          "operation": "persistence.intent.update",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "intent_id": "i1",
+            "status": "Completed",
+            "result": {
+              "receipt": "RCPT-51"
+            }
+          },
+          "fields": [
+            "sequence"
+          ]
+        },
+        {
+          "key": "step_save",
+          "operation": "persistence.step.save",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "snapshot_id": "shared-step",
+            "workflow_id": "shared-workflow",
+            "step_name": "persist",
+            "step_key": "key",
+            "input": {
+              "source": "test"
+            },
+            "output": {
+              "ok": true
+            },
+            "duration_ms": 7.0
+          },
+          "fields": [
+            "snapshot_id"
+          ]
+        },
+        {
+          "key": "workflow_list",
+          "operation": "persistence.workflow.list",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "limit": 100
+          },
+          "fields": [
+            "workflows.0.workflow_id",
+            "workflows.0.step_count"
+          ]
+        },
+        {
+          "key": "plan",
+          "operation": "plan.create",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "plan_update",
+          "operation": "plan.update",
+          "payload": {
+            "handle": "$ref:plan.handle",
+            "steps": [
+              {
+                "id": "1",
+                "title": "Inspect",
+                "status": "completed"
+              }
+            ]
+          },
+          "fields": [
+            "markdown"
+          ]
+        },
+        {
+          "key": "prompt",
+          "operation": "prompt.assemble",
+          "payload": {
+            "base_instructions": "Follow the user instruction exactly.",
+            "context_projections": [],
+            "subagents": []
+          },
+          "fields": [
+            "prompt"
+          ]
+        },
+        {
+          "key": "scratchpad",
+          "operation": "scratchpad.create",
+          "payload": {
+            "node_id": "node-a"
+          },
+          "record": false
+        },
+        {
+          "key": "scratchpad_merge",
+          "operation": "scratchpad.merge",
+          "payload": {
+            "handle": "$ref:scratchpad.handle",
+            "entries": {
+              "task": {
+                "node_id": "node-b",
+                "timestamp": 9,
+                "value": {
+                  "phase": 0
+                }
+              }
+            }
+          },
+          "fields": [
+            "merged"
+          ]
+        },
+        {
+          "key": "skills",
+          "operation": "skills.create",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "skills_register",
+          "operation": "skills.register",
+          "payload": {
+            "handle": "$ref:skills.handle",
+            "name": "incident-review",
+            "description": "Review incident evidence",
+            "content": "Use the timestamped source notes."
+          },
+          "record": false
+        },
+        {
+          "key": "skills_prompt",
+          "operation": "skills.prompt",
+          "payload": {
+            "handle": "$ref:skills.handle"
+          },
+          "fields": [
+            "prompt"
+          ]
+        },
+        {
+          "key": "skill_file",
+          "operation": "context.file.write",
+          "payload": {
+            "storage_dir": "$ref:workspace.path",
+            "filename": "incident-review/SKILL.md",
+            "content": "---\nname: incident-review\ndescription: Review incident evidence\n---\nUse the timestamped source notes.\n"
+          },
+          "record": false
+        },
+        {
+          "key": "skills_path",
+          "operation": "skills.add_search_path",
+          "payload": {
+            "handle": "$ref:skills.handle",
+            "path": "$ref:workspace.path"
+          },
+          "fields": [
+            "loaded.0"
+          ]
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "agui_emit": {
+            "timestamp": 2.0
+          },
+          "approval_state": {
+            "snapshot_id": "snap_state",
+            "revision": 1,
+            "finished": false,
+            "plan.status": "resumed",
+            "plan.snapshot_id": "snap_state",
+            "plan.trace_id": "tr_state"
+          },
+          "bm25_add_first": {
+            "doc_id": 0
+          },
+          "bm25_add_second": {
+            "doc_id": 1
+          },
+          "context_file": {
+            "output": "Written notes.txt"
+          },
+          "context_prompt": {
+            "prompt": "[Shared Context Active (1 items)]:\n- `goal`: ship it"
+          },
+          "cycle_first": {
+            "cycle": false,
+            "repeated_calls": 1
+          },
+          "cycle_second": {
+            "cycle": true,
+            "repeated_calls": 2
+          },
+          "object_len": {
+            "count": 1
+          },
+          "jsonl": {
+            "cases.0.input": "probe",
+            "cases.0.id": "jsonl"
+          },
+          "mailbox_first": {
+            "sequence": 1
+          },
+          "mailbox_second": {
+            "sequence": 2
+          },
+          "bus_batch": {
+            "delivered": 0,
+            "events.0.topic": "task.first"
+          },
+          "id_prefix_only": {
+            "id": "run"
+          },
+          "intent_save": {
+            "sequence": 1
+          },
+          "intent_update": {
+            "sequence": 2
+          },
+          "step_save": {
+            "snapshot_id": "shared-step"
+          },
+          "workflow_list": {
+            "workflows.0.workflow_id": "shared-workflow",
+            "workflows.0.step_count": 1
+          },
+          "plan_update": {
+            "markdown": "- [x] **#1**: Inspect [COMPLETED]"
+          },
+          "prompt": {
+            "prompt": "Follow the user instruction exactly."
+          },
+          "scratchpad_merge": {
+            "merged": 1
+          },
+          "skills_prompt": {
+            "prompt": "### Available Skills (Progressive Disclosure)\nYou have access to specialized skills:\n- **incident-review**: Review incident evidence"
+          },
+          "skills_path": {
+            "loaded.0": "incident-review"
+          },
+          "context_set": {
+            "stored": true,
+            "revision": 1
+          },
+          "object_store": {
+            "reference": "$DATA:613963865019d0b8477bad86fb518f3fd93dce830bcf5589532f180967962c82"
           }
         }
       }

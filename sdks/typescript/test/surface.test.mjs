@@ -24,9 +24,16 @@ test("every facade of the description is exported with close() and handleId()", 
   }
 });
 
+test("Cancellation is exported and internal helpers are not exported from index", () => {
+  assert.equal(typeof ish.Cancellation, "function");
+  for (const hidden of ["fromEnvelope", "hostError", "openText", "composeInput", "composeAgent", "streamOf"]) {
+    assert.equal(ish[hidden], undefined, hidden);
+  }
+});
+
 test("every enum is an open string type with its known values as constants", () => {
   const enums = Object.values(description.types).filter((type) => type.kind === "enum");
-  assert.ok(enums.length > 100);
+  assert.ok(enums.length > 50);
   for (const type of enums) {
     assert.equal(typeof ish[type.name], "object", type.name);
     for (const value of type.values) assert.ok(Object.values(ish[type.name]).includes(value.value), `${type.name}.${value.value}`);

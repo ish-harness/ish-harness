@@ -1083,10 +1083,10 @@ fn test_cycle_detector_and_guardrail_checker() {
     assert_eq!(det.record_and_check("bash", "{\"cmd\":\"ls\"}"), (true, 3));
 
     let guard = GuardrailChecker::new(vec!["rm -rf".to_string()], vec!["drop table".to_string()]);
-    assert_eq!(guard.check("sudo rm -rf /").unwrap().0, "PermissionError");
+    assert_eq!(guard.check("sudo rm -rf /").unwrap().0, "security_policy");
     assert_eq!(
         guard.check("SELECT * ; DROP TABLE users").unwrap().0,
-        "ValueError"
+        "content_policy"
     );
     assert!(guard.check("ls -la").is_none());
 }
@@ -1602,12 +1602,11 @@ fn test_universal_ffi_json_bridge_for_all_languages() {
         "step_id": "tool-call",
         "idempotency_key": "ffi-approval",
         "tool_name": "external_write",
-        "arguments_json": "{}",
+        "arguments": {},
         "capability_tier": "Neither",
         "status": "PendingIntent",
         "created_at": 1.0,
         "updated_at": 1.0,
-        "result_json": null,
         "error_message": null
     });
     let claim_req = serde_json::json!({"handle": persistence_handle, "intent": intent}).to_string();
@@ -1617,7 +1616,7 @@ fn test_universal_ffi_json_bridge_for_all_languages() {
     ))
     .unwrap();
     assert_eq!(claim["data"]["claimed"], true);
-    assert!(claim["data"]["completed_result_json"].is_null());
+    assert!(claim["data"]["completed_result"].is_null());
 
     let completion: serde_json::Value = serde_json::from_str(&ish_invoke_json(
         "persistence.intent.update",
@@ -1637,7 +1636,10 @@ fn test_universal_ffi_json_bridge_for_all_languages() {
     ))
     .unwrap();
     assert_eq!(replay["data"]["claimed"], false);
-    assert_eq!(replay["data"]["completed_result_json"], r#"{"ok":true}"#);
+    assert_eq!(
+        replay["data"]["completed_result"],
+        serde_json::json!({"ok":true})
+    );
 }
 
 #[tokio::test]

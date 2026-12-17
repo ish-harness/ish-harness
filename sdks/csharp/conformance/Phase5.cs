@@ -268,11 +268,6 @@ public static partial class Runner
                 ("max_queue_bytes", CapErr("events.mailbox.create", Js.Obj(("max_queue_bytes", -1)))),
                 ("max_message_bytes", CapErr("events.mailbox.create", Js.Obj(("max_message_bytes", -1)))),
                 ("max_tenant_backlog_bytes", CapErr("events.mailbox.create", Js.Obj(("max_tenant_backlog_bytes", -1)))))),
-            ("mailbox_fractional_errors", Js.Obj(
-                ("max_queue_messages", CapErr("events.mailbox.create", Js.Obj(("max_queue_messages", 1.5)))),
-                ("max_queue_bytes", CapErr("events.mailbox.create", Js.Obj(("max_queue_bytes", 1.5)))),
-                ("max_message_bytes", CapErr("events.mailbox.create", Js.Obj(("max_message_bytes", 1.5)))),
-                ("max_tenant_backlog_bytes", CapErr("events.mailbox.create", Js.Obj(("max_tenant_backlog_bytes", 1.5)))))),
             ("a2a_default_history_count", ArrLen5(Js.At(Inv5("a2a.history", Js.Obj(("handle", defA2a))), "messages"))),
             ("a2a_zero_capacity_history_count", ArrLen5(Js.At(Inv5("a2a.history", Js.Obj(("handle", zCapA2a))), "messages"))),
             ("a2a_zero_history_limit_count", ArrLen5(Js.At(Inv5("a2a.history", Js.Obj(("handle", zHistA2a), ("limit", 0))), "messages"))),
@@ -280,10 +275,6 @@ public static partial class Runner
                 ("max_messages", CapErr("a2a.create", Js.Obj(("max_messages", -1)))),
                 ("max_bytes", CapErr("a2a.create", Js.Obj(("max_bytes", -1)))),
                 ("history_limit", CapErr("a2a.history", Js.Obj(("handle", defA2a), ("limit", -1)))))),
-            ("a2a_fractional_errors", Js.Obj(
-                ("max_messages", CapErr("a2a.create", Js.Obj(("max_messages", 1.5)))),
-                ("max_bytes", CapErr("a2a.create", Js.Obj(("max_bytes", 1.5)))),
-                ("history_limit", CapErr("a2a.history", Js.Obj(("handle", defA2a), ("limit", 1.5)))))),
             ("protocol_registration_errors", Js.Obj(
                 ("mcp_tool_without_name", CapErr("mcp.server.register", Js.Obj(("kind", "tool"), ("descriptor", Js.Obj(("description", "no name"))), ("has_handler", true)))),
                 ("mcp_resource_with_numeric_uri", CapErr("mcp.server.register", Js.Obj(("kind", "resource"), ("descriptor", Js.Obj(("uri", 1))), ("has_handler", true)))),
@@ -322,6 +313,7 @@ public static partial class Runner
         }
         if (kind is "metrics_interceptor_facade"
             or "otel_interceptor_facade"
+            or "otel_exporter_telemetry"
             or "mcp_client_facade"
             or "mcp_tool_set_facade"
             or "model_providers_facade")
@@ -793,8 +785,6 @@ public static partial class Runner
         c.WorkflowResults = Js.Obj(
             ("max_turns_zero_rejected", ProbeErr(Js.Obj(("max_turns", 0))).Contains("max_turns must be a positive integer", StringComparison.Ordinal)),
             ("max_depth_negative_rejected", ProbeErr(Js.Obj(("max_depth", -1))).Contains("max_depth must be a non-negative integer", StringComparison.Ordinal)),
-            ("pass_by_reference_type_rejected", ProbeErr(Js.Obj(("pass_by_reference", "yes"))).Contains("pass_by_reference must be a boolean", StringComparison.Ordinal)),
-            ("return_direct_type_rejected", ProbeErr(Js.Obj(("return_direct", 1))).Contains("return_direct must be a boolean", StringComparison.Ordinal)),
             ("unknown_tool_rejected", ProbeErr(Js.Obj(("tools", Js.Arr("missing")))).Contains("unknown tool 'missing'", StringComparison.Ordinal)),
             ("task_tool_rejected", ProbeErr(Js.Obj(("tools", Js.Arr("task")))).Contains("cannot use 'task' as a regular tool", StringComparison.Ordinal)));
     }

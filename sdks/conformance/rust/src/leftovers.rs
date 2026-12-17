@@ -5,7 +5,7 @@
 //! SDK uses, with a scripted host model, host tools and host policy, so they need no mock server.
 
 use crate::host::{self, client, tool_handler};
-use ish_harness::{AgentHandlers, Error, ToolHandler};
+use ish_harness::{AgentHandlers, Error, HostTool, ToolHandler};
 use parking_lot::Mutex;
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, VecDeque};
@@ -462,6 +462,7 @@ pub fn agent_call_forms() -> Value {
         "forms": CALL_FORMS,
         "content": outcomes[0],
         "event_types": outcomes[2],
+        "sse_event_types": outcomes[4],
         "sync_equals_async": outcomes.chunks(2).all(|pair| pair[0] == pair[1]),
         "async_handler_in_sync_call": {
             "code": rejected["code"],
@@ -633,5 +634,71 @@ pub fn host_argument_checks() -> Value {
             "host.options.validate",
             json!({"kind": "host_subagent", "options": ["bogus"]}),
         ),
+        "valid_text": refused(
+            "host.value.require",
+            json!({"rule": "callable", "kind": "null", "name": "na\u{ef}ve \u{1F600} \"q\" \\ \t end"}),
+        ),
+        "invalid_text": invalid_text(),
     })
+}
+
+/// A Rust `String` cannot hold text that is not text (a lone surrogate, bytes that are not UTF-8), so the step is not representable
+/// through the typed SDK: the payload is written by hand with the lone-surrogate escape every other SDK sends, and the core answers it.
+fn invalid_text() -> Value {
+    let operation = std::ffi::CString::new("host.value.require").unwrap();
+    let payload = std::ffi::CString::new(
+        r#"{"rule":"callable","kind":"null","name":"lone \ud800 surrogate"}"#,
+    )
+    .unwrap();
+    let answer = unsafe {
+        let raw = ish_core::ffi::ish_ffi_call(operation.as_ptr(), payload.as_ptr());
+        let text = std::ffi::CStr::from_ptr(raw).to_string_lossy().into_owned();
+        ish_core::ffi::ish_ffi_free(raw);
+        text
+    };
+    let envelope: Value = serde_json::from_str(&answer).unwrap();
+    json!({"code": envelope["code"], "message": envelope["error"].as_str().map(|text| text.chars().take(21).collect::<String>())})
+}
+
+/// `required_member_missing`: a request whose descriptor lacks its required `name` is refused by Rust with Rust's own error.
+pub fn required_member_missing() -> Value {
+    let out = call(
+        "tool.from_descriptors",
+        json!({"descriptors": [{"description": "d", "parameters": {}}]}),
+    );
+    json!({"code": out["code"], "message": out["error"]})
+}
+
+/// `host_primitive_without_descriptor`: a host tool with a handler and no descriptor is sent as it is (no name, an executor)
+/// and Rust refuses the run with its own error before any dispatch: no SDK checks a descriptor itself.
+pub fn host_primitive_without_descriptor() -> Value {
+    let handlers = AgentHandlers {
+        tools: vec![HostTool {
+            descriptor: None,
+            handler: Some(tool_handler(|_name, _args| Ok(json!("unused")))),
+        }],
+        model: Some(host::model_handler(|_request| {
+            Ok(json!({"content": "done"}))
+        })),
+        ..Default::default()
+    };
+    let out = host::envelope(host::run_agent(
+        json!({"user_prompt": "go"}),
+        handlers,
+        None,
+    ));
+    json!({"code": out["code"], "message": out["error"]})
+}
+
+const NESTED_SCHEMA: &str = r#"{"type":"object","properties":{"city":{"type":"string","enum":["oslo","rome"]},"options":{"type":"object","properties":{"days":{"type":"integer","minimum":1,"maximum":14},"tags":{"type":"array","items":{"type":"string"}},"units":{"type":"object","properties":{"temp":{"type":"string"}},"required":["temp"]}},"required":["days"]}},"required":["city"],"additionalProperties":false}"#;
+
+/// `json_schema_members`: nested JSON-schema members come back from Rust unchanged.
+pub fn json_schema_members() -> Value {
+    let schema: Value = serde_json::from_str(NESTED_SCHEMA).expect("the nested schema is JSON");
+    let out = call(
+        "tool.from_descriptors",
+        json!({"descriptors": [{"name": "t", "description": "d", "parameters": schema, "output_schema": schema}]}),
+    );
+    let tool = &out["data"]["tools"][0];
+    json!({"parameters": tool["parameters"], "output_schema": tool["output_schema"]})
 }

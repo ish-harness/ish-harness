@@ -276,7 +276,7 @@ public sealed partial class IshClient
     // The SSE frame Rust builds for one stream event.
     internal string SseRecord(StreamEvent item) => ServerStreamRecord(new ServerStreamRecordRequest
     {
-        Format = ServerStreamRecordRequestFormat.Sse, EventSource = ServerStreamRecordRequestEventSource.StreamEvent,
+        Format = StreamFormat.Sse, EventSource = StreamEventSource.StreamEvent,
         Data = JsonSerializer.SerializeToElement(item, IshJson.Options),
     }).Record;
 }
@@ -315,7 +315,7 @@ internal sealed class AgentStreamHandle(IshClient client, string id) : IDisposab
     /// <summary>`agent.stream.close`, with a consumer failure if any.</summary>
     public void Close(Exception? failure = null) => Client.AgentStreamClose(new AgentStreamCloseRequest
     {
-        Stream = Id, Failure = failure is null ? null : new AgentStreamCloseRequestFailure { Type = failure.GetType().Name, Message = failure.Message },
+        Stream = Id, Failure = failure is null ? null : new StreamFailure { Type = failure.GetType().Name, Message = failure.Message },
     });
 
     /// <summary>The run's failure (the result operation's exception), or null.</summary>

@@ -32,31 +32,35 @@ class ClassesMixin:
         return ty, f"response.{ident(f['name'])}"
 
     def fixed_members(self, request_type: str | None, fixed: dict, owner, with_handle: bool = True) -> list[str]:
-        """`"member": value` pairs of the handle and the fixed members of one request."""
+        """`"wire_key": value` pairs of the handle and the fixed members of one request."""
         pairs = []
         if request_type is None:
             return pairs
         if with_handle and owner.get("handle_field") and self.has_key(request_type, owner["handle_field"]):
-            pairs.append(f'"{ident(self.member(request_type, owner["handle_field"])["name"])}": self.handle_id()')
+            pairs.append(f'{json.dumps(owner["handle_field"])}: self.handle_id()')
         for key, value in fixed.items():
-            pairs.append(f'"{ident(self.member(request_type, key)["name"])}": {self.literal(request_type, key, value)}')
+            pairs.append(f'{json.dumps(key)}: {self.literal(request_type, key, value)}')
         return pairs
 
     def default_pairs(self, request_type: str | None, owner) -> list[str]:
-        """`(request member, option)` pairs: the facade's option values a request that leaves the member unset gets."""
+        """`(wire_key, option_attr)` pairs: the facade's option values a request that leaves the member unset gets."""
         if request_type is None:
             return []
-        return [f'("{ident(self.member(request_type, i["key"])["name"])}", "{ident(i["name"])}")'
+        return [f'({json.dumps(i["key"])}, "{ident(i["name"])}")'
                 for i in owner.get("constructor_fields", []) + owner.get("request_defaults", []) if self.has_key(request_type, i["key"])]
 
+    def layer_defaults(self, request_type: str | None, owner) -> str:
+        defaults = self.default_pairs(request_type, owner)
+        return f", self._options, ({', '.join(defaults)},)" if defaults else ""
+
     def fill(self, request_type: str | None, fixed: dict, owner, with_handle: bool = True) -> str:
-        """The expression of the request a method sends: `request` itself or a copy with the fixed members and the option values."""
+        """The expression of the request a method sends: `request` itself or layered via `agent.request.layer`."""
         pairs = self.fixed_members(request_type, fixed, owner, with_handle)
         defaults = self.default_pairs(request_type, owner)
         if not pairs and not defaults:
             return "request"
         extra = f", self._options, ({', '.join(defaults)},)" if defaults else ""
-        return f"filled(request, {{{', '.join(pairs)}}}{extra})"
+        return f"layered(self._client, request, {{{', '.join(pairs)}}}{extra})" if pairs else f"layered(self._client, request, None{extra})"
 
     def opt_ty(self, t: dict) -> str:
         """Type a facade options struct keeps a value in: an enum is kept as its text (any string is valid)."""
@@ -106,8 +110,8 @@ class ClassesMixin:
         for p in f["properties"]:
             mf = self.member(creator["response"], p["field"])
             base = self.pty(mf["type"])
-            ret = f"{base} | None" if p["optional"] else base
-            body.append(f"    @property\n    def {ident(p['name'])}(self) -> {ret}:\n        \"\"\"`{p['field']}` of the creator's answer.\"\"\"\n"
+            # every property is optional in every SDK: the creator's answer has only optional members, and there is none for an attached handle
+            body.append(f"    def {ident(p['name'])}(self) -> {base} | None:\n        \"\"\"`{p['field']}` of the creator's answer; None when it has none (an attached or borrowed handle).\"\"\"\n"
                         f"        return getattr(self._created, {json.dumps(ident(mf['name']))}, None)\n\n")
         for m in f["methods"]:
             body.append(self.facade_method(f, m))
@@ -123,7 +127,7 @@ class ClassesMixin:
     def facade_method(self, f: dict, m: dict) -> str:
         name, rq = ident(m["name"]), m["request"] or "Any"
         rt, extract = self.result_type(m["response"], m["result"])
-        if m["handlers"]:
+        if m["handlers"] or m["cancellable"]:
             return self.handler_method(f, m, name, rq, rt, extract)
         call = f"self._client._call({json.dumps(m['op'])}, {self.fill(m['request'], m['fixed'], f)}, {self.resp_ty(m['response'])})"
         tail = f"        {call}\n        return None\n\n" if extract == "None" else (f"        response = {call}\n        return {extract}\n\n" if extract != "response" else f"        return {call}\n\n")
@@ -142,7 +146,8 @@ class ClassesMixin:
         engine = f.get("host_engine")
         reserved = ", ".join(f'"{h}": {h} or self._engine' if engine == h else f'"{h}": {h}' for h in m["handlers"])
         send = self.fill(m["request"], m["fixed"], f)
-        body = f"        response = decode({self.resp_ty(m['response'])}, run_handlers(self._client, {json.dumps(m['op'])}, {send}, {{{reserved}}}, cancellation, loop))\n"
+        run = f"run_handlers(self._client, {json.dumps(m['op'])}, {send}, {{{reserved}}}, cancellation, loop)" if m["handlers"] else f"run_operation(self._client, {json.dumps(m['op'])}, {send}, cancellation, loop)"
+        body = f"        response = decode({self.resp_ty(m['response'])}, {run})\n"
         body += "        return None\n" if extract == "None" else f"        return {extract}\n"
         return (f"    def _{name}_impl(self, request: {rq}{self.impl_params(m['handlers'])}, cancellation: Cancellation | None, loop: Any) -> {rt}:\n{body}\n"
                 f"    def {name}(self, request: {rq}{params}, cancellation: Cancellation | None = None) -> {rt}:\n{docstring(m['doc'] or f'Calls `{m['op']}` with the handlers it names (each optional).', '        ')}"
@@ -162,10 +167,13 @@ class ClassesMixin:
         use = "".join(f", {r}" for r in reserved)
         table = "{" + ", ".join(f'"__ish_{r}": {r}' for r in reserved) + "}"
         send = self.fill(rq, {}, f)
-        lines = f"        request = {send}\n        reserved = {table}\n"
+        lines = f"        request = wire({send})\n        reserved = {table}\n"
         if reg_field and self.has_key(rq, reg_field):
-            primary = f"request.{ident(self.member(rq, by)['name'])}" if by and self.has_key(rq, by) else "None"
-            lines += f"        request = dataclasses.replace(request, {ident(self.member(rq, reg_field)['name'])}=registered({primary}, reserved))\n"
+            if by and self.has_key(rq, by):
+                primary = f"request.get({json.dumps(by)})"
+            else:
+                primary = "None"
+            lines += f"        request = with_member(request, {json.dumps(reg_field)}, registered({primary}, reserved))\n"
         lines += f"        data = run_call(self._client, {json.dumps(completion)}, request, handler._route(), routes_of(reserved), cancellation, loop)\n"
         lines += f"        return decode({self.resp_ty(c['response'])}, data)\n"
         return (f"    def _{name}_impl(self, request: {rq}, handler: ToolHandler{self.impl_params(reserved)}, cancellation: Cancellation | None, loop: Any) -> {rt}:\n{lines}\n"
@@ -191,13 +199,13 @@ class ClassesMixin:
         g = f["graph"]
         rq, rs = g["run_request"], g["run_response"]
         vrq, vrs = g["validate_request"], g["validate_response"]
-        reg = ident(self.member(rq, "registered_handlers")["name"])
         completion = self.d["entries"][g["run_entry"].removeprefix("ish_ffi_")]["completion_entry"] or g["run_entry"] + "_completion"
         return (f"    def validate_graph(self, request: {vrq}) -> {vrs}:\n        \"\"\"Validates a graph definition or a graph builder handle (`{g['validate_op']}`).\"\"\"\n"
                 f"        return self._client._call({json.dumps(g['validate_op'])}, {self.fill(vrq, {}, f)}, {vrs})\n\n"
                 f"    async def validate_graph_async(self, request: {vrq}) -> {vrs}:\n        \"\"\"The async version of `validate_graph`.\"\"\"\n        return await in_thread(self.validate_graph, request)\n\n"
                 f"    def _run_graph_impl(self, request: {rq}, handlers: dict[str, ToolHandler], fallback: ToolHandler | None, cancellation: Cancellation | None, loop: Any) -> {rs}:\n"
-                f"        request = dataclasses.replace({self.fill(rq, {}, f)}, {reg}=None if fallback is not None else sorted(handlers))\n"
+                f"        request = {self.fill(rq, {}, f)}\n"
+                f"        if fallback is None:\n            request = with_member(request, \"registered_handlers\", list(handlers))\n"
                 f"        data = run_call(self._client, {json.dumps(completion)}, request, route_or_none(fallback), routes_of(handlers), cancellation, loop)\n"
                 f"        return decode({rs}, data)\n\n"
                 f"    def run_graph(self, request: {rq}, handlers: dict[str, ToolHandler], fallback: ToolHandler | None = None, cancellation: Cancellation | None = None) -> {rs}:\n"
@@ -209,7 +217,8 @@ class ClassesMixin:
     def facades_py(self) -> str:
         head = (BANNER + '# ruff: noqa\n"""The facade classes: one class per Rust handle kind (and the stateless helpers), with the typed methods of its operations."""\n\n'
                 "from __future__ import annotations\n\nimport dataclasses\nfrom dataclasses import dataclass\nfrom typing import TYPE_CHECKING, Any\n\n"
-                "from ._kernel import Cancellation, bind, created_handle, decode, filled, in_thread, offload, registered, route_or_none, routes_of, run_call, run_handlers\n"
+                "from ._kernel import (Cancellation, HandleCell, bind, created_handle, decode, in_thread, layered, with_member, offload, registered, require,\n"
+                "                       route_or_none, routes_of, run_call, run_handlers, run_operation, wire)\n"
                 "from .handlers import ToolHandler\nfrom .types import *\n\n"
                 "if TYPE_CHECKING:\n    from .client import %%CLIENT%%\n")
         return head + "".join(self.facade_py(f) for f in self.d["facades"].values())
@@ -227,7 +236,7 @@ class ClassesMixin:
             methods.append(f"    def {ident(m['name'])}(self, request: {rq}) -> {rt}:\n{docstring(m['doc'] or f'Calls `{m['op']}`.', '        ')}{tail}"
                            f"    async def {ident(m['name'])}_async(self, request: {rq}) -> {rt}:\n        \"\"\"The async version of `{m['name']}`.\"\"\"\n        return await in_thread(self.{ident(m['name'])}, request)\n\n")
         return (f"\n\nclass {n}:\n{docstring(c['doc'], '    ')}\n"
-                f"    @property\n    def opened(self) -> {c['response']}:\n        \"\"\"The typed answer of the open call, as Rust answered it.\"\"\"\n        return self._created\n\n"
+                f"    def opened(self) -> {c['response']}:\n        \"\"\"The typed answer of the open call, as Rust answered it.\"\"\"\n        return self._created\n\n"
                 "    def handle_id(self) -> str:\n        \"\"\"The handle of the opened object.\"\"\"\n        return self._cell.id()\n\n"
                 "    def close(self) -> None:\n        \"\"\"Releases the handle (`handle.close`); Rust ends the host session with its closed notice. Idempotent.\"\"\"\n        self._cell.close()\n\n"
                 "    async def close_async(self) -> None:\n        \"\"\"The async version of `close`.\"\"\"\n        await in_thread(self.close)\n\n"
@@ -235,11 +244,10 @@ class ClassesMixin:
 
     def entry_open_method(self, c: dict) -> str:
         n, h = c["name"], c["handlers"]
-        fixed = json.dumps(h["fixed"]) if h.get("fixed") else "()"
         names = ident(self.member(c["request"], h["names_field"])["name"])
         return (f"    def {c['open']}(self, request: {c['request']}, handlers: dict[str, ToolHandler]) -> {n}:\n"
                 f"{docstring(f'{c['doc']} The handlers names are the request {h['names_field']}.', '        ')}"
-                f"        return _open_entry(self, {n}, {json.dumps(c['entry'])}, dataclasses.replace(request, {names}=list(handlers)), handlers, {fixed}, {json.dumps(c['close_notice'])}, {c['response']})\n\n"
+                f"        return _open_entry(self, {n}, {json.dumps(c['entry'])}, dataclasses.replace(request, {names}=list(handlers)), handlers, {json.dumps(c['close_notice'])}, {c['response']})\n\n"
                 f"    async def {c['open']}_async(self, request: {c['request']}, handlers: dict[str, ToolHandler]) -> {n}:\n        \"\"\"The async version of `{c['open']}`.\"\"\"\n"
                 f"        return await in_thread(self.{c['open']}, request, handlers)\n\n")
 
@@ -279,8 +287,8 @@ class ClassesMixin:
         direct = [f for f in lists if not f.get("callback")]
         if lists[: len(direct)] != direct or [f for f in lists if f.get("callback")] != lists[len(direct):] or len(lists) - len(direct) != 1:
             raise SystemExit("python emitter: the agent handler lists are the direct (name-routed) lists, then one selected list")
-        primitives = " + ".join(f"[(_primitive({f['fact']!r}, item.descriptor), item.handler) for item in handlers.{f['name']}]" for f in lists)
-        count = " + ".join(f"len(handlers.{f['name']})" for f in direct)
+        primitives = " + ".join(f"[(_primitive({f['fact']!r}, item), item.handler) for item in (handlers.{f['name']})]" for f in lists)
+        count = " + ".join(f"len((handlers.{f['name']}))" for f in direct)
         body = AGENT_BODY.replace("_RUN_ENTRY", json.dumps(e["run"])).replace("__CONTEXT__", context_methods("AgentStream").lstrip() + "    ").replace("__EVENT__", event_ty).replace("__PRIMITIVES__", primitives).replace("__DIRECT__", count)
         return (BANNER + "# ruff: noqa\n" + AGENT_HEAD + f"\n_MASKED = {tuple(masked)!r}\n\n" + body + classes)
 
@@ -292,8 +300,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Callable
 
 from . import _ops
-from ._kernel import (Cancellation, HandleCell, in_thread, filled, NativeToken, Session, adopt, bind, created_handle, decode, encode, open_call, open_retained, require,
-                       run_call, selected_route, table_route)
+from ._kernel import (Cancellation, HandleCell, in_thread, layered, Session, adopt, bind, created_handle, decode, encode, open_call, open_retained, require,
+                       run_call, selected_route, settle_sync, table_route)
 from .errors import IshError
 from .handlers import AgentHandlers, StorageCloseHandler, StorageHandler, ToolHandler
 from .types import *
@@ -304,44 +312,42 @@ if TYPE_CHECKING:
 
 AGENT_BODY = '''
 
-def _primitive(kind: str, descriptor: Any) -> dict[str, Any]:
-    return {"kind": kind, "name": descriptor.name, "has_executor": True, "descriptor": descriptor}
+def _primitive(kind: str, item: Any) -> dict[str, Any]:
+    """The facts of one host primitive, as given: an absent descriptor or handler is sent absent and Rust decides."""
+    return _present({"kind": kind, "name": getattr(item.descriptor, "name", None), "has_executor": item.handler is not None, "descriptor": item.descriptor})
+
+
+def _present(members: dict[str, Any]) -> dict[str, Any]:
+    """The members that are given: an unset member is absent on the wire, never null."""
+    return {key: value for key, value in members.items() if value is not None}
 
 
 def _primitives(handlers: AgentHandlers) -> list[tuple[dict[str, Any], ToolHandler]]:
     return __PRIMITIVES__
 
 
-def _model_arguments(request: AgentRunRequest, handlers: AgentHandlers) -> list[dict[str, Any]]:
+def _model_arguments(handlers: AgentHandlers) -> list[dict[str, Any]]:
     given = (("model_provider", handlers.model), ("draft_model_provider", handlers.draft_model))
-    return [{"field": field, "host_provider": True, "config": request.model is not None} for field, handler in given if handler is not None]
-
-
-def _model_facts(request: AgentRunRequest, handlers: AgentHandlers) -> dict[str, Any]:
-    arguments = _model_arguments(request, handlers)
-    return {"model_arguments": arguments or None, "model_provider_options": request.model if arguments else None}
-
-
-def _present(facts: dict[str, Any]) -> dict[str, Any]:
-    return {name: value for name, value in facts.items() if value is not None}
+    return [{"field": field, "host_provider": True} for field, handler in given if handler is not None]
 
 
 def _host_facts(request: AgentRunRequest, handlers: AgentHandlers, primitives: list) -> dict[str, Any]:
-    facts = {"primitives": [primitive for primitive, _ in primitives], "persistence_hooks": list(handlers.host_persistence) or None}
-    return _present({**facts, **_model_facts(request, handlers)})
+    """The facts Rust composes the request from, all sent as they are: none given is an empty value Rust reads as none."""
+    return _present({"primitives": [primitive for primitive, _ in primitives], "persistence_hooks": list(handlers.host_persistence),
+                     "model_arguments": _model_arguments(handlers), "model_provider_options": request.model})
 
 
 def _selected(callback: str, table: dict[str, Any], field: str, subject: str) -> dict[str, Callable]:
-    return {callback: selected_route(table, field, subject)} if table else {}
+    return {callback: selected_route(table, field, subject)}
 
 
 def _routes(handlers: AgentHandlers, order: list[str], primitives: list) -> dict[str, Callable]:
-    named = list(zip(order, primitives))
     count = __DIRECT__
-    tools = {name: handler._route() for name, (_, handler) in named[:count]}
-    subagents = {name: handler for name, (_, handler) in named[count:]}
-    hooks = _selected("__ish_host_persistence", handlers.host_persistence, "hook", "host_persistence")
-    return {**tools, **_selected("__ish_host_subagent", subagents, "subagent_name", "subagent"), **hooks}
+    routes = {order[i]: primitives[i][1]._route() for i in range(count) if primitives[i][1] is not None}
+    subagents = {order[i]: primitives[i][1] for i in range(count, len(primitives))}
+    routes.update(_selected("__ish_host_subagent", subagents, "subagent_name", "subagent"))
+    routes.update(_selected("__ish_host_persistence", handlers.host_persistence, "hook", "host_persistence"))
+    return routes
 
 
 def _given(handlers: AgentHandlers) -> list[tuple[Any, int, str]]:
@@ -357,9 +363,10 @@ def _compose(client: %%CLIENT%%, request: AgentRunRequest, handlers: AgentHandle
     """Reports the handlers' facts to Rust's request composition and builds the table of handlers Rust's answer names."""
     primitives = _primitives(handlers)
     composed = client._call_value(_ops.AGENT_REQUEST_COMPOSE, {"request": request, "host": _host_facts(request, handlers, primitives)})
-    routes = _routes(handlers, [str(name) for name in composed.get("primitive_order") or []], primitives)
+    routes = _routes(handlers, composed.get("primitive_order"), primitives)
     masked, mask = _masked(handlers)
-    return composed["request"], {**routes, **masked}, mask
+    routes.update(masked)
+    return composed["request"], routes, mask
 
 
 def _run(client: %%CLIENT%%, request: AgentRunRequest, handlers: AgentHandlers, cancellation: Cancellation | None, loop: Any) -> AgentRunResponse:
@@ -372,10 +379,11 @@ def _stream(client: %%CLIENT%%, request: AgentRunRequest, handlers: AgentHandler
     client._require_open()
     opened = client._call(_ops.AGENT_STREAM_OPEN, AgentStreamOpenRequest(), AgentStreamOpenResponse)
     composed, routes, mask = _compose(client, request, handlers)
-    session, token = Session(routes, None, loop), NativeToken(cancellation)
-    session.spawn(_RUN_ENTRY, encode({**composed, "stream_handle": opened.stream}), token, 0, mask)
+    session = Session(routes, None, loop)
+    composed["stream_handle"] = opened.stream
+    session.spawn(_RUN_ENTRY, encode(composed), cancellation, 0, mask)
     stream = AgentStream.__new__(AgentStream)
-    stream._client, stream._stream, stream._session, stream._token, stream._ended = client, HandleCell(opened.stream, True, "", "stream"), session, token, False
+    stream._client, stream._stream, stream._session, stream._ended = client, HandleCell(opened.stream, True, "", "stream"), session, False
     return stream
 
 
@@ -384,7 +392,7 @@ class AgentStream:
 
     def next(self) -> __EVENT__ | None:
         """Takes the next event (`agent.stream.advance`); the first call starts the run. None at the end."""
-        response = self._client._call(_ops.AGENT_STREAM_ADVANCE, AgentStreamAdvanceRequest(stream=self._stream.id()), AgentStreamAdvanceResponse)
+        response = self._client._call(_ops.AGENT_STREAM_ADVANCE, AgentStreamAdvanceRequest(stream=self._stream.id()), AgentStreamAdvanceResponse, self._session)
         self._ended = response.event is None
         return response.event
 
@@ -402,7 +410,7 @@ class AgentStream:
 
     def result(self) -> AgentRunResponse | None:
         """Waits for the run and returns its response; None after an early stop (`agent.stream.result`)."""
-        value = self._client._call_value(_ops.AGENT_STREAM_RESULT, AgentStreamResultRequest(stream=self._stream.id())).get("result")
+        value = self._client._call_value(_ops.AGENT_STREAM_RESULT, AgentStreamResultRequest(stream=self._stream.id()), self._session).get("result")
         return None if value is None else decode(AgentRunResponse, value)
 
     async def result_async(self) -> AgentRunResponse | None:
@@ -411,10 +419,11 @@ class AgentStream:
 
     def close(self) -> None:
         """Stops the stream early and releases it (`agent.stream.close`, `handle.close`). Idempotent."""
-        if not self._stream.closed:
-            self._client._call(_ops.AGENT_STREAM_CLOSE, AgentStreamCloseRequest(stream=self._stream.id()), AgentStreamCloseResponse)
-        self._stream.close()
-        self._token.close()
+        try:
+            if not self._stream.closed:
+                self._client._call(_ops.AGENT_STREAM_CLOSE, AgentStreamCloseRequest(stream=self._stream.id()), AgentStreamCloseResponse)
+        finally:
+            self._stream.close()
 
     async def close_async(self) -> None:
         """The async version of `close`."""
@@ -439,23 +448,15 @@ class AgentStream:
         return event
 
 
-def _check_names(handlers: dict[str, ToolHandler], fixed: tuple[str, ...]) -> None:
-    for name in handlers:
-        if fixed and name not in fixed:
-            error = require("handler", "not_registered", name)
-            raise error
-
-
-def _open_entry(client: %%CLIENT%%, cls: type, entry: str, request: Any, handlers: dict[str, ToolHandler], fixed: tuple[str, ...], closed: str, response_type: Any) -> Any:
+def _open_entry(client: %%CLIENT%%, cls: type, entry: str, request: Any, handlers: dict[str, ToolHandler], closed: str, response_type: Any) -> Any:
     """Opens an entry class: the handlers' names are the request's, the session lives until Rust's closed notice."""
-    _check_names(handlers, fixed)
     data, session = open_call(client, entry, request, table_route(handlers), {}, (closed,))
     opened = adopt(response_type, data, session)
     return bind(cls, client, created_handle(opened), True, opened)
 
 
 def _closer(handler: StorageCloseHandler | None) -> Callable[[], None] | None:
-    return None if handler is None else (lambda: handler._route()("", None, Cancellation(), 0))
+    return None if handler is None else (lambda: settle_sync(handler._route()("", None, Cancellation(), 0)))
 
 
 def _open_connector(client: %%CLIENT%%, facade: type, entry: str, request: Any, storage: StorageHandler, storage_close: StorageCloseHandler | None, closed: str, response_type: Any) -> Any:

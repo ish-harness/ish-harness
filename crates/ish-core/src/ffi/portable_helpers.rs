@@ -289,7 +289,7 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
         })),
         "output.extract_structured_json" => {
             let content = required_str(args, op, "content")?;
-            Ok(json!({"json": crate::engine::extract_structured_json(content)?}))
+            Ok(json!({"value": crate::engine::parse_structured_json(content)?}))
         }
         "stream.demand.validate" => {
             let demand = positive_demand(required(args, op, "demand")?)?;
@@ -308,13 +308,22 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
             "key": ish_workflows::step_execution_cache_key(
                 required_str(args, op, "name")?,
                 required_str(args, op, "step_key")?,
-                required_str(args, op, "input_json")?,
+                &args
+                    .get("input")
+                    .ok_or_else(|| super::invalid_argument(format!("{op} needs an input")))?
+                    .to_string(),
             )?
         })),
         "workflow.step_input_matches" => Ok(json!({
             "matches": ish_workflows::step_input_matches(
-                required_str(args, op, "stored_json")?,
-                required_str(args, op, "current_json")?,
+                &args
+                    .get("stored")
+                    .ok_or_else(|| super::invalid_argument(format!("{op} needs a stored value")))?
+                    .to_string(),
+                &args
+                    .get("current")
+                    .ok_or_else(|| super::invalid_argument(format!("{op} needs a current value")))?
+                    .to_string(),
             )?
         })),
         "guardrail.check_all" => {
@@ -414,7 +423,8 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
             Ok(json!({"step": record.map(|r| json!({
                 "snapshot_id": r.snapshot_id, "workflow_id": r.workflow_id,
                 "step_name": r.step_name, "step_key": r.step_key, "status": r.status,
-                "input_json": r.input_json, "output_json": r.output_json,
+                "input": r.input_json.and_then(|text| serde_json::from_str::<Value>(&text).ok()),
+                "output": r.output_json.and_then(|text| serde_json::from_str::<Value>(&text).ok()),
                 "error": r.error, "duration_ms": r.duration_ms,
             }))}))
         }
@@ -431,7 +441,7 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
                 "trace_id": trace_id,
                 "spans": spans.into_iter().map(|(span_id, trace_id, parent_span_id, name, entity_type, output_json, duration_ms)| json!({
                     "span_id": span_id, "trace_id": trace_id, "parent_span_id": parent_span_id,
-                    "name": name, "entity_type": entity_type, "output_json": output_json,
+                    "name": name, "entity_type": entity_type, "output_text": output_json,
                     "duration_ms": duration_ms, "status": "completed",
                 })).collect::<Vec<_>>(),
             })).collect::<Vec<_>>()}),

@@ -10,6 +10,7 @@ import os
 import pathlib
 import tempfile
 import threading
+import urllib.request
 import uuid
 from typing import Any, Callable
 
@@ -79,9 +80,9 @@ def _is_err(action: Callable[[], Any]) -> bool:
 
 
 def _code(action: Callable[[], Any]) -> str | None:
-    """`action().err().and_then(|error| (error.code or None))`."""
+    """`action().err().and_then(|error| error.code)`."""
     error = _err(action)
-    return None if error is None else (error.code or None)
+    return None if error is None else error.code
 
 
 # ---- workflow probes -------------------------------------------------------------------------------------------------
@@ -420,7 +421,7 @@ def _facade_surface_case(kind: str, tmp: pathlib.Path, handle_of: Callable, clos
             recorded.append(_at(invoke("cycle_detector.record",
                                        {"handle": detector, "tool_name": "search", "payload_hash": "h1"}), "cycle"))
         for _ in range(3):
-            invoke("cycle_detector.record_event", {"handle": detector, "tool_name": "search", "payload_json": '{"a": 1}'})
+            invoke("cycle_detector.record_event", {"handle": detector, "tool_name": "search", "payload": {"a": 1}})
         history = _at(invoke("cycle_detector.history", {"handle": detector}), "cycles")
         rows = _list(history)
         first = _at(invoke("guardrail.check", {"handle": guard, "payload": "please run rm -rf /"}), "violation")
@@ -637,7 +638,7 @@ def _facade_surface_case(kind: str, tmp: pathlib.Path, handle_of: Callable, clos
             try:
                 result = side_effect_entry(request, probe)
             except InvokeError as error:
-                result = {"error_code": (error.code or None)}
+                result = {"error_code": error.code}
             with probe.lock:
                 calls, probe.calls = probe.calls, []
             for name, input in calls:
@@ -650,7 +651,7 @@ def _facade_surface_case(kind: str, tmp: pathlib.Path, handle_of: Callable, clos
         def pending(intent_id: str, key: str) -> Any:
             return invoke("persistence.intent.save", {"handle": store, "intent": {
                 "intent_id": intent_id, "step_id": "s1", "idempotency_key": key,
-                "tool_name": "charge", "arguments_json": '{"amount":5}', "capability_tier": "StatusLookup",
+                "tool_name": "charge", "arguments": {"amount": 5}, "capability_tier": "StatusLookup",
                 "status": "PendingIntent", "created_at": 1, "updated_at": 1}})
 
         first = run("i1", "k1", "StableIdempotency", None)
@@ -744,6 +745,32 @@ def observability_mcp_facade_results(test_case: Any) -> Any:
             "observer_handle_matches": _at(observer, "handle") == exporter,
             "preset_name": _at(preset, "preset"), "preset_endpoint": _at(preset, "endpoint"), "preset_headers": preset_headers,
         }
+    if kind == "otel_exporter_telemetry":
+        # Model and tool success/error spans, in the standard and the GenAI convention, kept in memory; and one span
+        # exported over HTTP to the mock collector (its requests are read through the mock's barrier).
+        def memory_spans(genai: bool) -> Any:
+            opened = invoke("otel.exporter.create", {
+                "service_name": "conformance-otel", "trace_export_data": "full", "export_to_memory": True, "genai": genai})
+            for request in requests:
+                invoke("otel.exporter.on_lifecycle", {"handle": handle_of(opened), "request": request})
+            spans = _at(invoke("otel.exporter.spans", {"handle": handle_of(opened)}), "spans")
+            invoke("handle.close", {"handle": handle_of(opened)})
+            return spans
+
+        standard_spans = memory_spans(False)
+        genai_spans = memory_spans(True)
+        mock_url = os.environ.get("ISH_CONFORMANCE_MOCK_URL", "")
+        network = invoke("otel.exporter.create", {
+            "endpoint": f"{mock_url}/traces", "headers": {"x-conformance-export": "kept"},
+            "service_name": "conformance-otel-network", "trace_export_data": "digest"})
+        invoke("otel.exporter.on_lifecycle", {"handle": handle_of(network), "request": requests[0]})
+        try:
+            with urllib.request.urlopen(f"{mock_url}/__wait_for_otel", timeout=15) as barrier:
+                collector_requests = json.loads(barrier.read())["requests"]
+        except Exception as error:
+            raise InvokeError(f"otel barrier failed: {error}") from error
+        invoke("handle.close", {"handle": handle_of(network)})
+        return {"standard_spans": standard_spans, "genai_spans": genai_spans, "collector_requests": collector_requests}
     if kind == "mcp_client_facade":
         command = mcp_command()
         url = f"{os.environ.get('ISH_CONFORMANCE_MOCK_URL', '')}/mcp"
@@ -752,9 +779,9 @@ def observability_mcp_facade_results(test_case: Any) -> Any:
             try:
                 started = invoke("mcp.transport.start", request)
             except InvokeError as error:
-                return (error.code or None)
+                return error.code
             try:
-                invoke("mcp.transport.close", {"handle": _at(started, "handle")})
+                invoke("handle.close", {"handle": _at(started, "handle")})
             except InvokeError:
                 pass
             return None
@@ -784,7 +811,7 @@ def observability_mcp_facade_results(test_case: Any) -> Any:
             "missing_transport_code": missing, "both_transports_code": both,
         }
         call("mcp.transport.notify", {"method": "notifications/progress", "params": {"token": "facade"}})
-        invoke("mcp.transport.close", {"handle": mcp_client})
+        invoke("handle.close", {"handle": mcp_client})
         results["closed_rejected"] = _is_err(lambda: call("mcp.transport.list_tools", {}))
         return results
     if kind == "model_providers_facade":
@@ -809,11 +836,11 @@ def observability_mcp_facade_results(test_case: Any) -> Any:
         command = mcp_command()
         owned = handle_of(invoke("mcp.transport.start", {"command": command, "timeout": 5}))
         owned_tools = _at(invoke("mcp.transport.agent_tools", {"handle": owned}), "tools")
-        invoke("mcp.transport.close", {"handle": owned})
+        invoke("handle.close", {"handle": owned})
         mcp_client = handle_of(invoke("mcp.transport.start", {"command": command, "timeout": 5}))
         borrowed_tools = _at(invoke("mcp.transport.agent_tools", {"handle": mcp_client}), "tools")
         pong = _at(invoke("mcp.transport.request", {"handle": mcp_client, "method": "ping"}), "result", "pong") is True
-        invoke("mcp.transport.close", {"handle": mcp_client})
+        invoke("handle.close", {"handle": mcp_client})
         return {
             "owned_tool_names": names(owned_tools, "name"),
             "owned_required": _at(owned_tools, 0, "parameters", "required"),
@@ -978,7 +1005,7 @@ def restored_surface_results(kind: str) -> Any:
             "engine_check_request": first(allow),
             "sanitized_without_engine": _at(plain, "sanitized"), "sanitized_with_engine": _at(engined, "sanitized"),
             "engine_sanitize_request": first(rewrite),
-            "engine_denial_code": None if denial is None else (denial.code or None),
+            "engine_denial_code": None if denial is None else denial.code,
             "engine_denial_message": None if denial is None else denial.message,
             "unmasked_without_engine": _at(unmasked, "value"), "unmasked_with_engine": _at(unmasked_engine, "value"),
             "unmask_engine_payloads": unmask_payloads,

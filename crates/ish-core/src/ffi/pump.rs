@@ -441,4 +441,116 @@ mod tests {
         assert_eq!(ish_ffi_pump_release(pump), 0);
         assert!(!routed(never, 77, 10, "__ish_storage", "{}"));
     }
+
+    /// The cancellable operations stop with `stream_cancelled` when the call's token fires, through both
+    /// `ish_ffi_pump_spawn` and `ish_ffi_spawn_completion` (entry `ish_ffi_call`): cancelled before the call
+    /// started, and cancelled while it waits.
+    #[test]
+    fn a_cancelled_token_ends_a_cancellable_call_through_the_pump_and_spawn_entry_points() {
+        use crate::ffi::c_api::{
+            ish_ffi_cancellation_token_cancel_id, ish_ffi_cancellation_token_create,
+            ish_ffi_cancellation_token_release, ish_ffi_spawn_completion,
+        };
+        let bus = crate::ffi::ish_invoke_json("events.create", "{}");
+        let bus: Value = serde_json::from_str(&bus).unwrap();
+        let handle = bus["data"]["handle"].clone();
+        let sub =
+            crate::ffi::ish_invoke_json("events.subscribe", &json!({"handle": handle}).to_string());
+        let sub: Value = serde_json::from_str(&sub).unwrap();
+        let subscription = sub["data"]["subscription"].clone();
+        let request = CString::new(
+            json!({"operation": "events.poll",
+                   "payload": {"subscription": subscription, "wait_ms": 20_000}})
+            .to_string(),
+        )
+        .unwrap();
+        let entry = CString::new("ish_ffi_call").unwrap();
+        let cancelled_code = |done: Value| -> Value {
+            assert_eq!(done["name"], "__ish_done", "{done}");
+            serde_json::from_str::<Value>(done["args"].as_str().unwrap()).unwrap()
+        };
+        for during in [false, true] {
+            // The pump entry point.
+            let pump = ish_ffi_pump_create();
+            let token = ish_ffi_cancellation_token_create();
+            if !during {
+                assert_eq!(ish_ffi_cancellation_token_cancel_id(token), 0);
+            }
+            let started = std::time::Instant::now();
+            assert_eq!(
+                unsafe {
+                    ish_ffi_pump_spawn(pump, entry.as_ptr(), request.as_ptr(), 0, token, 0, 0)
+                },
+                0
+            );
+            if during {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                assert_eq!(ish_ffi_cancellation_token_cancel_id(token), 0);
+            }
+            let answer = cancelled_code(next(pump));
+            assert!(
+                started.elapsed() < std::time::Duration::from_secs(10),
+                "{answer}"
+            );
+            assert_eq!(answer["ok"], false, "{answer}");
+            assert_eq!(
+                answer["code"], "stream_cancelled",
+                "during={during}: {answer}"
+            );
+            ish_ffi_cancellation_token_release(token);
+            ish_ffi_pump_release(pump);
+
+            // The spawn entry point with a host callback.
+            let (sender, receiver) = std::sync::mpsc::channel::<String>();
+            let user = Box::into_raw(Box::new(sender)) as *mut c_void;
+            unsafe extern "C" fn done(
+                _: u64,
+                name: *const c_char,
+                args: *const c_char,
+                user: *mut c_void,
+            ) {
+                if text(name) == "__ish_done" {
+                    let sender = &*(user as *const std::sync::mpsc::Sender<String>);
+                    let _ = sender.send(text(args));
+                }
+            }
+            let token = ish_ffi_cancellation_token_create();
+            if !during {
+                assert_eq!(ish_ffi_cancellation_token_cancel_id(token), 0);
+            }
+            let started = std::time::Instant::now();
+            assert_eq!(
+                unsafe {
+                    ish_ffi_spawn_completion(
+                        entry.as_ptr(),
+                        request.as_ptr(),
+                        None,
+                        Some(done),
+                        user,
+                        token,
+                        0,
+                        0,
+                    )
+                },
+                0
+            );
+            if during {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                assert_eq!(ish_ffi_cancellation_token_cancel_id(token), 0);
+            }
+            let answer: Value = serde_json::from_str(
+                &receiver
+                    .recv_timeout(std::time::Duration::from_secs(10))
+                    .unwrap(),
+            )
+            .unwrap();
+            assert!(started.elapsed() < std::time::Duration::from_secs(10));
+            assert_eq!(
+                answer["code"], "stream_cancelled",
+                "during={during}: {answer}"
+            );
+            ish_ffi_cancellation_token_release(token);
+            drop(unsafe { Box::from_raw(user as *mut std::sync::mpsc::Sender<String>) });
+        }
+    }
 }

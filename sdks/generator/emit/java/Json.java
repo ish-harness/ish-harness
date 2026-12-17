@@ -18,44 +18,69 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 
-/** The one JSON codec of the SDK: compact UTF-8 text, unset members never sent, 64-bit integers exact, non-finite floats written as the bare tokens NaN, Infinity and -Infinity so that Rust refuses them. */
+/** The one JSON codec of the SDK: compact UTF-8 text, unset members never sent, 64-bit integers exact, non-finite floats written as the bare tokens NaN, Infinity and -Infinity and non-ASCII text (a lone surrogate included) written as \\u escapes, so that Rust refuses them. */
 final class Json {
-  private static final ObjectMapper MAPPER = new JsonMapper().configure(JsonWriteFeature.WRITE_NAN_AS_STRINGS.mappedFeature(), false);
+  private static final ObjectMapper MAPPER = new JsonMapper().configure(JsonWriteFeature.WRITE_NAN_AS_STRINGS.mappedFeature(), false).configure(JsonWriteFeature.ESCAPE_NON_ASCII.mappedFeature(), true);
   private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
 
   private Json() {}
 
   static JsonNode parse(String text) {
     try {
-      return MAPPER.readTree(text);
+      JsonNode node = MAPPER.readTree(text);
+      if (node == null || node.isMissingNode()) {
+        throw IshException.hostError("decode_failed", Map.of(), null);
+      }
+      return node;
     } catch (JacksonException error) {
-      throw IshException.invalid(error.getOriginalMessage());
+      throw IshException.hostError("decode_failed", Map.of(), error);
     }
   }
 
   static String text(JsonNode node) {
+    if (node == null) {
+      return null;
+    }
     try {
       return MAPPER.writeValueAsString(node);
     } catch (JacksonException error) {
-      throw IshException.invalid(error.getOriginalMessage());
+      throw IshException.hostError("encode_failed", Map.of(), error);
     }
   }
 
-  /** The data of a native answer: {"ok": true, "data"} is the data, anything else the typed error of its code. */
-  static JsonNode open(String answer) {
-    JsonNode envelope = Optional.ofNullable(answer).map(Json::parse).orElseGet(() -> failure("native call returned NULL"));
-    if (envelope.path("ok").asBoolean(false)) {
+  /** The data of a native answer, normalized by Rust: {"ok": true, "data"} is the data, anything else the typed error it carries. */
+  static JsonNode readEnvelope(String answer) {
+    return readEnvelope(Kernel.load(null), answer);
+  }
+
+  /** The data of a native answer, normalized through `library`. */
+  static JsonNode readEnvelope(Native library, String answer) {
+    JsonNode envelope = parseEnvelope(library.normalize(answer));
+    if (envelope.get("ok").booleanValue()) {
       return envelope.has("data") ? envelope.get("data") : NullNode.getInstance();
     }
     throw IshException.fromEnvelope(envelope);
   }
 
-  /** An error envelope with no code: the shape of an error that does not come from Rust. */
-  static JsonNode failure(String message) {
-    ObjectNode envelope = object();
-    envelope.put("ok", false);
-    envelope.put("error", message);
-    return envelope;
+  /** The JSON of a normalized answer: its text that does not parse is the catalogue's envelope_malformed. */
+  private static JsonNode parseEnvelope(String answer) {
+    try {
+      JsonNode envelope = MAPPER.readTree(answer);
+      return Optional.ofNullable(envelope).filter(node -> !node.isMissingNode()).orElseThrow(() -> IshException.hostError("envelope_malformed", Map.of(), null));
+    } catch (JacksonException error) {
+      throw IshException.hostError("envelope_malformed", Map.of(), error);
+    }
+  }
+
+  /** The typed details of an error: Rust's answer to `ish_ffi_error_details`, absent when the code has none. */
+  static Optional<JsonNode> readErrorDetails(String code, Map<String, JsonNode> details) {
+    JsonNode answer = readEnvelope(Kernel.load(null).errorDetails(code, text(mapOf(Json::same).apply(details))));
+    return field(answer, "details");
+  }
+
+  /** The text of a JSON value as a message shows it: a string without its quotes, anything else as JSON. */
+  static String textOfJson(JsonNode value) {
+    return value.isTextual() ? value.textValue() : text(value);
   }
 
   static ObjectNode object() {
@@ -82,9 +107,14 @@ final class Json {
     return value;
   }
 
-  /** A request value as JSON; no request is the empty request. */
+  /** A request value as JSON; no request stays no request (Rust reads it as the empty request). */
   static <T> JsonNode enc(T value, Function<T, JsonNode> encoder) {
-    return Optional.ofNullable(value).map(encoder).orElseGet(Json::object);
+    return value == null ? null : encoder.apply(value);
+  }
+
+  /** The request as the object a handle or a registered name is set on. */
+  static ObjectNode body(JsonNode request) {
+    return request == null ? object() : (ObjectNode) request;
   }
 
   static <T> Function<List<T>, JsonNode> listOf(Function<T, JsonNode> encoder) {
@@ -99,58 +129,70 @@ final class Json {
     };
   }
 
+  /** Sets a member that was given; a member that was not given is not sent. */
   static <T> void put(ObjectNode object, String key, T value, Function<T, JsonNode> encoder) {
-    Optional.ofNullable(value).ifPresent(present -> object.set(key, encoder.apply(present)));
-  }
-
-  static <T> void putOpt(ObjectNode object, String key, Optional<T> value, Function<T, JsonNode> encoder) {
-    Optional.ofNullable(value).flatMap(inner -> inner).ifPresent(present -> object.set(key, encoder.apply(present)));
-  }
-
-  /** A member that is required but may be null: absent is sent as null. */
-  static <T> void putNullable(ObjectNode object, String key, Optional<T> value, Function<T, JsonNode> encoder) {
-    object.set(key, Optional.ofNullable(value).flatMap(inner -> inner).map(encoder).orElse(NullNode.getInstance()));
+    if (value != null) {
+      object.set(key, encoder.apply(value));
+    }
   }
 
   static void putAll(ObjectNode object, Map<String, JsonNode> extra) {
-    Optional.ofNullable(extra).ifPresent(members -> members.forEach((key, value) -> object.set(key, value)));
+    if (extra != null) {
+      extra.forEach(object::set);
+    }
+  }
+
+  /** Sets a facade option's value on a layer when the facade has one. */
+  static <O, T> void putFrom(ObjectNode object, String key, O options, Function<O, T> member, Function<T, JsonNode> encoder) {
+    if (options != null) {
+      put(object, key, member.apply(options), encoder);
+    }
+  }
+
+  /** The handle a creating call answered. */
+  static String handleOf(String answered) {
+    if (answered == null) {
+      throw IshException.hostError("no_handle", Map.of(), null);
+    }
+    return answered;
   }
 
   static Optional<JsonNode> field(JsonNode node, String key) {
     return Optional.ofNullable(node).map(object -> object.get(key)).filter(value -> !value.isNull());
   }
 
-  static <T> Optional<T> opt(JsonNode node, String key, Function<JsonNode, T> decoder) {
-    return field(node, key).map(decoder);
+  /** An optional member: null when absent or null. */
+  static <T> T get(JsonNode node, String key, Function<JsonNode, T> decoder) {
+    return field(node, key).map(decoder).orElse(null);
   }
 
-  /** An open JSON member: present when sent, even when it is null (Rust keeps a sent null). */
-  static Optional<JsonNode> optJson(JsonNode node, String key) {
-    return Optional.ofNullable(node).map(object -> object.get(key));
-  }
-
-  static <T> T req(JsonNode node, String key, Function<JsonNode, T> decoder) {
-    return decoder.apply(Optional.ofNullable(node.get(key)).orElseThrow(() -> IshException.invalid("missing field `" + key + "`")));
+  /** An open JSON member: null when absent or null, like every other member. */
+  static JsonNode getJson(JsonNode node, String key) {
+    return field(node, key).orElse(null);
   }
 
   private static IshException mismatch(String expected, JsonNode node) {
-    return IshException.invalid("invalid type: " + node.getNodeType().toString().toLowerCase(java.util.Locale.ROOT) + ", expected " + expected);
+    return IshException.hostError("decode_failed", Map.of(), null);
   }
 
   static String asString(JsonNode node) {
-    return Optional.of(node).filter(JsonNode::isTextual).map(JsonNode::textValue).orElseThrow(() -> mismatch("a string", node));
+    return Optional.ofNullable(node).filter(JsonNode::isTextual).map(JsonNode::textValue).orElseThrow(() -> mismatch("a string", node));
   }
 
   static Long asLong(JsonNode node) {
-    return Optional.of(node).filter(JsonNode::canConvertToLong).filter(JsonNode::isIntegralNumber).map(JsonNode::longValue).orElseThrow(() -> mismatch("an integer", node));
+    return Optional.ofNullable(node).filter(JsonNode::canConvertToLong).filter(JsonNode::isIntegralNumber).map(JsonNode::longValue).orElseThrow(() -> mismatch("an integer", node));
   }
 
   static Double asDouble(JsonNode node) {
-    return Optional.of(node).filter(JsonNode::isNumber).map(JsonNode::doubleValue).orElseThrow(() -> mismatch("a number", node));
+    return Optional.ofNullable(node).filter(JsonNode::isNumber).map(JsonNode::doubleValue).orElseThrow(() -> mismatch("a number", node));
   }
 
   static Boolean asBool(JsonNode node) {
-    return Optional.of(node).filter(JsonNode::isBoolean).map(JsonNode::booleanValue).orElseThrow(() -> mismatch("a boolean", node));
+    return Optional.ofNullable(node).filter(JsonNode::isBoolean).map(JsonNode::booleanValue).orElseThrow(() -> mismatch("a boolean", node));
+  }
+
+  static JsonNode asObject(JsonNode node) {
+    return Optional.ofNullable(node).filter(JsonNode::isObject).orElseThrow(() -> mismatch("an object", node));
   }
 
   static JsonNode asJson(JsonNode node) {
@@ -158,11 +200,11 @@ final class Json {
   }
 
   static <T> Function<JsonNode, List<T>> readList(Function<JsonNode, T> decoder) {
-    return node -> StreamSupport.stream(Optional.of(node).filter(JsonNode::isArray).orElseThrow(() -> mismatch("a sequence", node)).spliterator(), false).map(decoder).toList();
+    return node -> StreamSupport.stream(Optional.ofNullable(node).filter(JsonNode::isArray).orElseThrow(() -> mismatch("a sequence", node)).spliterator(), false).map(decoder).toList();
   }
 
   static <T> Function<JsonNode, Map<String, T>> readMap(Function<JsonNode, T> decoder) {
-    return node -> Optional.of(node).filter(JsonNode::isObject).orElseThrow(() -> mismatch("a map", node)).properties().stream().collect(Collectors.toMap(Map.Entry::getKey, entry -> decoder.apply(entry.getValue()), (first, second) -> second, LinkedHashMap::new));
+    return node -> Optional.ofNullable(node).filter(JsonNode::isObject).orElseThrow(() -> mismatch("a map", node)).properties().stream().collect(Collectors.toMap(Map.Entry::getKey, entry -> decoder.apply(entry.getValue()), (first, second) -> second, LinkedHashMap::new));
   }
 
   /** The members of an object that a struct does not declare, kept as given. */
@@ -170,28 +212,15 @@ final class Json {
     return node.properties().stream().filter(entry -> !known.contains(entry.getKey())).collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (first, second) -> second, LinkedHashMap::new));
   }
 
-  /** A union variant refuses a member it does not declare. */
-  static void strict(JsonNode node, Set<String> known) {
-    node.properties().forEach(entry -> refuse(known, entry.getKey()));
+  /** A union value from JSON: Rust names the variant (`ish_ffi_union_variant`), the table of the union decodes it; a name the table lacks is the catalogue's decode_failed. */
+  static <T> T decodeRustVariant(String union, Map<String, Function<JsonNode, T>> decoders, JsonNode node) {
+    String variant = readEnvelope(Kernel.load(null).unionVariant(union, text(node))).path("variant").textValue();
+    return Optional.ofNullable(variant).map(decoders::get).orElseThrow(() -> IshException.hostError("decode_failed", Map.of(), null)).apply(node);
   }
 
-  private static void refuse(Set<String> known, String key) {
-    if (!known.contains(key)) {
-      throw IshException.invalid("unknown field `" + key + "`");
-    }
-  }
-
-  /** The first variant that decodes the value (the order the union lists them). */
-  @SafeVarargs
-  static <T> T firstOf(String union, JsonNode node, Function<JsonNode, ? extends T>... decoders) {
-    for (Function<JsonNode, ? extends T> decoder : decoders) {
-      try {
-        return decoder.apply(node);
-      } catch (IshException next) {
-        // this variant does not match; the next one is tried
-      }
-    }
-    throw IshException.invalid("data did not match any variant of untagged enum " + union);
+  /** The milliseconds a wait for `timeout` seconds lasts, as Rust decides (`ish_ffi_union_variant("WaitTimeout", ..)`); an invalid timeout is its invalid_argument error. */
+  static long waitMilliseconds(Double timeout) {
+    return readEnvelope(Kernel.load(null).unionVariant("WaitTimeout", text(real(timeout)))).path("milliseconds").longValue();
   }
 
   /** A union value as JSON through the encoder of its variant. */

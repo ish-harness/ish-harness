@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.NullNode;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
@@ -19,16 +20,32 @@ final class Session {
     CompletableFuture<JsonNode> serve(String name, JsonNode arguments, Cancellation cancel, long id) throws Exception;
   }
 
-  /** The future of an asynchronous handler: a blocking call refuses it, whether or not it is done. */
-  static final class Pending extends CompletableFuture<JsonNode> {}
-
-  /** The work of one request: marked pending when the handler is asynchronous. */
-  static CompletableFuture<JsonNode> work(CompletableFuture<JsonNode> result, boolean asynchronous) {
-    Pending pending = new Pending();
-    return asynchronous ? forward(result, pending) : result;
+  /** The future of an asynchronous handler, or of an answer a blocking call refuses: a blocking call refuses it, whether or not it is done. Futures made from it stay pending. */
+  static final class Pending<T> extends CompletableFuture<T> {
+    @Override
+    public <U> CompletableFuture<U> newIncompleteFuture() {
+      return new Pending<>();
+    }
   }
 
-  private static CompletableFuture<JsonNode> forward(CompletableFuture<JsonNode> from, Pending to) {
+  /** The bit of the handlers argument that marks a blocking call: Rust then serves the call's handlers one at a time. */
+  private static final int BLOCKING_CALL_MASK = %%BLOCKING_CALL_MASK%%;
+
+  /** Whether a handler registered as asynchronous is refused: the call is blocking (the refusal comes before the handler is invoked). */
+  private static boolean refused(Cancellation cancel, boolean asynchronous) {
+    return asynchronous && cancel.blocking();
+  }
+
+  /** The work of one request: a handler registered as asynchronous is not invoked in a blocking call (its pending marker is refused); otherwise it is invoked now. */
+  static CompletableFuture<JsonNode> work(Cancellation cancel, Callable<CompletableFuture<JsonNode>> invoke, boolean asynchronous) throws Exception {
+    return refused(cancel, asynchronous) ? new Pending<>() : settle(invoke.call(), asynchronous);
+  }
+
+  private static CompletableFuture<JsonNode> settle(CompletableFuture<JsonNode> result, boolean asynchronous) {
+    return asynchronous ? forward(result, new Pending<>()) : result;
+  }
+
+  private static CompletableFuture<JsonNode> forward(CompletableFuture<JsonNode> from, Pending<JsonNode> to) {
     from.whenComplete((value, error) -> Optional.ofNullable(error).ifPresentOrElse(to::completeExceptionally, () -> to.complete(value)));
     return to;
   }
@@ -46,6 +63,7 @@ final class Session {
   private final Map<Long, Throwable> failures = new ConcurrentHashMap<>();
   private final Map<String, Consumer<String>> notices = new ConcurrentHashMap<>();
   private volatile Runnable onClosed = () -> {};
+  private volatile long callToken;
 
   Session(%%CLIENT%% client, Map<String, Route> routes, Route fallback, boolean allowAsync, List<String> closed) {
     this.client = client;
@@ -56,6 +74,16 @@ final class Session {
     notices.put("__ish_done", this::finish);
     closed.forEach(name -> notices.put(name, this::closedNotice));
     this.key = client.library().register(this);
+  }
+
+  /** The token the call runs under (0: none): the parent of every handler's Cancellation. */
+  void callToken(long token) {
+    callToken = token;
+  }
+
+  /** The bit a call of this session or-s into its handlers argument: set for a blocking call only. */
+  int blockingMask() {
+    return allowAsync ? 0 : BLOCKING_CALL_MASK;
   }
 
   /** Runs `action` once the session's closed notice arrived. */
@@ -79,18 +107,16 @@ final class Session {
     return error;
   }
 
-  /** The call's cancellation primitive fired: every handler's primitive fires. */
-  void cancelAll() {
-    pending.values().forEach(cancel -> cancel.cancel());
-  }
-
   /** One host notification, delivered on a Rust thread that must not block. */
   void notify(long id, String name, String arguments) {
     if (id != 0) {
       Thread.ofPlatform().daemon().start(() -> serve(id, name, arguments));
       return;
     }
-    notices.getOrDefault(name, text -> {}).accept(arguments);
+    Consumer<String> notice = notices.get(name);
+    if (notice != null) {
+      notice.accept(arguments);
+    }
   }
 
   private void cancelRequest(String arguments) {
@@ -112,33 +138,38 @@ final class Session {
   }
 
   private void serve(long id, String name, String arguments) {
-    Cancellation cancel = new Cancellation();
+    Cancellation cancel = new Cancellation(client.library(), callToken, !allowAsync);
     pending.put(id, cancel);
     try {
-      answer(id, route(name).serve(name, Json.parse(arguments), cancel, id));
+      answer(id, route(name).serve(name, Json.parse(arguments), cancel, id), cancel);
     } catch (Throwable error) {
       fail(id, error);
     } finally {
       pending.remove(id);
+      cancel.release();
     }
   }
 
-  private void answer(long id, CompletableFuture<JsonNode> work) throws Exception {
-    if (work instanceof Pending && !allowAsync) {
+  private void answer(long id, CompletableFuture<JsonNode> work, Cancellation cancel) throws Exception {
+    if (Pending.class.isInstance(work) && !allowAsync) {
+      cancel.release();
       client.library().callbackRejectAsync(id);
       return;
     }
-    JsonNode result = Optional.<JsonNode>ofNullable(work.get()).orElse(NullNode.getInstance());
-    client.library().callbackComplete(id, Json.text(result));
+    JsonNode result = work.get();
+    cancel.release();
+    client.library().callbackComplete(id, Json.text(result == null ? NullNode.getInstance() : result));
   }
 
   private void fail(long id, Throwable thrown) {
     Throwable error = unwrap(thrown);
     failures.put(id, error);
-    client.library().callbackFail(id, Json.text(IshException.report(error)));
+    client.library().callbackFail(id, Json.text(IshException.reportAsJson(error)));
   }
 
   private static Throwable unwrap(Throwable error) {
-    return error instanceof ExecutionException || error instanceof CompletionException ? unwrap(error.getCause()) : error;
+    return (error instanceof ExecutionException || error instanceof CompletionException) && error.getCause() != null
+        ? unwrap(error.getCause())
+        : error;
   }
 }

@@ -35,6 +35,8 @@ DEFAULT_LIBRARY = ROOT / "target" / "release" / (
 )
 SDK_LIB = next((path for path in LIBRARY_CANDIDATES if path is not None and path.is_file()), DEFAULT_LIBRARY)
 RESULTS = HERE / "last-results.json"
+# The conformance runner workspace builds into its own target directory so it can never clobber the shared target's libish_core.
+RUST_RUNNER_TARGET_DIR = HERE / "rust" / "target"
 PREBUILT_COMMANDS = {}
 
 
@@ -327,6 +329,15 @@ class MockHandler(BaseHTTPRequestHandler):
                 "id": "conformance-provider-tool", "type": "function",
                 "function": {"name": "echo", "arguments": '{"value":"via-provider"}'},
             }]}
+        elif case["kind"] == "tool_number_kinds" and call == 1:
+            # The literals a provider wrote, exactly. A whole number written with a fraction part (150.0) is not part of the shared check:
+            # a JavaScript number cannot tell it from 150, so the TypeScript SDK cannot report its kind.
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "conformance-number-kinds", "type": "function",
+                "function": {"name": "echo", "arguments": case["model_arguments"]},
+            }]}
+        elif case["kind"] == "tool_number_kinds":
+            message = {"role": "assistant", "content": "Numbers observed."}
         elif case["kind"] == "approved_action_tool" and call == 1:
             message = {"role": "assistant", "content": None, "tool_calls": [{
                 "id": "conformance-approved-action", "type": "function",
@@ -726,7 +737,7 @@ def start_mock(case):
 def rust_runner_without_server():
     """The Rust runner linked against ish-core without its `server` feature (same sources, `--no-default-features --features wasm`)."""
     exe_name = "ish_conformance_runner.exe" if os.name == "nt" else "ish_conformance_runner"
-    target_dir = Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target")
+    target_dir = RUST_RUNNER_TARGET_DIR
     binary = target_dir / "release" / exe_name
     variant = binary.with_name(binary.stem + "_without_server" + binary.suffix)
     manifest = HERE / "rust" / "Cargo.toml"
@@ -747,7 +758,7 @@ def command_for(sdk, case=None):
     if sdk == "rust":
         exe_name = "ish_conformance_runner.exe" if os.name == "nt" else "ish_conformance_runner"
         manifest = HERE / "rust" / "Cargo.toml"
-        target_dir = Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target")
+        target_dir = RUST_RUNNER_TARGET_DIR
         binary = target_dir / "release" / exe_name
         # The runner statically links ish-core, whose ABI operation catalog is
         # embedded with include_str!. Track the schema, sources and dependency
@@ -866,6 +877,30 @@ def prepare_managed_runners(sdks):
         PREBUILT_COMMANDS["java"] = command_for("java")
 
 
+def otel_telemetry_view(results):
+    """The `otel_exporter_telemetry` result: the spans the typed exporter kept (clock noise removed, attribute order fixed),
+    and what the mock collector received over HTTP, reduced to the request count, content type, custom header, service name and
+    the first span."""
+    requests = results["collector_requests"]
+    request = requests[0]
+    resource = request["body"]["resourceSpans"][0]
+    spans = resource["scopeSpans"][0]["spans"]
+    service = next((item["value"].get("stringValue") for item in resource["resource"]["attributes"]
+                    if item["key"] == "service.name"), None)
+    return {
+        "standard_spans": normalize_otel_spans(results["standard_spans"]),
+        "genai_spans": normalize_otel_spans(results["genai_spans"]),
+        "network_export": {
+            "request_count": len(requests),
+            "content_type": request["headers"].get("content-type", "").split(";")[0],
+            "custom_header": request["headers"].get("x-conformance-export"),
+            "service_name": service,
+            "span_count": len(spans),
+            "span_name": spans[0].get("name"),
+        },
+    }
+
+
 def normalize_for_cross_sdk_comparison(value):
     """Ignore per-process identifiers (secret markers, the ephemeral port of each SDK's own mock server) during semantic comparison."""
     if isinstance(value, str):
@@ -899,8 +934,8 @@ def case_library(case):
     path = SDK_LIB.with_name(SDK_LIB.stem + "_without_server" + SDK_LIB.suffix)
     if os.environ.get("ISH_CONFORMANCE_WITHOUT_SERVER_LIBRARY"):
         path = Path(os.environ["ISH_CONFORMANCE_WITHOUT_SERVER_LIBRARY"])
-    elif not path.is_file():
-        # Built on demand, like the Rust runner's variant: the same sources without the `server` feature, in a target
+    elif not path.is_file() or path.stat().st_mtime < SDK_LIB.stat().st_mtime:
+        # Built on demand (and rebuilt whenever the cached copy is older than the main library), like the Rust runner's variant: the same sources without the `server` feature, in a target
         # directory of its own so the shared library is not overwritten.
         target_dir = Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target") / "without-server"
         _tool_run(["cargo", "build", "-p", "ish-core", "--release", "--locked", "--no-default-features", "--features", "wasm",
@@ -1016,6 +1051,8 @@ def run_one(sdk, case):
             "workflow_pending_raise_results": output.get("workflow_pending_raise_results"),
             "event_bus_wait_results": output.get("event_bus_wait_results"),
             "json_numbers_results": output.get("json_numbers_results"),
+            "cancellation_wait_results": output.get("cancellation_wait_results"),
+            "wire_contract_results": output.get("wire_contract_results"),
             "agent_workflows_results": output.get("agent_workflows_results"),
             "agent_resume_claim_results": output.get("agent_resume_claim_results"),
             "agent_stream_policy_results": output.get("agent_stream_policy_results"),
@@ -1028,6 +1065,9 @@ def run_one(sdk, case):
             "host_handler_forms_results": output.get("host_handler_forms_results"),
             "callable_requirements_results": output.get("callable_requirements_results"),
             "host_argument_checks_results": output.get("host_argument_checks_results"),
+            "required_member_missing_results": output.get("required_member_missing_results"),
+            "host_primitive_without_descriptor_results": output.get("host_primitive_without_descriptor_results"),
+            "json_schema_members_results": output.get("json_schema_members_results"),
             "agent_history_results": output.get("agent_history_results"),
             "prompt_tokens": output.get("prompt_tokens", 0),
             "completion_tokens": output.get("completion_tokens", 0),
@@ -1103,6 +1143,8 @@ def run_one(sdk, case):
                 "result_contains_marker": " bytes offloaded to file://" in tool_result,
                 "result_contains_preview": "\nPreview:\nlarge-ou..." in tool_result,
             }
+        if case["kind"] == "otel_exporter_telemetry":
+            actual["workflow_results"] = otel_telemetry_view(actual["workflow_results"])
         expected = case["expected"]
         if actual["error"] != expected.get("error", False):
             raise AssertionError(
@@ -1196,30 +1238,6 @@ def run_one(sdk, case):
                 )
             if actual.get("otel_direct_metrics_closed_rejected") != expected.get("otel_direct_metrics_closed_rejected"):
                 raise AssertionError("closed direct metrics accumulator was not rejected consistently")
-            if actual.get("otel_network_export") != expected.get("otel_network_export"):
-                raise AssertionError(
-                    f"OTel HTTP export request differed: expected {expected.get('otel_network_export')!r}, "
-                    f"got {actual.get('otel_network_export')!r}"
-                )
-            groups = actual.get("otel_lifecycle_spans")
-            if not isinstance(groups, dict) or any(len(groups.get(name, [])) != 3 for name in ("standard", "genai")):
-                raise AssertionError(f"OTel adapters did not retain model/tool success and error spans while ignoring before/chunk events: {groups!r}")
-            def attrs(span):
-                return {item["key"]: item["value"] for item in span.get("attributes", [])}
-            standard_model = attrs(groups["standard"][0])
-            genai_model = attrs(groups["genai"][0])
-            standard_tool = attrs(groups["standard"][1])
-            standard_tool_error = attrs(groups["standard"][2])
-            if standard_model.get("service.name", {}).get("stringValue") != "conformance-otel":
-                raise AssertionError(f"OTel service name was not applied: {standard_model!r}")
-            if standard_model.get("input.value", {}).get("stringValue") != '[{"content":"Find the status.","role":"user"}]':
-                raise AssertionError(f"OTel model input was not projected: {standard_model!r}")
-            if genai_model.get("gen_ai.request.model", {}).get("stringValue") != "gpt-4.1":
-                raise AssertionError(f"OTel GenAI model convention was not applied: {genai_model!r}")
-            if standard_tool.get("output.value", {}).get("stringValue") != "operational":
-                raise AssertionError(f"OTel tool output was not projected: {standard_tool!r}")
-            if standard_tool_error.get("error.message", {}).get("stringValue") != "upstream unavailable":
-                raise AssertionError(f"OTel tool error was not retained: {standard_tool_error!r}")
         if case["kind"] == "provider_streaming":
             stream = actual["stream_summary"] or []
             if expected.get("error"):
@@ -1406,12 +1424,13 @@ def run_one(sdk, case):
         if "tool_error_results" in expected and actual.get("tool_error_results") != expected["tool_error_results"]:
             raise AssertionError(f"host tool failure handling differed: {actual.get('tool_error_results')!r}")
         # u-errors: each unified behaviour reports one result object per case kind; every runner must match.
-        for key in ("host_tool_approval_results", "stream_pull_results", "cancel_code_results", "host_failure_codes_results", "workflow_pending_raise_results", "event_bus_wait_results", "json_numbers_results",
+        for key in ("host_tool_approval_results", "stream_pull_results", "cancel_code_results", "host_failure_codes_results", "workflow_pending_raise_results", "event_bus_wait_results", "json_numbers_results", "cancellation_wait_results", "wire_contract_results",
                     # leftovers: the agent surface every SDK exposes the same way (one result object per case kind).
                     "agent_workflows_results", "agent_resume_claim_results", "agent_stream_policy_results", "agent_sse_results", "agent_sse_forms_results",
                     "agent_history_results", "agent_call_forms_results", "agent_registration_forms_results",
                     "agent_stream_forms_results", "agent_policy_forms_results", "host_handler_forms_results",
-                    "callable_requirements_results", "host_argument_checks_results"):
+                    "callable_requirements_results", "host_argument_checks_results",
+                    "required_member_missing_results", "host_primitive_without_descriptor_results", "json_schema_members_results"):
             if key in expected and actual.get(key) != expected[key]:
                 raise AssertionError(f"{key} differed: {actual.get(key)!r}")
         if "host_subagent_results" in expected and actual.get("host_subagent_results") != expected["host_subagent_results"]:
@@ -1561,9 +1580,15 @@ def run_one(sdk, case):
                         "blob_cached_bytes_after_clear", "blob_contains_after_clear",
                         "blob_override_capacity_bytes", "blob_override_cached_bytes", "blob_override_text",
                         "blob_max_capacity_bytes", "blob_rejects_negative_capacity", "blob_rejects_unsafe_capacity",
-                        "scratchpad_value", "scratchpad_timestamp", "scratchpad_node_id"):
+                        "scratchpad_value", "scratchpad_timestamp", "scratchpad_node_id",
+                        *(key for key in expected if key.startswith("object_") and key != "object_text")):
                 if data_plane.get(key) != expected[key]:
                     raise AssertionError(f"data-plane result {key} expected {expected[key]!r}, got {data_plane.get(key)!r}")
+        if case["kind"] == "model_decisions_api" and "answers" in expected:
+            decisions = actual["decision_results"] or {}
+            for key in ("model", "provider", "answers", "input_tokens", "output_tokens"):
+                if decisions.get(key) != expected[key]:
+                    raise AssertionError(f"model decision result {key} expected {expected[key]!r}, got {decisions.get(key)!r}")
         if "security_results" in expected:
             security = actual["security_results"] or {}
             for key, expected_value in expected["security_results"].items():
@@ -1759,15 +1784,28 @@ def run_one(sdk, case):
             artifact_path.unlink(missing_ok=True)
 
 
+def native_library_crate_dirs():
+    """Directories of ish-core and every workspace crate it (transitively) depends on: the real inputs of libish_core.
+    Dependents such as the generated ish-harness SDK crate are not inputs, so their output never makes the library look stale."""
+    metadata = json.loads(_tool_run(["cargo", "metadata", "--offline", "--format-version", "1", "--no-deps"],
+                                    cwd=ROOT, check=True, capture_output=True, text=True).stdout)
+    packages = {package["name"]: package for package in metadata["packages"]}
+    pending, seen = ["ish-core"], set()
+    while pending:
+        name = pending.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        pending.extend(dep["name"] for dep in packages[name]["dependencies"] if dep.get("path"))
+    return [Path(packages[name]["manifest_path"]).parent for name in sorted(seen)]
+
+
 def newest_rust_input_mtime():
-    """Latest modification time among sources that feed the native artifacts."""
-    inputs = [
-        *ROOT.joinpath("crates").rglob("*.rs"),
-        *ROOT.joinpath("crates").rglob("Cargo.toml"),
-        *ROOT.joinpath("crates").rglob("operation-schemas.json"),
-        ROOT / "Cargo.toml",
-        ROOT / "Cargo.lock",
-    ]
+    """Latest modification time among sources that feed the native artifacts (ish-core and its dependency crates only)."""
+    inputs = [ROOT / "Cargo.toml", ROOT / "Cargo.lock"]
+    for crate_dir in native_library_crate_dirs():
+        inputs += [*crate_dir.joinpath("src").rglob("*.rs"), crate_dir / "Cargo.toml", *crate_dir.joinpath("schemas").rglob("*.json"),
+                   *crate_dir.glob("build.rs")]
     return max((path.stat().st_mtime for path in inputs if path.is_file()), default=0.0)
 
 

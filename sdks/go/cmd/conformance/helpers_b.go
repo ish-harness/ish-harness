@@ -4,7 +4,6 @@ package main
 // (the Go forms of the Rust runner's host.rs MemoryConnector, graph probe and socket host).
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -130,16 +129,16 @@ func (m *b_memoryConnector) serve(request gen.StorageRequest) (any, error) {
 	case gen.StorageGet:
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		return m.rows[[2]string{b_deref(r.Collection), b_deref(r.Key)}], nil
+		return m.rows[[2]string{val(r.Collection), val(r.Key)}], nil
 	case gen.StoragePut:
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		m.rows[[2]string{b_deref(r.Collection), b_deref(r.Key)}] = plain(r.Record)
+		m.rows[[2]string{val(r.Collection), val(r.Key)}] = plain(r.Record)
 		return nil, nil
 	case gen.StoragePutIf:
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		slot := [2]string{b_deref(r.Collection), b_deref(r.Key)}
+		slot := [2]string{val(r.Collection), val(r.Key)}
 		existing, exists := m.rows[slot]
 		allowed := false
 		switch {
@@ -154,14 +153,15 @@ func (m *b_memoryConnector) serve(request gen.StorageRequest) (any, error) {
 		}
 		return allowed, nil
 	case gen.StorageQuery:
-		descending := r.Descending != nil && *r.Descending
-		return m.query(b_deref(r.Collection), r.Filters, r.OrderBy, descending, r.Limit), nil
+		descending := r.Descending
+		filters, _ := r.Filters.(map[string]any)
+		return m.query(val(r.Collection), filters, r.OrderBy, val(descending), r.Limit), nil
 	case gen.StorageScan:
-		return m.query(b_deref(r.Collection), nil, nil, false, nil), nil
+		return m.query(val(r.Collection), nil, nil, false, nil), nil
 	case gen.StorageDelete:
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		slot := [2]string{b_deref(r.Collection), b_deref(r.Key)}
+		slot := [2]string{val(r.Collection), val(r.Key)}
 		_, ok := m.rows[slot]
 		delete(m.rows, slot)
 		return ok, nil
@@ -170,7 +170,7 @@ func (m *b_memoryConnector) serve(request gen.StorageRequest) (any, error) {
 }
 
 func (m *b_memoryConnector) handler() gen.StorageHandler {
-	return gen.BlockingStorageHandler(func(_ context.Context, request gen.StorageRequest) (any, error) {
+	return gen.StorageHandler{}.Blocking(func(request gen.StorageRequest, _ *gen.Cancellation) (any, error) {
 		return m.serve(request)
 	})
 }
@@ -180,16 +180,13 @@ func (m *b_memoryConnector) handler() gen.StorageHandler {
 func b_workflowAdapterHandler() gen.StorageHandler {
 	var mu sync.Mutex
 	rows := map[string]any{}
-	return gen.BlockingStorageHandler(func(_ context.Context, request gen.StorageRequest) (any, error) {
+	return gen.StorageHandler{}.Blocking(func(request gen.StorageRequest, _ *gen.Cancellation) (any, error) {
 		adapter, ok := request.(gen.StorageWorkflowAdapter)
 		if !ok {
 			return nil, fmt.Errorf("unexpected storage request %T", request)
 		}
-		method := ""
-		if adapter.Method != nil {
-			method = string(*adapter.Method)
-		}
-		payload := adapter.Arguments
+		method := string(val(adapter.Method))
+		payload := asMap(adapter.Arguments)
 		key := fmt.Sprintf("%s/%s/%s", asString(payload["workflow_id"]), asString(payload["step_name"]), asString(payload["step_key"]))
 		mu.Lock()
 		defer mu.Unlock()
@@ -246,7 +243,7 @@ func b_sumCalls(calls map[string]int) int {
 }
 
 func (p *b_graphProbe) handler() gen.ToolHandler {
-	return gen.BlockingToolHandler(func(_ context.Context, name string, arguments any) (any, error) {
+	return gen.ToolHandler{}.Blocking(func(name string, arguments any, _ *gen.Cancellation) (any, error) {
 		p.mu.Lock()
 		p.calls[name]++
 		p.mu.Unlock()
@@ -272,9 +269,9 @@ func b_graphRun(client *IshClient, request map[string]any, probe *b_graphProbe) 
 	if err != nil {
 		return nil, err
 	}
-	workflow := gen.BorrowDurableWorkflow(client.c, asString(request["handle"]), gen.DurableWorkflowOptions{})
+	workflow := gen.DurableWorkflow{}.Borrow(client.c, asString(request["handle"]), gen.DurableWorkflowOptions{})
 	fallback := probe.handler()
-	result, err := workflow.RunGraph(context.Background(), typed, nil, &fallback)
+	result, err := workflow.RunGraph(typed, nil, &fallback, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -284,7 +281,7 @@ func b_graphRun(client *IshClient, request map[string]any, probe *b_graphProbe) 
 // b_callbackStepProbe is the host step of the workflow_callback_step_lifecycle case: the first call fails, the
 // second answers.
 func b_callbackStepProbe(calls *int, mu *sync.Mutex) gen.ToolHandler {
-	return gen.BlockingToolHandler(func(_ context.Context, name string, _ any) (any, error) {
+	return gen.ToolHandler{}.Blocking(func(name string, _ any, _ *gen.Cancellation) (any, error) {
 		if name != "callback_lifecycle" {
 			return nil, errors.New("unexpected workflow callback name")
 		}
@@ -305,7 +302,7 @@ func b_agentRun(client *IshClient, payload map[string]any) (map[string]any, erro
 	if err != nil {
 		return nil, undecodable(AgentRunRequest{AdditionalProperties: payload}, err)
 	}
-	response, err := client.c.AgentRun(context.Background(), request, gen.AgentHandlers{})
+	response, err := client.c.AgentRun(request, gen.AgentHandlers{}, nil)
 	if err != nil {
 		return nil, err
 	}

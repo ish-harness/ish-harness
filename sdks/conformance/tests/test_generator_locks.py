@@ -37,9 +37,17 @@ def test_api_lock_flags_removed_and_added_declarations(tmp_path: Path, capsys) -
     assert "BREAKING (major)" in out and "- func ish.Gone()" in out and f"+ {current[0]}" in out
 
 
+def _ensure_python_loader(tmp_path: Path) -> None:
+    loader = tmp_path / "sdks/python/src/ish/_kernel.py"
+    loader.parent.mkdir(parents=True, exist_ok=True)
+    if not loader.exists():
+        loader.write_text("# placeholder loader for fixture\n", encoding="utf-8")
+
+
 def _glue_fixture(tmp_path: Path, files: dict[str, str], declared: dict):
     """check_glue pointed at a fake Java tree under tmp_path holding the given files and glue.json entries."""
     check_glue = load("check_glue")
+    _ensure_python_loader(tmp_path)
     base = tmp_path / "sdks/java/src/main/java/io/github/ishharness"
     for rel, text in files.items():
         (base / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -54,7 +62,7 @@ def _glue_fixture(tmp_path: Path, files: dict[str, str], declared: dict):
 
 
 def test_glue_gate_scans_java_subpackages(tmp_path: Path, capsys) -> None:
-    files = {"ffi/Loader.java": "package x;\nimport java.nio.file.Path;\nclass Loader {}\n"}
+    files = {"ffi/Loader.java": "package x;\nclass Loader { void f() { Thread.sleep(1); } }\n"}
     assert _glue_fixture(tmp_path, files, {}).main([]) == 1
     assert "schema-derived file sdks/java/src/main/java/io/github/ishharness/ffi/Loader.java" in capsys.readouterr().err
     declared = {"ffi/Loader.java": {"purpose": "library loader", "budget": 10}}
@@ -80,6 +88,50 @@ def test_glue_gate_status_decisions_only_in_the_http_adapter(tmp_path: Path, cap
     assert "outside an HTTP adapter" in capsys.readouterr().err
     adapter = {"Server.java": {"purpose": "adapter", "budget": 100, "http_adapter": True}}
     assert _glue_fixture(tmp_path, files, adapter).main([]) == 0
+
+
+def _glue_fixture_for(tmp_path: Path, lang: str, ext: str, files: dict[str, str]):
+    """check_glue pointed at a fake tree of one language (TypeScript, Rust, ...) under tmp_path, with no declared glue."""
+    check_glue = load("check_glue")
+    _ensure_python_loader(tmp_path)
+    base = tmp_path / "src"
+    for rel, text in files.items():
+        (base / rel).parent.mkdir(parents=True, exist_ok=True)
+        (base / rel).write_text(text, encoding="utf-8")
+    manifest = tmp_path / "glue.json"
+    manifest.write_text(json.dumps({lang: {}}), encoding="utf-8")
+    check_glue.ROOT = tmp_path
+    check_glue.MANIFEST = manifest
+    check_glue.SOURCES = {lang: (base, (f"*.{ext}",))}
+    return check_glue
+
+
+def test_glue_gate_bans_a_timer_in_every_sdk_language(tmp_path: Path, capsys) -> None:
+    planted = {
+        "typescript": ("ts", "export function f(): void {\n  setTimeout(() => g(), 5000);\n}\n", "setTimeout"),
+        "rust": ("rs", "pub fn f() {\n    std::thread::sleep(std::time::Duration::from_secs(1));\n}\n", "std::thread::sleep"),
+    }
+    for lang, (ext, text, hit) in planted.items():
+        assert _glue_fixture_for(tmp_path, lang, ext, {f"timer.{ext}": text}).main([]) == 1, lang
+        assert hit in capsys.readouterr().err, lang
+
+
+def test_glue_gate_allows_only_the_callers_own_timeout_timer_in_typescript(tmp_path: Path, capsys) -> None:
+    waits = (
+        "export class Cancellation {\n  wait(timeout?: number): Promise<boolean> {\n    return new Promise<boolean>((resolve) => {\n"
+        "      const timer = setTimeout(() => settle(), {delay});\n      const settle = (): void => {\n        clearTimeout(timer);\n"
+        "        resolve(true);\n      };\n    });\n  }\n}\n"
+    )
+    for delay in ("limit.milliseconds",):  # positive: only the delay Rust answered
+        assert _glue_fixture_for(tmp_path, "typescript", "ts", {"c.ts": waits.replace("{delay}", delay)}).main([]) == 0, delay
+    capsys.readouterr()
+    # negative: a fixed delay (even with a comment naming timeout), arithmetic, or the caller's timer outside `wait(timeout)`
+    for bad_delay in ("5000", "5000 /* timeout */", "Math.max(0, timeout * 1000)"):
+        assert _glue_fixture_for(tmp_path, "typescript", "ts", {"c.ts": waits.replace("{delay}", bad_delay)}).main([]) == 1, bad_delay
+        assert "setTimeout" in capsys.readouterr().err
+    elsewhere = waits.replace("wait(timeout?: number)", "poll(timeout?: number)").replace("{delay}", "timeout * 1000")
+    assert _glue_fixture_for(tmp_path, "typescript", "ts", {"c.ts": elsewhere}).main([]) == 1
+    assert "setTimeout" in capsys.readouterr().err
 
 
 def test_api_lock_removing_an_interface_method_is_breaking(tmp_path: Path, capsys) -> None:
@@ -112,6 +164,7 @@ def test_java_record_component_addition_is_additive_and_removal_breaking() -> No
 def _python_glue_fixture(tmp_path: Path, text: str, declared: dict):
     """check_glue pointed at a fake generated Python module under tmp_path."""
     check_glue = load("check_glue")
+    _ensure_python_loader(tmp_path)
     base = tmp_path / check_glue.PYTHON
     base.mkdir(parents=True, exist_ok=True)
     (base / "mod.py").write_text(text, encoding="utf-8")
@@ -140,3 +193,20 @@ def test_glue_gate_python_always_banned_applies_to_declared_glue(tmp_path: Path,
     text = banner + "# glue:begin f\nimport re\ndef f(name):\n    return re.match('[a-z]+', name)\n# glue:end\n"
     assert _python_glue_fixture(tmp_path, text, {"mod.py": {"purpose": "glue", "budget": 100}}).main([]) == 1
     assert "regular expression" in capsys.readouterr().err
+
+
+def test_glue_gate_checks_python_kernel_and_go_bridge_c(tmp_path: Path, capsys) -> None:
+    check_glue = _python_glue_fixture(tmp_path, "# ok\n", {})
+    kernel = tmp_path / check_glue.LOADER_FILES["python"]
+    kernel.write_text("import time\ndef f():\n    time.sleep(1)\n", encoding="utf-8")
+    assert check_glue.main([]) == 1
+    assert "time.sleep" in capsys.readouterr().err
+    kernel.write_text("import threading\ndef f():\n    return threading.Lock()\n", encoding="utf-8")
+    assert check_glue.main([]) == 0
+    capsys.readouterr()
+    bridge_dir = tmp_path / "sdks/go/internal/native"
+    bridge_dir.mkdir(parents=True, exist_ok=True)
+    (bridge_dir / "bridge.c").write_text("void f(void) { sleep(1); }\n", encoding="utf-8")
+    check_glue.SOURCES = {"go-c": (bridge_dir, ("bridge.c", "bridge.h"))}
+    assert check_glue.main([]) == 1
+    assert "sleep(" in capsys.readouterr().err

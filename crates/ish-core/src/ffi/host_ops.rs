@@ -163,8 +163,8 @@ impl Drop for RegisteredHostCallback {
 /// `host.handlers.add`: the handler table (HostHandlers in every SDK) after registering `names`.
 /// The table is the ordered list of handler names a host-handler call registers
 /// (`registered_handlers`); the host keeps the handler behind each name. Every name must be a
-/// non-empty string; a name already in the table keeps its place (registering it again replaces
-/// its handler), a new one is appended.
+/// non-empty string and unique: a name that appears twice (in `table`, in `names`, or in both) is
+/// an `invalid_argument` error, never silently merged; a new name is appended.
 pub(crate) fn host_handlers_add(args: &Value) -> Result<Value, String> {
     let names_of = |field: &str| -> Result<Vec<String>, String> {
         match args.get(field) {
@@ -185,9 +185,12 @@ pub(crate) fn host_handlers_add(args: &Value) -> Result<Value, String> {
     };
     let mut table: Vec<String> = Vec::new();
     for name in names_of("table")?.into_iter().chain(names_of("names")?) {
-        if !table.contains(&name) {
-            table.push(name);
+        if table.contains(&name) {
+            return Err(super::invalid_argument(format!(
+                "host handler '{name}' is registered twice"
+            )));
         }
+        table.push(name);
     }
     Ok(json!({ "table": table }))
 }
@@ -884,11 +887,12 @@ fn a2a_message_send(
     host: &dyn HostCall,
 ) -> Result<Value, String> {
     let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-    let message = args
-        .get("message")
-        .filter(|message| message.is_object())
-        .cloned()
-        .ok_or("a2a.message.send requires a message object")?;
+    let message = ish_data_plane::protocols::validate_a2a_message(
+        args.get("message")
+            .filter(|message| message.is_object())
+            .ok_or("a2a.message.send requires a message object")?,
+    )
+    .map_err(super::invalid_argument)?;
     let registered = registered_handlers(args)?;
     // Do not hold the registry entry while the host handler runs: it may use the same router.
     let route = {
@@ -1083,9 +1087,22 @@ mod tests {
         let added = |payload: &str| -> Value {
             serde_json::from_str(&ish_invoke_json("host.handlers.add", payload)).unwrap()
         };
-        let out = added(r#"{"table":["b","a"],"names":["c","a"]}"#);
+        let out = added(r#"{"table":["b","a"],"names":["c"]}"#);
         assert_eq!(out["data"]["table"], json!(["b", "a", "c"]), "{out}");
         assert_eq!(added(r#"{"names":["x"]}"#)["data"]["table"], json!(["x"]));
+        for (twice, name) in [
+            (r#"{"names":["b","a","b"]}"#, "b"),
+            (r#"{"table":["b","a"],"names":["c","a"]}"#, "a"),
+            (r#"{"table":["b","b"]}"#, "b"),
+        ] {
+            let out = added(twice);
+            assert_eq!(out["code"], "invalid_argument", "{twice}: {out}");
+            assert_eq!(
+                out["error"],
+                format!("host handler '{name}' is registered twice"),
+                "{twice}"
+            );
+        }
         for bad in [r#"{"names":[""]}"#, r#"{"names":[1]}"#, r#"{"table":"a"}"#] {
             let out = added(bad);
             assert_eq!(out["ok"], false, "{bad}: {out}");
@@ -1421,8 +1438,7 @@ mod tests {
             assert_eq!(name, "bob");
             Ok(json!({"saw": message["payload"]}))
         });
-        let message =
-            json!({"sender": "ann", "recipient": "bob", "action": "query", "payload": {"q": 1}});
+        let message = json!({"sender": "ann", "recipient": "bob", "action": "query", "payload": {"q": 1}, "message_id": "m1", "correlation_id": null, "timestamp": 1.0});
         let sent = run(
             "a2a.message.send",
             json!({"handle": log, "message": message}),
@@ -1442,7 +1458,7 @@ mod tests {
 
         let unknown = run(
             "a2a.message.send",
-            json!({"handle": log, "message": {"recipient": "nobody"}}),
+            json!({"handle": log, "message": {"sender":"ann","recipient":"nobody","action":"query","payload":null,"message_id":"m1","correlation_id":null,"timestamp":1.0}}),
             &host,
         )
         .unwrap();
@@ -1500,7 +1516,7 @@ mod tests {
         );
         let host = Mock::new(|_, _| Ok(json!("ok")));
         // A message larger than the byte limit cannot be recorded, so Rust never dispatches it.
-        let message = json!({"recipient": "bob", "payload": "this message is too large"});
+        let message = json!({"sender": "ann", "recipient": "bob", "action": "query", "payload": "this message is too large", "message_id": "m1", "correlation_id": null, "timestamp": 1.0});
         let full = run(
             "a2a.message.send",
             json!({"handle": log, "message": message}),
@@ -1554,13 +1570,13 @@ mod tests {
     fn acp_complete_turn_answers_a_failed_turn_with_a_jsonrpc_error() {
         let ok: Value = serde_json::from_str(&ish_invoke_json(
             "acp.complete_turn",
-            &json!({"id_json": "7", "response": "done", "session_id": "sess_1"}).to_string(),
+            &json!({"id": 7, "response": "done", "session_id": "sess_1"}).to_string(),
         ))
         .unwrap();
         assert_eq!(ok["data"]["result"]["response"], "done");
         let failed: Value = serde_json::from_str(&ish_invoke_json(
             "acp.complete_turn",
-            &json!({"id_json": "7", "response": null, "session_id": "sess_1",
+            &json!({"id": 7, "response": null, "session_id": "sess_1",
                    "error": r#"{"type":"ValueError","message":"boom","code":"invalid_argument"}"#})
             .to_string(),
         ))

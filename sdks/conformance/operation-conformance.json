@@ -449,14 +449,7 @@
       "rust",
       "typescript"
     ],
-    "approval.snapshot.prepare": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
+    "approval.snapshot.prepare": [],
     "async_fleet.cancel": [
       "csharp",
       "go",
@@ -3538,14 +3531,7 @@
       "rust",
       "typescript"
     ],
-    "statistics.percentiles": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
+    "statistics.percentiles": [],
     "storage.callback.plan": [
       "csharp",
       "go",

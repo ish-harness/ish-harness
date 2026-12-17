@@ -710,8 +710,8 @@ fn test_eval_artifact_diff_is_available_through_generic_abi() {
     let diff: Value = serde_json::from_str(&ish_invoke_json(
         "eval.diff",
         &json!({
-            "before_artifact_json": before["data"].to_string(),
-            "after_artifact_json": after["data"].to_string()
+            "before_artifact": before["data"].clone(),
+            "after_artifact": after["data"].clone()
         })
         .to_string(),
     ))
@@ -724,8 +724,8 @@ fn test_eval_artifact_diff_is_available_through_generic_abi() {
     let invalid: Value = serde_json::from_str(&ish_invoke_json(
         "eval.diff",
         &json!({
-            "before_artifact_json": before["data"].to_string(),
-            "after_artifact_json": r#"{"artifact_version":1}"#
+            "before_artifact": before["data"].clone(),
+            "after_artifact": serde_json::json!({"artifact_version":1})
         })
         .to_string(),
     ))

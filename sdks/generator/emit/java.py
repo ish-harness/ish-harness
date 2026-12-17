@@ -10,18 +10,32 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from pathlib import Path
 
 from java_classes import ClassesMixin
 from java_native import native_java
-from java_util import BANNER, PKG, SCALARS, camel, const_name, constructors, ident, javadoc, lit, pascal
+from java_util import BANNER, PKG, SCALARS, camel, const_name, constructors, getter, ident, javadoc, lit, pascal, setter
 from client_name import resolve, resolve_text
 
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+from targets import native_library  # noqa: E402
+
 HERE = Path(__file__).resolve().parent
-RUNTIME_FILES = ("Cancellation", "Json", "Session", "NativeToken", "Calls", "HandleCell", "ModelChunks", "Kernel")
+RUNTIME_FILES = ("Cancellation", "Json", "Session", "Calls", "HandleCell", "ModelChunks", "Kernel")
 
 HEAD = BANNER + f"package {PKG};\n\n"
 TYPE_IMPORTS = "import com.fasterxml.jackson.databind.JsonNode;\nimport com.fasterxml.jackson.databind.node.ObjectNode;\nimport java.util.*;\n\n"
+
+
+def _library_lookup(text: str) -> str:
+    """Kernel.java with the one native-library lookup (targets/native_library.py) filled in."""
+    quoted = lambda mapping: ", ".join(f'"{k}", "{v}"' for k, v in mapping.items())
+    bundled = {f"{s}-{a}": native_library.bundled_relative(s, a) for s, a in native_library.PLATFORMS}
+    tables = (f"  private static final Map<String, String> FILES = Map.of({quoted(native_library.FILES)});\n"
+              f"  private static final Map<String, String> BUNDLED = Map.of(\n      {quoted(bundled)});\n"
+              f"  private static final Map<String, String> ARCHITECTURES = Map.of({quoted(native_library.ARCHITECTURES)});")
+    return text.replace("%%LOOKUP%%", native_library.comment("").replace("\n", "\n * ").strip()).replace("%%TABLES%%", tables)
 
 
 class Emitter(ClassesMixin):
@@ -98,8 +112,7 @@ class Emitter(ClassesMixin):
         return bool(struct.get("all_optional")) or not f["required"] or f["nullable"]
 
     def comp_type(self, struct: dict, f: dict) -> str:
-        base = self.jty(f["type"])
-        return f"Optional<{base}>" if self.is_optional(struct, f) else base
+        return self.jty(f["type"])
 
     # ---- types ----
     def type_files(self) -> dict[str, str]:
@@ -124,7 +137,7 @@ class Emitter(ClassesMixin):
             seen.add(c)
             consts.append(f"  public static final {n} {c} = new {n}({lit(v['value'])});\n")
         return (HEAD + TYPE_IMPORTS + javadoc(t["doc"] or f"The {n} value type: any string is accepted and Rust validates it.") +
-                f"public record {n}(String value) {{\n{''.join(consts)}\n  /** An enum value: any text is accepted; Rust validates it. */\n  public {n}(String value) {{\n    this.value = value;\n  }}\n\n  static JsonNode encode({n} value) {{\n    return Json.str(value.value());\n  }}\n\n"
+                f"@com.fasterxml.jackson.databind.annotation.JsonSerialize(converter = {n}.Encoding.class)\npublic record {n}(String value) {{\n{''.join(consts)}\n  /** An enum value: any text is accepted; Rust validates it. */\n  public {n}(String value) {{\n    this.value = value;\n  }}\n\n  static JsonNode encode({n} value) {{\n    return Json.str(value.value());\n  }}\n\n  /** Writes this type as the JSON the SDK sends, wherever a Jackson mapper meets it (a handler's result, a host's own serialization). */\n  static final class Encoding extends com.fasterxml.jackson.databind.util.StdConverter<{n}, JsonNode> {{\n    @Override\n    public JsonNode convert({n} value) {{\n      return encode(value);\n    }}\n  }}\n\n"
                 f"  static {n} decode(JsonNode node) {{\n    return new {n}(Json.asString(node));\n  }}\n}}\n")
 
     def union_java(self, t: dict) -> str:
@@ -132,13 +145,14 @@ class Emitter(ClassesMixin):
         return HEAD + javadoc(t["doc"]) + f"public sealed interface {n} permits {', '.join(t['variants'])} {{}}\n"
 
     def unions_java(self) -> str:
-        parts = [HEAD + TYPE_IMPORTS + "import java.util.function.Function;\n\n/** The codecs of the union types: encoding by the variant, decoding by trying the variants in the order the union lists them. */\nfinal class Unions {\n  private Unions() {}\n\n"]
+        parts = [HEAD + TYPE_IMPORTS + "import java.util.function.Function;\n\n/** The codecs of the union types: encoding by the variant, decoding by asking Rust (`ish_ffi_union_variant`). */\nfinal class Unions {\n  private Unions() {}\n\n"]
         for n, t in self.unions.items():
             rows = ",\n      ".join(f"{v}.class, value -> {v}.encode(({v}) value)" for v in t["variants"])
-            decoders = ", ".join(f"{v}::decode" for v in t["variants"])
+            table = ",\n      ".join(f"{lit(v)}, {v}::decode" for v in t["variants"])
             parts.append(f"  private static final Map<Class<?>, Function<Object, JsonNode>> {n.upper()}_ENCODERS = Map.of(\n      {rows});\n\n"
+                         f"  private static final Map<String, Function<JsonNode, {n}>> {n.upper()}_DECODERS = Map.of(\n      {table});\n\n"
                          f"  static JsonNode encode{n}({n} value) {{\n    return Json.encodeUnion({n.upper()}_ENCODERS, value);\n  }}\n\n"
-                         f"  static {n} decode{n}(JsonNode node) {{\n    return Json.firstOf({lit(n)}, node, {decoders});\n  }}\n\n")
+                         f"  static {n} decode{n}(JsonNode node) {{\n    return Json.decodeRustVariant({lit(n)}, {n.upper()}_DECODERS, node);\n  }}\n\n")
         return "".join(parts).rstrip() + "\n}\n"
 
     def struct_java(self, t: dict) -> str:
@@ -148,59 +162,55 @@ class Emitter(ClassesMixin):
             comps.append((self.comp_type(t, f), ident(f["name"]), self.is_optional(t, f), f))
         has_extra = bool(t["open"] and not t.get("union_member"))
         if has_extra:
-            comps.append(("Map<String, JsonNode>", "extra", False, None))
+            comps.append(("Map<String, JsonNode>", "extra", True, None))
         known = [f["key"] for f in t["fields"]]
         implements = f" implements {', '.join(self.variant_of[n])}" if n in self.variant_of else ""
-        header = ", ".join(f"{ty} {name}" for ty, name, _, _ in comps)
         body = []
-        if has_extra or t.get("union_member"):
+        if has_extra:
             body.append(f"  private static final Set<String> KNOWN = Set.of({', '.join(lit(k) for k in known)});\n\n")
         cdefs = []
         for ty, name, opt, f in comps:
             if f is None:
-                cdefs.append((ty, name, "Members this SDK version does not know, kept as given.", "Map.of()"))
+                cdefs.append((ty, name, "Members this SDK version does not know, kept as given.", "null"))
             else:
-                cdefs.append((ty, name, f["doc"], "Optional.empty()" if opt else None))
-        body.append(constructors(n, cdefs) + "\n")
+                cdefs.append((ty, name, f["doc"], "null" if opt else None))
+        wire = {f["key"]: f for f in t["fields"]}
+        order = [ident(wire[k]["name"]) for k in t.get("required_order", []) if not self.is_optional(t, wire[k])]
+        order += [ident(f["name"]) for f in t["fields"] if not self.is_optional(t, f) and ident(f["name"]) not in order]
+        body.append(constructors(n, cdefs, order) + "\n")
         if t.get("string_shorthand"):
             f = next(x for x in t["fields"] if x["key"] == t["string_shorthand"])
             given = ident(f["name"])
             args = []
             for (ty, name, opt, field), (_, _, _, empty) in zip(comps, cdefs):
                 if field is f:
-                    args.append(f"Optional.ofNullable(value)" if opt else "value")
+                    args.append("value")
                 elif empty is None:
                     raise SystemExit(f"{n}: the string shorthand {given} leaves the required member {name} unset")
                 else:
                     args.append(empty)
             body.append(f"  /** The value naming only its `{f['key']}` (the schema's string shorthand): Rust resolves the rest. */\n"
                         f"  public static {n} from{pascal(f['name'])}({self.jty(f['type'])} value) {{\n    return new {n}({', '.join(args)});\n  }}\n\n")
-        # encode
-        puts = []
+        # encode: extra first so declared fields win over extra
+        puts = [f"    Json.putAll(object, value.{getter('extra')}());\n"] if has_extra else []
         for ty, name, opt, f in comps:
             if f is None:
-                puts.append("    Json.putAll(object, value.extra());\n")
-            elif opt and f.get("required") and f.get("nullable"):
-                puts.append(f"    Json.putNullable(object, {lit(f['key'])}, value.{name}(), {self.enc(f['type'])});\n")
-            elif opt:
-                puts.append(f"    Json.putOpt(object, {lit(f['key'])}, value.{name}(), {self.enc(f['type'])});\n")
-            else:
-                puts.append(f"    Json.put(object, {lit(f['key'])}, value.{name}(), {self.enc(f['type'])});\n")
+                continue
+            call = f"value.{getter(name)}()"
+            puts.append(f"    Json.put(object, {lit(f['key'])}, {call}, {self.enc(f['type'])});\n")
         body.append(f"  static JsonNode encode({n} value) {{\n    ObjectNode object = Json.object();\n{''.join(puts)}    return object;\n  }}\n\n")
         # decode
         reads = []
         for ty, name, opt, f in comps:
             if f is None:
-                reads.append("Json.extra(node, KNOWN)")
+                reads.append("Json.extra(object, KNOWN)")
+            elif opt and f["type"]["k"] == "json":
+                reads.append(f"Json.getJson(object, {lit(f['key'])})")
             else:
-                if opt and f["type"]["k"] == "json":
-                    reads.append(f"Json.optJson(node, {lit(f['key'])})")
-                else:
-                    reads.append(f"Json.{'opt' if opt else 'req'}(node, {lit(f['key'])}, {self.dec(f['type'])})")
-        strict = "    Json.strict(node, KNOWN);\n" if t.get("union_member") else ""
+                reads.append(f"Json.get(object, {lit(f['key'])}, {self.dec(f['type'])})")
         sep = ",\n        "
-        body.append(f"  static {n} decode(JsonNode node) {{\n{strict}    return new {n}(\n        {sep.join(reads)});\n  }}\n")
-        return HEAD + TYPE_IMPORTS + javadoc(t["doc"]) + f"public record {n}({header}){implements} {{\n" + "".join(body) + "}\n"
+        body.append(f"  static {n} decode(JsonNode node) {{\n    JsonNode object = Json.asObject(node);\n    return new {n}(\n        {sep.join(reads)});\n  }}\n")
+        return HEAD + TYPE_IMPORTS + javadoc(t["doc"]) + f"@com.fasterxml.jackson.databind.annotation.JsonSerialize(converter = {n}.Encoding.class)\npublic final class {n}{implements} {{\n" + "".join(body) + f"  /** Writes this type as the JSON the SDK sends, wherever a Jackson mapper meets it (a handler's result, a host's own serialization). */\n  static final class Encoding extends com.fasterxml.jackson.databind.util.StdConverter<{n}, JsonNode> {{\n    @Override\n    public JsonNode convert({n} value) {{\n      return encode(value);\n    }}\n  }}\n\n}}\n"
 
     # ---- errors ----
     def errors_files(self) -> dict[str, str]:
@@ -208,37 +218,46 @@ class Emitter(ClassesMixin):
         classes = e["classes"]
         files = {}
         rows = ",\n      ".join(f"Map.entry({lit(code)}, {pascal(cls)}Exception::new)" for code, cls in e["codes"].items())
+        host_rows = ", ".join(f"Map.entry({lit(code)}, {lit(spec['message'])})" for code, spec in e["host"].items())
         files["IshException.java"] = (
             HEAD + TYPE_IMPORTS + "import com.fasterxml.jackson.databind.node.NullNode;\n\n" +
             javadoc("The one error of the SDK: Rust's message verbatim (the exception message), its stable code, its details (a JSON object, empty when Rust sent none) and, when a host callback failed, the host's own exception as the cause. One subclass per error type of the catalogue (error-codes.json).") +
             "public class IshException extends RuntimeException {\n"
             "  /** How the class of a code is built from an error answer. */\n  @FunctionalInterface\n  interface Maker {\n    IshException make(String message, String code, Map<String, JsonNode> details);\n  }\n\n"
             f"  private static final Map<String, Maker> MAKERS = Map.ofEntries(\n      {rows});\n\n"
-            "  /** The class name of the error: {@code <Type>Exception}, {@code IshException} for an unknown or absent code. */\n  public String type() {\n    return getClass().getSimpleName();\n  }\n\n"
-            "  /** The stable machine code (empty for an error that does not come from Rust). */\n  public final String code;\n"
-            "  /** The details object (an empty object when Rust sent none). */\n  public final Map<String, JsonNode> details;\n\n"
-            "  /** An error with a message and no code (the code is empty). */\n  public IshException(String message) {\n    this(message, \"\", Map.of(), null);\n  }\n\n"
-            "  /** An error with a message and a code. */\n  public IshException(String message, String code) {\n    this(message, code, Map.of(), null);\n  }\n\n"
+            f"  private static final Map<String, String> HOST_ERRORS = Map.ofEntries({host_rows});\n\n"
+            "  /** The text the error prints: Rust's message, as in every SDK. */\n  @Override\n  public String toString() {\n    return getMessage();\n  }\n\n"
+            "  /** The catalogue error type name (e.g. {@code \"ApprovalRequired\"}, or {@code \"Ish\"} for the base class). */\n  public String type() {\n    String name = getClass().getSimpleName();\n    return name.endsWith(\"Exception\") ? name.substring(0, name.length() - \"Exception\".length()) : name;\n  }\n\n"
+            "  /** The stable machine code Rust sent; empty when it sent none. */\n  public final Optional<String> code;\n"
+            "  /** The details object Rust sent. */\n  public final Map<String, JsonNode> details;\n\n"
+            "  /** An error with a message and no code. */\n  public IshException(String message) {\n    this(message, null, new LinkedHashMap<>(), null);\n  }\n\n"
+            "  /** An error with a message and a code. */\n  public IshException(String message, String code) {\n    this(message, code, new LinkedHashMap<>(), null);\n  }\n\n"
             "  /** An error with a message, a code and details. */\n  public IshException(String message, String code, Map<String, JsonNode> details) {\n    this(message, code, details, null);\n  }\n\n"
             "  /** An error with a message, a code, details and the host error that caused it. */\n"
-            "  public IshException(String message, String code, Map<String, JsonNode> details, Throwable cause) {\n    super(message);\n    Optional.ofNullable(cause).ifPresent(this::initCause);\n    this.code = code;\n    this.details = Optional.ofNullable(details).orElseGet(Map::of);\n  }\n\n"
+            "  public IshException(String message, String code, Map<String, JsonNode> details, Throwable cause) {\n    super(message);\n    Optional.ofNullable(cause).ifPresent(this::initCause);\n    this.code = Optional.ofNullable(code);\n    this.details = details == null ? new LinkedHashMap<>() : details;\n  }\n\n"
             "  /** The typed error of an error answer: the class of its code, Rust's message verbatim. */\n"
             "  static IshException fromEnvelope(JsonNode envelope) {\n"
-            "    String message = envelope.path(\"error\").asText(\"native call failed\");\n"
-            "    Map<String, JsonNode> details = Optional.ofNullable(envelope.get(\"details\")).filter(JsonNode::isObject).map(Json.readMap(Json::asJson)).orElseGet(Map::of);\n"
-            "    return Json.field(envelope, \"code\").filter(JsonNode::isTextual).map(JsonNode::asText)\n"
-            "        .map(code -> MAKERS.getOrDefault(code, IshException::new).make(message, code, details))\n"
-            "        .orElseGet(() -> new IshException(message, \"\", details));\n  }\n\n"
-            "  /** A value the codec cannot encode or decode: the catalogue's invalid_argument error with the reason as its details. */\n"
-            "  static IshException invalid(String reason) {\n    ObjectNode envelope = Json.object();\n    ObjectNode details = Json.object();\n    details.put(\"reason\", reason);\n"
-            "    envelope.put(\"error\", reason);\n    envelope.put(\"code\", \"invalid_argument\");\n    envelope.set(\"details\", details);\n    return fromEnvelope(envelope);\n  }\n\n"
-            "  /** An error that does not come from Rust (the library cannot be loaded, an ABI mismatch): the empty code. */\n"
-            "  static IshException library(String message) {\n    return fromEnvelope(Json.failure(message));\n  }\n\n"
+            "    String message = envelope.path(\"error\").asText();\n"
+            "    JsonNode sent = envelope.get(\"details\");\n"
+            "    Map<String, JsonNode> details = sent == null || sent.isNull() ? new LinkedHashMap<>() : Json.readMap(Json::asJson).apply(sent);\n"
+            "    return build(message, envelope.path(\"code\").asText(), details);\n  }\n\n"
+            "  private static IshException build(String message, String answered, Map<String, JsonNode> details) {\n"
+            "    Maker maker = MAKERS.get(answered);\n    return maker == null ? new IshException(message, answered, details) : maker.make(message, answered, details);\n  }\n\n"
+            "  /** A host-raised error from the catalogue (`host_codes`), rendering its message template from `details`. */\n"
+            "  static IshException hostError(String code, Map<String, JsonNode> details, Throwable cause) {\n"
+            "    String message = HOST_ERRORS.get(code);\n"
+            "    for (Map.Entry<String, JsonNode> entry : details.entrySet()) {\n"
+            "      message = message.replace(\"{\" + entry.getKey() + \"}\", Json.textOfJson(entry.getValue()));\n"
+            "    }\n"
+            "    IshException error = build(message, code, details);\n"
+            "    Optional.ofNullable(cause).ifPresent(error::initCause);\n"
+            "    return error;\n"
+            "  }\n\n"
             "  /** The failure report ish_ffi_callback_fail takes: the class name and message, and a typed ISH error's code and details. */\n"
-            "  static JsonNode report(Throwable error) {\n    ObjectNode report = Json.object();\n    report.put(\"type\", error.getClass().getSimpleName());\n"
+            "  static JsonNode reportAsJson(Throwable error) {\n    ObjectNode report = Json.object();\n    report.put(\"type\", error.getClass().getSimpleName());\n"
             "    report.put(\"message\", Objects.toString(error.getMessage(), \"\"));\n"
-            "    Optional.of(error).filter(IshException.class::isInstance).map(IshException.class::cast).ifPresent(typed -> Optional.of(typed.code).filter(code -> !code.isEmpty()).ifPresent(code -> {\n"
-            "      report.put(\"code\", code);\n      report.set(\"details\", Json.mapOf(Json::same).apply(typed.details));\n    }));\n    return report;\n  }\n}\n")
+            "    Optional.of(error).filter(IshException.class::isInstance).map(IshException.class::cast).ifPresent(typed -> {\n"
+            "      report.put(\"code\", typed.code.orElse(null));\n      report.set(\"details\", Json.mapOf(Json::same).apply(typed.details));\n    });\n    return report;\n  }\n}\n")
         kinds = {"string": ("String", "Json::asString", "Json::str"), "integer": ("Long", "Json::asLong", "Json::integer"), "number": ("Double", "Json::asDouble", "Json::real"),
                  "boolean": ("Boolean", "Json::asBool", "Json::bool"), "object": ("Map<String, JsonNode>", "Json.readMap(Json::asJson)", "Json.mapOf(Json::same)"),
                  "array": ("List<JsonNode>", "Json.readList(Json::asJson)", "Json.listOf(Json::same)")}
@@ -250,23 +269,26 @@ class Emitter(ClassesMixin):
                 ts = spec["type"] if isinstance(spec["type"], list) else [spec["type"]]
                 ts = [x for x in ts if x != "null"]
                 ty, dec, enc = kinds[ts[0]] if len(ts) == 1 else ("JsonNode", "Json::asJson", "Json::same")
+                if spec.get("x-ish-type"):
+                    ty, dec, enc = spec["x-ish-type"], f"{spec['x-ish-type']}::decode", f"{spec['x-ish-type']}::encode"
                 comps.append((ident(member), member, ty, dec, enc, spec.get("description", "")))
-            header = ", ".join(f"Optional<{ty}> {name}" for name, _, ty, _, _, _ in comps)
-            ctors = constructors(d, [(f"Optional<{ty}>", name, f"The `{key}` detail.", "Optional.empty()") for name, key, ty, _, _, _ in comps]) if comps else ""
-            puts = "".join(f"    Json.putOpt(object, {lit(key)}, value.{name}(), {enc});\n" for name, key, _, _, enc, _ in comps)
-            reads = ",\n        ".join(f"Json.opt(node, {lit(key)}, {dec})" for _, key, _, dec, _, _ in comps)
+            need = [c for c in comps if c[1] in v["required"]]
+            ctors = constructors(d, [(ty, name, f"The `{key}` detail.", None if key in v["required"] else "null") for name, key, ty, _, _, _ in comps], [name for name, key, *_ in sorted((c for c in comps if c[1] in v["required"]), key=lambda c: list(v["details"]).index(c[1]))]) if comps else ""
+            puts = "".join(f"    Json.put(object, {lit(key)}, value.{getter(name)}(), {enc});\n" for name, key, _, _, enc, _ in comps)
+            args = ",\n        ".join(f"Json.get(object, {lit(key)}, {dec})" for name, key, _, dec, _, _ in comps)
+            decode = f"  static {d} decode(JsonNode node) {{\n    JsonNode object = Json.asObject(node);\n    return new {d}(\n        {args});\n  }}\n"
             if comps:
                 files[f"{d}.java"] = (
-                    HEAD + TYPE_IMPORTS + javadoc(f"The details members of a {cls} error: each is present when Rust sent it and it has its type.") + f"public record {d}({header}) {{\n"
+                    HEAD + TYPE_IMPORTS + javadoc(f"The details members of a {cls} error: each is present when Rust sent it and it has its type.") + f"public final class {d} {{\n"
                     f"{ctors}\n"
                     f"  static JsonNode encode({d} value) {{\n    ObjectNode object = Json.object();\n{puts}    return object;\n  }}\n\n"
-                    f"  static {d} decode(JsonNode node) {{\n    return new {d}(\n        {reads});\n  }}\n}}\n")
+                    f"{decode}}}\n")
             files[f"{n}.java"] = (
                 HEAD + TYPE_IMPORTS + javadoc(v["doc"]) + f"public final class {n} extends IshException {{\n"
-                f"  /** A {cls} error (code {v['codes'][0]}). */\n  public {n}(String message) {{\n    super(message, {lit(v['codes'][0])});\n  }}\n\n"
-                + (f"  /** A {cls} error (code {v['codes'][0]}) with its details. */\n  public {n}(String message, {d} details) {{\n    super(message, {lit(v['codes'][0])}, Json.readMap(Json::asJson).apply({d}.encode(details)));\n  }}\n\n" if comps else "")
+                + (f"  /** A {cls} error (code {v['codes'][0]}). */\n  public {n}(String message) {{\n    super(message, {lit(v['codes'][0])});\n  }}\n\n")
+                + (f"  /** A {cls} error (code {v['codes'][0]}) with its details. */\n  public {n}(String message, {d} details) {{\n    super(message, {lit(v['codes'][0])}, details == null ? new LinkedHashMap<>() : Json.readMap(Json::asJson).apply({d}.encode(details)));\n  }}\n\n" if comps else "")
                 + f"  {n}(String message, String code, Map<String, JsonNode> details) {{\n    super(message, code, details);\n  }}\n"
-                + (f"\n  /** The details of this error, typed; a member that is absent or of another type stays absent. */\n  public {d} typedDetails() {{\n    return {d}.decode(Json.mapOf(Json::same).apply(details));\n  }}\n" if comps else "")
+                + (f"\n  /** The details of this error, typed as Rust decides (`ish_ffi_error_details`); empty when the error has none. */\n  public Optional<{d}> typedDetails() {{\n    return code.flatMap(given -> Json.readErrorDetails(given, details)).map({d}::decode);\n  }}\n" if comps else "")
                 + "}\n")
         return files
 
@@ -301,12 +323,11 @@ class Emitter(ClassesMixin):
         decoded_args = ", ".join(decoded + ["cancel"])
         if h["returns"] is None:
             encode = "value -> NullNode.getInstance()"
-        elif h["returns"]["k"] == "json":
-            encode = "value -> value"
         else:
             encode = self.enc(h["returns"])
+        value = f"CompletableFuture.completedFuture(run.handle({names}))"
         wrap_blocking = (f"      run.handle({names});\n      return CompletableFuture.completedFuture(null);\n" if ret == "Void"
-                         else f"      return CompletableFuture.completedFuture(run.handle({names}));\n")
+                         else f"      return {value};\n")
         return (HEAD + TYPE_IMPORTS + "import com.fasterxml.jackson.databind.node.NullNode;\nimport java.util.concurrent.CompletableFuture;\n\n" + javadoc(h["doc"]) +
                 f"public final class {n} {{\n"
                 f"  /** The handler as a blocking function: it runs to completion on the worker that serves the request. */\n  @FunctionalInterface\n  public interface Blocking {{\n    {'void' if ret == 'Void' else ret} handle({sig}) throws Exception;\n  }}\n\n"
@@ -314,7 +335,7 @@ class Emitter(ClassesMixin):
                 f"  private final Async run;\n  private final boolean asynchronous;\n\n  private {n}(Async run, boolean asynchronous) {{\n    this.run = run;\n    this.asynchronous = asynchronous;\n  }}\n\n"
                 f"  /** A handler that runs to completion on the calling worker. */\n  public static {n} blocking(Blocking run) {{\n    return new {n}(({', '.join(p for p, _, _ in params + [('cancel', '', None)])}) -> {{\n{wrap_blocking}    }}, false);\n  }}\n\n"
                 f"  /** An asynchronous handler (usable with the async forms of the calls). */\n  public static {n} asynchronous(Async run) {{\n    return new {n}(run, true);\n  }}\n\n"
-                f"  /** The route that serves this handler's requests. */\n  Session.Route route(%%CLIENT%% client) {{\n    return (name, arguments, cancel, id) -> Session.work(run.handleAsync({decoded_args}).thenApply({encode}), asynchronous);\n  }}\n"
+                f"  /** The route that serves this handler's requests. */\n  Session.Route route(%%CLIENT%% client) {{\n    return (name, arguments, cancel, id) -> Session.work(cancel, () -> run.handleAsync({decoded_args}).thenApply({encode}), asynchronous);\n  }}\n"
                 + (self.tool_tables() if kind == "tool" else "") + "}\n")
 
     def tool_tables(self) -> str:
@@ -323,15 +344,17 @@ class Emitter(ClassesMixin):
                 "    return (name, arguments, cancel, id) -> Optional.ofNullable(handlers.get(name)).orElseThrow(() -> client.require(\"handler\", \"not_registered\", name)).route(client).serve(name, arguments, cancel, id);\n  }\n\n"
                 "  /** A route for one reserved callback name whose requests pick the handler by the member `field` of their arguments. */\n"
                 "  static Session.Route selected(%%CLIENT%% client, Map<String, ToolHandler> handlers, String field, String subject) {\n"
-                "    return (name, arguments, cancel, id) -> {\n      String key = arguments.path(field).asText(\"\");\n"
-                "      return Optional.ofNullable(handlers.get(key)).orElseThrow(() -> client.require(subject, \"not_registered\", key)).route(client).serve(key, arguments, cancel, id);\n    };\n  }\n")
+                "    return (name, arguments, cancel, id) -> {\n      String key = Json.field(arguments, field).filter(JsonNode::isTextual).map(JsonNode::textValue).orElse(null);\n"
+                "      return Optional.ofNullable(key).map(handlers::get).orElseThrow(() -> client.require(subject, \"not_registered\", key)).route(client).serve(key, arguments, cancel, id);\n    };\n  }\n")
 
     # ---- the files ----
     def runtime_files(self) -> dict[str, str]:
         files = {}
         for name in RUNTIME_FILES:
             text = (HERE / "java" / f"{name}.java").read_text(encoding="utf-8")
-            files[f"{name}.java"] = BANNER + text
+            if name == "Session":
+                text = text.replace("%%BLOCKING_CALL_MASK%%", f"0x{self.d['runtime']['session']['blocking_call_mask']:X}")
+            files[f"{name}.java"] = BANNER + (_library_lookup(text) if name == "Kernel" else text)
         return files
 
     def render(self) -> dict[str, str]:
@@ -362,7 +385,7 @@ def _dispatch_java(description: dict) -> str:
     arms, regs = [], []
     for m in description["client_methods"]:
         rq, rs = m["request"], m["response"]
-        request = f"representable({rq}::decode, payload)" if rq else "payload"
+        request = f"{rq}.decode(payload)" if rq else "payload"
         answer = f"{rs}.encode(client.{ident(m['name'])}({request}))" if rs else f"client.{ident(m['name'])}({request})"
         arms.append(f"      case {lit(m['op'])} -> {answer};\n")
     names = sorted(description["types"])
@@ -386,12 +409,6 @@ def _dispatch_java(description: dict) -> str:
             "  /** The SDK type `type` decoded from JSON (an invalid value fails with the SDK's invalid_argument error). */\n"
             "  public static <T> T typed(Class<T> type, JsonNode value) {\n    return type.cast(DECODERS.get(type).apply(value));\n  }\n\n"
             "  /** An SDK value as JSON. */\n  public static JsonNode toJson(Object value) {\n    return ENCODERS.get(value.getClass()).apply(value);\n  }\n\n"
-            "  /** The code of the error a payload gets when the SDK's typed request cannot hold it (a value of another JSON type than the member declares): the runner then sends the payload to Rust unchanged, so that Rust's own refusal is observed. */\n"
-            "  public static final String UNREPRESENTABLE = \"runner_unrepresentable\";\n\n"
-            "  private static <T> T representable(Function<JsonNode, T> decoder, JsonNode payload) {\n    try {\n      return decoder.apply(payload);\n    } catch (IshException error) {\n      throw new IshException(error.getMessage(), UNREPRESENTABLE, error.details);\n    }\n  }\n\n"
-            "  /** One operation sent to the Rust core as the JSON it was given: Rust's own answer, or its own refusal. */\n"
-            "  public static JsonNode raw(%%CLIENT%% client, String operation, JsonNode payload) {\n    return client.callValue(operation, payload);\n  }\n\n"
-            "  /** The answer of the typed client method of `operation`; empty when the SDK has no client method for it. */\n"
             "  public static Optional<JsonNode> call(%%CLIENT%% client, String operation, JsonNode payload) {\n    return Optional.ofNullable(switch (operation) {\n"
             + "".join(arms) + "      default -> null;\n    });\n  }\n}\n")
 

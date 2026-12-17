@@ -158,7 +158,7 @@ fn pure_helpers_match_the_functions_they_wrap() {
         json!({"content": "x ```json\n{\"a\":1}\n``` y"}),
     )
     .unwrap();
-    assert!(extracted["json"].as_str().unwrap().contains("\"a\""));
+    assert_eq!(extracted["value"], json!({"a": 1}));
     let tp = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
     let parsed = call(
         "trace.context.parse_headers",
@@ -181,14 +181,14 @@ fn pure_helpers_match_the_functions_they_wrap() {
     }
     let key = call(
         "workflow.step_cache_key",
-        json!({"name": "n", "step_key": "k", "input_json": "{\"a\":1}"}),
+        json!({"name": "n", "step_key": "k", "input": {"a": 1}}),
     )
     .unwrap();
     assert!(key["key"].as_str().is_some_and(|key| !key.is_empty()));
     assert_eq!(
         call(
             "workflow.step_input_matches",
-            json!({"stored_json": "{\"a\":1,\"b\":2}", "current_json": "{\"b\":2,\"a\":1}"})
+            json!({"stored": {"a": 1, "b": 2}, "current": {"b": 2, "a": 1}})
         )
         .unwrap()["matches"],
         true

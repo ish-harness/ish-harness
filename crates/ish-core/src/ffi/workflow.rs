@@ -64,9 +64,10 @@ pub(super) fn dispatch(
         }
         "workflow.positions.next" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+            // An absent step_name is the same as null: the step has no name.
             let step_name = match args.get("step_name") {
                 Some(Value::String(name)) => Some(name.as_str()),
-                Some(Value::Null) => None,
+                None | Some(Value::Null) => None,
                 _ => {
                     return Err(
                         "workflow.positions.next requires a string or null step_name".into(),

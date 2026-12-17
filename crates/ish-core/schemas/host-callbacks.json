@@ -41,6 +41,7 @@
   },
   "entry_points": {
     "ish_ffi_workflow_graph_run": {
+      "cancellable": true,
       "callback": "tool",
       "dispatch": {
         "by": "handler",
@@ -79,7 +80,8 @@
               "object",
               "null"
             ],
-            "description": "Optional keyword state merged over an object initial_state (the host's keyword arguments); ignored when empty."
+            "description": "Optional keyword state merged over an object initial_state (the host's keyword arguments); ignored when empty.",
+            "x-ish-type": "json"
           },
           "registered_handlers": {
             "type": "array",
@@ -181,7 +183,8 @@
                   "not_in",
                   "contains",
                   "starts_with"
-                ]
+                ],
+                "title": "CompareOperator"
               },
               "path": {
                 "type": "string",
@@ -206,7 +209,8 @@
                 "enum": [
                   "exists",
                   "is_empty"
-                ]
+                ],
+                "title": "UnaryOperator"
               },
               "path": {
                 "type": "string",
@@ -280,7 +284,8 @@
                   "step",
                   "map_fan_out"
                 ],
-                "default": "step"
+                "default": "step",
+                "title": "NodeKind"
               },
               "handler": {
                 "type": "string",
@@ -410,7 +415,8 @@
             "enum": [
               "completed",
               "pending_approval"
-            ]
+            ],
+            "title": "GraphRunStatus"
           },
           "state": {
             "description": "Final (or paused) workflow state."
@@ -450,22 +456,31 @@
                 ],
                 "properties": {
                   "name": {
-                    "type": "string"
+                    "type": "string",
+                    "minLength": 1
                   },
                   "arguments": {
-                    "type": "object"
+                    "type": "object",
+                    "x-ish-type": "json"
+                  },
+                  "id": {
+                    "type": "string",
+                    "description": "The model's id of the tool call. Present on the action of an approval pause; ignored when the action is approved."
                   }
                 },
-                "additionalProperties": false
+                "additionalProperties": false,
+                "title": "ToolInvocation"
               }
             },
-            "additionalProperties": false
+            "additionalProperties": false,
+            "title": "ApprovalRequest"
           }
         },
         "additionalProperties": false
       }
     },
     "ish_ffi_workflow_callback_step_run": {
+      "cancellable": true,
       "callback": "tool",
       "dispatch": {
         "by": "step_name",
@@ -581,7 +596,8 @@
               "Tiered",
               "DiskSync"
             ],
-            "default": "DiskSync"
+            "description": "Unknown strings fall back to DiskSync",
+            "title": "WalMode"
           },
           "overflow_policy": {
             "type": "string",
@@ -590,7 +606,8 @@
               "ForceFlush",
               "Block"
             ],
-            "default": "Reject"
+            "default": "Reject",
+            "title": "WalOverflowPolicy"
           },
           "scan_mode": {
             "type": "boolean",
@@ -616,7 +633,8 @@
                 "get_step_result",
                 "claim_workflow_step",
                 "save_step_result"
-              ]
+              ],
+              "title": "StorageMethod"
             },
             "description": "Host fact: the connector methods the host implements. Rust decides from it: a record connector must implement get, put, put_if and delete and query or scan (else invalid_argument, 'StorageConnector must implement ...'); it is opened with pushdown when it implements query and in scan mode otherwise or when scan_mode asks (which needs scan); a workflow_adapter step store must implement get_step_result, claim_workflow_step and save_step_result. Omitted: scan_mode alone decides and nothing is checked."
           }
@@ -640,6 +658,7 @@
       }
     },
     "ish_ffi_call_with_handlers": {
+      "cancellable": true,
       "callback": "tool",
       "dispatch": {
         "by": "handler",
@@ -667,11 +686,13 @@
               "data_policy.engine.sanitize",
               "data_policy.engine.unmask"
             ],
-            "description": "The operation to run. Its payload is the request schema of the same catalog operation (see `operations`)."
+            "description": "The operation to run. Its payload is the request schema of the same catalog operation (see `operations`).",
+            "title": "HandlerOperation"
           },
           "payload": {
             "type": "object",
-            "description": "The operation's request, exactly as for ish_ffi_call."
+            "description": "The operation's request, exactly as for ish_ffi_call.",
+            "x-ish-type": "json"
           }
         },
         "additionalProperties": false
@@ -1038,6 +1059,7 @@
       }
     },
     "ish_ffi_transactional_side_effect_run": {
+      "cancellable": true,
       "callback": "tool",
       "dispatch": {
         "by": "tool_name",
@@ -1108,7 +1130,8 @@
               "StatusLookup",
               "Neither"
             ],
-            "description": "What the side effect supports. snake_case spellings (stable_idempotency, status_lookup, neither) are also accepted."
+            "description": "What the side effect supports. snake_case spellings (stable_idempotency, status_lookup, neither) are also accepted.",
+            "title": "SideEffectCapabilityTier"
           },
           "arguments": {
             "description": "Arguments passed to the callback as JSON. Defaults to null."
@@ -1289,7 +1312,8 @@
                 "approval_lookup",
                 "approval_resume",
                 "on_approval_required"
-              ]
+              ],
+              "title": "ServerHandler"
             },
             "description": "The handlers the host serves; run is required. A route whose handler is missing is answered 501 not_configured (a missing events handler: an empty event stream, 200 with the SSE head and no frame)."
           },
@@ -1618,7 +1642,15 @@
               },
               "record": {
                 "type": "object",
-                "description": "Flat JSON record. Rust-owned records carry an integer revision used by put_if."
+                "title": "StorageRecord",
+                "description": "Flat JSON record. Rust-owned records carry an integer revision used by put_if; other members are the record's own fields.",
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "additionalProperties": true
               }
             },
             "additionalProperties": false
@@ -1645,7 +1677,15 @@
               },
               "record": {
                 "type": "object",
-                "description": "Flat JSON record. Rust-owned records carry an integer revision used by put_if."
+                "title": "StorageRecord",
+                "description": "Flat JSON record. Rust-owned records carry an integer revision used by put_if; other members are the record's own fields.",
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "additionalProperties": true
               },
               "expected_revision": {
                 "type": [
@@ -1678,7 +1718,8 @@
               },
               "filters": {
                 "type": "object",
-                "description": "Field (dotted path) to expected value; all must match."
+                "description": "Field (dotted path) to expected value; all must match.",
+                "x-ish-type": "json"
               },
               "order_by": {
                 "type": [
@@ -1755,11 +1796,13 @@
                   "get_step_result",
                   "claim_workflow_step",
                   "save_step_result"
-                ]
+                ],
+                "title": "StorageAdapterMethod"
               },
               "arguments": {
                 "type": "object",
-                "description": "Rust-built step record with the shared workflow field names."
+                "description": "Rust-built step record with the shared workflow field names.",
+                "x-ish-type": "json"
               }
             },
             "additionalProperties": false
@@ -1786,13 +1829,15 @@
           "query": {
             "type": "array",
             "items": {
-              "type": "object"
+              "type": "object",
+              "x-ish-type": "json"
             }
           },
           "scan": {
             "type": "array",
             "items": {
-              "type": "object"
+              "type": "object",
+              "x-ish-type": "json"
             }
           },
           "delete": {
@@ -1920,14 +1965,15 @@
             "description": "The source-data projection selected for prepared_prompt."
           },
           "delegation": {
-            "type": "object",
+            "type": [
+              "object",
+              "null"
+            ],
             "required": [
               "depth",
-              "max_depth",
               "chain"
             ],
             "additionalProperties": false,
-            "description": "State of the delegating run. Pass it unchanged as `delegation` on a nested agent run.",
             "properties": {
               "depth": {
                 "type": "integer",
@@ -1943,7 +1989,9 @@
                   "type": "string"
                 }
               }
-            }
+            },
+            "description": "State of the delegating run. Pass it unchanged as `delegation` on a nested agent run.",
+            "title": "DelegationState"
           }
         }
       },
@@ -1994,7 +2042,8 @@
               "log_span",
               "end_trace",
               "save_session_message"
-            ]
+            ],
+            "title": "PersistenceHook"
           },
           "trace_id": {
             "type": "string"
@@ -2025,16 +2074,19 @@
             "enum": [
               "model",
               "tool"
-            ]
+            ],
+            "title": "HostEntityType"
           },
           "entity_name": {
             "type": "string"
           },
           "input_payload": {
-            "type": "object"
+            "type": "object",
+            "x-ish-type": "json"
           },
           "output_payload": {
-            "type": "object"
+            "type": "object",
+            "x-ish-type": "json"
           },
           "output_response": {
             "type": "string"
@@ -2067,7 +2119,23 @@
               "null"
             ],
             "items": {
-              "type": "object"
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "arguments": {}
+              },
+              "required": [
+                "id",
+                "name",
+                "arguments"
+              ],
+              "additionalProperties": false,
+              "title": "ToolCall"
             }
           },
           "tool_call_id": {
@@ -2124,7 +2192,8 @@
                   "null"
                 ],
                 "items": {
-                  "type": "object"
+                  "type": "object",
+                  "x-ish-type": "json"
                 }
               }
             },

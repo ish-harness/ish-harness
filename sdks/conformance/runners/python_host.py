@@ -7,6 +7,7 @@ Everything here goes through the public SDK; the JSON <-> typed conversions use 
 
 from __future__ import annotations
 
+import asyncio
 import threading
 from typing import Any, Callable
 
@@ -26,8 +27,9 @@ from ish import (
     StorageHandler,
     ToolHandler,
 )
-from ish import HostSubagentDescriptor, ToolDescriptor
-from ish._kernel import decode, encode, parse
+from ish import (A2ARouter, A2aMessageSendRequest, ACPServer, AcpServeRpcRequest, HostSubagentDescriptor, McpServer, McpServerHandleRequest,
+                 McpServerServeStdioRequest, ToolDescriptor, ToolHandler)
+from ish._kernel import bind, decode, encode, parse
 
 import python_dispatch
 
@@ -57,7 +59,7 @@ class InvokeError(Exception):
             return cls(str(error))
         details = error.details if error.details else None
         cause = None if error.cause is None else str(error.cause)
-        return cls(error.message, (error.code or None), details, cause)
+        return cls(error.message, error.code, details, cause)
 
 
 def wire(value: Any) -> Any:
@@ -74,23 +76,36 @@ def to_json(value: Any) -> Any:
     return wire(value)
 
 
+# The entry-only operations: the typed entry method of the facade that wraps each one.
+ENTRY_ONLY = {
+    "a2a.message.send": (A2ARouter, "send", A2aMessageSendRequest),
+    "acp.serve_rpc": (ACPServer, "serve_rpc", AcpServeRpcRequest),
+    "mcp.server.handle": (McpServer, "handle", McpServerHandleRequest),
+    "mcp.server.serve_stdio": (McpServer, "serve_stdio", McpServerServeStdioRequest),
+}
+
+
+def call_entry(operation: str, payload: dict) -> Any:
+    """An entry-only operation through its facade's typed entry method: the payload's `handle` names the borrowed facade, and the
+    typed request carries the rest of the payload (`registered_handlers` included) with no host handler given, as in every SDK."""
+    cls, method, request_type = ENTRY_ONLY[operation]
+    given = dict(payload)
+    facade = bind(cls, client(), given.pop("handle"), False)
+    return wire(getattr(facade, method)(typed(request_type, given), {}, None))
+
+
 def call(operation: str, payload: Any) -> Any:
     """The typed call of one operation: the payload becomes the SDK's request type, the typed response comes back as JSON."""
-    operation = "handle.close" if operation in ("mcp.transport.close", "events.durable_mailbox.close") else operation
     row = python_dispatch.TABLE.get(operation)
     if row is None and operation == "agent.run":
         return run_agent(payload, AgentHandlers(), None)
+    if operation in ENTRY_ONLY:
+        return call_entry(operation, payload)
     if row is None:
-        # An operation without a typed client method (a Rust-internal helper the cases probe): the raw call, Rust answers it.
-        return client()._call_value(operation, payload)
+        raise RuntimeError(f"the typed SDK has no method for operation {operation}: the case must exercise only the public SDK path")
     method, request_type = row
-    try:
-        request = typed(request_type, payload)
-    except IshError:
-        # A payload the typed request cannot hold (a wrong member type): Rust's own validation answers it with its own error.
-        return client()._call_value(operation, payload)
-    # The typed request is what is sent; the answer is Rust's JSON as it is (a typed response would drop its null members).
-    return client()._call_value(operation, wire(request))
+    request = typed(request_type, payload)
+    return wire(getattr(client(), method)(request))
 
 
 def invoke(operation: str, payload: Any) -> Any:
@@ -106,7 +121,7 @@ def envelope(action: Callable[[], Any]) -> dict[str, Any]:
     try:
         return {"ok": True, "data": action()}
     except IshError as error:
-        out = {"ok": False, "error": error.message, "code": (error.code or None)}
+        out = {"ok": False, "error": error.message, "code": error.code}
         if error.details:
             out["details"] = error.details
         return out
@@ -117,32 +132,18 @@ def call_envelope(operation: str, payload: Any) -> dict[str, Any]:
 
 
 def agent_request(request: Any) -> AgentRunRequest:
-    """The typed agent request; one the typed request cannot hold (a wrong member type) is answered by Rust's own validation."""
-    try:
-        return typed(AgentRunRequest, request)
-    except IshError:
-        return _RawRequest(request)
-
-
-class _RawRequest:
-    """An agent request the typed request cannot hold: it goes to Rust as it is, Rust answers it with its own error."""
-
-    def __init__(self, payload: Any) -> None:
-        self.payload = payload
-
-
-def _raw_run(request: _RawRequest) -> Any:
-    from ish._kernel import run_call
-
-    return run_call(client(), "ish_ffi_agent_run_completion_v2", request.payload, None, {}, None, None)
+    """The typed agent request of a JSON payload."""
+    return typed(AgentRunRequest, request)
 
 
 def run_agent(request: Any, handlers: AgentHandlers, cancel: Any = None) -> Any:
     """One agent run with the handlers given; the typed response as JSON."""
-    typed_request = agent_request(request)
-    if isinstance(typed_request, _RawRequest):
-        return _raw_run(typed_request)
-    return wire(client().agent_run(typed_request, handlers, cancel))
+    return wire(client().agent_run(agent_request(request), handlers, cancel))
+
+
+def run_agent_async(request: Any, handlers: AgentHandlers, cancel: Any = None) -> Any:
+    """`run_agent` through the async form: the only form whose handlers Rust lets run concurrently (a blocking call serves one at a time)."""
+    return wire(asyncio.run(client().agent_run_async(agent_request(request), handlers, cancel)))
 
 
 def stream_agent(request: Any, handlers: AgentHandlers, cancel: Any = None, on_event: Callable[[Any], None] = lambda event: None) -> Any:
@@ -151,15 +152,26 @@ def stream_agent(request: Any, handlers: AgentHandlers, cancel: Any = None, on_e
     failure = None
     try:
         for event in stream:
-            on_event(event)
+            on_event(wire(event))
     except IshError as error:
         failure = error
+    result = None
+    result_error = None
     try:
         result = stream.result()
-    finally:
+    except IshError as error:
+        result_error = error
+    close_error = None
+    try:
         stream.close()
+    except IshError as error:
+        close_error = error
     if failure is not None:
         raise failure
+    if result_error is not None:
+        raise result_error
+    if close_error is not None:
+        raise close_error
     return None if result is None else wire(result)
 
 
@@ -194,7 +206,7 @@ def host_primitives(request: dict, handlers: AgentHandlers, tool: ToolHandler, s
         if descriptor.get("operation") is not None:
             kept.append(descriptor)
         else:
-            handlers.tools.append(HostTool(descriptor=typed(ToolDescriptor, descriptor), handler=tool))
+            handlers.tools = [*(handlers.tools or []), HostTool(descriptor=typed(ToolDescriptor, descriptor), handler=tool)]
     if isinstance(request.get("tools"), list):
         request["tools"] = kept
     workflows = []
@@ -202,11 +214,11 @@ def host_primitives(request: dict, handlers: AgentHandlers, tool: ToolHandler, s
         if descriptor.get("operation") is not None:
             workflows.append(descriptor)
         else:
-            handlers.workflows.append(HostWorkflow(descriptor=typed(ToolDescriptor, descriptor), handler=tool))
+            handlers.workflows = [*(handlers.workflows or []), HostWorkflow(descriptor=typed(ToolDescriptor, descriptor), handler=tool)]
     if isinstance(request.get("workflows"), list):
         request["workflows"] = workflows
     for descriptor in request.pop("host_subagents", None) or []:
-        handlers.host_subagents.append(HostSubagent(descriptor=typed(HostSubagentDescriptor, descriptor), handler=subagent))
+        handlers.host_subagents = [*(handlers.host_subagents or []), HostSubagent(descriptor=typed(HostSubagentDescriptor, descriptor), handler=subagent)]
     request.pop("registered_tools", None)
 
 

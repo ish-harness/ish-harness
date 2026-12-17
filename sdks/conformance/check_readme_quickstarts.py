@@ -665,12 +665,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     snippets = {name: snippet_for(name) for name in
                 ("Rust", "Python", "TypeScript", "Go", "C#", "Java")}
-    require(snippets["Rust"], ("use ish_harness::{AgentHandlers, AgentRunRequest, ClientOptions, Error, IshClient, ModelConfig}", "IshClient::open(ClientOptions::default())", "client.agent_run(request, AgentHandlers::default(), None)"), "Rust")
-    require(snippets["Python"], ("from ish import AgentHandlers, AgentRunRequest, ClientOptions, IshClient", 'provider="openai_chat"', "IshClient.open_async(ClientOptions())", "await client.agent_run_async(request, AgentHandlers())"), "Python")
-    require(snippets["TypeScript"], ('import { IshClient }', "instructions:", "await client.agentRunAsync("), "TypeScript")
-    require(snippets["Go"], ("ish.OpenIshClient(", "client.AgentRun(context.Background(), ish.AgentRunRequest{", "SystemPrompt:", "UserPrompt:"), "Go")
-    require(snippets["C#"], ("IshClient.Open(new ClientOptions())", "client.AgentRun(new AgentRunRequest", "SystemPrompt ="), "C#")
-    require(snippets["Java"], ("IshClient.open(new ClientOptions())", "ish.agentRun(request, new AgentHandlers(), null)", "io.github.ishharness.AgentHandlers"), "Java")
+    require(snippets["Rust"], ("use ish_harness::{AgentHandlers, AgentRunRequest, ClientOptions, Error, IshClient, ModelConfig}", "IshClient::open(ClientOptions::default())", "ModelConfig::from_name(", "client.agent_run(request, AgentHandlers::default(), None)"), "Rust")
+    require(snippets["Python"], ("from ish import AgentHandlers, AgentRunRequest, ClientOptions, IshClient", 'ModelConfig.from_name(', "IshClient.open_async(ClientOptions())", "await client.agent_run_async(request, AgentHandlers())"), "Python")
+    require(snippets["TypeScript"], ('import { AgentHandlers, IshClient, ModelConfig } from "ish-harness"', "IshClient.open(", "ModelConfig.fromName(", "system_prompt:", "await client.agentRunAsync("), "TypeScript")
+    require(snippets["Go"], ("ish.NewIshClient(", "ish.ModelConfig{}.FromName(", "client.AgentRun(ish.AgentRunRequest{", "SystemPrompt:", "UserPrompt:", "ish.AgentHandlers{}, nil)"), "Go")
+    require(snippets["C#"], ("IshClient.Open(new ClientOptions())", "ModelConfig.FromName(", "client.AgentRun(new AgentRunRequest", "SystemPrompt ="), "C#")
+    require(snippets["Java"], ("IshClient.open(new ClientOptions())", "ModelConfig.fromName(", "ish.agentRun(request, new AgentHandlers(), null)", "io.github.ishharness.AgentHandlers"), "Java")
     compile_rust_quickstart(snippets["Rust"])
     compile(snippets["Python"], "README Python quickstart", "exec")
     compile_typescript_quickstart(snippets["TypeScript"])
@@ -681,8 +681,8 @@ def main(argv: list[str] | None = None) -> int:
     source_expectations = {
         "sdks/csharp/ish/Agent.g.cs": ("public AgentRunResponse AgentRun(AgentRunRequest request, AgentHandlers handlers", "AgentStreamAsync("),
         "sdks/java/src/main/java/io/github/ishharness/IshClient.java": ("public final class IshClient", "public AgentRunResponse agentRun(", "public AgentStream agentStream("),
-        "sdks/go/ish/agent.go": ("func (c IshClient) AgentRun(ctx context.Context, request AgentRunRequest, handlers AgentHandlers)", "func (c IshClient) AgentStream("),
-        "sdks/go/ish/client.go": ("func OpenIshClient(options ClientOptions)",),
+        "sdks/go/ish/agent.go": ("func (c IshClient) AgentRun(request AgentRunRequest, handlers AgentHandlers, cancellation *Cancellation)", "func (c IshClient) AgentStream("),
+        "sdks/go/ish/client.go": ("func NewIshClient(options ClientOptions)",),
         "sdks/typescript/src/client.ts": ("export class IshClient", "async agentRunAsync(", "agentStream("),
         "sdks/python/src/ish/client.py": ("class IshClient:", "async def agent_run_async(", "def agent_stream("),
     }

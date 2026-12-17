@@ -605,9 +605,10 @@ public static partial class Runner
             or "provider_tool_call"
             or "source_register_resolution"
             or "context_result_publication"
-            or "approved_action_tool")
+            or "approved_action_tool"
+            or "tool_number_kinds")
         {
-            var props = Js.Obj(("value", Js.Obj(("type", "string"))));
+            var props = c.Kind == "tool_number_kinds" ? Js.Obj(("declared_integer", Js.Obj(("type", "integer")))) : Js.Obj(("value", Js.Obj(("type", "string"))));
             if (c.Kind == "source_register_resolution")
             {
                 props["worker_id"] = Js.Obj(("type", "integer"));
@@ -618,7 +619,7 @@ public static partial class Runner
                 ("parameters", Js.Obj(
                     ("type", "object"),
                     ("properties", props),
-                    ("required", Js.Arr("value")))),
+                    ("required", c.Kind == "tool_number_kinds" ? Js.Arr() : Js.Arr("value")))),
                 ("raw_handles", c.Kind == "source_register_resolution"),
                 ("requires_approval", c.Kind == "approved_action_tool")));
         }
@@ -867,10 +868,6 @@ public static partial class Runner
         c.CheckpointResults = null;
         c.ContextResultPublication = null;
         c.DecisionResults = null;
-        c.OtelResolution = null;
-        c.OtelWrapperResolution = null;
-        c.OtelLifecycleSpans = null;
-        c.OtelNetworkExport = null;
         c.OtelMetricsSnapshot = null;
         c.OtelDirectMetricsSnapshot = null;
         c.OtelDirectMetricsClosedRejected = null;

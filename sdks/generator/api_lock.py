@@ -73,7 +73,7 @@ const statements = (file) => {
     if (ts.isExportDeclaration(statement) && statement.exportClause && ts.isNamedExports(statement.exportClause) && statement.moduleSpecifier) {
       const target = file.slice(0, file.lastIndexOf("/") + 1) + statement.moduleSpecifier.text.replace(/^\.\//, "").replace(/\.js$/, ".d.ts");
       const names = new Set(statement.exportClause.elements.filter((e) => !e.propertyName).map((e) => e.name.text));
-      if (emitted.has(target)) return statements(target).filter(([, s]) => s.name && names.has(s.name.text));
+      if (emitted.has(target)) return statements(target).filter(([, s]) => names.has((s.name ?? s.declarationList?.declarations?.[0]?.name)?.text));
     }
     return [[source, statement]];
   });
@@ -332,8 +332,9 @@ def normalise(decl: str, lang: str, file_stem: str) -> str:
     decl = re.sub(r"\[[A-Za-z][^\]]*\]\s*", "", decl) if lang == "csharp" else decl  # C# attributes
     decl = re.sub(r"\basync\s+", "", decl) if lang == "csharp" else decl            # `async` is an implementation detail
     decl = re.split(r"\s*(=>|\{(?!\s*get|\s*init|\s*set))", decl)[0]               # drop bodies, keep { get; init; }
-    # a default value is not API, but having one is: the parameter is optional
-    decl = re.sub(r"\s*=\s*[^,;(){}]+(?=[,)])", " = default", decl) if lang == "csharp" else re.sub(r"\s*=\s*[^,;(){}]+(?=[,)])", "", decl)
+    # a default value is not API, but having one is: the parameter is optional (do not rewrite C# property initialisers)
+    if not re.search(r"\{\s*get\s*;", decl):
+        decl = re.sub(r"\s*=\s*[^,;(){}]+(?=[,)])", " = default", decl) if lang == "csharp" else re.sub(r"\s*=\s*[^,;(){}]+(?=[,)])", "", decl)
     if re.search(r"\b(const|static final|static readonly)\b", decl) and "(" not in decl.split("=")[0]:
         decl = decl.split("=")[0]                                            # a constant's value is not its API
     decl = decl.rstrip(";").strip()
@@ -401,6 +402,9 @@ def rust_clean(text: str) -> str:
                     if depth == 0:
                         break
                 j += 1
+            attr = text[i : j + 1]
+            if attr.startswith("#[derive(") and re.search(r"\bDefault\b", attr):
+                res.append("@default ")
             i = j + 1
             continue
         res.append(text[i])
@@ -560,6 +564,9 @@ def rust_api(src: Path = SOURCES["rust"][0]) -> list[str]:
     for module, names in exports.items():
         text = rust_clean((src / f"{module}.rs").read_text(encoding="utf-8"))
         for header, body in rust_items(text):
+            has_default = header.startswith("@default ")
+            if has_default:
+                header = header[len("@default "):]
             if header.startswith("impl"):
                 pending_impls.append((header, body))
                 continue
@@ -586,6 +593,8 @@ def rust_api(src: Path = SOURCES["rust"][0]) -> list[str]:
             rest = header[nm.end():]
             if kind == "struct":
                 public_types.add(name)
+                if has_default:
+                    out.add(f"impl ish.{name}: Default")
                 if rest.startswith("("):
                     fields = [f[len("pub "):] for f in rust_split(rest[1:rust_close(rest, 0)]) if f.startswith("pub ")]
                     out.add(f"struct ish.{name}({', '.join(fields)})")
@@ -613,6 +622,9 @@ def rust_api(src: Path = SOURCES["rust"][0]) -> list[str]:
     for header, body in pending_impls:
         im = re.match(r"^impl (\w+)$", header)  # inherent impls only; trait impls are the trait's API
         tm = re.match(r"^impl ([\w:]+) for (\w+)$", header)
+        if tm and tm.group(2) in public_types and tm.group(1) == "Default":
+            out.add(f"impl ish.{tm.group(2)}: Default")
+            continue
         if tm and tm.group(2) in public_types and tm.group(1) in ("Iterator", "futures::Stream"):
             for h, _ in rust_items(body):
                 if h.startswith("type Item = "):
@@ -645,6 +657,8 @@ def extract(lang: str) -> list[str]:
             continue
         for path in sorted(base.rglob(EXT[lang])):
             if any(part in ("bin", "obj", "tests", "conformance") for part in path.relative_to(ROOT).parts):
+                continue
+            if path.name.endswith("_test.go"):  # a Go test file is not part of the package's API
                 continue
             if lang == "python":
                 if "__pycache__" not in path.parts:

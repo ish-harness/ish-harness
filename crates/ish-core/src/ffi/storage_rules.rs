@@ -175,14 +175,7 @@ pub(super) fn check_step_store(options: &Value) -> Result<(), String> {
 /// null `records` answer as an empty list. A request that names no known operation, or lacks an
 /// argument, is refused here instead of being defaulted.
 fn plan_callback(op: &str, args: &Value) -> Result<Value, String> {
-    let parsed;
     let request = match args.get("request") {
-        Some(Value::String(text)) => {
-            parsed = serde_json::from_str::<Value>(text).map_err(|error| {
-                super::invalid_argument(format!("{op} request is not JSON: {error}"))
-            })?;
-            &parsed
-        }
         Some(value) => value,
         None => return Err(super::invalid_argument(format!("{op} needs a request"))),
     };
@@ -491,15 +484,13 @@ mod tests {
                 planned,
                 json!({"op": name, "method": method, "args": arguments, "result": result})
             );
-            // The raw callback text plans the same.
-            assert_eq!(plan(json!(request.to_string())).unwrap(), planned);
         }
     }
 
     #[test]
     fn the_plan_refuses_every_malformed_request_instead_of_defaulting() {
         for (request, needle) in [
-            (json!("{not json"), "request is not JSON"),
+            (json!("{not json"), "request must be a JSON object"),
             (json!([]), "request must be a JSON object"),
             (json!(3), "request must be a JSON object"),
             (json!({}), "unknown storage connector operation ''"),

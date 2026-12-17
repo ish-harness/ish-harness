@@ -10,98 +10,75 @@ public class IshException : Exception
 {
     private static readonly IReadOnlyDictionary<string, JsonElement> NoDetails = new Dictionary<string, JsonElement>();
 
-    /// <summary>An error with a message, a code (empty for an error that does not come from Rust), details and the host error that caused it.</summary>
-    public IshException(string message, string code = "", IReadOnlyDictionary<string, JsonElement>? details = null, Exception? cause = null)
+    /// <summary>An error with a message, a code (null for an error that does not come from Rust), details and the host error that caused it.</summary>
+    public IshException(string message, string? code = null, IReadOnlyDictionary<string, JsonElement>? details = null, Exception? cause = null)
         : base(message, cause)
     {
         Code = code;
         Details = details ?? NoDetails;
     }
 
-    internal IshException(string code, string message, JsonElement details, Exception? cause)
-        : this(message, code, Normalize(details), cause)
-    {
-    }
-
-    /// <summary>The stable machine code (empty when the error does not come from Rust).</summary>
-    public string Code { get; }
+    /// <summary>The stable machine code (null when the error does not come from Rust).</summary>
+    public string? Code { get; }
 
     /// <summary>The details object (empty when Rust sent none).</summary>
     public IReadOnlyDictionary<string, JsonElement> Details { get; }
 
-    /// <summary>The name of the error's class.</summary>
-    public string Type => GetType().Name;
+    /// <summary>The catalogue type of the error's code (ApprovalRequired); "Ish" for the base error (a code the catalogue does not know).</summary>
+    public virtual string Type => "Ish";
 
-    private static IReadOnlyDictionary<string, JsonElement> Normalize(JsonElement details) => details.ValueKind switch
-    {
-        JsonValueKind.Undefined or JsonValueKind.Null => NoDetails,
-        JsonValueKind.Object => Codec.ToObject(details),
-        _ => new Dictionary<string, JsonElement> { ["value"] = details },
-    };
+    /// <summary>The text the error prints: Rust's message, as in every SDK.</summary>
+    public override string ToString() => Message;
 
-    private JsonElement? Member(string name) => Details.TryGetValue(name, out var value) ? value : null;
-
-    internal string? DetailString(string name) => Member(name) is { ValueKind: JsonValueKind.String } v ? v.GetString() : null;
-
-    internal long? DetailLong(string name) => Member(name) is { ValueKind: JsonValueKind.Number } v && v.TryGetInt64(out var n) ? n : null;
-
-    internal double? DetailDouble(string name) => Member(name) is { ValueKind: JsonValueKind.Number } v ? v.GetDouble() : null;
-
-    internal bool? DetailBool(string name) => Member(name) is { ValueKind: JsonValueKind.True or JsonValueKind.False } v ? v.GetBoolean() : null;
-
-    internal IReadOnlyDictionary<string, JsonElement>? DetailObject(string name) =>
-        Member(name) is { ValueKind: JsonValueKind.Object } v ? Codec.ToObject(v) : null;
-
-    internal IReadOnlyList<JsonElement>? DetailArray(string name) =>
-        Member(name) is { ValueKind: JsonValueKind.Array } v ? v.Deserialize<List<JsonElement>>(Codec.Options) : null;
-
-    internal JsonElement? DetailJson(string name) => Member(name);
+    /// <summary>The typed details of this error: Rust reads them (`ish_ffi_error_details`); null when it gives none.</summary>
+    internal T? ErrorDetailsAs<T>() where T : class => Runtime.ErrorDetails<T>(Code, Details);
 }
 
 internal static class Errors
 {
-    private delegate IshException Make(string code, string message, JsonElement details, Exception? cause);
+    private delegate IshException Build(string code, string message, IReadOnlyDictionary<string, JsonElement>? details, Exception? cause);
 
     /// <summary>The class the catalogue gives each stable code.</summary>
-    private static readonly IReadOnlyDictionary<string, Make> Classes = new Dictionary<string, Make>
+    private static readonly IReadOnlyDictionary<string, Build> Classes = new Dictionary<string, Build>
     {
 %%arms%%    };
 
-    /// <summary>The error of a stable code, in the class the catalogue gives it (an unknown code is the base error).</summary>
-    internal static IshException Create(string? code, string message, JsonElement details, Exception? cause) =>
-        Classes.TryGetValue(code ?? "", out var make) ? make(code!, message, details, cause) : new IshException(code ?? "", message, details, cause);
-
-    internal static IshException InvalidArgument(string message) => Create("invalid_argument", message, default, null);
+    /// <summary>The error of a stable code, in the class the catalogue gives it (an unknown or absent code is the base error).</summary>
+    internal static IshException Create(string? code, string message, IReadOnlyDictionary<string, JsonElement>? details, Exception? cause) =>
+        code is not null && Classes.TryGetValue(code, out var build) ? build(code, message, details, cause) : new IshException(message, code, details, cause);
 
     /// <summary>Throws an error already built (a throw that is an expression).</summary>
     internal static T Raise<T>(IshException error) => throw error;
 
-    /// <summary>Throws the error of a failure the host found itself (library, JSON, a handle it holds): the same decoding as an envelope of Rust, with the code it names or none.</summary>
-    internal static T Host<T>(string? code, string message, Exception? cause = null)
+    /// <summary>The typed error of a failure envelope; when the call failed because of a host request, that request's host error is the cause.</summary>
+    internal static IshException FromEnvelope(Envelope envelope, Session? session) =>
+        Create(envelope.Code, envelope.Error!, envelope.Details, session?.Failure(envelope.Details));
+}
+
+/// <summary>The failures the SDK raises itself: the shared catalogue's code and message (error-codes.json host_codes), the details filled in; the
+/// host library's own text is only the cause.</summary>
+internal static class HostErrors
+{
+    /// <summary>The message of each failure (`{name}` is a details member).</summary>
+    private static readonly IReadOnlyDictionary<string, string> Messages = new Dictionary<string, string>
     {
-        var envelope = "{\"ok\":false,\"error\":" + JsonSerializer.Serialize(message) + (code is null ? "" : ",\"code\":" + JsonSerializer.Serialize(code)) + "}";
-        return Raise<T>(FromEnvelope(Codec.Parse(envelope), null, cause));
+%%host%%    };
+
+    internal static IshException Make(string code, Exception? cause, params (string Name, object Value)[] details)
+    {
+        var text = details.Aggregate(Messages[code], (message, member) => message.Replace("{" + member.Name + "}", Convert.ToString(member.Value, System.Globalization.CultureInfo.InvariantCulture)));
+        return Errors.Create(code, text, details.ToDictionary(member => member.Name, member => Codec.ToElement(member.Value)), cause);
     }
 
-    /// <summary>The statement form of `Host`.</summary>
+    /// <summary>Throws the catalogue's error (a throw that is an expression).</summary>
+    internal static T Raise<T>(string code, Exception? cause, params (string Name, object Value)[] details) => throw Make(code, cause, details);
+
+    /// <summary>The catalogue's state_unexpected: the host found `subject` in the state `state`.</summary>
+    internal static T StateUnexpected<T>(string subject, string state) => Raise<T>("state_unexpected", null, ("subject", subject), ("state", state));
+
+    /// <summary>The statement form of `Raise`.</summary>
     [System.Diagnostics.CodeAnalysis.DoesNotReturn]
-    internal static void Fail(string? code, string message, Exception? cause = null)
-    {
-        Host<int>(code, message, cause);
-        throw null!;
-    }
-
-    /// <summary>The typed error of a failed envelope; when the call failed because of a host request, that request's host error is the cause.</summary>
-    internal static IshException FromEnvelope(JsonElement envelope, Session? session, Exception? hostCause = null)
-    {
-        var details = Codec.Member(envelope, "details", JsonValueKind.Object) ?? default;
-        var message = Codec.Member(envelope, "error", JsonValueKind.String)?.GetString() ?? "native call failed";
-        var code = Codec.Member(envelope, "code", JsonValueKind.String)?.GetString();
-        return Create(code, message, details, Cause(session, details, hostCause));
-    }
-
-    private static Exception? Cause(Session? session, JsonElement details, Exception? hostCause) =>
-        session is not null && Codec.Member(details, "callback_id", JsonValueKind.Number) is { } id && id.TryGetUInt64(out var number) ? session.Failure(number) : hostCause;
+    internal static void Fail(string code, Exception? cause, params (string Name, object Value)[] details) => throw Make(code, cause, details);
 }
 
 %%classes%%

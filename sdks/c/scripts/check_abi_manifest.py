@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Check the operation schemas and the README against the Rust dispatcher.
 
-sdks/c/abi/operations.json and sdks/c/include/ish.h are generated from Rust by sdks/generator/targets/c_abi.py and kept
-current by `sdks/generator/generate.py --check`; this script checks what is still authored: the operation schema
+sdks/c/abi/operations.json and sdks/c/include/ish.h are generated from Rust by sdks/generator/targets/c_abi.py
+(`python3 sdks/generator/generate.py`; git ignores them); this script checks what is still authored: the operation schema
 catalog, the README operation reference, facades.json and host-callbacks.json.
 """
 
@@ -14,8 +14,8 @@ import re
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "generator" / "targets"))
-import c_abi  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "generator"))
+from targets import c_abi  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -55,6 +55,10 @@ RUST_SCHEMA_KEYWORDS = {
     # Annotation: a value type's string shorthand (a bare string names only that member; SDK generators derive the
     # string-taking forms and a from_<member> constructor).
     "x-ish-string-shorthand",
+    # Annotation: the name SDK generators give an operation payload type (validation ignores it).
+    "x-ish-name",
+    # Annotation: the member's SDK type is the untyped JSON value although validation still requires its schema type.
+    "x-ish-type",
 }
 
 
@@ -85,7 +89,7 @@ def documented_operation_count(readme: str) -> int | None:
 
 
 def expected_manifest(_source: str = "") -> dict[str, object]:
-    """operations.json as the generator renders it from Rust (`generate.py --check` keeps the committed file equal)."""
+    """operations.json as the generator renders it from Rust (`generate.py` writes it; git ignores it)."""
     return c_abi.manifest(c_abi.parse_rust())
 
 
@@ -115,6 +119,47 @@ def check_schema_keywords(schema: object, path: str, defs: dict | None = None) -
     for keyword in ("oneOf", "anyOf"):
         for index, branch in enumerate(schema.get(keyword, [])):
             check_schema_keywords(branch, f"{path}.{keyword}[{index}]", defs)
+
+
+DOCUMENTED_NUMBERS = (
+    # (file, pattern with groups: ABI version, operation count)
+    ("README.md", r"C ABI is at version (\d+\.\d+), with (\d+) registered operations and (\d+) published"),
+    ("sdks/README.md", r"C ABI:\*\* version (\d+\.\d+), with (\d+) operation names and (\d+) published"),
+    ("ARCHITECTURE.md", r"C ABI is version (\d+\.\d+) with (\d+) registered operations and (\d+)\s+published"),
+    ("sdks/c/README.md", r"The ABI is at version (\d+\.\d+) and accepts (\d+) operations()"),
+)
+DOCUMENTED_COUNTS = (
+    ("sdks/conformance/README.md", r"sweep over all (\d+)\s+operations"),
+    ("sdks/conformance/README.md", r"in the (\d+) published request schemas"),
+)
+
+
+def check_documented_numbers(version: dict, count: int, catalog: dict) -> None:
+    """Every README that states the ABI version or the operation count states the real ones; the C README's table of
+    control_plane operations lists the members of the published schemas."""
+    want = f"{version['major']}.{version['minor']}"
+    for name, pattern in DOCUMENTED_NUMBERS:
+        found = re.search(pattern, (ROOT / name).read_text(encoding="utf-8"))
+        if not found:
+            raise ValueError(f"{name} must state the ABI version and operation count (pattern {pattern!r})")
+        counts = [int(group) for group in found.groups()[1:] if group]
+        if found.group(1) != want or any(value != count for value in counts):
+            raise ValueError(f"{name} states ABI {found.group(1)} with {counts}; Rust has ABI {want} with {count} operations")
+    for name, pattern in DOCUMENTED_COUNTS:
+        found = re.search(pattern, (ROOT / name).read_text(encoding="utf-8"))
+        if not found or int(found.group(1)) != count:
+            raise ValueError(f"{name} must state {count} operations (pattern {pattern!r})")
+    operations = catalog["operations"]
+    rows = re.finditer(r"^\| `(control_plane\.\w+)` \| `\{(.*?)\}` \| `\{(.*?)\}` \|$", README.read_text(encoding="utf-8"), re.M)
+    for row in rows:
+        for side, text in (("request_schema", row.group(2)), ("response_schema", row.group(3))):
+            listed = {member.strip().rstrip("?") for member in text.split(",") if member.strip()}
+            declared = set(operations[row.group(1)][side].get("properties", {}))
+            if listed != declared:
+                raise ValueError(
+                    f"{README.relative_to(ROOT)} lists {row.group(1)} {side} members {sorted(listed)}; "
+                    f"the schema declares {sorted(declared)}"
+                )
 
 
 def check_payload_schemas(source: str, manifest: dict[str, object]) -> None:
@@ -161,6 +206,7 @@ def check_payload_schemas(source: str, manifest: dict[str, object]) -> None:
             f"{README.relative_to(ROOT)} must state that the schema catalog covers all "
             f"{len(schemas)} operations"
         )
+    check_documented_numbers(version, len(schemas), catalog)
     if catalog.get("coverage") != "complete":
         raise ValueError("Operation schema coverage must be marked complete")
     if not isinstance(catalog.get("enforcement"), str):
@@ -230,7 +276,10 @@ def check_payload_schemas(source: str, manifest: dict[str, object]) -> None:
             model_fields = read_fields(helper, "model_cfg")
             tool_fields = read_fields(helper, "tool")
             model_properties = properties.get("model", {}).get("properties", {})
-            tool_properties = properties.get("tools", {}).get("items", {}).get("properties", {})
+            tool_items = properties.get("tools", {}).get("items", {})
+            if "$ref" in tool_items:  # the one ToolDescriptor definition
+                tool_items = request["$defs"][tool_items["$ref"].rsplit("/", 1)[-1]]
+            tool_properties = tool_items.get("properties", {})
             action_properties = (
                 properties.get("approved_actions", {}).get("items", {}).get("properties", {})
             )

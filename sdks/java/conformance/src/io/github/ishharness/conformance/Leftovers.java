@@ -508,6 +508,7 @@ public final class Leftovers {
     out.set("forms", strings(CALL_FORMS));
     out.set("content", outcomes.get(0));
     out.set("event_types", outcomes.get(2));
+    out.set("sse_event_types", outcomes.get(4));
     out.put("sync_equals_async", syncEqualsAsync);
     ObjectNode async = out.putObject("async_handler_in_sync_call");
     async.set("code", at(rejected, "code"));
@@ -655,6 +656,68 @@ public final class Leftovers {
     ObjectNode options = obj().put("kind", "host_subagent");
     options.putArray("options").add("bogus");
     out.set("options", refused("host.options.validate", options));
+    out.set("valid_text", refused("host.value.require", obj().put("rule", "callable").put("kind", "null").put("name", "na\u00efve \uD83D\uDE00 \"q\" \\ \t end")));
+    out.set("invalid_text", invalidText());
     return out;
+  }
+
+  /** A string a Java host holds that is not text (a lone surrogate) goes to Rust as it is, escaped, and Rust refuses it with its own
+   * invalid_argument: no SDK replaces it. */
+  private static JsonNode invalidText() {
+    ObjectNode shown = obj();
+    try {
+      Host.client().hostValueRequire(new HostValueRequireRequest().withRule("callable").withKind("null").withName("lone \ud800 surrogate"));
+      shown.putNull("code");
+      shown.putNull("message");
+    } catch (IshException error) {
+      shown.put("code", error.code.orElse(null));
+      shown.put("message", error.getMessage().substring(0, 21));
+    }
+    return shown;
+  }
+
+  /** `required_member_missing`: a request whose descriptor lacks its required `name` is refused by Rust with Rust's own error. */
+  public static JsonNode requiredMemberMissing() {
+    ObjectNode descriptor = obj().put("description", "d");
+    descriptor.putObject("parameters");
+    ObjectNode request = obj();
+    request.putArray("descriptors").add(descriptor);
+    return refused("tool.from_descriptors", request);
+  }
+
+  /** `host_primitive_without_descriptor`: a host tool with a handler and no descriptor is sent as it is (no name, an executor)
+   * and Rust refuses the run with its own error before any dispatch: no SDK checks a descriptor itself. */
+  public static JsonNode hostPrimitiveWithoutDescriptor() {
+    ModelHandler model = Host.modelHandler(ignored -> content("done"));
+    ToolHandler tool = ToolHandler.blocking((name, arguments, cancel) -> Host.F.textNode("unused"));
+    AgentHandlers handlers = Host.handlers(null, null, model, null).withTools(List.of(new HostTool().withHandler(tool)));
+    ObjectNode request = obj().put("user_prompt", "go");
+    ObjectNode out = Host.envelope(() -> Host.runAgent(request, handlers, null));
+    ObjectNode shown = obj();
+    shown.set("code", at(out, "code"));
+    shown.set("message", at(out, "error"));
+    return shown;
+  }
+
+  private static final String NESTED_SCHEMA = """
+      {"type":"object","properties":{"city":{"type":"string","enum":["oslo","rome"]},"options":{"type":"object","properties":{"days":{"type":"integer","minimum":1,"maximum":14},"tags":{"type":"array","items":{"type":"string"}},"units":{"type":"object","properties":{"temp":{"type":"string"}},"required":["temp"]}},"required":["days"]}},"required":["city"],"additionalProperties":false}""";
+
+  /** `json_schema_members`: nested JSON-schema members come back from Rust unchanged. */
+  public static JsonNode jsonSchemaMembers() {
+    try {
+      JsonNode schema = Host.MAPPER.readTree(NESTED_SCHEMA);
+      ObjectNode descriptor = obj().put("name", "t").put("description", "d");
+      descriptor.set("parameters", schema.deepCopy());
+      descriptor.set("output_schema", schema.deepCopy());
+      ObjectNode request = obj();
+      request.putArray("descriptors").add(descriptor);
+      JsonNode tool = Host.invoke("tool.from_descriptors", request).path("tools").path(0);
+      ObjectNode out = obj();
+      out.set("parameters", tool.path("parameters"));
+      out.set("output_schema", tool.path("output_schema"));
+      return out;
+    } catch (com.fasterxml.jackson.core.JsonProcessingException error) {
+      throw new IllegalStateException(error);
+    }
   }
 }

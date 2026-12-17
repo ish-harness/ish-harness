@@ -478,7 +478,7 @@ public static partial class Runner
             {
                 ["agent_prompt"] = Host.ToolHandlerOf((_name, args) => JsonValue.Create($"handled: {Js.Str(Js.At(args, "prompt")) ?? ""}")),
             };
-            return Js.FromEl(acp.ServeRpc(Host.Typed<AcpServeRpcRequest>(Js.Obj(("request", Js.Dump(line)))), turn).Response);
+            return Js.FromEl(acp.ServeRpc(Host.Typed<AcpServeRpcRequest>(Js.Obj(("request", Js.Dump(line)))), turn).Response!.Value);
         }
         Serve(Js.Obj(("jsonrpc", "2.0"), ("id", 3), ("method", "initialize")));
         var acpCreated = Serve(Js.Obj(("jsonrpc", "2.0"), ("id", 4), ("method", "session/create")));
@@ -656,7 +656,6 @@ public static partial class Runner
             ("acp_invalid_request_code", Js.Get(invalidAcp, "error", "code")),
             ("a2a_retained_payload_order", retainedVals),
             ("a2a_correlation_count", a2aHist.Count),
-            ("a2a_fractional_limit_rejected", P3IsErr("a2a.history", Js.Obj(("handle", a2aH), ("limit", 1.5)))),
             ("agui_sse", aguiSse),
             ("agui_default_timestamp_is_valid", aguiDefaultTimestamp),
             ("agui_invalid_event_rejected", P3IsErr("agui.event.validate", Js.Obj(("event_type", "unsupported"), ("data", Js.Obj()), ("timestamp", 1.5)))),

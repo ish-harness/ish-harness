@@ -154,6 +154,81 @@ fn finish_with(id: u64, outcome: Result<String, String>, host_failed: bool) -> i
     }
 }
 
+/// Bit set in the `handlers` argument of `ish_ffi_spawn_completion` and `ish_ffi_pump_spawn` by a host's
+/// blocking call (the caller waits for the result on its own thread). Rust then lets one handler of the call
+/// run at a time ([`BLOCKING_HANDLER_BOUND`]); a call without the bit (an asynchronous call) is not bounded
+/// by Rust. The bit is not one of the handler kinds and never reaches an entry point.
+pub const SPAWN_BLOCKING_CALL: u32 = 1 << 31;
+/// The most handlers of a blocking call that run at once: one, in every SDK.
+pub const BLOCKING_HANDLER_BOUND: usize = 1;
+
+/// Handler slots of one call: a request waits here until fewer than `limit` of its handlers are running.
+pub(crate) struct HandlerGate {
+    limit: usize,
+    running: Mutex<usize>,
+    freed: Condvar,
+}
+
+/// A slot of a [`HandlerGate`], released when dropped (the request completed, was cancelled or timed out).
+pub(crate) struct HandlerSlot(Arc<HandlerGate>);
+
+impl Drop for HandlerSlot {
+    fn drop(&mut self) {
+        *self.0.running.lock() -= 1;
+        self.0.freed.notify_one();
+    }
+}
+
+type GateKey = (usize, usize);
+
+fn gates() -> &'static Mutex<HashMap<GateKey, Arc<HandlerGate>>> {
+    static GATES: OnceLock<Mutex<HashMap<GateKey, Arc<HandlerGate>>>> = OnceLock::new();
+    GATES.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Bounds the handlers a call serves through `notify`/`user_data` to `limit` until the returned guard drops.
+pub(crate) fn bound_handlers(
+    notify: IshCompletionCallback,
+    user_data: usize,
+    limit: usize,
+) -> impl Drop {
+    struct Release(GateKey, Arc<HandlerGate>);
+    impl Drop for Release {
+        fn drop(&mut self) {
+            let mut gates = gates().lock();
+            if gates
+                .get(&self.0)
+                .is_some_and(|gate| Arc::ptr_eq(gate, &self.1))
+            {
+                gates.remove(&self.0);
+            }
+        }
+    }
+    let gate = Arc::new(HandlerGate {
+        limit,
+        running: Mutex::new(0),
+        freed: Condvar::new(),
+    });
+    let key = (notify as usize, user_data);
+    gates().lock().insert(key, gate.clone());
+    Release(key, gate)
+}
+
+impl HandlerGate {
+    /// Waits for a free slot; `None` when `abandoned` turned true first.
+    fn acquire(self: &Arc<Self>, abandoned: &dyn Fn() -> bool) -> Option<HandlerSlot> {
+        let mut running = self.running.lock();
+        while *running >= self.limit {
+            if abandoned() {
+                return None;
+            }
+            self.freed.wait_for(&mut running, POLL);
+        }
+        *running += 1;
+        Some(HandlerSlot(self.clone()))
+    }
+}
+
 /// Rust side of one completion-mode host.
 pub(crate) struct CompletionHost {
     pub(crate) notify: IshCompletionCallback,
@@ -250,6 +325,18 @@ impl CompletionHost {
         if cancelled() || request_cancelled() {
             return Err(CANCELLED.into());
         }
+        // A bounded call (a blocking call) serves one handler at a time: the next request waits for the running one.
+        let gate = gates()
+            .lock()
+            .get(&(self.notify as usize, self.user_data))
+            .cloned();
+        let _handler_slot = match gate {
+            Some(gate) => match gate.acquire(&|| cancelled() || request_cancelled()) {
+                Some(slot) => Some(slot),
+                None => return Err(CANCELLED.into()),
+            },
+            None => None,
+        };
         let registry = registry();
         let id = registry.next.fetch_add(1, Ordering::SeqCst);
         let slot = Arc::new(Slot {

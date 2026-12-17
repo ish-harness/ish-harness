@@ -141,7 +141,7 @@ public sealed class InvokeError : Exception
     {
         var details = Js.FromEl(Codec.ToElement(error.Details));
         if (details is null || (details is JsonObject o && o.Count == 0)) details = null;
-        return new InvokeError(error.Message, error.Code.Length > 0 ? error.Code : null, details, error.InnerException?.Message);
+        return new InvokeError(error.Message, error.Code, details, error.InnerException?.Message);
     }
 }
 
@@ -160,45 +160,61 @@ public static class Host
     /// <summary>The one client of the runner.</summary>
     public static IshClient SharedClient() => _client ??= IshClient.Open(new ClientOptions());
 
-    /// <summary>The SDK's typed request of a JSON value (serde_json::from_value); a mismatch is the coded invalid_argument error.</summary>
-    public static T Typed<T>(JsonNode? value)
-    {
-        try
-        {
-            return Codec.Decode<T>(Js.El(value));
-        }
-        catch (IshException error) when (error.Code == "invalid_argument")
-        {
-            throw new IshException(error.Message, Dispatch.Unrepresentable, error.Details, error);
-        }
-    }
-
-    /// <summary>One operation sent to the Rust core as the JSON it was given, for the probes the SDK's typed API cannot carry: an operation Rust
-    /// keeps internal (the SDK has no method for it) or a value of another JSON type than the request member declares. Rust's own answer, or its
-    /// own refusal, is what the probe observes.</summary>
-    public static JsonNode? Raw(string operation, JsonNode? payload) => Raw(SharedClient(), operation, payload);
-
-    private static JsonNode? Raw(IshClient _, string operation, JsonNode? payload) => Js.FromEl(Dispatch.Raw(operation, Js.El(payload)));
+    /// <summary>The SDK's typed request of a JSON value; a value the typed request cannot hold is the SDK's own decode_failed.</summary>
+    public static T Typed<T>(JsonNode? value) => Codec.Decode<T>(Js.El(value));
 
     /// <summary>The JSON of a typed value (serde_json::to_value).</summary>
     public static JsonNode? ToJson(object? value) => Js.FromEl(Codec.ToElement(value));
 
-    /// <summary>The typed call of one operation: the payload becomes the SDK's request type, the typed response comes back as JSON. Throws IshException.</summary>
-    public static JsonNode? Call(string operation, JsonNode? payload)
+    private static readonly List<object> Attached = new();
+
+    /// <summary>A facade wrapped around a handle the case owns: kept alive for the run, so its finalizer never releases that handle.</summary>
+    private static T Held<T>(T facade) where T : notnull
+    {
+        lock (Attached) Attached.Add(facade);
+        return facade;
+    }
+
+    /// <summary>The handle an entry-only operation's payload names.</summary>
+    private static string HandleOf(JsonNode? payload) => Js.Str(Js.At(payload, "handle")) ?? "";
+
+    /// <summary>The payload of an entry-only operation without its `handle`: the facade that serves it pins the handle itself.</summary>
+    private static JsonNode? WithoutHandle(JsonNode? payload)
+    {
+        var copy = Js.Clone(payload);
+        (copy as JsonObject)?.Remove("handle");
+        return copy;
+    }
+
+    /// <summary>The typed call of one operation: the payload becomes the SDK's request type, the typed response comes back as JSON. An
+    /// entry-only operation goes through the typed facade method that wraps it. Throws IshException.</summary>
+    public static JsonNode? Call(string operation, JsonNode? payload, Cancellation? cancel = null)
     {
         if (operation is "mcp.transport.close" or "events.durable_mailbox.close") operation = "handle.close";
-        JsonElement? answer;
-        try
+        var client = SharedClient();
+        var none = new Dictionary<string, ToolHandler>();
+        switch (operation)
         {
-            answer = Dispatch.Call(SharedClient(), operation, Js.El(payload));
+            case "a2a.message.send":
+                {
+                    var request = Typed<A2aMessageSendRequest>(WithoutHandle(payload));
+                    return ToJson(Held(A2ARouter.Attach(client, HandleOf(payload))).Send(request, none, cancel));
+                }
+            case "mcp.server.handle":
+                {
+                    var request = Typed<McpServerHandleRequest>(WithoutHandle(payload));
+                    return ToJson(Held(McpServer.Attach(client, HandleOf(payload))).Handle(request, none, cancel));
+                }
+            case "acp.serve_rpc":
+                {
+                    var request = Typed<AcpServeRpcRequest>(WithoutHandle(payload));
+                    return ToJson(Held(ACPServer.Attach(client, HandleOf(payload))).ServeRpc(request, none, cancel));
+                }
+            case "agent.run":
+                return RunAgent(payload, new AgentHandlers(), cancel);
         }
-        catch (IshException error) when (error.Code == Dispatch.Unrepresentable)
-        {
-            return Raw(operation, payload);
-        }
-        if (answer is { } element) return Js.FromEl(element);
-        if (operation == "agent.run") return RunAgent(payload, new AgentHandlers(), null);
-        return Raw(operation, payload);
+        var answer = Dispatch.Call(client, operation, Js.El(payload), cancel);
+        return answer is { } element ? Js.FromEl(element) : throw new NotSupportedException($"the SDK has no typed method for {operation}");
     }
 
     /// <summary>`call`, with the error as the probes read it (throws InvokeError).</summary>
@@ -223,7 +239,7 @@ public static class Host
         }
         catch (IshException error)
         {
-            var o = Js.Obj(("ok", false), ("error", error.Message), ("code", error.Code.Length > 0 ? error.Code : null));
+            var o = Js.Obj(("ok", false), ("error", error.Message), ("code", error.Code));
             if (error.Details.Count > 0) o["details"] = Js.FromEl(Codec.ToElement(error.Details));
             return o;
         }
@@ -234,25 +250,16 @@ public static class Host
     public static AgentRunRequest AgentRequest(JsonNode? request) => Typed<AgentRunRequest>(request);
 
     /// <summary>One agent run with the handlers given; the typed response as JSON.</summary>
-    public static JsonNode? RunAgent(JsonNode? request, AgentHandlers handlers, CancellationToken? cancel)
+    public static JsonNode? RunAgent(JsonNode? request, AgentHandlers handlers, Cancellation? cancel)
     {
-        AgentRunRequest typed;
-        try
-        {
-            typed = AgentRequest(request);
-        }
-        catch (IshException)
-        {
-            return Raw("agent.run", request);
-        }
-        return ToJson(SharedClient().AgentRun(typed, handlers, cancel ?? default));
+        return ToJson(SharedClient().AgentRun(AgentRequest(request), handlers, cancel));
     }
 
     /// <summary>One streamed agent run: `onEvent` sees every event as it is pulled; the run's response (null after an early stop).</summary>
-    public static JsonNode? StreamAgent(JsonNode? request, AgentHandlers handlers, CancellationToken? cancel, Action<JsonNode?> onEvent)
+    public static JsonNode? StreamAgent(JsonNode? request, AgentHandlers handlers, Cancellation? cancel, Action<JsonNode?> onEvent)
     {
         var typed = AgentRequest(request);
-        using var stream = SharedClient().AgentStream(typed, handlers, cancel ?? default);
+        using var stream = SharedClient().AgentStream(typed, handlers, cancel);
         IshException? failure = null;
         while (true)
         {
@@ -278,15 +285,18 @@ public static class Host
         {
             resultError = error;
         }
+        IshException? closeError = null;
         try
         {
             stream.Close();
         }
-        catch (IshException)
+        catch (IshException error)
         {
+            closeError = error;
         }
         if (failure is not null) throw failure;
         if (resultError is not null) throw resultError;
+        if (closeError is not null) throw closeError;
         return result is null ? null : ToJson(result);
     }
 
@@ -412,7 +422,7 @@ public sealed class MemoryConnector
             case "delete":
                 lock (_gate) return JsonValue.Create(_rows.Remove((collection, key)));
             case var other:
-                return Errors.Host<JsonNode?>(null, $"unsupported storage operation {other}");
+                throw new NotSupportedException($"unsupported storage operation {other}");
         }
     }
 }

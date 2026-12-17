@@ -34,7 +34,7 @@ using var client = IshClient.Open(new ClientOptions());
 
 var lookup = new HostTool
 {
-    Descriptor = new ToolDescriptor { Name = "lookup", Description = "Look a key up." },
+    Descriptor = new ToolDescriptor { Name = "lookup", Description = "Look a key up.", Parameters = JsonSerializer.SerializeToElement(new { type = "object" }) },
     Handler = ToolHandler.Blocking((name, arguments, cancellationToken) => JsonSerializer.SerializeToElement(new { value = "42" })),
 };
 
@@ -49,9 +49,11 @@ Console.WriteLine(response.Content);
 
 ## How it works
 
-Rust decides everything. The SDK is generated from one language-neutral description of the Rust core (`sdks/generator/describe/api.json`); no line of it is hand-written, including the native-library loader and the raw binding. Every operation has a typed request, a typed response and two methods on `IshClient`: `<Operation>` (blocking) and `<Operation>Async`. Both take a `CancellationToken`. Every call takes its one request object (an empty request is `new XRequest()`), never an optional parameter.
+Rust decides everything. The SDK is generated from one language-neutral description of the Rust core (`sdks/generator/describe/api.json`); no line of it is hand-written, including the native-library loader and the raw binding.
 
-- Enums are open string-backed value types (`new ModelConfigProvider("openai_chat")`, or a plain string): Rust validates the value.
+Every operation has a typed request, a typed response and two methods on `IshClient`: `<Operation>` (blocking) and `<Operation>Async`. Operations that can be cancelled take an optional last `Cancellation` (the SDK's own type: `Cancel()`, `IsCancelled()`, `Wait(timeout)`, `OnCancel(fn)`). Every call takes its one request object (an empty request is `new XRequest()`), never an optional parameter.
+
+- Enums are open string-backed value types (`new ProviderKind("openai_chat")`, or a plain string): Rust validates the value.
 - Classes that own a Rust handle (`ContextStore`, `PersistenceStore`, `DurableWorkflow`, ...) are created with `Create(client, request)` / `CreateAsync`, attached to a handle you already hold with `Attach`, or borrow another class's handle with `Borrow`. `Close()` releases an owned handle and is idempotent; later calls fail with Rust's `handle_closed` error.
 - Streams (`AgentStream`) iterate synchronously (`foreach`) and asynchronously (`await foreach`), and offer `Next`, `Request`, `Result` and `Close`.
 - Failures are `IshException` with `Code`, `Details` and `Message` exactly as Rust sent them, as the typed subclass of the code (`ClientClosedException`, `HostCallbackFailedException`, ...); a host exception that caused a failure is its `InnerException`.
@@ -64,20 +66,40 @@ Cancelling the call's token cancels the run in Rust and fires the token each hos
 
 ## Native library and ABI
 
-The lookup is the same in every ISH SDK:
+### Library lookup
 
-1. the path passed in `new ClientOptions { NativeLibrary = path }`, loaded as given;
-2. the `ISH_NATIVE_LIBRARY` environment variable, which must name an existing file;
-3. the library bundled next to the application (the system loader looks in the application directory first);
-4. the bare library name for the system loader.
+The first step that yields a path decides, in this order, identically in every ISH SDK:
 
-One library is loaded per process: the first client decides, and a later path naming another file fails. `IshClient.Open` fails when the library's ABI major is not 4.
+1. The explicit path given to the client (`NativeLibrary` in its options), trimmed; blank is none. It must name an existing regular file.
+2. The `ISH_NATIVE_LIBRARY` environment variable, trimmed; blank is none. It must name an existing regular file.
+3. The copy bundled with the package, when it exists: `native/<os>-<arch>/<file>` under the application's base directory (the NuGet package copies `native/<os>-<arch>/<file>` there).
+4. The platform file name (`libish_core.so`, `libish_core.dylib` or `ish_core.dll`) for the system loader.
+
+A path in step 1 or 2 that is not an existing regular file fails with `library_not_found` (detail `path`). The system loader refusing a file is `library_load_failed` (detail `path`) and a missing entry point is `library_symbol_missing` (detail `symbol`). Rust's own answer to `ish_ffi_abi_check` is `library_abi_mismatch`.
+
+A process loads one library: the first load decides, and a later explicit path naming a different file fails with `library_already_loaded` (details `loaded` and `asked`).
+
+| OS | Architecture | Bundled copy |
+| --- | --- | --- |
+| linux | x86_64 | `native/linux-x86_64/libish_core.so` |
+| linux | aarch64 | `native/linux-aarch64/libish_core.so` |
+| macos | x86_64 | `native/macos-x86_64/libish_core.dylib` |
+| macos | aarch64 | `native/macos-aarch64/libish_core.dylib` |
+| windows | x86_64 | `native/windows-x86_64/ish_core.dll` |
+| windows | aarch64 | `native/windows-aarch64/ish_core.dll` |
+
+The operating system is `windows`, `macos` or else `linux`. The architecture is `x86_64` (`x86_64`, `amd64`, `x64`) or `aarch64` (`aarch64`, `arm64`); any other processor finds nothing in step 3.
+
+The releases bundle `linux-x86_64`, `linux-aarch64`, `macos-aarch64`, `windows-x86_64`; the other rows are recognised, but no release carries them.
+
+`IshClient.Open` fails when the library's ABI major is not 4.
 
 ## Building from source
 
-For development from a source checkout, or for a platform the package does not cover, build the native library from the repository root:
+For development from a source checkout, or for a platform the package does not cover, generate the SDK sources (they are not committed) and build the native library from the repository root:
 
 ```sh
+python3 sdks/generator/generate.py
 cargo build -p ish-core --release --locked
 ```
 

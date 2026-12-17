@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import platform
 import sys
 import sysconfig
 from pathlib import Path
@@ -44,8 +45,9 @@ def main() -> None:
     for name, path in (("ish", package_path), ("_kernel", layer_path), ("libish_core", library_path)):
         if not (_under(path, site_packages) or _under(path, platlib)):
             raise SystemExit(f"{name} loaded from {path}, outside installed site-packages {site_packages}")
-    if library_path.parent.name != "_native":
-        raise SystemExit(f"libish_core is not the wheel's bundled library: {library_path}")
+    relative = _kernel.bundled_relative(_kernel._system(), platform.machine())
+    if relative is None or library_path != (Path(_kernel.__file__).resolve().parent / relative):
+        raise SystemExit(f"libish_core is not the wheel's bundled library ({relative}): {library_path}")
     version = library.ish_ffi_abi_version()
     # The ABI the SDK was generated against (sdks/c/abi/operations.json), not a literal.
     if version >> 16 != ABI_MAJOR or (version & 0xFFFF) < ABI_MINOR:

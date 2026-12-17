@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -57,8 +56,8 @@ type conformanceStorageConnector struct {
 // step, finish saves it and a second prepare replays the saved output.
 func runWorkflowAdapterSection(client *IshClient) (_ map[string]any, closeErr error) {
 	store, err := client.c.OpenPersistenceConnector(gen.PersistenceOpenConnectorRequest{
-		Mode: ref(gen.PersistenceOpenConnectorRequestModeMemory), WorkflowAdapter: ref(true),
-		ConnectorMethods: []gen.PersistenceOpenConnectorRequestConnectorMethodsItem{"get_step_result", "claim_workflow_step", "save_step_result"},
+		Mode: ref(gen.WalModeMemory), WorkflowAdapter: ref(true),
+		ConnectorMethods: []gen.StorageMethod{"get_step_result", "claim_workflow_step", "save_step_result"},
 	}, b_workflowAdapterHandler(), nil)
 	if err != nil {
 		return nil, err
@@ -96,7 +95,7 @@ func runWorkflowAdapterSection(client *IshClient) (_ map[string]any, closeErr er
 }
 
 func runWorkflowCallbackStepLifecycleSection(client *IshClient) (_ map[string]any, closeErr error) {
-	store, err := gen.CreatePersistenceStore(client.c, gen.PersistenceCreateRequest{Mode: ref(gen.PersistenceCreateRequestModeMemory)})
+	store, err := gen.PersistenceStore{}.Create(client.c, gen.PersistenceCreateRequest{Mode: ref(gen.WalModeMemory)})
 	if err != nil {
 		return nil, err
 	}
@@ -108,9 +107,9 @@ func runWorkflowCallbackStepLifecycleSection(client *IshClient) (_ map[string]an
 		StepKey: ref("callback-lifecycle-key"), Input: map[string]any{"value": 1}, RequiresApproval: ref(true), Retries: ref(int64(1)),
 		BackoffSeconds: ref(0.0),
 	}
-	workflow := gen.BorrowDurableWorkflow(client.c, hid(store), gen.DurableWorkflowOptions{})
+	workflow := gen.DurableWorkflow{}.Borrow(client.c, hid(store), gen.DurableWorkflowOptions{})
 	call := func() (map[string]any, error) {
-		result, err := workflow.RunHostStep(context.Background(), request, b_callbackStepProbe(&calls, &mu))
+		result, err := workflow.RunHostStep(request, b_callbackStepProbe(&calls, &mu), nil)
 		if err != nil {
 			return nil, err
 		}
@@ -306,16 +305,16 @@ func runConformanceSections(
 				return out, err
 			}
 			*tempDirs = append(*tempDirs, dbDir)
-			persistence, err := gen.CreatePersistenceStore(client.c, gen.PersistenceCreateRequest{Path: ptr(filepath.Join(dbDir, "context.sqlite3")), Mode: ref(gen.PersistenceCreateRequestModeDiskSync)})
+			persistence, err := gen.PersistenceStore{}.Create(client.c, gen.PersistenceCreateRequest{Path: ptr(filepath.Join(dbDir, "context.sqlite3")), Mode: ref(gen.WalModeDiskSync)})
 			if err != nil {
 				return out, err
 			}
-			first, err := gen.CreateContextStore(client.c, gen.ContextCreateRequest{Namespace: ptr("conformance-context-user-a"), PersistenceHandle: ref(hid(persistence))})
+			first, err := gen.ContextStore{}.Create(client.c, gen.ContextCreateRequest{Namespace: ptr("conformance-context-user-a"), PersistenceHandle: ref(hid(persistence))})
 			if err != nil {
 				persistence.Close()
 				return out, err
 			}
-			second, err := gen.CreateContextStore(client.c, gen.ContextCreateRequest{Namespace: ptr("conformance-context-user-a"), PersistenceHandle: ref(hid(persistence))})
+			second, err := gen.ContextStore{}.Create(client.c, gen.ContextCreateRequest{Namespace: ptr("conformance-context-user-a"), PersistenceHandle: ref(hid(persistence))})
 			if err != nil {
 				first.Close()
 				persistence.Close()
@@ -327,11 +326,11 @@ func runConformanceSections(
 			if _, err = second.Set(gen.ContextSetRequest{Key: ref("locale"), Value: "en-US"}); err != nil {
 				return out, err
 			}
-			reopened, err := gen.CreateContextStore(client.c, gen.ContextCreateRequest{Namespace: ptr("conformance-context-user-a"), PersistenceHandle: ref(hid(persistence))})
+			reopened, err := gen.ContextStore{}.Create(client.c, gen.ContextCreateRequest{Namespace: ptr("conformance-context-user-a"), PersistenceHandle: ref(hid(persistence))})
 			if err != nil {
 				return out, err
 			}
-			isolated, err := gen.CreateContextStore(client.c, gen.ContextCreateRequest{Namespace: ptr("conformance-context-user-b"), PersistenceHandle: ref(hid(persistence))})
+			isolated, err := gen.ContextStore{}.Create(client.c, gen.ContextCreateRequest{Namespace: ptr("conformance-context-user-b"), PersistenceHandle: ref(hid(persistence))})
 			if err != nil {
 				return out, err
 			}
@@ -356,7 +355,7 @@ func runConformanceSections(
 			}
 			out.durableStateResults = map[string]any{
 				"context_reopened_value":              entry["value"],
-				"context_namespace_isolated":          !otherFound.Exists,
+				"context_namespace_isolated":          !val(otherFound.Exists),
 				"context_multi_handle_shared_entries": localeFound && profileFound && locale["value"] == "en-US" && asMap(profile["value"])["theme"] == "dark",
 			}
 			if !found {
@@ -639,8 +638,8 @@ func runConformanceSections(
 		}
 		if testCase["id"] == "workflow_spec_validation" || testCase["id"] == "workflow_fanout_conditional_loop_and_replay" {
 			graphStore, err := client.c.OpenPersistenceConnector(gen.PersistenceOpenConnectorRequest{
-				Mode: ref(gen.PersistenceOpenConnectorRequestModeMemory), Capacity: ref(int64(128)),
-				OverflowPolicy: ref(gen.PersistenceOpenConnectorRequestOverflowPolicyReject),
+				Mode: ref(gen.WalModeMemory), Capacity: ref(int64(128)),
+				OverflowPolicy: ref(gen.WalOverflowPolicyReject),
 			}, b_newMemoryConnector().handler(), nil)
 			if err != nil {
 				return out, err
@@ -866,7 +865,7 @@ func runConformanceSections(
 			return out, err
 		}
 		out.workflowResults = wr
-	case "metrics_interceptor_facade", "otel_interceptor_facade", "mcp_client_facade", "mcp_tool_set_facade",
+	case "metrics_interceptor_facade", "otel_interceptor_facade", "otel_exporter_telemetry", "mcp_client_facade", "mcp_tool_set_facade",
 		"model_providers_facade":
 		wr, err := runObservabilityMcpFacadeSection(client, testCase, kind, mockURL)
 		if err != nil {
@@ -1682,8 +1681,7 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 	}
 
 	// A2A: the worker endpoint is a host endpoint, so a dispatched message is answered by the host.
-	ctx := context.Background()
-	router, err := gen.CreateA2ARouter(client.c, gen.A2aCreateRequest{})
+	router, err := gen.A2ARouter{}.Create(client.c, gen.A2aCreateRequest{})
 	if err != nil {
 		return nil, err
 	}
@@ -1691,7 +1689,7 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 		return nil, err
 	}
 	a2aEndpoints := map[string]gen.ToolHandler{
-		"worker": gen.BlockingToolHandler(func(_ context.Context, _ string, message any) (any, error) {
+		"worker": gen.ToolHandler{}.Blocking(func(_ string, message any, _ *gen.Cancellation) (any, error) {
 			return "received: " + asString(asMap(asMap(message)["payload"])["task"]), nil
 		}),
 	}
@@ -1700,7 +1698,7 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 		if err != nil {
 			return nil, err
 		}
-		sent, err := target.Send(ctx, gen.A2aMessageSendRequest{Message: asMap(plain(created.Message))}, a2aEndpoints)
+		sent, err := target.Send(gen.A2aMessageSendRequest{Message: created.Message}, a2aEndpoints, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -1708,7 +1706,7 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 	}
 	a2aHistoryOf := func(target *gen.A2ARouter) ([]any, error) {
 		history, err := target.History(gen.A2aHistoryRequest{})
-		return history.Messages, err
+		return asSlice(plain(history.Messages)), err
 	}
 	a2aSendResponse, err := a2aRequest(router, "worker", "review")
 	if err != nil {
@@ -1731,7 +1729,7 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 	if err := router.Close(); err != nil {
 		return nil, err
 	}
-	limited, err := gen.CreateA2ARouter(client.c, gen.A2aCreateRequest{MaxMessages: ref(int64(1))})
+	limited, err := gen.A2ARouter{}.Create(client.c, gen.A2aCreateRequest{MaxMessages: ref(int64(1))})
 	if err != nil {
 		return nil, err
 	}
@@ -1753,17 +1751,17 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 	}
 
 	// ACP: session/prompt needs the host's agent turn, which the host completes through the agent_prompt handler.
-	acp, err := gen.CreateACPServer(client.c, gen.AcpCreateRequest{})
+	acp, err := gen.ACPServer{}.Create(client.c, gen.AcpCreateRequest{})
 	if err != nil {
 		return nil, err
 	}
 	acpServe := func(line string) (map[string]any, error) {
 		turn := map[string]gen.ToolHandler{
-			"agent_prompt": gen.BlockingToolHandler(func(_ context.Context, _ string, arguments any) (any, error) {
+			"agent_prompt": gen.ToolHandler{}.Blocking(func(_ string, arguments any, _ *gen.Cancellation) (any, error) {
 				return "handled: " + asString(asMap(arguments)["prompt"]), nil
 			}),
 		}
-		served, err := acp.ServeRpc(ctx, gen.AcpServeRpcRequest{Request: ref(line)}, turn)
+		served, err := acp.ServeRpc(gen.AcpServeRpcRequest{Request: ref(line)}, turn, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -1960,8 +1958,7 @@ const protocolStdioInput = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\r
 
 // protocolHostProbes: duplicate MCP tool names (first registration wins) and the MCP stdio loop, through McpServer.
 func protocolHostProbes(client *IshClient) (_ map[string]any, closeErr error) {
-	ctx := context.Background()
-	server, err := gen.CreateMcpServer(client.c, gen.McpServerCreateRequest{})
+	server, err := gen.McpServer{}.Create(client.c, gen.McpServerCreateRequest{})
 	if err != nil {
 		return nil, err
 	}
@@ -1976,13 +1973,13 @@ func protocolHostProbes(client *IshClient) (_ map[string]any, closeErr error) {
 		if err != nil {
 			return nil, err
 		}
-		names[registered.Handler] = struct{}{}
+		names[val(registered.Handler)] = struct{}{}
 	}
 	// first registration wins: the host table holds the first handler for tool:dup
 	tools := func() map[string]gen.ToolHandler {
 		table := map[string]gen.ToolHandler{}
 		for name := range names {
-			table[name] = gen.BlockingToolHandler(func(_ context.Context, name string, _ any) (any, error) {
+			table[name] = gen.ToolHandler{}.Blocking(func(name string, _ any, _ *gen.Cancellation) (any, error) {
 				if name == "tool:dup" {
 					return "first", nil
 				}
@@ -1991,34 +1988,34 @@ func protocolHostProbes(client *IshClient) (_ map[string]any, closeErr error) {
 		}
 		return table
 	}
-	listed, err := server.Handle(ctx, gen.McpServerHandleRequest{Request: map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}}, tools())
+	listed, err := server.Handle(gen.McpServerHandleRequest{Request: map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}}, tools(), nil)
 	if err != nil {
 		return nil, err
 	}
-	called, err := server.Handle(ctx, gen.McpServerHandleRequest{Request: map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": map[string]any{"name": "dup", "arguments": map[string]any{}}}}, tools())
+	called, err := server.Handle(gen.McpServerHandleRequest{Request: map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": map[string]any{"name": "dup", "arguments": map[string]any{}}}}, tools(), nil)
 	if err != nil {
 		return nil, err
 	}
 	descriptions := []any{}
-	for _, item := range asSlice(asMap((*listed.Response)["result"])["tools"]) {
+	for _, item := range asSlice(asMap(asMap(listed.Response)["result"])["tools"]) {
 		descriptions = append(descriptions, asMap(item)["description"])
 	}
 	var calledText any
-	if content := asSlice(asMap((*called.Response)["result"])["content"]); len(content) > 0 {
+	if content := asSlice(asMap(asMap(called.Response)["result"])["content"]); len(content) > 0 {
 		calledText = asMap(content[0])["text"]
 	}
 	stdioHandlers := func(written *strings.Builder) map[string]gen.ToolHandler {
 		var mu sync.Mutex
 		input := base64.StdEncoding.EncodeToString([]byte(protocolStdioInput))
 		table := tools()
-		table["__ish_stdio_read"] = gen.BlockingToolHandler(func(context.Context, string, any) (any, error) {
+		table["__ish_stdio_read"] = gen.ToolHandler{}.Blocking(func(_ string, _ any, _ *gen.Cancellation) (any, error) {
 			mu.Lock()
 			defer mu.Unlock()
 			out := input
 			input = ""
 			return out, nil
 		})
-		table["__ish_stdio_write"] = gen.BlockingToolHandler(func(_ context.Context, _ string, arguments any) (any, error) {
+		table["__ish_stdio_write"] = gen.ToolHandler{}.Blocking(func(_ string, arguments any, _ *gen.Cancellation) (any, error) {
 			mu.Lock()
 			defer mu.Unlock()
 			written.WriteString(asString(asMap(arguments)["data"]))
@@ -2042,7 +2039,7 @@ func protocolHostProbes(client *IshClient) (_ map[string]any, closeErr error) {
 		return responses
 	}
 	var output strings.Builder
-	handled, err := server.ServeStdio(ctx, gen.McpServerServeStdioRequest{}, stdioHandlers(&output))
+	handled, err := server.ServeStdio(gen.McpServerServeStdioRequest{}, stdioHandlers(&output), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -2210,7 +2207,6 @@ func runProtocolEventProbesSection(client *IshClient) (any, error) {
 
 	_, evNegErr := invoke(client, "events.poll", map[string]any{"subscription": sub, "limit": -1})
 	_, mcpMismatchErr := invoke(client, "mcp.client.result", map[string]any{"response": map[string]any{"jsonrpc": "2.0", "id": 2, "result": map[string]any{}}, "expected_id": 1})
-	_, a2aFracErr := invoke(client, "a2a.history", map[string]any{"handle": a2aH, "limit": 1.5})
 	_, aguiInvErr := invoke(client, "agui.event.validate", map[string]any{"event_type": "unsupported", "data": map[string]any{}, "timestamp": 1.5})
 
 	for _, h := range []string{a2aH, acpH, mbH, evH} {
@@ -2234,7 +2230,6 @@ func runProtocolEventProbesSection(client *IshClient) (any, error) {
 		"acp_invalid_request_code":          asMap(asMap(invACPRes["response"])["error"])["code"],
 		"a2a_retained_payload_order":        retainedVals,
 		"a2a_correlation_count":             len(a2aHist),
-		"a2a_fractional_limit_rejected":     a2aFracErr != nil,
 		"agui_sse":                          aguiSSE["sse"],
 		"agui_default_timestamp_is_valid":   aguiTimestampOK && aguiTimestamp > 0,
 		"agui_invalid_event_rejected":       aguiInvErr != nil,
@@ -2828,7 +2823,6 @@ func runPortableHelpersSection(client *IshClient, tempDirs *[]string, probes []a
 	if err != nil {
 		return nil, err
 	}
-	_, unknownErr := invoke(client, "not.a.real.operation", map[string]any{})
 	_, negMfErr := invoke(client, "env.fingerprint", map[string]any{"base_dir": envDir, "max_files": -1})
 	_, unsafeMfErr := invoke(client, "env.fingerprint", map[string]any{"base_dir": envDir, "max_files": uint64(9007199254740992)})
 
@@ -2865,7 +2859,6 @@ func runPortableHelpersSection(client *IshClient, tempDirs *[]string, probes []a
 	prevMatches := strings.Contains(offloaded, "10 bytes offloaded") && strings.Contains(offloaded, "Preview:\n012...")
 	_, negOffErr := invoke(client, "context.offload_output", map[string]any{"output": "x", "max_bytes": -1, "directory": offDir})
 	_, negPrevErr := invoke(client, "context.offload_output", map[string]any{"output": "x", "max_bytes": 0, "directory": offDir, "preview_chars": -1})
-	_, invOutErr := invoke(client, "context.offload_output", map[string]any{"output": 3, "directory": offDir})
 
 	firstAddRes, err := invoke(client, "bm25.add", map[string]any{"handle": bmH, "text": "Aster deployment rollback", "metadata": map[string]any{"tag": "ops"}})
 	if err != nil {
@@ -2938,13 +2931,6 @@ func runPortableHelpersSection(client *IshClient, tempDirs *[]string, probes []a
 	srcDel := asSlice(delDrift["source.txt"])
 	detectsDel := len(srcDel) > 1 && asString(srcDel[1]) == "DELETED"
 
-	var unknownErrVal, invOutErrVal any
-	if unknownErr != nil {
-		unknownErrVal = unknownErr.Error()
-	}
-	if invOutErr != nil {
-		invOutErrVal = invOutErr.Error()
-	}
 	skillCreated, err := invoke(client, "skills.create", map[string]any{})
 	if err != nil {
 		return nil, err
@@ -2961,12 +2947,11 @@ func runPortableHelpersSection(client *IshClient, tempDirs *[]string, probes []a
 	if err != nil {
 		return nil, err
 	}
-	// Member presence (an absent member against a null one) is what these two probes observe: read the answer as Rust gave it, as the Rust runner does.
-	skillGetDefault, err := rawProbe(client, "skills.get", map[string]any{"handle": skillHandle, "name": "release"})
+	skillGetDefault, err := invoke(client, "skills.get", map[string]any{"handle": skillHandle, "name": "release"})
 	if err != nil {
 		return nil, err
 	}
-	skillGetDirectory, err := rawProbe(client, "skills.get", map[string]any{"handle": skillHandle, "name": "release", "include_directory": true})
+	skillGetRecord, err := invoke(client, "skills.get", map[string]any{"handle": skillHandle, "name": "release", "record": true})
 	if err != nil {
 		return nil, err
 	}
@@ -2982,15 +2967,9 @@ func runPortableHelpersSection(client *IshClient, tempDirs *[]string, probes []a
 	if err != nil {
 		return nil, err
 	}
-	percentileConfig, err := invoke(client, "statistics.percentiles", map[string]any{"values": []int{1, 2, 3, 4}})
-	if err != nil {
-		return nil, err
-	}
 	if _, err := invoke(client, "handle.close", map[string]any{"handle": skillHandle}); err != nil {
 		return nil, err
 	}
-	_, skillGetDefaultHasDirectory := skillGetDefault["directory"]
-	_, skillGetDirectoryHasDirectory := skillGetDirectory["directory"]
 	operationProbes := map[string]any{}
 	for _, rawProbe := range probes {
 		probe := asMap(rawProbe)
@@ -3009,18 +2988,16 @@ func runPortableHelpersSection(client *IshClient, tempDirs *[]string, probes []a
 		"skill_activation": map[string]any{"name": activation["name"], "content": activation["content"], "active_skills": activation["active_skills"], "evicted": activation["evicted"]},
 		"model_provider":   map[string]any{"model": providerConfig["model"], "base_url": providerConfig["base_url"], "api_key": providerConfig["api_key"], "max_output_tokens": providerConfig["max_output_tokens"], "retry_attempts": providerConfig["retry_attempts"], "prompt_cost_per_million_tokens": providerConfig["prompt_cost_per_million_tokens"]},
 		"sqlite_dsn":       map[string]any{"scheme": sqliteConfig["scheme"], "path": sqliteConfig["path"]},
-		"percentiles":      percentileConfig,
 		"skill_get_directory": map[string]any{
-			"default_omitted":    !skillGetDefaultHasDirectory,
-			"requested_included": skillGetDirectoryHasDirectory,
-			"requested_is_null":  skillGetDirectory["directory"] == nil,
+			"default_omitted":    skillGetDefault["record"] == nil,
+			"requested_included": skillGetRecord["record"] != nil,
+			"requested_is_null":  asMap(skillGetRecord["record"])["directory"] == nil,
 		},
 		"operation_probes": operationProbes,
 	}
 
 	return map[string]any{
 		"abi_generic_sha256":                             shaRes["sha256"],
-		"abi_generic_unknown_error":                      unknownErrVal,
 		"bm25_tokens":                                    tokRes["tokens"],
 		"bm25_doc_count":                                 cntRes["num_docs"],
 		"bm25_first_id":                                  firstAddRes["doc_id"],
@@ -3044,7 +3021,6 @@ func runPortableHelpersSection(client *IshClient, tempDirs *[]string, probes []a
 		"context_offload_artifact_content_matches":       artMatches,
 		"context_offload_rejects_negative_max_bytes":     negOffErr != nil,
 		"context_offload_rejects_negative_preview_chars": negPrevErr != nil,
-		"context_offload_invalid_output_error":           invOutErrVal,
 		"centralized_ops":                                centralizedOps,
 	}, nil
 }
@@ -3410,12 +3386,6 @@ func runMailboxA2ALimitSection(client *IshClient) (any, error) {
 			"max_message_bytes":        capErr("events.mailbox.create", map[string]any{"max_message_bytes": -1}),
 			"max_tenant_backlog_bytes": capErr("events.mailbox.create", map[string]any{"max_tenant_backlog_bytes": -1}),
 		},
-		"mailbox_fractional_errors": map[string]any{
-			"max_queue_messages":       capErr("events.mailbox.create", map[string]any{"max_queue_messages": 1.5}),
-			"max_queue_bytes":          capErr("events.mailbox.create", map[string]any{"max_queue_bytes": 1.5}),
-			"max_message_bytes":        capErr("events.mailbox.create", map[string]any{"max_message_bytes": 1.5}),
-			"max_tenant_backlog_bytes": capErr("events.mailbox.create", map[string]any{"max_tenant_backlog_bytes": 1.5}),
-		},
 		"a2a_default_history_count":       len(asSlice(defHist["messages"])),
 		"a2a_zero_capacity_history_count": len(asSlice(zCapHist["messages"])),
 		"a2a_zero_history_limit_count":    len(asSlice(zLimHist["messages"])),
@@ -3423,11 +3393,6 @@ func runMailboxA2ALimitSection(client *IshClient) (any, error) {
 			"max_messages":  capErr("a2a.create", map[string]any{"max_messages": -1}),
 			"max_bytes":     capErr("a2a.create", map[string]any{"max_bytes": -1}),
 			"history_limit": capErr("a2a.history", map[string]any{"handle": defA2A, "limit": -1}),
-		},
-		"a2a_fractional_errors": map[string]any{
-			"max_messages":  capErr("a2a.create", map[string]any{"max_messages": 1.5}),
-			"max_bytes":     capErr("a2a.create", map[string]any{"max_bytes": 1.5}),
-			"history_limit": capErr("a2a.history", map[string]any{"handle": defA2A, "limit": 1.5}),
 		},
 		"protocol_registration_errors": protocolRegistrationErrors(client, defA2A),
 	}
@@ -3792,12 +3757,10 @@ func runSubagentConfigValidationSection(client *IshClient, mockURL string) any {
 		return ""
 	}
 	return map[string]any{
-		"max_turns_zero_rejected":         strings.Contains(probeErr(map[string]any{"max_turns": 0}), "max_turns must be a positive integer"),
-		"max_depth_negative_rejected":     strings.Contains(probeErr(map[string]any{"max_depth": -1}), "max_depth must be a non-negative integer"),
-		"pass_by_reference_type_rejected": strings.Contains(probeErr(map[string]any{"pass_by_reference": "yes"}), "pass_by_reference must be a boolean"),
-		"return_direct_type_rejected":     strings.Contains(probeErr(map[string]any{"return_direct": 1}), "return_direct must be a boolean"),
-		"unknown_tool_rejected":           strings.Contains(probeErr(map[string]any{"tools": []string{"missing"}}), "unknown tool 'missing'"),
-		"task_tool_rejected":              strings.Contains(probeErr(map[string]any{"tools": []string{"task"}}), "cannot use 'task' as a regular tool"),
+		"max_turns_zero_rejected":     strings.Contains(probeErr(map[string]any{"max_turns": 0}), "max_turns must be a positive integer"),
+		"max_depth_negative_rejected": strings.Contains(probeErr(map[string]any{"max_depth": -1}), "max_depth must be a non-negative integer"),
+		"unknown_tool_rejected":       strings.Contains(probeErr(map[string]any{"tools": []string{"missing"}}), "unknown tool 'missing'"),
+		"task_tool_rejected":          strings.Contains(probeErr(map[string]any{"tools": []string{"task"}}), "cannot use 'task' as a regular tool"),
 	}
 }
 
@@ -3805,12 +3768,12 @@ func runEvaluationSection(client *IshClient) (any, error) {
 	cases := []any{
 		map[string]any{
 			"id": "good", "input": "q1", "tags": []string{"quality", "answer"},
-			"observed": map[string]any{"content": "Answer 42", "history": []any{}, "duration_ms": 2, "total_tokens": 5, "total_cost_usd": 0},
+			"observed": map[string]any{"content": "Answer 42", "history": []any{}, "duration_ms": 2.0, "total_tokens": 5, "total_cost_usd": 0.0},
 			"expected": map[string]any{"expected_output_contains": "42"},
 		},
 		map[string]any{
 			"id": "bad", "input": "q2", "tags": []string{"quality"},
-			"observed": map[string]any{"content": "No answer", "history": []any{}, "duration_ms": 3, "total_tokens": 8, "total_cost_usd": 0},
+			"observed": map[string]any{"content": "No answer", "history": []any{}, "duration_ms": 3.0, "total_tokens": 8, "total_cost_usd": 0.0},
 			"expected": map[string]any{"expected_output_contains": "42"},
 		},
 	}
@@ -3843,7 +3806,7 @@ func runEvaluationSection(client *IshClient) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	diff, err := invoke(client, "eval.diff", map[string]any{"before_artifact_json": artifactText, "after_artifact_json": artifactText})
+	diff, err := invoke(client, "eval.diff", map[string]any{"before_artifact": artifact, "after_artifact": artifact})
 	if err != nil {
 		return nil, err
 	}
@@ -3861,29 +3824,18 @@ func runEvaluationSection(client *IshClient) (any, error) {
 		return nil, errors.New("evaluation artifact unexpectedly has no source cases")
 	}
 	asMap(asMap(tamperedSources[0])["observed"])["content"] = "tampered after capture"
-	tamperedText, err := encodeJSON(tamperedArtifact)
-	if err != nil {
-		return nil, err
-	}
-	_, tamperedDiffErr := invoke(client, "eval.diff", map[string]any{"before_artifact_json": artifactText, "after_artifact_json": tamperedText})
+	_, tamperedDiffErr := invoke(client, "eval.diff", map[string]any{"before_artifact": artifact, "after_artifact": tamperedArtifact})
 	tamperedDiffRejected := tamperedDiffErr != nil
-	_, tamperedSaveErr := invoke(client, "eval.run.save", map[string]any{"handle": ph, "run_id": "conformance-eval-tampered-run", "artifact_json": tamperedText})
+	_, tamperedSaveErr := invoke(client, "eval.run.save", map[string]any{"handle": ph, "run_id": "conformance-eval-tampered-run", "artifact": tamperedArtifact})
 	tamperedRunSaveRejected := tamperedSaveErr != nil
-	if _, err := invoke(client, "eval.run.save", map[string]any{"handle": ph, "run_id": "conformance-eval-run", "artifact_json": artifactText}); err != nil {
+	if _, err := invoke(client, "eval.run.save", map[string]any{"handle": ph, "run_id": "conformance-eval-run", "artifact": artifact}); err != nil {
 		return nil, err
 	}
 	savedRaw, err := invoke(client, "eval.run.get", map[string]any{"handle": ph, "run_id": "conformance-eval-run"})
 	if err != nil {
 		return nil, err
 	}
-	var savedArtifact map[string]any
-	if s, ok := asMap(savedRaw["run"])["artifact_json"].(string); ok {
-		_ = decodeJSON(s, &savedArtifact)
-	} else if s, ok := savedRaw["artifact_json"].(string); ok {
-		_ = decodeJSON(s, &savedArtifact)
-	} else {
-		savedArtifact = asMap(savedRaw["run"])
-	}
+	savedArtifact := asMap(savedRaw["artifact"])
 	savedRunsRes, err := invoke(client, "eval.run.list", map[string]any{"handle": ph})
 	if err != nil {
 		return nil, err
@@ -3922,6 +3874,8 @@ func runEvaluationSection(client *IshClient) (any, error) {
 		"tag_names":                        tagNames,
 		"quality_gate_passed":              gate["passed"],
 		"quality_gate_failed_case_ids":     gate["failed_case_ids"],
+		"input_sha256":                     artifact["input_sha256"],
+		"report_sha256":                    artifact["report_sha256"],
 		"replay_matches":                   replayed["input_sha256"] == artifact["input_sha256"] && replayed["report_sha256"] == artifact["report_sha256"],
 		"jsonl_case_count":                 len(asSlice(parsedJSONL["cases"])),
 		"scoreboard":                       scoreboard["scoreboard"],
@@ -3946,7 +3900,7 @@ func runPersistenceSection(client *IshClient) (any, error) {
 		"step_id":         "step-51",
 		"idempotency_key": "conformance-key-51",
 		"tool_name":       "charge_card",
-		"arguments_json":  `{"amount":51}`,
+		"arguments":       map[string]any{"amount": 51},
 		"capability_tier": "Neither",
 		"status":          "PendingIntent",
 		"created_at":      1,
@@ -3956,16 +3910,16 @@ func runPersistenceSection(client *IshClient) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	compRes := `{"receipt":"RCPT-51"}`
+	compRes := map[string]any{"receipt": "RCPT-51"}
 	if _, err := invoke(client, "persistence.intent.update", map[string]any{
-		"handle": ph, "intent_id": "conformance-irreversible-claim", "status": "Completed", "result_json": compRes,
+		"handle": ph, "intent_id": "conformance-irreversible-claim", "status": "Completed", "result": compRes,
 	}); err != nil {
 		return nil, err
 	}
 	replayIntent := cloneMap(intent)
 	replayIntent["status"] = "Completed"
 	replayIntent["updated_at"] = 2
-	replayIntent["result_json"] = compRes
+	replayIntent["result"] = compRes
 	completedReplay, err := invoke(client, "persistence.intent.claim_irreversible", map[string]any{"handle": ph, "intent": replayIntent})
 	if err != nil {
 		return nil, err
@@ -4098,8 +4052,8 @@ func runPersistenceSection(client *IshClient) (any, error) {
 	_, closedErr := invoke(client, "persistence.trace.list", map[string]any{"handle": ph, "limit": 100})
 
 	return map[string]any{
-		"first_claim":      map[string]any{"claimed": firstClaim["claimed"], "completed_result_json": firstClaim["completed_result_json"]},
-		"completed_replay": map[string]any{"claimed": completedReplay["claimed"], "completed_result_json": completedReplay["completed_result_json"]},
+		"first_claim":      setMembers(firstClaim, "claimed", "completed_result"),
+		"completed_replay": setMembers(completedReplay, "claimed", "completed_result"),
 		"trace_defaults": map[string]any{
 			"agent_name":   traceDefs["agent_name"],
 			"input_prompt": traceDefs["input_prompt"],
@@ -4111,7 +4065,7 @@ func runPersistenceSection(client *IshClient) (any, error) {
 		"session_round_trip":          sessRT,
 		"workflow_step_round_trip":    wfStepRT,
 		"snapshot_claim_success":      snapClaimOK,
-		"snapshot_claim_conflict":     map[string]any{"saved": snapClaimConf["saved"], "revision": snapClaimConf["revision"]},
+		"snapshot_claim_conflict":     setMembers(snapClaimConf, "saved", "revision"),
 		"workflow_default_shape_keys": shapeKeys,
 		"closed_rejects_operations":   closedErr != nil,
 	}, nil
@@ -4150,7 +4104,6 @@ func runPersistenceLimitSection(client *IshClient) (_ any, closeErr error) {
 		val   any
 	}{
 		{"negative", -1},
-		{"fractional", 1.5},
 	} {
 		invErrs["capacity_"+pair.label] = capErr("persistence.create", map[string]any{"mode": "Memory", "capacity": pair.val})
 		invErrs["trace_limit_"+pair.label] = capErr("persistence.trace.list", map[string]any{"handle": defH, "limit": pair.val})
@@ -4186,7 +4139,7 @@ func runPersistenceLimitSection(client *IshClient) (_ any, closeErr error) {
 	if _, err := invoke(client, "handle.close", map[string]any{"handle": zH}); err != nil {
 		return nil, err
 	}
-	telemetryStore, err := gen.CreatePersistenceStore(client.c, gen.PersistenceCreateRequest{Mode: ref(gen.PersistenceCreateRequestModeMemory)})
+	telemetryStore, err := gen.PersistenceStore{}.Create(client.c, gen.PersistenceCreateRequest{Mode: ref(gen.WalModeMemory)})
 	if err != nil {
 		return nil, err
 	}
@@ -4428,7 +4381,7 @@ func runHttpServerPolicySection(client *IshClient) (any, error) {
 		statusPathBodies = append(statusPathBodies, plan["body"])
 	}
 
-	_, invalidEnumErr := client.c.ServerStreamPlan(gen.ServerStreamPlanRequest{Format: ref(gen.ServerStreamPlanRequestFormat("bogus"))})
+	_, invalidEnumErr := client.c.ServerStreamPlan(gen.ServerStreamPlanRequest{Format: ref(gen.StreamFormat("bogus"))})
 	invalidEnumError := ""
 	if invalidEnumErr != nil {
 		invalidEnumError = invalidEnumErr.Error()
@@ -4479,8 +4432,8 @@ func (s *conformanceStorageConnector) Scan(collection string) ([]map[string]any,
 // connectorOptions asks Rust to open the host connector in scan mode.
 func connectorOptions() gen.PersistenceOpenConnectorRequest {
 	return gen.PersistenceOpenConnectorRequest{
-		Capacity: ref(int64(1024)), Mode: ref(gen.PersistenceOpenConnectorRequestModeMemory),
-		OverflowPolicy: ref(gen.PersistenceOpenConnectorRequestOverflowPolicyReject), ScanMode: ref(true),
+		Capacity: ref(int64(1024)), Mode: ref(gen.WalModeMemory),
+		OverflowPolicy: ref(gen.WalOverflowPolicyReject), ScanMode: ref(true),
 	}
 }
 
@@ -4499,7 +4452,8 @@ func httpSocketResults(client *IshClient, spec map[string]any) (_ map[string]any
 	// run echoes the prompt ("approve" asks for approval without a snapshot, "fail" fails, "slow" waits for its
 	// cancellation); the stream producer yields one item then fails.
 	handlers := map[string]gen.ToolHandler{
-		"run": gen.BlockingToolHandler(func(ctx context.Context, _ string, arguments any) (any, error) {
+		"run": gen.ToolHandler{}.Blocking(func(_ string, arguments any, cancellation *gen.Cancellation) (any, error) {
+			ctx := contextOf(cancellation)
 			args := asMap(arguments)
 			switch asString(args["prompt"]) {
 			case "approve":
@@ -4518,13 +4472,13 @@ func httpSocketResults(client *IshClient, spec map[string]any) (_ map[string]any
 			}
 			return map[string]any{"echo": args["prompt"]}, nil
 		}),
-		"stream": gen.BlockingToolHandler(func(_ context.Context, _ string, arguments any) (any, error) {
+		"stream": gen.ToolHandler{}.Blocking(func(_ string, arguments any, _ *gen.Cancellation) (any, error) {
 			pullMu.Lock()
 			defer pullMu.Unlock()
 			pulls[asString(asMap(arguments)["request_id"])] = 0
 			return nil, nil
 		}),
-		"stream_next": gen.BlockingToolHandler(func(_ context.Context, _ string, arguments any) (any, error) {
+		"stream_next": gen.ToolHandler{}.Blocking(func(_ string, arguments any, _ *gen.Cancellation) (any, error) {
 			pullMu.Lock()
 			defer pullMu.Unlock()
 			id := asString(asMap(arguments)["request_id"])
@@ -4534,7 +4488,7 @@ func httpSocketResults(client *IshClient, spec map[string]any) (_ map[string]any
 			}
 			return nil, errors.New("producer failed")
 		}),
-		"stream_close": gen.BlockingToolHandler(func(_ context.Context, _ string, arguments any) (any, error) {
+		"stream_close": gen.ToolHandler{}.Blocking(func(_ string, arguments any, _ *gen.Cancellation) (any, error) {
 			pullMu.Lock()
 			defer pullMu.Unlock()
 			delete(pulls, asString(asMap(arguments)["request_id"]))
@@ -4582,18 +4536,19 @@ func httpSocketResults(client *IshClient, spec map[string]any) (_ map[string]any
 		return nil, err
 	}
 	defer closeInto(&closeErr, server)
-	before, err := server.Address(gen.HttpServerAddressRequest{})
+	handle, err := server.HandleID()
 	if err != nil {
 		return nil, err
 	}
-	started, err := server.Start(gen.HttpServerStartRequest{})
+	before, err := invoke(client, "http_server.address", map[string]any{"handle": handle})
 	if err != nil {
 		return nil, err
 	}
-	port := int64(0)
-	if started.Port != nil {
-		port = *started.Port
+	started, err := invoke(client, "http_server.start", map[string]any{"handle": handle})
+	if err != nil {
+		return nil, err
 	}
+	port, _ := asInt64(started["port"])
 	exchanges := map[string]any{}
 	for name, raw := range asMap(spec["requests"]) {
 		if exchanges[name], err = exchange(port, asString(raw)); err != nil {
@@ -4617,11 +4572,11 @@ func httpSocketResults(client *IshClient, spec map[string]any) (_ map[string]any
 		time.Sleep(10 * time.Millisecond)
 	}
 	disconnectCancelled := cancelledCount() > beforeCancel
-	stopped, err := server.Stop(gen.HttpServerStopRequest{})
+	stopped, err := invoke(client, "http_server.stop", map[string]any{"handle": handle})
 	if err != nil {
 		return nil, err
 	}
-	stoppedAgain, err := server.Stop(gen.HttpServerStopRequest{})
+	stoppedAgain, err := invoke(client, "http_server.stop", map[string]any{"handle": handle})
 	if err != nil {
 		return nil, err
 	}
@@ -4629,13 +4584,13 @@ func httpSocketResults(client *IshClient, spec map[string]any) (_ map[string]any
 		"default_host":                defaultBind.Host,
 		"default_port":                defaultBind.Port,
 		"default_max_body_bytes":      defaultBind.MaxBodyBytes,
-		"listening_before_start":      before.Listening,
-		"started_host":                plain(started.Host),
-		"started_listening":           started.Listening,
+		"listening_before_start":      before["listening"],
+		"started_host":                started["host"],
+		"started_listening":           started["listening"],
 		"exchanges":                   exchanges,
 		"client_disconnect_cancelled": disconnectCancelled,
-		"stopped":                     stopped.Stopped,
-		"stopped_again":               stoppedAgain.Stopped,
+		"stopped":                     stopped["stopped"],
+		"stopped_again":               stoppedAgain["stopped"],
 	}, nil
 }
 

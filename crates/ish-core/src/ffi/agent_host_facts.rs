@@ -128,11 +128,21 @@ fn apply_models(request: &mut Map<String, Value>, host: &Map<String, Value>) -> 
                 ))
             })
         };
+        let has_config = request.get("model").is_some_and(|value| !value.is_null());
+        let config = match fact.get("config") {
+            None | Some(Value::Null) => has_config,
+            Some(Value::Bool(value)) => *value,
+            Some(_) => {
+                return Err(invalid_argument(format!(
+                    "{op} model_arguments entries need a boolean config"
+                )))
+            }
+        };
         host_argument_checks::check_model_argument(
             "model.argument.check",
             field,
             boolean("host_provider")?,
-            boolean("config")?,
+            config,
         )?;
         given.insert(field.to_string());
     }
@@ -192,7 +202,9 @@ fn apply_primitives(
         match kind {
             "tool" | "workflow" => {
                 if name.is_empty() {
-                    return Err("Each agent tool requires a non-empty 'name' field".into());
+                    return Err(invalid_argument(
+                        "Each agent tool requires a non-empty 'name' field",
+                    ));
                 }
                 descriptor.insert("name".into(), json!(name));
                 let descriptor = Value::Object(descriptor);
@@ -298,11 +310,9 @@ fn apply_persistence(
             })?;
         given.insert(hook);
     }
+    // No hooks (`[]`) is the same as no persistence object: nothing is composed, and it is not an error.
     if given.is_empty() {
-        return Err(invalid_argument(format!(
-            "host_persistence declares no hooks: the persistence object must implement at least one of {}",
-            HOST_PERSISTENCE_HOOKS.join(", ")
-        )));
+        return Ok(());
     }
     // The order is Rust's, whatever order the host found its methods in.
     let ordered: Vec<&str> = HOST_PERSISTENCE_HOOKS

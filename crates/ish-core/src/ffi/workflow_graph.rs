@@ -207,7 +207,7 @@ fn normalize_node(op: &str, node: &Value) -> Result<Map<String, Value>, String> 
 
 /// Checks a predicate: exactly one of `all`/`any` (an array of predicates), `not` (a predicate) or a
 /// comparison `{op, path, value?}` / unary test `{op, path}`.
-fn check_condition(op: &str, condition: &Value) -> Result<(), String> {
+pub(super) fn check_condition(op: &str, condition: &Value) -> Result<(), String> {
     let Some(object) = condition.as_object() else {
         return Err(refuse(op, "condition must be an object"));
     };

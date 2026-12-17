@@ -10,6 +10,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "describe"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "emit"))
 
 import build  # noqa: E402
+import envelope_tests  # noqa: E402
+import facade_tests  # noqa: E402
+import native_tests  # noqa: E402
 import rust as emitter  # noqa: E402
 from spec import ROOT  # noqa: E402
 
@@ -30,4 +33,12 @@ def rustfmt(text: str) -> str:
 
 
 def render(spec):
-    return {name: rustfmt(text) for name, text in emitter.render_files(build.build()).items()}
+    description = build.build()
+    files = emitter.render_files(description)
+    # The facade construction test runs with the crate's own test command (cargo test).
+    files["../tests/generated_facades.rs"] = facade_tests.rust(description)
+    files["../tests/generated_unions.rs"] = facade_tests.rust_unions(description)
+    files["../tests/generated_values.rs"] = facade_tests.rust_values()
+    files["../tests/generated_native_library.rs"] = native_tests.rust()
+    files["envelope_tests.rs"] = envelope_tests.rust(description)
+    return {name: rustfmt(text) for name, text in files.items()}

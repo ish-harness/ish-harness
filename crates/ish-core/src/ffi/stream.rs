@@ -33,7 +33,7 @@
 use super::RunCancellation;
 use parking_lot::{Condvar, Mutex as ParkingMutex};
 use serde_json::{json, Value};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, OnceLock};
 
 /// Events an agent stream buffers before the run blocks (back-pressure).
@@ -85,12 +85,36 @@ fn streams() -> &'static ParkingMutex<HashMap<String, Arc<AgentStream>>> {
     STREAMS.get_or_init(Default::default)
 }
 
+/// The handles of released streams, newest last, bounded: a call that raced the release of its stream
+/// (a `next` right after a cancel or close) is told the stream is closed, not that the handle is unknown.
+fn released() -> &'static ParkingMutex<(HashSet<String>, VecDeque<String>)> {
+    static RELEASED: OnceLock<ParkingMutex<(HashSet<String>, VecDeque<String>)>> = OnceLock::new();
+    RELEASED.get_or_init(Default::default)
+}
+
+const RELEASED_LIMIT: usize = 65_536;
+
+fn remember_released(handle: &str) {
+    let mut released = released().lock();
+    if released.0.insert(handle.to_string()) {
+        released.1.push_back(handle.to_string());
+        if released.1.len() > RELEASED_LIMIT {
+            if let Some(oldest) = released.1.pop_front() {
+                released.0.remove(&oldest);
+            }
+        }
+    }
+}
+
 fn lookup(handle: &str) -> Result<Arc<AgentStream>, String> {
-    streams()
-        .lock()
-        .get(handle)
-        .cloned()
-        .ok_or_else(|| super::invalid_argument(format!("Invalid agent stream handle '{handle}'")))
+    let found = streams().lock().get(handle).cloned();
+    found.ok_or_else(|| {
+        if released().lock().0.contains(handle) {
+            super::coded_error("stream_closed", "the stream is closed")
+        } else {
+            super::invalid_argument(format!("Invalid agent stream handle '{handle}'"))
+        }
+    })
 }
 
 fn stream_field(args: &Value) -> Result<&str, String> {
@@ -330,7 +354,16 @@ fn close_op(args: &Value) -> Result<Value, String> {
 
 /// `handle.close` of a stream handle: close the stream and release the handle.
 pub(crate) fn close_handle(handle: &str) -> bool {
-    match streams().lock().remove(handle) {
+    // Removed and remembered under one lock: a racing call finds the stream or finds it released.
+    let removed = {
+        let mut open = streams().lock();
+        let removed = open.remove(handle);
+        if removed.is_some() {
+            remember_released(handle);
+        }
+        removed
+    };
+    match removed {
         Some(stream) => {
             stream.close(None);
             true
@@ -556,6 +589,23 @@ mod tests {
     }
 
     #[test]
+    fn a_result_before_any_pull_does_not_start_the_run_and_neither_does_a_close() {
+        let asked = open()["stream"].as_str().unwrap().to_string();
+        let (stream, _run) = attach(&asked, None).unwrap();
+        assert!(!stream.state.lock().started);
+        assert_eq!(
+            call("agent.stream.result", json!({"stream": asked})).unwrap()["result"],
+            Value::Null
+        );
+        assert!(!stream.state.lock().started);
+
+        let closed = open()["stream"].as_str().unwrap().to_string();
+        let (stream, _run) = attach(&closed, None).unwrap();
+        call("agent.stream.close", json!({"stream": closed})).unwrap();
+        assert!(!stream.state.lock().started);
+    }
+
+    #[test]
     fn a_stream_gates_start_buffers_with_back_pressure_and_ends_done() {
         let handle = open()["stream"].as_str().unwrap().to_string();
         let (stream, run) = attach(&handle, None).unwrap();
@@ -762,6 +812,34 @@ mod tests {
         )
         .unwrap_err()
         .contains("no outstanding demand"));
+    }
+
+    #[test]
+    fn a_call_after_the_release_of_a_stream_is_stream_closed_not_an_unknown_handle() {
+        // The race of a cancel: the host holds the id of a stream whose release has finished.
+        let handle = open()["stream"].as_str().unwrap().to_string();
+        assert!(close_handle(&handle));
+        for op in [
+            "agent.stream.advance",
+            "agent.stream.result",
+            "agent.stream.event",
+            "agent.stream.close",
+        ] {
+            let error = call(op, json!({"stream": handle})).unwrap_err();
+            assert!(
+                error.contains("stream_closed") && error.contains("the stream is closed"),
+                "{op}: {error}"
+            );
+        }
+        let error = call("agent.stream.demand", json!({"stream": handle, "n": 1})).unwrap_err();
+        assert!(error.contains("stream_closed"), "{error}");
+        // A handle that never existed stays an invalid argument.
+        let error = call(
+            "agent.stream.advance",
+            json!({"stream": "agent_stream_nope"}),
+        )
+        .unwrap_err();
+        assert!(error.contains("Invalid agent stream handle"), "{error}");
     }
 
     #[test]

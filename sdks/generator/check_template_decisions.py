@@ -1,0 +1,1217 @@
+#!/usr/bin/env python3
+"""Decision gate: an SDK relays what the Rust core decided; it decides nothing itself.
+
+Scanned, for all six SDKs (Python, TypeScript, Go, C#, Java and the Rust crate `ish-harness`):
+
+  template   the hand-written runtime templates under sdks/generator/emit/<lang>/ (build scripts, READMEs and project files are
+             not SDK code and are not read);
+  emitter    the static code strings the generator writes into SDK sources (the string constants of
+             sdks/generator/emit/<lang>*.py, read with `ast`; docstrings, `raise SystemExit(...)` texts and prints are the
+             generator's own words and are skipped);
+  generated  the generated SDK sources themselves (run `python3 sdks/generator/generate.py` first), so an emitter cannot hide
+             a decision from the template scan.
+
+Every finding is a decision that belongs in Rust. There is no allowlist, no baseline and no per-file exemption; a rule that
+is wrong is fixed here, in review.
+
+Rules (the nine of the behaviour plan, then the mechanical surface rules of the surface design):
+
+  ERR-TEXT     a string literal that reads as an error message, passed to an error constructor (raise/throw/Err/fromEnvelope/
+               Errors.Fail/errors.New/fmt.Errorf/IshException.x(...), or an `{"error": "..."}` envelope the SDK writes). The
+               only SDK-raised texts are the host error catalogue's, read through one accessor (HOST_CATALOGUE below).
+  ERR-CODE     a code literal passed to an error constructor (or an empty/null code), and any `code ==`/`code in` /
+               `switch (code)` classification of an error: classification is Rust's `category`.
+  DEFAULT      a default for a member (`or []`, `?? 0`, `.get(k, 1)`, `getOrDefault`, `unwrap_or`, `orElse(x)`, `cmp.Or`,
+               `#[serde(default)]`, `= []`/`= new Dictionary` property initialisers); only null/absent is allowed.
+  VALIDATE     a type, emptiness or range test on a value that crosses the boundary (`isinstance`, `typeof x ===`,
+               `instanceof`, `.as_str()`, `== ""`, `.isEmpty()`, `len(x) == 0`, `ValueKind ==`), outside a codec function
+               (functions named encode/decode/serialize/deserialize/parse/convert/read/write/marshal/unmarshal) and not on a
+               native status, pointer or error value.
+  VARIANT      a union variant chosen by trial or by member probing: guard tables, `firstOf`, `decodeUnion`, `pick::<V>`,
+               `data did not match any variant`; decoding switches on the discriminator Rust wrote.
+  REWRITE      sort/reorder/dedupe/merge/zip/truncate/slice/rename/coerce of data that crosses the boundary (`sorted(`,
+               `.sort(`, `OrderBy`, `Distinct`, `zip`, `.slice(`, `{**x}`, `{...request}`, C# `with {`, `BigInt(`,
+               `json.Number`, ...).
+  POLICY       a timeout/retry/backoff/sleep decision (`sleep`, `retry`, `backoff`, a non-zero timeout literal), a buffering
+               bound (`maxsize=`, bounded channel/queue capacity, `if size > 4096`) or a depth limit literal.
+  BRANCH       a callable that contains both a native call and an error it raises itself (the 3-branch budget stays in
+               check_wrapper_only.py).
+  PLUMBING     the host-plumbing failures (library_unavailable, abi_mismatch, native_null, spawn_failed, codec_failed,
+               state_unexpected) must come from the catalogue in all six SDKs: a plumbing site that words its own text, and
+               a kind that one SDK reads from the catalogue while another does not, are findings. (library_unavailable and
+               abi_mismatch do not exist in the Rust crate, which links the core in process.)
+
+Surface rules (sdks/generator surface design, read from the generated sources):
+
+  SURF-INTERNAL  anything internal reachable from the public package: a `@internal` export in the TypeScript sources, a Go
+                 package outside `internal/` that is not the public package (sdks/go/native).
+  SURF-FUNC      an exported package-level Go function that is not the constructor `New<Type>` of a declared type.
+  SURF-TYPE      a public type that is only in some SDKs: Cancellation, BoxFuture, Float, Json.
+  SURF-CANCEL    a public signature that takes a language cancellation type (`context.Context`, `AbortSignal`, C#/Rust
+                 `CancellationToken`) instead of the one generated `Cancellation`.
+  SURF-EXTRA     a TypeScript open struct written as an inline index signature `[extra: string]` instead of an `extra` member.
+  SURF-MUTABLE   an immutable value type: C# `{ get; init; }`, Java `with<Field>` copies.
+  SURF-CASING    a TypeScript data member whose name is not the schema key (camelCase members of options/handlers/details).
+
+Usage: check_template_decisions.py [--examples N] [--json FILE] [--rule RULE] [--sdk SDK]
+Exit status 1 when any finding exists, 2 when generated sources are missing.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import collections
+import json
+import re
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+EMIT = ROOT / "sdks/generator/emit"
+SDKS = ("python", "typescript", "go", "csharp", "java", "rust")
+
+RULES = {
+    "ERR-TEXT": "an error text the SDK words itself",
+    "ERR-CODE": "an error code the SDK chooses or classifies on",
+    "DEFAULT": "a default value the SDK supplies",
+    "VALIDATE": "a validation the SDK performs on a value",
+    "VARIANT": "a union variant the SDK chooses",
+    "REWRITE": "data the SDK reorders, merges or coerces",
+    "POLICY": "a timeout/retry/buffer/order decision",
+    "BRANCH": "a callable that calls native and raises its own error",
+    "PLUMBING": "a host-plumbing failure that is not the shared catalogue's",
+    "SURF-INTERNAL": "an internal reachable from the public package",
+    "SURF-FUNC": "an SDK-only package-level function",
+    "SURF-TYPE": "an SDK-only public type",
+    "SURF-CANCEL": "a language cancellation type in the public API",
+    "SURF-EXTRA": "an open struct without an `extra` member",
+    "SURF-MUTABLE": "an immutable value type",
+    "SURF-CASING": "a data member that is not the schema key",
+}
+
+# The one way an SDK obtains a host-plumbing error: its code and text from the shared catalogue (error-codes.json `host`
+# type), through one accessor per language: host_error("codec_failed"), hostError("native_null"), HostErrors.SpawnFailed, ...
+HOST_ACCESSOR = r"(?i)host_?errors?\b"
+# Every host-side failure kind the catalogue defines (crates/ish-core/schemas/error-codes.json `host_codes`).
+HOST_KINDS = tuple(json.loads((ROOT / "crates/ish-core/schemas/error-codes.json").read_text())["host_codes"])
+# Kinds that cannot occur in an SDK that links the core in process (the Rust crate).
+NOT_APPLICABLE = {"rust": {kind for kind in HOST_KINDS if kind.startswith("library_")}}
+
+
+@dataclass(frozen=True)
+class Finding:
+    rule: str
+    sdk: str
+    origin: str  # template | emitter | generated | tree
+    path: str
+    line: int
+    text: str
+
+    def key(self) -> tuple:
+        return (self.sdk, self.rule, re.sub(r"\d+", "N", self.text))
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Lexer: strips comments, blanks string literals, keeps their text
+# ----------------------------------------------------------------------------------------------------------------------
+
+
+@dataclass
+class Line:
+    no: int
+    code: str  # comments removed, every string literal replaced by "" (empty) or "…" (non-empty)
+    lits: list  # the raw text of the literals that start on this line
+
+
+def lex(lang: str, text: str) -> list[Line]:
+    out: list[Line] = []
+    i, n, no = 0, len(text), 1
+    code: list[str] = []
+    lits: list[str] = []
+    c_like = lang != "python"
+
+    def flush() -> None:
+        nonlocal code, lits, no
+        out.append(Line(no, "".join(code), lits))
+        code, lits, no = [], [], no + 1
+
+    def literal(body: str, start_no: int) -> None:
+        # the literal belongs to the line it started on; its extra physical lines become empty code lines
+        code.append('"…"' if body else '""')
+        lits.append(body)
+
+    while i < n:
+        ch = text[i]
+        two = text[i:i + 2]
+        if ch == "\n":
+            flush()
+            i += 1
+            continue
+        if lang == "python" and ch == "#":
+            while i < n and text[i] != "\n":
+                i += 1
+            continue
+        if c_like and two == "//":
+            while i < n and text[i] != "\n":
+                i += 1
+            continue
+        if c_like and two == "/*":
+            j = text.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            for _ in range(text.count("\n", i, j)):
+                flush()
+            i = j
+            continue
+        # string literals
+        quote = None
+        raw_hashes = 0
+        j = i
+        if lang == "python" and ch in "\"'":
+            quote = text[i:i + 3] if text[i:i + 3] in ('"""', "'''") else ch
+            j = i + len(quote)
+        elif lang in ("typescript", "go", "csharp", "java", "rust"):
+            if ch == '"':
+                quote = '"""' if text[i:i + 3] == '"""' and lang in ("java", "csharp") else '"'
+                j = i + len(quote)
+            elif ch == "`" and lang in ("typescript", "go"):
+                quote, j = "`", i + 1
+            elif ch == "'" and lang == "typescript":
+                quote, j = "'", i + 1
+            elif ch == "'" and lang in ("go", "java", "csharp"):
+                m = re.match(r"'(?:\\.[^']*|[^\\'])'", text[i:i + 12])
+                if m:
+                    code.append("'c'")
+                    i += m.end()
+                    continue
+            elif ch == "'" and lang == "rust":
+                m = re.match(r"'(?:\\.[^']*|[^\\'])'", text[i:i + 12])
+                if m:
+                    code.append("'c'")
+                    i += m.end()
+                    continue
+            elif ch == "r" and lang == "rust" and re.match(r'r#*"', text[i:i + 8]) and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
+                m = re.match(r'r(#*)"', text[i:])
+                raw_hashes = len(m.group(1))
+                quote, j = '"' + "#" * raw_hashes, i + m.end()
+            elif ch in "@$" and lang == "csharp" and re.match(r'[@$]{1,2}"', text[i:i + 4]):
+                m = re.match(r'([@$]{1,2})"', text[i:])
+                verbatim = "@" in m.group(1)
+                body_start = i + m.end()
+                k = body_start
+                while k < n:
+                    if text[k] == '"':
+                        if verbatim and text[k + 1:k + 2] == '"':
+                            k += 2
+                            continue
+                        break
+                    if text[k] == "\\" and not verbatim:
+                        k += 2
+                        continue
+                    k += 1
+                body = text[body_start:k]
+                literal(body, no)
+                for _ in range(body.count("\n")):
+                    flush()
+                i = k + 1
+                continue
+        if quote is not None:
+            k = j
+            while k < n:
+                if text.startswith(quote, k) and not (len(quote) == 1 and False):
+                    break
+                if text[k] == "\\" and quote not in ("`",) and not (lang == "go" and quote == "`"):
+                    k += 2
+                    continue
+                if text[k] == "\n" and len(quote) == 1 and quote != "`":
+                    break  # an unterminated single-line string ends at the line (template placeholders)
+                k += 1
+            body = text[j:k]
+            literal(body, no)
+            for _ in range(body.count("\n")):
+                flush()
+            i = k + len(quote)
+            continue
+        code.append(ch)
+        i += 1
+    flush()
+    return out
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Callables
+# ----------------------------------------------------------------------------------------------------------------------
+
+CONTROL = {"if", "for", "while", "switch", "catch", "foreach", "using", "lock", "fixed", "match", "return", "else", "synchronized",
+           "try", "when", "do", "elif", "with", "unsafe", "loop", "new", "await", "throw", "sizeof", "typeof", "nameof"}
+HEADER = {
+    "typescript": re.compile(r"^\s*(?:export\s+)?(?:(?:public|private|protected|static|readonly|override|async|abstract|get|set)\s+)*"
+                             r"(?:function\*?\s+)?(?P<name>[A-Za-z_$][\w$]*)\s*(?:<[^>(]*>)?\s*\("),
+    "go": re.compile(r"^func\s*(?:\([^)]*\)\s*)?(?P<name>\w+)\s*(?:\[[^\]]*\])?\s*\("),
+    "csharp": re.compile(r"^\s*(?:(?:public|private|protected|internal|static|override|virtual|abstract|async|unsafe|extern|sealed|new|partial)\s+)*"
+                         r"(?:[\w<>\[\],.?*\s]+?\s+)?(?P<name>[A-Za-z_]\w*)\s*(?:<[^>(]*>)?\s*\("),
+    "java": re.compile(r"^\s*(?:(?:public|private|protected|static|final|synchronized|abstract|native|default)\s+)*"
+                       r"(?:<[^>]+>\s+)?(?:[\w<>\[\],.?\s]+?\s+)?(?P<name>[A-Za-z_]\w*)\s*\("),
+    "rust": re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:(?:async|unsafe|const|extern\s+\"C\")\s+)*fn\s+(?P<name>\w+)"),
+}
+PY_DEF = re.compile(r"^(?P<ind>\s*)(?:async\s+)?def\s+(?P<name>\w+)\s*\(")
+
+
+def callables(lang: str, lines: list[Line]) -> list[tuple[str, int, int]]:
+    """(name, first index, last index) of each callable in `lines`; nested callables are reported on their own too."""
+    found: list[tuple[str, int, int]] = []
+    if lang == "python":
+        for idx, line in enumerate(lines):
+            m = PY_DEF.match(line.code)
+            if not m:
+                continue
+            indent = len(m.group("ind"))
+            end = idx
+            for j in range(idx + 1, len(lines)):
+                body = lines[j].code
+                if body.strip() and len(body) - len(body.lstrip()) <= indent:
+                    break
+                if body.strip():
+                    end = j
+            found.append((m.group("name"), idx, end))
+        return found
+    header = HEADER[lang]
+    for idx, line in enumerate(lines):
+        m = header.match(line.code)
+        if not m or m.group("name") in CONTROL or line.code.strip().startswith(("return", "else", "}", "new ", "throw")):
+            continue
+        if lang in ("csharp", "java", "typescript") and re.search(r"[=;]\s*$", line.code) and "{" not in line.code and not (lang == "csharp" and "=>" in line.code):
+            continue
+        # the opening brace of the body: the first `{` at paren depth 0 within the next lines (or `=>` for C# expression-bodied methods)
+        depth_paren, start, expr_body = 0, None, None
+        for j in range(idx, min(idx + 8, len(lines))):
+            seg = lines[j].code
+            for col, ch in enumerate(seg):
+                if ch == "(":
+                    depth_paren += 1
+                elif ch == ")":
+                    depth_paren -= 1
+                elif ch == ";" and depth_paren == 0:
+                    start = -1
+                    break
+                elif lang == "csharp" and seg[col:col + 2] == "=>" and depth_paren <= 0:
+                    expr_body = (j, col)
+                    break
+                elif ch == "{" and depth_paren <= 0:
+                    start = (j, col)
+                    break
+            if start is not None or expr_body is not None:
+                break
+        if expr_body is not None:
+            end_semi = None
+            depth = 0
+            for j in range(expr_body[0], min(expr_body[0] + 12, len(lines))):
+                seg = lines[j].code[expr_body[1] + 2:] if j == expr_body[0] else lines[j].code
+                for ch in seg:
+                    if ch in "{(":
+                        depth += 1
+                    elif ch in "})":
+                        depth -= 1
+                    elif ch == ";" and depth <= 0:
+                        end_semi = j
+                        break
+                if end_semi is not None:
+                    break
+            if end_semi is not None:
+                found.append((m.group("name"), idx, end_semi))
+            continue
+        if not start or start == -1:
+            continue
+        depth, end = 0, None
+        for j in range(start[0], len(lines)):
+            seg = lines[j].code[start[1]:] if j == start[0] else lines[j].code
+            for ch in seg:
+                if ch == "{":
+                    depth += 1
+                elif ch == "}":
+                    depth -= 1
+                    if depth == 0:
+                        end = j
+                        break
+            if end is not None:
+                break
+        if end is not None:
+            found.append((m.group("name"), idx, end))
+    return found
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Line rules
+# ----------------------------------------------------------------------------------------------------------------------
+
+STR = r'"…?"'  # a blanked string literal
+ERR_CALL = {
+    "python": r"\braise\s+[\w.]+\(|\b_from_envelope\(|\bIshError\(|\bexcept\b[^:]*\bas\b.*\braise\b",
+    "typescript": r"\bthrow\s+new\s+\w+\(|\bfromEnvelope\(|\bnew\s+\w*Error\(|\bthrow\s+\w+\(|[{,]\s*error\s*:\s*[`\"]",
+    "go": r"\bfromEnvelope\(|\berrors\.New\(|\bfmt\.Errorf\(|\binvalidArgument\(|\bpanic\(",
+    "csharp": r"\bErrors\.(?:Fail|Host)\b|\bnew\s+\w*(?:Exception|Error)\(|\bthrow\b",
+    "java": r"\bIshException\.\w+\(|\bnew\s+\w*(?:Exception|Error)\(|\bthrow\b",
+    "rust": r"\bError::\w+\(|\bIshError::\w+\(|\bErr\(|\bpanic!\(|\bformat!\(",
+}
+ENVELOPE_TEXT = {  # `{"error": "..."}` written by the SDK
+    "python": r"[\"']error[\"']\s*:\s*" + STR,
+    "typescript": r"\berror\s*:\s*" + STR,
+    "go": r"fromEnvelope\(",
+    "csharp": r"\[\s*\"error\"\s*\]",
+    "java": r"\bput\(\s*\"error\"",
+    "rust": r"\"error\"\s*:",
+}
+ERR_PLAIN_TEXT = re.compile(r"[A-Za-z]{3,}")
+
+
+def error_codes() -> set[str]:
+    try:
+        spec = json.loads((ROOT / "crates/ish-core/schemas/error-codes.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    return set(spec.get("codes", {})) | set(spec.get("host_codes", {}) if isinstance(spec.get("host_codes"), dict) else spec.get("host_codes", []))
+
+
+CODES = error_codes() | {"invalid_argument", "library", "codec_failed", "native_null", "spawn_failed", "library_unavailable", "abi_mismatch",
+                         "state_unexpected"}
+SNAKE = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$|^[a-z]+$")
+
+CODE_COMPARE = {
+    "python": r"\bcode\s*(?:==|!=|\bin\b|\bnot in\b)|\bmatch\b.*\bcode\b",
+    "typescript": r"\bcode\s*(?:===?|!==?)\s*[\"'`]|switch\s*\([^)]*\bcode\b",
+    "go": r"\bcode\s*(?:==|!=)\s*\"|switch\s+[\w.]*[cC]ode\b|\berrorTypeNames\[e\.code\]",
+    "csharp": r"\bCode\s*(?:==|!=|is)\b|switch\s*\([^)]*\bcode\b",
+    "java": r"\bcode\(\)\.equals\(|\bcode\s*(?:==|!=)|switch\s*\([^)]*\bcode\b",
+    "rust": r"\.code\s*(?:==|!=)|match\s+[\w.]*\bcode\b|\bCODES\.iter\(\)",
+}
+EMPTY_CODE_ARG = {
+    "python": r"_from_envelope\(\{\s*[\"']error[\"']",  # an envelope built without a code
+    "typescript": r"fromEnvelope\(\s*\{\s*error\b",
+    "go": r"fromEnvelope\(\s*\"\"",
+    "csharp": r"Errors\.(?:Fail|Host)(?:<[^>]*>)?\(\s*(?:null|\"\")",
+    "java": r"IshException\.library\(",
+    "rust": r"\bError::library\(",
+}
+
+DEFAULT = {
+    "python": [r"\bor\s+(?:\[\]|\{\}|\(\)|-?\d|\"…?\"|f\"…?\"|True\b|False\b)", r"\.get\(\s*[^,()]+,\s*(?:\[\]|\{\}|-?\d|\"…?\"|True\b|False\b)",
+               r"\.setdefault\(", r"default_factory\s*=\s*(?:list|dict)\b"],
+    "typescript": [r"\?\?\s*(?:\[\]|\{\}|-?\d|\"…?\"|true\b|false\b)", r"\|\|\s*(?:\[\]|\{\}|-?\d|\"…?\")",
+                   r"\(\s*\w+\??\s*:\s*[^)=]*=\s*(?:\[\]|\{\}|-?\d|\"…?\"|true\b|false\b)",
+                   # a class field with an initialiser (`tools?: T[] = [];`, `public n = 0;`): not a private or `#` field, not a local
+                   r"^\s*(?!private\b|#)(?:(?:public|protected|static|readonly)\s+)*\w+\??\s*(?::[^=;()]+)?=\s*(?:\[\]|\{\}|-?\d[\w.]*|\"…?\"|true\b|false\b)\s*;\s*$"],
+    "go": [r"\bcmp\.Or\(", r"\borElse\(", r"\bcoalesce\w*\("],
+    "csharp": [r"\?\?\s*(?:\[\]|new\b|-?\d|\"…?\"|true\b|false\b|default\b)", r"\}\s*=\s*(?:\[\]|new\s+Dictionary)", r"\bGetValueOrDefault\(",
+               r"\.OrElse\("],
+    "java": [r"\bgetOrDefault\(", r"\.orElse\(\s*(?!null\b)\S", r"\.orElseGet\(",
+             # Jackson's `asText("")` / `asInt(0)` default for an absent node; a mutable field initialised with an empty collection or a literal
+             r"\.as(?:Text|Int|Long|Double|Boolean)\(\s*[^)\s]",
+             r"^\s*(?:public|protected|private)\s+(?!(?:static\s+)?final\b)(?:static\s+)?[\w<>,.?\[\] ]+\s\w+\s*=\s*(?:new\s+\w+(?:<[^>]*>)?\s*\(\s*\)|\w+\.of\(\)|-?\d[\w.]*|\"…?\"|true\b|false\b)\s*;\s*$"],
+    "rust": [r"\bunwrap_or\((?!\s*(?:Json|Value)::Null\b)", r"\bunwrap_or_default\(", r"\bunwrap_or_else\(", r"#\[serde\((?![^\]]*skip_serializing_if)[^\]]*\bdefault\b",
+             r"\bDefault::default\(\)"],
+}
+
+CODEC_SCOPE = re.compile(r"(?i)(encode|decode|serial|parse|convert|read|write|marshal|json|codec|cast|coerce|require|converter|^equals$|hash|^tostring$|^string$|compare|__eq__|__repr__)")
+NATIVE_VALUE = re.compile(r"(?i)\b(status|ptr|pointer|errno|rc|err|error|exception|handle|token|nullptr)\b")
+VALIDATE = {
+    "python": [r"\bisinstance\(", r"\blen\([^)]*\)\s*(?:==|!=|<|>|<=|>=)\s*\d", r"[!=]=\s*\"\"", r"\bnot\s+\w+\.strip\(\)"],
+    "typescript": [r"\btypeof\s+[\w.\[\]]+\s*[!=]==?\s*\"…?\"", r"\binstanceof\b", r"\bArray\.isArray\(", r"[!=]==?\s*\"\"",
+                   r"\.length\s*(?:===?|!==?|<|>|<=|>=)\s*\d"],
+    "go": [r"\.\(type\)", r"\.\((?:string|bool|float64|int|int64|map\[[^)]*|\[\][^)]*)\)", r"[!=]=\s*\"\"", r"\blen\([^)]*\)\s*(?:==|!=|<|>|<=|>=)\s*\d"],
+    "csharp": [r"\bis\s+(?:JsonElement|string|long|double|bool|\{)", r"\.ValueKind\s*(?:==|!=)", r"[!=]=\s*\"\"", r"\bIsNullOrEmpty\(",
+               r"\.Length\s*(?:==|!=|<|>|<=|>=)\s*\d", r"\.Count\s*(?:==|!=|<|>|<=|>=)\s*\d"],
+    "java": [r"\binstanceof\b", r"\.is(?:Textual|Object|Array|Number|Boolean|IntegralNumber|Missing)\(\)", r"\.isEmpty\(\)", r"\.equals\(\"",
+             r"\.length\(\)\s*(?:==|!=|<|>|<=|>=)\s*\d"],
+    "rust": [r"\.as_(?:str|object|array|i64|u64|f64|bool)\(\)", r"\.is_(?:string|object|array|number|boolean)\(\)", r"\.is_empty\(\)",
+             r"[!=]=\s*\"\"", r"\.len\(\)\s*(?:==|!=|<|>|<=|>=)\s*\d"],
+}
+
+VARIANT = [r"(?i)\bguards?\b", r"_GUARD\b", r"\bguarded\b", r"\bholdsGuards\b", r"\bdecodeVariant\b", r"\bdecodeUnion\b", r"\bfirstOf\(",
+           r"\bvariantDecoder\b", r"\bpick::<", r"\btry_variants\b", r"\buntagged\b", r"\bonlyKnown\b"]
+VARIANT_TEXT = re.compile(r"(?i)(did not match any variant|matches no variant|no variant)")
+
+SAFE_INT = r"\b(?:MAX|MIN)_SAFE_INTEGER\b|\b900719925474099[12]\b|\b2\s*\*\*\s*53\b|\b1n?\s*<<\s*53n?\b|\bMath\.pow\(\s*2\s*,\s*53\s*\)"
+REWRITE = {
+    "python": [r"\bsorted\(", r"\.sort\(", r"\bzip\(", r"\{\s*\*\*", r"\bdict\.fromkeys\(", r"\breversed\(",
+               r"\.is_integer\(", r"\bmath\.(?:floor|ceil|trunc)\(", r"\bint\([^)]+\)\s*[!=]=", r"[!=]=\s*int\(", r"%\s*1(?:\.0)?\s*[!=]=", r"\bDecimal\(", SAFE_INT],
+    # a number kind is Rust's answer (`JsonNumber`), never the SDK's: reading the lexeme or the magnitude of a number is a decision
+    "typescript": [r"\.sort\(", r"\.slice\(", r"\.splice\(", r"\[\s*\.\.\.new Set\(", r"\{\s*\.\.\.\s*[\w.]+\s*,", r"\.reverse\(",
+                   r"\bNumber\.(?:isInteger|isSafeInteger)\b", r"\bisFraction\b", r"\bsource\.(?:includes|indexOf|match|test|search)\(",
+                   r"\bMath\.(?:trunc|floor|ceil|round)\(", r"%\s*1\s*[!=]==?\s*0", r"/[^/\n]*(?:\\.|[eE])[^/\n]*/\s*\.(?:test|exec)\(", SAFE_INT],
+    "go": [r"\bsort\.\w+\(", r"\bslices\.(?:Sort\w*|Compact\w*|Reverse)\(", r"\bsortedKeys\(", r"\bmaps\.Copy\(", r"\b(?:merge|combine)(?:_[a-z]\w*|[A-Z]\w*)\(",
+           r"\.IsInt64\(\)|\.IsUint64\(\)|\.BitLen\(\)|\bstrconv\.(?:Atoi|Parse(?:Int|Uint|Float))\(",
+           r"\b(?:strings|bytes)\.ContainsAny\(", r"\b(?:strings|bytes)\.ContainsRune\([^,]+,\s*'c'\)",
+           r"\bmath\.(?:Trunc|Floor|Ceil|Mod|Modf)\(", r"\bbig\.NewInt\(", r"\bfloat64\(\s*int64\(", r"\bint64\([^)]+\)\s*[!=]=", SAFE_INT],
+    "csharp": [r"\.OrderBy\w*\(", r"\.Distinct\(", r"\.Zip\(", r"\.Sort\(", r"\bwith\s*\{", r"\.Take\(", r"\.Skip\(", r"\bWriteFinite\(",
+               r"\bMath\.(?:Truncate|Floor|Ceiling|Round)\(", r"%\s*1[mMdDfF]?\s*[!=]=", r"\.TryGet(?:Int64|Int32|Double|Decimal)\b", r"\bBigInteger\.|\bdecimal\.TryParse", SAFE_INT],
+    "java": [r"\.sorted\(", r"\bCollections\.sort\(", r"\.distinct\(\)", r"\.limit\(", r"\.sort\(",
+             r"\bMath\.(?:floor|ceil|rint)\(", r"\.(?:isIntegralNumber|canConvertToLong|canConvertToInt)\(", r"%\s*1(?:\.0)?\s*[!=]=", r"\bnew\s+Big(?:Integer|Decimal)\(", SAFE_INT],
+    "rust": [r"\.sort\w*\(", r"\.dedup\w*\(", r"\.truncate\(", r"\.zip\(", r"\.retain\(", r"\.reverse\(\)",
+             r"\.(?:fract|trunc|floor|ceil|round)\(\)", r"\.(?:is_i64|is_u64|is_f64)\(\)", r"\bi128::from_str\b", r"\.parse::<(?:i64|i128|u64|u128|f64)>\(", SAFE_INT],
+}
+STRING_SEARCH_CALL = re.compile(
+    r"(?:\.(?:includes|indexOf|lastIndexOf|search|match|find|index|count|contains|Contains|IndexOf|matches|startsWith|endsWith)\("
+    r"|\b(?:strings|bytes)\.(?:Contains|ContainsAny|Index)\(|\bnew\s+RegExp\(|\bre\.(?:search|match|fullmatch)\(|\bRegex\.IsMatch\(|\"…\"\s+in\b|\bin\s+\"…\")"
+)
+NUMBER_LEXEME_LIT = re.compile(r"^(?:\.|[eE]|\.[eE]|[eE]\.|\[[^\]]*[.eE][^\]]*\]|\\\.|[.eE]{2,})$")
+WIDE_INT_CALL = {
+    "typescript": re.compile(r"\bBigInt\("),
+    "go": re.compile(r"\bnew\s*\(\s*big\.Int\s*\)\s*\.SetString\("),
+}
+JSON_NUMBER_CALL = re.compile(r"\b(?:ish_ffi_union_variant|unionVariant|union_variant|unionAnswer|native_union_answer)\b")
+
+POLICY = [r"\b(?:time\.sleep|asyncio\.sleep|Thread\.sleep|Task\.Delay|setTimeout|setInterval|time\.Sleep|tokio::time::sleep|thread::sleep)\b",
+          r"(?i)\b(?:for|while)\b[^\n]*\b(?:retr(?:y|ies)|backoff|attempts?)\b", r"(?i)\b(?:retry|backoff)\w*\s*\(", r"(?i)\btimeout\w*\s*[:=(,]\s*[1-9]\d*", r"\bmaxsize\s*=\s*\d", r"\bmake\(\s*chan\s+[^,)]+,\s*(?:[2-9]|\d{2,})",
+          r"\bnew\s+(?:ArrayBlockingQueue|LinkedBlockingQueue)\w*(?:<[^>]*>)?\(\s*\d", r"\bChannel\.CreateBounded\b", r"\b(?:sync_channel|channel)\(\s*[1-9]\d*\s*\)",
+          r"\.size\s*>\s*\d{2,}", r"\blen\([^)]*\)\s*>\s*\d{2,}", r"\bMaxDepth\s*=\s*\d+", r"\bmax_depth\s*=\s*\d+"]
+
+NATIVE_CALL = {
+    "python": r"\bnative_library\(\)|\.ish_ffi_|\bish_ffi_\w+\(",
+    "typescript": r"\.ish_ffi_\w+\(|\bnative\.ish_ffi|\bnative\[",
+    "go": r"\bnative\.Loaded\(\)|\bC\.ish_|\.ish_ffi_",
+    "csharp": r"\bLibrary\.\w+\(|\bNative\.\w+\(|\bish_ffi_\w+\(",
+    "java": r"\binvoke\(|\blib\.\w+\(|\bnative\.\w+\(",
+    "rust": r"\bish_core::ffi::",
+}
+OWN_RAISE = {
+    "python": r"\braise\b",
+    "typescript": r"\bthrow\b",
+    "go": r"\berrors\.New\(|\bfmt\.Errorf\(|\bpanic\(|\bfromEnvelope\(",
+    "csharp": r"\bthrow\b|\bErrors\.(?:Fail|Host)\b",
+    "java": r"\bthrow\b",
+    "rust": r"\bErr\(|\bError::\w+\(",
+}
+NEW_ERROR = {  # an error the callable builds itself (not a re-raise of a caught or enveloped one)
+    "python": r"\braise\s+[A-Za-z_][\w.]*\(",
+    "typescript": r"\bthrow\s+(?:new\s+)?[A-Za-z_][\w.]*\(",
+    "go": r"\berrors\.New\(|\bfmt\.Errorf\(|\bpanic\(|\bfromEnvelope\(\s*\"",
+    "csharp": r"\bthrow\s+new\b|\bErrors\.(?:Fail|Host)\b",
+    "java": r"\bthrow\s+new\b|\bIshException\.\w+\(",
+    "rust": r"\bError::[a-z_]+\(|\bErr\(\s*Error::",
+}
+RUST_ENVELOPE_ONLY = re.compile(r"(?i)\benvelope\b|\bcause\b|\bfrom_envelope\b|\bfromEnvelope\(\s*envelope|\bFromEnvelope\b|\bErr\(\s*e\s*\)|\bErr\(\s*error\s*\)")
+
+
+HOST_STATE_REQUIRE = r"\b(?:require|requireState|require_state)\("
+CODE_CLASS_TABLE = r"\(\s*code\s*,\s*message\s*,\s*details\s*,\s*cause\s*\)\s*=>|^\s*\[\"…?\"\]\s*=\s*\("
+
+
+# Kinds the core decides itself: the SDK satisfies the catalogue by calling the operation and relaying its envelope.
+DECIDED_BY_RUST = {"library_abi_mismatch": "ish_ffi_abi_check", "envelope_malformed": "ish_ffi_envelope_normalize"}
+
+
+# Names of Rust core operations (e.g. `workflow.retry_policy` -> retry_policy / retryPolicy / RetryPolicy): a generated
+# method named after an operation is not a retry decision the SDK makes.
+def _operation_names() -> "re.Pattern[str]":
+    ops = json.loads((ROOT / "crates/ish-core/schemas/operation-schemas.json").read_text(encoding="utf-8"))["operations"]
+    words = {tuple(part.split("_")) for name in ops for part in name.split(".")[1:]}
+    forms = set()
+    for w in words:
+        if len(w) < 2:
+            continue
+        forms |= {"_".join(w), w[0] + "".join(x.title() for x in w[1:]), "".join(x.title() for x in w)}
+    return re.compile(r"\b(?:" + "|".join(sorted(map(re.escape, forms), key=len, reverse=True)) + r")(?:_async|Async)?\b(?=\s*[(<])")
+
+
+OPERATION_NAMES = _operation_names()
+
+
+def _operations_by_name() -> "dict[str, set[str]]":
+    """The Rust operations a name form can stand for: the form with its separators and case dropped -> the operations (dotted names)
+    having that part (`retry_policy` / `retryPolicy` / `RetryPolicy` -> `workflow.retry_policy`)."""
+    ops = json.loads((ROOT / "crates/ish-core/schemas/operation-schemas.json").read_text(encoding="utf-8"))["operations"]
+    out: dict[str, set[str]] = {}
+    for name in ops:
+        for part in name.split(".")[1:]:
+            out.setdefault(part.replace("_", ""), set()).add(name)
+    return out
+
+
+OPERATIONS_BY_NAME = _operations_by_name()
+
+
+def own_operation_names(code: str, lines: "list[Line]", idx: int, spans: "list[tuple[str, int, int]]" = ()) -> str:
+    """`code` without the names of the Rust operations a method here really calls: a name form of an operation (`retryPolicy(`) is not a retry
+    decision when the method's own body (or the sync twin an `*_async` / `*Async` method delegates to) has a literal naming that very operation
+    (`"workflow.retry_policy"`), as the generated facade and client methods do; a hand-written helper of that name with no such call is read as
+    the policy it is."""
+    enclosing = min(((name, a, b) for name, a, b in spans if a <= idx <= b), key=lambda s: s[2] - s[1], default=None)
+    if enclosing is None:
+        named = set(lines[idx].lits)
+    else:
+        name, a, b = enclosing
+        named = {lit for ln in lines[a:b + 1] for lit in ln.lits}
+        sync_name = re.sub(r"(?:_async|Async)$", "", name)
+        if sync_name != name and any(re.search(rf"\b{re.escape(sync_name)}\b", ln.code) for ln in lines[a:b + 1]):
+            for sname, sa, sb in spans:
+                if sname == sync_name:
+                    named |= {lit for ln in lines[sa:sb + 1] for lit in ln.lits}
+
+    def drop(match: "re.Match[str]") -> str:
+        form = re.sub(r"(?:_async|Async)$", "", match.group(0)).replace("_", "").lower()
+        return "" if OPERATIONS_BY_NAME.get(form, set()) & named else match.group(0)
+
+    return OPERATION_NAMES.sub(drop, code)
+# A generated documentation attribute (Rust `#[doc = "..."]`): its text is the schema's description, not an error.
+DOC_ONLY = re.compile(r'^\s*#\[doc\s*=\s*"…?"\s*\]\s*$')
+
+
+# AgentHandlers is the container of the user's own callbacks (runtime description `agent_handlers.fields`); it starts
+# empty in every SDK. An empty-collection initialiser on exactly those members is not a value Rust could own.
+def _handler_container_default() -> "re.Pattern[str]":
+    fields = json.loads((ROOT / "sdks/generator/describe/api.json").read_text(encoding="utf-8"))["runtime"]["agent_handlers"]["fields"]
+    names = set()
+    for f in fields:
+        words = f["name"].split("_")
+        names |= {f["name"], words[0] + "".join(w.title() for w in words[1:]), "".join(w.title() for w in words)}
+    member = "|".join(sorted(map(re.escape, names), key=len, reverse=True))
+    empty = r"(?:field\(default_factory=(?:list|dict)\)|\[\]|\{\}|new\s*\(\s*\)|new\s+\w+(?:<[^>]*>)?\s*\(\s*\))"
+    return re.compile(r"\b(?:" + member + r")\b[^=\n]*=\s*" + empty + r"\s*;?\s*$")
+
+
+HANDLER_CONTAINER_DEFAULT = _handler_container_default()
+
+
+# `Cancellation.wait(timeout)` waits for the milliseconds Rust answers (`ish_ffi_union_variant("WaitTimeout", ..)`) with the language's
+# own wait primitive: the only timer an SDK may arm, and only inside the wait callables (and the helper that asks Rust). The SDK adds no
+# clamp, limit or timeout arithmetic of its own: WAIT_CLAMP is a finding in any SDK's wait callable.
+CANCELLATION_WAIT_SCOPE = re.compile(r"(?i)^(?:\w+\.)*(?:wait|await)(?:_?(?:limit|milliseconds|async))?$")
+WAIT_PRIMITIVE = {
+    "python": re.compile(r"\._event\.wait\("),
+    "typescript": re.compile(r"\bsetTimeout\b|\bclearTimeout\b"),
+    "go": re.compile(r"\bcontext\.WithTimeout\b"),
+    "csharp": re.compile(r"\b_signal\.Wait\("),
+    "java": re.compile(r"\.completeOnTimeout\("),
+    "rust": re.compile(r"\bwait_timeout_while\("),
+}
+WAIT_CLAMP = re.compile(
+    r"\b(?:Math\.(?:[Mm]ax|[Mm]in|[Cc]lamp|[Cc]eiling|[Cc]eil|[Ff]loor|[Rr]ound)|math\.(?:Min|Max|MaxInt\w*|Inf|IsInf|IsNaN|Floor|Ceil)|"
+    r"(?:[Cc]lamp|min|max|Min|Max|saturating_\w+)\s*\(|(?:MaxValue|MAX_VALUE|MAX_SAFE_INTEGER|INFINITY|Infinity|NaN)\b|214748364[67]|"
+    r"f64::(?:MAX|INFINITY)|u32::MAX|i32::MAX|i64::MAX|isFinite|is_finite|IsFinite|isNaN|is_nan|IsNaN)|\.(?:min|max|clamp)\("
+    r"|\b(?:timeout|ms|millis|milliseconds|seconds|secs|delay|limit|duration)\b\s*(?:<=|>=|(?<!-)(?<!=)>(?!>)|<(?!=)|[!=]==?\s*(?:-?\d|Infinity|NaN))"
+    r"|(?:<=|>=|\s<\s|\s>\s)\s*(?:-?\d+|Infinity|NaN|\b(?:timeout|ms|millis|milliseconds|seconds|secs|delay|limit|duration)\b)"
+    r"|\?[^?\n:]*-?\d+\s*:"
+)
+
+
+def _agent_handlers_lines(lang: str, lines: list[Line]) -> list[bool]:
+    """True for each line inside the `AgentHandlers` type declaration body."""
+    inside = [False] * len(lines)
+    if lang == "python":
+        for idx, line in enumerate(lines):
+            m = re.match(r"^(?P<ind>\s*)class\s+AgentHandlers\b", line.code)
+            if not m:
+                continue
+            indent = len(m.group("ind"))
+            for j in range(idx + 1, len(lines)):
+                body = lines[j].code
+                if body.strip() and len(body) - len(body.lstrip()) <= indent:
+                    break
+                inside[j] = True
+        return inside
+    decl = re.compile(r"\b(?:class|interface|record|struct|type)\s+AgentHandlers\b")
+    for idx, line in enumerate(lines):
+        if not decl.search(line.code):
+            continue
+        start = None
+        for j in range(idx, min(idx + 4, len(lines))):
+            col = lines[j].code.find("{")
+            if col >= 0:
+                start = (j, col)
+                break
+        if start is None:
+            continue
+        depth = 0
+        for j in range(start[0], len(lines)):
+            seg = lines[j].code[start[1]:] if j == start[0] else lines[j].code
+            for ch in seg:
+                if ch == "{":
+                    depth += 1
+                elif ch == "}":
+                    depth -= 1
+                    if depth == 0:
+                        inside[j] = True
+                        break
+            else:
+                inside[j] = True
+                continue
+            break
+    return inside
+
+
+def _wait_clamp_scopes(lines: list[Line], spans: list[tuple[str, int, int]]) -> set[tuple[int, int]]:
+    """Every callable in `spans` that is a wait scope or transitively called by one."""
+    by_name: dict[str, list[tuple[str, int, int]]] = {}
+    for sp in spans:
+        by_name.setdefault(sp[0], []).append(sp)
+    work = [sp for sp in spans if CANCELLATION_WAIT_SCOPE.search(sp[0])]
+    seen: set[tuple[int, int]] = {(sp[1], sp[2]) for sp in work}
+    while work:
+        _, a, b = work.pop()
+        for ln in lines[a:b + 1]:
+            for cname, candidates in by_name.items():
+                if re.search(rf"\b{re.escape(cname)}\s*\(", ln.code):
+                    for sp in candidates:
+                        if (sp[1], sp[2]) not in seen:
+                            seen.add((sp[1], sp[2]))
+                            work.append(sp)
+    return seen
+
+
+def _call_of(op: str) -> "tuple[re.Pattern[str], re.Pattern[str]]":
+    """(a call of the Rust entry point `op`, a declaration of a function of that name) in any of the six languages: the C name, the
+    snake_case wrapper, the PascalCase wrapper (`AbiCheck(`, `EnvelopeNormalize(`) and Java's `invoke(abiCheck, ...)` of a bound handle."""
+    words = op.removeprefix("ish_ffi_").split("_")
+    name = "_?".join(words)
+    camel = words[0] + "".join(w.title() for w in words[1:])
+    call = re.compile(rf"(?i)(?<![A-Za-z0-9])(?:ish_(?:ffi|go)_)?{name}\s*\(|\binvoke\(\s*{camel}\b")
+    declared = re.compile(rf"(?i)(?:\b(?:def|fn|func|function)\s+(?:\([^)]*\)\s*)?|(?<![\w.])(?!(?:return|throw|new|await|else|yield|in|case|not|and|or|if|while)\b)[\w<>\[\],.?*]+\s+)(?:ish_(?:ffi|go)_)?{name}\s*\(")
+    return call, declared
+
+
+RELAY_SCOPE = {
+    "library_abi_mismatch": re.compile(r"(?i)^(?:_?check_?abi|abi_?check|load\w*|open\w*|ready)$"),
+    "envelope_malformed": re.compile(r"(?i)(?:envelope|open_?text|normali[sz]e)"),
+}
+
+
+def relays(files, kind: str, sdk: str = "") -> bool:
+    """The kind is decided by a Rust entry point and the SDK relays its envelope on the actual error path (inside the loader /
+    envelope-opener callable, with its result used rather than discarded)."""
+    op = DECIDED_BY_RUST.get(kind)
+    if op is None:
+        return False
+    call, declared = _call_of(op)
+    scope_re = RELAY_SCOPE.get(kind)
+
+    def used_call(code: str) -> bool:
+        if not (call.search(code) and not declared.search(code)):
+            return False
+        # a bare statement that ignores the return value (no assignment, return, or enclosing call) does not relay anything
+        stmt = code.split("{", 1)[-1].rsplit("}", 1)[0].strip() if "{" in code else code.strip()
+        if re.match(r"^(?:await\s+)?(?:[\w.]+\.)?(?:ish_(?:ffi|go)_)?\w+\([^()]*\)\s*;?\s*$", stmt):
+            return False
+        return True
+
+    for _, _, lines in files:
+        if sdk and scope_re is not None:
+            for name, a, b in callables(sdk, lines):
+                if scope_re.search(name) and any(used_call(ln.code) for ln in lines[a:b + 1]):
+                    return True
+        elif not sdk:
+            if any(used_call(ln.code) for ln in lines):
+                return True
+    return False
+
+
+def _catalogue(line: Line) -> bool:
+    return bool(re.search(HOST_ACCESSOR, line.code))
+
+
+def line_findings(lang: str, lines: list[Line], origin: str, path: str, offset: int = 0) -> list[Finding]:
+    """Every per-line rule over the lexed lines of one source."""
+    out: list[Finding] = []
+    in_agent_handlers = _agent_handlers_lines(lang, lines)
+
+    def add(rule: str, line: Line, idx: int) -> None:
+        if rule == "DEFAULT" and in_agent_handlers[idx] and HANDLER_CONTAINER_DEFAULT.search(line.code):
+            return
+        out.append(Finding(rule, lang, origin, path, line.no + offset, line.code.strip()[:160]))
+
+    # codec scope per line (VALIDATE is only about values outside a codec function)
+    scope = [""] * len(lines)
+    span_at: list[tuple[int, int] | None] = [None] * len(lines)
+    spans = callables(lang, lines)
+    for name, a, b in sorted(spans, key=lambda s: s[2] - s[1], reverse=True):
+        for k in range(a, b + 1):
+            scope[k] = name
+            span_at[k] = (a, b)
+    wait_clamp_spans = _wait_clamp_scopes(lines, spans)
+    json_number_in_file = any(JSON_NUMBER_CALL.search(ln.code) and "JsonNumber" in ln.lits for ln in lines)
+    json_number_spans = {
+        (a, b) for _, a, b in spans
+        if any(JSON_NUMBER_CALL.search(ln.code) and "JsonNumber" in ln.lits for ln in lines[a:b + 1])
+    }
+    for idx, line in enumerate(lines):
+        code = line.code
+        if not code.strip():
+            continue
+        catalogue = _catalogue(line)
+        # ---- ERR-TEXT / ERR-CODE
+        if re.search(HOST_STATE_REQUIRE, code):  # Rust words this error: the SDK only reports the host fact (subject, state)
+            continue
+        if re.search(CODE_CLASS_TABLE, code):  # the generated code -> class table (from the catalogue) classifies nothing by itself
+            continue
+        if not catalogue and re.search(ERR_CALL[lang], code):
+            literal_texts = [t for t in line.lits if ERR_PLAIN_TEXT.search(t) and re.search(r"\s", t.strip())]  # message-like: words, not a key or a state name
+            if literal_texts and not (lang == "rust" and "format!(" in code and "Err(" not in code and "Error::" not in code):
+                add("ERR-TEXT", line, idx)
+            codes = [t for t in line.lits if t in CODES]
+            if codes or re.search(EMPTY_CODE_ARG[lang], code) and line.lits:
+                add("ERR-CODE", line, idx)
+        if re.search(ENVELOPE_TEXT[lang], code) and line.lits and not catalogue and not re.search(ERR_CALL[lang], code) and any(ERR_PLAIN_TEXT.search(t) for t in line.lits):
+            add("ERR-TEXT", line, idx)
+        if not catalogue and re.search(CODE_COMPARE[lang], code):
+            add("ERR-CODE", line, idx)
+        # ---- DEFAULT
+        if any(re.search(p, code) for p in DEFAULT[lang]) and not re.search(r"\bextra\b", code):  # the open-struct bag is the SDK's own member
+            add("DEFAULT", line, idx)
+        # ---- VALIDATE
+        if not CODEC_SCOPE.search(scope[idx]) and not NATIVE_VALUE.search(code) and any(re.search(p, code) for p in VALIDATE[lang]):
+            add("VALIDATE", line, idx)
+        # ---- VARIANT
+        if any(re.search(p, code) for p in VARIANT) or any(VARIANT_TEXT.search(t) for t in line.lits):
+            add("VARIANT", line, idx)
+        # ---- REWRITE
+        wide_int_pat = WIDE_INT_CALL.get(lang)
+        json_number_table_entry = json_number_in_file and (
+            (lang == "typescript" and re.search(r"\b(?:Integer64|WideInteger)\s*:", code))
+            or (lang == "go" and any(lit in ("Integer64", "WideInteger") for ln in lines[max(0, idx - 1):idx + 1] for lit in ln.lits))
+        )
+        if (
+            any(re.search(p, code) for p in REWRITE[lang])
+            or (STRING_SEARCH_CALL.search(code) and any(NUMBER_LEXEME_LIT.search(t) or ("." in t and ("e" in t or "E" in t)) for t in line.lits))
+            or (wide_int_pat is not None and wide_int_pat.search(code) and span_at[idx] not in json_number_spans and not json_number_table_entry)
+        ):
+            add("REWRITE", line, idx)
+        # ---- POLICY
+        in_wait = bool(CANCELLATION_WAIT_SCOPE.search(scope[idx]))
+        in_wait_clamp = in_wait or (span_at[idx] in wait_clamp_spans)
+        if in_wait_clamp and WAIT_CLAMP.search(code):
+            add("POLICY", line, idx)
+        if any(re.search(p, own_operation_names(code, lines, idx, spans)) for p in POLICY) and not (in_wait and WAIT_PRIMITIVE[lang].search(code)):
+            add("POLICY", line, idx)
+    # ---- BRANCH: a callable that calls native and raises its own error
+    seen: set[tuple[int, int]] = set()
+    for name, a, b in spans:
+        body = lines[a:b + 1]
+        calls_native = any(re.search(NATIVE_CALL[lang], ln.code) for ln in body)
+        own = [ln for ln in body if re.search(OWN_RAISE[lang], ln.code) and not _catalogue(ln) and not re.search(HOST_STATE_REQUIRE, ln.code)
+               and (any(ERR_PLAIN_TEXT.search(t) and re.search(r"\s", t.strip()) for t in ln.lits)
+                    or re.search(NEW_ERROR[lang], ln.code) and not RUST_ENVELOPE_ONLY.search(ln.code))]
+        if calls_native and own and (a, b) not in seen:
+            seen.add((a, b))
+            out.append(Finding("BRANCH", lang, origin, path, own[0].no + offset, f"{name}(): native call and own error: {own[0].code.strip()[:110]}"))
+    return out
+
+
+def scan_code(lang: str, text: str, origin: str = "template", path: str = "<memory>") -> list[Finding]:
+    return line_findings(lang, lex(lang, text), origin, path)
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Sources
+# ----------------------------------------------------------------------------------------------------------------------
+
+TEMPLATES = {
+    "python": ("python/runtime.py.txt", "python/cancellation.py.txt"),
+    "typescript": ("typescript/runtime.ts",),
+    "go": ("go/runtime.go.txt",),
+    "csharp": ("csharp/Client.cs", "csharp/Compose.cs", "csharp/Dispatch.cs", "csharp/Errors.cs", "csharp/Runtime.cs"),
+    "java": tuple(f"java/{n}.java" for n in ("Calls", "Cancellation", "HandleCell", "Json", "Kernel", "ModelChunks", "Session")),
+    "rust": ("rust/runtime.rs",),
+}
+GENERATED = {
+    "python": (("sdks/python/src/ish", "**/*.py"),),
+    "typescript": (("sdks/typescript/src", "*.ts"),),
+    "go": (("sdks/go/ish", "*.go"), ("sdks/go/internal/native", "*.go"), ("sdks/go/internal/native", "*.c")),  # the cgo bridge is SDK code too
+    "csharp": (("sdks/csharp/ish", "*.cs"), ("sdks/csharp/native", "*.cs")),
+    "java": (("sdks/java/src/main/java", "**/*.java"),),
+    "rust": (("crates/ish-harness/src", "*.rs"),),
+}
+EMITTER_LANG = (("python", "python"), ("typescript", "typescript"), ("go", "go"), ("csharp", "csharp"), ("java", "java"), ("rust", "rust"))
+EMITTER_SKIP = {"facade_tests.py", "client_name.py"}  # the first writes test code, the second a name
+
+
+def template_files(root: Path = ROOT) -> list[tuple[str, Path]]:
+    return [(sdk, root / "sdks/generator/emit" / rel) for sdk, rels in TEMPLATES.items() for rel in rels if (root / "sdks/generator/emit" / rel).is_file()]
+
+
+def emitter_files(root: Path = ROOT) -> list[tuple[str, Path]]:
+    out = []
+    for path in sorted((root / "sdks/generator/emit").glob("*.py")):
+        if path.name in EMITTER_SKIP:
+            continue
+        for prefix, sdk in EMITTER_LANG:
+            if path.name.startswith(prefix):
+                out.append((sdk, path))
+                break
+    return out
+
+
+def generated_files(sdk: str, root: Path = ROOT) -> list[Path]:
+    out: list[Path] = []
+    for directory, pattern in GENERATED[sdk]:
+        base = root / directory
+        if base.is_dir():
+            out += [p for p in sorted(base.glob(pattern)) if p.is_file() and not p.name.endswith(("_test.go", "_test.py")) and ".venv" not in p.parts
+                    and "__pycache__" not in p.parts]
+    return out
+
+
+def handler_member_lines(tree: ast.AST) -> set[int]:
+    """The first lines of the f-strings an emitter writes for ONE runtime-described AgentHandlers member: a string inside
+    `for f in <ah>["fields"]` (`<ah>` read from the runtime description's `agent_handlers`) that spells the member's own name,
+    `f["name"]`. Anything else an AgentHandlers emitter writes is not a member's initialiser."""
+
+    def subscript_of(node: ast.AST, key: str) -> ast.Subscript | None:
+        return next((n for n in ast.walk(node) if isinstance(n, ast.Subscript) and isinstance(n.slice, ast.Constant) and n.slice.value == key), None)
+
+    lines: set[int] = set()
+    for function in ast.walk(tree):
+        if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        described = {target.id for assign in ast.walk(function) if isinstance(assign, ast.Assign) and subscript_of(assign.value, "agent_handlers")
+                     for target in assign.targets if isinstance(target, ast.Name)}
+        for loop in ast.walk(function):
+            fields = loop.iter if isinstance(loop, ast.For) else None
+            if not (isinstance(fields, ast.Subscript) and isinstance(fields.slice, ast.Constant) and fields.slice.value == "fields"
+                    and isinstance(fields.value, ast.Name) and fields.value.id in described and isinstance(loop.target, ast.Name)):
+                continue
+            for text in ast.walk(loop):
+                if isinstance(text, ast.JoinedStr) and any(
+                        isinstance(hole, ast.FormattedValue) and any(
+                            isinstance(n.value, ast.Name) and n.value.id == loop.target.id
+                            for n in ast.walk(hole) if isinstance(n, ast.Subscript) and isinstance(n.slice, ast.Constant) and n.slice.value == "name")
+                        for hole in text.values):
+                    lines.add(text.lineno)
+    return lines
+
+
+def emitted_strings(path: Path) -> list[tuple[int, str]]:
+    """(line, text) of every string constant of an emitter that is written into SDK code."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    skip: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Module)) and node.body and isinstance(node.body[0], ast.Expr) \
+                and isinstance(getattr(node.body[0], "value", None), ast.Constant):
+            skip.add(id(node.body[0].value))
+        if isinstance(node, (ast.Raise, ast.Assert)):
+            skip.update(id(n) for n in ast.walk(node))
+        if isinstance(node, ast.Call) and isinstance(node.func, (ast.Name, ast.Attribute)):
+            name = node.func.id if isinstance(node.func, ast.Name) else node.func.attr
+            if name in ("SystemExit", "print", "exit", "warn"):
+                skip.update(id(n) for n in ast.walk(node))
+    out: list[tuple[int, str]] = []
+
+    def text_of(node) -> str | None:
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return node.value
+        if isinstance(node, ast.JoinedStr):
+            return "".join(v.value if isinstance(v, ast.Constant) else "{}" for v in node.values)
+        return None
+
+    for node in ast.walk(tree):
+        if id(node) in skip or isinstance(node, ast.FormattedValue):
+            continue
+        # the fragments of a JoinedStr are read as one text; a Constant inside it is not read again
+        if isinstance(node, ast.JoinedStr):
+            skip.update(id(v) for v in node.values)
+        text = text_of(node)
+        if text and ("\n" in text or "(" in text or "=" in text or "{" in text):
+            out.append((node.lineno, text))
+    return out
+
+
+def scan_emitter(sdk: str, path: Path, root: Path = ROOT) -> list[Finding]:
+    found: list[Finding] = []
+    rel = path.relative_to(root).as_posix() if path.is_relative_to(root) else str(path)
+    for lineno, text in emitted_strings(path):
+        found += line_findings(sdk, lex(sdk, text), "emitter", rel, offset=lineno - 1)
+    return found
+
+
+def scan_file(sdk: str, path: Path, origin: str, root: Path = ROOT) -> list[Finding]:
+    rel = path.relative_to(root).as_posix() if path.is_relative_to(root) else str(path)
+    return line_findings(sdk, lex(sdk, path.read_text(encoding="utf-8", errors="replace")), origin, rel)
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# PLUMBING: the shared host-plumbing failures
+# ----------------------------------------------------------------------------------------------------------------------
+
+PLUMBING_SITES = {
+    "library_not_found": r"(?i)is not a file|library not found",
+    "library_already_loaded": r"(?i)already loaded",
+    "library_load_failed": r"(?i)could not load|cannot load|not a native library",
+    "library_symbol_missing": r"(?i)missing ISH native symbol",
+    "library_abi_mismatch": r"(?i)\babi\b.*(?:mismatch|incompatible|expected|version)|(?:mismatch|incompatible).*\babi\b",
+    "native_null": r"(?i)returned NULL|native call returned|NULL answer|NULL_ANSWER",
+    "spawn_failed": r"(?i)spawn_completion failed|spawn failed|failed with status",
+    "decode_failed": r"(?i)data did not match|invalid type:|expected a string|invalid json|codec failed",
+    "state_unexpected": r"(?i)\bis \{?\$?\{?state|\" is \"\s*\+|unexpected state|<subject> is <state>",
+}
+KIND_REF = re.compile(HOST_ACCESSOR + r"[^;\n]{0,48}?(" + "|".join(k.replace("_", "_?") for k in HOST_KINDS) + ")", re.I)
+
+
+# Kinds whose raising is one generated helper in every SDK (an answer without a handle): exactly one generated site each.
+SINGLE_SITE = {"no_handle"}
+
+
+def plumbing_findings(sources: dict[str, list[tuple[str, str, list[Line]]]]) -> list[Finding]:
+    """`sources[sdk]` = [(origin, path, lexed lines)] of its templates, emitters and generated files."""
+    out: list[Finding] = []
+    refs: dict[str, set[str]] = {sdk: set() for sdk in sources}
+    for sdk, files in sources.items():
+        for origin, path, lines in files:
+            for ln in lines:
+                for m in KIND_REF.finditer(re.sub(r"[;\n]", " ", ln.code) + " " + " ".join(ln.lits)):
+                    refs[sdk].add(re.sub(r"_", "", m.group(1).lower()))
+                if _catalogue(ln):
+                    continue
+                for kind, pattern in PLUMBING_SITES.items():
+                    hit = next((t for t in ln.lits if re.search(pattern, t)), None)
+                    if hit is not None and re.search(r"\w", ln.code) and not DOC_ONLY.match(ln.code):
+                        out.append(Finding("PLUMBING", sdk, origin, path, ln.no, f"{kind}: {hit[:100]}"))
+    for sdk in sources:
+        for kind in HOST_KINDS:
+            if kind in NOT_APPLICABLE.get(sdk, set()):
+                continue
+            if kind.replace("_", "") not in refs[sdk] and not relays(sources[sdk], kind, sdk):
+                out.append(Finding("PLUMBING", sdk, "tree", "<catalogue>", 0, f"{kind}: not read from the host error catalogue"))
+    # a kind with one generated raising helper per SDK (every creating call goes through it): its raising sites are identical in structure, one each
+    for sdk, files in sources.items():
+        sites = [(path, ln.no) for origin, path, lines in files if origin == "generated" for ln in lines
+                 for m in KIND_REF.finditer(re.sub(r"[;\n]", " ", ln.code) + " " + " ".join(ln.lits)) if re.sub(r"_", "", m.group(1).lower()) in {k.replace("_", "") for k in SINGLE_SITE}]
+        if any(origin == "generated" for origin, _, _ in files) and len(sites) != len(SINGLE_SITE):
+            out.append(Finding("PLUMBING", sdk, "tree", "<catalogue>", 0, f"{', '.join(sorted(SINGLE_SITE))}: raised at {len(sites)} generated sites, one helper raises it ({sites[:4]})"))
+    # the same text in all six: when the catalogue is used, every SDK's literal texts of a kind must be identical (none is allowed)
+    return out
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Surface rules
+# ----------------------------------------------------------------------------------------------------------------------
+
+def _own_keys() -> "dict[str, set[str]]":
+    """The wire keys of each generated type's own Rust schema (describe/api.json `types[T].fields[].key`, read from the operation and
+    value-type schemas): a TypeScript interface member must be a key of ITS type, not a key some other schema happens to have."""
+    types = json.loads((ROOT / "sdks/generator/describe/api.json").read_text(encoding="utf-8"))["types"]
+    return {name: {field["key"] for field in info.get("fields", [])} for name, info in types.items()}
+
+
+OWN_KEYS = _own_keys()
+
+
+TYPE_DECL = {
+    "python": r"^class\s+{n}\b",
+    "typescript": r"^export\s+(?:declare\s+)?(?:abstract\s+)?(?:class|interface|type|const|enum)\s+{n}\b",
+    "go": r"^type\s+{n}\b",
+    "csharp": r"\b(?:public|internal)\s+(?:(?:sealed|static|abstract|readonly|partial|unsafe)\s+)*(?:class|struct|record|interface|delegate|enum)\s+{n}\b",
+    "java": r"\bpublic\s+(?:(?:final|abstract|static|sealed)\s+)*(?:class|interface|record|enum)\s+{n}\b",
+    "rust": r"^\s*pub\s+(?:use\s+[\w:]*::(?:\{[^}]*\b)?{n}\b|(?:struct|enum|trait|type)\s+{n}\b)",
+}
+# Go has no language-native future, so its exported `Future[T]` is the async primitive of the language (as Promise, Task, CompletableFuture and
+# the futures crate's BoxFuture are the other SDKs'): it is checked by name in every signature (sdk_signature_model), not as an SDK-only type.
+SDK_ONLY_TYPES = ("Cancellation", "BoxFuture", "Float", "Json")
+LANG_CANCEL = {
+    "go": r"^func\s+(?:\([^)]*\)\s*)?[A-Z]\w*[^{]*\bcontext\.Context\b",
+    "typescript": r"^\s*(?:public\s+)?(?:async\s+)?(?!private)[A-Za-z_]\w*\([^)]*\bAbortSignal\b",
+    "csharp": r"\bpublic\b[^=;{]*\bCancellationToken\b",
+    "rust": r"^\s*pub\s+(?:async\s+)?fn\b[^{]*\bCancellationToken\b",
+}
+
+
+def surface_findings(root: Path = ROOT) -> list[Finding]:
+    out: list[Finding] = []
+    # SURF-INTERNAL: Go: the native package is public; TypeScript: @internal exports
+    native = root / "sdks/go/native"
+    if native.is_dir() and any(native.glob("*.go")):
+        out.append(Finding("SURF-INTERNAL", "go", "tree", "sdks/go/native", 0, "public package sdks/go/native (must be under internal/)"))
+    ts_dir = root / "sdks/typescript/src"
+    interface_member = re.compile(r"^\s+(?:readonly\s+)?([A-Za-z_]\w*)\??\s*:")
+    if ts_dir.is_dir():
+        for path in sorted(ts_dir.glob("*.ts")):
+            rel = path.relative_to(root).as_posix()
+            text = path.read_text(encoding="utf-8")
+            raw = text.split("\n")
+            for i, ln in enumerate(raw, 1):
+                if "@internal" in ln:
+                    nxt = raw[i].strip()[:110] if i < len(raw) else ""
+                    out.append(Finding("SURF-INTERNAL", "typescript", "generated", rel, i, f"@internal {nxt}"))
+                if re.search(r"\[\s*extra\s*:\s*string\s*\]", ln):
+                    out.append(Finding("SURF-EXTRA", "typescript", "generated", rel, i, ln.strip()[:110]))
+            depth_owner = None
+            for i, ln in enumerate(raw, 1):
+                m = re.match(r"^export\s+interface\s+(\w+)[^{]*\{\s*$", ln)
+                if m:
+                    depth_owner = m.group(1)
+                    continue
+                if depth_owner and ln.startswith("}"):
+                    depth_owner = None
+                    continue
+                if depth_owner:
+                    mm = interface_member.match(ln)
+                    if mm and re.search(r"[a-z][A-Z]", mm.group(1)) and mm.group(1) not in OWN_KEYS.get(depth_owner, ()):
+                        out.append(Finding("SURF-CASING", "typescript", "generated", rel, i, f"{depth_owner}.{mm.group(1)}"))
+    # SURF-FUNC: exported package-level Go functions other than New<Type> (and New<Type>Async when the description gives <Type> an async open)
+    go_dir = root / "sdks/go/ish"
+    if go_dir.is_dir():
+        api_path = root / "sdks/generator/describe/api.json"
+        if not api_path.is_file():
+            api_path = ROOT / "sdks/generator/describe/api.json"
+        client_spec = json.loads(api_path.read_text(encoding="utf-8")).get("runtime", {}).get("client", {}) if api_path.is_file() else {}
+        async_open_types = {client_spec["type"]} if "open" in client_spec.get("methods", ()) and client_spec.get("type") else set()
+        types: set[str] = set()
+        files = [p for p in sorted(go_dir.glob("*.go")) if not p.name.endswith("_test.go")]
+        for p in files:
+            types |= set(re.findall(r"^type\s+(\w+)\b", p.read_text(encoding="utf-8"), re.M))
+        for p in files:
+            for i, ln in enumerate(p.read_text(encoding="utf-8").split("\n"), 1):
+                m = re.match(r"^func\s+([A-Z]\w*)\s*[\[(]", ln)
+                if m:
+                    name = m.group(1)
+                    is_ctor = name.startswith("New") and (
+                        name[3:] in types
+                        or (name.endswith("Async") and name[3:-5] in async_open_types and name[3:-5] in types)
+                    )
+                    if not is_ctor:
+                        out.append(Finding("SURF-FUNC", "go", "generated", p.relative_to(root).as_posix(), i, ln.strip()[:120]))
+    # SURF-TYPE: SDK-only public types
+    present: dict[str, set[str]] = {n: set() for n in SDK_ONLY_TYPES}
+    for sdk in SDKS:
+        for path in generated_files(sdk, root):
+            text = path.read_text(encoding="utf-8", errors="replace")
+            for n in SDK_ONLY_TYPES:
+                if re.search(TYPE_DECL[sdk].replace("{n}", n), text, re.M):
+                    present[n].add(sdk)
+    for n, where in present.items():
+        if where and where != set(SDKS):
+            out.append(Finding("SURF-TYPE", ",".join(sorted(where)), "tree", "<public API>", 0, f"{n}: declared only in {', '.join(sorted(where))}; missing in "
+                               f"{', '.join(s for s in SDKS if s not in where)}"))
+    # SURF-CANCEL and SURF-MUTABLE
+    for sdk, pattern in LANG_CANCEL.items():
+        for path in generated_files(sdk, root):
+            rel = path.relative_to(root).as_posix()
+            for i, ln in enumerate(path.read_text(encoding="utf-8", errors="replace").split("\n"), 1):
+                if re.search(pattern, ln):
+                    out.append(Finding("SURF-CANCEL", sdk, "generated", rel, i, ln.strip()[:120]))
+    for path in generated_files("csharp", root):  # one finding per immutable type
+        rel = path.relative_to(root).as_posix()
+        owner, flagged = "", set()
+        for i, ln in enumerate(path.read_text(encoding="utf-8", errors="replace").split("\n"), 1):
+            m = re.search(r"\b(?:class|record|struct)\s+(\w+)", ln)
+            if m and not ln.strip().startswith("//"):
+                owner = m.group(1)
+            if re.search(r"\{\s*get;\s*init;\s*\}", ln) and owner not in flagged:
+                flagged.add(owner)
+                out.append(Finding("SURF-MUTABLE", "csharp", "generated", rel, i, f"{owner}: {ln.strip()[:100]}"))
+    for path in generated_files("java", root):  # one finding per type whose `with<Field>` returns a copy
+        rel = path.relative_to(root).as_posix()
+        raw = path.read_text(encoding="utf-8", errors="replace").split("\n")
+        for i, ln in enumerate(raw, 1):
+            if not re.search(r"\bpublic\s+[\w<>\[\], ?]+\s+with[A-Z]\w*\(", ln):
+                continue
+            body, depth = [], 0
+            for nxt in raw[i - 1:]:
+                body.append(nxt)
+                depth += nxt.count("{") - nxt.count("}")
+                if depth <= 0 and "{" in "".join(body):
+                    break
+            text = "\n".join(body)
+            # a mutating setter assigns this object's member and returns `this`; anything else (a new instance, a copy,
+            # a builder) is an immutable value type
+            if not (re.search(r"\breturn\s+this\s*;", text) and not re.search(r"\bnew\s+[A-Z]\w*\s*[(<]|\.copy\(|toBuilder", text)):
+                out.append(Finding("SURF-MUTABLE", "java", "generated", rel, i, ln.strip()[:120]))
+                break
+    return out
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Driver
+# ----------------------------------------------------------------------------------------------------------------------
+
+
+def scan_tree(root: Path = ROOT, sdks=SDKS) -> tuple[list[Finding], list[str]]:
+    findings: list[Finding] = []
+    missing: list[str] = []
+    plumb: dict[str, list[tuple[str, str, list[Line]]]] = {s: [] for s in sdks}
+    for sdk, path in template_files(root):
+        if sdk in sdks:
+            rel = path.relative_to(root).as_posix()
+            lines = lex(sdk, path.read_text(encoding="utf-8"))
+            findings += line_findings(sdk, lines, "template", rel)
+            plumb[sdk].append(("template", rel, lines))
+    for sdk, path in emitter_files(root):
+        if sdk in sdks:
+            rel = path.relative_to(root).as_posix()
+            handler_lines = handler_member_lines(ast.parse(path.read_text(encoding="utf-8")))
+            for lineno, text in emitted_strings(path):
+                lines = lex(sdk, text)
+                found = line_findings(sdk, lines, "emitter", rel, offset=lineno - 1)
+                # the AgentHandlers emitter writes each runtime-described member's empty initialiser (see
+                # HANDLER_CONTAINER_DEFAULT): the container of the user's own callbacks starts empty in every SDK. Only the string
+                # that spells one such member (handler_member_lines) is read this way; every other string of that emitter is checked.
+                if lineno in handler_lines:
+                    found = [f for f in found if not (f.rule == "DEFAULT" and re.search(r"default_factory=(?:list|dict)\)|=\s*(?:\[\]|\{\}|new\b)", f.text))]
+                findings += found
+                plumb[sdk].append(("emitter", rel, [Line(l.no + lineno - 1, l.code, l.lits) for l in lines]))
+    for sdk in sdks:
+        files = generated_files(sdk, root)
+        if not files:
+            missing.append(sdk)
+        for path in files:
+            rel = path.relative_to(root).as_posix()
+            lines = lex(sdk, path.read_text(encoding="utf-8", errors="replace"))
+            findings += line_findings(sdk, lines, "generated", rel)
+            plumb[sdk].append(("generated", rel, lines))
+    findings += plumbing_findings(plumb)
+    findings += [f for f in surface_findings(root) if f.sdk in sdks or "," in f.sdk]
+    return findings, missing
+
+
+def report(findings: list[Finding], examples: int) -> None:
+    by_rule = collections.defaultdict(list)
+    for f in findings:
+        by_rule[f.rule].append(f)
+    print(f"Template decision gate FAILED: {len(findings)} findings", file=sys.stderr)
+    header = "  " + "rule".ljust(14) + "".join(s[:10].rjust(11) for s in SDKS) + "total".rjust(9)
+    print(header, file=sys.stderr)
+    for rule in RULES:
+        rows = by_rule.get(rule, [])
+        per = collections.Counter(f.sdk for f in rows)
+        print("  " + rule.ljust(14) + "".join(str(per.get(s, 0)).rjust(11) for s in SDKS) + str(len(rows)).rjust(9), file=sys.stderr)
+    for label, origins in (("templates + emitters + tree", ("template", "emitter", "tree")), ("generated sources", ("generated",))):
+        print(f"  -- {label}", file=sys.stderr)
+        for rule in RULES:
+            per = collections.Counter(f.sdk for f in by_rule.get(rule, []) if f.origin in origins)
+            if per:
+                print("  " + rule.ljust(14) + "".join(str(per.get(s, 0)).rjust(11) for s in SDKS), file=sys.stderr)
+    by_origin = collections.Counter(f.origin for f in findings)
+    print("  by origin: " + ", ".join(f"{k}={v}" for k, v in sorted(by_origin.items())), file=sys.stderr)
+    for rule in RULES:
+        rows = by_rule.get(rule, [])
+        if rows:
+            print(f"  [{rule}] {RULES[rule]}", file=sys.stderr)
+            shown = collections.OrderedDict()
+            for f in rows:
+                shown.setdefault((f.sdk, f.origin), f)
+            for f in list(shown.values())[:examples]:
+                print(f"      {f.sdk} {f.origin} {f.path}:{f.line}: {f.text}", file=sys.stderr)
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--examples", type=int, default=3, help="examples printed per rule")
+    ap.add_argument("--json", type=Path, help="write every finding to this file")
+    ap.add_argument("--rule", action="append", choices=list(RULES))
+    ap.add_argument("--sdk", action="append", choices=list(SDKS))
+    args = ap.parse_args(argv)
+    findings, missing = scan_tree(ROOT, tuple(args.sdk or SDKS))
+    if missing:
+        print(f"generated sources missing for {', '.join(missing)}: run python3 sdks/generator/generate.py first", file=sys.stderr)
+        return 2
+    if args.rule:
+        findings = [f for f in findings if f.rule in args.rule]
+    if args.json:
+        args.json.write_text(json.dumps([f.__dict__ for f in findings], indent=1) + "\n", encoding="utf-8")
+    if not findings:
+        print("Template decision gate passed: no SDK decides anything the Rust core owns.")
+        return 0
+    report(findings, args.examples)
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

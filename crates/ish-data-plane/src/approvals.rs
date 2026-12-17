@@ -21,7 +21,10 @@ pub fn approved_action_index(
 pub fn validate_approved_actions(approved_actions: &[Value]) -> Result<(), String> {
     for action in approved_actions {
         if !action.is_object()
-            || !action.get("name").is_some_and(Value::is_string)
+            || !action
+                .get("name")
+                .and_then(Value::as_str)
+                .is_some_and(|name| !name.is_empty())
             || !action.get("arguments").is_some_and(Value::is_object)
         {
             return Err(

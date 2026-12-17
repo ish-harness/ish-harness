@@ -37,20 +37,24 @@ class ClassesMixin:
         return ty, f"Ok(response.{ident(f['name'])})"
 
     def fills(self, request_type: str | None, fixed: dict, owner) -> list[str]:
-        """Statements that fill the handle, the fixed members and the constructor values of one request."""
-        lines = []
+        """The statement that layers facade options, the caller's request and the fixed members (the handle included) through
+        Rust's `agent.request.layer`: Rust decides which value wins."""
         if request_type is None:
-            return lines
+            return []
+        pinned = []
         if owner.get("handle_field") and self.has_key(request_type, owner["handle_field"]):
-            lines.append(f"request.{ident(self.member(request_type, owner['handle_field'])['name'])} = Some(self.handle.id()?.to_string());")
+            pinned.append(f'{json.dumps(self.member(request_type, owner["handle_field"])["key"])}: self.handle.id()?')
         for key, value in fixed.items():
-            lines.append(f"request.{ident(self.member(request_type, key)['name'])} = Some({self.literal(request_type, key, value)});")
+            pinned.append(f'{json.dumps(self.member(request_type, key)["key"])}: {self.literal(request_type, key, value)}')
+        offers = []
         for item in owner.get("constructor_fields", []) + owner.get("request_defaults", []):
             if self.has_key(request_type, item["key"]):
-                n = ident(self.member(request_type, item["key"])["name"])
-                conv = ".map(Into::into)" if self.opt_ty(item["type"]) == "String" and self.member(request_type, item["key"])["type"]["k"] != "string" else ""
-                lines.append(f"request.{n} = request.{n}.take().or_else(|| self.options.{ident(item['name'])}.clone(){conv});")
-        return lines
+                offers.append(f'crate::runtime::offer(&mut base, {json.dumps(self.member(request_type, item["key"])["key"])}, &self.options.{ident(item["name"])})?;')
+        if not pinned and not offers:
+            return []
+        base = "{ let mut base = serde_json::Map::new(); " + " ".join(offers) + " Json::Object(base) }" if offers else "Json::Null"
+        fixed_layer = "serde_json::json!({" + ", ".join(pinned) + "})" if pinned else "Json::Null"
+        return [f"request = self.client.layered(&request, {base}, {fixed_layer})?;"]
 
     def opt_ty(self, t: dict) -> str:
         """Type a facade options struct keeps a value in: an enum is kept as its text (any string is valid)."""
@@ -74,19 +78,19 @@ class ClassesMixin:
         if f["properties"]:
             fields.append(f"    created: Option<Arc<{creator['response']}>>,\n")
         if f["host_engine"]:
-            fields.append("    engine: Option<ToolHandler>,\n")
+            fields.append("    engine: Arc<std::sync::Mutex<Option<ToolHandler>>>,\n")
         out.append(doc(f"The {n} class: {f['handle_kind'] or 'uses the handle of ' + str(f['owner_kind'])}.") + f"#[derive(Clone)]\npub struct {n} {{\n{''.join(fields)}}}\n\n")
         opts_param = f", options: {n}Options" if has_opts else ""
         opts_init = "options, " if has_opts else ""
         created_init = "created: None, " if f["properties"] else ""
-        engine_init = "engine: None, " if f["host_engine"] else ""
+        engine_init = "engine: Arc::new(std::sync::Mutex::new(None)), " if f["host_engine"] else ""
         label = n
         body = [f"impl {n} {{\n"]
         if creator:
             rq, rs = creator["request"], creator["response"]
             handle_field = self.member(rs, "handle")
             handle_expr = ("response.handle.clone()" if not self.field_ty(self.T[rs], handle_field)[1] else
-                           'response.handle.clone().ok_or_else(|| Error::library("the creator answered no handle"))?')
+                           'handle_of(response.handle.clone())?')
             created = "created: Some(Arc::new(response)), " if f["properties"] else ""
             owned = "true" if f["handle_kind"] else "true"
             opts_pass = ", options" if has_opts else ""
@@ -111,20 +115,16 @@ class ClassesMixin:
                     f"    /// Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.\n    pub fn close(&self) -> Result<(), Error> {{\n        self.handle.close()\n    }}\n\n"
                     f"    /// The asynchronous variant of `close`.\n    pub async fn close_async(&self) -> Result<(), Error> {{\n        let this = self.clone();\n        blocking(move || this.close()).await\n    }}\n\n")
         if f["host_engine"]:
-            body.append(f"    /// Installs the `{f['host_engine']}` handler the `*_with_engine` methods use when given none.\n    pub fn with_engine(mut self, engine: ToolHandler) -> {n} {{\n        self.engine = Some(engine);\n        self\n    }}\n\n")
+            body.append(f"    /// Installs the `{f['host_engine']}` handler the `*_with_engine` methods use when given none.\n    pub fn with_engine(&self, engine: ToolHandler) -> &Self {{\n        *crate::runtime::held(&self.engine) = Some(engine);\n        self\n    }}\n\n")
         for p in f["properties"]:
             mf = self.member(creator["response"], p["field"])
             ft, optional = self.field_ty(self.T[creator["response"]], mf)
             base = ft[len("Option<"):-1] if optional else ft
             field = f"created.{ident(mf['name'])}.clone()"
-            if p["optional"]:
-                ret, expr = f"Option<{base}>", (field if optional else f"Some({field})")
-                tail = f"        let created = self.created.as_ref()?;\n        {expr}\n"
-            else:
-                ret = base
-                expr = f"{field}.unwrap_or_default()" if optional else field
-                tail = f"        self.created.as_ref().map(|created| {expr}).unwrap_or_default()\n"
-            body.append(f"    /// `{p['field']}` of the creator's answer ({'absent' if p['optional'] else 'the default'} for an attached or borrowed handle).\n    pub fn {ident(p['name'])}(&self) -> {ret} {{\n{tail}    }}\n\n")
+            # every property is optional in every SDK: the creator's answer has only optional members
+            ret, expr = f"Option<{base}>", (field if optional else f"Some({field})")
+            tail = f"        let created = self.created.as_ref()?;\n        {expr}\n"
+            body.append(f"    /// `{p['field']}` of the creator's answer (absent for an attached or borrowed handle).\n    pub fn {ident(p['name'])}(&self) -> {ret} {{\n{tail}    }}\n\n")
         for m in f["methods"]:
             body.append(self.facade_method(f, m))
         for c in f["callback_methods"]:
@@ -145,6 +145,11 @@ class ClassesMixin:
         if m["handlers"]:
             return self.handler_method(f, m, name, rq, rt, extract, fills)
         mut_line = "        let mut request = request;\n" if fills else ""
+        if m["cancellable"]:
+            return (doc(m["doc"], "    ") + f"    fn {name}_impl(&self, request: {rq}, cancel: Option<&Cancellation>, allow_async: bool) -> Result<{rt}, Error> {{\n{mut_line}{fills}"
+                    f"        let response: {self.resp_ty(m['response'])} = self.client.call_cancellable({json.dumps(m['op'])}, &request, cancel, allow_async)?;\n        {extract}\n    }}\n\n"
+                    f"    /// `{m['name']}` with the optional cancellation primitive.\n    pub fn {name}(&self, request: {rq}, cancel: Option<&Cancellation>) -> Result<{rt}, Error> {{\n        self.{name}_impl(request, cancel, false)\n    }}\n\n"
+                    f"    /// The asynchronous variant of `{m['name']}`.\n    pub async fn {name}_async(&self, request: {rq}, cancel: Option<&Cancellation>) -> Result<{rt}, Error> {{\n        let this = self.clone();\n        cancellable(cancel, move |cancel| this.{name}_impl(request, cancel, true)).await\n    }}\n\n")
         return (doc(m["doc"], "    ") + f"    pub fn {name}(&self, request: {rq}) -> Result<{rt}, Error> {{\n{mut_line}{fills}"
                 f"        let response: {self.resp_ty(m['response'])} = self.client.call({json.dumps(m['op'])}, &request)?;\n        {extract}\n    }}\n\n"
                 f"    /// The asynchronous variant of `{m['name']}`.\n    pub async fn {name}_async(&self, request: {rq}) -> Result<{rt}, Error> {{\n        let this = self.clone();\n        blocking(move || this.{name}(request)).await\n    }}\n\n")
@@ -155,13 +160,13 @@ class ClassesMixin:
         engine = f.get("host_engine")
         routes = []
         for h in m["handlers"]:
-            src = f"{h}.or_else(|| self.engine.clone())" if engine == h else h
+            src = f"{h}.or_else(|| crate::runtime::held(&self.engine).clone())" if engine == h else h
             routes.append(f"        let mut routes = routes;\n        if let Some(handler) = {src} {{\n            routes.insert({json.dumps(h)}.to_string(), handler.route());\n            names.push({json.dumps(h)}.to_string());\n        }}\n")
         route_code = "        let mut names: Vec<String> = Vec::new();\n        let routes = HashMap::new();\n" + "".join(routes)
-        return (doc(m["doc"], "    ") + f"    fn {name}_impl(&self, request: {rq}{params}, cancel: Option<&CancellationToken>, allow_async: bool) -> Result<{rt}, Error> {{\n{"        let mut request = request;" + chr(10) if fills else ""}{fills}{route_code}"
+        return (doc(m["doc"], "    ") + f"    fn {name}_impl(&self, request: {rq}{params}, cancel: Option<&Cancellation>, allow_async: bool) -> Result<{rt}, Error> {{\n{"        let mut request = request;" + chr(10) if fills else ""}{fills}{route_code}"
                 f"        let response: {self.resp_ty(m['response'])} = decode(self.client.run_handlers({json.dumps(m['op'])}, encode_value(&request)?, names, routes, cancel, allow_async)?)?;\n        {extract}\n    }}\n\n"
-                f"    /// `{m['name']}` with the handlers it names (each optional) and the cancellation primitive.\n    pub fn {name}(&self, request: {rq}{params}, cancel: Option<&CancellationToken>) -> Result<{rt}, Error> {{\n        self.{name}_impl(request{use}, cancel, false)\n    }}\n\n"
-                f"    /// The asynchronous variant of `{m['name']}`.\n    pub async fn {name}_async(&self, request: {rq}{params}, cancel: Option<CancellationToken>) -> Result<{rt}, Error> {{\n        let this = self.clone();\n        blocking(move || this.{name}_impl(request{use}, cancel.as_ref(), true)).await\n    }}\n\n")
+                f"    /// `{m['name']}` with the handlers it names (each optional) and the cancellation primitive.\n    pub fn {name}(&self, request: {rq}{params}, cancel: Option<&Cancellation>) -> Result<{rt}, Error> {{\n        self.{name}_impl(request{use}, cancel, false)\n    }}\n\n"
+                f"    /// The asynchronous variant of `{m['name']}`.\n    pub async fn {name}_async(&self, request: {rq}{params}, cancel: Option<&Cancellation>) -> Result<{rt}, Error> {{\n        let this = self.clone();\n        cancellable(cancel, move |cancel| this.{name}_impl(request{use}, cancel, true)).await\n    }}\n\n")
 
     def callback_method(self, f: dict, c: dict) -> str:
         name, rq = ident(c["name"]), c["request"]
@@ -183,21 +188,21 @@ class ClassesMixin:
                 reg += f"        if {r}.is_some() {{\n            names.push(\"__ish_{r}\".to_string());\n        }}\n"
             reg += f"        request.{ident(self.member(rq, reg_field)['name'])} = Some(names);\n"
         routes = ("        let mut routes = HashMap::new();\n" if reserved else "        let routes = HashMap::new();\n") + "".join(f"        if let Some(handler) = {r} {{\n            routes.insert(\"__ish_{r}\".to_string(), handler.route());\n        }}\n" for r in reserved)
-        return (doc(f"Runs the host callback entry point `{c['entry']}`.", "    ") + f"    fn {name}_impl(&self, request: {rq}, handler: ToolHandler{params}, cancel: Option<&CancellationToken>, allow_async: bool) -> Result<{rt}, Error> {{\n        let mut request = request;\n{fills}{reg}{routes}"
+        return (doc(f"Runs the host callback entry point `{c['entry']}`.", "    ") + f"    fn {name}_impl(&self, request: {rq}, handler: ToolHandler{params}, cancel: Option<&Cancellation>, allow_async: bool) -> Result<{rt}, Error> {{\n        let mut request = request;\n{fills}{reg}{routes}"
                 f"        let response: {self.resp_ty(c['response'])} = decode(self.client.run_entry_call({json.dumps(completion)}, encode_value(&request)?, Some(handler.route()), routes, cancel, allow_async, 0)?)?;\n        {extract}\n    }}\n\n"
-                f"    /// `{c['name']}`: the request, the host handler that serves every callback and the cancellation primitive.\n    pub fn {name}(&self, request: {rq}, handler: ToolHandler{params}, cancel: Option<&CancellationToken>) -> Result<{rt}, Error> {{\n        self.{name}_impl(request, handler{use}, cancel, false)\n    }}\n\n"
-                f"    /// The asynchronous variant of `{c['name']}`.\n    pub async fn {name}_async(&self, request: {rq}, handler: ToolHandler{params}, cancel: Option<CancellationToken>) -> Result<{rt}, Error> {{\n        let this = self.clone();\n        blocking(move || this.{name}_impl(request, handler{use}, cancel.as_ref(), true)).await\n    }}\n\n")
+                f"    /// `{c['name']}`: the request, the host handler that serves every callback and the cancellation primitive.\n    pub fn {name}(&self, request: {rq}, handler: ToolHandler{params}, cancel: Option<&Cancellation>) -> Result<{rt}, Error> {{\n        self.{name}_impl(request, handler{use}, cancel, false)\n    }}\n\n"
+                f"    /// The asynchronous variant of `{c['name']}`.\n    pub async fn {name}_async(&self, request: {rq}, handler: ToolHandler{params}, cancel: Option<&Cancellation>) -> Result<{rt}, Error> {{\n        let this = self.clone();\n        cancellable(cancel, move |cancel| this.{name}_impl(request, handler{use}, cancel, true)).await\n    }}\n\n")
 
     def dynamic_method(self, f: dict, m: dict) -> str:
         name, rq = ident(m["name"]), m["request"]
         rt, extract = self.result_type(m["response"], m["result"])
         fills = "\n        ".join(self.fills(rq, {}, f))
         fills = ("        " + fills + "\n") if fills else ""
-        return (doc(f"Runs `{m['op']}` with one host handler per registered name (the names `register` answered).", "    ") + f"    fn {name}_impl(&self, request: {rq}, handlers: BTreeMap<String, ToolHandler>, cancel: Option<&CancellationToken>, allow_async: bool) -> Result<{rt}, Error> {{\n{"        let mut request = request;" + chr(10) if fills else ""}{fills}"
+        return (doc(f"Runs `{m['op']}` with one host handler per registered name (the names `register` answered).", "    ") + f"    fn {name}_impl(&self, request: {rq}, handlers: BTreeMap<String, ToolHandler>, cancel: Option<&Cancellation>, allow_async: bool) -> Result<{rt}, Error> {{\n{"        let mut request = request;" + chr(10) if fills else ""}{fills}"
                 f"        let names: Vec<String> = handlers.keys().cloned().collect();\n        let routes = handlers.into_iter().map(|(k, h)| (k, h.route())).collect();\n"
                 f"        let response: {self.resp_ty(m['response'])} = decode(self.client.run_handlers({json.dumps(m['op'])}, encode_value(&request)?, names, routes, cancel, allow_async)?)?;\n        {extract}\n    }}\n\n"
-                f"    /// `{m['name']}`: the request, the handlers by registered name and the cancellation primitive.\n    pub fn {name}(&self, request: {rq}, handlers: BTreeMap<String, ToolHandler>, cancel: Option<&CancellationToken>) -> Result<{rt}, Error> {{\n        self.{name}_impl(request, handlers, cancel, false)\n    }}\n\n"
-                f"    /// The asynchronous variant of `{m['name']}`.\n    pub async fn {name}_async(&self, request: {rq}, handlers: BTreeMap<String, ToolHandler>, cancel: Option<CancellationToken>) -> Result<{rt}, Error> {{\n        let this = self.clone();\n        blocking(move || this.{name}_impl(request, handlers, cancel.as_ref(), true)).await\n    }}\n\n")
+                f"    /// `{m['name']}`: the request, the handlers by registered name and the cancellation primitive.\n    pub fn {name}(&self, request: {rq}, handlers: BTreeMap<String, ToolHandler>, cancel: Option<&Cancellation>) -> Result<{rt}, Error> {{\n        self.{name}_impl(request, handlers, cancel, false)\n    }}\n\n"
+                f"    /// The asynchronous variant of `{m['name']}`.\n    pub async fn {name}_async(&self, request: {rq}, handlers: BTreeMap<String, ToolHandler>, cancel: Option<&Cancellation>) -> Result<{rt}, Error> {{\n        let this = self.clone();\n        cancellable(cancel, move |cancel| this.{name}_impl(request, handlers, cancel, true)).await\n    }}\n\n")
 
     def graph_methods(self, f: dict) -> str:
         g = f["graph"]
@@ -212,16 +217,16 @@ class ClassesMixin:
         return (f"    /// Validates a graph definition or a graph builder handle (`{g['validate_op']}`).\n    pub fn validate_graph(&self, request: {vrq}) -> Result<{vrs}, Error> {{\n        let mut request = request;\n{vfills}"
                 f"        self.client.call({json.dumps(g['validate_op'])}, &request)\n    }}\n\n"
                 f"    /// The asynchronous variant of `validate_graph`.\n    pub async fn validate_graph_async(&self, request: {vrq}) -> Result<{vrs}, Error> {{\n        let this = self.clone();\n        blocking(move || this.validate_graph(request)).await\n    }}\n\n"
-                f"    fn run_graph_impl(&self, request: {rq}, handlers: BTreeMap<String, ToolHandler>, fallback: Option<ToolHandler>, cancel: Option<&CancellationToken>, allow_async: bool) -> Result<{rs}, Error> {{\n        let mut request = request;\n{fills}"
+                f"    fn run_graph_impl(&self, request: {rq}, handlers: BTreeMap<String, ToolHandler>, fallback: Option<ToolHandler>, cancel: Option<&Cancellation>, allow_async: bool) -> Result<{rs}, Error> {{\n        let mut request = request;\n{fills}"
                 f"        if fallback.is_none() {{\n            request.{ident(reg['name'])} = Some(handlers.keys().cloned().collect());\n        }}\n"
                 f"        let routes = handlers.into_iter().map(|(k, h)| (k, h.route())).collect();\n"
                 f"        decode(self.client.run_entry_call({json.dumps(completion)}, encode_value(&request)?, fallback.map(|h| h.route()), routes, cancel, allow_async, 0)?)\n    }}\n\n"
-                f"    /// Runs the graph with one step handler per node handler name, an optional fallback handler and the cancellation primitive.\n    pub fn run_graph(&self, request: {rq}, handlers: BTreeMap<String, ToolHandler>, fallback: Option<ToolHandler>, cancel: Option<&CancellationToken>) -> Result<{rs}, Error> {{\n        self.run_graph_impl(request, handlers, fallback, cancel, false)\n    }}\n\n"
-                f"    /// The asynchronous variant of `run_graph`.\n    pub async fn run_graph_async(&self, request: {rq}, handlers: BTreeMap<String, ToolHandler>, fallback: Option<ToolHandler>, cancel: Option<CancellationToken>) -> Result<{rs}, Error> {{\n        let this = self.clone();\n        blocking(move || this.run_graph_impl(request, handlers, fallback, cancel.as_ref(), true)).await\n    }}\n\n")
+                f"    /// Runs the graph with one step handler per node handler name, an optional fallback handler and the cancellation primitive.\n    pub fn run_graph(&self, request: {rq}, handlers: BTreeMap<String, ToolHandler>, fallback: Option<ToolHandler>, cancel: Option<&Cancellation>) -> Result<{rs}, Error> {{\n        self.run_graph_impl(request, handlers, fallback, cancel, false)\n    }}\n\n"
+                f"    /// The asynchronous variant of `run_graph`.\n    pub async fn run_graph_async(&self, request: {rq}, handlers: BTreeMap<String, ToolHandler>, fallback: Option<ToolHandler>, cancel: Option<&Cancellation>) -> Result<{rs}, Error> {{\n        let this = self.clone();\n        cancellable(cancel, move |cancel| this.run_graph_impl(request, handlers, fallback, cancel, true)).await\n    }}\n\n")
 
     def facades_rs(self) -> str:
         head = (BANNER + "#![allow(clippy::all, missing_docs)]\n\nuse crate::client::%%CLIENT%%;\nuse crate::error::Error;\nuse crate::handlers::ToolHandler;\n"
-                "use crate::runtime::{blocking, decode, encode_value, CancellationToken, Float, HandleCell, Json};\nuse crate::types::*;\nuse std::collections::{BTreeMap, HashMap};\nuse std::sync::Arc;\n\n")
+                "use crate::runtime::{blocking, cancellable, decode, encode_value, handle_of, Cancellation, HandleCell, Json};\nuse crate::types::*;\nuse std::collections::{BTreeMap, HashMap};\nuse std::sync::Arc;\n\n")
         return head + "".join(self.facade_rs(f) for f in self.d["facades"].values())
 
     # ---- entry classes (fleet, HTTP server), the persistence connector and the agent entry points ----
@@ -233,7 +238,7 @@ class ClassesMixin:
         creator_resp = c["response"]
         handle_field = self.member(creator_resp, "handle")
         handle_expr = ("response.handle.clone()" if not self.field_ty(self.T[creator_resp], handle_field)[1] else
-                       'response.handle.clone().ok_or_else(|| Error::library("the open call answered no handle"))?')
+                       'handle_of(response.handle.clone())?')
         owner = {"handle_field": "handle", "constructor_fields": [], "request_defaults": []}
         methods = []
         for m in c["methods"]:
@@ -244,16 +249,13 @@ class ClassesMixin:
             methods.append(doc(m["doc"], "    ") + f"    pub fn {ident(m['name'])}(&self, request: {rq}) -> Result<{rt}, Error> {{\n        let mut request = request;\n{fills}"
                            f"        let response: {self.resp_ty(m['response'])} = self.client.call({json.dumps(m['op'])}, &request)?;\n        {extract}\n    }}\n\n"
                            f"    /// The asynchronous variant of `{m['name']}`.\n    pub async fn {ident(m['name'])}_async(&self, request: {rq}) -> Result<{rt}, Error> {{\n        let this = self.clone();\n        blocking(move || this.{ident(m['name'])}(request)).await\n    }}\n\n")
-        fixed = ""
-        if h.get("fixed"):
-            fixed = f"        handlers.keys().find(|name| ![{', '.join(json.dumps(x) for x in h['fixed'])}].contains(&name.as_str())).map(|name| require(\"handler\", \"not_registered\", Some(name))).map_or(Ok(()), Err)?;\n"
         return (doc(c["doc"]) + f"#[derive(Clone)]\npub struct {n} {{\n    client: %%CLIENT%%,\n    handle: Arc<HandleCell>,\n    opened: Arc<{creator_resp}>,\n}}\n\n"
                 f"impl {n} {{\n    /// The open call's answer, as Rust gave it (an HTTP server: its host, port, max_body_bytes and public_base_url).\n    pub fn opened(&self) -> &{creator_resp} {{\n        &self.opened\n    }}\n\n    /// The handle of the opened object.\n    pub fn handle_id(&self) -> Result<&str, Error> {{\n        self.handle.id()\n    }}\n\n"
                 f"    /// Releases the handle (`handle.close`); Rust ends the host session with its closed notice. Idempotent.\n    pub fn close(&self) -> Result<(), Error> {{\n        self.handle.close()\n    }}\n\n"
                 f"    /// The asynchronous variant of `close`.\n    pub async fn close_async(&self) -> Result<(), Error> {{\n        let this = self.clone();\n        blocking(move || this.close()).await\n    }}\n\n"
                 + "".join(methods).rstrip() + "\n}\n\n"
-                f"impl %%CLIENT%% {{\n    /// {c['doc']} The handlers' names are the request's `{h['names_field']}`.\n    pub fn {c['open']}(&self, request: {c['request']}, handlers: BTreeMap<String, ToolHandler>) -> Result<{n}, Error> {{\n        self.require_open()?;\n        let mut request = request;\n{fixed}"
-                f"        request.{ident(names_field['name'])} = Some(handlers.keys().filter(|k| ![{', '.join(json.dumps(x) for x in h.get('unlisted', []))}].contains(&k.as_str())).map(|k| {names_ty}::from(k.as_str())).collect());\n"
+                f"impl %%CLIENT%% {{\n    /// {c['doc']} The handlers' names are the request's `{h['names_field']}`.\n    pub fn {c['open']}(&self, request: {c['request']}, handlers: BTreeMap<String, ToolHandler>) -> Result<{n}, Error> {{\n        self.require_open()?;\n        let mut request = request;\n"
+                f"        request.{ident(names_field['name'])} = Some(handlers.keys().filter(|k| ![{', '.join(json.dumps(x) for x in h.get('unlisted', []))}].contains(&&k[..])).map(|k| {names_ty}::from(k.to_string())).collect());\n"
                 f"        let session = Session::new(HashMap::new(), Some(ToolHandler::table(handlers)), true, vec![{json.dumps(c['close_notice'])}.to_string()]);\n"
                 f"        let data = open_retained(ish_core::ffi::{c['entry']}, &encode(&request)?, session, 0)?;\n"
                 f"        let response: {creator_resp} = decode(data)?;\n        let id = {handle_expr};\n"
@@ -267,9 +269,9 @@ class ClassesMixin:
         return (f"impl %%CLIENT%% {{\n    /// {c['doc']}\n    pub fn {c['open']}(&self, request: {rq}, storage: StorageHandler, storage_close: Option<StorageCloseHandler>) -> Result<PersistenceStore, Error> {{\n        self.require_open()?;\n"
                 f"        let mut routes = HashMap::new();\n        routes.insert(\"__ish_storage\".to_string(), storage.route());\n"
                 f"        let session = Session::new(routes, None, true, vec![{json.dumps(c['close_notice'])}.to_string()]);\n"
-                f"        if let Some(close) = storage_close {{\n            session.on_closed(Box::new(move || {{\n                let _ = close.work(CancellationToken::new());\n            }}));\n        }}\n"
+                f"        if let Some(close) = storage_close {{\n            session.on_closed(Box::new(move || {{\n                run_work(close.work(None));\n            }}));\n        }}\n"
                 f"        let data = open_retained(ish_core::ffi::{c['entry']}, &encode(&request)?, session, 0)?;\n"
-                f"        let response: {resp} = decode(data)?;\n        let id = {'response.handle.clone()' if not self.field_ty(self.T[resp], self.member(resp, 'handle'))[1] else 'response.handle.clone().ok_or_else(|| Error::library(\"the open call answered no handle\"))?'};\n"
+                f"        let response: {resp} = decode(data)?;\n        let id = {'response.handle.clone()' if not self.field_ty(self.T[resp], self.member(resp, 'handle'))[1] else 'handle_of(response.handle.clone())?'};\n"
                 f"        Ok(PersistenceStore::attach(self, id))\n    }}\n\n"
                 f"    /// The asynchronous variant of `{c['open']}`.\n    pub async fn {c['open']}_async(&self, request: {rq}, storage: StorageHandler, storage_close: Option<StorageCloseHandler>) -> Result<PersistenceStore, Error> {{\n        let client = self.clone();\n        blocking(move || client.{c['open']}(request, storage, storage_close)).await\n    }}\n}}\n\n")
 
@@ -287,51 +289,61 @@ use crate::handlers::*;
 use crate::runtime::*;
 use crate::types::*;
 use std::collections::{BTreeMap, HashMap};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// The host primitives (tools, then workflows, then host subagents) as the facts `agent.request.compose` takes.
 fn host_primitives(handlers: &AgentHandlers) -> Vec<Json> {
-    let tools = handlers.tools.iter().map(|t| serde_json::json!({"kind": "tool", "name": t.descriptor.name, "has_executor": true, "descriptor": t.descriptor}));
-    let workflows = handlers.workflows.iter().map(|w| serde_json::json!({"kind": "workflow", "name": w.descriptor.name, "has_executor": true, "descriptor": w.descriptor}));
-    let subagents = handlers.host_subagents.iter().map(|s| serde_json::json!({"kind": "host_subagent", "name": s.descriptor.name, "has_executor": true, "descriptor": s.descriptor}));
-    tools.chain(workflows).chain(subagents).collect()
+    let tools = handlers.tools.iter().map(|t| serde_json::json!({"kind": "tool", "name": t.descriptor.as_ref().and_then(|d| d.name.clone()), "has_executor": t.handler.is_some(), "descriptor": t.descriptor}));
+    let workflows = handlers.workflows.iter().map(|w| serde_json::json!({"kind": "workflow", "name": w.descriptor.as_ref().and_then(|d| d.name.clone()), "has_executor": w.handler.is_some(), "descriptor": w.descriptor}));
+    let subagents = handlers.host_subagents.iter().map(|s| serde_json::json!({"kind": "host_subagent", "name": s.descriptor.as_ref().and_then(|d| d.name.clone()), "has_executor": s.handler.is_some(), "descriptor": s.descriptor}));
+    tools.chain(workflows).chain(subagents).map(present).collect()
+}
+
+/// The members of an object that are given: an unset member is absent on the wire, never null.
+fn present(value: Json) -> Json {
+    match value {
+        Json::Object(members) => Json::Object(members.into_iter().filter(|(_, member)| !member.is_null()).collect()),
+        other => other,
+    }
 }
 
 /// The model arguments the host provides itself.
-fn model_arguments(request: &AgentRunRequest, handlers: &AgentHandlers) -> Vec<Json> {
+fn model_arguments(_request: &AgentRunRequest, handlers: &AgentHandlers) -> Vec<Json> {
     [("model_provider", handlers.model.is_some()), ("draft_model_provider", handlers.draft_model.is_some())]
         .into_iter()
         .filter(|(_, given)| *given)
-        .map(|(field, _)| serde_json::json!({"field": field, "host_provider": true, "config": request.model.is_some()}))
+        .map(|(field, _)| serde_json::json!({"field": field, "host_provider": true}))
         .collect()
 }
 
 /// The host facts of `agent.request.compose`: what the host provides, never what to do with it.
 fn host_facts(request: &AgentRunRequest, handlers: &AgentHandlers) -> Result<Json, Error> {
-    let arguments = model_arguments(request, handlers);
-    let given = !arguments.is_empty();
-    let hooks = (!handlers.host_persistence.is_empty()).then(|| serde_json::json!(handlers.host_persistence.keys().collect::<Vec<_>>()));
-    let options = given.then(|| encode_value(&request.model)).transpose()?;
     let facts = [
-        ("primitives", Some(Json::Array(host_primitives(handlers)))),
-        ("persistence_hooks", hooks),
-        ("model_arguments", given.then(|| Json::Array(arguments))),
-        ("model_provider_options", options),
+        ("primitives", Json::Array(host_primitives(handlers))),
+        ("persistence_hooks", serde_json::json!(handlers.host_persistence.keys().collect::<Vec<_>>())),
+        ("model_arguments", Json::Array(model_arguments(request, handlers))),
+        ("model_provider_options", encode_value(&request.model)?),
     ];
-    Ok(Json::Object(facts.into_iter().filter_map(|(key, value)| value.map(|value| (key.to_string(), value))).collect()))
+    Ok(Json::Object(facts.into_iter().filter(|(_, value)| !value.is_null()).map(|(key, value)| (key.to_string(), value)).collect()))
 }
 
 /// The routes of the host tools, workflows and host subagents, named in the order Rust's answer gives.
 fn primitive_routes(handlers: &AgentHandlers, order: &[String]) -> HashMap<String, Route> {
     let table = handlers.tools.iter().map(|t| t.handler.clone()).chain(handlers.workflows.iter().map(|w| w.handler.clone())).chain(handlers.host_subagents.iter().map(|s| s.handler.clone()));
     let served = handlers.tools.len() + handlers.workflows.len();
-    let named: Vec<(bool, String, ToolHandler)> = table.zip(order.iter()).enumerate().map(|(index, (handler, name))| (index < served, name.clone(), handler)).collect();
+    let table: Vec<Option<ToolHandler>> = table.collect();
+    // a primitive without a handler has no callback registered: Rust answers its not-registered error when it is called
+    let named: Vec<(bool, String, ToolHandler)> = order.iter().enumerate().filter_map(|(index, name)| table.get(index).and_then(|handler| handler.clone()).map(|handler| (index < served, name.clone(), handler))).collect();
     let mut routes: HashMap<String, Route> = named.iter().filter(|row| row.0).map(|row| (row.1.clone(), row.2.clone().route())).collect();
     let subagents: BTreeMap<String, ToolHandler> = named.iter().filter(|row| !row.0).map(|row| (row.1.clone(), row.2.clone())).collect();
-    let subagent = (!subagents.is_empty()).then(|| ("__ish_host_subagent".to_string(), ToolHandler::selected(subagents, "subagent_name", "subagent")));
-    let persistence = (!handlers.host_persistence.is_empty()).then(|| ("__ish_host_persistence".to_string(), ToolHandler::selected(handlers.host_persistence.clone(), "hook", "host_persistence")));
-    routes.extend(subagent.into_iter().chain(persistence));
+    for (callback, route) in [
+        (subagents.iter().next().map(|_| "__ish_host_subagent"), ToolHandler::selected(subagents, "subagent_name", "subagent")),
+        (handlers.host_persistence.iter().next().map(|_| "__ish_host_persistence"), ToolHandler::selected(handlers.host_persistence.clone(), "hook", "host_persistence")),
+    ] {
+        if let Some(callback) = callback {
+            routes.insert(callback.to_string(), route);
+        }
+    }
     routes
 }
 
@@ -349,13 +361,13 @@ impl %%CLIENT%% {
     /// Reports the handlers' facts to `agent.request.compose` and builds the table of handlers Rust's answer names.
     fn compose_agent(&self, request: &AgentRunRequest, handlers: &AgentHandlers) -> Result<(Json, HashMap<String, Route>, u32), Error> {
         let composed: Json = self.call_value("agent.request.compose", &serde_json::json!({"request": request, "host": host_facts(request, handlers)?}))?;
-        let order: Vec<String> = composed["primitive_order"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
+        let order: Vec<String> = decode(composed["primitive_order"].clone())?;
         let mut routes = primitive_routes(handlers, &order);
         let mask = handler_routes(handlers, &mut routes);
         Ok((composed["request"].clone(), routes, mask))
     }
 
-    fn agent_run_impl(&self, request: AgentRunRequest, handlers: AgentHandlers, cancel: Option<&CancellationToken>, allow_async: bool) -> Result<AgentRunResponse, Error> {
+    fn agent_run_impl(&self, request: AgentRunRequest, handlers: AgentHandlers, cancel: Option<&Cancellation>, allow_async: bool) -> Result<AgentRunResponse, Error> {
         self.require_open()?;
         let (composed, mut routes, mut mask) = self.compose_agent(&request, &handlers)?;
         if let Some(stream) = &handlers.stream {
@@ -366,48 +378,47 @@ impl %%CLIENT%% {
     }
 
     /// Runs the agent (`agent.run`): the request, the handlers and the cancellation primitive.
-    pub fn agent_run(&self, request: AgentRunRequest, handlers: AgentHandlers, cancel: Option<&CancellationToken>) -> Result<AgentRunResponse, Error> {
+    pub fn agent_run(&self, request: AgentRunRequest, handlers: AgentHandlers, cancel: Option<&Cancellation>) -> Result<AgentRunResponse, Error> {
         self.agent_run_impl(request, handlers, cancel, false)
     }
 
     /// The asynchronous variant of `agent_run`.
-    pub async fn agent_run_async(&self, request: AgentRunRequest, handlers: AgentHandlers, cancel: Option<CancellationToken>) -> Result<AgentRunResponse, Error> {
+    pub async fn agent_run_async(&self, request: AgentRunRequest, handlers: AgentHandlers, cancel: Option<&Cancellation>) -> Result<AgentRunResponse, Error> {
         let client = self.clone();
-        blocking(move || client.agent_run_impl(request, handlers, cancel.as_ref(), true)).await
+        cancellable(cancel, move |cancel| client.agent_run_impl(request, handlers, cancel, true)).await
     }
 
-    fn agent_stream_impl(&self, request: AgentRunRequest, handlers: AgentHandlers, cancel: Option<&CancellationToken>, allow_async: bool) -> Result<AgentStream, Error> {
+    fn agent_stream_impl(&self, request: AgentRunRequest, handlers: AgentHandlers, cancel: Option<&Cancellation>, allow_async: bool) -> Result<AgentStream, Error> {
         self.require_open()?;
         let opened: AgentStreamOpenResponse = self.call("agent.stream.open", &AgentStreamOpenRequest::default())?;
-        let id = opened.stream.clone();
+        let id = handle_of(opened.stream.clone())?;
         let (mut composed, routes, mask) = self.compose_agent(&request, &handlers)?;
         composed["stream_handle"] = Json::String(id.clone());
         let session = Session::new(routes, None, allow_async, Vec::new());
-        let token = NativeToken::new(cancel);
-        let receiver = spawn_entry("ish_ffi_agent_run_completion_v2", &encode(&composed)?, &session, &token, 0, mask)?;
-        Ok(AgentStream { client: self.clone(), stream: Arc::new(HandleCell::of_subject(id, "stream")), _session: session, _token: Arc::new(token), _done: Arc::new(Mutex::new(Some(receiver))), ended: Arc::new(AtomicBool::new(false)), pending: Arc::new(Mutex::new(None)) })
+        let receiver = spawn_entry("ish_ffi_agent_run_completion_v2", &encode(&composed)?, &session, cancel, 0, call_mask(mask, allow_async))?;
+        Ok(AgentStream { client: self.clone(), stream: Arc::new(HandleCell::of_subject(id, "stream")), _session: session, _done: Arc::new(Mutex::new(Some(receiver))), pending: Arc::new(Mutex::new(None)) })
     }
 
     /// Starts an agent stream (`agent.stream.open` and the run entry point); the run starts with the first pull.
-    pub fn agent_stream(&self, request: AgentRunRequest, handlers: AgentHandlers, cancel: Option<&CancellationToken>) -> Result<AgentStream, Error> {
+    pub fn agent_stream(&self, request: AgentRunRequest, handlers: AgentHandlers, cancel: Option<&Cancellation>) -> Result<AgentStream, Error> {
         self.agent_stream_impl(request, handlers, cancel, false)
     }
 
     /// The asynchronous variant of `agent_stream`.
-    pub async fn agent_stream_async(&self, request: AgentRunRequest, handlers: AgentHandlers, cancel: Option<CancellationToken>) -> Result<AgentStream, Error> {
+    pub async fn agent_stream_async(&self, request: AgentRunRequest, handlers: AgentHandlers, cancel: Option<&Cancellation>) -> Result<AgentStream, Error> {
         let client = self.clone();
-        blocking(move || client.agent_stream_impl(request, handlers, cancel.as_ref(), true)).await
+        cancellable(cancel, move |cancel| client.agent_stream_impl(request, handlers, cancel, true)).await
     }
 
     /// Runs one completion entry point with the handlers given (a route per callback name, an optional fallback).
-    pub(crate) fn run_entry_call(&self, entry: &str, payload: Json, fallback: Option<Route>, routes: HashMap<String, Route>, cancel: Option<&CancellationToken>, allow_async: bool, mask: u32) -> Result<Json, Error> {
+    pub(crate) fn run_entry_call(&self, entry: &str, payload: Json, fallback: Option<Route>, routes: HashMap<String, Route>, cancel: Option<&Cancellation>, allow_async: bool, mask: u32) -> Result<Json, Error> {
         self.require_open()?;
         let session = Session::new(routes, fallback, allow_async, Vec::new());
-        run_entry(entry, &encode(&payload)?, session, cancel, 0, mask)
+        run_entry(entry, &encode(&payload)?, session, cancel, 0, call_mask(mask, allow_async))
     }
 
     /// Runs an operation through `ish_ffi_call_with_completion_handlers` with the named handlers.
-    pub(crate) fn run_handlers(&self, operation: &str, mut payload: Json, names: Vec<String>, routes: HashMap<String, Route>, cancel: Option<&CancellationToken>, allow_async: bool) -> Result<Json, Error> {
+    pub(crate) fn run_handlers(&self, operation: &str, mut payload: Json, names: Vec<String>, routes: HashMap<String, Route>, cancel: Option<&Cancellation>, allow_async: bool) -> Result<Json, Error> {
         payload["registered_handlers"] = serde_json::json!(names);
         self.run_entry_call("ish_ffi_call_with_completion_handlers", serde_json::json!({"operation": operation, "payload": payload}), None, routes, cancel, allow_async, 0)
     }
@@ -419,9 +430,7 @@ pub struct AgentStream {
     client: %%CLIENT%%,
     stream: Arc<HandleCell>,
     _session: Arc<Session>,
-    _token: Arc<NativeToken>,
     _done: Arc<Mutex<Option<std::sync::mpsc::Receiver<String>>>>,
-    ended: Arc<AtomicBool>,
     pending: Arc<Mutex<Option<Pending>>>,
 }
 
@@ -429,10 +438,13 @@ impl AgentStream {
     /// Takes the next event; None at the end (`agent.stream.advance`).
     #[allow(clippy::should_implement_trait)]
     pub fn next(&self) -> Result<Option<""" + self.rty(stream_resp["type"]) + """>, Error> {
-        let response: AgentStreamAdvanceResponse = self.client.call("agent.stream.advance", &AgentStreamAdvanceRequest { stream: Some(self.stream.id()?.to_string()), ..Default::default() })?;
-        if response.event.is_none() {
-            self.ended.store(true, Ordering::SeqCst);
+        let id = self.stream.id()?.to_string();
+        let response: Result<AgentStreamAdvanceResponse, Error> = self.client.call("agent.stream.advance", &AgentStreamAdvanceRequest { stream: Some(id), ..AgentStreamAdvanceRequest::default() }).map_err(|error| error.with_cause(&self._session));
+        // The end of the stream (its last event or its error) releases what the call held.
+        if response.as_ref().map_or(true, |response| response.event.is_none()) {
+            self._session.end();
         }
+        let response = response?;
         Ok(response.event)
     }
 
@@ -444,7 +456,7 @@ impl AgentStream {
 
     /// Adds `n` to the outstanding demand (`agent.stream.demand`).
     pub fn request(&self, n: i64) -> Result<AgentStreamDemandResponse, Error> {
-        self.client.call("agent.stream.demand", &AgentStreamDemandRequest { stream: Some(self.stream.id()?.to_string()), n: Some(n), ..Default::default() })
+        self.client.call("agent.stream.demand", &AgentStreamDemandRequest { stream: Some(self.stream.id()?.to_string()), n: Some(n), ..AgentStreamDemandRequest::default() })
     }
 
     /// The asynchronous variant of `request`.
@@ -455,7 +467,9 @@ impl AgentStream {
 
     /// Waits for the run and returns its response; None after an early stop (`agent.stream.result`).
     pub fn result(&self) -> Result<Option<AgentRunResponse>, Error> {
-        let response: Json = self.client.call("agent.stream.result", &AgentStreamResultRequest { stream: Some(self.stream.id()?.to_string()), ..Default::default() })?;
+        let response = self.client.call::<_, Json>("agent.stream.result", &AgentStreamResultRequest { stream: Some(self.stream.id()?.to_string()), ..AgentStreamResultRequest::default() }).map_err(|error| error.with_cause(&self._session));
+        self._session.end();
+        let response = response?;
         match response.get("result") {
             None | Some(Json::Null) => Ok(None),
             Some(value) => decode(value.clone()).map(Some),
@@ -470,10 +484,13 @@ impl AgentStream {
 
     /// Stops the stream early and releases it (`agent.stream.close`, `handle.close`). Idempotent.
     pub fn close(&self) -> Result<(), Error> {
-        if let Ok(id) = self.stream.id() {
-            let _: AgentStreamCloseResponse = self.client.call("agent.stream.close", &AgentStreamCloseRequest { stream: Some(id.to_string()), ..Default::default() })?;
-        }
-        self.stream.close()
+        let stop = match self.stream.id() {
+            Ok(id) => self.client.call::<_, AgentStreamCloseResponse>("agent.stream.close", &AgentStreamCloseRequest { stream: Some(id.to_string()), ..AgentStreamCloseRequest::default() }).map(|_| ()),
+            Err(_) => Ok(()),
+        };
+        let release = self.stream.close();
+        self._session.end();
+        stop.and(release)
     }
 
     /// The asynchronous variant of `close`.
@@ -487,9 +504,6 @@ impl Iterator for AgentStream {
     type Item = Result<""" + self.rty(stream_resp["type"]) + """, Error>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        if self.ended.load(Ordering::SeqCst) {
-            return None;
-        }
         AgentStream::next(self).transpose()
     }
 }
@@ -500,10 +514,7 @@ impl futures::Stream for AgentStream {
 
     fn poll_next(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<Option<Self::Item>> {
         let this = self.get_mut();
-        if this.ended.load(Ordering::SeqCst) {
-            return std::task::Poll::Ready(None);
-        }
-        let mut slot = this.pending.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut slot = crate::runtime::held(&this.pending);
         let pull = slot.get_or_insert_with(|| {
             let stream = this.clone();
             Box::pin(async move { stream.next_async().await.transpose() })
@@ -520,6 +531,15 @@ type Pending = std::pin::Pin<Box<dyn std::future::Future<Output = Option<Result<
 
 """ + classes + self.connector_rs())
 
+    def ops_rs(self) -> str:
+        """The operation names the runtime asks Rust for, spelled outside the runtime (the runtime itself is operation-agnostic)."""
+        used = {"HOST_STATE_REQUIRE": "host.state.require", "HANDLE_CLOSE": "handle.close"}
+        missing = [v for v in used.values() if v not in self.ops]
+        if missing:
+            raise SystemExit(f"rust emitter: the runtime uses operations the ABI does not have: {missing}")
+        rows = "".join(f"pub(crate) const {k}: &str = {json.dumps(v)};\n" for k, v in used.items())
+        return BANNER + "//! The operation names the runtime asks Rust for.\n\n" + rows
+
     def lib_rs(self) -> str:
         return BANNER + """//! The ISH Harness Rust SDK: the typed public API over the Rust core, generated from the one SDK description
 //! (sdks/generator/describe/api.json). It calls the core's operation dispatcher in-process; there is no C ABI layer.
@@ -530,7 +550,10 @@ mod client;
 mod error;
 mod facades;
 mod handlers;
+mod ops;
 mod runtime;
+#[cfg(test)]
+mod envelope_tests;
 mod types;
 
 pub use agent::*;
@@ -538,6 +561,6 @@ pub use client::{%%CLIENT%%, ClientOptions};
 pub use error::*;
 pub use facades::*;
 pub use handlers::*;
-pub use runtime::{BoxFuture, CancellationToken, Float, Json, ModelChunks};
+pub use runtime::{Cancellation, ModelChunks};
 pub use types::*;
 """

@@ -1,6 +1,6 @@
 {
   "error_codes_spec_version": 1,
-  "description": "Rust-owned catalogue of the stable machine codes in the `code` member of an error envelope ({\"ok\":false,\"error\":...,\"code\":...,\"details\":...}). Hosts classify failures by code and never by message text; the `error` text is Rust's and every SDK uses it verbatim as the message. Each code names its error `type`: SDK generators emit one typed error per type (Go `<type>Error` view and `Err<type>` sentinel, TypeScript `<type>Error`, C# and Java `<type>Exception`, Python `<type>Error`), each a subclass of the SDK's base error carrying `code`, `details` and the message; several codes may share a type, and a type's constructor uses its first code. `python_builtin` (optional) is the Python builtin exception the type's Python class also subclasses (all codes of one type agree). `details` lists the members the envelope's details may carry (all optional; JSON Schema type keywords). `details` is always a JSON object (`{}` when the failure has none). A host error that reports a code carries its own details (any JSON value; an object as given, any other value as {\"value\": <it>}). Every envelope's details may also carry the callback members of host_callback_failed (`callback_details`). ish-core's tests check that every code Rust emits is listed here.",
+  "description": "Rust-owned catalogue of the stable machine codes in the `code` member of an error envelope ({\"ok\":false,\"error\":...,\"code\":...,\"details\":...}). Hosts classify failures by code and never by message text; the `error` text is Rust's and every SDK uses it verbatim as the message. Each code names its error `type`: SDK generators emit one typed error per type (Go `<type>Error` view and `Err<type>` sentinel, TypeScript `<type>Error`, C# and Java `<type>Exception`, Python `<type>Error`), each a subclass of the SDK's base error carrying `code`, `details` and the message; several codes may share a type, and a type's constructor uses its first code. `python_builtin` (optional) is the Python builtin exception the type's Python class also subclasses (all codes of one type agree). `details` lists the members the envelope's details may carry (JSON Schema type keywords). `required` (optional) lists the members every envelope of that code carries, with a value of the listed type: Rust's own raise sites always send them, so every SDK types them non-optional (a typed constructor takes them, and typed details are absent when an error lacks one). A member that only names which Rust path raised the error (`kind`, `error_class`, `resolution`, `access`) or that a legitimate raiser omits stays optional, and so does every member of a code Rust does not always send. A class that has several codes requires only the members every one of its codes requires. Every failure envelope Rust produces carries `error` (non-empty), `code` (a non-empty string: `unclassified_error` when Rust has no more specific one) and `details` (always a JSON object, `{}` when the failure has none), so no host defaults or type-checks them; ish_ffi_envelope_normalize applies the same rule to answer text that crossed the boundary, and ish_ffi_error_details answers typed_details. A host error that reports a code carries its own details (any JSON value; an object as given, any other value as {\"value\": <it>}). Every envelope's details may also carry the callback members of host_callback_failed (`callback_details`). ish-core's tests check that every code Rust emits is listed here. `host_codes` lists the failures an SDK raises itself, without Rust having produced them (the native library is missing, already loaded or of the wrong ABI; a NULL, malformed or non-envelope native answer; a NUL byte in a string; a value that cannot be encoded or decoded). Each has the same code, type, message and details in every SDK: `message` is a template whose `{name}` placeholders are the entry's required details members; the SDK renders it, and never adds a host library's own text to it (that text is the error's cause). Only a failure that happens before the library loads is decided by the SDK's loader; the ABI rule is Rust's (ish_ffi_abi_check answers library_abi_mismatch). An unknown code in a native failure answer is the base error carrying that code, Rust's message verbatim and its details. typed_details has one rule: each documented member is read alone (present with its JSON kind, else absent; an integer is a number without a fraction and a boolean is never a number), a class with required members answers absent unless every required member is present, and it never throws.",
   "callback_details": {
     "callback_id": {
       "type": "integer",
@@ -27,13 +27,17 @@
           "type": "string"
         },
         "reason": {
-          "type": "string"
+          "type": "string",
+          "description": "Why approval is needed. Always sent: a run paused by Rust's approval gate, a workflow step and a host tool that raised the SDK's ApprovalRequired error all carry it."
         },
         "snapshot_id": {
-          "type": "string"
+          "type": "string",
+          "description": "The id of the paused run's snapshot. Sent when Rust paused the run; a host-raised approval (a host tool raising ApprovalRequired) legitimately omits it, so it is optional."
         },
         "action": {
-          "type": "object"
+          "type": "object",
+          "x-ish-type": "ToolInvocation",
+          "description": "The tool call the run paused on, as an approved_actions entry (name, arguments and the model's call id). Sent when Rust paused the run; a host-raised approval legitimately omits it, so it is optional."
         },
         "history": {
           "type": "array"
@@ -57,7 +61,10 @@
             "null"
           ]
         }
-      }
+      },
+      "required": [
+        "reason"
+      ]
     },
     "budget_exceeded": {
       "type": "BudgetExceeded",
@@ -75,7 +82,12 @@
         "total_cost_usd": {
           "type": "number"
         }
-      }
+      },
+      "required": [
+        "reason",
+        "total_tokens",
+        "total_cost_usd"
+      ]
     },
     "guardrail_violation": {
       "type": "GuardrailViolation",
@@ -94,7 +106,12 @@
         "message": {
           "type": "string"
         }
-      }
+      },
+      "required": [
+        "stage",
+        "violation_type",
+        "message"
+      ]
     },
     "guardrail_configuration": {
       "type": "GuardrailConfiguration",
@@ -107,7 +124,10 @@
         "message": {
           "type": "string"
         }
-      }
+      },
+      "required": [
+        "message"
+      ]
     },
     "cost_configuration": {
       "type": "CostConfiguration",
@@ -119,7 +139,10 @@
         "message": {
           "type": "string"
         }
-      }
+      },
+      "required": [
+        "message"
+      ]
     },
     "structured_output_configuration": {
       "type": "StructuredOutputConfiguration",
@@ -131,7 +154,10 @@
         "message": {
           "type": "string"
         }
-      }
+      },
+      "required": [
+        "message"
+      ]
     },
     "session_history": {
       "type": "SessionPersistence",
@@ -143,7 +169,10 @@
         "message": {
           "type": "string"
         }
-      }
+      },
+      "required": [
+        "message"
+      ]
     },
     "trace_error": {
       "type": "Trace",
@@ -155,7 +184,10 @@
         "message": {
           "type": "string"
         }
-      }
+      },
+      "required": [
+        "message"
+      ]
     },
     "tool_execution": {
       "type": "ToolExecution",
@@ -167,7 +199,10 @@
         "message": {
           "type": "string"
         }
-      }
+      },
+      "required": [
+        "message"
+      ]
     },
     "tool_dispatch_error": {
       "type": "ToolDispatch",
@@ -191,7 +226,10 @@
         "limit": {
           "type": "integer"
         }
-      }
+      },
+      "required": [
+        "reason"
+      ]
     },
     "model_usage_error": {
       "type": "ModelUsage",
@@ -206,7 +244,11 @@
         "message": {
           "type": "string"
         }
-      }
+      },
+      "required": [
+        "reason",
+        "message"
+      ]
     },
     "model_failure": {
       "type": "ModelFailure",
@@ -218,7 +260,10 @@
         "message": {
           "type": "string"
         }
-      }
+      },
+      "required": [
+        "message"
+      ]
     },
     "checkpoint_error": {
       "type": "Checkpoint",
@@ -233,7 +278,11 @@
         "message": {
           "type": "string"
         }
-      }
+      },
+      "required": [
+        "reason",
+        "message"
+      ]
     },
     "subagent_depth_exceeded": {
       "type": "RecursionDepthExceeded",
@@ -248,7 +297,12 @@
         "chain": {
           "type": "array"
         }
-      }
+      },
+      "required": [
+        "depth",
+        "max_depth",
+        "chain"
+      ]
     },
     "subagent_cycle": {
       "type": "CircularDelegation",
@@ -266,7 +320,12 @@
         "target_agent": {
           "type": "string"
         }
-      }
+      },
+      "required": [
+        "depth",
+        "max_depth",
+        "chain"
+      ]
     },
     "invalid_delegation": {
       "type": "InvalidDelegation",
@@ -281,7 +340,12 @@
         "chain": {
           "type": "array"
         }
-      }
+      },
+      "required": [
+        "depth",
+        "max_depth",
+        "chain"
+      ]
     },
     "host_handle_access_denied": {
       "type": "DataPlanePolicyViolation",
@@ -306,7 +370,13 @@
         "handle": {
           "type": "string"
         }
-      }
+      },
+      "required": [
+        "calling_agent",
+        "target_tool",
+        "resource",
+        "handle"
+      ]
     },
     "data_plane_policy_violation": {
       "type": "DataPlanePolicyViolation",
@@ -322,7 +392,10 @@
         "message": {
           "type": "string"
         }
-      }
+      },
+      "required": [
+        "message"
+      ]
     },
     "source_register_missing": {
       "type": "MissingHandle",
@@ -341,7 +414,11 @@
         "target_tool": {
           "type": "string"
         }
-      }
+      },
+      "required": [
+        "reference",
+        "target_tool"
+      ]
     },
     "missing_handle": {
       "type": "MissingHandle",
@@ -357,7 +434,10 @@
         "message": {
           "type": "string"
         }
-      }
+      },
+      "required": [
+        "message"
+      ]
     },
     "source_register_ambiguous_local": {
       "type": "Ambiguity",
@@ -375,7 +455,11 @@
         "sources": {
           "type": "array"
         }
-      }
+      },
+      "required": [
+        "reference",
+        "sources"
+      ]
     },
     "source_register_ambiguous_inherited": {
       "type": "Ambiguity",
@@ -393,7 +477,11 @@
         "sources": {
           "type": "array"
         }
-      }
+      },
+      "required": [
+        "reference",
+        "sources"
+      ]
     },
     "ambiguity": {
       "type": "Ambiguity",
@@ -408,7 +496,10 @@
         "message": {
           "type": "string"
         }
-      }
+      },
+      "required": [
+        "message"
+      ]
     },
     "source_register_policy_error": {
       "type": "DataPlanePolicy",
@@ -423,7 +514,10 @@
         "message": {
           "type": "string"
         }
-      }
+      },
+      "required": [
+        "message"
+      ]
     },
     "security_policy_violation": {
       "type": "SecurityPolicy",
@@ -445,7 +539,11 @@
         "message": {
           "type": "string"
         }
-      }
+      },
+      "required": [
+        "target_tool",
+        "argument_path"
+      ]
     },
     "stream_cancelled": {
       "type": "Cancelled",
@@ -577,7 +675,7 @@
     "file_not_found": {
       "type": "FileNotFound",
       "python_builtin": "FileNotFoundError",
-      "description": "context.file.read: the artifact does not exist (\"Artifact '<name>' not found.\", repeated in details.message); skills.read_reference: no such reference file (text 'FileNotFoundError: <message>', details.message is the bare message).",
+      "description": "context.file.read: the artifact does not exist (\"Artifact '<name>' not found.\", repeated in details.message); skills.read_reference: no such reference file (the text is the bare message, repeated in details.message).",
       "details": {
         "message": {
           "type": "string"
@@ -587,7 +685,7 @@
     "permission_denied": {
       "type": "PermissionDenied",
       "python_builtin": "PermissionError",
-      "description": "skills.read_reference: the path leaves the skill directory. The error text is 'PermissionError: <message>'; details.message is the bare message.",
+      "description": "skills.read_reference: the path leaves the skill directory. The error text is the bare message, repeated in details.message. As the failure of an agent tool served by a Rust operation, this code ends the run (the tool failure is fatal).",
       "details": {
         "message": {
           "type": "string"
@@ -604,6 +702,173 @@
       "type": "FeatureDisabled",
       "description": "The operation belongs to a cargo feature this ish-core build left out: control_plane.start / control_plane.status / control_plane.stop on a library built without the `server` feature.",
       "details": {}
+    },
+    "unclassified_error": {
+      "type": "Unclassified",
+      "description": "A failure Rust has no more specific code for. Rust sends it so that every failure envelope carries a non-empty `code`; hosts never default it. The error text is Rust's.",
+      "details": {}
+    }
+  },
+  "host_codes": {
+    "library_not_found": {
+      "type": "NativeLibrary",
+      "message": "the ISH native library path {path} is not a file",
+      "description": "The loader was given a native library path that is not an existing regular file: the explicit path given to the client, or ISH_NATIVE_LIBRARY. Raised by an SDK before the native library is loaded.",
+      "details": {
+        "path": {
+          "type": "string",
+          "description": "The explicit path or the value of ISH_NATIVE_LIBRARY that is not a regular file"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "library_already_loaded": {
+      "type": "NativeLibrary",
+      "message": "libish_core is already loaded from {loaded}; a process loads one library (asked for {asked})",
+      "description": "A process loads one native library: a later explicit path naming a different file (by resolved real path) is refused. Raised by an SDK before the native library is loaded.",
+      "details": {
+        "loaded": {
+          "type": "string",
+          "description": "The path the process loaded"
+        },
+        "asked": {
+          "type": "string",
+          "description": "The path the later load asked for"
+        }
+      },
+      "required": [
+        "loaded",
+        "asked"
+      ]
+    },
+    "library_load_failed": {
+      "type": "NativeLibrary",
+      "message": "could not load the ISH native library {path}; set ISH_NATIVE_LIBRARY or pass the library path",
+      "description": "The system loader could not load the library. The operating system's own text is the error's cause, never its message or details, so the message is the same on every platform and in every SDK. Raised by an SDK before the native library is loaded.",
+      "details": {
+        "path": {
+          "type": "string",
+          "description": "The path (or platform file name) that was loaded"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "library_symbol_missing": {
+      "type": "NativeLibrary",
+      "message": "missing ISH native symbol '{symbol}'",
+      "description": "The loaded library does not export an entry point the SDK binds. Raised by an SDK while it binds the library.",
+      "details": {
+        "symbol": {
+          "type": "string",
+          "description": "The missing entry point"
+        }
+      },
+      "required": [
+        "symbol"
+      ]
+    },
+    "library_abi_mismatch": {
+      "type": "NativeLibrary",
+      "message": "unsupported ISH ABI version {found}; this SDK needs major {major}, minor >= {minor}",
+      "description": "The loaded library cannot serve the ABI the SDK was generated for (the major must be equal and the library's minor at least the SDK's). Rust decides: ish_ffi_abi_check(major, minor) answers this error.",
+      "details": {
+        "found": {
+          "type": "string",
+          "description": "The library's ABI version as 0x%08X"
+        },
+        "major": {
+          "type": "integer",
+          "description": "The major the SDK needs"
+        },
+        "minor": {
+          "type": "integer",
+          "description": "The least minor the SDK needs"
+        }
+      },
+      "required": [
+        "found",
+        "major",
+        "minor"
+      ]
+    },
+    "native_null": {
+      "type": "NativeCall",
+      "message": "native call returned NULL",
+      "description": "A native call answered no text (a NULL pointer). Raised by an SDK.",
+      "details": {},
+      "required": []
+    },
+    "spawn_failed": {
+      "type": "NativeCall",
+      "message": "ish_ffi_spawn_completion failed with status {status}",
+      "description": "The native library refused to start a completion-mode call. Raised by an SDK.",
+      "details": {
+        "status": {
+          "type": "integer",
+          "description": "The non-zero status ish_ffi_spawn_completion returned"
+        }
+      },
+      "required": [
+        "status"
+      ]
+    },
+    "envelope_malformed": {
+      "type": "NativeCall",
+      "message": "the native answer is not a valid ISH envelope",
+      "description": "A native answer is not an envelope: not JSON text, not a JSON object, an `ok` that is not a boolean, a failure whose `error` is not a string or whose `code` is neither absent nor a string, or `details` that are neither absent, null nor a JSON object (Rust always sends an object). One rule in every SDK; the parser's own text is never part of the message. Raised by an SDK.",
+      "details": {},
+      "required": []
+    },
+    "nul_byte": {
+      "type": "NativeCall",
+      "message": "a string passed to the native library contains a NUL byte",
+      "description": "An operation name, entry point or payload text holds a NUL character, which the C string ABI cannot carry. Raised by an SDK before the call.",
+      "details": {},
+      "required": []
+    },
+    "no_handle": {
+      "type": "NativeCall",
+      "message": "the call answered no handle",
+      "description": "A call that must answer a handle answered none. Raised by an SDK.",
+      "details": {},
+      "required": []
+    },
+    "state_unexpected": {
+      "type": "NativeCall",
+      "message": "{subject} is {state}",
+      "description": "host.state.require succeeded for a state the host found (it always fails with the state's own code); the SDK reports the state itself. Raised by an SDK.",
+      "details": {
+        "subject": {
+          "type": "string",
+          "description": "The subject the host reported"
+        },
+        "state": {
+          "type": "string",
+          "description": "The state the host reported"
+        }
+      },
+      "required": [
+        "subject",
+        "state"
+      ]
+    },
+    "encode_failed": {
+      "type": "Codec",
+      "message": "a value could not be encoded as JSON",
+      "description": "A request, response or handler result could not be written as JSON. The encoder's own text is the error's cause, never its message or details. Raised by an SDK.",
+      "details": {},
+      "required": []
+    },
+    "decode_failed": {
+      "type": "Codec",
+      "message": "a JSON value does not have the expected type",
+      "description": "JSON text is not valid JSON, or a JSON value does not have the type the SDK expected (a wrong member type, a missing required member of a value Rust answered, a value that matches no variant of a union). The decoder's own text is the error's cause, never its message or details. Raised by an SDK.",
+      "details": {},
+      "required": []
     }
   }
 }

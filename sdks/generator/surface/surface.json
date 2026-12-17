@@ -78,7 +78,8 @@
       "subagent_depth_exceeded",
       "tool_dispatch_error",
       "tool_execution",
-      "trace_error"
+      "trace_error",
+      "unclassified_error"
     ]
   },
   "object_count": 1347,

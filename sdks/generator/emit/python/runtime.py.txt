@@ -20,16 +20,12 @@ from typing import Any, Callable
 
 from . import _native, _ops
 from .cancellation import Cancellation
-from .errors import IshError
+from .errors import IshError, _host_error
 
 Route = Callable[[str, Any, Cancellation, int], Any]
 
 
 # ---- the JSON codec ----------------------------------------------------------------------------------------------
-
-
-def _refuse(reason: str) -> typing.NoReturn:
-    raise IshError._from_envelope({"error": reason, "code": "invalid_argument", "details": {"reason": reason}})
 
 
 def _default(value: Any) -> Any:
@@ -38,14 +34,17 @@ def _default(value: Any) -> Any:
     return json.JSONEncoder().default(value)
 
 
-def _extra(obj: Any, plan: _Plan) -> dict[str, Any]:
-    return (getattr(obj, "extra", None) or {}) if plan.open else {}
+def _extra_members(obj: Any, plan: _Plan) -> dict[str, Any]:
+    """The members an open struct carries beyond its schema."""
+    return obj.extra if plan.open and obj.extra is not None else {}
 
 
 def _struct_wire(obj: Any) -> dict[str, Any]:
     plan = _plan(type(obj))
-    wire = {key: value for attr, key, _hint, required in plan.fields if (value := getattr(obj, attr)) is not None or required}
-    return {**_extra(obj, plan), **wire}
+    wire: dict[str, Any] = {}
+    wire.update(_extra_members(obj, plan))
+    wire.update({key: getattr(obj, attr) for attr, key, _hint in plan.fields if getattr(obj, attr) is not None})
+    return wire
 
 
 def encode(value: Any) -> str:
@@ -53,15 +52,26 @@ def encode(value: Any) -> str:
     try:
         return json.dumps(value, separators=(",", ":"), default=_default)
     except (TypeError, ValueError) as error:
-        _refuse(str(error))
+        raise _host_error("encode_failed", cause=error) from error
+
+
+def _reject_non_finite(_token: str) -> Any:
+    raise _host_error("decode_failed")
 
 
 def parse(text: str) -> Any:
     """Strict JSON syntax."""
     try:
-        return json.loads(text)
+        return json.loads(text, parse_constant=_reject_non_finite)
     except ValueError as error:
-        _refuse(str(error))
+        raise _host_error("decode_failed", cause=error) from error
+
+
+def _c_text(text: str) -> bytes:
+    """The UTF-8 bytes of a string handed to the native library; a NUL cannot cross the C string ABI."""
+    if "\0" in text:
+        raise _host_error("nul_byte")
+    return text.encode()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -72,49 +82,57 @@ class _Plan:
 
 
 def _field_plan(f: dataclasses.Field, hint: Any) -> tuple:
-    required = f.default is dataclasses.MISSING and f.default_factory is dataclasses.MISSING
-    return (f.name, f.metadata.get("key", f.name), hint, required)
+    return (f.name, f.metadata.get("key", f.name), hint)
 
 
 @functools.cache
 def _plan(cls: type) -> _Plan:
-    hints = typing.get_type_hints(cls)
+    hints = typing.get_type_hints(cls, localns=vars(wire_types))
     fields = tuple(_field_plan(f, hints[f.name]) for f in dataclasses.fields(cls) if f.name != "extra")
-    return _Plan(fields, "extra" in hints, frozenset(key for _, key, _, _ in fields))
+    return _Plan(fields, "extra" in hints, frozenset(key for _, key, _ in fields))
 
 
-def _kind(data: Any) -> str:
-    return type(data).__name__
-
-
-def _decode_str(hint: Any, data: Any) -> Any:
-    return data if isinstance(data, str) else _refuse(f"invalid type: {_kind(data)}, expected a string")
-
-
-def _decode_int(hint: Any, data: Any) -> Any:
-    return data if isinstance(data, int) and not isinstance(data, bool) else _refuse(f"invalid type: {_kind(data)}, expected an integer")
-
-
-def _decode_float(hint: Any, data: Any) -> Any:
-    return float(data) if isinstance(data, (int, float)) and not isinstance(data, bool) else _refuse(f"invalid type: {_kind(data)}, expected a number")
-
-
-def _decode_bool(hint: Any, data: Any) -> Any:
-    return data if isinstance(data, bool) else _refuse(f"invalid type: {_kind(data)}, expected a boolean")
-
-
-def _decode_any(hint: Any, data: Any) -> Any:
+def _relay(hint: Any, data: Any) -> Any:
+    """An untyped value: Rust's answer, verbatim."""
     return data
 
 
+def _decode_str(_hint: Any, data: Any) -> str:
+    if not isinstance(data, str):
+        raise _host_error("decode_failed")
+    return data
+
+
+def _decode_bool(_hint: Any, data: Any) -> bool:
+    if not isinstance(data, bool):
+        raise _host_error("decode_failed")
+    return data
+
+
+def _decode_int(_hint: Any, data: Any) -> int:
+    if not isinstance(data, int) or isinstance(data, bool):
+        raise _host_error("decode_failed")
+    return data
+
+
+def _decode_float(_hint: Any, data: Any) -> float:
+    if not isinstance(data, (int, float)) or isinstance(data, bool):
+        raise _host_error("decode_failed")
+    return float(data)
+
+
 def _decode_list(hint: Any, data: Any) -> Any:
+    if not isinstance(data, list):
+        raise _host_error("decode_failed")
     (item,) = typing.get_args(hint)
-    return [decode(item, element) for element in data] if isinstance(data, list) else _refuse(f"invalid type: {_kind(data)}, expected a list")
+    return [decode(item, element) for element in data]
 
 
 def _decode_dict(hint: Any, data: Any) -> Any:
+    if not isinstance(data, dict):
+        raise _host_error("decode_failed")
     _key, item = typing.get_args(hint)
-    return {key: decode(item, element) for key, element in data.items()} if isinstance(data, dict) else _refuse(f"invalid type: {_kind(data)}, expected a map")
+    return {key: decode(item, element) for key, element in data.items()}
 
 
 def _decode_optional(hint: Any, data: Any) -> Any:
@@ -123,48 +141,31 @@ def _decode_optional(hint: Any, data: Any) -> Any:
 
 
 def _decode_enum(cls: type, data: Any) -> Any:
-    return cls(_decode_str(str, data))
-
-
-def _members(data: Any) -> dict[str, Any]:
-    return data if isinstance(data, dict) else _refuse(f"invalid type: {_kind(data)}, expected a map")
-
-
-def _missing(plan: _Plan, given: dict[str, Any]) -> list[str]:
-    return [key for _, key, _, required in plan.fields if required and key not in given]
-
-
-def _check_members(plan: _Plan, given: dict[str, Any], strict: bool) -> None:
-    missing = _missing(plan, given)
-    if missing:
-        _refuse(f"missing field `{missing[0]}`")
-    if strict and given.keys() - plan.keys:
-        _refuse(f"unknown field `{sorted(given.keys() - plan.keys)[0]}`")
+    if not isinstance(data, str):
+        raise _host_error("decode_failed")
+    return cls(data)
 
 
 def _extras(plan: _Plan, given: dict[str, Any]) -> dict[str, Any]:
-    return {"extra": {key: given[key] for key in given.keys() - plan.keys}} if plan.open else {}
+    return {"extra": {key: value for key, value in given.items() if key not in plan.keys}} if plan.open else {}
 
 
-def _expand(cls: type, data: Any) -> Any:
-    shorthand = getattr(cls, "_SHORTHAND", None)
-    return {shorthand: data} if shorthand and isinstance(data, str) else data
-
-
-def _decode_struct(cls: type, data: Any, strict: bool = False) -> Any:
-    plan, given = _plan(cls), _members(_expand(cls, data))
-    _check_members(plan, given, strict)
-    values = {attr: decode(hint, given[key]) for attr, key, hint, _ in plan.fields if key in given}
-    return cls(**values, **_extras(plan, given))
+def _decode_struct(cls: type, data: Any) -> Any:
+    if not isinstance(data, dict):
+        raise _host_error("decode_failed")
+    plan = _plan(cls)
+    values = {attr: decode(hint, data[key]) for attr, key, hint in plan.fields if key in data}
+    return cls(**values, **_extras(plan, data))
 
 
 def _decode_union(cls: type, data: Any) -> Any:
-    for variant in cls.__subclasses__():
-        try:
-            return _decode_struct(variant, data, True)
-        except IshError:
-            continue
-    return _refuse(f"data did not match any variant of {cls.__name__}")
+    """The variant is Rust's answer (`ish_ffi_union_variant`); data that matches none is Rust's own error."""
+    answer = native_union_answer(cls.__name__, data)
+    variants = {sub.__name__: sub for sub in cls.__subclasses__()}
+    sub = variants.get(answer["variant"]) if isinstance(answer, dict) else None
+    if sub is None:
+        raise _host_error("decode_failed")
+    return _decode_struct(sub, data)
 
 
 def _decode_named(cls: type, data: Any) -> Any:
@@ -182,12 +183,12 @@ _DECODERS = {
     dict: _decode_dict,
     typing.Union: _decode_optional,
     types.UnionType: _decode_optional,
-    typing.Any: _decode_any,
+    typing.Any: _relay,
 }
 
 
 def decode(hint: Any, data: Any) -> Any:
-    """The typed value of JSON data: strict about types, lenient about unknown members (open structs keep them in `extra`)."""
+    """The typed value of Rust's JSON answer: scalars verbatim, unknown members kept in `extra` of an open struct."""
     origin = typing.get_origin(hint) or hint
     return _DECODERS.get(origin, _decode_named)(hint, data)
 
@@ -204,29 +205,52 @@ def _take(library: Any, pointer: int | None) -> str | None:
         library.ish_ffi_free(pointer)
 
 
-def _envelope(text: str | None) -> dict[str, Any]:
-    if text is None:
-        raise IshError._from_envelope({"error": "native call returned NULL"})
-    return parse(text)
-
-
-def _cause_of(session: Session | None, envelope: dict[str, Any]) -> BaseException | None:
-    details = envelope.get("details")
-    return session.failures.pop(details.get("callback_id"), None) if session is not None and isinstance(details, dict) else None
+def native_union_answer(union_name: str, value: Any) -> Any:
+    """Rust's answer (`ish_ffi_union_variant`) for `value`: the data of its envelope (`variant`, and what the union adds), or Rust's own error."""
+    library = native_library() or load_native()
+    return open_envelope(_take(library, library.ish_ffi_union_variant(_c_text(union_name), _c_text(encode(value)))))
 
 
 def open_envelope(text: str | None, session: Session | None = None) -> Any:
     """The data of a success envelope, or the typed error of its code (its cause: the host error of the request that failed the call)."""
-    envelope = _envelope(text)
-    if envelope.get("ok") is True:
-        return envelope.get("data")
-    raise IshError._from_envelope(envelope, _cause_of(session, envelope))
+    return _open_envelope(text, native_library(), (lambda details: session.failures.pop(details.get("callback_id"), None)) if session is not None else None)
 
 
-def native_call(operation: str, payload: str) -> Any:
+def error_details(code: str | None, details: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Rust's typed reading of an error's details (`ish_ffi_error_details`): the members of its class, or None."""
+    library = native_library() or load_native()
+    raw_code = None if code is None else _c_text(code)
+    raw_details = None if details is None else _c_text(encode(details))
+    answer = open_envelope(_take(library, library.ish_ffi_error_details(raw_code, raw_details)))
+    return answer["details"]
+
+
+def native_call(operation: str, payload: str, session: Session | None = None) -> Any:
     """One operation: the data of its answer or its typed error."""
     library = native_library()
-    return open_envelope(_take(library, library.ish_ffi_call(operation.encode(), payload.encode())))
+    return open_envelope(_take(library, library.ish_ffi_call(_c_text(operation), _c_text(payload))), session)
+
+
+def client_open(explicit: str | None = None) -> int:
+    """Loads the native library (if not yet loaded) and opens a Rust-tracked client handle."""
+    return load_native(explicit).ish_ffi_client_open()
+
+
+def client_close(client_id: int) -> None:
+    """Closes a Rust-tracked client handle (idempotent)."""
+    library = native_library()
+    open_envelope(_take(library, library.ish_ffi_client_close(client_id)))
+
+
+def client_is_closed(client_id: int) -> bool:
+    """Whether the Rust-tracked client handle is closed."""
+    return bool(native_library().ish_ffi_client_is_closed(client_id))
+
+
+def client_require_open(client_id: int) -> None:
+    """Fails with Rust's `client_closed` error if the Rust-tracked client handle is closed."""
+    library = native_library()
+    open_envelope(_take(library, library.ish_ffi_client_require_open(client_id)))
 
 
 def require(subject: str, state: str, name: str | None = None) -> IshError:
@@ -236,10 +260,17 @@ def require(subject: str, state: str, name: str | None = None) -> IshError:
         native_call(_ops.HOST_STATE_REQUIRE, encode({key: value for key, value in given.items() if value is not None}))
     except IshError as error:
         return error
-    return IshError._from_envelope({"error": f"{subject} is {state}"})
+    return _host_error("state_unexpected", {"subject": subject, "state": state})
 
 
 # ---- the completion session --------------------------------------------------------------------------------------
+
+
+def refuse_async(registered: bool, rid: int, cancel: Cancellation) -> None:
+    """A handler registered as asynchronous is refused before it is invoked when its call is blocking (Rust words the error)."""
+    if registered and cancel._blocking:
+        native_library().ish_ffi_callback_reject_async(rid)
+        raise _Settled
 
 
 class _Settled(BaseException):
@@ -259,11 +290,11 @@ async def _await(awaitable: Any) -> Any:
 
 
 def failure_report(error: BaseException) -> str:
-    """The failure report Rust parses: {"type", "message"} plus "code" and "details" for a typed ISH error."""
-    body: dict[str, Any] = {"type": type(error).__name__, "message": str(error)}
-    if isinstance(error, IshError) and error.code:
+    """The failure report Rust parses: {"type": "HostError", "message"} plus "code" and "details" for a typed ISH error; Rust derives everything else."""
+    body: dict[str, Any] = {"type": "HostError", "message": str(error)}
+    if isinstance(error, IshError):
         body.update(code=error.code, details=error.details)
-    return json.dumps(body, default=str)
+    return json.dumps(body, separators=(",", ":"), default=str)
 
 
 class Session:
@@ -271,7 +302,10 @@ class Session:
 
     def __init__(self, routes: dict[str, Route], fallback: Route | None, loop: asyncio.AbstractEventLoop | None, closed: tuple[str, ...] = (), allow_async: bool = False) -> None:
         self.routes, self.fallback, self.loop, self.closed, self.allow_async = routes, fallback, loop, closed, allow_async
+        self.parent = 0
         self.pending: dict[int, Cancellation] = {}
+        self.cancelled_ids: set[int] = set()
+        self.lock = threading.Lock()
         self.failures: dict[int, BaseException] = {}
         self.done: queue.SimpleQueue[str] = queue.SimpleQueue()
         self.on_closed: Callable[[], None] | None = None
@@ -298,7 +332,13 @@ class Session:
             self.fail(rid, error)
 
     def abandon(self, _name: str, args: str) -> None:
-        pending = self.pending.get(parse(args).get("id"))
+        rid = parse(args).get("id")
+        if rid is None:
+            return
+        with self.lock:
+            pending = self.pending.get(rid)
+            if pending is None:
+                self.cancelled_ids.add(rid)
         if pending is not None:
             pending.cancel()
 
@@ -316,8 +356,21 @@ class Session:
         if action is not None:
             action()
 
+    def handler_cancellation(self) -> Cancellation:
+        """The Cancellation of one request: its own Rust token, the call's token as its parent, and whether the call is blocking."""
+        cancel = Cancellation()
+        cancel._parents = (self.parent,)
+        cancel._blocking = self.loop is None and not self.allow_async
+        return cancel
+
     def serve(self, rid: int, name: str, args: str) -> None:
-        cancel = self.pending[rid] = Cancellation()
+        cancel = self.handler_cancellation()
+        with self.lock:
+            self.pending[rid] = cancel
+            already_cancelled = rid in self.cancelled_ids
+            self.cancelled_ids.discard(rid)
+        if already_cancelled:
+            cancel.cancel()
         try:
             self.complete(rid, self.outcome(rid, name, args, cancel))
         except _Settled:
@@ -325,7 +378,10 @@ class Session:
         except BaseException as error:
             self.fail(rid, error)
         finally:
-            self.pending.pop(rid, None)
+            with self.lock:
+                self.pending.pop(rid, None)
+                self.cancelled_ids.discard(rid)
+            cancel._release()
 
     def outcome(self, rid: int, name: str, args: str, cancel: Cancellation) -> Any:
         route = self.routes.get(name) or self.fallback
@@ -354,19 +410,22 @@ class Session:
         raise _Settled
 
     def complete(self, rid: int, value: Any) -> None:
-        native_library().ish_ffi_callback_complete(rid, encode(value).encode())
+        native_library().ish_ffi_callback_complete(rid, _c_text(encode(value)))
 
     def fail(self, rid: int, error: BaseException) -> None:
         self.failures[rid] = error
-        native_library().ish_ffi_callback_fail(rid, failure_report(error).encode())
+        native_library().ish_ffi_callback_fail(rid, _c_text(failure_report(error)))
 
-    def spawn(self, entry: str, payload: str, token: NativeToken, timeout_ms: int, mask: int) -> None:
-        """Starts a completion entry point; its answer arrives with the `__ish_done` notice."""
+    def spawn(self, entry: str, payload: str, cancel: Cancellation | None, timeout_ms: int, mask: int) -> None:
+        """Starts a completion entry point under the Cancellation's Rust token (none: no token); its answer arrives with the `__ish_done` notice.
+        A blocking call (no event loop) tells Rust so, and Rust serves its handlers one at a time."""
         self.retain()
-        status = native_library().ish_ffi_spawn_completion(entry.encode(), payload.encode(), EVENT(), _NOTIFY, self.pointer(), token.id, timeout_ms, mask)
+        self.parent = 0 if cancel is None else cancel._token
+        blocking = _ops.BLOCKING_CALL_MASK if self.loop is None else 0
+        status = native_library().ish_ffi_spawn_completion(_c_text(entry), _c_text(payload), EVENT(), _NOTIFY, self.pointer(), self.parent, timeout_ms, mask | blocking)
         if status != 0:
             self.release()
-            raise IshError._from_envelope({"error": f"ish_ffi_spawn_completion failed with status {status}"})
+            raise _host_error("spawn_failed", {"status": status})
 
 
 _NOTICES = {"__ish_cancel": Session.abandon, "__ish_done": Session.finish}
@@ -385,31 +444,10 @@ ctypes.pythonapi.Py_IncRef.argtypes = [ctypes.py_object]
 ctypes.pythonapi.Py_DecRef.argtypes = [ctypes.py_object]
 
 
-class NativeToken:
-    """The cancellation primitive bridged to a native token for the length of one call."""
-
-    def __init__(self, cancel: Cancellation | None) -> None:
-        self.library = native_library()
-        self.id = self.library.ish_ffi_cancellation_token_create()
-        self.unsubscribe = cancel.on_cancel(self.fire) if cancel is not None else _noop
-
-    def fire(self) -> None:
-        self.library.ish_ffi_cancellation_token_cancel_id(self.id)
-
-    def close(self) -> None:
-        self.unsubscribe()
-        self.library.ish_ffi_cancellation_token_release(self.id)
-
-
 def run_entry(entry: str, payload: str, session: Session, cancel: Cancellation | None, timeout_ms: int = 0, mask: int = 0) -> Any:
     """Runs a completion entry point to its end; its data or its typed error."""
-    token = NativeToken(cancel)
-    try:
-        session.spawn(entry, payload, token, timeout_ms, mask)
-        text = session.done.get()
-    finally:
-        token.close()
-    return open_envelope(text, session)
+    session.spawn(entry, payload, cancel, timeout_ms, mask)
+    return open_envelope(session.done.get(), session)
 
 
 def open_retained(entry: str, payload: str, session: Session, timeout_ms: int = 0) -> Any:
@@ -417,7 +455,7 @@ def open_retained(entry: str, payload: str, session: Session, timeout_ms: int = 
     library = native_library()
     session.retain()
     try:
-        return open_envelope(_take(library, getattr(library, entry)(payload.encode(), _NOTIFY, session.pointer(), timeout_ms)), session)
+        return open_envelope(_take(library, getattr(library, entry)(_c_text(payload), _NOTIFY, session.pointer(), timeout_ms)), session)
     except BaseException:
         session.release()
         raise
@@ -427,8 +465,8 @@ def adopt(hint: Any, data: Any, session: Session) -> Any:
     """The typed answer of an open call; one that cannot be decoded closes the handle it carries and releases the session."""
     try:
         return decode(hint, data)
-    except IshError:
-        close_handle(data.get("handle") if isinstance(data, dict) else None)
+    except BaseException:
+        close_handle(data.get("handle"))
         session.release()
         raise
 
@@ -463,6 +501,11 @@ async def offload(cancellation: Cancellation | None, function: Callable[..., Any
         raise
 
 
+def settle_sync(result: Any) -> Any:
+    """Runs an awaitable to completion on a fresh event loop when called outside an async session worker."""
+    return asyncio.run(_await(result)) if inspect.isawaitable(result) else result
+
+
 def wire(value: Any) -> Any:
     """The plain JSON value of a typed request or response."""
     return parse(encode(value))
@@ -472,22 +515,29 @@ def route_or_none(handler: Any) -> Route | None:
     return None if handler is None else handler._route()
 
 
+def run_operation(client: Any, operation: str, request: Any, cancel: Cancellation | None, loop: Any) -> Any:
+    """Runs an operation that names no host handler through the plain call entry point, under the cancellation token."""
+    return run_call(client, _ops.CALL, {"operation": operation, "payload": request}, None, {}, cancel, loop)
+
+
 def run_handlers(client: Any, operation: str, request: Any, reserved: dict[str, Any], cancel: Cancellation | None, loop: Any) -> Any:
     """Runs an operation through the handler-taking entry point: Rust plans it and calls the named host handlers."""
-    payload = {**wire(request), "registered_handlers": registered(None, reserved)}
+    payload = with_member(request, "registered_handlers", registered(None, reserved))
     return run_call(client, _ops.CALL_WITH_HANDLERS, {"operation": operation, "payload": payload}, None, routes_of(reserved), cancel, loop)
 
 
 def created_handle(response: Any) -> str:
     """The handle a creator or open call answered."""
     if response.handle is None:
-        raise IshError._from_envelope({"error": "the call answered no handle"})
+        raise _host_error("no_handle")
     return response.handle
 
 
 def registered(primary: str | None, reserved: dict[str, Any]) -> list[str]:
-    """The callback names a call serves: the one the request names and the reserved names whose handler was given (sorted)."""
-    return [*([primary] if primary is not None else []), *sorted(name for name, handler in reserved.items() if handler is not None)]
+    """The callback names a call serves: the one the request names and the reserved names whose handler was given ."""
+    names = [] if primary is None else [primary]
+    names.extend(name for name, handler in reserved.items() if handler is not None)
+    return names
 
 
 def routes_of(reserved: dict[str, Any]) -> dict[str, Route]:
@@ -508,7 +558,7 @@ def selected_route(table: dict[str, Any], field: str, subject: str) -> Route:
     """A route for one reserved callback name whose requests pick the handler by the member `field` of their arguments."""
 
     def serve(_name: str, args: Any, cancel: Cancellation, rid: int) -> Any:
-        key = str(args.get(field, ""))
+        key = args.get(field)
         return _lookup(table, subject, key)._route()(key, args, cancel, rid)
 
     return serve
@@ -562,7 +612,20 @@ def bind(cls: type, client: Any, handle: str, owned: bool, created: Any = None, 
     return facade
 
 
-def filled(request: Any, fixed: dict[str, Any], options: Any = None, defaults: tuple = ()) -> Any:
-    """A copy of the request with the facade's fixed members and, for members it leaves unset, the facade's option values."""
-    given = {member: getattr(options, option, None) for member, option in defaults if getattr(request, member) is None}
-    return dataclasses.replace(request, **{**fixed, **given})
+def layered(client: Any, request: Any, fixed: dict[str, Any] | None, options: Any = None, defaults: tuple[tuple[str, str], ...] = ()) -> dict[str, Any]:
+    """Layers facade options, the caller's request and fixed members via Rust's `agent.request.layer` (one call; a layer nobody fills is null)."""
+    base = {key: value for key, option in defaults if (value := getattr(options, option, None)) is not None} if defaults else None
+    return client._call_value(_ops.AGENT_REQUEST_LAYER, {"layers": [base, request, fixed]})["request"]
+
+
+def with_member(request: Any, key: str, value: Any) -> dict[str, Any]:
+    """The request with the one member the call names itself (the registered handler names, the stream handle)."""
+    copy = dict(wire(request))
+    copy[key] = value
+    return copy
+
+
+def typed_details(error: IshError) -> Any:
+    """The typed record of an error's details: Rust decides the members (ish_ffi_error_details); None when it answers none."""
+    given = error_details(error.code, error.details)
+    return given if given is None else decode(error._details_type, given)

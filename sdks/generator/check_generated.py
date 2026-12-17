@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """CI gate for the generated SDKs (Go, C#, Java, Python, TypeScript). Fails when any of these hold:
 
-1. checked-in output differs from what the generator produces (generate.py --check);
+1. a generator fails, or the generated output that stays committed (each target's COMMITTED: the Go README) differs from what the
+   generator produces (generate.py --check; the rest of the generated output is git-ignored and rewritten by every run of generate.py);
 2. an SDK source file exists that the generator does not write (generate.py --check lists every source file under each
    SDK's tree and fails on any it did not produce: "generated" is decided by the generator's own output list, never by a banner,
    so a hand-written file that copies the banner is found);
@@ -25,7 +26,6 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent / "targets"))
 from check_glue import code_lines, glue_lines  # noqa: E402
 import generate  # noqa: E402
 from spec import ROOT, Spec  # noqa: E402
@@ -39,12 +39,12 @@ SDKS = ("go", "csharp", "java", "python", "typescript", "rust")
 LANG_OF_SDK = {sdk: sdk for sdk in SDKS}
 # Where an SDK's kernel lives: it never spells an operation name (kernels stay operation-agnostic).
 KERNEL_FILES = {
-    "go": "sdks/go/internal/kernel/*",
-    "csharp": "sdks/csharp/kernel/*.cs",
+    "go": "sdks/go/internal/native/*",
+    "csharp": "sdks/csharp/native/*.cs",
     "java": "sdks/java/src/main/java/io/github/ishharness/Kernel.java",
     "python": "sdks/python/src/ish/_kernel.py",
-    "typescript": "sdks/typescript/src/kernel.ts",
-    "rust": "",
+    "typescript": "sdks/typescript/src/native.ts",
+    "rust": "crates/ish-harness/src/runtime.rs",
 }
 
 
@@ -77,7 +77,7 @@ def hand_written_lines(sdk: str) -> int:
 def main() -> int:
     problems = []
     if subprocess.run([sys.executable, str(ROOT / "sdks/generator/generate.py"), "--check"]).returncode:
-        problems.append("sdks/generator/generate.py --check failed (a stale, lingering or non-generated SDK source file)")
+        problems.append("sdks/generator/generate.py --check failed (a generator error, a committed output that differs from generation, or a non-generated SDK source file)")
     ops = set(json.loads((ROOT / "sdks/c/abi/operations.json").read_text())["operations"])
     for sdk, (target, files) in render_all().items():
         unknown, lines = hand_written(sdk, target, files)

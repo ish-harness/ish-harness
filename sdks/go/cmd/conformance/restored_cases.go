@@ -302,7 +302,7 @@ func restoredDataPolicyEngine(client *IshClient, create func(string, map[string]
 		return nil, err
 	}
 	probe := func(answer func(map[string]any) any) *c_engineProbe { return &c_engineProbe{answer: answer} }
-	facade := gen.AttachDataPlanePolicy(client.c, policy)
+	facade := gen.DataPlanePolicy{}.Attach(client.c, policy)
 	withEngine := func(op string, payload map[string]any, engine *c_engineProbe) (map[string]any, error) {
 		return c_invokeWithEngine(facade, op, payload, engine)
 	}

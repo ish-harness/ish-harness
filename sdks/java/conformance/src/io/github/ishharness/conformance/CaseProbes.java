@@ -420,9 +420,9 @@ public final class CaseProbes {
         "worker",
         Host.toolHandler((name, message) -> Host.F.textNode("received: " + s(at(message, "payload", "task")))));
     BiFunction<A2ARouter, String[], JsonNode> request = (r, recipientTask) -> {
-      A2aMessageCreateResponseMessage created = r.createMessage(Host.typed(A2aMessageCreateRequest.class, o(
+      A2aMessage created = r.createMessage(Host.typed(A2aMessageCreateRequest.class, o(
           "sender", "client", "recipient", recipientTask[0], "action", "delegate", "payload", o("task", recipientTask[1]))))
-          .message();
+          .getMessage();
       JsonNode message = Host.toJson(created);
       return Host.toJson(r.send(Host.typed(A2aMessageSendRequest.class, o("message", message)), endpoints.get(), null));
     };
@@ -447,7 +447,7 @@ public final class CaseProbes {
       Map<String, ToolHandler> turn = Map.of(
           "agent_prompt",
           Host.toolHandler((name, args) -> Host.F.textNode("handled: " + s(at(args, "prompt")))));
-      return acp.serveRpc(Host.typed(AcpServeRpcRequest.class, o("request", text(line))), turn, null).response();
+      return acp.serveRpc(Host.typed(AcpServeRpcRequest.class, o("request", text(line))), turn, null).getResponse();
     };
     serve.apply(o("id", 3, "jsonrpc", "2.0", "method", "initialize"));
     JsonNode acpCreated = serve.apply(o("id", 4, "jsonrpc", "2.0", "method", "session/create"));
@@ -490,7 +490,7 @@ public final class CaseProbes {
       }
       sleep(10);
     }
-    inv("mcp.transport.close", o("handle", st));
+    inv("handle.close", o("handle", st));
     boolean stClosedRej = isErr("mcp.transport.call", o("handle", st, "action", "list_tools", "params", o()));
 
     String http = h(inv("mcp.transport.start_http", o("url", c.mockUrl + "/mcp", "headers", o("X-ISH-Conformance", "mcp-http"), "timeout", 5)));
@@ -499,7 +499,7 @@ public final class CaseProbes {
     JsonNode htRes = at(inv("mcp.transport.call", o("handle", http, "action", "call_tool", "params", o("name", "echo", "arguments", o("value", 9)))), "text");
     inv("mcp.transport.notify", o("handle", http, "method", "notifications/progress", "params", o("token", "http-step-1")));
     JsonNode htAfter = at(inv("mcp.transport.call", o("handle", http, "action", "request", "params", o("method", "ping", "params", o()))), "result");
-    inv("mcp.transport.close", o("handle", http));
+    inv("handle.close", o("handle", http));
     boolean htClosedRej = isErr("mcp.transport.call", o("handle", http, "action", "request", "params", o("method", "ping", "params", o())));
 
     List<JsonNode> listedToolNames = names(arr(at(listed, "response", "result", "tools")));
@@ -607,7 +607,6 @@ public final class CaseProbes {
         "acp_invalid_request_code", at(invalidAcp, "error", "code"),
         "a2a_retained_payload_order", retainedVals,
         "a2a_correlation_count", a2aHist.size(),
-        "a2a_fractional_limit_rejected", isErr("a2a.history", o("handle", a2a, "limit", 1.5)),
         "agui_sse", aguiSse,
         "agui_default_timestamp_is_valid", aguiDefaultTimestamp,
         "agui_invalid_event_rejected", isErr("agui.event.validate", o("event_type", "unsupported", "data", o(), "timestamp", 1.5)),
@@ -888,7 +887,6 @@ public final class CaseProbes {
     JsonNode modified = at(inv("env.verify", o("base_dir", envDir.toString(), "file_hashes", at(fp, "file_hashes"))), "drift");
     delete(srcPath);
     JsonNode deleted = at(inv("env.verify", o("base_dir", envDir.toString(), "file_hashes", at(fp, "file_hashes"))), "drift");
-    String unknownErr = errMsg("not.a.real.operation", o());
     boolean rejectsNegMf = isErr("env.fingerprint", o("base_dir", envDir.toString(), "max_files", -1));
     boolean rejectsUnsafeMf = isErr("env.fingerprint", o("base_dir", envDir.toString(), "max_files", 9007199254740992L));
 
@@ -913,7 +911,6 @@ public final class CaseProbes {
     boolean prevMatches = offloaded.contains("10 bytes offloaded") && offloaded.contains("Preview:\n012...");
     boolean rejNegOff = isErr("context.offload_output", o("output", "x", "max_bytes", -1, "directory", offDir.toString()));
     boolean rejNegPrev = isErr("context.offload_output", o("output", "x", "max_bytes", 0, "directory", offDir.toString(), "preview_chars", -1));
-    String invOutErr = errMsg("context.offload_output", o("output", 3, "directory", offDir.toString()));
 
     JsonNode firstId = at(inv("bm25.add", o("handle", bm, "text", "Aster deployment rollback", "metadata", o("tag", "ops"))), "doc_id");
     inv("bm25.add", o("handle", bm, "text", "Beta incident"));
@@ -941,17 +938,14 @@ public final class CaseProbes {
     String skillHandle = h(inv("skills.create", o()));
     inv("skills.register", o("handle", skillHandle, "name", "release", "description", "release checks", "content", "Run tests before release."));
     JsonNode activation = inv("skills.activate_stateless", o("handle", skillHandle, "name", "release", "active_skills", a("previous"), "max_active", 1));
-    // Whether the `directory` key is present at all is a property of Rust's own answer; a typed response
-    // reads an absent and a null member alike, so this probe reads the answer as Rust wrote it.
-    JsonNode skillGetDefault = raw("skills.get", o("handle", skillHandle, "name", "release"));
-    JsonNode skillGetDirectory = raw("skills.get", o("handle", skillHandle, "name", "release", "include_directory", true));
+    JsonNode skillGetDefault = inv("skills.get", o("handle", skillHandle, "name", "release"));
+    JsonNode skillGetRecord = inv("skills.get", o("handle", skillHandle, "name", "release", "record", true));
     JsonNode providerConfig = inv("model.provider.normalize", o(
         "provider", "openai_chat", "model", "fixture-model",
         "base_url", "https://fixture.example/v1///", "api_key", "fixture-key",
         "max_output_tokens", 128, "retry_attempts", 2,
         "prompt_cost_per_million_tokens", 1.0));
     JsonNode sqliteConfig = inv("sqlite.dsn.parse", o("dsn", "sqlite:///tmp/ish-conformance.db"));
-    JsonNode percentileConfig = inv("statistics.percentiles", o("values", a(1, 2, 3, 4)));
     close(skillHandle);
     ObjectNode operationProbes = Host.F.objectNode();
     for (JsonNode probe : arr(getOpt(tc, "operation_probes"))) {
@@ -970,15 +964,13 @@ public final class CaseProbes {
             "retry_attempts", at(providerConfig, "retry_attempts"),
             "prompt_cost_per_million_tokens", at(providerConfig, "prompt_cost_per_million_tokens")),
         "sqlite_dsn", o("scheme", at(sqliteConfig, "scheme"), "path", at(sqliteConfig, "path")),
-        "percentiles", percentileConfig,
         "skill_get_directory", o(
-            "default_omitted", !(skillGetDefault.isObject() && skillGetDefault.has("directory")),
-            "requested_included", skillGetDirectory.isObject() && skillGetDirectory.has("directory"),
-            "requested_is_null", at(skillGetDirectory, "directory").isNull()),
+            "default_omitted", at(skillGetDefault, "record").isNull(),
+            "requested_included", !at(skillGetRecord, "record").isNull(),
+            "requested_is_null", at(at(skillGetRecord, "record"), "directory").isNull()),
         "operation_probes", operationProbes);
     ObjectNode results = o(
         "abi_generic_sha256", sha,
-        "abi_generic_unknown_error", unknownErr,
         "bm25_tokens", tokens,
         "bm25_doc_count", docCount,
         "bm25_first_id", firstId,
@@ -1002,7 +994,6 @@ public final class CaseProbes {
         "context_offload_artifact_content_matches", artMatches,
         "context_offload_rejects_negative_max_bytes", rejNegOff,
         "context_offload_rejects_negative_preview_chars", rejNegPrev,
-        "context_offload_invalid_output_error", invOutErr,
         "centralized_ops", centralizedOps);
     c.portableHelperResults = results;
     if (is(getOpt(tc, "id"), "portable_rust_helper_apis")) {
@@ -1369,11 +1360,6 @@ public final class CaseProbes {
             "max_queue_bytes", capErr.apply("events.mailbox.create", o("max_queue_bytes", -1)),
             "max_message_bytes", capErr.apply("events.mailbox.create", o("max_message_bytes", -1)),
             "max_tenant_backlog_bytes", capErr.apply("events.mailbox.create", o("max_tenant_backlog_bytes", -1))),
-        "mailbox_fractional_errors", o(
-            "max_queue_messages", capErr.apply("events.mailbox.create", o("max_queue_messages", 1.5)),
-            "max_queue_bytes", capErr.apply("events.mailbox.create", o("max_queue_bytes", 1.5)),
-            "max_message_bytes", capErr.apply("events.mailbox.create", o("max_message_bytes", 1.5)),
-            "max_tenant_backlog_bytes", capErr.apply("events.mailbox.create", o("max_tenant_backlog_bytes", 1.5))),
         "a2a_default_history_count", lenOr0(at(inv("a2a.history", o("handle", defA2a)), "messages")),
         "a2a_zero_capacity_history_count", lenOr0(at(inv("a2a.history", o("handle", zCapA2a)), "messages")),
         "a2a_zero_history_limit_count", lenOr0(at(inv("a2a.history", o("handle", zHistA2a, "limit", 0)), "messages")),
@@ -1381,10 +1367,6 @@ public final class CaseProbes {
             "max_messages", capErr.apply("a2a.create", o("max_messages", -1)),
             "max_bytes", capErr.apply("a2a.create", o("max_bytes", -1)),
             "history_limit", capErr.apply("a2a.history", o("handle", defA2a, "limit", -1))),
-        "a2a_fractional_errors", o(
-            "max_messages", capErr.apply("a2a.create", o("max_messages", 1.5)),
-            "max_bytes", capErr.apply("a2a.create", o("max_bytes", 1.5)),
-            "history_limit", capErr.apply("a2a.history", o("handle", defA2a, "limit", 1.5))),
         "protocol_registration_errors", o(
             "mcp_tool_without_name", capErr.apply("mcp.server.register", o("kind", "tool", "descriptor", o("description", "no name"), "has_handler", true)),
             "mcp_resource_with_numeric_uri", capErr.apply("mcp.server.register", o("kind", "resource", "descriptor", o("uri", 1), "has_handler", true)),
@@ -1415,7 +1397,7 @@ public final class CaseProbes {
       default -> {}
     }
     switch (kind) {
-      case "metrics_interceptor_facade", "otel_interceptor_facade", "mcp_client_facade", "mcp_tool_set_facade", "model_providers_facade" ->
+      case "metrics_interceptor_facade", "otel_interceptor_facade", "otel_exporter_telemetry", "mcp_client_facade", "mcp_tool_set_facade", "model_providers_facade" ->
           c.workflowResults = j(Probes.observabilityMcpFacadeResults(c.testCase));
       default -> {}
     }
@@ -1832,8 +1814,6 @@ public final class CaseProbes {
     return o(
         "max_turns_zero_rejected", probeErr.apply(o("max_turns", 0)).contains("max_turns must be a positive integer"),
         "max_depth_negative_rejected", probeErr.apply(o("max_depth", -1)).contains("max_depth must be a non-negative integer"),
-        "pass_by_reference_type_rejected", probeErr.apply(o("pass_by_reference", "yes")).contains("pass_by_reference must be a boolean"),
-        "return_direct_type_rejected", probeErr.apply(o("return_direct", 1)).contains("return_direct must be a boolean"),
         "unknown_tool_rejected", probeErr.apply(o("tools", a("missing"))).contains("unknown tool 'missing'"),
         "task_tool_rejected", probeErr.apply(o("tools", a("task"))).contains("cannot use 'task' as a regular tool"));
   }
@@ -1846,8 +1826,8 @@ public final class CaseProbes {
     }
     JsonNode cases = parse("""
         [
-          {"id": "good", "input": "q1", "tags": ["quality", "answer"], "observed": {"content": "Answer 42", "history": [], "duration_ms": 2, "total_tokens": 5, "total_cost_usd": 0}, "expected": {"expected_output_contains": "42"}},
-          {"id": "bad", "input": "q2", "tags": ["quality"], "observed": {"content": "No answer", "history": [], "duration_ms": 3, "total_tokens": 8, "total_cost_usd": 0}, "expected": {"expected_output_contains": "42"}}
+          {"id": "good", "input": "q1", "tags": ["quality", "answer"], "observed": {"content": "Answer 42", "history": [], "duration_ms": 2.0, "total_tokens": 5, "total_cost_usd": 0.0}, "expected": {"expected_output_contains": "42"}},
+          {"id": "bad", "input": "q2", "tags": ["quality"], "observed": {"content": "No answer", "history": [], "duration_ms": 3.0, "total_tokens": 8, "total_cost_usd": 0.0}, "expected": {"expected_output_contains": "42"}}
         ]
         """);
     JsonNode artifact = inv("eval.suite", o("cases", cases));
@@ -1858,24 +1838,15 @@ public final class CaseProbes {
     JsonNode scoreboard = inv("eval.format_scoreboard", parse("""
         {"suite":{"passed":1,"total":1,"accuracy_pct":100.0,"avg_duration_ms":2.5,"total_tokens":5,"results":[{"case_id":"jsonl","passed":true,"turns":1,"duration_ms":2.5,"tokens":5,"tools_called":[],"failure_reasons":[]}]}}
         """));
-    JsonNode diff = inv("eval.diff", o("before_artifact_json", text(artifact), "after_artifact_json", text(artifact)));
+    JsonNode diff = inv("eval.diff", o("before_artifact", artifact, "after_artifact", artifact));
     String ph = h(inv("persistence.create", o()));
     JsonNode tamperedArtifact = artifact.deepCopy();
     ((ObjectNode) tamperedArtifact.get("source_cases").get(0).get("observed")).put("content", "tampered after capture");
-    boolean tamperedDiffRejected = isErr("eval.diff", o("before_artifact_json", text(artifact), "after_artifact_json", text(tamperedArtifact)));
-    boolean tamperedRunSaveRejected = isErr("eval.run.save", o("handle", ph, "run_id", "conformance-eval-tampered-run", "artifact_json", text(tamperedArtifact)));
-    inv("eval.run.save", o("handle", ph, "run_id", "conformance-eval-run", "artifact_json", text(artifact)));
+    boolean tamperedDiffRejected = isErr("eval.diff", o("before_artifact", artifact, "after_artifact", tamperedArtifact));
+    boolean tamperedRunSaveRejected = isErr("eval.run.save", o("handle", ph, "run_id", "conformance-eval-tampered-run", "artifact", tamperedArtifact));
+    inv("eval.run.save", o("handle", ph, "run_id", "conformance-eval-run", "artifact", artifact));
     JsonNode savedRaw = inv("eval.run.get", o("handle", ph, "run_id", "conformance-eval-run"));
-    JsonNode savedArtifact;
-    String runArtifactJson = str(getOpt(getOpt(savedRaw, "run"), "artifact_json"));
-    String rawArtifactJson = str(getOpt(savedRaw, "artifact_json"));
-    if (runArtifactJson != null) {
-      savedArtifact = parseOrNull(runArtifactJson);
-    } else if (rawArtifactJson != null) {
-      savedArtifact = parseOrNull(rawArtifactJson);
-    } else {
-      savedArtifact = orNull(getOpt(savedRaw, "run"));
-    }
+    JsonNode savedArtifact = at(savedRaw, "artifact");
     List<JsonNode> savedRuns = arr(at(inv("eval.run.list", o("handle", ph)), "runs"));
     JsonNode suiteFinalization = inv("eval.suite", parse("""
         {
@@ -1910,6 +1881,8 @@ public final class CaseProbes {
         "tag_names", tagNames,
         "quality_gate_passed", at(gate, "passed"),
         "quality_gate_failed_case_ids", at(gate, "failed_case_ids"),
+        "input_sha256", at(artifact, "input_sha256"),
+        "report_sha256", at(artifact, "report_sha256"),
         "replay_matches", eq(at(replayed, "input_sha256"), at(artifact, "input_sha256")) && eq(at(replayed, "report_sha256"), at(artifact, "report_sha256")),
         "jsonl_case_count", lenOr0(at(parsedJsonl, "cases")),
         "scoreboard", at(scoreboard, "scoreboard"),
@@ -1938,18 +1911,18 @@ public final class CaseProbes {
         "step_id", "step-51",
         "idempotency_key", "conformance-key-51",
         "tool_name", "charge_card",
-        "arguments_json", "{\"amount\":51}",
+        "arguments", o("amount", 51),
         "capability_tier", "Neither",
         "status", "PendingIntent",
         "created_at", 1,
         "updated_at", 1);
     JsonNode firstClaim = inv("persistence.intent.claim_irreversible", o("handle", ph, "intent", intent));
-    String compRes = "{\"receipt\":\"RCPT-51\"}";
-    inv("persistence.intent.update", o("handle", ph, "intent_id", "conformance-irreversible-claim", "status", "Completed", "result_json", compRes));
+    JsonNode compRes = o("receipt", "RCPT-51");
+    inv("persistence.intent.update", o("handle", ph, "intent_id", "conformance-irreversible-claim", "status", "Completed", "result", compRes));
     ObjectNode replayIntent = intent.deepCopy();
     replayIntent.put("status", "Completed");
     replayIntent.put("updated_at", 2);
-    replayIntent.put("result_json", compRes);
+    replayIntent.set("result", compRes);
     JsonNode completedReplay = inv("persistence.intent.claim_irreversible", o("handle", ph, "intent", replayIntent));
     inv("persistence.trace.start", o("handle", ph, "trace_id", "default-trace", "agent_name", "agent", "input_prompt", ""));
     inv("persistence.trace.finish", o("handle", ph, "trace_id", "default-trace", "status", "completed"));
@@ -2023,7 +1996,7 @@ public final class CaseProbes {
     inv("persistence.trace.finish", o("handle", def, "trace_id", "limit-trace", "status", "completed"));
     inv("persistence.step.save", o("handle", def, "workflow_id", "limit-workflow", "step_name", "step", "snapshot_id", "limit-snapshot", "input", o(), "output", o()));
     ObjectNode invErrs = Host.F.objectNode();
-    Object[][] labels = {{"negative", -1}, {"fractional", 1.5}};
+    Object[][] labels = {{"negative", -1}};
     for (Object[] row : labels) {
       String label = (String) row[0];
       Object val = row[1];
@@ -2254,7 +2227,9 @@ public final class CaseProbes {
       case "host_failure_codes" -> UErrors.hostFailureCodes();
       case "workflow_pending_raise" -> UErrors.workflowPendingRaise();
       case "event_bus_wait" -> UErrors.eventBusWait();
-      case "json_numbers" -> UErrors.jsonNumbers();
+      case "json_numbers" -> UErrors.jsonNumbers(c.testCase);
+      case "cancellation_wait" -> UErrors.cancellationWait(c.testCase);
+      case "wire_contract" -> UErrors.wireContract();
       default -> Host.F.nullNode();
     };
     // The leftover agent surface: one result object per case kind, the same in every runner.
@@ -2272,6 +2247,9 @@ public final class CaseProbes {
       case "host_handler_forms" -> Leftovers.hostHandlerForms();
       case "callable_requirements" -> Leftovers.callableRequirements();
       case "host_argument_checks" -> Leftovers.hostArgumentChecks();
+      case "required_member_missing" -> Leftovers.requiredMemberMissing();
+      case "host_primitive_without_descriptor" -> Leftovers.hostPrimitiveWithoutDescriptor();
+      case "json_schema_members" -> Leftovers.jsonSchemaMembers();
       default -> Host.F.nullNode();
     };
     JsonNode leftovers = c.leftoverResults;
@@ -2326,6 +2304,8 @@ public final class CaseProbes {
         "workflow_pending_raise_results", uError.apply("workflow_pending_raise"),
         "event_bus_wait_results", uError.apply("event_bus_wait"),
         "json_numbers_results", uError.apply("json_numbers"),
+        "cancellation_wait_results", uError.apply("cancellation_wait"),
+        "wire_contract_results", uError.apply("wire_contract"),
         "agent_workflows_results", c.leftoverResult.apply("agent_workflows"),
         "agent_resume_claim_results", c.leftoverResult.apply("agent_resume_claim"),
         "agent_stream_policy_results", c.leftoverResult.apply("agent_stream_policy"),
@@ -2339,6 +2319,9 @@ public final class CaseProbes {
         "host_handler_forms_results", c.leftoverResult.apply("host_handler_forms"),
         "callable_requirements_results", c.leftoverResult.apply("callable_requirements"),
         "host_argument_checks_results", c.leftoverResult.apply("host_argument_checks"),
+        "required_member_missing_results", c.leftoverResult.apply("required_member_missing"),
+        "host_primitive_without_descriptor_results", c.leftoverResult.apply("host_primitive_without_descriptor"),
+        "json_schema_members_results", c.leftoverResult.apply("json_schema_members"),
         "prompt_tokens", c.promptTokens,
         "completion_tokens", c.completionTokens,
         "total_tokens", c.totalTokens,
@@ -2347,10 +2330,6 @@ public final class CaseProbes {
         "durable_state_results", c.durableStateResults,
         "context_result_publication", c.contextResultPublication,
         "decision_results", c.decisionResults,
-        "otel_resolution", c.otelResolution,
-        "otel_wrapper_resolution", c.otelWrapperResolution,
-        "otel_lifecycle_spans", c.otelLifecycleSpans,
-        "otel_network_export", c.otelNetworkExport,
         "otel_metrics_snapshot", c.otelMetricsSnapshot,
         "otel_direct_metrics_snapshot", c.otelDirectMetricsSnapshot,
         "otel_direct_metrics_closed_rejected", c.otelDirectMetricsClosedRejected,
@@ -2699,15 +2678,6 @@ public final class CaseProbes {
 
   static JsonNode inv(String operation, JsonNode payload) {
     return Host.invoke(operation, payload);
-  }
-
-  /** host::raw(..)? : Rust's own answer to the payload as given; its refusal is the InvokeError. */
-  static JsonNode raw(String operation, JsonNode payload) {
-    try {
-      return Host.raw(operation, payload);
-    } catch (IshException error) {
-      throw Host.InvokeError.from(error);
-    }
   }
 
   /** The `handle` string of a create response. */

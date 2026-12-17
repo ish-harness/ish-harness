@@ -173,8 +173,9 @@ def operation_reaches_binding(
         calls_bridge = any(marker in text for marker in bridge_markers)
         if calls_bridge:
             return True
+        # a Go generic helper is called with explicit type arguments: `helper[Response](...)`
         calls_one_hop_helper = any(
-            helper and re.search(rf"\b{re.escape(helper)}\s*\(", text)
+            helper and re.search(rf"\b{re.escape(helper)}\s*(?:\[[^\[\]()]*\]\s*)?\(", text)
             for helper in bridged_helpers
         )
         if calls_one_hop_helper:

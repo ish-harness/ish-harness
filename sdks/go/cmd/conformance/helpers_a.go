@@ -15,11 +15,19 @@ import (
 // a_coded is every typed SDK error: the base error and each of its classes.
 type a_coded interface {
 	error
-	Code() string
+	Code() *string
 	Message() string
 	Details() map[string]any
 	Cause() error
 	Type() string
+}
+
+// codeOf is the code a scripted failure carries: a scenario that names none raises an error with no code.
+func codeOf(code string) *string {
+	if code == "" {
+		return nil
+	}
+	return &code
 }
 
 func a_asCoded(err error) (a_coded, bool) {
@@ -52,8 +60,8 @@ func a_envelope(data any, err error) map[string]any {
 	out := map[string]any{"ok": false, "error": err.Error(), "code": nil}
 	if coded, ok := a_asCoded(err); ok {
 		out["error"] = coded.Message()
-		if coded.Code() != "" {
-			out["code"] = coded.Code()
+		if coded.Code() != nil {
+			out["code"] = *coded.Code()
 		}
 		if details := coded.Details(); len(details) > 0 {
 			out["details"] = details
@@ -87,7 +95,7 @@ func a_get(value any, path ...string) any {
 func a_agentRequest(request map[string]any) (ish.AgentRunRequest, error) {
 	typed, err := viaJSON[ish.AgentRunRequest](request)
 	if err != nil {
-		return typed, ish.NewError(err.Error(), "invalid_argument", nil, nil)
+		return typed, ish.NewError(err.Error(), codeOf("invalid_argument"), nil, nil)
 	}
 	return typed, nil
 }
@@ -107,9 +115,9 @@ func a_hostPrimitives(request map[string]any, handlers *ish.AgentHandlers, tool,
 			}
 			typed, err := viaJSON[ish.ToolDescriptor](descriptor)
 			if err != nil {
-				return ish.NewError(err.Error(), "invalid_argument", nil, nil)
+				return ish.NewError(err.Error(), codeOf("invalid_argument"), nil, nil)
 			}
-			handlers.Tools = append(handlers.Tools, ish.HostTool{Descriptor: typed, Handler: tool})
+			handlers.Tools = append(handlers.Tools, ish.HostTool{Descriptor: &typed, Handler: &tool})
 		}
 		request["tools"] = kept
 	}
@@ -119,9 +127,9 @@ func a_hostPrimitives(request map[string]any, handlers *ish.AgentHandlers, tool,
 		for _, descriptor := range workflows {
 			typed, err := viaJSON[ish.ToolDescriptor](descriptor)
 			if err != nil {
-				return ish.NewError(err.Error(), "invalid_argument", nil, nil)
+				return ish.NewError(err.Error(), codeOf("invalid_argument"), nil, nil)
 			}
-			handlers.Workflows = append(handlers.Workflows, ish.HostWorkflow{Descriptor: typed, Handler: tool})
+			handlers.Workflows = append(handlers.Workflows, ish.HostWorkflow{Descriptor: &typed, Handler: &tool})
 		}
 	}
 	if subagents, ok := request["host_subagents"].([]any); ok {
@@ -129,9 +137,9 @@ func a_hostPrimitives(request map[string]any, handlers *ish.AgentHandlers, tool,
 		for _, descriptor := range subagents {
 			typed, err := viaJSON[ish.HostSubagentDescriptor](descriptor)
 			if err != nil {
-				return ish.NewError(err.Error(), "invalid_argument", nil, nil)
+				return ish.NewError(err.Error(), codeOf("invalid_argument"), nil, nil)
 			}
-			handlers.HostSubagents = append(handlers.HostSubagents, ish.HostSubagent{Descriptor: typed, Handler: subagent})
+			handlers.HostSubagents = append(handlers.HostSubagents, ish.HostSubagent{Descriptor: &typed, Handler: &subagent})
 		}
 	}
 	delete(request, "registered_tools")
@@ -146,9 +154,9 @@ func a_runAgent(ctx context.Context, c ish.IshClient, request map[string]any, ha
 	}
 	var response ish.AgentRunResponse
 	if async {
-		response, err = c.AgentRunAsync(ctx, typed, handlers).Wait()
+		response, err = c.AgentRunAsync(typed, handlers, cancellationOf(ctx)).Wait()
 	} else {
-		response, err = c.AgentRun(ctx, typed, handlers)
+		response, err = c.AgentRun(typed, handlers, cancellationOf(ctx))
 	}
 	if err != nil {
 		return nil, err
@@ -163,7 +171,7 @@ func a_streamAgent(ctx context.Context, c ish.IshClient, request map[string]any,
 	if err != nil {
 		return nil, err
 	}
-	stream, err := c.AgentStream(ctx, typed, handlers)
+	stream, err := c.AgentStream(typed, handlers, cancellationOf(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -177,15 +185,18 @@ func a_streamAgent(ctx context.Context, c ish.IshClient, request map[string]any,
 		if event == nil {
 			break
 		}
-		onEvent(event)
+		onEvent(asMap(plain(event)))
 	}
 	result, resultErr := stream.Result()
-	_ = stream.Close()
+	closeErr := stream.Close()
 	if failure != nil {
 		return nil, failure
 	}
 	if resultErr != nil {
 		return nil, resultErr
+	}
+	if closeErr != nil {
+		return nil, closeErr
 	}
 	if result == nil {
 		return nil, nil
@@ -195,14 +206,14 @@ func a_streamAgent(ctx context.Context, c ish.IshClient, request map[string]any,
 
 // a_policyHandler is host::policy_handler: the request as JSON in, the decision out.
 func a_policyHandler(f func(map[string]any) (any, error)) ish.PolicyDecisionHandler {
-	return ish.BlockingPolicyDecisionHandler(func(_ context.Context, request any) (any, error) {
+	return ish.PolicyDecisionHandler{}.Blocking(func(request any, _ *ish.Cancellation) (any, error) {
 		return f(asMap(a_json(request)))
 	})
 }
 
 // a_storageHandler serves a host connector's records as a persistence storage connector (host::MemoryConnector).
 func a_storageHandler(conn *conformanceStorageConnector) ish.StorageHandler {
-	return ish.BlockingStorageHandler(func(_ context.Context, storage ish.StorageRequest) (any, error) {
+	return ish.StorageHandler{}.Blocking(func(storage ish.StorageRequest, _ *ish.Cancellation) (any, error) {
 		request := asMap(a_json(storage))
 		collection, key := asString(request["collection"]), asString(request["key"])
 		switch op := asString(request["op"]); op {
@@ -236,7 +247,7 @@ func a_storageHandler(conn *conformanceStorageConnector) ish.StorageHandler {
 		case "delete":
 			return conn.Delete(collection, key)
 		default:
-			return nil, ish.NewError("unsupported storage operation "+op, "", nil, nil)
+			return nil, ish.NewError("unsupported storage operation "+op, nil, nil, nil)
 		}
 	})
 }
@@ -280,7 +291,7 @@ func a_newScript(policy func(map[string]any) any, responses ...map[string]any) *
 func (s *a_script) handlers(request map[string]any) (map[string]any, ish.AgentHandlers, error) {
 	request = cloneMap(request)
 	var handlers ish.AgentHandlers
-	tool := ish.BlockingToolHandler(func(_ context.Context, name string, arguments any) (any, error) {
+	tool := ish.ToolHandler{}.Blocking(func(name string, arguments any, _ *ish.Cancellation) (any, error) {
 		s.mu.Lock()
 		s.toolCalls = append(s.toolCalls, map[string]any{"name": name, "arguments": a_json(arguments)})
 		s.mu.Unlock()

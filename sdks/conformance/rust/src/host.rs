@@ -37,10 +37,10 @@ impl InvokeError {
     pub fn from_error(error: &Error) -> Self {
         Self {
             message: error.message().to_string(),
-            code: Some(error.code().to_string()).filter(|code| !code.is_empty()),
+            code: error.code().map(str::to_string),
             details: Some(Value::Object(error.details().clone()))
                 .filter(|details| details.as_object().map_or(true, |o| !o.is_empty())),
-            cause: error.cause().map(|cause| cause.message().to_string()),
+            cause: error.cause().map(|cause| cause.to_string()),
         }
     }
 }
@@ -71,32 +71,15 @@ pub fn call(operation: &str, payload: Value) -> Result<Value, Error> {
         operation
     };
     match crate::dispatch::call(client(), operation, payload.clone()) {
-        Some(Err(error)) if error.code() == crate::dispatch::UNREPRESENTABLE => {
-            raw(operation, &payload)
-        }
         Some(answer) => answer,
         None if operation == "agent.run" => run_agent(payload, AgentHandlers::default(), None),
-        None => raw(operation, &payload),
+        None => Err(Error::new(
+            format!("the SDK has no typed method for {operation}"),
+            Some(crate::dispatch::UNREPRESENTABLE),
+            None,
+            None,
+        )),
     }
-}
-
-/// One operation sent to the Rust core as the JSON it was given, for the probes the SDK's typed API cannot carry: an
-/// operation Rust keeps internal (the SDK has no method for it) or a value of another JSON type than the request
-/// member declares. Rust's own answer, or its own refusal, is what the probe observes.
-pub fn raw(operation: &str, payload: &Value) -> Result<Value, Error> {
-    let answer = ish_core::ffi::ish_invoke_json(operation, &payload.to_string());
-    let envelope: Value =
-        serde_json::from_str(&answer).map_err(|e| Error::new(e.to_string(), None, None, None))?;
-    if envelope["ok"].as_bool() == Some(true) {
-        return Ok(envelope.get("data").cloned().unwrap_or(Value::Null));
-    }
-    let message = envelope["error"].as_str().unwrap_or_default();
-    Err(Error::new(
-        message,
-        envelope["code"].as_str(),
-        envelope.get("details").and_then(Value::as_object).cloned(),
-        None,
-    ))
 }
 
 pub fn invoke(operation: &str, payload: Value) -> Result<Value, InvokeError> {
@@ -108,7 +91,7 @@ pub fn envelope(result: Result<Value, Error>) -> Value {
     match result {
         Ok(data) => json!({"ok": true, "data": data}),
         Err(error) => {
-            let mut out = json!({"ok": false, "error": error.message(), "code": Some(error.code()).filter(|code| !code.is_empty())});
+            let mut out = json!({"ok": false, "error": error.message(), "code": error.code()});
             if !error.details().is_empty() {
                 out["details"] = Value::Object(error.details().clone());
             }
@@ -136,19 +119,29 @@ pub fn agent_request(request: Value) -> Result<AgentRunRequest, Error> {
 pub fn run_agent(
     request: Value,
     handlers: AgentHandlers,
-    cancel: Option<&CancellationToken>,
+    cancel: Option<&Cancellation>,
 ) -> Result<Value, Error> {
     match agent_request(request.clone()) {
         Ok(typed_request) => to_json(client().agent_run(typed_request, handlers, cancel)?),
-        Err(_) => raw("agent.run", &request),
+        Err(error) => Err(error),
     }
+}
+
+/// One agent run through the asynchronous form of the call (a blocking call serves its handlers one at a time).
+pub fn run_agent_async(request: Value, handlers: AgentHandlers) -> Result<Value, Error> {
+    let typed_request = agent_request(request)?;
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+    to_json(runtime.block_on(client().agent_run_async(typed_request, handlers, None))?)
 }
 
 /// One streamed agent run: `on_event` sees every event as it is pulled; the run's response (null after an early stop).
 pub fn stream_agent(
     request: Value,
     handlers: AgentHandlers,
-    cancel: Option<&CancellationToken>,
+    cancel: Option<&Cancellation>,
     mut on_event: impl FnMut(Value),
 ) -> Result<Value, Error> {
     let request = agent_request(request)?;
@@ -156,7 +149,7 @@ pub fn stream_agent(
     let mut failure = None;
     loop {
         match stream.next() {
-            Ok(Some(event)) => on_event(Value::Object(event.into_iter().collect())),
+            Ok(Some(event)) => on_event(serde_json::to_value(&event).expect("stream event")),
             Ok(None) => break,
             Err(error) => {
                 failure = Some(error);
@@ -165,11 +158,13 @@ pub fn stream_agent(
         }
     }
     let result = stream.result();
-    let _ = stream.close();
+    let closed = stream.close();
     if let Some(error) = failure {
         return Err(error);
     }
-    match result? {
+    let result = result?;
+    closed?;
+    match result {
         Some(response) => to_json(response),
         None => Ok(Value::Null),
     }
@@ -230,8 +225,8 @@ pub fn host_primitives(
                 kept.push(descriptor);
             } else {
                 handlers.tools.push(HostTool {
-                    descriptor: typed(descriptor)?,
-                    handler: tool.clone(),
+                    descriptor: Some(typed(descriptor)?),
+                    handler: Some(tool.clone()),
                 });
             }
         }
@@ -241,16 +236,16 @@ pub fn host_primitives(
     if let Some(Value::Array(workflows)) = object.remove("workflows") {
         for descriptor in workflows {
             handlers.workflows.push(HostWorkflow {
-                descriptor: typed(descriptor)?,
-                handler: tool.clone(),
+                descriptor: Some(typed(descriptor)?),
+                handler: Some(tool.clone()),
             });
         }
     }
     if let Some(Value::Array(subagents)) = object.remove("host_subagents") {
         for descriptor in subagents {
             handlers.host_subagents.push(HostSubagent {
-                descriptor: typed(descriptor)?,
-                handler: subagent.clone(),
+                descriptor: Some(typed(descriptor)?),
+                handler: Some(subagent.clone()),
             });
         }
     }

@@ -6,6 +6,9 @@ package main
 // (sdks/conformance/rust/src/leftovers.rs).
 
 import (
+	"context"
+	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
@@ -102,5 +105,50 @@ func hostArgumentChecks(c ish.IshClient) any {
 			map[string]any{"field": "model", "host_provider": true, "config": false}),
 		"options": refused("host.options.validate",
 			map[string]any{"kind": "host_subagent", "options": []any{"bogus"}}),
+		"valid_text": refused("host.value.require",
+			map[string]any{"rule": "callable", "kind": "null", "name": "na\u00efve \U0001F600 \"q\" \\ \t end"}),
+		"invalid_text": invalidText(c),
 	}
+}
+
+// invalidText: a string a Go host holds that is not text (bytes that are not UTF-8) goes to Rust as it is, escaped, and Rust refuses it with
+// its own invalid_argument: no SDK replaces it with U+FFFD.
+func invalidText(c ish.IshClient) any {
+	rule, kind, name := "callable", "null", "lone \xed\xa0\x80 surrogate"
+	_, err := c.HostValueRequire(ish.HostValueRequireRequest{Rule: &rule, Kind: &kind, Name: &name})
+	out := a_envelope(nil, err)
+	return map[string]any{"code": out["code"], "message": fmt.Sprint(out["error"])[:21]}
+}
+
+// requiredMemberMissing: a request whose descriptor lacks its required `name` is refused by Rust with Rust's own error.
+func requiredMemberMissing(c ish.IshClient) any {
+	out := a_call(c, "tool.from_descriptors", map[string]any{"descriptors": []any{map[string]any{"description": "d", "parameters": map[string]any{}}}})
+	return map[string]any{"code": out["code"], "message": out["error"]}
+}
+
+// hostPrimitiveWithoutDescriptor: a host tool with a handler and no descriptor is sent as it is (no name, an executor) and
+// Rust refuses the run with its own error before any dispatch: no SDK checks a descriptor itself.
+func hostPrimitiveWithoutDescriptor(c ish.IshClient) any {
+	handler := ish.ToolHandler{}.Blocking(func(string, any, *ish.Cancellation) (any, error) { return "unused", nil })
+	handlers := ish.AgentHandlers{Tools: []ish.HostTool{{Handler: &handler}}}
+	handlers.Model = mapModel(func(context.Context, map[string]any) (map[string]any, error) {
+		return map[string]any{"content": "done"}, nil
+	})
+	out := a_envelope(a_runAgent(context.Background(), c, map[string]any{"user_prompt": "go"}, handlers, false))
+	return map[string]any{"code": out["code"], "message": out["error"]}
+}
+
+const nestedSchema = `{"type":"object","properties":{"city":{"type":"string","enum":["oslo","rome"]},"options":{"type":"object","properties":{"days":{"type":"integer","minimum":1,"maximum":14},"tags":{"type":"array","items":{"type":"string"}},"units":{"type":"object","properties":{"temp":{"type":"string"}},"required":["temp"]}},"required":["days"]}},"required":["city"],"additionalProperties":false}`
+
+// jsonSchemaMembers: nested JSON-schema members come back from Rust unchanged.
+func jsonSchemaMembers(c ish.IshClient) any {
+	var schema any
+	if err := json.Unmarshal([]byte(nestedSchema), &schema); err != nil {
+		panic(err)
+	}
+	out := a_call(c, "tool.from_descriptors", map[string]any{"descriptors": []any{map[string]any{"name": "t", "description": "d", "parameters": schema, "output_schema": schema}}})
+	data, _ := out["data"].(map[string]any)
+	tools, _ := data["tools"].([]any)
+	tool, _ := tools[0].(map[string]any)
+	return map[string]any{"parameters": tool["parameters"], "output_schema": tool["output_schema"]}
 }

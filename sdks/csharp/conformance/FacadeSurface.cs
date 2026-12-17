@@ -45,7 +45,7 @@ public static partial class Runner
                 {
                     Host.Invoke(
                         "cycle_detector.record_event",
-                        Js.Obj(("handle", detector), ("tool_name", "search"), ("payload_json", "{\"a\": 1}")));
+                        Js.Obj(("handle", detector), ("tool_name", "search"), ("payload", Js.Obj(("a", 1)))));
                 }
                 var history = Js.Clone(Js.At(Host.Invoke("cycle_detector.history", Js.Obj(("handle", detector))), "cycles"));
                 var rows = Js.AsArray(history)?.ToList() ?? new List<JsonNode?>();
@@ -379,7 +379,7 @@ public static partial class Runner
                     Host.Invoke(
                         "persistence.intent.save",
                         Js.Obj(("handle", store), ("intent", Js.Obj(("intent_id", intentId), ("step_id", "s1"), ("idempotency_key", key),
-                            ("tool_name", "charge"), ("arguments_json", "{\"amount\":5}"), ("capability_tier", "StatusLookup"),
+                            ("tool_name", "charge"), ("arguments", Js.Obj(("amount", 5))), ("capability_tier", "StatusLookup"),
                             ("status", "PendingIntent"), ("created_at", 1), ("updated_at", 1)))));
                 var first = run("i1", "k1", "StableIdempotency", null, false);
                 var replay = run("i1", "k1", "StableIdempotency", null, false);
@@ -517,6 +517,46 @@ public static partial class Runner
                     ("observer_kind", Js.Clone(Js.At(observer, "kind"))), ("observer_entity_types", Js.Clone(Js.At(observer, "entity_types"))),
                     ("observer_handle_matches", Js.Str(Js.At(observer, "handle")) == exporter),
                     ("preset_name", Js.Clone(Js.At(preset, "preset"))), ("preset_endpoint", Js.Clone(Js.At(preset, "endpoint"))), ("preset_headers", presetHeaders));
+            }
+            case "otel_exporter_telemetry":
+            {
+                // Model and tool success/error spans, in the standard and the GenAI convention, kept in memory; and one span
+                // exported over HTTP to the mock collector (its requests are read through the mock's barrier).
+                Func<bool, JsonNode?> memorySpans = genai =>
+                {
+                    var opened = handleOf(Host.Invoke(
+                        "otel.exporter.create",
+                        Js.Obj(("service_name", "conformance-otel"), ("trace_export_data", "full"), ("export_to_memory", true), ("genai", genai))));
+                    foreach (var request in requests)
+                    {
+                        Host.Invoke("otel.exporter.on_lifecycle", Js.Obj(("handle", opened), ("request", request)));
+                    }
+                    var spans = Js.Clone(Js.At(Host.Invoke("otel.exporter.spans", Js.Obj(("handle", opened))), "spans"));
+                    Host.Invoke("handle.close", Js.Obj(("handle", opened)));
+                    return spans;
+                };
+                var standardSpans = memorySpans(false);
+                var genaiSpans = memorySpans(true);
+                var mockUrl = Environment.GetEnvironmentVariable("ISH_CONFORMANCE_MOCK_URL") ?? "";
+                var network = handleOf(Host.Invoke(
+                    "otel.exporter.create",
+                    Js.Obj(
+                        ("endpoint", $"{mockUrl}/traces"), ("headers", Js.Obj(("x-conformance-export", "kept"))),
+                        ("service_name", "conformance-otel-network"), ("trace_export_data", "digest"))));
+                Host.Invoke("otel.exporter.on_lifecycle", Js.Obj(("handle", network), ("request", requests[0])));
+                JsonNode? collectorRequests;
+                try
+                {
+                    using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+                    var barrier = http.GetStringAsync($"{mockUrl}/__wait_for_otel").GetAwaiter().GetResult();
+                    collectorRequests = Js.Clone(Js.At(Js.Parse(barrier), "requests"));
+                }
+                catch (Exception error)
+                {
+                    throw new InvokeError($"otel barrier failed: {error.Message}");
+                }
+                Host.Invoke("handle.close", Js.Obj(("handle", network)));
+                return Js.Obj(("standard_spans", standardSpans), ("genai_spans", genaiSpans), ("collector_requests", collectorRequests));
             }
             case "mcp_client_facade":
             {

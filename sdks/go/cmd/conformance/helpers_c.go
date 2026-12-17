@@ -47,9 +47,9 @@ func c_map(v any, err error) (map[string]any, error) {
 
 // c_code is the stable code of a failed call (nil when the call succeeded or the error has no code).
 func c_code(err error) any {
-	var coded interface{ Code() string }
-	if errors.As(err, &coded) && coded.Code() != "" {
-		return coded.Code()
+	var coded interface{ Code() *string }
+	if errors.As(err, &coded) && coded.Code() != nil {
+		return *coded.Code()
 	}
 	return nil
 }
@@ -73,12 +73,12 @@ type c_stepProbe struct {
 }
 
 func (p *c_stepProbe) handler() gen.ToolHandler {
-	return gen.BlockingToolHandler(func(context.Context, string, any) (any, error) {
+	return gen.ToolHandler{}.Blocking(func(_ string, _ any, _ *gen.Cancellation) (any, error) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		p.calls++
 		if !p.answers {
-			return nil, gen.NewError("boom", "", nil, nil)
+			return nil, gen.NewError("boom", nil, nil, nil)
 		}
 		return p.output, nil
 	})
@@ -93,21 +93,20 @@ func (p *c_stepProbe) count() int {
 // c_facadeEntry runs a host-callback entry point (graph run or callback step) through DurableWorkflow with the probe;
 // the response data or the error.
 func c_facadeEntry(client *IshClient, graph bool, request map[string]any, probe *c_stepProbe) (map[string]any, error) {
-	ctx := context.Background()
-	workflow := gen.BorrowDurableWorkflow(client.c, asString(request["handle"]), gen.DurableWorkflowOptions{})
+	workflow := gen.DurableWorkflow{}.Borrow(client.c, asString(request["handle"]), gen.DurableWorkflowOptions{})
 	handler := probe.handler()
 	if graph {
 		typedRequest, err := viaJSON[gen.WorkflowGraphRunRequest](request)
 		if err != nil {
-			return nil, gen.NewError(err.Error(), "invalid_argument", nil, nil)
+			return nil, gen.NewError(err.Error(), codeOf("invalid_argument"), nil, nil)
 		}
-		return c_map(workflow.RunGraph(ctx, typedRequest, map[string]gen.ToolHandler{}, &handler))
+		return c_map(workflow.RunGraph(typedRequest, map[string]gen.ToolHandler{}, &handler, nil))
 	}
 	typedRequest, err := viaJSON[gen.WorkflowCallbackStepRunRequest](request)
 	if err != nil {
-		return nil, gen.NewError(err.Error(), "invalid_argument", nil, nil)
+		return nil, gen.NewError(err.Error(), codeOf("invalid_argument"), nil, nil)
 	}
-	return c_map(workflow.RunHostStep(ctx, typedRequest, handler))
+	return c_map(workflow.RunHostStep(typedRequest, handler, nil))
 }
 
 // c_sideEffectCall is one (name, input) a side-effect callback received.
@@ -147,14 +146,14 @@ func c_sideEffectEntry(client *IshClient, request map[string]any, probe *c_sideE
 			hasLookup = hasLookup || name == "__ish_status_lookup"
 		}
 	}
-	effect := gen.BorrowTransactionalSideEffect(client.c, asString(request["handle"]))
-	tool := gen.BlockingToolHandler(func(_ context.Context, name string, input any) (any, error) {
+	effect := gen.TransactionalSideEffect{}.Borrow(client.c, asString(request["handle"]))
+	tool := gen.ToolHandler{}.Blocking(func(name string, input any, _ *gen.Cancellation) (any, error) {
 		probe.record(name, input)
 		return map[string]any{"charged": "fresh"}, nil
 	})
 	var statusLookup *gen.ToolHandler
 	if hasLookup {
-		lookup := gen.BlockingToolHandler(func(_ context.Context, name string, input any) (any, error) {
+		lookup := gen.ToolHandler{}.Blocking(func(name string, input any, _ *gen.Cancellation) (any, error) {
 			probe.record(name, input)
 			return probe.lookup, nil
 		})
@@ -162,9 +161,9 @@ func c_sideEffectEntry(client *IshClient, request map[string]any, probe *c_sideE
 	}
 	typedRequest, err := viaJSON[gen.TransactionalSideEffectRunRequest](request)
 	if err != nil {
-		return nil, gen.NewError(err.Error(), "invalid_argument", nil, nil)
+		return nil, gen.NewError(err.Error(), codeOf("invalid_argument"), nil, nil)
 	}
-	out, err := effect.Execute(context.Background(), typedRequest, tool, statusLookup)
+	out, err := effect.Execute(typedRequest, tool, statusLookup, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -179,7 +178,7 @@ type c_engineProbe struct {
 }
 
 func (p *c_engineProbe) handler() gen.ToolHandler {
-	return gen.BlockingToolHandler(func(_ context.Context, _ string, arguments any) (any, error) {
+	return gen.ToolHandler{}.Blocking(func(_ string, arguments any, _ *gen.Cancellation) (any, error) {
 		data, err := c_json(arguments)
 		if err != nil {
 			return nil, err
@@ -215,15 +214,15 @@ func c_invokeWithEngine(policy *gen.DataPlanePolicy, op string, payload map[stri
 	case "data_policy.engine.check":
 		request, err := viaJSON[gen.DataPolicyEngineCheckRequest](payload)
 		if err != nil {
-			return nil, gen.NewError(err.Error(), "invalid_argument", nil, nil)
+			return nil, gen.NewError(err.Error(), codeOf("invalid_argument"), nil, nil)
 		}
-		return c_map(policy.CheckWithEngine(ctx, request, handler))
+		return c_map(policy.CheckWithEngine(request, handler, cancellationOf(ctx)))
 	case "data_policy.engine.sanitize":
 		request, err := viaJSON[gen.DataPolicyEngineSanitizeRequest](payload)
 		if err != nil {
-			return nil, gen.NewError(err.Error(), "invalid_argument", nil, nil)
+			return nil, gen.NewError(err.Error(), codeOf("invalid_argument"), nil, nil)
 		}
-		sanitized, err := policy.SanitizeWithEngine(ctx, request, handler)
+		sanitized, err := policy.SanitizeWithEngine(request, handler, cancellationOf(ctx))
 		if err != nil {
 			return nil, err
 		}
@@ -231,11 +230,11 @@ func c_invokeWithEngine(policy *gen.DataPlanePolicy, op string, payload map[stri
 	case "data_policy.engine.unmask":
 		request, err := viaJSON[gen.DataPolicyEngineUnmaskRequest](payload)
 		if err != nil {
-			return nil, gen.NewError(err.Error(), "invalid_argument", nil, nil)
+			return nil, gen.NewError(err.Error(), codeOf("invalid_argument"), nil, nil)
 		}
-		return c_map(policy.UnmaskWithEngine(ctx, request, handler))
+		return c_map(policy.UnmaskWithEngine(request, handler, cancellationOf(ctx)))
 	}
-	return nil, gen.NewError("not a policy engine operation: "+op, "", nil, nil)
+	return nil, gen.NewError("not a policy engine operation: "+op, nil, nil, nil)
 }
 
 // c_field is a member path of a JSON value (nil when absent).
@@ -260,11 +259,11 @@ func c_pluck(rows any, key string) []any {
 func c_invokeAny(client *IshClient, op string, payload map[string]any) (any, error) {
 	call, ok := typedCalls[op]
 	if !ok {
-		return nil, gen.NewError("the SDK has no client method for operation "+op, "invalid_argument", nil, nil)
+		return nil, gen.NewError("the SDK has no client method for operation "+op, codeOf("invalid_argument"), nil, nil)
 	}
 	raw, err := encodeJSON(payload)
 	if err != nil {
-		return nil, gen.NewError(err.Error(), "invalid_argument", nil, nil)
+		return nil, gen.NewError(err.Error(), codeOf("invalid_argument"), nil, nil)
 	}
 	response, err := call(client.c, []byte(raw))
 	if err != nil {
