@@ -34,7 +34,7 @@ client.close()
 
 The rest of the surface has the same shape. Every one of the 357 facade methods takes one request object and returns one
 response object, so reading a context entry is `context.get(ContextGetRequest(key="plan")).entry`, and every handle object
-needs a client: `ContextStore.create(client, ContextCreateRequest())`.
+needs a client: `ContextStore.create(client, ContextCreateRequest())`, though the client holds nothing in Rust.
 
 The hand-written 0.1.0 Python API was much shorter (`Agent(name=..., instructions=..., model=..., tools=[tool(fn)])`,
 `await agent.run(prompt)`, `Context()`), but it was Python-only and decided things in Python. The 0.1.8 benchmark ports show
@@ -84,10 +84,10 @@ by every language emitter. Every language difference they rely on is already a r
 
 | # | Rule | Replaces |
 |---|---|---|
-| 1 | **Default client.** Rust creates one process-wide client on first use. Every constructor that takes a client takes it as an optional last parameter; without it, the default client is used. `IshClient` remains for isolation (tests, a separate native library, separate storage). | `IshClient.open(ClientOptions())` in every program |
+| 1 | **No client.** `IshClient` and `ClientOptions` leave the public surface. In Rust a client is only an id with an open/closed flag (`ish_ffi_client_open`, `crates/ish-core/src/ffi/c_api.rs`): it owns no handles and no state, and isolates nothing, because every handle is process-wide. Its one option, `native_library`, is already settable with `ISH_NATIVE_LIBRARY`. No constructor or method takes a client. | `IshClient.open(ClientOptions())` in every program |
 | 2 | **Stateless things are values.** A thing that holds no Rust state is a generated value type with methods, built like any other generated type. `Agent` is one. It has no handle and no `close`. | `AgentRunRequest` + `client.agent_run(...)` |
 | 3 | **Stateful things are objects with short names.** A thing that holds Rust state (a handle) is a facade object named by its noun: `Context`, `Memory`, `Skills`, `Sandbox`. | `ContextStore.create(client, ContextCreateRequest())` |
-| 4 | **Required members are parameters.** A method's parameters are its request's required members, in Rust's `required_order` (the handle and constructor-filled members excluded), followed by one optional parameter: the request type itself, for the optional members. The SDK sends `[request, {required members}]` and Rust merges them with the existing `agent.request.layer` rules. Order: required members, the method's other required parameters (`handlers`), the optional request, the other optional parameters (`cancellation`). A required member named `request` is escaped as `request_` (4 methods), as the existing escaping row does for keywords. | `context.set(ContextSetRequest(key=..., value=...))` |
+| 4 | **Required members are parameters.** A method's parameters are its request's required members, in Rust's `required_order` (the handle and constructor-filled members excluded), followed by the optional members as named arguments (rule 16). The SDK sends one request and Rust checks it as today (see also rules 19 and 20). Order: required members, the method's other required parameters (`tools`, functions), the other optional parameters (`cancellation`), then the named optional members. | `context.set(ContextSetRequest(key=..., value=...))` |
 | 5 | **Single-member results are returned bare.** When a response has exactly one member, the method returns that member. Otherwise it returns the whole response. An acknowledgement returns nothing (unchanged). | `context.get(...).entry` |
 | 6 | **Tools are values.** `Tool(name, description, parameters, function)` and `AsyncTool(...)`. The function receives `(arguments, cancellation)`. `parameters` may use a short form that Rust expands into JSON Schema. | `HostTool(descriptor=ToolDescriptor(...), handler=ToolHandler.blocking(...))` |
 | 7 | **Common strings are members.** A setting that is usually one string is a string member (`model="openai:gpt-4o"`, `skills="./skills"`). The full form is a separate member (`model_config`). Rust parses and validates the string. | `ModelConfig.from_name(...)`, a separate `SkillCatalog` |
@@ -130,12 +130,11 @@ class Agent:
     skills: Skills | str | list[str] | None   # see rule 7 and 4.5
     max_turns: int | None = None
     ...                                       # every other definition member of today's AgentRunRequest
-    client: IshClient | None = None           # rule 1; host-side only, never sent
 
-    def run(self, prompt: str, request: AgentRunRequest | None = None,
-            cancellation: Cancellation | None = None) -> AgentRunResponse
-    def stream(self, prompt: str, request: AgentRunRequest | None = None,
-               cancellation: Cancellation | None = None) -> AgentStream
+    def run(self, prompt: str, cancellation: Cancellation | None = None,
+            **overrides: Unpack[AgentRunRequest]) -> AgentRunResponse    # rule 16
+    def stream(self, prompt: str, cancellation: Cancellation | None = None,
+               **overrides: Unpack[AgentRunRequest]) -> AgentStream
     async def run_async(...) -> AgentRunResponse
     async def stream_async(...) -> AgentStream
     def validate(self) -> None                # optional early check (agent.options.validate)
@@ -248,7 +247,7 @@ with persistence for durable conversations.
 ### 4.5 Context, skills and model configuration
 
 ```python
-context = Context()                        # the 0.1.0 blackboard, now a Rust handle on the default client
+context = Context()                        # the 0.1.0 blackboard, now a Rust handle
 agent = Agent(model="openai:gpt-4o", context=context, skills="./skills")
 
 full = Agent(model_config=ModelConfig(provider=ProviderKind.OPENAI_RESPONSES, name="gpt-5", base_url=endpoint,
@@ -334,7 +333,7 @@ The complete list, every facade method and constructor of 0.1.8 with what it bec
 
 | Today (0.1.8) | Proposed |
 |---|---|
-| `client = IshClient.open(ClientOptions())` | nothing (rule 1), or `IshClient.open()` when isolation is wanted |
+| `client = IshClient.open(ClientOptions())` | nothing (rule 1); `ISH_NATIVE_LIBRARY` replaces `ClientOptions.native_library` |
 | `ContextStore.create(client, ContextCreateRequest())` | `Context()` |
 | `context.set(ContextSetRequest(key="plan", value=v))` | `context.set("plan", v)` |
 | `context.set(ContextSetRequest(key="plan", value=v, author="me"))` | `context.set("plan", v, ContextSetRequest(author="me"))` |
@@ -355,21 +354,23 @@ The same calls in the other languages follow the same rules; for example `contex
 
 ### 6.2 Constructors
 
+(Superseded by rule 19: every object is now a value built from its members; this section records the first shape.)
+
 Every facade with a creator operation (35 of the 52) gets one constructor shape in every SDK:
 
 ```
-X(required creator members..., request?: XCreateRequest, client?: IshClient)
+X(required creator members..., request?: XCreateRequest)
 ```
 
 | Python | TypeScript | Go | C# | Java | Rust |
 |---|---|---|---|---|---|
-| `Context()`, `Context(client=c)` | `new Context()`, `new Context(undefined, c)` | `ish.NewContext(nil, nil)` | `new Context()`, `new Context(client: c)` | `new Context()`, `new Context(null, c)` | `Context::new(None, None)?` |
+| `Context()` | `new Context()` | `ish.NewContext()` | `new Context()` | `new Context()` | `Context::new()?` |
 
 Facades that borrow or wrap a handle (`ProgressiveContext`, `DurableWorkflow`, `TransactionalSideEffect`, …) keep their
-existing borrow and wrap constructors, with the client optional in the same way.
+existing borrow and wrap constructors, without a client.
 
-Closing is unchanged: `close()` and the language's cleanup syntax, with the finalizer row as the fallback. An object made on
-the default client is closed like any other; the default client itself lives until the process exits.
+Closing is unchanged: `close()` and the language's cleanup syntax, with the finalizer row as the fallback. There is no
+client to close; the native library stays loaded until the process exits, as it does today after `IshClient.close()`.
 
 ### 6.3 Names
 
@@ -386,18 +387,17 @@ where the noun alone is clear and does not collide with a common type in any of 
 | `GuardrailChecker` | `Guardrail` | |
 | `DocumentIndex`, `Sandbox`, `EventBus`, `Plan`, `Scratchpad`, `ObjectTable`, `BlobTable`, `BM25Index`, `McpClient`, `McpServer`, … | unchanged | already a noun |
 | `EvaluationClient`, `DecisionsClient`, `SecurityClient` | unchanged | `Evaluation`, `Decisions`, `Security` are too vague; see [Q2](#q2-how-far-should-the-renames-go) |
-| `IshClient` | unchanged | `Client` collides with common types in C#, Java, TypeScript and Rust |
+| `IshClient`, `ClientOptions` | removed (rule 1) | nothing in Rust needs them |
 
 Request and response type names (`ContextSetRequest`, …) stay: they come from the operation names, and rule 4 means users
 see them only for optional members.
 
-### 6.4 What stays as the low-level layer
+### 6.4 The low-level layer
 
-`IshClient` keeps all 477 methods, each taking one request object (and handlers where it does today). `AgentRunRequest`,
-`AgentHandlers`, `HostTool`, `ToolDescriptor`, `ToolHandler` and the handler types stay public. They are what the simple
-layer is generated over, the way to reach handlers `Agent` does not carry (`stream`, `lifecycle`, `policy_decision`,
-`tool_stages`, `host_persistence`, `draft_model`), and what conformance cases and generated harnesses use. Docs present
-them under "Advanced: the request API" instead of in the quick start.
+Superseded by rules 1, 8, 9 and 12: there is no `IshClient`, so there is no second, request-object way to call an
+operation. `AgentRunRequest` stays in `types` as the per-run override of `Agent.run`. `AgentHandlers`, `HostTool`,
+`ToolDescriptor`, `ToolHandler` and the handler types become internal: they are what the generated layer and the
+conformance runners are built on, and every handler `Agent` needs is a plain-function member (rule 12).
 
 `Agent.run(prompt, request, cancellation)` is by construction the same Rust call as
 `client.agent_run(AgentRunRequest(...agent members..., user_prompt=prompt), AgentHandlers(tools=[...]), cancellation)`.
@@ -423,7 +423,7 @@ numbered as rules 8 to 15. They are proposals: each is listed again as an open q
 
 #### Rule 8: one place per operation
 
-`IshClient` becomes a connection only: `open`, `close`, nothing else. Every operation is a method of exactly one thing: a
+`IshClient` is removed (rule 1). Every operation is a method of exactly one thing: a
 facade, `Agent`, or a new facade for the 107 operations that have none today (grouped by prefix: `mcp` 16, `agent` 12,
 `async_fleet` 9, `approval` 8, `tool` 7, `workflow` 7, `model` 6, …). Operations that exist only for the SDKs' own
 plumbing (`abi.*`, `host.*`, `handle.*`, `env.*`, `schema.*`, `stream.*`, `id.*`, `output.*`) become internal (rule 9).
@@ -496,8 +496,8 @@ The eight handler types and their `blocking` / `asynchronous` constructors leave
 
 #### Rule 13: plain values in typed languages
 
-- **Go and Rust**: in value types people build (`Agent`, `Tool`), string and list members are plain values, and an empty
-  value means "not set" (`omitzero` in Go, `skip_serializing_if` in Rust). Only numbers and booleans, where zero is a real
+- **Go and Rust**: in every type people build (`Agent`, `Tool` and every request type), string and list members are plain
+  values, and an empty value means "not set" (`omitzero` in Go, `skip_serializing_if` in Rust). Only numbers and booleans, where zero is a real
   value, stay pointers or `Option`. This edits the "Construction syntax" row for those two SDKs.
 - **Tool parameters as a string**: the short form becomes a string Rust parses, the same literal in all six:
   `"city: string, days: integer?"`. A full JSON Schema goes in a separate `schema` member. This removes the JSON
@@ -523,7 +523,7 @@ default parameters" row for Go and Rust.
 #### Rule 15: two namespaces
 
 The top-level module exports only what people write: `Agent`, `Tool`, `AsyncTool`, `Subagent`, `AsyncSubagent`, the 42
-facades, `IshClient`, `ClientOptions`, `Cancellation`, `AgentStream`, `AgentRunResponse`, `ModelConfig` and the enums they
+facades, `Cancellation`, `AgentStream`, `AgentRunResponse`, `ModelConfig` and the enums they
 take: about 60 names. Request, response and data types go to `types`, and error classes to `errors`:
 
 | Python | TypeScript | Go | C# | Java | Rust |
@@ -583,20 +583,153 @@ What would still not be simple after rules 8 to 15, and is left as it is on purp
 - **Multi-member results** (118 methods): they return a named type because they return several things.
 - **`AgentRunResponse`**: a long name for the most-used result. Renaming it (`RunResult`) is Q16.
 
+### 6.6 Third pass: no client, no request objects, no empty objects
+
+Writing one script that uses every symbol (the [tour](simple-api-tour.md)) exposed three more kinds of ceremony. These
+rules finish the surface; after them, no call in any language names a client, builds a request object only to set
+optional members, or creates an object only to call a function.
+
+| # | Still complex | Fix |
+|---|---|---|
+| 1 (revised) | `IshClient` / `ClientOptions`, even as an optional parameter | Removed (rule 1): a client holds nothing in Rust |
+| 16 | `McpClient(types.McpTransportStartRequest(command="..."))`, `security.sanitize(types.SecuritySanitizeRequest(...))`: a request type named only to set optional members | Optional members are named arguments of the call |
+| 17 | `Security().sanitize(...)`, `CodeEvaluator().eval_code(...)`: an empty object built only to call a function | Classes with no state have static methods |
+| 18 | `mcp=[McpClient(...)]`, `run_graph(graph.build().graph, ...)`, `A2aMessage(..., message_id=..., timestamp=...)`: an object, a step or a value the caller should not have to supply | Plain values join directly; Rust fills what it can |
+
+#### Rule 16: optional members are named arguments
+
+A constructor or method takes its required members as positional parameters (rule 4) and its optional members as named
+arguments in the language's own way. The request type stays in `types` and is what is sent; it is just not written.
+
+| Language | Spelling | Example |
+|---|---|---|
+| Python | keyword arguments, typed with `**options: Unpack[XRequest]` | `Sandbox(root_dir="./work")`, `agent.run("And tomorrow?", history=result.history)` |
+| TypeScript | a trailing object literal, typed `Partial<XRequest>` | `new Sandbox({ root_dir: "./work" })` |
+| C# | generated optional named parameters, one per member | `new Sandbox(rootDir: "./work")` |
+| Go | the `With` form takes the request as a struct literal (rule 14) | `ish.NewSandboxWith(types.SandboxCreateRequest{RootDir: "./work"})` |
+| Java | the request as the last argument, with `with` setters (Java has no named arguments) | `new Sandbox(new SandboxCreateRequest().withRootDir("./work"))` |
+| Rust | the request as a struct literal | `Sandbox::with(SandboxCreateRequest { root_dir: "./work".into(), ..Default::default() })?` |
+
+Go, Java and Rust have no named arguments, so the type name stays there; Python, TypeScript and C# never write it. This
+edits the "Optional and default parameters" row; it adds no behaviour, since Rust receives the same request either way.
+
+#### Rule 17: no state, static methods
+
+`Security`, `CodeEvaluator`, `Evaluation`, `Decisions`, `WebTools`, `HttpServerPolicy` and `Trace` hold no handle. Their
+methods become static, and they lose their constructor and `close`: `Security.sanitize(payload="...", mask_pii=True)`,
+`ish.Security.Sanitize(...)` in Go (a package-level value of an empty struct type, so the call has the same shape),
+`Security::sanitize(...)` in Rust. 37 methods become static and 6 constructors go.
+
+#### Rule 18: plain values join directly, and Rust fills what it can
+
+- **One-setting objects are strings on `Agent`**, as `model` and `skill_paths` already are (rule 7): `mcp_servers=["npx -y
+  mcp-server-time", "https://mcp.example.com"]` (a command or a URL). `mcp=[McpClient(...)]` stays for a configured client.
+- **Objects are passed, not their parts**: `workflow.run_graph(graph, state)` takes the `Graph`, not `graph.build().graph`;
+  Rust builds it. The same applies wherever a method takes another object's handle or build result.
+- **Enums take their strings** where the language allows it (Python `Literal`, TypeScript string unions, Go untyped
+  constants, C#'s existing implicit conversion): `emit("token")`. Java and Rust write the constant (`AguiEventType.TOKEN`).
+- **Error details are a property**: `error.details.reason` replaces `error.typed_details().reason` in all six.
+- **Rust fills generated values**: required members Rust can produce (`message_id`, `timestamp`, `idempotency_key` when
+  derivable from `intent_id` and `step_id`) become optional, part of the required-member audit in section 7.
+
+#### The result
+
+```python
+agent = Agent(
+    model="openai:gpt-4o",
+    instructions="You are a helpful assistant.",
+    tools=[weather, page],
+    subagents=[Subagent("researcher", "Researches a topic.", research)],
+    context=Context(), memory=Memory(), sandbox=Sandbox(root_dir="./work"),
+    skill_paths=["./skills"], mcp_servers=["npx -y mcp-server-time"], web=True,
+)
+print(agent.run("What's the weather in Oslo?").content)
+print(Security.sanitize(payload="mail me at a@b.c", mask_pii=True))
+```
+
+### 6.7 Final pass: the simplicity rule, applied to every symbol
+
+The owner rule, verbatim in intent: **the simplest code across all symbols, all crates and all definitions, in all six
+languages.** Rules 1–18 applied it piece by piece. These last four close the categories that were still open, and the
+checklist after them is the test every symbol must pass, so the rule never has to be restated.
+
+#### Rule 19: every object is a value until first use
+
+Every class (`Context`, `Sandbox`, `Workflow`, `McpClient`, …) is built exactly like `Agent`: its creator request's
+members are its members, and Rust creates the handle on the first method call (one generated step in every kernel:
+"if no handle, call the creator with my members"). Construction cannot fail, so it needs no `must`, `?`, `throws` or
+`NewXWith(types.XCreateRequest{...})`:
+
+| Python | TypeScript | Go | C# | Java | Rust |
+|---|---|---|---|---|---|
+| `Sandbox(root_dir="./work")` | `new Sandbox({ root_dir: "./work" })` | `&ish.Sandbox{RootDir: "./work"}` | `new Sandbox { RootDir = "./work" }` | `new Sandbox().withRootDir("./work")` | `Sandbox { root_dir: "./work".into(), ..Default::default() }` |
+
+Required creator members are required members of the value (`DocumentIndex(source=...)`); Rust reports a missing one at
+first use with the same `invalid_argument` it returns today. This replaces the constructor shape of 6.2 and removes the
+`attach`/`borrow` constructors from the public surface (objects are passed, rule 18).
+
+#### Rule 20: what a call needs is required
+
+Rust's required-member audit (section 7) marks every member without which a call is meaningless as required, so it
+becomes positional (rule 4) and no common call names a request type in any language: `sandbox.write_file(path,
+content)`, `objects.store(text)`, `masker.register(secret)`, `masker.mask(text)`, `Security.sanitize(payload)`,
+`events.publish(topic, payload)`, `mailbox.send(topic, payload)`, `permissions.explain(operation, path)`,
+`data_policy.check(source_tool, target_tool)`, `fleet.launch(subagent, prompt)`, `Evaluation.evaluate_case(case, content)`.
+Request types are then written only for genuinely optional settings, and only in Go, Java and Rust (rule 16).
+
+#### Rule 21: plain scalars where zero is the default
+
+Rule 13 kept numbers and booleans as pointers in Go and `Option` in Rust because zero can be a real value. Where Rust's
+schema default for the member is itself zero or `false` (most flags: `mask_pii`, `web`, `read_only`,
+`requires_approval`, …), the member is a plain value with `omitzero` / `skip_serializing_if`. Only members whose default
+is non-zero (`max_turns`, `timeout`, `port`) keep `ish.Ptr` / `Some`. In Go, which has no async functions, `AsyncTool` and
+`AsyncSubagent` are `ish.Tool{..., Async: true}` and `ish.Subagent{..., Async: true}`: the same struct and function type,
+where `Async` means the function does not hold a run thread. That is the Go cell of the "Tool kinds" row; the other five
+languages keep the two named types.
+
+#### Rule 22: one public crate
+
+Users depend on one Rust crate, `ish-harness`, which is generated like the other five SDKs. The 12 implementation crates
+(`ish-core`, `ish-engine`, `ish-models`, `ish-context`, `ish-data-plane`, `ish-storage`, `ish-workflows`, `ish-eval`,
+`ish-caps`, `ish-server`, `ish-testkit`, `ish-cli`) get `publish = false` (none has it today), and their items are
+`pub(crate)` unless another workspace crate uses them; those stay `pub` and `#[doc(hidden)]`. About 1,300 `pub` items
+leave the documented surface. `ish-server` and `ish-cli` ship as binaries, not libraries.
+
+#### The checklist: every symbol, every language
+
+A symbol is in its simplest form when every answer is "no". The generator's API locks make each of these a CI check.
+
+| Category | Question | Rule |
+|---|---|---|
+| Setup | Does any program open, pass or close a client, runtime or context object before its first real call? | 1 |
+| Construction | Does building an object name a request or options type, take a client, or fail? | 2, 16, 19 |
+| Construction | Is an object built only to call a function that needs no state? | 17 |
+| Construction | Is an object built only to pass one string (a model, a path, a command)? | 7, 18 |
+| Calls | Does a common call name a request type, or pass a member the callee could fill or derive? | 4, 16, 18, 20 |
+| Calls | Does a call take another object's handle, id or build result instead of the object? | 10, 18 |
+| Calls | Is the same operation reachable two ways? | 8 |
+| Results | Is a one-member response wrapped? | 5 |
+| Functions | Is a function wrapped (`ToolHandler.blocking(fn)`), or does it take more than `(arguments, cancellation)`? | 6, 12 |
+| Values | Is a value wrapped where zero means "not set" (`ish.Ptr("x")`, `Some(x)`, `JsonNode` for a literal)? | 13, 21 |
+| Names | Does a name carry a role suffix, a `get_`, an acronym in capitals, or a word the class already says? | 11 |
+| Namespaces | Does the top level export a request, response or error type? | 15 |
+| Crates | Can a user depend on, or see documented, anything but `ish-harness`? | 22 |
+| Internal | Is a plumbing operation, normaliser or diagnostic public? | 9 |
+
 ## 7. What the Rust core adds or changes
 
 All of it is in `crates/ish-core` and its published schemas; the generator only reads it.
 
 | Change | Detail |
 |---|---|
-| Default client | A new C ABI entry point that returns the process-wide client, creating it on first use with default options. Every SDK's kernel calls it when a constructor is given no client. |
+| No client | The kernels load the library on first use (path from `ISH_NATIVE_LIBRARY` or the packaged default, as today) and stop calling `ish_ffi_client_open`/`require_open`. `client_closed` leaves the public error list; nothing else in Rust changes. |
 | `Agent` schema | A Rust struct for the agent definition, flattened into `AgentRunRequest` with serde so the two member lists cannot drift. Per-run members stay only in `AgentRunRequest`: `user_prompt`, `history`, `approved_actions`, `resume_checkpoint`, `checkpoint_run_id`, `stream_handle`, `trace_id`, `trace_context`. |
 | Alias removal | `agent_name` becomes `name`; `system_prompt` and `instructions` become `instructions` only. This is a wire change for `AgentRunRequest` too; no alias is kept. |
 | `model` as a string | `Agent.model` is a string parsed by `model.provider.resolve` (`provider:` prefix or name plus `base_url`); `model_config` is the full `ModelConfig`; Rust refuses both. |
 | `skill_paths` | Rust builds a catalog from the paths for the run and releases it at the end. |
 | Parameter short form | Normalised wherever a tool descriptor enters Rust (`agent.run`, `agent.stream.open`, `tool.from_descriptors`). |
 | `x-ish-handle` annotation | On `context_handle`, `skill_catalog_handle`, `persistence_handle` and every other handle-carrying member, naming its handle kind, so the generator types the member as the facade. |
-| `x-ish-host` annotation | Marks host-side members that are never sent (`client`, `tools`' functions). |
+| `x-ish-host` annotation | Marks host-side members that are never sent (`tools`' functions, handlers). |
 | Required-member audit | Rule 4 makes `required_order` part of the public API. Members that are needed in practice but optional in the schema get fixed (for example `skills.add_search_path` `path`, `sandbox.write_file` `content`). After that, reordering required members changes the parameter order in all six SDKs, which the API locks show. |
 | Single-member results | Rule 5 reads the response schema; no Rust change beyond the audit, but adding a second member to a single-member response changes that method's return type in all six SDKs, which the API locks show. |
 
@@ -610,7 +743,7 @@ that every SDK runs. `glue.json` stays empty.
 
 | Change | Where | Precedent |
 |---|---|---|
-| Optional client, default client (rule 1) | constructors of every facade; the kernels gain one call to the new entry point | `Java IshClient.open(null)` means default options |
+| No client (rule 1) | constructors of every facade lose the client parameter; the kernels load the library themselves | the "Null client options" row goes |
 | Value types with methods (rule 2): a type in `describe/runtime.json` with `run`/`stream` methods that send itself plus the prompt to an operation | `Agent` | `ModelConfig.from_name` (a method on a generated type) |
 | Required members as parameters (rule 4) | every facade method and creator | the facade `constructor_fields` rule (`DurableWorkflow(workflow_id)`) and the `agent.request.layer` rule |
 | Bare single-member results (rule 5) | every facade method | replaces the current facade rule "a facade method never returns a field of the response" |
@@ -646,7 +779,7 @@ Gates and tests:
 | run result | `AgentRunResponse` (unchanged) |
 | per-run override | `AgentRunRequest` (unchanged name, aliases removed) |
 | stream | `AgentStream` (unchanged) |
-| client | `IshClient` (unchanged; optional everywhere) |
+| client | none (rule 1) |
 | low-level | `AgentHandlers`, `HostTool`, `ToolDescriptor`, `ToolHandler` (unchanged, documented as advanced) |
 
 ## 10. Migration and versioning
@@ -671,20 +804,22 @@ print `RESULT: PASS`.
 
 | Alternative | Why rejected |
 |---|---|
+| A default client: Rust creates one process-wide client, and every constructor takes an optional `client` | Keeps a type and a parameter on every constructor for isolation the client never gave: in Rust it is an id and an open/closed flag, and handles are process-wide |
 | `Agent` as a handle object: `Agent(client, AgentOptions(...))`, created in Rust with `agent.create`, closed with `close` | Adds `AgentOptions`, a handle kind, a `close` and three generator rules, to save sending a few kilobytes of JSON per run. Its one benefit, failing at construction, is covered by `agent.validate()`. |
 | Python-only shortcuts: tools from function signatures (`@tool`, type hints, docstrings), `async def` detection, keyword arguments in place of the agent value, positional `model` | Each would be a feature of one language. TypeScript and Go cannot read a function's parameter types or names at run time, and the languages that can would derive different schemas from the same function. The goal is one surface. |
 | `Tool(..., async=True)` flag | `async` is a reserved word in Python, C# and Rust. With any name, the function's type is lost in C#, Java, Go and Rust, so a wrong pairing is caught at run time instead of by the compiler. |
 | `Tool.blocking(...)` / `Tool.asynchronous(...)` | Works with no new row, but reads as mechanics rather than intent. Kept as the fallback if the "Tool kinds" row is not accepted ([Q3](#q3-tool-and-asynctool-or-tool-and-toolasynchronous)). |
 | `model` as a string-or-`ModelConfig` union | Go and Java cannot express the union without a new row; two members (`model`, `model_config`) are identical everywhere. |
-| Flattened keyword arguments on facade methods in Python (`context.set("plan", v, author="me")`) | Python-only. The trailing request object (`ContextSetRequest(author="me")`) is the same in all six. |
 
 ## 12. Open questions for the owner
 
-### Q1. Accept the default client?
+### Q1. Remove the client?
 
-It replaces the current rule "the explicit `IshClient` is required everywhere". The default client is created and owned by
-Rust, so it is identical in all six SDKs, but it is process-wide state.
-**Recommendation:** yes. Keep `IshClient` for isolation, and make `ClientOptions` optional in `IshClient.open()`.
+It replaces the current rule "the explicit `IshClient` is required everywhere". A client holds nothing in Rust (an id and
+an open/closed flag), every handle is already process-wide, and its one option has an environment variable. What is lost:
+closing a client no longer makes every later call fail with `client_closed`; each object's own `close` still does that
+for the object.
+**Recommendation:** yes. Remove `IshClient` and `ClientOptions` from the public surface in all six SDKs.
 
 ### Q2. How far should the renames go?
 
@@ -727,7 +862,7 @@ surface changed. All four sibling repositories are synced in the same release.
 
 ### Q9. One place per operation (rule 8)?
 
-`IshClient` keeps only `open` and `close`; every operation is a method of one facade or of `Agent`, and the low-level
+`IshClient` is gone; every operation is a method of one facade or of `Agent`, and the low-level
 request API (`client.agent_run`, `AgentHandlers`, `HostTool`, …) leaves the public surface.
 **Recommendation:** yes. It removes 370 duplicate methods and the second way of writing every call.
 
@@ -764,9 +899,23 @@ It edits the "Construction syntax" row for Go and Rust, and replaces the object 
 
 **Recommendation:** `RunResult`. It is the most-read type in the SDK, and backward compatibility is not a constraint.
 
+### Q17. Optional members as named arguments (rule 16)?
+
+Python, TypeScript and C# stop naming request types; Go, Java and Rust keep them because they have no named arguments.
+**Recommendation:** yes. It is a spelling row, and the same request reaches Rust.
+
+### Q18. Static methods for stateless classes (rule 17), and string members for one-setting objects (rule 18)?
+
+**Recommendation:** yes. Both remove objects that exist only to be constructed.
+
+### Q19. Lazy objects, required-member audit, plain scalars, one public crate (rules 19–22)?
+
+**Recommendation:** yes. Rule 19 changes when a bad setting fails (first use instead of construction), the same trade as
+`Agent` as a value; `validate()` stays available on every object for an early check.
+
 ## 13. Implementation order (after approval)
 
-1. Rust: default client entry point, `Agent` schema split, alias removal, `model`/`model_config`, `skill_paths`, parameter
+1. Rust: client removal (kernels load the library themselves), `Agent` schema split, alias removal, `model`/`model_config`, `skill_paths`, parameter
    short form, `x-ish-handle` and `x-ish-host` annotations, required-member audit; unit tests in `ish-core`.
 2. Spec: the rules in `facades.json` and `describe/runtime.json`, the renames, `Tool`/`AsyncTool`/`Subagent`/`AsyncSubagent`;
    the facade spec gate (`sdks/c/scripts/check_facades.py`) learns the new rules.
