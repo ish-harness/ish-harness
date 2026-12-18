@@ -2,10 +2,12 @@
 // context documents, sandbox kernel isolation, sandbox/web, protocol adapters and protocol event/wire probes.
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Ish.Harness.Errors;
+using Ish.Harness.Types;
 
 namespace Ish.Harness.Conformance;
 
-public static partial class Runner
+internal static partial class Runner
 {
     public static void Phase3(Ctx c)
     {
@@ -97,7 +99,7 @@ public static partial class Runner
                 var directory = Path.Combine(Path.GetTempPath(), $"ish-conformance-context-db-{Guid.NewGuid()}");
                 Directory.CreateDirectory(directory);
                 c.TempGuards.Add(new TempDirGuard(directory));
-                var persistence = P3Handle("persistence.create", Js.Obj(("path", Path.Combine(directory, "context.sqlite3")), ("mode", "DiskSync")));
+                var persistence = P3Handle("persistence.create", Js.Obj(("path", Path.Combine(directory, "context.sqlite3")), ("mode", "disk_sync")));
                 var first = P3Handle("context.create", Js.Obj(("persistence_handle", persistence), ("namespace", "conformance-context-user-a")));
                 var second = P3Handle("context.create", Js.Obj(("persistence_handle", persistence), ("namespace", "conformance-context-user-a")));
                 Host.Invoke("context.set", Js.Obj(("handle", first), ("key", "profile"), ("value", Js.Obj(("scope", "user"), ("theme", "dark")))));
@@ -312,12 +314,12 @@ public static partial class Runner
         var webTools = P3List("web.tools", Js.Obj(), "tools");
         var fileUrlErr = P3Field("web.fetch_page", Js.Obj(("url", "file:///tmp/blocked"), ("max_chars", 64)), "output");
         var wasi = Host.Invoke("sandbox.wasm.execute", Js.Obj(
-            ("module_b64", "AGFzbQEAAAABBAFgAAADAgEABwoBBl9zdGFydAAACgQBAgAL"),
+            ("module", "AGFzbQEAAAABBAFgAAADAgEABwoBBl9zdGFydAAACgQBAgAL"),
             ("args", Js.Arr()),
             ("env", Js.Obj()),
-            ("stdin_b64", "")));
-        var stdoutLen = P3B64Len(Js.Str(Js.At(wasi, "stdout_b64")) ?? "");
-        var stderrLen = P3B64Len(Js.Str(Js.At(wasi, "stderr_b64")) ?? "");
+            ("stdin", "")));
+        var stdoutLen = P3B64Len(Js.Str(Js.At(wasi, "stdout")) ?? "");
+        var stderrLen = P3B64Len(Js.Str(Js.At(wasi, "stderr")) ?? "");
 
         var domainAllowed = P3Field("security.check_domain", Js.Obj(("url", "https://api.example.com/v1"), ("allowed_domains", Js.Arr("*.example.com"))), "allowed");
         var domainBlocked = P3Field("security.check_domain", Js.Obj(("url", "https://blocked.test/v1"), ("allowed_domains", Js.Arr("*.example.com"))), "allowed");
@@ -441,21 +443,21 @@ public static partial class Runner
             ("server_name", "conformance"),
             ("server_version", "1.0.0")));
 
-        using var router = A2ARouter.Create(Host.SharedClient(), Host.Typed<A2aCreateRequest>(Js.Obj()));
-        router.RegisterEndpoint(Host.Typed<A2aEndpointRegisterRequest>(Js.Obj(("name", "worker"), ("has_handler", true))));
+        using var router = Bridge.Create("a2a.create", Js.Obj(), "A2ARouter");
+        router.Op("a2a.endpoint.register", Js.Obj(("name", "worker"), ("has_handler", true)));
         SortedDictionary<string, ToolHandler> Endpoints() => new(StringComparer.Ordinal)
         {
             ["worker"] = Host.ToolHandlerOf((_name, message) => JsonValue.Create($"received: {Js.Str(Js.Get(message, "payload", "task")) ?? ""}")),
         };
-        JsonNode? RouterRequest(A2ARouter target, string recipient, string task)
+        JsonNode? RouterRequest(Owned target, string recipient, string task)
         {
-            var created = target.CreateMessage(Host.Typed<A2aMessageCreateRequest>(
-                Js.Obj(("sender", "client"), ("recipient", recipient), ("action", "delegate"), ("payload", Js.Obj(("task", task))))));
-            var message = Js.At(Host.ToJson(created), "message");
-            return Host.ToJson(target.Send(Host.Typed<A2aMessageSendRequest>(Js.Obj(("message", message))), Endpoints()));
+            var created = target.Op("a2a.message.create",
+                Js.Obj(("sender", "client"), ("recipient", recipient), ("action", "delegate"), ("payload", Js.Obj(("task", task)))));
+            var message = Js.At(created, "message");
+            return target.Handlers("a2a.message.send", Js.Obj(("message", message)), Endpoints());
         }
-        List<JsonNode?> RouterHistory(A2ARouter target) =>
-            Js.At(Host.ToJson(target.History(Host.Typed<A2aHistoryRequest>(Js.Obj()))), "messages")?.AsArray().ToList() ?? new List<JsonNode?>();
+        List<JsonNode?> RouterHistory(Owned target) =>
+            Js.At(target.Op("a2a.history", Js.Obj()), "messages")?.AsArray().ToList() ?? new List<JsonNode?>();
         var a2aSend = RouterRequest(router, "worker", "review");
         var unknownRoute = RouterRequest(router, "missing", "review");
         var a2aUnknownRecipientRejected = Js.Str(Js.At(unknownRoute, "status")) == "unknown_recipient" && RouterHistory(router).Count == 1;
@@ -463,22 +465,22 @@ public static partial class Runner
         var a2aAnswer = Js.Clone(Js.At(a2aSend, "result"));
         router.Close();
 
-        using var limited = A2ARouter.Create(Host.SharedClient(), Host.Typed<A2aCreateRequest>(Js.Obj(("max_messages", 1))));
-        limited.RegisterEndpoint(Host.Typed<A2aEndpointRegisterRequest>(Js.Obj(("name", "worker"), ("has_handler", true))));
+        using var limited = Bridge.Create("a2a.create", Js.Obj(("max_messages", 1)), "A2ARouter");
+        limited.Op("a2a.endpoint.register", Js.Obj(("name", "worker"), ("has_handler", true)));
         RouterRequest(limited, "worker", "first");
         RouterRequest(limited, "worker", "second");
         var limHist = RouterHistory(limited);
         var a2aSingleCap = limHist.Count == 1 && Js.Str(Js.Get(limHist[0], "payload", "task")) == "second";
         limited.Close();
 
-        using var acp = ACPServer.Create(Host.SharedClient(), Host.Typed<AcpCreateRequest>(Js.Obj()));
+        using var acp = Bridge.Create("acp.create", Js.Obj(), "ACPServer");
         JsonNode? Serve(JsonNode? line)
         {
             var turn = new SortedDictionary<string, ToolHandler>(StringComparer.Ordinal)
             {
                 ["agent_prompt"] = Host.ToolHandlerOf((_name, args) => JsonValue.Create($"handled: {Js.Str(Js.At(args, "prompt")) ?? ""}")),
             };
-            return Js.FromEl(acp.ServeRpc(Host.Typed<AcpServeRpcRequest>(Js.Obj(("request", Js.Dump(line)))), turn).Response!.Value);
+            return Js.At(acp.Handlers("acp.serve_rpc", Js.Obj(("request", Js.Dump(line))), turn), "response");
         }
         Serve(Js.Obj(("jsonrpc", "2.0"), ("id", 3), ("method", "initialize")));
         var acpCreated = Serve(Js.Obj(("jsonrpc", "2.0"), ("id", 4), ("method", "session/create")));
@@ -489,7 +491,7 @@ public static partial class Runner
         var acpTurnResult = Js.Obj(
             ("keys", Js.ArrOf(acpKeys)),
             ("session_id_echoed", Js.Str(Js.Get(acpPrompted, "result", "sessionId")) == sid));
-        var acpStatus = Js.At(Host.ToJson(acp.SessionStatus(Host.Typed<AcpSessionStatusRequest>(Js.Obj(("session_id", sid))))), "status");
+        var acpStatus = Js.At(acp.Op("acp.session_status", Js.Obj(("session_id", sid))), "status");
         acp.Close();
 
         foreach (var (et, d) in new[] { ("thought", "Analyzing"), ("token", "ok") })
@@ -597,7 +599,7 @@ public static partial class Runner
         var polled = Host.Invoke("events.poll", Js.Obj(("subscription", sub), ("limit", 10)));
         var unsubscribed = P3Field("events.unsubscribe", Js.Obj(("subscription", sub)), "unsubscribed");
         Host.Invoke("events.publish", Js.Obj(("handle", evH), ("topic", "task.after"), ("payload", Js.Obj(("n", 4)))));
-        var mbH = P3Handle("events.mailbox.create", Js.Obj(("max_queue_messages", 2), ("overflow_policy", "DropOldest"), ("tenant_id", "conformance-probe")));
+        var mbH = P3Handle("events.mailbox.create", Js.Obj(("max_queue_messages", 2), ("overflow_policy", "drop_oldest"), ("tenant_id", "conformance-probe")));
         foreach (var v in new[] { "first", "second", "third" })
         {
             Host.Invoke("events.mailbox.send", Js.Obj(("handle", mbH), ("topic", "probe"), ("payload", Js.Obj(("value", v)))));

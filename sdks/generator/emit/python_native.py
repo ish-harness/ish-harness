@@ -22,8 +22,7 @@ HEADER = ROOT / "sdks/c/include/ish.h"
 # The entry points the runtime calls directly; every other entry point is reached by name through ish_ffi_spawn_completion.
 CORE = ("ish_ffi_abi_version", "ish_ffi_abi_check", "ish_ffi_call", "ish_ffi_free", "ish_ffi_spawn_completion", "ish_ffi_callback_complete",
         "ish_ffi_callback_fail", "ish_ffi_callback_reject_async", "ish_ffi_callback_chunk", "ish_ffi_cancellation_token_create",
-        "ish_ffi_cancellation_token_cancel_id", "ish_ffi_cancellation_token_is_cancelled_id", "ish_ffi_cancellation_token_live_count", "ish_ffi_cancellation_token_release", "ish_ffi_union_variant", "ish_ffi_envelope_normalize", "ish_ffi_error_details",
-        "ish_ffi_client_open", "ish_ffi_client_close", "ish_ffi_client_is_closed", "ish_ffi_client_require_open")
+        "ish_ffi_cancellation_token_cancel_id", "ish_ffi_cancellation_token_is_cancelled_id", "ish_ffi_cancellation_token_live_count", "ish_ffi_cancellation_token_release", "ish_ffi_union_variant", "ish_ffi_envelope_normalize", "ish_ffi_error_details")
 
 CTYPES = {"const char *": "C.c_char_p", "uint32_t": "C.c_uint32", "uint64_t": "C.c_uint64", "int32_t": "C.c_int32", "void *": "C.c_void_p",
           "char *": "C.c_void_p", "void": "None", "ish_completion_callback": "NOTIFY", "ish_stream_callback": "EVENT"}
@@ -63,7 +62,7 @@ def prototypes(entries: list[str]) -> tuple[list[str], dict[str, tuple[str, list
 
 
 def native_py(d: dict) -> str:
-    entries = list(CORE) + [c["entry"] for c in d["entry_classes"]] + [d["connector"]["entry"]]
+    entries = list(CORE) + [c["entry"] for c in d["runtime"]["retained_sessions"].values()] + [a["completion_entry"] for c in d["classes"].values() for a in (c.get("creator") or {}).get("alternatives", [])]
     typedefs, found = prototypes(entries)
     # NOTIFY must be defined before EVENT's users; the order is irrelevant to ctypes, keep the header's.
     rows = "".join(f'    "{name}": ({res}, [{", ".join(args)}]),\n' for name, (res, args) in found.items())
@@ -95,11 +94,10 @@ PROTOTYPES = {{
 
 
 class _Process:
-    """The one library of this process: the first load decides."""
+    """The one library of this process."""
 
     def __init__(self) -> None:
         self.library: Any = None
-        self.path: str = ""
         self.lock = threading.RLock()
 
 
@@ -107,8 +105,8 @@ _PROCESS = _Process()
 
 
 def native_library() -> Any:
-    """The loaded library (`%%CLIENT%%.open` loads it)."""
-    return _PROCESS.library
+    """The native library, loaded on first use (`ISH_NATIVE_LIBRARY`, the copy bundled with the package, the system loader)."""
+    return _PROCESS.library or load_native()
 
 
 def _clean(text: str | None) -> str:
@@ -138,27 +136,11 @@ def _bundled() -> str:
     return path if path and os.path.isfile(path) else ""
 
 
-def locate(explicit: str | None = None, configured: str | None = None) -> str:
-    """The library to load: the explicit path, else `configured` (the value of ISH_NATIVE_LIBRARY), each an existing file; else the
-    bundled copy; else the platform file name for the system loader."""
-    given = _clean(explicit) or _clean(configured)
+def locate(configured: str | None = None) -> str:
+    """The library to load: `configured` (the value of ISH_NATIVE_LIBRARY, trimmed; blank is none), an existing file; else the bundled
+    copy; else the platform file name for the system loader."""
+    given = _clean(configured)
     return _must_be_file(given) if given else _bundled() or FILES[_system()]
-
-
-def _same(first: str, second: str) -> bool:
-    try:
-        return first == second or os.path.samefile(first, second)
-    except OSError:
-        return False
-
-
-def _already(explicit: str | None) -> Any:
-    asked = _clean(explicit)
-    if "\\0" in asked:
-        raise _host_error("nul_byte")
-    if asked and not _same(asked, _PROCESS.path):
-        raise _host_error("library_already_loaded", {{"loaded": _PROCESS.path, "asked": asked}})
-    return _PROCESS.library
 
 
 def _check_abi(opened: Any, major: int = ABI_MAJOR, minor: int = ABI_MINOR) -> None:
@@ -211,7 +193,7 @@ def _unload(opened: Any) -> None:
     """Unloads a library that failed to bind or to pass the ABI check: nothing of it stays in the process."""
     import _ctypes
 
-    (_ctypes.FreeLibrary if sys.platform == "win32" else _ctypes.dlclose)(opened._handle)
+    (getattr(_ctypes, "FreeLibrary", None) or _ctypes.dlclose)(opened._handle)
 
 
 def _open(path: str) -> Any:
@@ -228,12 +210,10 @@ def _open(path: str) -> Any:
     return opened
 
 
-def load_native(explicit: str | None = None) -> Any:
-    """Loads the native library once per process; a later explicit path naming another file fails."""
+def load_native() -> Any:
+    """Loads the native library once per process."""
     with _PROCESS.lock:
-        if _PROCESS.library is not None:
-            return _already(explicit)
-        path = locate(explicit, os.environ.get(ENV))
-        _PROCESS.library, _PROCESS.path = _open(path), path
+        if _PROCESS.library is None:
+            _PROCESS.library = _open(locate(os.environ.get(ENV)))
         return _PROCESS.library
 '''

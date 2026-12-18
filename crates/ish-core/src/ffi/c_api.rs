@@ -13,7 +13,7 @@ pub extern "C" fn ish_ffi_abi_version() -> u32 {
     // Every host calls this first. From here on Rust threads may run at any time, so the library
     // stays mapped even if the host unloads it (see `pin`).
     super::pin::pin_library();
-    0x0004_0000
+    0x0005_0000
 }
 
 /// Decides whether this library can serve a host built for ABI `major`.`minor`: the major must be equal and the
@@ -244,57 +244,6 @@ pub unsafe extern "C" fn ish_ffi_union_variant(
             },
             Err(error) => error_envelope(invalid_argument(format!("invalid JSON: {error}"))),
         }
-    };
-    CString::new(answer.to_string())
-        .expect("an envelope has no NUL")
-        .into_raw()
-}
-
-static CLIENT_NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-
-fn clients() -> &'static dashmap::DashMap<u64, bool> {
-    static CLIENTS: std::sync::OnceLock<dashmap::DashMap<u64, bool>> = std::sync::OnceLock::new();
-    CLIENTS.get_or_init(dashmap::DashMap::new)
-}
-
-/// Opens a Rust-tracked client handle (`ish_ffi_client_open`).
-#[no_mangle]
-pub extern "C" fn ish_ffi_client_open() -> u64 {
-    let id = CLIENT_NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    clients().insert(id, true);
-    id
-}
-
-/// Closes a Rust-tracked client handle (idempotent).
-#[no_mangle]
-pub extern "C" fn ish_ffi_client_close(id: u64) -> *mut c_char {
-    if let Some(mut open) = clients().get_mut(&id) {
-        *open = false;
-    }
-    CString::new(r#"{"ok":true,"data":{}}"#)
-        .expect("no NUL")
-        .into_raw()
-}
-
-/// Returns 1 if the Rust-tracked client handle is closed (or unknown), 0 if open.
-#[no_mangle]
-pub extern "C" fn ish_ffi_client_is_closed(id: u64) -> i32 {
-    i32::from(!clients().get(&id).is_some_and(|open| *open))
-}
-
-/// Checks whether a Rust-tracked client handle is open; answers `{"ok":true,"data":{}}` or Rust's
-/// `client_closed` error envelope.
-#[no_mangle]
-pub extern "C" fn ish_ffi_client_require_open(id: u64) -> *mut c_char {
-    let answer = if clients().get(&id).is_some_and(|open| *open) {
-        json!({"ok": true, "data": {}})
-    } else {
-        error_envelope(
-            super::host_argument_checks::require_state(
-                &json!({"subject": "client", "state": "closed"}),
-            )
-            .unwrap_err(),
-        )
     };
     CString::new(answer.to_string())
         .expect("an envelope has no NUL")
@@ -602,11 +551,15 @@ pub unsafe extern "C" fn ish_ffi_workflow_graph_run_cancelable(
             .to_str()
             .map_err(|error| format!("request_json is invalid UTF-8: {error}"))?;
         let request: serde_json::Value = super::parse_request_json(request_text)?;
-        let graph_json = request
-            .get("graph")
-            .cloned()
-            .ok_or("graph is required")?
-            .to_string();
+        // The graph is the handle of a graph being built (`workflow.graph.create`); Rust builds it.
+        // A `graph` beside it, or instead of it, is refused: a graph is run one way.
+        let graph_json = super::workflow_graph::graph_from_handle(
+            super::global_registry(),
+            &request,
+            "ish_ffi_workflow_graph_run",
+            "graph_handle",
+        )?
+        .to_string();
         let workflow_id = request
             .get("workflow_id")
             .and_then(serde_json::Value::as_str)
@@ -629,7 +582,8 @@ pub unsafe extern "C" fn ish_ffi_workflow_graph_run_cancelable(
         // "no callback registered" failure and raises it before any step runs. Omit the field when
         // the host answers every name (for example with a fallback handler).
         if let Some(registered) = request.get("registered_handlers") {
-            crate::workflows::Workflow::validate_spec_json(&graph_json)?;
+            crate::workflows::Workflow::validate_spec_json(&graph_json)
+                .map_err(super::invalid_argument)?;
             let graph: serde_json::Value =
                 serde_json::from_str(&graph_json).map_err(|error| error.to_string())?;
             super::workflow::refuse_unregistered_step_handlers(&graph, registered)?;
@@ -1017,6 +971,12 @@ pub unsafe extern "C" fn ish_ffi_workflow_callback_step_run(
         .into_raw()
 }
 
+/// The idempotency key of a side effect: stable for one intent and step, so a retry of the same step carries the
+/// same key (`ish_ffi_transactional_side_effect_run` derives it when the request gives none).
+pub(crate) fn derived_idempotency_key(intent_id: &str, step_id: &str) -> String {
+    format!("{intent_id}:{step_id}")
+}
+
 /// Rust owns intent timestamps, idempotency, replay, status reconciliation,
 /// and final transitions. The callback receives tool_name and JSON input.
 /// Status lookup uses tool_name "__ish_status_lookup" with
@@ -1062,9 +1022,9 @@ pub unsafe extern "C" fn ish_ffi_transactional_side_effect_run(
         let on_callback = on_callback.ok_or("side-effect callback is required")?;
         let release = release_result.ok_or("side-effect result-free callback is required")?;
         let tier = match get_str("capability_tier")? {
-            "StableIdempotency" | "stable_idempotency" => crate::CapabilityTier::StableIdempotency,
-            "StatusLookup" | "status_lookup" => crate::CapabilityTier::StatusLookup,
-            "Neither" | "neither" => crate::CapabilityTier::Neither,
+            "stable_idempotency" => crate::CapabilityTier::StableIdempotency,
+            "status_lookup" => crate::CapabilityTier::StatusLookup,
+            "neither" => crate::CapabilityTier::Neither,
             other => return Err(format!("unknown side-effect capability tier '{other}'")),
         };
         let arguments = request
@@ -1099,10 +1059,22 @@ pub unsafe extern "C" fn ish_ffi_transactional_side_effect_run(
         let status_lookup_registered = registered
             .as_ref()
             .is_none_or(|names| names.contains("__ish_status_lookup"));
+        // Rust derives the idempotency key from the intent and the step; a caller may still give one.
+        let intent_id = get_str("intent_id")?;
+        let step_id = get_str("step_id")?;
+        let idempotency_key = match request.get("idempotency_key") {
+            None | Some(serde_json::Value::Null) => derived_idempotency_key(intent_id, step_id),
+            Some(serde_json::Value::String(key)) if !key.is_empty() => key.clone(),
+            Some(_) => {
+                return Err(super::invalid_argument(
+                    "idempotency_key must be a non-empty string",
+                ))
+            }
+        };
         let intent = crate::SideEffectIntent::pending(
-            get_str("intent_id")?,
-            get_str("step_id")?,
-            get_str("idempotency_key")?,
+            intent_id,
+            step_id,
+            &idempotency_key,
             get_str("tool_name")?,
             arguments_json,
             tier,
@@ -1739,7 +1711,11 @@ unsafe fn record_stream_outcome(payload_ptr: *const c_char, response: &Result<Va
 
 fn response_envelope(response: Result<Value, String>) -> *mut c_char {
     let envelope = match response {
-        Ok(data) => json!({"ok": true, "data": data}),
+        Ok(mut data) => {
+            // Both callers answer an agent run.
+            super::unset_members::omit("agent.run", &mut data);
+            json!({"ok": true, "data": data})
+        }
         Err(error) => error_envelope(error),
     };
     CString::new(envelope.to_string())
@@ -3424,6 +3400,7 @@ pub unsafe extern "C" fn ish_ffi_call_with_handlers(
         }
         let on_handler = on_handler.ok_or("host handler callback is required")?;
         let release = release_result.ok_or("host handler result-free callback is required")?;
+        super::required_members::require(operation, &payload)?;
         super::trace_abi_operation(operation, &payload.to_string());
         if super::abi_fault_injected(operation) {
             return Err(format!(
@@ -3440,6 +3417,7 @@ pub unsafe extern "C" fn ish_ffi_call_with_handlers(
             super::host_ops::dispatch(operation, &payload, super::global_registry(), &host)
                 .ok_or_else(|| format!("operation '{operation}' does not take host handlers"))??;
         super::mutate_abi_value(operation, &mut data);
+        super::unset_members::omit(operation, &mut data);
         Ok(data)
     }));
     let envelope = match result {
@@ -3566,6 +3544,7 @@ pub unsafe extern "C" fn ish_ffi_call_with_completion_handlers(
                 .as_u64()
                 .ok_or("callback_timeout_ms must be a non-negative integer")?,
         };
+        super::required_members::require(operation, &payload)?;
         super::trace_abi_operation(operation, &payload.to_string());
         if super::abi_fault_injected(operation) {
             return Err(format!(
@@ -3587,6 +3566,7 @@ pub unsafe extern "C" fn ish_ffi_call_with_completion_handlers(
         }
         let mut data = outcome?;
         super::mutate_abi_value(operation, &mut data);
+        super::unset_members::omit(operation, &mut data);
         Ok(data)
     }));
     if let (Ok(Ok(_)), Some(envelope)) = (&result, plain_envelope) {
@@ -3681,9 +3661,7 @@ pub unsafe extern "C" fn ish_ffi_agent_stream_completion(
     token: *const IshCancellationToken,
     callback_timeout_ms: u32,
 ) -> *mut c_char {
-    if on_event.is_none() {
-        return ffi_error("on_event callback is required for streaming".into());
-    }
+    // `on_event` is optional: a stream (`stream_handle` in the payload) is pulled through `agent.stream.advance` / `event`.
     ffi_agent_completion(
         payload_json,
         on_event,
@@ -3713,10 +3691,23 @@ unsafe fn ffi_agent_completion_v2(
         | completion_mode::HANDLER_MODEL
         | completion_mode::HANDLER_TOOL_STAGES
         | completion_mode::HANDLER_DRAFT_MODEL
-        | completion_mode::HANDLER_EVENT;
+        | completion_mode::HANDLER_EVENT
+        | completion_mode::HANDLER_ASYNC_MODEL;
     if handlers & !known != 0 {
         return ffi_error(format!("unknown completion handler bits in {handlers:#x}"));
     }
+    if handlers & completion_mode::HANDLER_MODEL != 0
+        && handlers & completion_mode::HANDLER_ASYNC_MODEL != 0
+    {
+        return ffi_error(super::invalid_argument(
+            "model_handler and async_model_handler were both given: an agent takes one model handler",
+        ));
+    }
+    let handlers = if handlers & completion_mode::HANDLER_ASYNC_MODEL != 0 {
+        handlers & !completion_mode::HANDLER_ASYNC_MODEL | completion_mode::HANDLER_MODEL
+    } else {
+        handlers
+    };
     if !payload_ptr.is_null() {
         // The run and stream entries are the `agent.run` operation: traced like every operation that goes through `ish_invoke_json`.
         super::trace_abi_operation("agent.run", &CStr::from_ptr(payload_ptr).to_string_lossy());
@@ -3862,9 +3853,7 @@ pub unsafe extern "C" fn ish_ffi_agent_stream_completion_v2(
     callback_timeout_ms: u32,
     handlers: u32,
 ) -> *mut c_char {
-    if on_event.is_none() {
-        return ffi_error("on_event callback is required for streaming".into());
-    }
+    // `on_event` is optional: a stream (`stream_handle` in the payload) is pulled through `agent.stream.advance` / `event`.
     ffi_agent_completion_v2(
         payload_json,
         on_event,
@@ -4591,6 +4580,135 @@ mod c_policy_callback_tests {
         serde_json::from_str(&text).unwrap()
     }
 
+    #[test]
+    fn the_side_effect_idempotency_key_is_derived_from_the_intent_and_step() {
+        assert_eq!(derived_idempotency_key("intent", "step"), "intent:step");
+        let state = SideEffectCallbackState {
+            executions: AtomicUsize::new(0),
+            status_result: parking_lot::Mutex::new(None),
+            status_error: std::sync::atomic::AtomicBool::new(false),
+        };
+        let handle = ffi_call_json("persistence.create", &json!({"mode": "memory"}));
+        let handle = handle["data"]["handle"].as_str().unwrap().to_owned();
+        let run = |extra: Value| {
+            let mut request = json!({"handle": handle, "intent_id": "derived", "step_id": "s",
+                "tool_name": "charge", "capability_tier": "stable_idempotency", "arguments": {}});
+            request
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            let request = CString::new(request.to_string()).unwrap();
+            let response = unsafe {
+                ish_ffi_transactional_side_effect_run(
+                    request.as_ptr(),
+                    Some(side_effect_callback),
+                    Some(side_effect_callback_release),
+                    &state as *const SideEffectCallbackState as *mut c_void,
+                )
+            };
+            let text = unsafe { CStr::from_ptr(response).to_string_lossy().into_owned() };
+            unsafe { ish_ffi_free(response) };
+            serde_json::from_str::<Value>(&text).unwrap()
+        };
+        assert_eq!(run(json!({}))["ok"], true);
+        // The second call replays: the derived key is the same one.
+        assert_eq!(
+            run(json!({"idempotency_key": null}))["data"],
+            json!({"executed": true})
+        );
+        assert_eq!(state.executions.load(Ordering::SeqCst), 1);
+        let wrong = run(json!({"idempotency_key": 7}));
+        assert_eq!(wrong["code"], "invalid_argument", "{wrong}");
+    }
+
+    #[test]
+    fn an_intent_can_run_many_steps_and_a_retried_step_is_a_replay() {
+        for tier in ["stable_idempotency", "neither"] {
+            let state = SideEffectCallbackState {
+                executions: AtomicUsize::new(0),
+                status_result: parking_lot::Mutex::new(None),
+                status_error: std::sync::atomic::AtomicBool::new(false),
+            };
+            let handle = ffi_call_json("persistence.create", &json!({"mode": "memory"}));
+            let handle = handle["data"]["handle"].as_str().unwrap().to_owned();
+            let run = |step: &str| {
+                let request = json!({"handle": handle, "intent_id": "one-intent", "step_id": step,
+                    "tool_name": "charge", "capability_tier": tier, "arguments": {}});
+                let request = CString::new(request.to_string()).unwrap();
+                let response = unsafe {
+                    ish_ffi_transactional_side_effect_run(
+                        request.as_ptr(),
+                        Some(side_effect_callback),
+                        Some(side_effect_callback_release),
+                        &state as *const SideEffectCallbackState as *mut c_void,
+                    )
+                };
+                let text = unsafe { CStr::from_ptr(response).to_string_lossy().into_owned() };
+                unsafe { ish_ffi_free(response) };
+                serde_json::from_str::<Value>(&text).unwrap()
+            };
+            assert_eq!(run("first")["ok"], true, "{tier}");
+            let second = run("second");
+            assert_eq!(second["ok"], true, "{tier}: {second}");
+            assert_eq!(state.executions.load(Ordering::SeqCst), 2, "{tier}");
+            // Retrying either step replays its stored result instead of failing or running again.
+            for step in ["first", "second"] {
+                let again = run(step);
+                assert_eq!(again["ok"], true, "{tier} {step}: {again}");
+            }
+            assert_eq!(state.executions.load(Ordering::SeqCst), 2, "{tier}");
+            let by_key = ffi_call_json(
+                "persistence.intent.get_by_key",
+                &json!({"handle": handle, "idempotency_key": "one-intent:second"}),
+            );
+            assert_eq!(by_key["data"]["intent"]["step_id"], "second", "{by_key}");
+        }
+    }
+
+    #[test]
+    fn a_connector_store_keeps_each_step_of_an_intent_in_its_own_record() {
+        let logger = SqliteWalLogger::from_connector(
+            Arc::new(crate::persistence::InMemoryStorageConnector::new()),
+            crate::persistence::WalMode::Memory,
+            16,
+            crate::persistence::OverflowPolicy::Reject,
+        );
+        for tier in [
+            crate::CapabilityTier::StableIdempotency,
+            crate::CapabilityTier::Neither,
+        ] {
+            let intent = |step: &str| {
+                crate::SideEffectIntent::pending(
+                    format!("conn-{tier:?}"),
+                    step,
+                    format!("conn-{tier:?}:{step}"),
+                    "charge",
+                    "{}",
+                    tier,
+                )
+            };
+            let id_of = |preparation| match preparation {
+                crate::SideEffectPreparation::Execute { intent_id } => intent_id,
+                other => panic!("expected Execute, got {other:?}"),
+            };
+            let first = id_of(
+                logger
+                    .prepare_transactional_side_effect(&intent("a"))
+                    .unwrap(),
+            );
+            let second = id_of(
+                logger
+                    .prepare_transactional_side_effect(&intent("b"))
+                    .unwrap(),
+            );
+            assert_ne!(first, second);
+            assert!(logger
+                .get_intent_by_idempotency_key(&format!("conn-{tier:?}:b"))
+                .unwrap()
+                .is_some());
+        }
+    }
+
     fn seed_committed_intent(handle: &str, id: &str, key: &str) {
         let logger = global_registry().persistence.get(handle).unwrap();
         let intent = crate::SideEffectIntent::pending(
@@ -4609,7 +4727,7 @@ mod c_policy_callback_tests {
 
     #[test]
     fn c_transactional_side_effect_runner_owns_replay_lookup_and_reconciliation() {
-        let opened = ffi_call_json("persistence.create", &json!({"mode":"Memory"}));
+        let opened = ffi_call_json("persistence.create", &json!({"mode":"memory"}));
         let handle = opened["data"]["handle"].as_str().unwrap();
         let state = SideEffectCallbackState {
             executions: AtomicUsize::new(0),
@@ -4621,7 +4739,7 @@ mod c_policy_callback_tests {
             handle,
             "ffi-stable",
             "ffi-stable-key",
-            "StableIdempotency",
+            "stable_idempotency",
             &state,
         );
         assert_eq!(first["ok"], true, "{first}");
@@ -4629,7 +4747,7 @@ mod c_policy_callback_tests {
             handle,
             "ffi-stable",
             "ffi-stable-key",
-            "StableIdempotency",
+            "stable_idempotency",
             &state,
         );
         assert_eq!(replay["data"], json!({"executed":true}));
@@ -4637,12 +4755,18 @@ mod c_policy_callback_tests {
 
         seed_committed_intent(handle, "ffi-found", "ffi-found-key");
         *state.status_result.lock() = Some(r#"{"settled":true}"#.into());
-        let found = run_side_effect(handle, "ffi-found", "ffi-found-key", "StatusLookup", &state);
+        let found = run_side_effect(
+            handle,
+            "ffi-found",
+            "ffi-found-key",
+            "status_lookup",
+            &state,
+        );
         assert_eq!(found["data"], json!({"settled":true}));
 
         seed_committed_intent(handle, "ffi-miss", "ffi-miss-key");
         *state.status_result.lock() = None;
-        let miss = run_side_effect(handle, "ffi-miss", "ffi-miss-key", "StatusLookup", &state);
+        let miss = run_side_effect(handle, "ffi-miss", "ffi-miss-key", "status_lookup", &state);
         assert_eq!(miss["ok"], true, "{miss}");
         assert_eq!(state.executions.load(Ordering::SeqCst), 2);
 
@@ -4652,7 +4776,7 @@ mod c_policy_callback_tests {
             handle,
             "ffi-manual",
             "ffi-manual-key",
-            "StatusLookup",
+            "status_lookup",
             &state,
         );
         assert_eq!(manual["ok"], false, "{manual}");
@@ -4716,7 +4840,7 @@ mod c_policy_callback_tests {
             json!({
                 "handle":handle,
                 "workflow_id":"graph-test",
-                "graph":{"entry":"first","max_steps":5,"nodes":[{"id":"first","handler":"echo"}],"edges":{"first":["END"]}},
+                "graph_handle":crate::ffi::workflow_graph::test_graph_handle(&json!({"entry":"first","max_steps":5,"nodes":[{"id":"first","handler":"echo"}],"edges":{"first":["END"]}})),
                 "initial_state":{}
             })
             .to_string(),
@@ -4757,7 +4881,7 @@ mod c_policy_callback_tests {
             json!({
                 "handle":handle,
                 "workflow_id":"graph-cancel",
-                "graph":{"entry":"first","nodes":[{"id":"first","handler":"echo"}],"edges":{"first":["END"]}},
+                "graph_handle":crate::ffi::workflow_graph::test_graph_handle(&json!({"entry":"first","nodes":[{"id":"first","handler":"echo"}],"edges":{"first":["END"]}})),
                 "initial_state":{}
             })
             .to_string(),
@@ -4803,9 +4927,11 @@ mod c_policy_callback_tests {
                 crate::persistence::OverflowPolicy::Reject,
             ),
         );
-        let graph = json!({"entry":"first","nodes":[{"id":"first","handler":"echo"}],"edges":{"first":["END"]}});
+        let graph = crate::ffi::workflow_graph::test_graph_handle(
+            &json!({"entry":"first","nodes":[{"id":"first","handler":"echo"}],"edges":{"first":["END"]}}),
+        );
         let run = |registered: Option<Value>| {
-            let mut request = json!({"handle":handle,"workflow_id":"registered-handlers","graph":graph,"initial_state":{}});
+            let mut request = json!({"handle":handle,"workflow_id":"registered-handlers","graph_handle":graph,"initial_state":{}});
             if let Some(registered) = registered {
                 request["registered_handlers"] = registered;
             }
@@ -4837,7 +4963,7 @@ mod c_policy_callback_tests {
         assert_eq!(malformed["ok"], false);
         // An invalid graph is reported as a graph error, not as a missing handler.
         let request = CString::new(
-            json!({"handle":handle,"workflow_id":"registered-handlers","graph":{"entry":"nope","nodes":[]},"initial_state":{},"registered_handlers":[]}).to_string(),
+            json!({"handle":handle,"workflow_id":"registered-handlers","graph_handle":crate::ffi::workflow_graph::test_graph_handle(&json!({"entry":"nope","nodes":[]})),"initial_state":{},"registered_handlers":[]}).to_string(),
         )
         .unwrap();
         let response = unsafe {
@@ -4969,9 +5095,21 @@ mod c_policy_callback_tests {
             "reducers":{"sum":"sum"},
             "max_steps":24
         });
-        let request = json!({"handle":"h","workflow_id":"w","graph":graph,"initial_state":{},"registered_handlers":["noop","item"]});
+        let request = json!({"handle":"h","workflow_id":"w","graph_handle":"workflow_graph_1","initial_state":{},"registered_handlers":["noop","item"]});
         let errors = validate_catalog_json(&request, graph_request);
         assert!(errors.is_empty(), "{errors:?}");
+        // A graph is run by handle: a `graph` member and a missing handle are both refused.
+        assert!(!validate_catalog_json(
+            &json!({"handle":"h","workflow_id":"w","graph":graph,"initial_state":{}}),
+            graph_request
+        )
+        .is_empty());
+        // The graph the handle builds is the schema workflow.graph.build returns.
+        let catalog: Value =
+            serde_json::from_str(include_str!("../../schemas/operation-schemas.json")).unwrap();
+        let graph_schema = &catalog["operations"]["workflow.graph.build"]["response_schema"];
+        let definition = json!({"$ref": "#/$defs/WorkflowGraph", "$defs": graph_schema["$defs"]});
+        assert!(validate_catalog_json(&graph, &definition).is_empty());
         // Closed conditions: unknown operators, mixed variants and stray members are rejected.
         for bad in [
             json!({"op":"like","path":"x","value":1}),
@@ -4979,19 +5117,13 @@ mod c_policy_callback_tests {
             json!({"all":[],"any":[]}),
             json!({"op":"eq"}),
         ] {
-            let mut graph = request.clone();
-            graph["graph"]["conditional_edges"]["map"]["branches"][0]["when"] = bad.clone();
+            let mut changed = graph.clone();
+            changed["conditional_edges"]["map"]["branches"][0]["when"] = bad.clone();
             assert!(
-                !validate_catalog_json(&graph, graph_request).is_empty(),
+                !validate_catalog_json(&changed, &definition).is_empty(),
                 "accepted {bad}"
             );
         }
-        // The graph accepted by workflow.graph.validate is the same schema.
-        let catalog: Value =
-            serde_json::from_str(include_str!("../../schemas/operation-schemas.json")).unwrap();
-        let validate_defs =
-            &catalog["operations"]["workflow.graph.validate"]["request_schema"]["$defs"];
-        assert_eq!(validate_defs, &graph_request["$defs"]);
     }
 
     #[test]
@@ -5349,7 +5481,7 @@ mod c_policy_callback_tests {
             close_thread: parking_lot::Mutex::new(None),
             close_in_tokio: AtomicBool::new(false),
         };
-        let options = CString::new(r#"{"mode":"Memory","capacity":16}"#).unwrap();
+        let options = CString::new(r#"{"mode":"memory","capacity":16}"#).unwrap();
         let opened = unsafe {
             ish_ffi_persistence_open_connector(
                 options.as_ptr(),
@@ -5581,8 +5713,8 @@ mod c_policy_callback_tests {
                 model["extra_body"] = Value::Null;
             }
             let args = json!({
-                "model": model,
-                "system_prompt": "stable system",
+                "model_config": model,
+                "instructions": "stable system",
                 "user_prompt": "hello"
             });
             let result = run_agent(
@@ -5836,8 +5968,8 @@ mod c_policy_callback_tests {
         let session_id = format!("ffi-session-{}", Uuid::new_v4());
         let run = |prompt: &str, trace: &str| {
             let payload = json!({
-                "agent_name": "ffi-session-test",
-                "model": {
+                "name": "ffi-session-test",
+                "model_config": {
                     "provider": "openai_chat",
                     "name": "fixture-model",
                     "base_url": format!("http://{address}/v1"),
@@ -5999,10 +6131,10 @@ mod c_policy_callback_tests {
             stream_events: ParkingMutex::new(Vec::new()),
         };
         let payload = json!({
-            "agent_name": "c_binding_agent",
-            "system_prompt": "Use the tool.",
+            "name": "c_binding_agent",
+            "instructions": "Use the tool.",
             "user_prompt": "Hash restricted data.",
-            "model": {
+            "model_config": {
                 "provider": "openai_chat",
                 "name": "fixture",
                 "base_url": format!("http://{address}/v1"),
@@ -6165,8 +6297,8 @@ mod c_host_handler_tests {
     }
 
     #[test]
-    fn abi_minor_version_is_116() {
-        assert_eq!(ish_ffi_abi_version(), 0x0004_0000);
+    fn abi_version_is_5_0() {
+        assert_eq!(ish_ffi_abi_version(), 0x0005_0000);
         // The standalone ish-server binary reports the same version without linking ish-core.
         assert_eq!(ish_ffi_abi_version(), ish_data_plane::abi::C_ABI_VERSION);
     }
@@ -6181,21 +6313,23 @@ mod c_host_handler_tests {
             value
         };
         assert_eq!(
-            answer(4, 0),
-            json!({"ok": true, "data": {"major": 4, "minor": 0}})
+            answer(5, 0),
+            json!({"ok": true, "data": {"major": 5, "minor": 0}})
         );
         let wrong_major = answer(99, 0);
         assert_eq!(wrong_major["ok"], false);
         assert_eq!(wrong_major["code"], "library_abi_mismatch");
         assert_eq!(
             wrong_major["error"],
-            "unsupported ISH ABI version 0x00040000; this SDK needs major 99, minor >= 0"
+            "unsupported ISH ABI version 0x00050000; this SDK needs major 99, minor >= 0"
         );
         assert_eq!(
             wrong_major["details"],
-            json!({"found": "0x00040000", "major": 99, "minor": 0})
+            json!({"found": "0x00050000", "major": 99, "minor": 0})
         );
-        assert_eq!(answer(4, 1)["code"], "library_abi_mismatch");
+        assert_eq!(answer(5, 1)["code"], "library_abi_mismatch");
+        // The ABI that removed the client is not the one before it.
+        assert_eq!(answer(4, 0)["code"], "library_abi_mismatch");
     }
 
     #[test]
@@ -6362,7 +6496,7 @@ mod c_host_handler_tests {
 
     #[test]
     fn non_finite_snapshot_payload_and_side_effect_results_are_invalid_arguments() {
-        let handle = invoke("persistence.create", json!({"mode": "Memory"}))["data"]["handle"]
+        let handle = invoke("persistence.create", json!({"mode": "memory"}))["data"]["handle"]
             .as_str()
             .unwrap()
             .to_owned();
@@ -6373,7 +6507,7 @@ mod c_host_handler_tests {
         assert_eq!(saved["ok"], false, "{saved}");
         assert_eq!(saved["code"], "invalid_argument", "{saved}");
         let state = HostState::new();
-        let mut request = side_effect_request(&handle, "nan", "Neither", None);
+        let mut request = side_effect_request(&handle, "nan", "neither", None);
         request["tool_name"] = json!("nan");
         let outcome = run_side_effect(&request, &state);
         assert_eq!(outcome["ok"], false, "{outcome}");
@@ -6382,7 +6516,7 @@ mod c_host_handler_tests {
 
     #[test]
     fn json_text_fields_are_stored_and_returned_verbatim() {
-        let handle = invoke("persistence.create", json!({"mode": "Memory"}))["data"]["handle"]
+        let handle = invoke("persistence.create", json!({"mode": "memory"}))["data"]["handle"]
             .as_str()
             .unwrap()
             .to_owned();
@@ -6415,7 +6549,7 @@ mod c_host_handler_tests {
         );
         let wrong = invoke(
             "persistence.span.log",
-            json!({"handle": handle, "span_id": "p", "trace_id": "t", "output_text": {"a": 1}}),
+            json!({"handle": handle, "span_id": "p", "trace_id": "t", "name": "n", "output_text": {"a": 1}}),
         );
         assert_eq!(wrong["code"], "invalid_type");
         let both = invoke(
@@ -6428,12 +6562,12 @@ mod c_host_handler_tests {
     #[test]
     fn side_effect_registered_handlers_are_enforced_by_rust() {
         let state = HostState::new();
-        let handle = invoke("persistence.create", json!({"mode": "Memory"}))["data"]["handle"]
+        let handle = invoke("persistence.create", json!({"mode": "memory"}))["data"]["handle"]
             .as_str()
             .unwrap()
             .to_owned();
         let missing = run_side_effect(
-            &side_effect_request(&handle, "a", "StableIdempotency", Some(json!(["other"]))),
+            &side_effect_request(&handle, "a", "stable_idempotency", Some(json!(["other"]))),
             &state,
         );
         assert_eq!(missing["ok"], false);
@@ -6441,13 +6575,13 @@ mod c_host_handler_tests {
         assert!(state.names().is_empty());
 
         let bad = run_side_effect(
-            &side_effect_request(&handle, "b", "StableIdempotency", Some(json!("charge"))),
+            &side_effect_request(&handle, "b", "stable_idempotency", Some(json!("charge"))),
             &state,
         );
         assert!(bad["error"].as_str().unwrap().contains("array of strings"));
 
         let listed = run_side_effect(
-            &side_effect_request(&handle, "c", "StableIdempotency", Some(json!(["charge"]))),
+            &side_effect_request(&handle, "c", "stable_idempotency", Some(json!(["charge"]))),
             &state,
         );
         assert_eq!(listed["data"], json!({"executed": true}), "{listed}");
@@ -6469,7 +6603,7 @@ mod c_host_handler_tests {
             .unwrap();
         let before = state.names().len();
         let no_lookup = run_side_effect(
-            &side_effect_request(&handle, "d", "StatusLookup", Some(json!(["charge"]))),
+            &side_effect_request(&handle, "d", "status_lookup", Some(json!(["charge"]))),
             &state,
         );
         assert_eq!(no_lookup["ok"], false, "{no_lookup}");
@@ -6847,10 +6981,10 @@ mod c_callback_cause_tests {
 
     fn payload(extra: Value) -> CString {
         let mut payload = json!({
-            "agent_name": "agent",
-            "system_prompt": "s",
+            "name": "agent",
+            "instructions": "s",
             "user_prompt": "p",
-            "model": {"provider": "openai_chat", "name": "m"},
+            "model_config": {"provider": "openai_chat", "name": "m"},
             "max_turns": 3,
             "tools": [{"name": "lookup", "description": "d",
                        "parameters": {"type": "object", "properties": {"value": {"type": "string"}}}}],

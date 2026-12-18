@@ -1,0 +1,194 @@
+//! The required members of every operation, enforced in Rust (rule 20).
+//!
+//! `schemas/operation-schemas.json` lists, per operation, the request members the call cannot do without
+//! (`required`, and `anyOf` groups of `required` for an either-or form) and `required_order`, the order in which
+//! the SDKs make them positional parameters. This module answers a call that lacks one with `invalid_argument`
+//! before the operation runs, so no handler needs a placeholder default for them and no SDK checks for itself.
+//!
+//! A member is missing when it is absent, or null where its schema does not allow null. `handle` is not checked
+//! here: each handler words its own "Invalid ... handle" error.
+
+use serde_json::Value;
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+/// What one operation's request must carry.
+#[derive(Debug, Default)]
+struct Requirements {
+    /// Members that must all be present: (name, null is a value).
+    all: Vec<(String, bool)>,
+    /// Alternative groups: at least one group must be wholly present.
+    any_of: Vec<Vec<(String, bool)>>,
+}
+
+fn nullable(property: Option<&Value>) -> bool {
+    match property {
+        // No schema type (any JSON value) or an empty schema: null is a value.
+        None => true,
+        Some(schema) => match schema.get("type") {
+            None => true,
+            Some(Value::String(kind)) => kind == "null",
+            Some(Value::Array(kinds)) => kinds.iter().any(|kind| kind == "null"),
+            Some(_) => true,
+        },
+    }
+}
+
+fn members(schema: &Value, required: &Value) -> Vec<(String, bool)> {
+    required
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|name| *name != "handle")
+        .map(|name| {
+            let property = schema.get("properties").and_then(|p| p.get(name));
+            (name.to_string(), nullable(property))
+        })
+        .collect()
+}
+
+fn catalog() -> &'static HashMap<String, Requirements> {
+    static CATALOG: OnceLock<HashMap<String, Requirements>> = OnceLock::new();
+    CATALOG.get_or_init(|| {
+        let mut table = HashMap::new();
+        let operations = super::abi_operation_schemas()
+            .get("operations")
+            .and_then(Value::as_object);
+        for (name, entry) in operations.into_iter().flatten() {
+            let Some(schema) = entry.get("request_schema") else {
+                continue;
+            };
+            let all = schema
+                .get("required")
+                .map(|required| members(schema, required))
+                .unwrap_or_default();
+            let any_of = schema
+                .get("anyOf")
+                .and_then(Value::as_array)
+                .map(|groups| {
+                    groups
+                        .iter()
+                        .filter_map(|group| group.get("required"))
+                        .map(|required| members(schema, required))
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            if !all.is_empty() || !any_of.is_empty() {
+                table.insert(name.clone(), Requirements { all, any_of });
+            }
+        }
+        table
+    })
+}
+
+fn present(args: &Value, (name, null_is_value): &(String, bool)) -> bool {
+    match args.get(name) {
+        None => false,
+        Some(Value::Null) => *null_is_value,
+        Some(_) => true,
+    }
+}
+
+/// `invalid_argument` naming the first required member of `op` that `args` lacks; `Ok` when every one is present
+/// (or the operation has none). A payload that is not an object is left to the operation.
+pub(super) fn require(op: &str, args: &Value) -> Result<(), String> {
+    let Some(requirements) = catalog().get(op) else {
+        return Ok(());
+    };
+    if !args.is_object() {
+        return Ok(());
+    }
+    if let Some(missing) = requirements
+        .all
+        .iter()
+        .find(|member| !present(args, member))
+    {
+        return Err(super::invalid_argument(format!(
+            "{op} requires {}",
+            missing.0
+        )));
+    }
+    if !requirements.any_of.is_empty()
+        && !requirements
+            .any_of
+            .iter()
+            .any(|group| group.iter().all(|member| present(args, member)))
+    {
+        let alternatives = requirements
+            .any_of
+            .iter()
+            .map(|group| {
+                group
+                    .iter()
+                    .map(|member| member.0.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" and ")
+            })
+            .collect::<Vec<_>>()
+            .join(" or ");
+        return Err(super::invalid_argument(format!(
+            "{op} requires {alternatives}"
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn code(error: &str) -> String {
+        let envelope = super::super::error_envelope(error.to_string());
+        envelope["code"].as_str().unwrap_or("").to_string()
+    }
+
+    #[test]
+    fn a_missing_required_member_is_invalid_argument() {
+        let error = require("security.sanitize", &json!({})).unwrap_err();
+        assert!(
+            error.contains("security.sanitize requires payload"),
+            "{error}"
+        );
+        assert_eq!(code(&error), "invalid_argument");
+        assert!(require("security.sanitize", &json!({"payload": "x"})).is_ok());
+    }
+
+    #[test]
+    fn null_is_missing_unless_the_member_may_be_null() {
+        // `text` is a string: null does not count.
+        assert!(require("security.masker.mask", &json!({"text": null})).is_err());
+        // `payload` of events.publish is any JSON value: null is a payload.
+        assert!(require("events.publish", &json!({"topic": "t", "payload": null})).is_ok());
+        assert!(require("events.publish", &json!({"topic": "t"})).is_err());
+    }
+
+    #[test]
+    fn handle_is_left_to_the_handler() {
+        assert!(require("security.masker.mask", &json!({"text": "x"})).is_ok());
+    }
+
+    #[test]
+    fn an_either_or_form_needs_one_group() {
+        let error = require("data.blob.store", &json!({})).unwrap_err();
+        assert!(error.contains("text or data"), "{error}");
+        assert!(require("data.blob.store", &json!({"text": "a"})).is_ok());
+        assert!(require("data.blob.store", &json!({"data": "AAE="})).is_ok());
+        let error = require("eval.diff", &json!({"before_cases": []})).unwrap_err();
+        assert!(error.contains("before_cases and after_cases"), "{error}");
+        assert!(require("eval.diff", &json!({"before_cases": [], "after_cases": []})).is_ok());
+    }
+
+    #[test]
+    fn the_three_silent_denials_are_refused() {
+        for (op, args) in [
+            ("data_policy.check", json!({"source_tool": "a"})),
+            ("data_policy.engine.check", json!({"source_tool": "a"})),
+            ("security.check_domain", json!({"url": "https://a.test"})),
+        ] {
+            let error = require(op, &args).unwrap_err();
+            assert_eq!(code(&error), "invalid_argument", "{op}");
+        }
+    }
+}

@@ -40,6 +40,10 @@ RUST_RUNNER_TARGET_DIR = HERE / "rust" / "target"
 PREBUILT_COMMANDS = {}
 
 
+
+# Definition cases whose mock model first answers with a call of the definition's first tool.
+DEFINITION_TOOL_CALL_KINDS = ("stream_result_early",)
+
 class FastThreadingHTTPServer(ThreadingHTTPServer):
     """Avoid reverse DNS lookups in socketserver.TCPServer.server_bind."""
 
@@ -257,6 +261,29 @@ class MockHandler(BaseHTTPRequestHandler):
                 self.wfile.write(response)
             except (BrokenPipeError, ConnectionResetError):
                 pass
+            return
+        definition_tools = (case.get("agent_definition") or {}).get("tools") or []
+        if definition_tools and case["kind"] in DEFINITION_TOOL_CALL_KINDS and call == 1:
+            # The first model answer of a definition case calls the first declared tool, so the run has a tool turn before `done`.
+            tool_call = {"id": "conformance-definition-tool", "type": "function",
+                         "function": {"name": definition_tools[0]["name"], "arguments": '{"city":"x"}'}}
+            if body.get("stream"):
+                frames = [
+                    "data: " + json.dumps({"choices": [{"delta": {"tool_calls": [{"index": 0, **tool_call}]}}]}, separators=(",", ":")) + "\n\n",
+                    'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":3,"completion_tokens":2}}\n\n',
+                    "data: [DONE]\n\n",
+                ]
+                response = "".join(frames).encode()
+                content_type = "text/event-stream"
+            else:
+                response = json.dumps({"choices": [{"message": {"role": "assistant", "content": None, "tool_calls": [tool_call]}, "finish_reason": "tool_calls"}],
+                                       "usage": {"prompt_tokens": 3, "completion_tokens": 2}}, separators=(",", ":")).encode()
+                content_type = "application/json"
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(response)))
+            self.end_headers()
+            self.wfile.write(response)
             return
         if case["kind"] == "provider_streaming" or body.get("stream"):
             provider = case.get("provider", "openai_chat")
@@ -1053,6 +1080,20 @@ def run_one(sdk, case):
             "json_numbers_results": output.get("json_numbers_results"),
             "cancellation_wait_results": output.get("cancellation_wait_results"),
             "wire_contract_results": output.get("wire_contract_results"),
+            "no_client_results": output.get("no_client_results"),
+            "agent_run_forms_results": output.get("agent_run_forms_results"),
+            "agent_stream_definition_results": output.get("agent_stream_definition_results"),
+            "async_tool_blocking_run_results": output.get("async_tool_blocking_run_results"),
+            "agent_borrows_context_results": output.get("agent_borrows_context_results"),
+            "agent_skill_paths_results": output.get("agent_skill_paths_results"),
+            "facade_required_positional_results": output.get("facade_required_positional_results"),
+            "facade_bare_result_results": output.get("facade_bare_result_results"),
+            "mailbox_path_results": output.get("mailbox_path_results"),
+            "workflow_run_graph_results": output.get("workflow_run_graph_results"),
+            "stream_result_early_results": output.get("stream_result_early_results"),
+            "optional_function_option_results": output.get("optional_function_option_results"),
+            "first_use_error_results": output.get("first_use_error_results"),
+            "side_effect_idempotency_results": output.get("side_effect_idempotency_results"),
             "agent_workflows_results": output.get("agent_workflows_results"),
             "agent_resume_claim_results": output.get("agent_resume_claim_results"),
             "agent_stream_policy_results": output.get("agent_stream_policy_results"),
@@ -1425,6 +1466,8 @@ def run_one(sdk, case):
             raise AssertionError(f"host tool failure handling differed: {actual.get('tool_error_results')!r}")
         # u-errors: each unified behaviour reports one result object per case kind; every runner must match.
         for key in ("host_tool_approval_results", "stream_pull_results", "cancel_code_results", "host_failure_codes_results", "workflow_pending_raise_results", "event_bus_wait_results", "json_numbers_results", "cancellation_wait_results", "wire_contract_results",
+                    # the simple API (0.2.0): one result object per case kind.
+                    "no_client_results", "agent_run_forms_results", "agent_stream_definition_results", "async_tool_blocking_run_results", "agent_borrows_context_results", "agent_skill_paths_results", "facade_required_positional_results", "facade_bare_result_results", "mailbox_path_results", "workflow_run_graph_results", "stream_result_early_results", "optional_function_option_results", "first_use_error_results", "side_effect_idempotency_results",
                     # leftovers: the agent surface every SDK exposes the same way (one result object per case kind).
                     "agent_workflows_results", "agent_resume_claim_results", "agent_stream_policy_results", "agent_sse_results", "agent_sse_forms_results",
                     "agent_history_results", "agent_call_forms_results", "agent_registration_forms_results",
@@ -1654,6 +1697,16 @@ def run_one(sdk, case):
             messages = actual["request_messages"][0]
             if not any(message.get("content") == expected["injected_message"] for message in messages):
                 raise AssertionError("before_model injected message is absent from the captured model request")
+        # the simple API: what the provider received from the agent definition (per model call)
+        if "request_user_prompts" in expected:
+            prompts = [next((m.get("content") for m in reversed(messages) if m.get("role") == "user"), None)
+                       for messages in actual["request_messages"]]
+            if prompts != expected["request_user_prompts"]:
+                raise AssertionError(f"user prompts expected {expected['request_user_prompts']!r}, got {prompts!r}")
+        if "request_tool_names" in expected:
+            offered = [[item.get("function", {}).get("name") for item in tools] for tools in actual["request_tools"]]
+            if offered != expected["request_tool_names"]:
+                raise AssertionError(f"tool names offered expected {expected['request_tool_names']!r}, got {offered!r}")
         if "system_prompt" in expected:
             system_messages = [m.get("content") for m in actual["request_messages"][0] if m.get("role") == "system"]
             if system_messages != [expected["system_prompt"]]:

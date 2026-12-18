@@ -924,8 +924,13 @@ fn dispatch_operation(
                         object.insert("operation".into(), Value::String(operation.to_string()));
                         object.insert("base_payload".into(), payload);
                         if is_artifact_tool {
-                            object
-                                .insert("result_text_field".into(), Value::String("output".into()));
+                            // The listing's text is its `files` joined; the other tools answer `output`.
+                            let field = if operation == "skills.list_files" {
+                                "files"
+                            } else {
+                                "output"
+                            };
+                            object.insert("result_text_field".into(), Value::String(field.into()));
                         }
                     }
                 }
@@ -1667,7 +1672,7 @@ fn dispatch_operation(
                     .and_then(Value::as_str)
                     .unwrap_or("references");
                 let files = list_skill_subdir_files(directory, subdir);
-                Ok(json!({"files": files,"output":files.join(", ")}))
+                Ok(json!({"files": files}))
             }
             "skills.read_reference" => {
                 let directory = args.get("skill_dir").and_then(Value::as_str).unwrap_or("");

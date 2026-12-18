@@ -3,6 +3,8 @@ using System.Diagnostics;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json.Nodes;
+using Ish.Harness.Errors;
+using Ish.Harness.Types;
 
 namespace Ish.Harness.Conformance;
 
@@ -11,14 +13,14 @@ namespace Ish.Harness.Conformance;
 /// <summary>The adapter of the socket case: run echoes the prompt ("approve" asks for approval without a
 /// snapshot, "fail" fails, "slow" waits for its cancellation), and the stream producer yields one
 /// item then fails. Every `__ish_cancel` request id is recorded.</summary>
-public sealed class SocketHost
+internal sealed class SocketHost
 {
     public readonly object Gate = new();
     public SortedSet<string> Cancelled = new(StringComparer.Ordinal);
     public Dictionary<string, uint> Pulls = new();
 }
 
-public static partial class Runner
+internal static partial class Runner
 {
     private static readonly Lazy<SocketHost> SocketHostInstance = new(() => new SocketHost());
 
@@ -101,15 +103,15 @@ public static partial class Runner
         }
     }
 
-    public static AgentHttpServer OpenSocketServer(string[] handlers, JsonNode? options)
+    public static Owned OpenSocketServer(string[] handlers, JsonNode? options)
     {
         var table = SocketHandlers();
         foreach (var name in table.Keys.ToList())
         {
             if (!handlers.Contains(name)) table.Remove(name);
         }
-        var request = SocketSdk(() => Host.Typed<HttpServerOpenRequest>(Js.Obj(("options", options))));
-        return SocketSdk(() => Host.SharedClient().OpenHttpServer(request, table));
+        var request = Js.Obj(("options", Js.Clone(options)), ("handlers", Js.ArrOf(handlers.Where(name => name is not ("stream_next" or "stream_close")).Select(name => (object?)name))));
+        return SocketSdk(() => Bridge.OpenSession("ish_ffi_http_server_open_completion", "__ish_http_server_closed", request, table, "HttpServer"));
     }
 
     /// <summary>The case's raw requests are strings of code points below 256, one byte each.</summary>
@@ -148,7 +150,7 @@ public static partial class Runner
         var spec = Js.At(@case, "socket");
         using var defaultsServer = OpenSocketServer(new[] { "run" }, null);
         var defaults = Host.Invoke("server.validate_bind", Js.Obj());
-        SocketSdk(() => defaultsServer.Stop(Host.Typed<HttpServerStopRequest>(Js.Obj())));
+        SocketSdk(() => defaultsServer.Op("http_server.stop"));
         using var server = OpenSocketServer(new[] { "run", "stream", "stream_next", "stream_close" }, Js.Clone(Js.At(spec, "options")));
         JsonNode? handle = JsonValue.Create(SocketSdk(() => server.HandleId()));
         var before = Host.Invoke("http_server.address", Js.Obj(("handle", handle)));

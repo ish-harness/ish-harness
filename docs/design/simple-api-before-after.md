@@ -15,7 +15,7 @@ internal list (rule 9) is final (decision D8).
 
 | Area | 0.1.8 | Proposed |
 |---|---|---|
-| Top-level names | 1,375 exports (506 requests, 486 responses, 52 errors, the rest classes and enums) | 53: `Agent`, `Tool`, `AsyncTool`, `Subagent`, `AsyncSubagent`, `Model`, `Trace`, `EvalRun`, the public facades, `Cancellation`, `AgentStream`, `AgentRunResponse`, `StreamEvent`, `ModelConfig`, `ProviderKind`; no `IshClient`, no `ClientOptions` |
+| Top-level names | 1,375 exports (506 requests, 486 responses, 52 errors, the rest classes and enums) | 54: `Agent`, `Tool`, `AsyncTool`, `Subagent`, `AsyncSubagent`, `Model`, `Trace`, `EvalRun`, the public facades, `Cancellation`, `AgentStream`, `AgentRunResponse`, `StreamEvent`, `ModelConfig`, `ProviderKind`, `ModelChunks`; no `IshClient`, no `ClientOptions` |
 | Request, response and data types | 1,220 types, exported at the top level | the same 1,220 in `ish.types` (shown as `types.X` below) |
 | Errors | 52 at the top level | the same in `ish.errors` |
 | `IshClient`, `ClientOptions` | `open`, `close`, `is_closed`, `abi_version`, 5 entry points (`agent_run`, `open_http_server`, …) and 477 operation methods; `ClientOptions.native_library` | removed: there is no client (rule 1) |
@@ -28,7 +28,7 @@ Where the 485 `IshClient` methods go (section 6):
 | Destination | Count |
 |---|---|
 | Moved to a method of a public class | 270 |
-| Moved to a new or renamed home (`Agent`, `Fleet`, `HttpServer`, `Trace`, `McpClient.call`, `Model.generate`) | 17 |
+| Moved to a new or renamed home (`Agent`, `Fleet`, `HttpServer`, `Trace`, `Model.generate`) | 17 |
 | Entry points that become constructors (`agent_run`, `agent_stream`, `open_async_fleet`, `open_http_server`, `open_persistence_connector`) | 5 |
 | Internal | 191 |
 | Removed with the client (`close`, `is_closed`; `open` is a class method, listed in section 3) | 2 |
@@ -118,6 +118,7 @@ owns no handles and no state, and isolates nothing, because every handle is proc
 | `AGUIEventOptions`, `DecisionsClientOptions`, `DurableWorkflowOptions`, `ProgressiveContextOptions`, `RemoteAgentOptions` | removed: their members are constructor parameters |
 | `HostTool`, `HostWorkflow`, `HostSubagent`, `HostSubagentDescriptor`, `ToolDescriptor`, `AgentHandlers` and the eight handler types | internal |
 | — | new: `Agent`, `Tool`, `AsyncTool`, `Subagent`, `AsyncSubagent`, `Model`, `Trace`, `EvalRun` (section 5 lists `EvalRun`, `Model` and `Trace` at the end) |
+| — | new: `ModelChunks`, the chunk sink that is the second parameter of every model function (`Agent.model_handler`, `async_model_handler`, `draft_model_handler`): `chunks.send(text)` streams a partial answer. It is public because those signatures name it; it has no constructor and the SDK creates it. |
 
 ## 5. Facades and runtime classes (generated)
 
@@ -153,7 +154,7 @@ holds no state and the method is called on the class (rule 17);
 | `A2ARouter.limits(request: A2aLimitsRequest) -> A2aLimitsResponse` | `A2aRouter.limits() -> types.A2aLimitsResponse` | no request object |
 | `A2ARouter.register_endpoint(request: A2aEndpointRegisterRequest) -> A2aEndpointRegisterResponse` | `A2aRouter.register_endpoint(name: str, **options: Unpack[types.A2aEndpointRegisterRequest]) -> bool` | 1 positional, bare result |
 | `A2ARouter.route_message(request: A2aMessageRouteRequest) -> A2aMessageRouteResponse` | — | internal |
-| `A2ARouter.send(request: A2aMessageSendRequest, handlers: dict[str, ToolHandler], cancellation: Cancellation \| None=None) -> A2aMessageSendResponse` | `A2aRouter.send(message: types.A2aMessage, tools: list[Tool], *, cancellation: Cancellation \| None = None, **options: Unpack[types.A2aMessageSendRequest]) -> types.A2aMessageSendResponse` | functions, no wrappers, 1 positional |
+| `A2ARouter.send(request: A2aMessageSendRequest, handlers: dict[str, ToolHandler], cancellation: Cancellation \| None=None) -> A2aMessageSendResponse` | `A2aRouter.send(message: types.A2aMessageInput, tools: list[Tool], *, cancellation: Cancellation \| None = None) -> types.A2aMessageSendResponse` | functions, no wrappers, 1 positional |
 | `A2ARouter.stats(request: A2aStatsRequest) -> A2aStatsResponse` | `A2aRouter.stats() -> types.A2aStatsResponse` | no request object |
 | `A2ARouter.unregister_endpoint(request: A2aEndpointUnregisterRequest) -> A2aEndpointUnregisterResponse` | `A2aRouter.unregister_endpoint(name: str) -> bool` | 1 positional, bare result |
 
@@ -167,7 +168,7 @@ holds no state and the method is called on the class (rule 17);
 | `ACPServer.complete_turn(request: AcpCompleteTurnRequest) -> AcpCompleteTurnResponse` | `AcpServer.complete_turn(response: Any, **options: Unpack[types.AcpCompleteTurnRequest]) -> types.AcpCompleteTurnResponse` | 1 positional |
 | `ACPServer.handle_id() -> str` | — | removed: plumbing |
 | `ACPServer.handle_rpc(request: AcpHandleRpcRequest) -> AcpHandleRpcResponse` | — | internal: one RPC entry point, `serve_rpc` |
-| `ACPServer.serve_rpc(request: AcpServeRpcRequest, handlers: dict[str, ToolHandler], cancellation: Cancellation \| None=None) -> AcpServeRpcResponse` | `AcpServer.serve_rpc(request: str, tools: list[Tool], *, cancellation: Cancellation \| None = None, **options: Unpack[types.AcpServeRpcRequest]) -> Any` | functions, no wrappers, 1 positional, bare result |
+| `ACPServer.serve_rpc(request: AcpServeRpcRequest, handlers: dict[str, ToolHandler], cancellation: Cancellation \| None=None) -> AcpServeRpcResponse` | `AcpServer.serve_rpc(request: str, tools: list[Tool], *, cancellation: Cancellation \| None = None) -> Any` | functions, no wrappers, 1 positional, bare result |
 | `ACPServer.session_status(request: AcpSessionStatusRequest) -> AcpSessionStatusResponse` | `AcpServer.session_status(session_id: str) -> str \| None` | required by audit, 1 positional, bare result |
 
 ### `AGUIEvent` → `AguiEvent`
@@ -224,7 +225,7 @@ holds no state and the method is called on the class (rule 17);
 | `AgentsMdMemory.close() -> None` | `AgentsMd.close() -> None` | renamed class |
 | `AgentsMdMemory.handle_id() -> str` | — | removed: plumbing |
 | `AgentsMdMemory.load(request: AgentsMdLoadRequest) -> AgentsMdLoadResponse` | `AgentsMd.load() -> str` | no request object, bare result |
-| `AgentsMdMemory.path() -> str \| None` | `AgentsMd.path() -> str \| None` | renamed class |
+| `AgentsMdMemory.path() -> str \| None` | `AgentsMd.path: str \| None` | readable member of the same name, resolved by Rust when unset |
 
 ### `ApprovalResumeSession` → `ApprovalSession`
 
@@ -251,7 +252,7 @@ holds no state and the method is called on the class (rule 17);
 | `AsyncDelegationFleet.drain(request: AsyncFleetDrainRequest) -> AsyncFleetDrainResponse` | `Fleet.drain(**options: Unpack[types.AsyncFleetDrainRequest]) -> types.AsyncFleetDrainResponse` | no request object |
 | `AsyncDelegationFleet.get(request: AsyncFleetGetRequest) -> AsyncFleetGetResponse` | `Fleet.get(job_id: str) -> types.AsyncJob \| None` | 1 positional, bare result |
 | `AsyncDelegationFleet.handle_id() -> str` | — | removed: plumbing |
-| `AsyncDelegationFleet.launch(request: AsyncFleetLaunchRequest) -> AsyncFleetLaunchResponse` | `Fleet.launch(subagent_name: str, prompt: str, **options: Unpack[types.AsyncFleetLaunchRequest]) -> types.AsyncFleetLaunchResponse` | 2 positional (audit) |
+| `AsyncDelegationFleet.launch(request: AsyncFleetLaunchRequest) -> AsyncFleetLaunchResponse` | `Fleet.launch(subagent_name: str, prompt: str) -> types.AsyncFleetLaunchResponse` | 2 positional (audit), no options (Rust has none) |
 | `AsyncDelegationFleet.list(request: AsyncFleetListRequest) -> AsyncFleetListResponse` | `Fleet.list() -> list[types.AsyncJob]` | no request object, bare result |
 | `AsyncDelegationFleet.opened() -> AsyncJobsOpenFleetResponse` | — | removed: plumbing |
 | `AsyncDelegationFleet.register_subagent(request: AsyncFleetRegisterSubagentRequest) -> AsyncFleetRegisterSubagentResponse` | — | internal: `Fleet(subagents)` registers them |
@@ -304,7 +305,7 @@ holds no state and the method is called on the class (rule 17);
 | `BlobTable.create(client: IshClient, request: DataBlobCreateRequest) -> BlobTable` | `BlobTable(**options: Unpack[types.DataBlobCreateRequest])` | constructor |
 | `BlobTable.attach(client: IshClient, handle: str) -> BlobTable` | — | removed: objects are passed, never handles (rule 19) |
 | `BlobTable.cache_stats(request: DataBlobCacheStatsRequest) -> DataBlobCacheStatsResponse` | — | internal |
-| `BlobTable.clear(request: DataBlobClearRequest) -> None` | — | internal |
+| `BlobTable.clear(request: DataBlobClearRequest) -> None` | `BlobTable.clear() -> None` | merged with `purge` (one operation, `data.blob.clear`) |
 | `BlobTable.clear_cache(request: DataBlobClearCacheRequest) -> None` | — | internal |
 | `BlobTable.close() -> None` | `BlobTable.close() -> None` | unchanged |
 | `BlobTable.contains(request: DataBlobContainsRequest) -> DataBlobContainsResponse` | `BlobTable.has(reference: str) -> bool` | renamed (review, 6.9), 1 positional, bare result |
@@ -321,7 +322,7 @@ holds no state and the method is called on the class (rule 17);
 
 | Before (0.1.8) | After (proposed) | Change |
 |---|---|---|
-| `BoundedMailbox.create(client: IshClient, request: EventsMailboxCreateRequest) -> BoundedMailbox` | `Mailbox(path: str \| None = None, **options: Unpack[types.EventsMailboxCreateRequest])` | constructor; `path` makes it durable (rule 24) |
+| `BoundedMailbox.create(client: IshClient, request: EventsMailboxCreateRequest) -> BoundedMailbox` | `Mailbox(**options: Unpack[types.EventsMailboxCreateRequest])` | constructor; `path` makes it durable (rule 24) |
 | `BoundedMailbox.attach(client: IshClient, handle: str) -> BoundedMailbox` | — | removed: objects are passed, never handles (rule 19) |
 | `BoundedMailbox.close() -> None` | `Mailbox.close() -> None` | renamed class |
 | `BoundedMailbox.drain_delivery_gaps(request: EventsMailboxDeliveryGapsRequest) -> EventsMailboxDeliveryGapsResponse` | `Mailbox.drain_delivery_gaps() -> list[types.DeliveryGap]` | no request object, bare result |
@@ -381,7 +382,7 @@ holds no state and the method is called on the class (rule 17);
 | `ContextStore.inspect_document(request: ContextDocumentInspectRequest) -> ContextDocumentInspectResponse` | `Context.inspect_document(key: str) -> str` | 1 positional, bare result |
 | `ContextStore.list(request: ContextListRequest) -> ContextListResponse` | `Context.list() -> list[types.ContextEntry]` | no request object, bare result |
 | `ContextStore.list_formatted(request: ContextListFormattedRequest) -> ContextListFormattedResponse` | `Context.list_text() -> str` | renamed (`_text` / no `to_`), no request object, bare result |
-| `ContextStore.list_sections(request: ContextSectionsRequest) -> ContextSectionsResponse` | `Context.sections(**options: Unpack[types.ContextSectionsRequest]) -> Any` | no `list_` before a noun |
+| `ContextStore.list_sections(request: ContextSectionsRequest) -> ContextSectionsResponse` | `Context.sections(key: str) -> str` | no `list_` before a noun, 1 positional (Rust requires `key`) |
 | `ContextStore.patch(request: ContextPatchRequest) -> ContextPatchResponse` | `Context.patch(key: str, path: str, content: Any, **options: Unpack[types.ContextPatchRequest]) -> int` | 3 positional, bare result |
 | `ContextStore.project(request: ContextProjectRequest) -> ContextProjectResponse` | `Context.project(key: str, path: str) -> str` | 2 positional, bare result |
 | `ContextStore.prompt(request: ContextPromptRequest) -> ContextPromptResponse` | `Context.prompt_text(**options: Unpack[types.ContextPromptRequest]) -> str` | renamed (review, 6.9), no request object, bare result |
@@ -428,7 +429,7 @@ holds no state and the method is called on the class (rule 17);
 | `CycleDetector.handle_id() -> str` | — | removed: plumbing |
 | `CycleDetector.history(request: CycleDetectorHistoryRequest) -> CycleDetectorHistoryResponse` | `CycleDetector.history() -> list[types.CycleRecord]` | no request object, bare result |
 | `CycleDetector.record(request: CycleDetectorRecordRequest) -> CycleDetectorRecordResponse` | — | internal |
-| `CycleDetector.record_event(request: CycleDetectorRecordEventRequest) -> CycleDetectorRecordEventResponse` | `CycleDetector.record(tool_name: str, **options: Unpack[types.CycleDetectorRecordEventRequest]) -> types.CycleDetectorRecordEventResponse` | renamed (review, 6.9), 1 positional |
+| `CycleDetector.record_event(request: CycleDetectorRecordEventRequest) -> CycleDetectorRecordEventResponse` | `CycleDetector.record(tool_name: str, **options: Unpack[types.CycleDetectorRecordRequest]) -> types.CycleDetectorRecordResponse` | renamed (review, 6.9), 1 positional |
 
 ### `DataPlanePolicy` → `DataPolicy`
 
@@ -520,9 +521,9 @@ holds no state and the method is called on the class (rule 17);
 | `EvaluationClient.close() -> None` | — | removed: a static class holds nothing to close |
 | `EvaluationClient.diff(request: EvalDiffRequest) -> EvalDiffResponse` | `Evaluation.diff(before_cases: list[Any], after_cases: list[Any], **options: Unpack[types.EvalDiffRequest]) -> types.EvalDiffResponse` | required by audit, 2 positional, static |
 | `EvaluationClient.evaluate_case(request: EvalCaseRequest) -> EvalCaseResponse` | `Evaluation.evaluate_case(case: Any, agent_result: Any, **options: Unpack[types.EvalCaseRequest]) -> types.EvalCaseResponse` | required by audit, 2 positional, static |
-| `EvaluationClient.finish_run(request: EvalRunFinishRequest) -> EvalRunFinishResponse` | `Evaluation.finish_run(cases: list[types.EvalCase], captures: list[Any], **options: Unpack[types.EvalRunFinishRequest]) -> types.EvalRunFinishResponse` | static form; `EvalRun.finish()` finishes a prepared run |
+| `EvaluationClient.finish_run(request: EvalRunFinishRequest) -> EvalRunFinishResponse` | `Evaluation.finish_run(cases: list[Any], captures: list[Any], **options: Unpack[types.EvalRunFinishRequest]) -> types.EvalRunFinishResponse` | static form; `EvalRun.finish()` finishes a prepared run |
 | `EvaluationClient.format_scoreboard(request: EvalFormatScoreboardRequest) -> EvalFormatScoreboardResponse` | `Evaluation.scoreboard_text(suite: Any) -> str` | renamed (`_text` / no `to_`), 1 positional, static, bare result |
-| `EvaluationClient.get_run(request: EvalRunGetRequest) -> EvalRunGetResponse` | `Evaluation.load_run(run_id: str) -> types.EvalArtifact \| None` | renamed (review, 6.9), 1 positional, static, bare result |
+| `EvaluationClient.get_run(request: EvalRunGetRequest) -> EvalRunGetResponse` | `Evaluation.load_run(run_id: str, **options: Unpack[types.EvalRunGetRequest]) -> types.EvalArtifact \| None` | renamed (review, 6.9), 1 positional, `persistence` option, static, bare result |
 | `EvaluationClient.handle_id() -> str` | — | removed: plumbing |
 | `EvaluationClient.list_runs(request: EvalRunListRequest) -> EvalRunListResponse` | `Evaluation.runs(**options: Unpack[types.EvalRunListRequest]) -> list[types.EvalRunSummary]` | renamed (review, 6.9), no request object, static, bare result |
 | `EvaluationClient.normalize_concurrency(request: EvalNormalizeConcurrencyRequest) -> EvalNormalizeConcurrencyResponse` | — | internal |
@@ -571,7 +572,7 @@ holds no state and the method is called on the class (rule 17);
 | `GuardrailChecker.create(client: IshClient, request: GuardrailCreateRequest) -> GuardrailChecker` | `Guardrail(**options: Unpack[types.GuardrailCreateRequest])` | constructor |
 | `GuardrailChecker.attach(client: IshClient, handle: str) -> GuardrailChecker` | — | removed: objects are passed, never handles (rule 19) |
 | `GuardrailChecker.check(request: GuardrailCheckRequest) -> GuardrailCheckResponse` | `Guardrail.check(payload: str) -> types.GuardrailViolation \| None` | 1 positional, bare result |
-| `GuardrailChecker.check_all(request: GuardrailCheckAllRequest) -> GuardrailCheckAllResponse` | `Guardrail.check_all(guardrails: list[Guardrail], command: str) -> Any` | static; objects, not handles (rule 18) |
+| `GuardrailChecker.check_all(request: GuardrailCheckAllRequest) -> GuardrailCheckAllResponse` | `Guardrail.check_all(guardrails: list[Guardrail], command: str, **options: Unpack[types.GuardrailCheckAllRequest]) -> types.StageViolation \| None` | static; objects, not handles (rule 18); `stage` option |
 | `GuardrailChecker.close() -> None` | `Guardrail.close() -> None` | renamed class |
 | `GuardrailChecker.handle_id() -> str` | — | removed: plumbing |
 
@@ -620,7 +621,7 @@ holds no state and the method is called on the class (rule 17);
 | `McpServer.attach(client: IshClient, handle: str) -> McpServer` | — | removed: objects are passed, never handles (rule 19) |
 | `McpServer.close() -> None` | `McpServer.close() -> None` | unchanged |
 | `McpServer.configure(request: McpServerConfigureRequest) -> None` | `McpServer.configure(**options: Unpack[types.McpServerConfigureRequest]) -> None` | no request object |
-| `McpServer.handle(request: McpServerHandleRequest, handlers: dict[str, ToolHandler], cancellation: Cancellation \| None=None) -> McpServerHandleResponse` | `McpServer.handle(request: Any, tools: list[Tool], *, cancellation: Cancellation \| None = None, **options: Unpack[types.McpServerHandleRequest]) -> Any \| None` | functions, no wrappers, 1 positional, bare result |
+| `McpServer.handle(request: McpServerHandleRequest, handlers: dict[str, ToolHandler], cancellation: Cancellation \| None=None) -> McpServerHandleResponse` | `McpServer.handle(request: Any, tools: list[Tool], *, cancellation: Cancellation \| None = None) -> Any \| None` | functions, no wrappers, 1 positional, bare result |
 | `McpServer.handle_id() -> str` | — | removed: plumbing |
 | `McpServer.register(request: McpServerRegisterRequest) -> McpServerRegisterResponse` | — | internal: tools are passed to `serve_stdio(tools)` |
 | `McpServer.serve_stdio(request: McpServerServeStdioRequest, handlers: dict[str, ToolHandler], cancellation: Cancellation \| None=None) -> McpServerServeStdioResponse` | `McpServer.serve_stdio(tools: list[Tool], *, cancellation: Cancellation \| None = None, **options: Unpack[types.McpServerServeStdioRequest]) -> int` | functions, no wrappers, no request object, bare result |
@@ -687,17 +688,17 @@ holds no state and the method is called on the class (rule 17);
 | `OTelInterceptor.attach(client: IshClient, handle: str) -> OTelInterceptor` | — | removed: objects are passed, never handles (rule 19) |
 | `OTelInterceptor.close() -> None` | `OtelExporter.close() -> None` | renamed class |
 | `OTelInterceptor.describe(request: OtelExporterDescribeRequest) -> OtelExporterDescribeResponse` | `OtelExporter.describe() -> types.OtelExporterDescribeResponse` | no request object |
-| `OTelInterceptor.disabled() -> bool \| None` | `OtelExporter.disabled() -> bool \| None` | renamed class |
-| `OTelInterceptor.endpoint() -> str \| None` | `OtelExporter.endpoint() -> str \| None` | renamed class |
-| `OTelInterceptor.export_to_memory() -> bool \| None` | `OtelExporter.export_to_memory() -> bool \| None` | renamed class |
+| `OTelInterceptor.disabled() -> bool \| None` | `OtelExporter.disabled: bool \| None` | readable member of the same name, resolved by Rust when unset |
+| `OTelInterceptor.endpoint() -> str \| None` | `OtelExporter.endpoint: str \| None` | readable member of the same name, resolved by Rust when unset |
+| `OTelInterceptor.export_to_memory() -> bool \| None` | `OtelExporter.export_to_memory: bool \| None` | readable member of the same name, resolved by Rust when unset |
 | `OTelInterceptor.exported_spans(request: OtelExporterSpansRequest) -> OtelExporterSpansResponse` | `OtelExporter.exported_spans() -> types.OtelExporterSpansResponse` | no request object |
 | `OTelInterceptor.genai() -> bool \| None` | `OtelExporter.genai_enabled() -> bool \| None` | renamed (review, 6.9) |
 | `OTelInterceptor.handle_id() -> str` | — | removed: plumbing |
 | `OTelInterceptor.observer(request: OtelExporterObserverRequest) -> OtelExporterObserverResponse` | `OtelExporter.observer(**options: Unpack[types.OtelExporterObserverRequest]) -> types.LifecycleObserver` | no request object, bare result |
 | `OTelInterceptor.on_lifecycle(request: OtelExporterOnLifecycleRequest) -> None` | — | internal |
-| `OTelInterceptor.preset() -> str \| None` | `OtelExporter.preset() -> str \| None` | renamed class |
-| `OTelInterceptor.service_name() -> str \| None` | `OtelExporter.service_name() -> str \| None` | renamed class |
-| `OTelInterceptor.trace_export_data() -> str \| None` | `OtelExporter.trace_export_data() -> str \| None` | renamed class |
+| `OTelInterceptor.preset() -> str \| None` | `OtelExporter.preset: str \| None` | readable member of the same name, resolved by Rust when unset |
+| `OTelInterceptor.service_name() -> str \| None` | `OtelExporter.service_name: str \| None` | readable member of the same name, resolved by Rust when unset |
+| `OTelInterceptor.trace_export_data() -> str \| None` | `OtelExporter.trace_export_data: str \| None` | readable member of the same name, resolved by Rust when unset |
 
 ### `ObjectTable`
 
@@ -726,14 +727,14 @@ holds no state and the method is called on the class (rule 17);
 | `PermissionsManager.close() -> None` | `Permissions.close() -> None` | renamed class |
 | `PermissionsManager.describe(request: PermissionsDescribeRequest) -> PermissionsDescribeResponse` | `Permissions.describe() -> types.PermissionsDescribeResponse` | no request object |
 | `PermissionsManager.explain(request: PermissionsCheckRequest) -> PermissionsCheckResponse` | `Permissions.check(path: str, **options: Unpack[types.PermissionsCheckRequest]) -> types.PermissionsCheckResponse` | renamed (review, 6.9), required by audit, 1 positional |
-| `PermissionsManager.explain_file_tool(request: PermissionsExplainFileToolRequest) -> PermissionsExplainFileToolResponse` | `Permissions.check_file_tool(tool_name: str, path: str) -> Any` | renamed: one check per subject, each returns the decision |
+| `PermissionsManager.explain_file_tool(request: PermissionsExplainFileToolRequest) -> PermissionsExplainFileToolResponse` | `Permissions.check_file_tool(tool_name: str, path: str) -> Any \| None` | renamed: one check per subject, each returns the decision |
 | `PermissionsManager.handle_id() -> str` | — | removed: plumbing |
 
 ### `PersistenceStore` → `Persistence`
 
 | Before (0.1.8) | After (proposed) | Change |
 |---|---|---|
-| `PersistenceStore.create(client: IshClient, request: PersistenceCreateRequest) -> PersistenceStore` | `Persistence(**options: Unpack[types.PersistenceCreateRequest])` | constructor |
+| `PersistenceStore.create(client: IshClient, request: PersistenceCreateRequest) -> PersistenceStore` | `Persistence(**options: Unpack[types.PersistenceCreateRequest])` | constructor; optional `storage` / `storage_close` functions are options, and the one creator: when `storage` is given Rust opens the connector (the former `open_persistence_connector`), else the SQLite store |
 | `PersistenceStore.attach(client: IshClient, handle: str) -> PersistenceStore` | — | removed: objects are passed, never handles (rule 19) |
 | `PersistenceStore.await_durable_ack(request: PersistenceAwaitDurableAckRequest) -> PersistenceAwaitDurableAckResponse` | `Persistence.await_durable_ack(seq: int, **options: Unpack[types.PersistenceAwaitDurableAckRequest]) -> types.PersistenceAwaitDurableAckResponse` | 1 positional |
 | `PersistenceStore.claim_irreversible_intent(request: PersistenceIntentClaimIrreversibleRequest) -> PersistenceIntentClaimIrreversibleResponse` | — | internal |
@@ -877,7 +878,7 @@ holds no state and the method is called on the class (rule 17);
 | `Sandbox.process_options(request: SandboxProcessOptionsRequest) -> SandboxProcessOptionsResponse` | `Sandbox.process_options(**options: Unpack[types.SandboxProcessOptionsRequest]) -> types.SandboxProcessOptionsResponse` | no request object |
 | `Sandbox.read_file(request: SandboxReadFileRequest) -> SandboxReadFileResponse` | `Sandbox.read_file(path: str, **options: Unpack[types.SandboxReadFileRequest]) -> str` | 1 positional, bare result |
 | `Sandbox.resolve(request: SandboxResolveRequest) -> SandboxResolveResponse` | `Sandbox.resolve(path: str) -> str` | 1 positional, bare result |
-| `Sandbox.root_dir() -> str \| None` | `Sandbox.root_dir() -> str \| None` | unchanged |
+| `Sandbox.root_dir() -> str \| None` | `Sandbox.root_dir: str \| None` | readable member of the same name, resolved by Rust when unset |
 | `Sandbox.run_wasi_module(request: SandboxWasmExecuteRequest) -> SandboxWasmExecuteResponse` | `Sandbox.run_wasi_module(module: bytes, **options: Unpack[types.SandboxWasmExecuteRequest]) -> types.SandboxWasmExecuteResponse` | 1 positional |
 | `Sandbox.write_file(request: SandboxWriteFileRequest) -> SandboxWriteFileResponse` | `Sandbox.write_file(path: str, content: str) -> str` | required by audit, 2 positional, bare result |
 
@@ -892,7 +893,7 @@ holds no state and the method is called on the class (rule 17);
 | `Scratchpad.get(request: ScratchpadGetRequest) -> ScratchpadGetResponse` | `Scratchpad.get(key: str) -> types.ScratchpadGetResponse` | 1 positional |
 | `Scratchpad.handle_id() -> str` | — | removed: plumbing |
 | `Scratchpad.merge(request: ScratchpadMergeRequest) -> ScratchpadMergeResponse` | `Scratchpad.merge(entries: Any, **options: Unpack[types.ScratchpadMergeRequest]) -> types.ScratchpadMergeResponse` | 1 positional |
-| `Scratchpad.node_id() -> str \| None` | `Scratchpad.node_id() -> str \| None` | unchanged |
+| `Scratchpad.node_id() -> str \| None` | `Scratchpad.node_id: str \| None` | readable member of the same name, resolved by Rust when unset |
 | `Scratchpad.normalize_entries(request: ScratchpadNormalizeEntriesRequest) -> ScratchpadNormalizeEntriesResponse` | — | internal |
 | `Scratchpad.set(request: ScratchpadSetRequest) -> None` | `Scratchpad.set(key: str, value: Any, **options: Unpack[types.ScratchpadSetRequest]) -> None` | 2 positional |
 
@@ -948,7 +949,7 @@ holds no state and the method is called on the class (rule 17);
 | `SkillCatalog.get_catalog_prompt(request: SkillsPromptRequest) -> SkillsPromptResponse` | `Skills.prompt_text(**options: Unpack[types.SkillsPromptRequest]) -> str` | renamed (`_text` / no `to_`), no request object, bare result |
 | `SkillCatalog.handle_id() -> str` | — | removed: plumbing |
 | `SkillCatalog.list(request: SkillsListRequest) -> SkillsListResponse` | `Skills.list(**options: Unpack[types.SkillsListRequest]) -> types.SkillsListResponse` | no request object |
-| `SkillCatalog.list_files(request: SkillsListFilesRequest) -> SkillsListFilesResponse` | `Skills.files(skill_dir: str) -> Any` | no `list_` before a noun |
+| `SkillCatalog.list_files(request: SkillsListFilesRequest) -> SkillsListFilesResponse` | `Skills.files(skill_dir: str, **options: Unpack[types.SkillsListFilesRequest]) -> list[str]` | no `list_` before a noun; `subdir` option |
 | `SkillCatalog.parse_markdown(request: SkillsParseMarkdownRequest) -> SkillsParseMarkdownResponse` | `Skills.parse_markdown(content: str) -> types.SkillsParseMarkdownResponse` | required by audit, 1 positional |
 | `SkillCatalog.read_reference(request: SkillsReadReferenceRequest) -> SkillsReadReferenceResponse` | `Skills.read_reference(skill_dir: str, skill_name: str, relative_path: str) -> str` | required by audit, 3 positional, bare result |
 | `SkillCatalog.register(request: SkillsRegisterRequest) -> None` | `Skills.register(name: str, content: str, **options: Unpack[types.SkillsRegisterRequest]) -> None` | required by audit, 2 positional |
@@ -985,7 +986,7 @@ holds no state and the method is called on the class (rule 17);
 |---|---|---|
 | (none: 0.1.8 wraps a handle) | `SideEffect(persistence: Persistence)` | constructor |
 | `TransactionalSideEffect.borrow(client: IshClient, handle: str) -> TransactionalSideEffect` | — | removed: objects are passed, never handles (rule 19) |
-| `TransactionalSideEffect.close() -> None` | `SideEffect.close() -> None` | renamed class |
+| `TransactionalSideEffect.close() -> None` | — | removed: `SideEffect` is a value that borrows its `Persistence`; it owns no handle |
 | `TransactionalSideEffect.execute(request: TransactionalSideEffectRunRequest, handler: ToolHandler, status_lookup: ToolHandler \| None=None, cancellation: Cancellation \| None=None) -> Any` | `SideEffect.execute(intent_id: str, step_id: str, tool_name: str, capability_tier: types.SideEffectCapabilityTier, function: Callable, *, status_lookup: Callable \| None = None, cancellation: Cancellation \| None = None, **options: Unpack[types.TransactionalSideEffectRunRequest]) -> Any` | 4 positional; Rust derives `idempotency_key` (rule 18) |
 | `TransactionalSideEffect.handle_id() -> str` | — | removed: plumbing |
 
@@ -1007,14 +1008,14 @@ holds no state and the method is called on the class (rule 17);
 | `WorkflowGraphBuilder.attach(client: IshClient, handle: str) -> WorkflowGraphBuilder` | — | removed: objects are passed, never handles (rule 19) |
 | `WorkflowGraphBuilder.add_conditional(request: WorkflowGraphAddConditionalRequest) -> WorkflowGraphAddConditionalResponse` | `Graph.add_branch(source: str, branches: list[types.ConditionalBranch], default: str) -> int` | renamed (review, 6.9), 3 positional, bare result |
 | `WorkflowGraphBuilder.add_edge(request: WorkflowGraphAddEdgeRequest) -> WorkflowGraphAddEdgeResponse` | `Graph.add_edge(source: str, target: str) -> int` | 2 positional, bare result |
-| `WorkflowGraphBuilder.add_node(request: WorkflowGraphAddNodeRequest) -> WorkflowGraphAddNodeResponse` | `Graph.add_node(name: str, function: Callable, **options: Unpack[types.GraphNode]) -> int` | functions, no wrappers (rule 12) |
+| `WorkflowGraphBuilder.add_node(request: WorkflowGraphAddNodeRequest) -> WorkflowGraphAddNodeResponse` | `Graph.add_node(name: str, function: Callable, **options: Unpack[types.WorkflowGraphAddNodeRequest]) -> int` | functions, no wrappers (rule 12) |
 | `WorkflowGraphBuilder.add_parallel(request: WorkflowGraphAddParallelRequest) -> None` | `Graph.add_parallel(source: str, targets: list[str]) -> None` | 2 positional |
 | `WorkflowGraphBuilder.build(request: WorkflowGraphBuildRequest) -> WorkflowGraphBuildResponse` | — | internal: `run_graph(graph)` and `validate()` build it (rule 18) |
 | `WorkflowGraphBuilder.close() -> None` | `Graph.close() -> None` | renamed class |
 | `WorkflowGraphBuilder.configure(request: WorkflowGraphConfigureRequest) -> None` | `Graph.configure(**options: Unpack[types.WorkflowGraphConfigureRequest]) -> None` | no request object |
 | `WorkflowGraphBuilder.handle_id() -> str` | — | removed: plumbing |
 | `WorkflowGraphBuilder.set_reducer(request: WorkflowGraphSetReducerRequest) -> None` | `Graph.set_reducer(field: str, reducer: types.StateReducer) -> None` | 2 positional |
-| `WorkflowGraphBuilder.validate(request: WorkflowGraphValidateRequest) -> WorkflowGraphValidateResponse` | `Graph.validate(**options: Unpack[types.WorkflowGraphValidateRequest]) -> types.WorkflowGraphValidateResponse` | no request object |
+| `WorkflowGraphBuilder.validate(request: WorkflowGraphValidateRequest) -> WorkflowGraphValidateResponse` | `Graph.validate() -> types.WorkflowGraphValidateResponse` | no request object |
 
 ### `EvalRun` (new)
 
@@ -1036,10 +1037,10 @@ holds no state and the method is called on the class (rule 17);
 
 | Before (0.1.8) | After (proposed) | Change |
 |---|---|---|
-| `IshClient.trace_context_parse` | `Trace.parse(traceparent: str) -> types.TraceContext` | static |
-| `IshClient.trace_context_parse_headers` | `Trace.parse_headers(headers: dict[str, str]) -> types.TraceContext \| None` | static |
-| `IshClient.trace_context_child` | `Trace.child(parent: types.TraceContext) -> types.TraceContext` | static |
-| `IshClient.trace_context_format` | `Trace.format(context: types.TraceContext) -> str` | static |
+| `IshClient.trace_context_parse` | `Trace.parse(traceparent: str, **options: Unpack[types.TraceContextParseRequest]) -> types.TraceContextParseResponse` | static; `tracestate` option |
+| `IshClient.trace_context_parse_headers` | `Trace.parse_headers(headers: Any) -> types.TraceContextParseHeadersResponse` | static |
+| `IshClient.trace_context_child` | `Trace.child(parent: types.TraceContext, **options: Unpack[types.TraceContextChildRequest]) -> types.TraceContextChildResponse` | static; `child_span_id` option |
+| `IshClient.trace_context_format` | `Trace.format(context: types.TraceParentFields) -> str` | static |
 
 ## 6. IshClient methods (generated)
 
@@ -1062,7 +1063,7 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `abi_version` | internal |
 | `acp_complete_turn` | `AcpServer.complete_turn` |
 | `acp_create` | `AcpServer(…)` |
-| `acp_handle_rpc` | `AcpServer.handle_rpc` |
+| `acp_handle_rpc` | internal |
 | `acp_session_status` | `AcpServer.session_status` |
 | `agent_host_runner_prepare` | internal |
 | `agent_options_validate` | `Agent.validate` |
@@ -1109,7 +1110,7 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `async_fleet_get` | `Fleet.get` |
 | `async_fleet_launch` | `Fleet.launch` |
 | `async_fleet_list` | `Fleet.list` |
-| `async_fleet_register_subagent` | `Fleet.register_subagent` |
+| `async_fleet_register_subagent` | internal |
 | `async_fleet_tool_action` | internal |
 | `async_fleet_tool_definitions` | internal |
 | `async_job_format` | internal |
@@ -1169,7 +1170,7 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `context_replace_lines` | `Context.replace_lines` |
 | `context_search_formatted` | `Context.search_text` |
 | `context_section` | `Context.section` |
-| `context_sections` | `Context.list_sections` |
+| `context_sections` | `Context.sections` |
 | `context_set` | `Context.set` |
 | `context_storage_create` | internal |
 | `context_tool_action` | internal |
@@ -1184,7 +1185,7 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `cycle_detector_record` | internal |
 | `cycle_detector_record_event` | `CycleDetector.record` |
 | `data_blob_cache_stats` | internal |
-| `data_blob_clear` | internal |
+| `data_blob_clear` | `BlobTable.clear` |
 | `data_blob_clear_cache` | internal |
 | `data_blob_contains` | `BlobTable.has` |
 | `data_blob_create` | `BlobTable(…)` |
@@ -1234,7 +1235,7 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `eval_run_get` | `Evaluation.load_run` |
 | `eval_run_list` | `Evaluation.runs` |
 | `eval_run_prepare` | `Evaluation.prepare_run` |
-| `eval_run_record_case` | `Evaluation.record_run_case` |
+| `eval_run_record_case` | `EvalRun.record_case` |
 | `eval_run_release` | internal |
 | `eval_run_save` | `Evaluation.save_run` |
 | `eval_run_save_claimed` | internal |
@@ -1299,9 +1300,9 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `mcp_server_create` | `McpServer(…)` |
 | `mcp_server_dispatch` | internal |
 | `mcp_server_error` | internal |
-| `mcp_server_register` | `McpServer.register` |
+| `mcp_server_register` | internal |
 | `mcp_transport_agent_tools` | `McpClient.tools` |
-| `mcp_transport_call` | `McpClient.call` |
+| `mcp_transport_call` | internal |
 | `mcp_transport_call_tool` | `McpClient.call_tool` |
 | `mcp_transport_get_prompt` | `McpClient.prompt` |
 | `mcp_transport_list_prompts` | `McpClient.prompts` |
@@ -1338,7 +1339,7 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `model_supports_temperature` | internal |
 | `open_async_fleet` | `Fleet(subagents: list[Subagent], **options)` |
 | `open_http_server` | `HttpServer(tools: list[Tool], **options)` |
-| `open_persistence_connector` | `Persistence.connect(storage: Callable, storage_close: Callable \| None = None, **options)` |
+| `open_persistence_connector` | `Persistence(…)` (with `storage`; no separate `connect`) |
 | `otel_build_span` | internal |
 | `otel_exporter_create` | `OtelExporter(…)` |
 | `otel_exporter_describe` | `OtelExporter.describe` |
@@ -1353,7 +1354,7 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `permissions_check_tool_call` | `Permissions.check_tool_call` |
 | `permissions_create` | `Permissions(…)` |
 | `permissions_describe` | `Permissions.describe` |
-| `permissions_explain_file_tool` | `Permissions.explain_file_tool` |
+| `permissions_explain_file_tool` | `Permissions.check_file_tool` |
 | `persistence_argument_check` | internal |
 | `persistence_await_durable_ack` | `Persistence.await_durable_ack` |
 | `persistence_create` | `Persistence(…)` |
@@ -1464,19 +1465,19 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `server_validate_bind` | internal |
 | `server_validate_request` | internal |
 | `skills_activate` | `Skills.activate` |
-| `skills_activate_stateless` | `Skills.activate_stateless` |
+| `skills_activate_stateless` | internal |
 | `skills_activation_format` | `Skills.activation_text` |
-| `skills_activation_transition` | `Skills.activation_transition` |
+| `skills_activation_transition` | internal |
 | `skills_active` | `Skills.active_skills` |
 | `skills_add_search_path` | `Skills.add_search_path` |
 | `skills_agent_tools` | internal |
-| `skills_attach_prompt` | `Skills.attach_prompt` |
-| `skills_bind_tool` | `Skills.bind_tool` |
+| `skills_attach_prompt` | internal |
+| `skills_bind_tool` | internal |
 | `skills_create` | `Skills(…)` |
 | `skills_deactivate` | `Skills.deactivate` |
 | `skills_get` | `Skills.get` |
 | `skills_list` | `Skills.list` |
-| `skills_list_files` | `Skills.list_files` |
+| `skills_list_files` | `Skills.files` |
 | `skills_parse_markdown` | `Skills.parse_markdown` |
 | `skills_prompt` | `Skills.prompt_text` |
 | `skills_read_reference` | `Skills.read_reference` |
@@ -1517,7 +1518,7 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `workflow_graph_add_edge` | `Graph.add_edge` |
 | `workflow_graph_add_node` | `Graph.add_node` |
 | `workflow_graph_add_parallel` | `Graph.add_parallel` |
-| `workflow_graph_build` | `Graph.build` |
+| `workflow_graph_build` | internal |
 | `workflow_graph_configure` | `Graph.configure` |
 | `workflow_graph_create` | `Graph(…)` |
 | `workflow_graph_set_reducer` | `Graph.set_reducer` |

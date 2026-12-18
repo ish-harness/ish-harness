@@ -17,12 +17,11 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from ish import IshError, McpServer, McpServerCreateRequest, McpServerHandleRequest, McpServerRegisterRequest
-from ish import McpServerServeStdioRequest, AgentHandlers, AsyncJobsOpenFleetRequest
+from ish.errors import IshError
 
 import python_concurrency
 import python_host
-from python_host import InvokeError, client, invoke, tool_handler, typed
+from python_host import AgentHandlers, InvokeError, invoke, tool_handler
 
 
 def invoke_failed(op: str, payload: Any) -> Any:
@@ -135,19 +134,16 @@ def _to_string(value: Any) -> str:
 def protocol_host_probes() -> dict:
     """The protocol probes every SDK runs through its McpServer, A2ARouter and ACPServer. The SDK has no A2A router or
     ACP server host method, so only the MCP probes run here (a2a_send_response and acp_turn_result are a generator gap)."""
-    # TODO(port): the generated McpServer facade defines both `handle(self) -> str` (the bound handle) and
-    # `handle(self, request, handlers, cancellation)` (mcp.server.handle); the second shadows the first, so register /
-    # handle / serve_stdio fail with a TypeError on `self.handle_id()` until the generator renames one of them.
     out: dict = {}
     dup_tools = [
         {"name": "dup", "description": "first", "inputSchema": {"type": "object"}},
         {"name": "dup", "description": "second", "inputSchema": {"type": "object"}},
     ]
-    server = McpServer.create(client(), typed(McpServerCreateRequest, {}))
+    server = invoke("mcp.server.create", {})["handle"]
     names: set[str] = set()
     for descriptor in dup_tools:
-        registered = server.register(
-            typed(McpServerRegisterRequest, {"kind": "tool", "descriptor": descriptor, "has_handler": True})
+        registered = python_host.call_typed(
+            "mcp.server.register", {"handle": server, "kind": "tool", "descriptor": descriptor, "has_handler": True}
         )
         names.add(registered.handler)
 
@@ -160,21 +156,14 @@ def protocol_host_probes() -> dict:
     def tool() -> dict:
         return {name: tool_handler(dup_handler) for name in sorted(names)}
 
-    listed = server.handle(
-        typed(McpServerHandleRequest, {"request": {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}}),
-        tool(),
-        None,
+    listed = python_host.entry_call(
+        "mcp.server.handle", {"handle": server, "request": {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}}, tool()
     )
-    called = server.handle(
-        typed(
-            McpServerHandleRequest,
-            {"request": {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "dup", "arguments": {}}}},
-        ),
+    called = python_host.entry_call(
+        "mcp.server.handle",
+        {"handle": server, "request": {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "dup", "arguments": {}}}},
         tool(),
-        None,
     )
-    listed = python_host.to_json(listed)
-    called = python_host.to_json(called)
     listed_tools = _get(_get(listed["response"], "result"), "tools")
     out["mcp_duplicate_tools"] = {
         "listed": [_get(t, "description") for t in (listed_tools if isinstance(listed_tools, list) else [])],
@@ -197,7 +186,7 @@ def protocol_host_probes() -> dict:
 
     stdio_handlers["__ish_stdio_read"] = tool_handler(stdio_read)
     stdio_handlers["__ish_stdio_write"] = tool_handler(stdio_write)
-    served = server.serve_stdio(typed(McpServerServeStdioRequest, {}), stdio_handlers, None)
+    served = python_host.entry_call("mcp.server.serve_stdio", {"handle": server}, stdio_handlers)
     responses = []
     # Rust's str::lines: split on \n, drop one trailing \r, no final empty line
     lines = written[0].split("\n")
@@ -208,10 +197,10 @@ def protocol_host_probes() -> dict:
             responses.append(json.loads(line))
         except ValueError:
             responses.append(None)
-    stdio_result = {"handled": served.messages, "responses": responses}
+    stdio_result = {"handled": served.get("messages"), "responses": responses}
     out["mcp_stdio_async"] = stdio_result
     out["mcp_stdio"] = dict(stdio_result)
-    server.close()
+    invoke("handle.close", {"handle": server})
     return out
 
 
@@ -342,9 +331,9 @@ def host_subagent_invocation(state: AgentCallbackState, args: Any) -> str:
             count = (previous if isinstance(previous, int) and not isinstance(previous, bool) else 0) + 1
             results["outer_invocations"] = count
         nested = {
-            "agent_name": "reviewer",
-            "model": nested_model,
-            "system_prompt": "Follow the user instruction exactly.",
+            "name": "reviewer",
+            "model_config": nested_model,
+            "instructions": "Follow the user instruction exactly.",
             "user_prompt": "nested",
             "delegation": _get(args, "delegation"),
         }
@@ -706,7 +695,7 @@ def open_sequence_fleet(spec: Any) -> Any:
             def failing(_name: str, _args: Any) -> Any:
                 raise RuntimeError("subagent failed")
             handlers[name] = tool_handler(failing)
-    fleet = client().open_async_fleet(AsyncJobsOpenFleetRequest(), handlers)
+    fleet = python_host.open_async_fleet({}, handlers)
     return fleet, {"handle": fleet.handle_id()}
 
 

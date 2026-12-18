@@ -1,9 +1,12 @@
 package io.github.ishharness.conformance;
 
+import io.github.ishharness.*;
+import io.github.ishharness.errors.*;
+import io.github.ishharness.types.*;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import io.github.ishharness.*;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -47,9 +50,8 @@ final class HandlerSteps {
 
   /** A graph run: a typed request over a fresh in-memory persistence. */
   private static final class Graph {
-    final DurableWorkflow workflow;
     final String handle;
-    final WorkflowGraphRunRequest request;
+    final JsonNode request;
 
     /** A graph of one map_fan_out node (one plain step when `items` is 0) served by `handler`. */
     Graph(String workflowId, String handler, int items) {
@@ -66,7 +68,6 @@ final class HandlerSteps {
       graph.putArray("nodes").add(node);
       graph.putObject("edges").putArray("node").add("END");
       this.handle = store();
-      this.workflow = DurableWorkflow.borrow(Host.client(), handle, new DurableWorkflowOptions());
       this.request = typedRequest(workflowId, state, graph);
     }
 
@@ -78,19 +79,18 @@ final class HandlerSteps {
       edges.putArray("first").add("second");
       edges.putArray("second").add("END");
       this.handle = store();
-      this.workflow = DurableWorkflow.borrow(Host.client(), handle, new DurableWorkflowOptions());
       this.request = typedRequest(workflowId, obj(), graph);
     }
 
     private static String store() {
-      return Host.callEnvelope("persistence.create", obj().put("mode", "Memory")).path("data").path("handle").asText();
+      return Host.callEnvelope("persistence.create", obj().put("mode", "memory")).path("data").path("handle").asText();
     }
 
-    private static WorkflowGraphRunRequest typedRequest(String workflowId, ObjectNode state, ObjectNode graph) {
+    private static JsonNode typedRequest(String workflowId, ObjectNode state, ObjectNode graph) {
       ObjectNode body = obj().put("workflow_id", workflowId);
       body.set("initial_state", state);
       body.set("graph", graph);
-      return Host.typed(WorkflowGraphRunRequest.class, body);
+      return body;
     }
 
     void close() {
@@ -101,7 +101,7 @@ final class HandlerSteps {
   /** The code of the error a graph run raised, or null when it succeeded. */
   private static String codeOf(Throwable error) {
     Throwable cause = error instanceof CompletionException && error.getCause() != null ? error.getCause() : error;
-    return cause instanceof IshException ish ? ish.code.orElse(null) : cause.getClass().getSimpleName();
+    return cause instanceof IshError ish ? ish.getCode() : cause.getClass().getSimpleName();
   }
 
   private static void sleep(long millis) {
@@ -131,21 +131,21 @@ final class HandlerSteps {
       if (bound != null) {
         open.put("max_concurrency", bound);
       }
-      try (AsyncDelegationFleet fleet = Host.client().openAsyncFleet(Host.typed(AsyncJobsOpenFleetRequest.class, open), Map.of("worker", probe))) {
+      try (Over fleet = Host.openAsyncFleet(Host.toJson(Host.typed(AsyncJobsOpenFleetRequest.class, open)), Map.of("worker", probe))) {
         for (int index = 0; index < items; index++) {
-          fleet.launch(Host.typed(AsyncFleetLaunchRequest.class, obj().put("subagent_name", "worker").put("prompt", "p" + index)));
+          fleet.call("launch", obj().put("subagent_name", "worker").put("prompt", "p" + index));
         }
-        fleet.drain(Host.typed(AsyncFleetDrainRequest.class, obj().put("timeout_seconds", 30)));
-        Long reported = fleet.opened().getMaxConcurrency();
-        out.put("reported_bound", reported == null ? null : reported);
+        fleet.call("drain", obj().put("timeout_seconds", 30));
+        JsonNode reported = fleet.opened().get("max_concurrency");
+        out.set("reported_bound", reported == null ? Host.F.nullNode() : reported);
       }
     } else {
       Graph graph = new Graph("overlap_" + call, "probe", items);
       try {
         if (call.equals("blocking")) {
-          graph.workflow.runGraph(graph.request, Map.of("probe", probe), null, null);
+          Host.runGraph(graph.handle, graph.request, Map.of("probe", probe), null, null);
         } else {
-          graph.workflow.runGraphAsync(graph.request, Map.of("probe", probe), null, null).join();
+          Host.runGraphAsync(graph.handle, graph.request, Map.of("probe", probe), null, null).join();
         }
       } finally {
         graph.close();
@@ -175,9 +175,9 @@ final class HandlerSteps {
     String code = null;
     try {
       if (call.equals("blocking")) {
-        graph.workflow.runGraph(graph.request, Map.of("poll", poll, "after", ToolHandler.blocking((name, arguments, cancel) -> Host.F.objectNode().put("ok", 1))), null, outer);
+        Host.runGraph(graph.handle, graph.request, Map.of("poll", poll, "after", ToolHandler.blocking((name, arguments, cancel) -> Host.F.objectNode().put("ok", 1))), null, outer);
       } else {
-        graph.workflow.runGraphAsync(graph.request, Map.of("poll", poll, "after", ToolHandler.blocking((name, arguments, cancel) -> Host.F.objectNode().put("ok", 1))), null, outer).join();
+        Host.runGraphAsync(graph.handle, graph.request, Map.of("poll", poll, "after", ToolHandler.blocking((name, arguments, cancel) -> Host.F.objectNode().put("ok", 1))), null, outer).join();
       }
     } catch (RuntimeException error) {
       code = codeOf(error);
@@ -203,7 +203,7 @@ final class HandlerSteps {
     Graph graph = new Graph("async_refusal", "later", 0);
     String code = null;
     try {
-      graph.workflow.runGraph(graph.request, Map.of("later", handler), null, null);
+      Host.runGraph(graph.handle, graph.request, Map.of("later", handler), null, null);
     } catch (RuntimeException error) {
       code = codeOf(error);
     } finally {
@@ -231,7 +231,7 @@ final class HandlerSteps {
     });
     Graph graph = new Graph("host_task", "wait", 0);
     try {
-      CompletableFuture<WorkflowGraphRunResponse> future = graph.workflow.runGraphAsync(graph.request, Map.of("wait", wait), null, new Cancellation());
+      CompletableFuture<JsonNode> future = Host.runGraphAsync(graph.handle, graph.request, Map.of("wait", wait), null, new Cancellation());
       started.await(10, TimeUnit.SECONDS);
       boolean cancelled = future.cancel(true);
       for (int index = 0; index < 1000 && !saw.get(); index++) {
@@ -250,12 +250,7 @@ final class HandlerSteps {
 
   /** How many cancellation tokens are live in Rust (read through the SDK's loaded library). */
   static long liveTokens() throws Exception {
-    java.lang.reflect.Method load = Class.forName("io.github.ishharness.Kernel").getDeclaredMethod("load", String.class);
-    load.setAccessible(true);
-    Object library = load.invoke(null, (String) null);
-    java.lang.reflect.Method count = library.getClass().getDeclaredMethod("tokenLiveCount");
-    count.setAccessible(true);
-    return (long) count.invoke(library);
+    return Raw.lib().tokenLiveCount();
   }
 
   /** Whether the live count returns to `baseline` (the handler workers release their tokens just after a run ends). */
@@ -269,29 +264,29 @@ final class HandlerSteps {
     return false;
   }
 
-  /** A stream of one model answer (or of a failing model) on `client`. */
-  private static AgentStream openStream(IshClient client, boolean failing) {
+  /** A stream of one model answer (or of a failing model). */
+  private static Raw.RunnerStream openStream(boolean failing) {
     ModelHandler model = Host.modelHandler(ignored -> {
       if (failing) {
         throw new IllegalStateException("model failed");
       }
       return obj().put("content", "done");
     });
-    return client.agentStream(Host.agentRequest(obj().put("user_prompt", "go")), Host.handlers(null, null, model, null), null);
+    return Host.openStream(obj().put("user_prompt", "go"), Host.handlers(null, null, model, null), null);
   }
 
   private static JsonNode tokenRelease(String scenario) throws Exception {
     ObjectNode out = obj();
     if (scenario.equals("close_error")) {
-      IshClient second = IshClient.open(new ClientOptions());
+      // There is no client to close first: closing the stream's native handle in Rust makes Rust's close of the stream fail.
       long baseline = liveTokens();
-      AgentStream stream = openStream(second, false);
-      second.close();
+      Raw.RunnerStream stream = openStream(false);
+      Host.invoke("handle.close", obj().put("handle", stream.handleId()));
       String code = null;
       try {
         stream.close();
-      } catch (IshException error) {
-        code = error.code.orElse(null);
+      } catch (IshError error) {
+        code = error.getCode();
       }
       boolean again = true;
       try {
@@ -305,7 +300,7 @@ final class HandlerSteps {
       return out;
     }
     long baseline = liveTokens();
-    AgentStream stream = openStream(Host.client(), scenario.equals("error"));
+    Raw.RunnerStream stream = openStream(scenario.equals("error"));
     try {
       switch (scenario) {
         case "last_event" -> {
@@ -313,13 +308,19 @@ final class HandlerSteps {
             // drain
           }
         }
-        case "result" -> stream.result();
+        case "result" -> {
+          try {
+            stream.result();
+          } catch (IshError refused) {
+            // the result before the end: Rust's refusal (stream_not_finished) is the end of the observation
+          }
+        }
         default -> {
           try {
             while (stream.next().isPresent()) {
               // drain
             }
-          } catch (IshException expected) {
+          } catch (IshError expected) {
             // the run failed: the end of the stream
           }
         }

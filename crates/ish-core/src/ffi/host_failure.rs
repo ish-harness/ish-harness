@@ -793,7 +793,7 @@ mod catalogue_tests {
     fn host_codes_render_from_their_required_details() {
         let catalogue = catalogue();
         let host = catalogue["host_codes"].as_object().unwrap();
-        assert!(host.len() >= 13);
+        assert!(host.len() >= 12);
         for (code, entry) in host {
             assert!(
                 entry["type"]

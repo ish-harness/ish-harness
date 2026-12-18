@@ -128,7 +128,9 @@ fn apply_models(request: &mut Map<String, Value>, host: &Map<String, Value>) -> 
                 ))
             })
         };
-        let has_config = request.get("model").is_some_and(|value| !value.is_null());
+        let has_config = ["model", "model_config"]
+            .iter()
+            .any(|member| request.get(*member).is_some_and(|value| !value.is_null()));
         let config = match fact.get("config") {
             None | Some(Value::Null) => has_config,
             Some(Value::Bool(value)) => *value,
@@ -157,10 +159,8 @@ fn apply_models(request: &mut Map<String, Value>, host: &Map<String, Value>) -> 
                 )))
             }
         };
-        request.insert("model".into(), options);
-    } else if request.get("model").is_some_and(Value::is_null) {
-        // An unset model is the empty configuration (the defaults).
-        request.insert("model".into(), json!({}));
+        request.remove("model");
+        request.insert("model_config".into(), options);
     }
     if given.contains("draft_model_provider") {
         request.insert("speculative_draft_model".into(), json!({"host": true}));

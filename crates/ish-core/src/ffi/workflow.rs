@@ -89,25 +89,16 @@ pub(super) fn dispatch(
             )
         }
         "workflow.graph.validate" => {
-            // The graph itself, or the handle of a graph being built (`workflow.graph.create`).
-            let graph_value = match (args.get("graph"), args.get("handle")) {
-                (Some(_), Some(_)) => {
-                    return Err(super::invalid_argument(
-                        "workflow.graph.validate takes a graph or a handle, not both",
-                    ))
-                }
-                (None, Some(Value::String(handle))) => {
-                    super::workflow_graph::build_graph(reg, handle)?
-                }
-                (None, Some(_)) => {
-                    return Err(super::invalid_argument(
-                        "workflow.graph.validate handle must be a string",
-                    ))
-                }
-                (graph, None) => graph.cloned().unwrap_or_else(|| args.clone()),
-            };
+            // The graph being built (`workflow.graph.create`), validated as Rust builds it.
+            let graph_value = super::workflow_graph::graph_from_handle(
+                reg,
+                args,
+                "workflow.graph.validate",
+                "handle",
+            )?;
             let (node_count, max_steps) =
-                crate::workflows::Workflow::validate_spec_json(&graph_value.to_string())?;
+                crate::workflows::Workflow::validate_spec_json(&graph_value.to_string())
+                    .map_err(super::invalid_argument)?;
             if let Some(registered) = args.get("registered_handlers") {
                 refuse_unregistered_step_handlers(&graph_value, registered)?;
             }
@@ -428,29 +419,54 @@ mod graph_validation_tests {
     #[test]
     fn graph_validation_operation_uses_the_shared_rust_validator() {
         let registry = UniversalHandleRegistry::default();
-        let valid = dispatch(
-            "workflow.graph.validate",
-            &json!({
-                "graph": {
-                    "entry":"start",
-                    "nodes":[{"id":"start","handler":"start"}],
-                    "edges":{"start":["END"]}
-                }
-            }),
-            &registry,
+        let call = |op: &str, args: serde_json::Value| {
+            crate::ffi::workflow_graph::dispatch(op, &args, &registry)
+                .or_else(|| dispatch(op, &args, &registry))
+                .unwrap()
+        };
+        let handle = call("workflow.graph.create", json!({"entry": "start"})).unwrap()["handle"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        call(
+            "workflow.graph.add_node",
+            json!({"handle": handle, "name": "start", "handler": "start"}),
         )
-        .unwrap()
         .unwrap();
+        call(
+            "workflow.graph.add_edge",
+            json!({"handle": handle, "source": "start", "target": "END"}),
+        )
+        .unwrap();
+        let valid = call("workflow.graph.validate", json!({"handle": handle})).unwrap();
         assert_eq!(valid, json!({"valid":true,"node_count":1,"max_steps":50}));
 
-        let invalid = dispatch(
+        // A graph beside the handle, or instead of it, is refused: Rust builds the graph from the handle.
+        let both = call(
             "workflow.graph.validate",
-            &json!({"graph":{"entry":"missing","nodes":[]}}),
-            &registry,
+            json!({"handle": handle, "graph": {"entry": "start"}}),
         )
-        .unwrap()
         .unwrap_err();
-        assert!(invalid.contains("entry node 'missing' does not exist"));
+        assert!(both.contains("takes the graph handle"), "{both}");
+        let only_graph = call(
+            "workflow.graph.validate",
+            json!({"graph": {"entry": "start"}}),
+        )
+        .unwrap_err();
+        assert!(
+            only_graph.contains("takes the graph handle"),
+            "{only_graph}"
+        );
+
+        let missing = call("workflow.graph.create", json!({"entry": "missing"})).unwrap()["handle"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let invalid = call("workflow.graph.validate", json!({"handle": missing})).unwrap_err();
+        assert!(
+            invalid.contains("entry node 'missing' does not exist"),
+            "{invalid}"
+        );
     }
 
     #[test]

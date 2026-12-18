@@ -60,7 +60,7 @@ def native_ts(d: dict, header_text: str) -> str:
 import koffi from "koffi";
 import {{ statSync }} from "node:fs";
 import {{ fileURLToPath }} from "node:url";
-import {{ hostError, openText }} from "./errors.js";
+import {{ hostError, openText }} from "./error-core.js";
 
 /** The ABI major of libish_core, and the minimum minor. */
 export const ABI_MAJOR = {abi["major"]};
@@ -115,19 +115,11 @@ function bundledLibrary(): string | undefined {{
   return path && isFile(path) ? path : undefined;
 }}
 
-/** The library to load: the explicit path, else `configured` (the value of ISH_NATIVE_LIBRARY), each an existing file; else the bundled copy;
+/** The library to load: `configured` (the value of ISH_NATIVE_LIBRARY; blank is none), an existing file; else the bundled copy;
  * else the platform file name for the system loader. */
-export function locateLibrary(explicit?: string, configured?: string): string {{
-  const given = explicit?.trim() || configured?.trim();
+export function locateLibrary(configured?: string): string {{
+  const given = configured?.trim();
   return given ? mustBeFile(given) : (bundledLibrary() ?? (FILES[systemKey()] as string));
-}}
-
-function sameFile(a: string, b: string): boolean {{
-  try {{
-    return a === b || (statSync(a).ino === statSync(b).ino && statSync(a).dev === statSync(b).dev);
-  }} catch {{
-    return false;
-  }}
 }}
 
 function open(path: string): ReturnType<typeof koffi.load> {{
@@ -152,13 +144,6 @@ function bind(lib: ReturnType<typeof koffi.load>, name: string): NativeFn {{
   }};
 }}
 
-function alreadyLoaded(current: Loaded, explicit: string | undefined): Native {{
-  const asked = explicit?.trim();
-  if (asked?.includes("\\0")) throw hostError("nul_byte");
-  if (asked && !sameFile(asked, current.path)) throw hostError("library_already_loaded", {{ loaded: current.path, asked }});
-  return current.native;
-}}
-
 /** Rust decides whether the library can serve this SDK's ABI (library_abi_mismatch is its answer). */
 export function checkAbi(native: Native, major: number = ABI_MAJOR, minor: number = ABI_MINOR): void {{
   openText(native.ish_ffi_abi_check(major, minor) as string | null, (raw) => native.ish_ffi_envelope_normalize(raw) as string | null, JSON.parse);
@@ -172,10 +157,15 @@ function registerTypes(): void {{
   }})();
 }}
 
+/** The library when it is already loaded (an error raised while it cannot load has no Rust to type its details). */
+export function loadedNative(): Native | undefined {{
+  return loaded?.native;
+}}
+
 /** The process's library, loaded, bound and ABI-checked on first use. */
-export function loadNative(explicit?: string): Native {{
-  if (loaded) return alreadyLoaded(loaded, explicit);
-  const path = locateLibrary(explicit, process.env[LIBRARY_ENV]);
+export function loadNative(): Native {{
+  if (loaded) return loaded.native;
+  const path = locateLibrary(process.env[LIBRARY_ENV]);
   const lib = open(path);
   try {{
     registerTypes();

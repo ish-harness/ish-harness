@@ -17,7 +17,6 @@ from pathlib import Path
 from typescript_classes import ClassesMixin
 from typescript_native import native_ts
 from typescript_util import BANNER, camel, doc, lit, param, pascal, prop, snake_words
-from client_name import resolve
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 from targets import native_library as lib  # noqa: E402
@@ -31,26 +30,68 @@ class Emitter(ClassesMixin):
         self.T = d["types"]
 
     # ---- types ----
+    # The public function types come from describe/runtime.json `functions`: a plain function of each signature.
+    def fn_ty(self, signature: str, is_async: bool = False) -> str:
+        sig = self.d["runtime"]["functions"]["kinds"][signature]
+
+        def one(t: dict) -> str:
+            k = t["k"]
+            return {"cancellation": "Cancellation", "chunk_sink": "ModelChunks", "json_object": "JsonObject", "json": "unknown"}.get(k) or self.tty(t)
+
+        params = ", ".join(f"{param(p['name'])}: {one(p['type'])}" for p in sig["params"])
+        ret = "void" if sig["returns"] is None else one(sig["returns"])
+        return f"({params}) => {'Promise<' + ret + '>' if is_async else ret}"
+
     def tty(self, t: dict) -> str:
         k = t["k"]
         if k == "integer":
             return "number | bigint"
         if k == "number":
             return "number"
+        if k == "bytes":
+            return "Uint8Array"
+        if k == "json_object":
+            return "JsonObject"
         if k == "list":
             inner = self.tty(t["of"])
             return f"({inner})[]" if "|" in inner or "=>" in inner else f"{inner}[]"
         if k == "map":
             return f"{{ [key: string]: {self.tty(t['of'])} }}"
+        if k == "class":
+            return t["name"]
+        if k not in ("string", "boolean", "json") and self.T.get(t.get("name"), {}).get("public") is False:
+            return "JsonObject"  # a type no SDK exposes: the internal layer holds it as plain JSON
         return {"string": "string", "boolean": "boolean", "json": "unknown"}.get(k) or t["name"]
 
+    def host_ty(self, h: dict, name: str = "") -> str:
+        """The type of a host member (a function, a list of tools or subagents, a cancellation)."""
+        kind = h["kind"]
+        if kind == "cancellation":
+            return "Cancellation"
+        if kind == "tools":
+            return "Tool[]"
+        if kind == "subagents":
+            return "Subagent[]"
+        fn = self.fn_ty(h["signature"], name.startswith("async_"))
+        return f"{{ [name: string]: {fn} }}" if kind == "functions_by_name" else fn
+
+    def member_ty(self, f: dict) -> str:
+        """The public type of a member of a struct or a class: the class of a handle member, the function of a host member."""
+        if f.get("host"):
+            return self.host_ty(f["host"], f["name"])
+        h = f.get("handle")
+        if h:
+            return f"{h['class']}[]" if h.get("list") else h["class"]
+        return self.tty(f["type"])
+
     def field_ty(self, struct: dict, f: dict) -> tuple[str, bool]:
-        """(TypeScript type, optional) of one member: null and unset are the same thing, so the type never admits null."""
-        base = self.tty(f["type"])
-        # every member is optional to set: an unset member is absent and Rust refuses a missing required one (invalid_argument)
-        return base, True
+        """(TypeScript type, optional) of one member: null and unset are the same thing, so the type never admits null.
+        A member Rust requires is not optional; Rust refuses a missing one all the same (invalid_argument)."""
+        return self.member_ty(f), f.get("render", "optional") != "required"
 
     def resp_ty(self, name: str | None) -> str:
+        if name and self.T.get(name, {}).get("public") is False:
+            return "JsonObject"
         return name if name else "unknown"
 
     def enum_consts(self, t: dict) -> list[tuple[str, str]]:
@@ -72,30 +113,38 @@ class Emitter(ClassesMixin):
             if t["kind"] == "enum":
                 out.append(self.enum_ts(t))
             elif t["kind"] == "struct":
-                out.append(self.struct_ts(t))
+                if t.get("public") is not False:
+                    out.append(self.struct_ts(t))
             else:
                 out.append(doc(t["doc"]) + f"export type {name} = {' | '.join(t['variants'])};\n\n")
-        return "".join(out)
+        body = "".join(out)
+        return body.replace(BANNER + "// The request", BANNER + self.types_imports(body) + "// The request", 1)
+
+    def types_imports(self, body: str) -> str:
+        code = re.sub(r"/\*.*?\*/", "", body, flags=re.S)
+        used = sorted({w for w in re.findall(r"(?<![\w.])[A-Z][A-Za-z0-9]*", code) if w in self.d["classes"] and not self.d["classes"][w]["internal"]})
+        runtime = [w for w in ("Cancellation", "JsonObject", "ModelChunks") if re.search(rf"(?<![\w.]){w}\b", code)]
+        return ((f'import type {{ {", ".join(used)} }} from "./classes.js";\n' if used else "")
+                + (f'import type {{ {", ".join(runtime)} }} from "./runtime.js";\n' if runtime else "") + "\n")
 
     def enum_ts(self, t: dict) -> str:
         n = t["name"]
         consts = self.enum_consts(t)
-        union = " | ".join([lit(v) for _, v in consts] + ["(string & {})"])
+        union = " | ".join(lit(v) for _, v in consts)
         body = ", ".join(f"{c}: {lit(v)}" for c, v in consts)
-        return doc(t["doc"]) + f"export type {n} = {union};\n{doc('The known values of ' + n + '; any other string is accepted and validated by Rust.')}export const {n} = {{ {body} }} as const;\n\n"
+        return doc(t["doc"]) + f"export type {n} = {union};\n{doc('The values of ' + n + ': a string of the union is accepted wherever the type is.')}export const {n} = {{ {body} }} as const;\n\n"
 
     def struct_ts(self, t: dict) -> str:
-        lines = [doc(t["doc"]), f"export interface {t['name']} {{\n"]
+        internal = "\n" if t.get("public") is False else ""
+        lines = [doc(t["doc"]), f"{internal}export interface {t['name']} {{\n"]
         for f in t["fields"]:
+            if f.get("render") == "filled":
+                continue  # filled by the SDK (a handle): never caller-facing; internal code reads it through `filled`
             ty, optional = self.field_ty(t, f)
-            lines.append(doc(f["doc"], "  ") + f"  {prop(f['key'])}{'?' if optional else ''}: {ty};\n")
+            lines.append(doc(f["doc"], "  ") + f"  {prop(f.get('key') or f['name'])}{'?' if optional else ''}: {ty};\n")
         if t["open"]:
             lines.append("  /** Members this SDK version does not know, kept as given. */\n  extra?: Record<string, unknown>;\n")
         lines.append("}\n\n")
-        if t.get("string_shorthand"):
-            key = t["string_shorthand"]
-            lines.append(f"export namespace {t['name']} {{\n  /** The value naming only its `{key}` (the schema's string shorthand): Rust resolves the rest. */\n"
-                         f"  export function {camel('from_' + key)}(value: string): {t['name']} {{\n    return {{ {prop(key)}: value }};\n  }}\n}}\n\n")
         return "".join(lines)
 
     # ---- errors ----
@@ -108,14 +157,14 @@ class Emitter(ClassesMixin):
         out = [BANNER, "// One error hierarchy generated from the catalogue (crates/ish-core/schemas/error-codes.json). The message is Rust's, verbatim.\n\n",
                (f'import type {{ {", ".join(named)} }} from "./types.js";\n\n' if named else ""),
                'import { encode, openEnvelope } from "./runtime.js";\n'
-               'import { loadNative } from "./native.js";\n\n'
+               'import { loadedNative } from "./native.js";\n\n'
                "type JsonObject = { [key: string]: unknown };\n"
                "type Factory = (message: string, details: JsonObject) => IshError;\n"
                "/** A failure envelope as Rust's ish_ffi_envelope_normalize answers it: a non-empty code and an object of details. */\n"
                "type Failure = { error: string; code: string; details: JsonObject };\n\n"
                "/** The typed details of an error: Rust's `ish_ffi_error_details` decides which members are present, of which kind, and whether the class's required members are there. */\n"
                "function typedDetailsOf<T>(code: string, details: JsonObject): T | undefined {\n"
-               "  const answer = openEnvelope(loadNative().ish_ffi_error_details(code, encode(details)) as string | null) as { details: T | null };\n"
+               "  const native = loadedNative();\n  if (native === undefined) return undefined;\n  const answer = openEnvelope(native.ish_ffi_error_details(code, encode(details)) as string | null) as { details: T | null };\n"
                "  return answer.details ?? undefined;\n}\n\n",
                doc("The base of every error of the SDK: Rust's message verbatim, its stable code, its details (an object, Rust's) and, when a host callback failed, the host's own error as the cause.")
                + "export class IshError extends Error {\n  /** The stable machine code. */\n  readonly code: string | undefined;\n  /** The details object. */\n  readonly details: JsonObject;\n\n"
@@ -124,6 +173,7 @@ class Emitter(ClassesMixin):
                "  /** The catalogue type of the error's code (`ApprovalRequired`); `Ish` for the base error (a code the catalogue does not know). */\n  get type(): string {\n    return \"Ish\";\n  }\n\n"
                "  /** The text the error prints: Rust's message, as in every SDK. */\n  override toString(): string {\n    return this.message;\n  }\n}\n\n"]
         factories = []
+        detailed: list[tuple[list[str], str]] = []
         for cls, v in classes.items():
             first = v["codes"][0]
             body = []
@@ -133,21 +183,25 @@ class Emitter(ClassesMixin):
                 one0 = spec.get("x-ish-type") or (self.DETAIL_TYPES[ts0[0]] if len(ts0) == 1 else "unknown")
                 fields.append(f"  /** The `{member}` details member. */\n  {prop(member)}?: {one0};\n")
             if fields:
-                out.append(doc(f"The details members of a {cls} error.") + f"export interface {cls}Details {{\n" + "".join(fields) + "}\n\n")
-                body.append(f"  /** The typed details, as Rust decides them (an absent or mistyped member is undefined; undefined when a required member is absent). */\n  typedDetails(): {cls}Details | undefined {{\n    return typedDetailsOf<{cls}Details>(this.code as string, this.details);\n  }}\n\n")
+                out.append(doc(f"The details members of a {cls} error.") + f"export type {cls}Details = {{\n" + "".join(fields) + "};\n\n")
+                body.append(f"  /** The details of the error, typed: Rust decides which members are present and of which kind (a member that is absent or of another kind is undefined). */\n  declare readonly details: {cls}Details;\n")
+                detailed.append((v["codes"], cls))
             ctor = (f"  constructor(message: string, details?: {cls}Details) {{\n    super(message, {lit(first)}, details as unknown as JsonObject);\n  }}\n\n" if fields
                     else f"  constructor(message: string) {{\n    super(message, {lit(first)});\n  }}\n\n")
             out.append(doc(v["doc"]) + f"export class {cls}Error extends IshError {{\n" + ctor
                        + f"  override get type(): string {{\n    return {lit(cls)};\n  }}\n" + (chr(10) + "".join(body).rstrip() + chr(10) if body else "") + "}\n\n")
             for code in v["codes"]:
                 factories.append(f"  {prop(code)}: (message{', details' if v['required'] else ''}) => new {cls}Error(message{', details as unknown as ' + cls + 'Details' if v['required'] else ''}),\n")
+        coded = sorted(code for codes, _ in detailed for code in codes)
         out.append("const FACTORIES: { [code: string]: Factory } = {\n" + "".join(factories) + "};\n\n"
-                   "/** The error of a code: the catalogue class of the code, or the base error. */\n"
-                   "function errorOf(message: string, code: string, details: JsonObject): IshError {\n  return FACTORIES[code]?.(message, details) ?? new IshError(message, code, details);\n}\n\n"
-                   "/** The typed error of a failure envelope Rust normalised: the class of its code (the base error for an unknown code), Rust's message verbatim. */\n"
+                   "/** The codes whose error class types its details. */\nconst DETAILED = new Set<string>(" + json.dumps(coded) + ");\n\n"
+                   "/** The error of a code: the catalogue class of the code; a code outside the catalogue is the catalogue's malformed envelope (no fallback class). */\n"
+                   "function errorOf(message: string, code: string, details: JsonObject): IshError {\n  const factory = FACTORIES[code];\n  return factory === undefined ? hostError(\"envelope_malformed\", {}, new Error(`code ${code} is not in the catalogue`)) : factory(message, details);\n}\n\n"
+                   "/** The typed error of a failure envelope Rust normalised: the class of its code (the catalogue's malformed envelope for a code outside the catalogue), Rust's message verbatim. */\n"
                    "export function fromEnvelope(envelope: Failure, cause?: unknown): IshError {\n"
-                   "  const error = errorOf(envelope.error, envelope.code, envelope.details);\n"
-                   "  return Object.assign(error, { code: envelope.code, details: envelope.details }, cause === undefined ? {} : { cause });\n}\n\n"
+                   "  const error = errorOf(envelope.error, envelope.code, envelope.details);\n  if (!Object.hasOwn(FACTORIES, envelope.code)) return error;\n"
+                   "  const typed = DETAILED.has(envelope.code) ? typedDetailsOf<JsonObject>(envelope.code, envelope.details) : undefined;\n"
+                   "  return Object.assign(error, { code: envelope.code, details: typed ?? envelope.details }, cause === undefined ? {} : { cause });\n}\n\n"
                    "const HOST_MESSAGES: { [code: string]: string } = " + json.dumps({c: v["message"] for c, v in self.d["errors"]["host"].items()}, indent=2) + ";\n\n"
                    "/** The error of a failure the SDK raises itself (error-codes.json host_codes): the catalogue's message with its details filled in; the host library's own text is only the cause. */\n"
                    "export function hostError(code: string, details?: JsonObject, cause?: unknown): IshError {\n"
@@ -180,7 +234,7 @@ class Emitter(ClassesMixin):
                "// an async function (which only the async forms of the calls can wait for). Every handler also receives the cancellation token\n"
                "// of its request: Rust abandons a request with the __ish_cancel notice.\n"
                'import { Cancellation, Work, ModelChunks, construct, registerRoute, type Routable } from "./runtime.js";\n'
-               'import type { HostModelRequest, ModelResponse, StorageRequest, LifecycleRequest, ToolDescriptor, HostSubagentDescriptor } from "./types.js";\n\n']
+               'import type { HostModelRequest, ModelResponse, StorageRequest, LifecycleRequest } from "./types.js";\nimport type { JsonObject } from "./runtime.js";\n\n']
         for kind, h in kinds.items():
             n = pascal(kind) + "Handler"
             params = [(param(p["name"]), self.hty(p["type"])) for p in h["params"]]
@@ -200,105 +254,47 @@ class Emitter(ClassesMixin):
                        f"  /** A handler that runs to completion on the calling thread. */\n  static blocking(run: ({sig}) => {ret}): {n} {{\n    return new {n}(run, false);\n  }}\n\n"
                        f"  /** An asynchronous handler: only the async forms of the calls can wait for it; a blocking call refuses it. */\n  static asynchronous(run: ({sig}) => Promise<{ret}>): {n} {{\n    return new {n}(run, true);\n  }}\n\n"
                        f"  private work({sig}): Work {{\n    return this.deferred ? Work.deferred(async () => this.run({args})) : Work.ready(this.run({args}));\n  }}\n}}\n\n")
-        out.append(self.agent_handlers_ts())
         return "".join(out)
 
-    def agent_handlers_ts(self) -> str:
-        ah = self.d["runtime"]["agent_handlers"]
-        fields = []
-        out = [doc(f"A {f['list']}: its descriptor and the handler that serves it.") + f"export interface {f['list']} {{\n  descriptor?: {f['descriptor']};\n  handler?: ToolHandler;\n}}\n\n"
-               for f in ah["fields"] if f.get("list")]
-        for f in ah["fields"]:
-            kn = pascal(f["kind"]) + "Handler"
-            ty = f"{f['list']}[]" if f.get("list") else f"{{ [name: string]: {kn} }}" if f.get("map") else kn
-            given = " = []" if f.get("list") else " = {}" if f.get("map") else ""
-            fields.append(doc(f["doc"], "  ") + f"  {prop(f['name'])}?: {ty}{given};\n")
-        out.append(doc(ah["description"]) + "export class AgentHandlers {\n" + "".join(fields) + "}\n\n")
-        return "".join(out)
-
-    # ---- client ----
+    # ---- the internal operation layer ----
     def call_method(self, name: str, op: str, req: str | None, resp: str | None, docs: str = "", cancellable: bool = False) -> str:
-        rq, rs = req or "unknown", self.resp_ty(resp)
+        rq, rs = self.resp_ty(req) if req else "unknown", self.resp_ty(resp)
         n = camel(name)
         # the operations the description declares cancellable take the one `Cancellation` as their last, optional parameter
         param, arg = (", cancellation?: Cancellation", ", cancellation") if cancellable else ("", "")
-        return (doc(docs, "  ") + f"  {n}(request: {rq}{param}): {rs} {{\n    return clientCall(this, {lit(op)}, request{arg}) as {rs};\n  }}\n\n"
-                + f"  /** The asynchronous counterpart of `{n}`. */\n  async {n}Async(request: {rq}{param}): Promise<{rs}> {{\n    return (await clientCallAsync(this, {lit(op)}, request{arg})) as {rs};\n  }}\n\n")
+        return (doc(docs, "  ") + f"  {n}(request: {rq}{param}): {rs} {{\n    return callOp({lit(op)}, request{arg}) as {rs};\n  }}\n\n"
+                + f"  /** The asynchronous counterpart of `{n}`. */\n  async {n}Async(request: {rq}{param}): Promise<{rs}> {{\n    return (await callOpAsync({lit(op)}, request{arg})) as {rs};\n  }}\n\n")
 
-    def client_ts(self) -> str:
-        methods = "".join(self.call_method(m["name"], m["op"], m["request"], m["response"], m["doc"], m["cancellable"]) for m in self.d["client_methods"])
-        opts = self.d["runtime"]["client"]["options"]
-        assert [o["name"] for o in opts] == ["native_library"], opts
-        text = BANNER + f'''import {{ Cancellation, Core, registerClient, coreOf, clientCall, clientCallAsync, clientRetain, makeCall, namesOf, withMember, handleOf, tableRoute, routeOf, fireAndForget, offload, decodeShape, Session, HandleCell, construct, type JsonObject }} from "./runtime.js";
-import {{ AgentStream, AsyncDelegationFleet, AgentHttpServer, composeAgent, composeInput, streamOf, streamOfAsync }} from "./agent.js";
-import {{ PersistenceStore }} from "./facades.js";
-import type {{ AgentHandlers, StorageHandler, StorageCloseHandler, ToolHandler }} from "./handlers.js";
+    def operations_ts(self) -> str:
+        """The typed operation layer: one method per operation, each taking its request object. It is what the generated classes, the
+        kernels and the conformance runners are built on; it is not exported by the package."""
+        methods = "".join(self.call_method(m["name"], m["op"], m["request"], m["response"], m["doc"], m["cancellable"]) for m in self.d["operation_methods"])
+        text = BANNER + f'''import {{ Cancellation, callOp, callOpAsync, type JsonObject }} from "./runtime.js";
 //@@TYPES@@
 
-/** Options of `%%CLIENT%%.open`. */
-export interface ClientOptions {{
-  /** Path of the native ISH library to load; absent: ISH_NATIVE_LIBRARY, the library bundled with the package, the system loader. */
-  native_library?: string;
+/** One method per operation of the Rust core, each taking its request object (the layer under the public classes). */
+export class Operations {{
+{methods.rstrip()}
 }}
 
-/** The explicit client every class and call belongs to. */
-export class %%CLIENT%% {{
-  private constructor(core: Core) {{
-    registerClient(this, core);
-  }}
-
-  /** Opens a client (loads the native library). */
-  static open(options: ClientOptions): %%CLIENT%% {{
-    return new %%CLIENT%%(new Core(options.native_library));
-  }}
-
-  /** The asynchronous counterpart of `open`. */
-  static async openAsync(options: ClientOptions): Promise<%%CLIENT%%> {{
-    return offload(() => %%CLIENT%%.open(options));
-  }}
-
-  /** Closes the client; every later call fails with Rust's `client_closed` error. Idempotent. */
-  close(): void {{
-    coreOf(this).close();
-  }}
-
-  /** The asynchronous counterpart of `close`. */
-  async closeAsync(): Promise<void> {{
-    await offload(() => this.close());
-  }}
-
-  /** Disposes the client synchronously. */
-  [Symbol.dispose](): void {{
-    this.close();
-  }}
-
-  /** Disposes the client asynchronously. */
-  async [Symbol.asyncDispose](): Promise<void> {{
-    await this.closeAsync();
-  }}
-
-  /** Whether `close` was called. */
-  isClosed(): boolean {{
-    return coreOf(this).isClosed();
-  }}
-
-  /** The ABI version of the native core. */
-  abiVersion(): AbiVersion {{
-    const core = coreOf(this);
-    core.requireOpen();
-    const encoded = core.native.ish_ffi_abi_version() as number;
-    return {{ major: encoded >>> 16, minor: encoded & 0xffff }};
-  }}
-
-  /** The asynchronous counterpart of `abiVersion`. */
-  async abiVersionAsync(): Promise<AbiVersion> {{
-    return offload(() => this.abiVersion());
-  }}
-
-{methods.rstrip()}
-{self.client_agent_ts()}}}
+/** The operation layer of the process. */
+export const operations = new Operations();
 '''
         return text.replace("//@@TYPES@@\n", self.type_imports(text))
+
+    def type_imports(self, text: str) -> str:
+        """`import type { ... } from "./types.js"` of exactly the schema types a module's text names (outside strings and comments)."""
+        code = re.sub(r"/\*.*?\*/|//[^\n]*", "", text, flags=re.S)
+        code = re.sub(r'"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`', '""', code)
+        used = sorted({w for w in re.findall(r"(?<![\w.])[A-Z][A-Za-z0-9]*", code) if w in self.T and self.T[w].get("public") is not False})
+        return "import type { " + ", ".join(used) + ' } from "./types.js";\n' if used else ""
+
+    def class_imports(self, text: str, own: str = "") -> str:
+        """`import type { ... } from "./classes.js"` of the classes a module's text names."""
+        code = re.sub(r"/\*.*?\*/|//[^\n]*", "", text, flags=re.S)
+        code = re.sub(r'"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`', '""', code)
+        used = sorted({w for w in re.findall(r"(?<![\w.])[A-Z][A-Za-z0-9]*", code) if w in self.d["classes"] and w != own})
+        return "import type { " + ", ".join(used) + ' } from "./classes.js";\n' if used else ""
 
     # ---- shapes ----
     def shape_ref(self, t: dict) -> list | str | int:
@@ -315,7 +311,7 @@ export class %%CLIENT%% {{
                 return ["u", t["name"]]
             if kind == "enum":
                 return "e"
-        return {"string": "s", "integer": "i", "number": "n", "boolean": "b"}.get(k, 0)
+        return {"string": "s", "integer": "i", "number": "n", "boolean": "b", "bytes": "y"}.get(k, 0)
 
     def shapes_ts(self) -> str:
         """The shape of every struct and union (member key -> what it holds) and the request and response of every operation: a
@@ -335,50 +331,58 @@ export class %%CLIENT%% {{
                 resp = self.shape_ref({"k": "type", "name": o["response"]}) if o["response"] else 0
                 ops.append(f"  {json.dumps(op)}: [{json.dumps(req)}, {json.dumps(resp)}],\n")
         return (BANNER + "// What each typed member holds, so a null member is read as unset: the SDK never sends one and never reads one.\n\n"
-                "export type Ref = 0 | \"s\" | \"i\" | \"n\" | \"b\" | \"e\" | [\"s\" | \"u\", string] | [\"l\" | \"m\", Ref];\n"
+                "export type Ref = 0 | \"s\" | \"i\" | \"n\" | \"b\" | \"e\" | \"y\" | [\"s\" | \"u\", string] | [\"l\" | \"m\", Ref];\n"
                 "export interface StructShape { open: boolean; fields: { [key: string]: Ref } }\n\n"
                 "export const SHAPES: { [type: string]: StructShape } = {\n" + "".join(rows) + "};\n\n"
                 "export const UNIONS: { [type: string]: string[] } = {\n" + "".join(unions) + "};\n\n"
                 "/** The request and the response type of each operation (empty when it has none). */\n"
                 "export const OPERATIONS: { [operation: string]: [Ref, Ref] } = {\n" + "".join(ops) + "};\n")
 
-    # ---- index ----
-    def index_ts(self) -> str:
-        classes = self.d["errors"]["classes"]
-        err_vals = ["IshError"] + [f"{c}Error" for c in classes]
-        err_types = [f"{c}Details" for c, v in classes.items() if v["details"]]
-        type_vals, type_only = [], []
-        for name in sorted(self.T):
-            t = self.T[name]
-            if t["kind"] == "enum" or (t["kind"] == "struct" and t.get("string_shorthand")):
-                type_vals.append(name)
+    # ---- index and namespaces ----
+    def public_classes(self) -> list[str]:
+        return [n for n, c in self.d["classes"].items() if not c["internal"]]
+
+    def top_split(self) -> tuple[list[str], list[str], list[str], list[str]]:
+        """The 53 top-level names by what they are: (classes, enum values, types, runtime names)."""
+        classes, enums, types_, runtime = [], [], [], []
+        for n in self.d["namespaces"]["top"]:
+            if n in self.d["classes"]:
+                classes.append(n)
+            elif n in self.T:
+                (enums if self.T[n]["kind"] == "enum" else types_).append(n)
             else:
-                type_only.append(name)
-        ah = self.d["runtime"]["agent_handlers"]
-        handler_vals = [pascal(k) + "Handler" for k in self.d["runtime"]["handlers"]["kinds"]] + ["AgentHandlers"]
-        handler_types = [f["list"] for f in ah["fields"] if f.get("list")]
-        facade_vals, facade_types = [], []
-        for f in self.d["facades"].values():
-            facade_vals.append(f["name"])
-            if f["constructor_fields"] or f["request_defaults"]:
-                facade_types.append(f"{f['name']}Options")
-        agent_vals = ["AgentStream"] + [c["name"] for c in self.d["entry_classes"]]
+                runtime.append(n)
+        return classes, enums, types_, runtime
+
+    def api_types_ts(self) -> str:
+        """`types`: every public type that is not a top-level name (enums keep their value object)."""
+        enums, rest = [], []
+        for n in self.d["namespaces"]["types"]:
+            (enums if self.T[n]["kind"] == "enum" else rest).append(n)
+        return (BANNER + "// The public data types: request options, responses and the records they hold. Top-level types are exported by the package itself.\n"
+                + (f'export {{ {", ".join(enums)} }} from "./types.js";\n' if enums else "")
+                + (f'export type {{ {", ".join(rest)} }} from "./types.js";\n' if rest else ""))
+
+    def errors_ts(self) -> str:
+        classes = self.d["errors"]["classes"]
+        vals = ["IshError"] + [f"{c}Error" for c in classes]
+        types_ = [f"{c}Details" for c, v in classes.items() if v["details"]]
+        return (BANNER + "// Every error class of the SDK: Rust's message verbatim, its stable code and its typed details.\n"
+                f'export {{ {", ".join(vals)} }} from "./error-core.js";\n' + (f'export type {{ {", ".join(types_)} }} from "./error-core.js";\n' if types_ else ""))
+
+    def index_ts(self) -> str:
+        classes, enums, types_, runtime = self.top_split()
+        assert set(runtime) <= {"Cancellation", "ModelChunks"}, runtime
         lines = [
             BANNER,
             "// The ISH Harness TypeScript SDK: the typed public API over the Rust core, generated from the one SDK description\n",
-            "// (sdks/generator/describe/api.json).\n",
-            f'export {{ {", ".join(err_vals)} }} from "./errors.js";\n',
-            (f'export type {{ {", ".join(err_types)} }} from "./errors.js";\n' if err_types else ""),
-            (f'export {{ {", ".join(type_vals)} }} from "./types.js";\n' if type_vals else ""),
-            (f'export type {{ {", ".join(type_only)} }} from "./types.js";\n' if type_only else ""),
-            f'export {{ {", ".join(handler_vals)} }} from "./handlers.js";\n',
-            f'export type {{ {", ".join(handler_types)} }} from "./handlers.js";\n',
-            'export { %%CLIENT%% } from "./client.js";\n',
-            'export type { ClientOptions } from "./client.js";\n',
-            f'export {{ {", ".join(facade_vals)} }} from "./facades.js";\n',
-            (f'export type {{ {", ".join(facade_types)} }} from "./facades.js";\n' if facade_types else ""),
-            f'export {{ {", ".join(agent_vals)} }} from "./agent.js";\n',
-            'export { Cancellation, ModelChunks } from "./runtime.js";\n',
+            "// (sdks/generator/describe/api.json). There is no client: the native library loads on first use.\n",
+            f'export {{ {", ".join(sorted(classes))} }} from "./classes.js";\n',
+            (f'export {{ {", ".join(enums)} }} from "./types.js";\n' if enums else ""),
+            (f'export type {{ {", ".join(types_)} }} from "./types.js";\n' if types_ else ""),
+            f'export {{ {", ".join(sorted(runtime))} }} from "./runtime.js";\n',
+            'export * as types from "./api-types.js";\n',
+            'export * as errors from "./errors.js";\n',
         ]
         return "".join(lines)
 
@@ -393,7 +397,9 @@ export class %%CLIENT%% {{
             "bugs": {"url": "https://github.com/ish-harness/ish-harness/issues"},
             "keywords": ["ai", "agents", "harness", "workflows", "llm", "tools", "rust"],
             "type": "module", "main": "./dist/index.js", "types": "./dist/index.d.ts",
-            "exports": {".": {"types": "./dist/index.d.ts", "import": "./dist/index.js"}},
+            "exports": {".": {"types": "./dist/index.d.ts", "import": "./dist/index.js"},
+                        "./types": {"types": "./dist/api-types.d.ts", "import": "./dist/api-types.js"},
+                        "./errors": {"types": "./dist/errors.d.ts", "import": "./dist/errors.js"}},
             "files": ["dist", *(lib.bundled_relative(s, a) for s, a in lib.SHIPPED), "README.md", "LICENSE"],
             "scripts": {"build": "tsc -p tsconfig.json", "build:native": "node scripts/build-native.mjs", "check:package": "node scripts/verify-package.mjs",
                         "prepack": "npm run check:package", "typecheck": "tsc -p tsconfig.json --noEmit", "typecheck:tests": "tsc -p test/tsconfig.json",
@@ -417,13 +423,14 @@ def _render_files(description: dict, header_text: str) -> dict[str, str]:
     return {
         "src/native.ts": native_ts(description, header_text),
         "src/runtime.ts": BANNER + runtime,
-        "src/errors.ts": e.error_ts(),
+        "src/error-core.ts": e.error_ts(),
+        "src/errors.ts": e.errors_ts(),
         "src/types.ts": e.types_ts(),
+        "src/api-types.ts": e.api_types_ts(),
         "src/shapes.ts": e.shapes_ts(),
         "src/handlers.ts": e.handlers_ts(),
-        "src/client.ts": e.client_ts(),
-        "src/facades.ts": e.facades_ts(),
-        "src/agent.ts": e.agent_ts(),
+        "src/operations.ts": e.operations_ts(),
+        "src/classes.ts": e.classes_ts(),
         "src/index.ts": e.index_ts(),
         "package.json": e.package_json(),
         "tsconfig.json": e.tsconfig_json(),
@@ -431,5 +438,4 @@ def _render_files(description: dict, header_text: str) -> dict[str, str]:
 
 
 def render_files(description: dict, header_text: str) -> dict[str, str]:
-    result = _render_files(description, header_text)
-    return resolve(description, result)
+    return _render_files(description, header_text)

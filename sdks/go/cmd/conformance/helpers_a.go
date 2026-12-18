@@ -7,9 +7,12 @@ package main
 import (
 	"context"
 	"errors"
+	"reflect"
 	"sync"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	iserrors "github.com/ish-harness/ish-harness/sdks/go/ish/errors"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
 
 // a_coded is every typed SDK error: the base error and each of its classes.
@@ -17,7 +20,6 @@ type a_coded interface {
 	error
 	Code() *string
 	Message() string
-	Details() map[string]any
 	Cause() error
 	Type() string
 }
@@ -34,6 +36,15 @@ func a_asCoded(err error) (a_coded, bool) {
 	var coded a_coded
 	ok := errors.As(err, &coded)
 	return coded, ok
+}
+
+// a_details is the details object of an SDK error (every class carries the base error's).
+func a_details(err error) map[string]any {
+	var base *iserrors.Error
+	if errors.As(err, &base) {
+		return base.Details
+	}
+	return nil
 }
 
 // a_json is a value as plain JSON data (objects as map[string]any, numbers as json.Number).
@@ -63,19 +74,20 @@ func a_envelope(data any, err error) map[string]any {
 		if coded.Code() != nil {
 			out["code"] = *coded.Code()
 		}
-		if details := coded.Details(); len(details) > 0 {
+		if details := a_details(err); len(details) > 0 {
 			out["details"] = details
 		}
 	}
 	return out
 }
 
-// a_call is host::call_envelope: the envelope of one typed operation call from a JSON payload.
-func a_call(c ish.IshClient, op string, payload map[string]any) map[string]any {
+// a_call is host::call_envelope: the envelope of one typed operation call from a JSON payload (the SDK's internal
+// operation layer: the shim's Invoke).
+func a_call(op string, payload map[string]any) map[string]any {
 	if payload == nil {
 		payload = map[string]any{}
 	}
-	data, err := (&IshClient{c: c}).Invoke(op, payload)
+	data, err := (&IshClient{}).Invoke(op, payload)
 	return a_envelope(data, err)
 }
 
@@ -91,72 +103,121 @@ func a_get(value any, path ...string) any {
 	return value
 }
 
-// a_agentRequest is host::agent_request: the JSON request as the SDK's typed request.
-func a_agentRequest(request map[string]any) (ish.AgentRunRequest, error) {
-	typed, err := viaJSON[ish.AgentRunRequest](request)
-	if err != nil {
-		return typed, ish.NewError(err.Error(), codeOf("invalid_argument"), nil, nil)
-	}
-	return typed, nil
+// a_hostFn is a host function of a probe: the primitive's name and its arguments in; async says the SDK runs it as an
+// asynchronous function (IsAsync), which a blocking call refuses.
+type a_hostFn struct {
+	run   func(name string, arguments map[string]any, cancellation *ish.Cancellation) (any, error)
+	async bool
 }
 
-// a_hostPrimitives is host::host_primitives: moves the host tools (descriptors without an operation) and the host
-// subagents out of the request into the handlers.
-func a_hostPrimitives(request map[string]any, handlers *ish.AgentHandlers, tool, subagent ish.ToolHandler) error {
+// a_blocking is a host function the SDK runs as a blocking one.
+func a_blocking(run func(name string, arguments map[string]any, cancellation *ish.Cancellation) (any, error)) a_hostFn {
+	return a_hostFn{run: run}
+}
+
+func (f a_hostFn) bound(name string) func(map[string]any, *ish.Cancellation) (any, error) {
+	if f.run == nil {
+		return nil
+	}
+	return func(arguments map[string]any, cancellation *ish.Cancellation) (any, error) {
+		return f.run(name, arguments, cancellation)
+	}
+}
+
+// a_handlers are the host functions of one agent run: they become the members of the SDK's run options.
+type a_handlers struct {
+	Tools     []ish.Tool
+	Workflows []ish.Tool
+	Subagents []ish.Subagent
+	Model     func(types.HostModelRequest, *ish.ModelChunks) (types.ModelResponse, error)
+	Policy    func(any) (any, error)
+	Lifecycle func(types.LifecycleRequest) (any, error)
+	OnEvent   func(types.StreamEvent) error
+}
+
+// a_toolOf is a tool descriptor as the SDK's Tool: its JSON Schema is `schema` (`parameters` is the short form).
+func a_toolOf(descriptor any) (ish.Tool, error) {
+	members := cloneMap(asMap(descriptor))
+	if members == nil {
+		members = map[string]any{}
+	}
+	return viaJSON[ish.Tool](members)
+}
+
+// a_hostPrimitives is host::host_primitives: moves the tools, the workflows and the host subagents out of the request
+// into the handlers; a tool without an operation is served by tool.
+func a_hostPrimitives(request map[string]any, handlers *a_handlers, tool, subagent a_hostFn) error {
 	if request == nil {
 		return nil
 	}
+	invalid := func(err error) error { return iserrors.NewError(err.Error(), codeOf("invalid_argument"), nil, nil) }
 	if tools, ok := request["tools"].([]any); ok {
-		kept := []any{}
+		delete(request, "tools")
 		for _, descriptor := range tools {
-			if op := asMap(descriptor)["operation"]; op != nil {
-				kept = append(kept, descriptor)
-				continue
-			}
-			typed, err := viaJSON[ish.ToolDescriptor](descriptor)
+			typed, err := a_toolOf(descriptor)
 			if err != nil {
-				return ish.NewError(err.Error(), codeOf("invalid_argument"), nil, nil)
+				return invalid(err)
 			}
-			handlers.Tools = append(handlers.Tools, ish.HostTool{Descriptor: &typed, Handler: &tool})
+			if asMap(descriptor)["operation"] == nil {
+				typed.Run, typed.IsAsync = tool.bound(deref(typed.Name)), tool.async
+			}
+			handlers.Tools = append(handlers.Tools, typed)
 		}
-		request["tools"] = kept
 	}
 	// The request's `workflows` descriptors become host workflows, each served by the same handler.
 	if workflows, ok := request["workflows"].([]any); ok {
 		delete(request, "workflows")
 		for _, descriptor := range workflows {
-			typed, err := viaJSON[ish.ToolDescriptor](descriptor)
+			typed, err := a_toolOf(descriptor)
 			if err != nil {
-				return ish.NewError(err.Error(), codeOf("invalid_argument"), nil, nil)
+				return invalid(err)
 			}
-			handlers.Workflows = append(handlers.Workflows, ish.HostWorkflow{Descriptor: &typed, Handler: &tool})
+			typed.Run, typed.IsAsync = tool.bound(deref(typed.Name)), tool.async
+			handlers.Workflows = append(handlers.Workflows, typed)
 		}
 	}
 	if subagents, ok := request["host_subagents"].([]any); ok {
 		delete(request, "host_subagents")
 		for _, descriptor := range subagents {
-			typed, err := viaJSON[ish.HostSubagentDescriptor](descriptor)
+			typed, err := viaJSON[ish.Subagent](descriptor)
 			if err != nil {
-				return ish.NewError(err.Error(), codeOf("invalid_argument"), nil, nil)
+				return invalid(err)
 			}
-			handlers.HostSubagents = append(handlers.HostSubagents, ish.HostSubagent{Descriptor: &typed, Handler: &subagent})
+			typed.Run, typed.IsAsync = subagent.bound(deref(typed.Name)), subagent.async
+			handlers.Subagents = append(handlers.Subagents, typed)
 		}
 	}
 	delete(request, "registered_tools")
 	return nil
 }
 
+// a_agentRequest is host::agent_request: the JSON request and the host functions as the SDK's run options, and the
+// prompt (the request's user_prompt) the run is given.
+func a_agentRequest(ctx context.Context, request map[string]any, handlers a_handlers) (string, types.AgentRunRequest, error) {
+	typed, err := typedAgentRequest(request)
+	if err != nil {
+		return "", typed, iserrors.NewError(err.Error(), codeOf("invalid_argument"), nil, nil)
+	}
+	prompt := typed.UserPrompt
+	typed.UserPrompt = ""
+	typed.Tools, typed.Workflows, typed.Subagents = handlers.Tools, handlers.Workflows, handlers.Subagents
+	typed.ModelHandler, typed.PolicyHandler = handlers.Model, handlers.Policy
+	typed.OnLifecycle, typed.OnEvent = handlers.Lifecycle, handlers.OnEvent
+	typed.Cancellation = cancellationOf(ctx)
+	return prompt, typed, nil
+}
+
 // a_runAgent is host::run_agent: one agent run (blocking, or the async form); the typed response as JSON.
-func a_runAgent(ctx context.Context, c ish.IshClient, request map[string]any, handlers ish.AgentHandlers, async bool) (any, error) {
-	typed, err := a_agentRequest(request)
+func a_runAgent(ctx context.Context, request map[string]any, handlers a_handlers, async bool) (any, error) {
+	prompt, typed, err := a_agentRequest(ctx, request, handlers)
 	if err != nil {
 		return nil, err
 	}
-	var response ish.AgentRunResponse
+	var response types.AgentRunResponse
 	if async {
-		response, err = c.AgentRunAsync(typed, handlers, cancellationOf(ctx)).Wait()
+		response, err = ish.Agent{}.RunWithAsync(prompt, typed).Wait()
 	} else {
-		response, err = c.AgentRun(typed, handlers, cancellationOf(ctx))
+		response, err = ish.Agent{}.RunWith(prompt, typed)
 	}
 	if err != nil {
 		return nil, err
@@ -164,14 +225,18 @@ func a_runAgent(ctx context.Context, c ish.IshClient, request map[string]any, ha
 	return a_json(response), nil
 }
 
-// a_streamAgent is host::stream_agent: one streamed run, onEvent sees every event as it is pulled; the run's response
-// (nil after an early stop).
-func a_streamAgent(ctx context.Context, c ish.IshClient, request map[string]any, handlers ish.AgentHandlers, onEvent func(map[string]any)) (any, error) {
-	typed, err := a_agentRequest(request)
+// a_openStream opens the agent stream of request (the run starts at the first pull).
+func a_openStream(ctx context.Context, request map[string]any, handlers a_handlers) (*ish.AgentStream, error) {
+	prompt, typed, err := a_agentRequest(ctx, request, handlers)
 	if err != nil {
 		return nil, err
 	}
-	stream, err := c.AgentStream(typed, handlers, cancellationOf(ctx))
+	return ish.Agent{}.StreamWith(prompt, typed)
+}
+
+// a_streamAgent is host::stream_agent: one streamed run, onEvent sees every event as it is pulled; the run's response.
+func a_streamAgent(ctx context.Context, request map[string]any, handlers a_handlers, onEvent func(map[string]any)) (any, error) {
+	stream, err := a_openStream(ctx, request, handlers)
 	if err != nil {
 		return nil, err
 	}
@@ -198,22 +263,23 @@ func a_streamAgent(ctx context.Context, c ish.IshClient, request map[string]any,
 	if closeErr != nil {
 		return nil, closeErr
 	}
-	if result == nil {
+	if reflect.ValueOf(result).IsZero() {
 		return nil, nil
 	}
-	return a_json(*result), nil
+	return a_json(result), nil
 }
 
 // a_policyHandler is host::policy_handler: the request as JSON in, the decision out.
-func a_policyHandler(f func(map[string]any) (any, error)) ish.PolicyDecisionHandler {
-	return ish.PolicyDecisionHandler{}.Blocking(func(request any, _ *ish.Cancellation) (any, error) {
+func a_policyHandler(f func(map[string]any) (any, error)) func(any) (any, error) {
+	return func(request any) (any, error) {
 		return f(asMap(a_json(request)))
-	})
+	}
 }
 
-// a_storageHandler serves a host connector's records as a persistence storage connector (host::MemoryConnector).
-func a_storageHandler(conn *conformanceStorageConnector) ish.StorageHandler {
-	return ish.StorageHandler{}.Blocking(func(storage ish.StorageRequest, _ *ish.Cancellation) (any, error) {
+// a_storageHandler serves a host connector's records as a persistence storage connector (host::MemoryConnector): the
+// function ish.PersistenceConnect takes.
+func a_storageHandler(conn *conformanceStorageConnector) func(types.StorageRequest) (any, error) {
+	return func(storage types.StorageRequest) (any, error) {
 		request := asMap(a_json(storage))
 		collection, key := asString(request["collection"]), asString(request["key"])
 		switch op := asString(request["op"]); op {
@@ -247,15 +313,15 @@ func a_storageHandler(conn *conformanceStorageConnector) ish.StorageHandler {
 		case "delete":
 			return conn.Delete(collection, key)
 		default:
-			return nil, ish.NewError("unsupported storage operation "+op, nil, nil, nil)
+			return nil, iserrors.NewError("unsupported storage operation "+op, nil, nil, nil)
 		}
-	})
+	}
 }
 
 // a_tool is a host tool descriptor with one string parameter `value`.
 func a_tool(name, description string) map[string]any {
 	return map[string]any{"name": name, "description": description,
-		"parameters": map[string]any{"type": "object", "properties": map[string]any{"value": map[string]any{"type": "string"}}}}
+		"schema": map[string]any{"type": "object", "properties": map[string]any{"value": map[string]any{"type": "string"}}}}
 }
 
 // a_toolNames are the names of the tools of a host model request (OpenAI function shape or plain).
@@ -288,10 +354,10 @@ func a_newScript(policy func(map[string]any) any, responses ...map[string]any) *
 }
 
 // handlers are the handlers of a scripted run; request (a copy) loses its host tools to them.
-func (s *a_script) handlers(request map[string]any) (map[string]any, ish.AgentHandlers, error) {
+func (s *a_script) handlers(request map[string]any) (map[string]any, a_handlers, error) {
 	request = cloneMap(request)
-	var handlers ish.AgentHandlers
-	tool := ish.ToolHandler{}.Blocking(func(name string, arguments any, _ *ish.Cancellation) (any, error) {
+	var handlers a_handlers
+	tool := a_blocking(func(name string, arguments map[string]any, _ *ish.Cancellation) (any, error) {
 		s.mu.Lock()
 		s.toolCalls = append(s.toolCalls, map[string]any{"name": name, "arguments": a_json(arguments)})
 		s.mu.Unlock()
@@ -312,34 +378,33 @@ func (s *a_script) handlers(request map[string]any) (map[string]any, ish.AgentHa
 		return next, nil
 	})
 	if s.policy != nil {
-		policy := a_policyHandler(func(request map[string]any) (any, error) {
+		handlers.Policy = a_policyHandler(func(request map[string]any) (any, error) {
 			s.mu.Lock()
 			s.policyRequests = append(s.policyRequests, request)
 			s.mu.Unlock()
 			return s.policy(request), nil
 		})
-		handlers.PolicyDecision = &policy
 	}
 	return request, handlers, nil
 }
 
 // run is a run of request through the SDK's agent run; the envelope.
-func (s *a_script) run(c ish.IshClient, request map[string]any) map[string]any {
+func (s *a_script) run(request map[string]any) map[string]any {
 	request, handlers, err := s.handlers(request)
 	if err != nil {
 		return a_envelope(nil, err)
 	}
-	return a_envelope(a_runAgent(context.Background(), c, request, handlers, false))
+	return a_envelope(a_runAgent(context.Background(), request, handlers, false))
 }
 
 // stream is a streamed run of request (its events pulled one by one); the run's envelope and the events in order.
-func (s *a_script) stream(c ish.IshClient, request map[string]any) (map[string]any, []map[string]any) {
+func (s *a_script) stream(request map[string]any) (map[string]any, []map[string]any) {
 	events := []map[string]any{}
 	request, handlers, err := s.handlers(request)
 	if err != nil {
 		return a_envelope(nil, err), events
 	}
-	data, err := a_streamAgent(context.Background(), c, request, handlers, func(event map[string]any) {
+	data, err := a_streamAgent(context.Background(), request, handlers, func(event map[string]any) {
 		events = append(events, event)
 	})
 	return a_envelope(data, err), events
@@ -367,8 +432,8 @@ func (s *a_script) policyCount() int {
 }
 
 // a_sseFrame is the SSE frame of one stream event (`server.stream_record`, `event_source: stream_event`).
-func a_sseFrame(c ish.IshClient, event map[string]any) string {
-	return asString(a_get(a_call(c, "server.stream_record",
+func a_sseFrame(event map[string]any) string {
+	return asString(a_get(a_call("server.stream_record",
 		map[string]any{"format": "sse", "event_source": "stream_event", "data": event}), "data", "record"))
 }
 

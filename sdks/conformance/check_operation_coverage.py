@@ -37,6 +37,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 MANIFEST = ROOT / "sdks/c/abi/operations.json"
+SCHEMAS = ROOT / "crates/ish-core/schemas/operation-schemas.json"
 EXPOSURE = HERE / "operation_exposure.json"
 
 SDK_SOURCES: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
@@ -84,6 +85,11 @@ def main(argv: list[str]) -> int:
     failures: list[str] = []
 
     internal = exposure["rust_internal"]
+    catalog = json.loads(SCHEMAS.read_text(encoding="utf-8"))["operations"]
+    for op in internal:
+        # Rust owns the internal flag (operation-schemas.json `internal: true`); an operation no SDK names must carry it.
+        if op in catalog and catalog[op].get("internal") is not True:
+            failures.append(f"rust_internal '{op}' is public in the Rust catalog (no \"internal\": true); a public operation needs an SDK method")
     for op, reason in internal.items():
         if op not in known:
             failures.append(f"rust_internal lists '{op}', which is not in the ABI manifest; remove it")

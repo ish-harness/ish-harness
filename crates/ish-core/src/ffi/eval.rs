@@ -106,6 +106,32 @@ fn reap_expired_eval_runs(reg: &UniversalHandleRegistry) {
     }
 }
 
+/// `handle.close` of an `EvalRun`: releases the prepared run (its slot and, when a persistence claim
+/// is still held, the claim) unless it is already finished or finishing. Answers whether a run was
+/// released.
+pub(super) fn close_eval_run(reg: &UniversalHandleRegistry, handle: &str) -> Result<bool, String> {
+    let Some(state_arc) = reg.eval_runs.get(handle).map(|state| state.clone()) else {
+        return Ok(false);
+    };
+    let mut state = state_arc.lock();
+    if state.terminal || state.finalizing {
+        return Ok(false);
+    }
+    if let (Some(persistence_handle), Some(run_id)) =
+        (state.persistence_handle.as_deref(), state.run_id.as_deref())
+    {
+        if let Some(logger) = reg.persistence.get(persistence_handle) {
+            logger.release_eval_run_claim(run_id)?;
+        }
+    }
+    state.terminal = true;
+    if reg.eval_runs.remove(handle).is_some() {
+        release_eval_run_slot(reg);
+        return Ok(true);
+    }
+    Ok(false)
+}
+
 fn unix_time_seconds() -> f64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -384,7 +410,7 @@ pub(super) fn dispatch(
             Ok(json!({"concurrency": concurrency}))
         }
         "eval.case_id" => {
-            // An explicit, non-empty case id is kept; otherwise the id is derived from the input.
+            // An explicit, non-empty case id is kept; otherwise the id is derived from the text.
             if let Some(id) = args
                 .get("id")
                 .and_then(Value::as_str)
@@ -392,8 +418,8 @@ pub(super) fn dispatch(
             {
                 return Ok(json!({"id": id}));
             }
-            let input = args.get("input").and_then(Value::as_str).unwrap_or("");
-            Ok(json!({"id": crate::protocols::evaluation_case_id(input)}))
+            let text = args.get("text").and_then(Value::as_str).unwrap_or("");
+            Ok(json!({"id": crate::protocols::evaluation_case_id(text)}))
         }
         "eval.validate_cases" => {
             let cases = args
@@ -403,10 +429,7 @@ pub(super) fn dispatch(
             Ok(json!({"cases": validate_eval_cases(cases)?}))
         }
         "eval.case" => {
-            if let (Some(raw), Some(case)) = (
-                args.get("agent_result").or_else(|| args.get("result")),
-                args.get("case"),
-            ) {
+            if let (Some(raw), Some(case)) = (args.get("agent_result"), args.get("case")) {
                 let duration = args
                     .get("duration_ms")
                     .and_then(Value::as_f64)
@@ -990,32 +1013,40 @@ pub(super) fn dispatch(
                     .and_then(Value::as_f64)
                     .or_else(|| {
                         args.get("agent_result")
-                            .or_else(|| args.get("result"))
                             .and_then(|raw| raw.get("duration_ms"))
                             .and_then(Value::as_f64)
                     })
                     .unwrap_or(0.0),
             };
-            let raw = args
-                .get("agent_result")
-                .or_else(|| args.get("result"))
-                .ok_or("eval.run.record_case requires agent_result")?;
+            let raw = args.get("agent_result").ok_or_else(|| {
+                super::invalid_argument("eval.run.record_case requires agent_result")
+            })?;
             if let Some(run_handle) = args.get("run_handle").and_then(Value::as_str) {
                 let state = reg
                     .eval_runs
                     .get(run_handle)
                     .ok_or("Invalid or completed evaluation run handle")?;
-                let assignment_id = args
-                    .get("assignment_id")
-                    .and_then(Value::as_str)
-                    .ok_or("eval.run.record_case requires assignment_id")?;
                 let mut state = state.lock();
                 if state.terminal || state.finalizing {
                     return Err("Evaluation run is already terminal or finalizing".into());
                 }
+                // Without an `assignment_id` the result belongs to the run's next case (the one with the
+                // lowest index still waiting), which is how an `EvalRun` records cases in order.
+                let assignment_id = match args.get("assignment_id") {
+                    None | Some(Value::Null) => state
+                        .assignments
+                        .iter()
+                        .min_by_key(|(_, index)| **index)
+                        .map(|(id, _)| id.clone())
+                        .ok_or("Invalid or already recorded evaluation assignment")?,
+                    Some(Value::String(id)) => id.clone(),
+                    Some(_) => {
+                        return Err(super::invalid_argument("assignment_id must be a string"))
+                    }
+                };
                 let index = state
                     .assignments
-                    .remove(assignment_id)
+                    .remove(&assignment_id)
                     .ok_or("Invalid or already recorded evaluation assignment")?;
                 let case = state.cases[index].clone();
                 let case_output = dispatch(

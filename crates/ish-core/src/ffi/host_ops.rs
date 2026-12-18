@@ -887,7 +887,7 @@ fn a2a_message_send(
     host: &dyn HostCall,
 ) -> Result<Value, String> {
     let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-    let message = ish_data_plane::protocols::validate_a2a_message(
+    let message = ish_data_plane::protocols::build_a2a_message(
         args.get("message")
             .filter(|message| message.is_object())
             .ok_or("a2a.message.send requires a message object")?,
@@ -1093,7 +1093,7 @@ mod tests {
         for (twice, name) in [
             (r#"{"names":["b","a","b"]}"#, "b"),
             (r#"{"table":["b","a"],"names":["c","a"]}"#, "a"),
-            (r#"{"table":["b","b"]}"#, "b"),
+            (r#"{"table":["b","b"],"names":[]}"#, "b"),
         ] {
             let out = added(twice);
             assert_eq!(out["code"], "invalid_argument", "{twice}: {out}");

@@ -1,10 +1,12 @@
 // run_case locals declared by Phase1 (main.rs run_case lines 2241-3206).
 using System.Text.Json.Nodes;
 using Ish.Harness;
+using Ish.Harness.Errors;
+using Ish.Harness.Types;
 
 namespace Ish.Harness.Conformance;
 
-public sealed partial class Ctx
+internal sealed partial class Ctx
 {
     public List<JsonNode?>? History;
     public bool IsHostModel;
@@ -12,7 +14,7 @@ public sealed partial class Ctx
     public string? SharedContextHandle;
     public bool StorageConnectorTest;
     public MemoryConnector? AgentTraceConnector;
-    public List<PersistenceStore> ConnectorStores = new();
+    public List<Owned> ConnectorStores = new();
     public string? AgentTraceHandle;
     public bool NeedsCheckpoint;
     public string? CheckpointHandle;

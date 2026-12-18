@@ -1,9 +1,11 @@
 // Port of run_case's final result assembly (sdks/conformance/rust/src/main.rs lines 7804-7996).
 using System.Text.Json.Nodes;
+using Ish.Harness.Errors;
+using Ish.Harness.Types;
 
 namespace Ish.Harness.Conformance;
 
-public static partial class Runner
+internal static partial class Runner
 {
     /// <summary>`value.get(key).cloned().unwrap_or(fallback)`: a present member (JSON null included) wins over the fallback.</summary>
     private static JsonNode? Phase7Member(JsonNode? value, string key, JsonNode? fallback) =>
@@ -98,6 +100,8 @@ public static partial class Runner
             _ => null,
         };
         c.LeftoverResult = name => c.Kind == name ? Js.Clone(c.LeftoverResults) : null;
+        var newKind = NewKinds.Run(c.Kind, c.TestCase);
+        c.NewKindResult = name => c.Kind == name ? Js.Clone(newKind) : null;
 
         c.MetricSrc = c.StreamMetrics ?? c.Result;
         c.PromptTokens = Phase7Member(c.MetricSrc, "prompt_tokens", Js.Node(0));
@@ -163,6 +167,20 @@ public static partial class Runner
             ("required_member_missing_results", c.LeftoverResult("required_member_missing")),
             ("host_primitive_without_descriptor_results", c.LeftoverResult("host_primitive_without_descriptor")),
             ("json_schema_members_results", c.LeftoverResult("json_schema_members")),
+            ("no_client_results", c.NewKindResult("no_client")),
+            ("facade_required_positional_results", c.NewKindResult("facade_required_positional")),
+            ("facade_bare_result_results", c.NewKindResult("facade_bare_result")),
+            ("mailbox_path_results", c.NewKindResult("mailbox_path")),
+            ("side_effect_idempotency_results", c.NewKindResult("side_effect_idempotency")),
+            ("workflow_run_graph_results", c.NewKindResult("workflow_run_graph")),
+            ("first_use_error_results", c.NewKindResult("first_use_error")),
+            ("agent_run_forms_results", c.NewKindResult("agent_run_forms")),
+            ("agent_stream_definition_results", c.NewKindResult("agent_stream_definition")),
+            ("async_tool_blocking_run_results", c.NewKindResult("async_tool_blocking_run")),
+            ("agent_borrows_context_results", c.NewKindResult("agent_borrows_context")),
+            ("agent_skill_paths_results", c.NewKindResult("agent_skill_paths")),
+            ("stream_result_early_results", c.NewKindResult("stream_result_early")),
+            ("optional_function_option_results", c.NewKindResult("optional_function_option")),
             ("prompt_tokens", c.PromptTokens),
             ("completion_tokens", c.CompletionTokens),
             ("total_tokens", c.TotalTokens),

@@ -559,6 +559,9 @@ pub const HANDLER_DRAFT_MODEL: u32 = 16;
 /// for each completion; a failed one ends the run with `stream_handler_failed`, whose error names
 /// that request (`details.callback_id`).
 pub const HANDLER_EVENT: u32 = 32;
+/// Route model calls to the host, from an `async_model_handler` (the same route as [`HANDLER_MODEL`]). A run takes one model
+/// handler: both bits together are `invalid_argument`.
+pub const HANDLER_ASYNC_MODEL: u32 = 64;
 /// Reserved name of a stream event requested from the host ([`HANDLER_EVENT`]); its arguments are
 /// the event, its completion text is ignored.
 pub(crate) const EVENT_HANDLER: &str = "__ish_event";

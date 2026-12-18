@@ -22,7 +22,7 @@ server = ["ish-core/server"]
 wasm = ["ish-core/wasm"]
 
 [dependencies]
-ish-core = { version = "0.1.8", path = "../ish-core", default-features = false }
+ish-core = { version = "0.2.0", path = "../ish-core", default-features = false }
 tokio.workspace = true
 tokio-util.workspace = true
 serde.workspace = true

@@ -3,10 +3,12 @@
 // tool, so they need no mock server.
 using System.Text.Json.Nodes;
 using Ish.Harness;
+using Ish.Harness.Errors;
+using Ish.Harness.Types;
 
 namespace Ish.Harness.Conformance;
 
-public static class UErrors
+internal static class UErrors
 {
     private const string CataloguePath = "crates/ish-core/schemas/error-codes.json";
 
@@ -109,7 +111,7 @@ public static class UErrors
     /// <summary>The typed details of a raised ApprovalRequired error as the probes compare them across SDKs.</summary>
     private static JsonNode? ApprovalDetails(IshException? error)
     {
-        var details = (error as ApprovalRequiredException)?.TypedDetails();
+        var details = (error as ApprovalRequiredError)?.Details;
         if (details is null)
         {
             return null;
@@ -126,7 +128,7 @@ public static class UErrors
     /// approval gate decode alike.</summary>
     public static JsonNode? HostToolApproval()
     {
-        Func<JsonNode?, Cancellation, string> ship = (_, _) => throw new ApprovalRequiredException(
+        Func<JsonNode?, Cancellation, string> ship = (_, _) => throw new ApprovalRequiredError(
             "Approval required: needs sign-off",
             new ApprovalRequiredDetails { Reason = "needs sign-off" });
         var probe = new Probe(ToolCallScript("ship"), ship);
@@ -178,12 +180,12 @@ public static class UErrors
     }
 
     /// <summary>An unstarted agent stream of `client` whose model calls the tool "lookup" once; `tool` serves it.</summary>
-    public static AgentStream OpenProbeStream(IshClient client, Func<JsonNode?, Cancellation, string> tool)
+    public static AgentStream OpenProbeStream(Func<JsonNode?, Cancellation, string> tool)
     {
         var probe = new Probe(ToolCallScript("lookup"), tool);
         JsonNode? request = ToolRequest("lookup");
         var handlers = ProbeHandlers(probe, request);
-        return client.AgentStream(Host.AgentRequest(request), handlers);
+        return Bridge.Stream(Host.AgentRequest(request), handlers, null);
     }
 
     /// <summary>`stream_pull`: a streamed run with one tool call starts at the first pull; an early stop closes
@@ -194,7 +196,7 @@ public static class UErrors
         {
             JsonNode? request = ToolRequest("lookup");
             var handlers = ProbeHandlers(probe, request);
-            return Host.SharedClient().AgentStream(Host.AgentRequest(request), handlers);
+            return Bridge.Stream(Host.AgentRequest(request), handlers, null);
         };
         var probe = new Probe(ToolCallScript("lookup"), (_, _) => "found");
         var stream = streamRequest(probe);
@@ -285,7 +287,15 @@ public static class UErrors
         lazy = streamRequest(lazyProbe);
         Thread.Sleep(TimeSpan.FromMilliseconds(100));
         var modelCallsBeforeResult = Interlocked.Read(ref lazyProbe.ModelCalls);
-        var resultBeforePull = lazy.Result();
+        string? resultBeforePull = null;
+        try
+        {
+            lazy.Result();
+        }
+        catch (IshException failure)
+        {
+            resultBeforePull = failure.Code;
+        }
         Thread.Sleep(TimeSpan.FromMilliseconds(200));
         var modelCallsAfterResultBeforePull = Interlocked.Read(ref lazyProbe.ModelCalls);
         lazy.Next();
@@ -295,7 +305,7 @@ public static class UErrors
         var result = Js.Obj(
             ("model_calls_before_first_pull", modelCallsBeforeFirstPull),
             ("lazy_start", Js.Obj(("model_calls_after_close_before_pull", modelCallsAfterCloseBeforePull), ("model_calls_before_result", modelCallsBeforeResult),
-                ("result_before_pull", resultBeforePull is null ? null : JsonValue.Create("unexpected")),
+                ("result_before_pull", resultBeforePull),
                 ("model_calls_after_result_before_pull", modelCallsAfterResultBeforePull), ("run_started_by_pull", runStartedByPull))),
             ("event_types", eventTypes),
             ("early_stop", Js.Obj(("events_seen", eventsSeen), ("closed", closed), ("next_after_close", nextAfterClose), ("result_after_close", resultAfterClose))));
@@ -397,9 +407,8 @@ public static class UErrors
     /// `raise_on_pending_approval`.</summary>
     public static JsonNode? WorkflowPendingRaise()
     {
-        var created = Call("persistence.create", Js.Obj(("mode", "Memory")));
+        var created = Call("persistence.create", Js.Obj(("mode", "memory")));
         var handle = Js.Str(Js.Get(created, "data", "handle")) ?? "";
-        var workflow = DurableWorkflow.Borrow(Host.SharedClient(), handle, new DurableWorkflowOptions());
         Func<string, bool, JsonNode?> runSequence = (workflowId, raise) =>
         {
             var request = Js.Obj(
@@ -411,11 +420,8 @@ public static class UErrors
                 ("raise_on_pending_approval", raise));
             return Host.Envelope(() =>
             {
-                var typed = Host.Typed<WorkflowGraphRunRequest>(request);
-                return Host.ToJson(workflow.RunGraph(
-                    typed,
-                    new SortedDictionary<string, ToolHandler>(StringComparer.Ordinal),
-                    Host.ToolHandlerOf((_name, input) => Js.Clone(input))));
+                if (request is JsonObject body) body["handle"] = handle;
+                return Bridge.RunGraph(request, new SortedDictionary<string, ToolHandler>(StringComparer.Ordinal), Host.ToolHandlerOf((_name, input) => Js.Clone(input)));
             });
         };
         var @default = runSequence("u_errors_pending_default", false);
@@ -433,11 +439,11 @@ public static class UErrors
     public static JsonNode? EventBusWait()
     {
         var bus = Js.Clone(Js.Get(Call("events.create", Js.Obj()), "data", "handle"));
-        var subscription = Js.Clone(Js.Get(Call("events.subscribe", Js.Obj(("handle", bus))), "data", "subscription"));
+        var subscription = Js.Clone(Js.Get(Call("events.subscribe", Js.Obj(("handle", bus), ("pattern", "n"))), "data", "subscription"));
         var cancellation = new Cancellation();
         var canceller = Task.Run(() =>
         {
-            Thread.Sleep(TimeSpan.FromMilliseconds(100));
+            Thread.Sleep(TimeSpan.FromMilliseconds(50));
             cancellation.Cancel();
         });
         var polled = CallWith("events.poll", Js.Obj(("subscription", subscription), ("wait_ms", 10_000)), cancellation);
@@ -489,7 +495,7 @@ public static class UErrors
             return members;
         }
         var bus = Js.Clone(Js.Get(Call("events.create", Js.Obj()), "data", "handle"));
-        var subscription = Js.Clone(Js.Get(Call("events.subscribe", Js.Obj(("handle", bus))), "data", "subscription"));
+        var subscription = Js.Clone(Js.Get(Call("events.subscribe", Js.Obj(("handle", bus), ("pattern", "n"))), "data", "subscription"));
         Call("events.publish", Js.Obj(("handle", bus), ("topic", "n"), ("payload", Members())));
         var polled = Call("events.poll", Js.Obj(("subscription", subscription)));
         var message = Js.Str(Js.At(Js.Get(polled, "data", "messages"), 0)) ?? "";
@@ -509,8 +515,8 @@ public static class UErrors
         var typedRoundTrip = new JsonObject();
         foreach (var (name, text) in (JsonObject)Js.At(numbers, "typed_integers")!)
         {
-            var resp = Host.SharedClient().RunnerOptionsValidate(new RunnerOptionsValidateRequest { WorkerId = long.Parse(Js.Str(text)!) });
-            typedRoundTrip[name] = resp.WorkerId?.ToString();
+            var resp = Host.Invoke("runner.options.validate", Js.Obj(("worker_id", long.Parse(Js.Str(text)!))));
+            typedRoundTrip[name] = Js.I64(Js.At(resp, "worker_id"))?.ToString();
         }
         JsonNode? nanCode = null;
         JsonNode? nanMessage = null;
@@ -562,15 +568,17 @@ public static class UErrors
         var appended = Attempt("a2a.message.append", Js.Obj(("handle", handle), ("message", Js.Clone(message))));
         var noId = Attempt("a2a.message.append", Js.Obj(("handle", handle), ("message", Without("message_id"))));
         var noTimestamp = Attempt("a2a.message.append", Js.Obj(("handle", handle), ("message", Without("timestamp"))));
+        var noSender = Attempt("a2a.message.append", Js.Obj(("handle", handle), ("message", Without("sender"))));
+        var noRecipient = Attempt("a2a.message.append", Js.Obj(("handle", handle), ("message", Without("recipient"))));
         var history = Attempt("a2a.history", Js.Obj(("handle", handle)));
         var unknown = Attempt("a2a.history", Js.Obj(("handle", "no-such-handle")));
         Attempt("handle.close", Js.Obj(("handle", handle)));
         var entries = Js.Get(history.Data, "messages")?.AsArray() ?? new JsonArray();
         var idsAreText = entries.All(entry => !string.IsNullOrEmpty(Js.Str(Js.At(entry, "message_id"))));
-        var run = Host.SharedClient().AgentRun(
+        var run = Host.RunAgent(
             Host.AgentRequest(Js.Obj(("user_prompt", "go"))),
-            new AgentHandlers { Model = Host.ModelHandlerOf(_ => Js.Obj(("content", "done"), ("prompt_tokens", 5), ("completion_tokens", 2), ("reasoning_tokens", 3))) });
-        var paused = new ApprovalRequiredException(
+            new AgentHandlers { Model = Host.ModelHandlerOf(_ => Js.Obj(("content", "done"), ("prompt_tokens", 5), ("completion_tokens", 2), ("reasoning_tokens", 3))) }, null);
+        var paused = new ApprovalRequiredError(
             "Approval required: sign-off",
             new ApprovalRequiredDetails
             {
@@ -578,17 +586,18 @@ public static class UErrors
                 Action = new ToolInvocation
                 {
                     Name = "ship",
-                    Arguments = System.Text.Json.JsonDocument.Parse("{\"x\":1}").RootElement.Clone(),
+                    Arguments = JsonNode.Parse("{\"x\":1}")!.AsObject(),
                     Id = "c1",
                 },
             });
-        var action = paused.TypedDetails()!.Action!;
-        var approves = Host.SharedClient().ApprovalActionsValidate(new ApprovalActionsValidateRequest { ApprovedActions = [action] }).Valid;
+        var action = paused.Details!.Action!;
+        var approves = Js.Bool(Js.At(Host.Invoke("approval.actions.validate", Js.Obj(("approved_actions", Js.Arr(Host.ToJson(action))))), "valid"));
         return Js.Obj(
-            ("typed_run", Js.Obj(("reasoning_tokens", run.ReasoningTokens), ("cost_estimate_complete", run.CostEstimateComplete), ("verification_status", run.Verification.Status.ToString()))),
+            ("typed_run", Js.Obj(("reasoning_tokens", Js.At(run, "reasoning_tokens")), ("cost_estimate_complete", Js.At(run, "cost_estimate_complete")), ("verification_status", Js.At(Js.At(run, "verification"), "status")))),
             ("approval_action", Js.Obj(("name", action.Name), ("id", action.Id), ("arguments", Js.FromEl(Codec.ToElement(action.Arguments))), ("approves", approves))),
             ("appended", Js.Clone(Js.Get(appended.Data, "appended"))),
-            ("refused", Js.Obj(("without_message_id", OrNotRefused(noId.Refusal)), ("without_timestamp", OrNotRefused(noTimestamp.Refusal)))),
+            ("filled", Js.Obj(("without_message_id", noId.Refusal is null), ("without_timestamp", noTimestamp.Refusal is null))),
+            ("refused", Js.Obj(("without_sender", OrNotRefused(noSender.Refusal)), ("without_recipient", OrNotRefused(noRecipient.Refusal)))),
             ("history_count", entries.Count),
             ("history_ids_are_text", idsAreText),
             ("unknown_handle", OrNotRefused(unknown.Refusal)));

@@ -40,122 +40,85 @@ See the [SDK installation guide](https://ish-harness.github.io/docs/getting-star
 
 ## Quickstart
 
-Build or install the SDK for your language, configure `OPENAI_API_KEY`, and create an agent. The examples below use the same model and prompt.
+Build or install the SDK for your language, configure `OPENAI_API_KEY`, and create an agent. There is no client to open: an agent is a value built from its members, and the model is a `provider:model` string. The examples below use the same model and prompt.
 
 ### Rust
 
 ```rust
-use ish_harness::{AgentHandlers, AgentRunRequest, ClientOptions, Error, IshClient, ModelConfig};
+use ish_harness::errors::Error;
+use ish_harness::Agent;
 
 fn main() -> Result<(), Error> {
-    let client = IshClient::open(ClientOptions::default())?;
-    let request = AgentRunRequest {
-        agent_name: Some("assistant".into()),
-        model: Some(ModelConfig::from_name("gpt-4o-mini")),
-        system_prompt: Some("Answer clearly and briefly.".into()),
-        user_prompt: Some("Explain a Rust ownership rule in one sentence.".into()),
-        ..Default::default()
-    };
-    let response = client.agent_run(request, AgentHandlers::default(), None)?;
-    println!("{}", response.content.unwrap_or_default());
-    client.close()
+    let agent = Agent::new()
+        .name("assistant")
+        .model("openai:gpt-4o")
+        .instructions("Answer clearly and briefly.");
+    println!("{}", agent.run("Explain a Rust ownership rule in one sentence.")?.content);
+    Ok(())
 }
 ```
 
 ### Python
 
 ```python
-import asyncio
+from ish import Agent
 
-from ish import AgentHandlers, AgentRunRequest, ClientOptions, IshClient, ModelConfig
-
-async def main():
-    client = await IshClient.open_async(ClientOptions())
-    request = AgentRunRequest(
-        agent_name="assistant",
-        model=ModelConfig.from_name("gpt-4o-mini"),
-        system_prompt="Answer clearly and briefly.",
-        user_prompt="Explain a Rust ownership rule in one sentence.",
-    )
-    response = await client.agent_run_async(request, AgentHandlers())
-    print(response.content)
-    await client.close_async()
-
-asyncio.run(main())
+agent = Agent(name="assistant", model="openai:gpt-4o", instructions="Answer clearly and briefly.")
+print(agent.run("Explain a Rust ownership rule in one sentence.").content)
 ```
 
 ### TypeScript
 
 ```typescript
-import { AgentHandlers, IshClient, ModelConfig } from "ish-harness";
+import { Agent } from "ish-harness";
 
-const client = IshClient.open({});
-const result = await client.agentRunAsync({
-  agent_name: "assistant",
-  model: ModelConfig.fromName("gpt-4o-mini"),
-  system_prompt: "Answer clearly and briefly.",
-  user_prompt: "Explain a Rust ownership rule in one sentence.",
-}, new AgentHandlers());
-console.log(result.content);
-client.close();
+const agent = new Agent({ name: "assistant", model: "openai:gpt-4o", instructions: "Answer clearly and briefly." });
+console.log(agent.run("Explain a Rust ownership rule in one sentence.").content);
 ```
 
 ### Go
 
 ```go
-import (
-    "fmt"
-    "log"
+package main
 
-    "github.com/ish-harness/ish-harness/sdks/go/ish"
+import (
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
-client, err := ish.NewIshClient(ish.ClientOptions{})
-if err != nil { log.Fatal(err) }
-defer client.Close()
-
-system, prompt := "Answer clearly and briefly.", "Explain a Rust ownership rule in one sentence."
-model := ish.ModelConfig{}.FromName("gpt-4o-mini")
-result, err := client.AgentRun(ish.AgentRunRequest{Model: &model, SystemPrompt: &system, UserPrompt: &prompt}, ish.AgentHandlers{}, nil)
-if err != nil { log.Fatal(err) }
-fmt.Println(*result.Content)
+func main() {
+	agent := ish.Agent{Name: "assistant", Model: "openai:gpt-4o", Instructions: "Answer clearly and briefly."}
+	result, err := agent.Run("Explain a Rust ownership rule in one sentence.")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(result.Content)
+}
 ```
 
 ### C#
 
 ```csharp
-using System;
 using Ish.Harness;
 
-using var client = IshClient.Open(new ClientOptions());
-var result = client.AgentRun(new AgentRunRequest
-{
-    Model = ModelConfig.FromName("gpt-4o-mini"),
-    SystemPrompt = "Answer clearly and briefly.",
-    UserPrompt = "Explain a Rust ownership rule in one sentence."
-}, new AgentHandlers());
-Console.WriteLine(result.Content);
+var agent = new Agent { Name = "assistant", Model = "openai:gpt-4o", Instructions = "Answer clearly and briefly." };
+Console.WriteLine(agent.Run("Explain a Rust ownership rule in one sentence.").Content);
 ```
 
 ### Java
 
 ```java
-import io.github.ishharness.AgentHandlers;
-import io.github.ishharness.AgentRunRequest;
-import io.github.ishharness.IshClient;
-import io.github.ishharness.ClientOptions;
-import io.github.ishharness.ModelConfig;
+import io.github.ishharness.*;
 
-try (IshClient ish = IshClient.open(new ClientOptions())) {
-  ModelConfig model = ModelConfig.fromName("gpt-4o-mini");
-  AgentRunRequest request = new AgentRunRequest()
-      .withModel(model)
-      .withSystemPrompt("Answer clearly and briefly.")
-      .withUserPrompt("Explain a Rust ownership rule in one sentence.");
-  var response = ish.agentRun(request, new AgentHandlers(), null);
-  System.out.println(response.getContent());
-}
+var agent = new Agent()
+    .withName("assistant")
+    .withModel("openai:gpt-4o")
+    .withInstructions("Answer clearly and briefly.");
+System.out.println(agent.run("Explain a Rust ownership rule in one sentence.").getContent());
 ```
+
+Tools are plain functions: `Tool("get_weather", "Current weather for a city.", "city: string", get_weather)` in Python, and the same shape in every SDK. See the per-language READMEs for tools, streaming, errors and state.
 
 ## SDK documentation
 
@@ -170,7 +133,7 @@ try (IshClient ish = IshClient.open(new ClientOptions())) {
 - **Agents and tools:** shared run loop, model providers, host callbacks, cancellation, lifecycle hooks, subagents, typed output, evaluation, and streaming.
 - **Virtual Data Plane and Blackboard:** persistent or in-memory context, documents, bounded retrieval, blob/object handles, scratchpads, and shared agent tools.
 - **Sandboxed filesystem and permissions:** rooted filesystem tools, deterministic `eval_code` via `sandbox.eval_expression`, process/WASI execution, and Rust-owned permission checks.
-- **Durable workflows and approvals:** replayable steps, SQLite-backed snapshots, approval/resume, execution claims, checkpoints, and reconciliation APIs. Deterministic pipelines use the separate, unified `DurableWorkflow` primitive; model-driven agents are not forced into a fixed workflow.
+- **Durable workflows and approvals:** replayable steps, SQLite-backed snapshots, approval/resume, execution claims, checkpoints, and reconciliation APIs. Deterministic pipelines use the separate, unified `Workflow` primitive; model-driven agents are not forced into a fixed workflow.
 - **Protocols:** MCP, ACP, A2A, and AG-UI protocol helpers and transport adapters.
 - **Control Plane:** the optional `ish-server` HTTP/SSE daemon provides operational APIs, metrics, authentication, and SQLite inspection commands.
 
@@ -179,23 +142,23 @@ try (IshClient ish = IshClient.open(new ClientOptions())) {
 ### Runtime
 
 - **Compiled Rust execution kernel** (`ish-core` and the Rust workspace) for agent runs, model and tool dispatch, lifecycle, policy, and protocols.
-- **Virtual Data Plane** for context and shared data, including `ContextStore`, Blackboard actions, and `$BLOB:`, `$DATA:`, and `$SOURCE_DATA` references. Large values can stay outside the model transcript.
-- **Durable agent state:** persist session conversation history with a stable session ID. Opt into namespaced durable `ContextStore` working state or cross-session `MemoryStore`, using the same SQLite or `StorageConnector` persistence backend.
+- **Virtual Data Plane** for context and shared data, including `Context`, Blackboard actions, and `$BLOB:`, `$DATA:`, and `$SOURCE_DATA` references. Large values can stay outside the model transcript.
+- **Durable agent state:** persist session conversation history with a stable session ID. Opt into namespaced durable `Context` working state or cross-session `Memory`, using the same SQLite or `StorageConnector` persistence backend.
 - **Embedded SQLite WAL durability** for traces, spans, approvals, workflows, checkpoints, and persistence-backed state.
 - **Optional `ish-server` Control Plane:** an HTTP/SSE service and SQLite inspection CLI. Every SDK can also start it in-process through `ControlPlaneServer`. SDK applications run without the server.
 
 ### Versioned C ABI and generated SDKs
 
-The C ABI is at version 4.0, with 491 registered operations and 491 published request schemas. The SDKs are generated by [`sdks/generator/generate.py`](https://github.com/ish-harness/ish-harness/blob/main/sdks/generator/generate.py) from specs the Rust core publishes.
+The C ABI is at version 5.0, with 484 registered operations and 484 published request schemas. The SDKs are generated by [`sdks/generator/generate.py`](https://github.com/ish-harness/ish-harness/blob/main/sdks/generator/generate.py) from specs the Rust core publishes.
 
 | SDK | Binding to `libish_core` | Generated |
 | --- | --- | --- |
-| Rust | native crate | not applicable |
-| Python | `ctypes` kernel | public layer generated; no PyO3 |
-| TypeScript | `koffi` kernel | sources generated; no Node-API |
-| Go | `cgo` | everything except a small kernel |
-| C# | P/Invoke | everything except a small kernel |
-| Java | Foreign Function & Memory API | everything except a small kernel |
+| Rust | native crate | everything |
+| Python | `ctypes` | everything; no PyO3 |
+| TypeScript | `koffi` | everything; no Node-API |
+| Go | `cgo` | everything |
+| C# | P/Invoke | everything |
+| Java | Foreign Function & Memory API | everything |
 
 ### Conformance
 
@@ -259,51 +222,51 @@ See the [Control Plane guide](https://ish-harness.github.io/docs/integrations/co
 
 The same control plane is built into `libish_core` (the default-on `server` cargo feature of `ish-core`). An SDK application can run it in-process on Rust-owned threads without building the binary.
 
-- Operations: `control_plane.start`, `control_plane.status`, and `control_plane.stop`, wrapped by the generated `ControlPlaneServer` facade in every SDK.
-- Admin key: at least 32 characters. Pass `admin_api_key` or set `ISH_ADMIN_API_KEY`. With neither, Rust generates a random 64-character key for this server and returns it (`admin_api_key` in the start response; the facade's `admin_api_key` / `adminApiKey` / `AdminApiKey`).
-- Port 0 binds a free port; the facade reports the bound `url` and `address`.
+- Operations: `control_plane.start`, `control_plane.status`, and `control_plane.stop`, wrapped by the generated `ControlPlaneServer` in every SDK.
+- Admin key: at least 32 characters. Pass `admin_api_key` or set `ISH_ADMIN_API_KEY`. With neither, Rust generates a random 64-character key for this server and returns it (`admin_api_key` in the start response).
+- Port 0 binds a free port; `status()` reports the bound address.
 - A library built with `--no-default-features` keeps the operations and fails them with code `feature_disabled`.
 
 #### Python
 
 ```python
-import ish
+from ish import ControlPlaneServer
 
-client = ish.IshClient.open(ish.ClientOptions())
-server = ish.ControlPlaneServer.create(client, ish.ControlPlaneStartRequest(port=0, database_path="control.sqlite3"))
-print(server.url, server.status(ish.ControlPlaneStatusRequest()).running)
+server = ControlPlaneServer(port=0, database_path="control.sqlite3")
+print(server.status().running)
 server.close()
-client.close()
 ```
 
 #### TypeScript
 
 ```typescript
-import { ControlPlaneServer, IshClient } from "ish-harness";
+import { ControlPlaneServer } from "ish-harness";
 
-const client = IshClient.open({});
-const server = ControlPlaneServer.create(client, { port: 0, database_path: "control.sqlite3" });
-console.log(server.url, server.status({}).running);
+const server = new ControlPlaneServer({ port: 0, database_path: "control.sqlite3" });
+console.log(server.status().running);
 server.close();
-client.close();
 ```
 
 #### Go
 
-`client` comes from `ish.NewIshClient`:
-
 ```go
-port := int64(0)
-server, err := ish.ControlPlaneServer{}.Create(client, ish.ControlPlaneStartRequest{Port: &port})
-if err != nil {
-	panic(err)
+package main
+
+import (
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+)
+
+func main() {
+	server := &ish.ControlPlaneServer{Port: new(0)}
+	defer server.Close()
+	status, err := server.Status()
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(status.Running)
 }
-defer server.Close()
-status, err := server.Status(ish.ControlPlaneStatusRequest{})
-if err != nil {
-	panic(err)
-}
-fmt.Println(server.Url(), status.Running, status.UptimeSeconds)
 ```
 
 #### C#
@@ -311,17 +274,30 @@ fmt.Println(server.Url(), status.Running, status.UptimeSeconds)
 ```csharp
 using Ish.Harness;
 
-using var ish = IshClient.Open(new ClientOptions());
-using var server = ControlPlaneServer.Create(ish, new ControlPlaneStartRequest { Port = 0 });
-Console.WriteLine($"{server.Url} running={server.Status(new ControlPlaneStatusRequest()).Running}");
+using var server = new ControlPlaneServer { Port = 0 };
+Console.WriteLine(server.Status().Running);
 ```
 
 #### Java
 
 ```java
-try (IshClient ish = IshClient.open(new ClientOptions());
-     ControlPlaneServer server = ControlPlaneServer.create(ish, new ControlPlaneStartRequest().withPort(0L))) {
-    System.out.println(server.getUrl() + " running=" + server.status(new ControlPlaneStatusRequest()).getRunning());
+import io.github.ishharness.*;
+
+try (var server = new ControlPlaneServer().withPort(0)) {
+    System.out.println(server.status().getRunning());
+}
+```
+
+#### Rust
+
+```rust
+use ish_harness::errors::Error;
+use ish_harness::ControlPlaneServer;
+
+fn main() -> Result<(), Error> {
+    let server = ControlPlaneServer::new().port(0);
+    println!("{:?}", server.status()?);
+    Ok(())
 }
 ```
 

@@ -1,7 +1,7 @@
 package main
 
 // restored_cases.go runs the restored-surface conformance cases (u-surface B1): every behaviour is one Rust operation
-// (or a field of one); the data-policy engine operations go through DataPlanePolicy with a host policy engine.
+// (or a field of one); the data-policy engine operations run on the policy handle with a host policy engine.
 
 import (
 	"encoding/json"
@@ -10,8 +10,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
-
-	gen "github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
 // typed decodes a JSON request literal into a generated request type.
@@ -135,7 +133,7 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (map[string]any, 
 		return map[string]any{"tool": described["tool"], "name_only_tool": nameOnly["tool"],
 			"empty_name_code": codeOf(tool(map[string]any{"name": ""}))}, nil
 	case "mailbox_stats_fields":
-		mailbox, err := create("events.mailbox.create", map[string]any{"max_queue_messages": 2, "overflow_policy": "DropOldest"})
+		mailbox, err := create("events.mailbox.create", map[string]any{"max_queue_messages": 2, "overflow_policy": "drop_oldest"})
 		if err != nil {
 			return nil, err
 		}
@@ -302,9 +300,8 @@ func restoredDataPolicyEngine(client *IshClient, create func(string, map[string]
 		return nil, err
 	}
 	probe := func(answer func(map[string]any) any) *c_engineProbe { return &c_engineProbe{answer: answer} }
-	facade := gen.DataPlanePolicy{}.Attach(client.c, policy)
 	withEngine := func(op string, payload map[string]any, engine *c_engineProbe) (map[string]any, error) {
-		return c_invokeWithEngine(facade, op, payload, engine)
+		return c_invokeWithEngine(op, payload, engine)
 	}
 	check := map[string]any{"handle": policy, "agent_name": "worker", "source_tool": "fetch", "target_tool": "summarize", "payload": "hello"}
 	without, err := withEngine("data_policy.engine.check", check, nil)

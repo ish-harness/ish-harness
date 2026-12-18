@@ -38,6 +38,41 @@ pub fn resolve_provider(
     }
 }
 
+/// The provider prefixes of a `provider:name` model string, and the provider each one names. `openai` is the OpenAI chat wire
+/// (the Responses wire when `base_url` names it, as for an unprefixed name); the others are the provider names themselves.
+const MODEL_PREFIXES: [&str; 5] = [
+    "openai",
+    "openai_chat",
+    "openai_responses",
+    "anthropic",
+    "gemini",
+];
+
+/// Parse a model string: `provider:name` (a prefix from [`MODEL_PREFIXES`]) or a bare name whose provider is inferred from the
+/// name and `base_url` ([`infer_provider`]). Returns the provider and the model name without the prefix. Any other text before a
+/// colon is part of the name (`llama3:8b`).
+pub fn parse_model_string<'a>(
+    model: &'a str,
+    base_url: Option<&str>,
+) -> Result<(&'static str, &'a str), String> {
+    if model.trim().is_empty() {
+        return Err("model must not be empty".to_string());
+    }
+    if let Some((prefix, name)) = model.split_once(':') {
+        if MODEL_PREFIXES.contains(&prefix) {
+            if name.trim().is_empty() {
+                return Err(format!("model '{model}' names a provider but no model"));
+            }
+            let provider = match prefix {
+                "openai" => resolve_provider(None, "gpt", base_url)?,
+                other => resolve_provider(Some(other), name, base_url)?,
+            };
+            return Ok((provider, name));
+        }
+    }
+    Ok((infer_provider(model, base_url), model))
+}
+
 /// The environment variables that point a provider's calls at another endpoint, in lookup order.
 pub fn base_url_env_names(provider: &str) -> &'static [&'static str] {
     match provider {
@@ -267,6 +302,38 @@ mod tests {
             "openai_chat"
         );
         assert!(super::resolve_provider(Some("other"), "model", None).is_err());
+    }
+
+    #[test]
+    fn a_model_string_is_a_provider_prefix_and_a_name_or_a_bare_name() {
+        use super::parse_model_string;
+        assert_eq!(
+            parse_model_string("openai:gpt-4o", None).unwrap(),
+            ("openai_chat", "gpt-4o")
+        );
+        assert_eq!(
+            parse_model_string("openai:gpt-4o", Some("https://x/v1/responses")).unwrap(),
+            ("openai_responses", "gpt-4o")
+        );
+        assert_eq!(
+            parse_model_string("anthropic:claude-sonnet", None).unwrap(),
+            ("anthropic", "claude-sonnet")
+        );
+        assert_eq!(
+            parse_model_string("gemini:gemini-2.5-pro", None).unwrap().0,
+            "gemini"
+        );
+        assert_eq!(
+            parse_model_string("claude-3-7-sonnet", None).unwrap(),
+            ("anthropic", "claude-3-7-sonnet")
+        );
+        // A colon after something that is not a provider belongs to the name.
+        assert_eq!(
+            parse_model_string("llama3:8b", None).unwrap(),
+            ("openai_chat", "llama3:8b")
+        );
+        assert!(parse_model_string("anthropic:", None).is_err());
+        assert!(parse_model_string(" ", None).is_err());
     }
 
     #[test]

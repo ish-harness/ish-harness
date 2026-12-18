@@ -301,7 +301,17 @@ pub(super) fn dispatch(
 
     Some((|| match op {
         "sandbox.create" => {
-            let root = args.get("root_dir").and_then(|v| v.as_str()).unwrap_or(".");
+            let root = match args.get("root_dir") {
+                None | Some(Value::Null) => ".",
+                Some(Value::String(root)) => root.as_str(),
+                Some(_) => return Err(super::invalid_argument("root_dir must be a string")),
+            };
+            // The root is a directory (created when missing); a file there is the caller's mistake.
+            if std::path::Path::new(root).is_file() {
+                return Err(super::invalid_argument(format!(
+                    "root_dir must be a directory, but '{root}' is a file"
+                )));
+            }
             // Settings for the commands this sandbox's agent tools run; unset keeps Rust's
             // default (a 30 second timeout, no CPU or memory limit; 0 also means no limit).
             let defaults = crate::sandbox::SandboxCommandDefaults {
@@ -677,7 +687,8 @@ pub(super) fn dispatch(
                 .sandbox_execution
                 .get(h)
                 .map(|entry| entry.value().clone())
-                .unwrap_or_default();
+                .unwrap_or_default()
+                .with_call_overrides(args)?;
             let command = args.get("command").and_then(Value::as_str).unwrap_or("");
             let timeout_seconds = args
                 .get("timeout")
@@ -795,6 +806,32 @@ impl SandboxExecution {
             kernel_isolation: optional_bool(args, "kernel_isolation")?.unwrap_or(false),
             network: optional_bool(args, "network")?.unwrap_or(false),
         })
+    }
+
+    /// These settings with the per-call ones of one `sandbox.execute` request laid over them: the members
+    /// `sandbox.create` takes (`max_cpu_seconds`, `max_memory_bytes`, `process_sandbox`, `strict_cpu`,
+    /// `strict_memory`, `kernel_isolation`, `network`), each replacing the sandbox's own when present.
+    fn with_call_overrides(&self, args: &Value) -> Result<Self, String> {
+        let mut settings = self.clone();
+        if let Some(value) = optional_bool(args, "process_sandbox")? {
+            settings.process_sandbox = value;
+        }
+        if let Some(value) = optional_nonnegative_u64(args, "max_cpu_seconds", None)? {
+            settings.max_cpu_seconds = Some(value);
+        }
+        if let Some(value) = optional_nonnegative_u64(args, "max_memory_bytes", None)? {
+            settings.max_memory_bytes = Some(value);
+        }
+        if let Some(value) = optional_bool(args, "strict_cpu")? {
+            settings.strict_cpu = Some(value);
+        }
+        if let Some(value) = optional_bool(args, "strict_memory")? {
+            settings.strict_memory = Some(value);
+        }
+        if let Some(value) = optional_bool(args, "kernel_isolation")? {
+            settings.kernel_isolation = value;
+        }
+        Ok(settings)
     }
 
     /// The limits of each command. With `process_sandbox`, an unset limit is Rust's process

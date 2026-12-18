@@ -41,7 +41,7 @@ LANG_OF_SDK = {sdk: sdk for sdk in SDKS}
 KERNEL_FILES = {
     "go": "sdks/go/internal/native/*",
     "csharp": "sdks/csharp/native/*.cs",
-    "java": "sdks/java/src/main/java/io/github/ishharness/Kernel.java",
+    "java": "sdks/java/src/main/java/io/github/ishharness/internal/Kernel.java",
     "python": "sdks/python/src/ish/_kernel.py",
     "typescript": "sdks/typescript/src/native.ts",
     "rust": "crates/ish-harness/src/runtime.rs",

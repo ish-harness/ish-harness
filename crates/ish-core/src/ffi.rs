@@ -274,6 +274,7 @@ use uuid::Uuid;
 
 #[cfg(test)]
 mod absent_equals_null_tests;
+mod agent_definition;
 mod agent_host_facts;
 mod agent_request;
 #[cfg(test)]
@@ -310,6 +311,7 @@ mod persistence_snapshots;
 mod pin;
 mod portable_helpers;
 mod pump;
+mod required_members;
 mod runner_registers;
 pub use pump::{
     ish_ffi_pump_create, ish_ffi_pump_next, ish_ffi_pump_release, ish_ffi_pump_route,
@@ -317,11 +319,14 @@ pub use pump::{
 };
 #[cfg(test)]
 mod portable_helpers_tests;
+#[cfg(test)]
+mod rust_ops_tests;
 mod sandbox_fs;
 mod server_host;
 mod ssrf;
 mod storage_rules;
 mod stream;
+mod unset_members;
 mod workflow;
 mod workflow_graph;
 use handles::close_registered_handle;
@@ -470,10 +475,10 @@ pub(crate) const DEFAULT_AGENT_NAME: &str = "agent";
 /// The delegation depth bound Rust uses when a host leaves `max_depth` unset.
 pub(crate) const DEFAULT_MAX_DELEGATION_DEPTH: i64 = 3;
 
-/// The agent name an options object resolves to: its non-empty `agent_name`, else [`DEFAULT_AGENT_NAME`].
+/// The agent name an options object resolves to: its non-empty `name`, else [`DEFAULT_AGENT_NAME`].
 pub(crate) fn resolved_agent_name(options: &Value) -> &str {
     options
-        .get("agent_name")
+        .get("name")
         .and_then(Value::as_str)
         .filter(|name| !name.is_empty())
         .unwrap_or(DEFAULT_AGENT_NAME)
@@ -592,8 +597,7 @@ fn model_output_limit(config: Option<&Value>) -> Option<u64> {
 /// same descriptions through `prompt.assemble`, retain that prompt as-is.
 pub fn prepare_agent_system_prompt(args: &Value) -> String {
     let mut prompt = args
-        .get("system_prompt")
-        .or_else(|| args.get("instructions"))
+        .get("instructions")
         .and_then(Value::as_str)
         .unwrap_or(crate::engine::DEFAULT_AGENT_SYSTEM_PROMPT)
         .to_string();
@@ -839,10 +843,18 @@ pub(crate) fn operation_tool_result_text(
     data: &Value,
 ) -> Result<String, String> {
     match field {
+        // A string, or a list of strings joined with ", " (a file listing).
         Some(field) => data
             .get(field)
-            .and_then(Value::as_str)
-            .map(str::to_string)
+            .and_then(|value| match value {
+                Value::String(text) => Some(text.clone()),
+                Value::Array(items) => items
+                    .iter()
+                    .map(|item| item.as_str().map(str::to_owned))
+                    .collect::<Option<Vec<_>>>()
+                    .map(|items| items.join(", ")),
+                _ => None,
+            })
             .ok_or_else(|| format!("Core tool operation omitted text result field '{field}'")),
         None => Ok(data.to_string()),
     }
@@ -1547,7 +1559,7 @@ pub fn plan_agent_run(
     if let Some(object) = request.as_object_mut() {
         object.insert("tools".into(), planned["tools"].clone());
         object.insert("subagents".into(), planned["subagents"].clone());
-        object.insert("system_prompt".into(), planned["system_prompt"].clone());
+        object.insert("instructions".into(), planned["instructions"].clone());
         // The planned tools already carry the workflows (entity type `workflow`).
         object.remove("workflows");
     }
@@ -1581,7 +1593,7 @@ pub fn plan_agent_run(
         }
     }
     let agent_name = request
-        .get("agent_name")
+        .get("name")
         .and_then(Value::as_str)
         .unwrap_or(DEFAULT_AGENT_NAME);
     let delegation = crate::engine::subagents::run_delegation_state(
@@ -1996,8 +2008,8 @@ mod host_tool_callback_tests {
             normalize_agent_request(&json!({"model": {"name": "gpt-4o-mini", "temperature": 0.1}}))
                 .unwrap();
         assert_eq!(configured["model"]["temperature"], json!(0.1));
-        // the published schema says the same: every model-configuration field of agent.run takes a model name or a
-        // model configuration (the draft model also the host flag), and nothing else
+        // the published schema says the same: `model` is the model string and `model_config` the full configuration (never the
+        // string); the draft model takes a model name or a model configuration (and the host flag), and nothing else
         let validate = |field: &str, value: Value| -> bool {
             let request = json!({"operation": "agent.run", "payload": {field: value}});
             let envelope: Value = serde_json::from_str(&crate::ffi::ish_invoke_json(
@@ -2007,12 +2019,24 @@ mod host_tool_callback_tests {
             .unwrap();
             envelope["data"]["valid"] == json!(true)
         };
-        for field in ["model", "speculative_draft_model"] {
-            for value in [json!("gpt-4o-mini"), json!({"name": "gpt-4o-mini"})] {
-                assert!(validate(field, value.clone()), "{field}: {value}");
-            }
-            assert!(!validate(field, json!(7)), "{field}: 7");
+        assert!(validate("model", json!("openai:gpt-4o-mini")));
+        assert!(
+            !validate("model", json!({"name": "gpt-4o-mini"})),
+            "model is the string"
+        );
+        assert!(!validate("model", json!(7)));
+        assert!(validate("model_config", json!({"name": "gpt-4o-mini"})));
+        assert!(
+            !validate("model_config", json!("gpt-4o-mini")),
+            "model_config is the full form"
+        );
+        for value in [json!("gpt-4o-mini"), json!({"name": "gpt-4o-mini"})] {
+            assert!(
+                validate("speculative_draft_model", value.clone()),
+                "{value}"
+            );
         }
+        assert!(!validate("speculative_draft_model", json!(7)));
         assert!(validate("speculative_draft_model", json!({"host": true})));
     }
 
@@ -2040,6 +2064,10 @@ mod host_tool_callback_tests {
                     if def.get("x-ish-string-shorthand").is_none() {
                         continue;
                     }
+                    // `model_config` is the full form beside the `model` string (rule 7): it deliberately takes no string.
+                    if op == "agent.run" && name == "model_config" {
+                        continue;
+                    }
                     fields.push(format!("{op}.{name}"));
                     let strings = prop["anyOf"].as_array().into_iter().flatten();
                     assert!(
@@ -2049,7 +2077,6 @@ mod host_tool_callback_tests {
                 }
             }
         }
-        assert!(fields.contains(&"agent.run.model".to_owned()), "{fields:?}");
         assert!(
             fields.contains(&"agent.run.speculative_draft_model".to_owned()),
             "{fields:?}"
@@ -2509,6 +2536,60 @@ impl JsonOperationTool {
                     .map(str::to_string),
             ))
         }
+    }
+}
+
+/// A `bytes` member of a request (rule 27): standard-alphabet base64 text. `None` when absent or null;
+/// anything else is `invalid_argument`.
+pub(crate) fn bytes_member(args: &Value, name: &str) -> Result<Option<Vec<u8>>, String> {
+    use base64::Engine as _;
+    match args.get(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) => base64::engine::general_purpose::STANDARD
+            .decode(text)
+            .map(Some)
+            .map_err(|error| invalid_argument(format!("{name} must be standard base64: {error}"))),
+        Some(_) => Err(invalid_argument(format!("{name} must be a base64 string"))),
+    }
+}
+
+/// A `bytes` member of a response: standard-alphabet base64 text.
+pub(crate) fn bytes_json(bytes: &[u8]) -> Value {
+    use base64::Engine as _;
+    Value::String(base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
+/// A mailbox found by handle: the one handle kind covers the in-memory mailbox and the durable one
+/// (`events.mailbox.create` with a `path`).
+enum MailboxRef<'a> {
+    Bounded(dashmap::mapref::one::Ref<'a, String, BoundedMailbox>),
+    Durable(dashmap::mapref::one::Ref<'a, String, SqliteMailbox>),
+}
+
+fn mailbox_ref<'a>(
+    reg: &'a handles::UniversalHandleRegistry,
+    handle: &str,
+) -> Result<MailboxRef<'a>, String> {
+    if let Some(mailbox) = reg.mailboxes.get(handle) {
+        return Ok(MailboxRef::Bounded(mailbox));
+    }
+    reg.durable_mailboxes
+        .get(handle)
+        .map(MailboxRef::Durable)
+        .ok_or_else(|| "Invalid mailbox handle".to_string())
+}
+
+/// The durable mailbox behind `handle`: `claim` and `ack` need the leases only a mailbox created with a
+/// `path` has.
+fn durable_mailbox<'a>(
+    reg: &'a handles::UniversalHandleRegistry,
+    handle: &str,
+) -> Result<dashmap::mapref::one::Ref<'a, String, SqliteMailbox>, String> {
+    match mailbox_ref(reg, handle)? {
+        MailboxRef::Durable(mailbox) => Ok(mailbox),
+        MailboxRef::Bounded(_) => Err(invalid_argument(
+            "claim and ack need a durable mailbox: create the mailbox with a path",
+        )),
     }
 }
 
@@ -3775,6 +3856,11 @@ fn run_agent(
     host_model_callbacks: Option<(IshModelCallCallback, IshModelResultFreeCallback, usize)>,
     extras: HostRunExtras,
 ) -> Result<Value, String> {
+    // The agent definition is checked once, here (aliases, host members, model, tool parameters); the string members become
+    // handles the run owns and releases when it ends.
+    let mut prepared = agent_definition::prepare_agent_request(args)?;
+    let _resources = agent_definition::RunResources::acquire(&mut prepared)?;
+    let args = &prepared;
     if let Some(value) = args
         .get("approved_actions")
         .filter(|value| !value.is_null())
@@ -3959,7 +4045,7 @@ fn run_agent(
     }
     .min(256) as usize;
     let agent_name = args
-        .get("agent_name")
+        .get("name")
         .and_then(Value::as_str)
         .unwrap_or(DEFAULT_AGENT_NAME)
         .to_string();
@@ -4537,6 +4623,9 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
             }
         }
     }
+    if let Err(error) = required_members::require(op, &args) {
+        return error_envelope(error).to_string();
+    }
     let reg = global_registry();
 
     let res: Result<Value, String> = match agent_request::dispatch(op, &args, reg)
@@ -4808,7 +4897,12 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
                             "descriptors[{index}] requires a non-empty name"
                         )));
                     }
-                    tools.push(complete_tool_descriptor(descriptor.clone()));
+                    let mut descriptor = descriptor.clone();
+                    agent_definition::expand_tool_parameters(
+                        &mut descriptor,
+                        &format!("descriptors[{index}]"),
+                    )?;
+                    tools.push(complete_tool_descriptor(descriptor));
                 }
                 Ok(json!({ "tools": tools }))
             }
@@ -5049,17 +5143,9 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
                     .object_tables
                     .get(handle)
                     .ok_or("Invalid object table handle")?;
-                let bytes = match args.get("bytes").and_then(Value::as_array) {
-                    Some(bytes) => bytes
-                        .iter()
-                        .map(|v| {
-                            v.as_u64()
-                                .and_then(|n| u8::try_from(n).ok())
-                                .ok_or_else(|| {
-                                    "bytes must contain values from 0 to 255".to_string()
-                                })
-                        })
-                        .collect::<Result<Vec<_>, _>>()?,
+                // `data` (base64 bytes) wins over `text`; one of them is required.
+                let bytes = match bytes_member(&args, "data")? {
+                    Some(bytes) => bytes,
                     None => args
                         .get("text")
                         .and_then(Value::as_str)
@@ -5080,7 +5166,7 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
                 let text = bytes
                     .as_ref()
                     .and_then(|payload| String::from_utf8(payload.clone()).ok());
-                Ok(json!({"bytes": bytes, "text": text}))
+                Ok(json!({"data": bytes.as_deref().map(bytes_json), "text": text}))
             }
             "data.object.get_str" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
@@ -5156,17 +5242,9 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
                     .blob_tables
                     .get(handle)
                     .ok_or("Invalid blob table handle")?;
-                let bytes = match args.get("bytes").and_then(Value::as_array) {
-                    Some(bytes) => bytes
-                        .iter()
-                        .map(|v| {
-                            v.as_u64()
-                                .and_then(|n| u8::try_from(n).ok())
-                                .ok_or_else(|| {
-                                    "bytes must contain values from 0 to 255".to_string()
-                                })
-                        })
-                        .collect::<Result<Vec<_>, _>>()?,
+                // `data` (base64 bytes) wins over `text`; one of them is required.
+                let bytes = match bytes_member(&args, "data")? {
+                    Some(bytes) => bytes,
                     None => args
                         .get("text")
                         .and_then(Value::as_str)
@@ -5195,7 +5273,7 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
                 let bytes = table
                     .get(reference)
                     .ok_or_else(|| coded_error("blob_not_found", "Blob reference not found"))?;
-                Ok(json!({"bytes": bytes, "text": String::from_utf8(bytes).ok()}))
+                Ok(json!({"data": bytes_json(&bytes), "text": String::from_utf8(bytes).ok()}))
             }
             "data.blob.delete" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
@@ -5263,105 +5341,174 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
                     .blob_tables
                     .get(handle)
                     .ok_or("Invalid blob table handle")?;
-                table.clear();
+                // Deletes everything: the cache, the index and the files on disk.
+                table.purge_all();
                 Ok(json!({"cleared": true}))
             }
             "events.mailbox.create" => {
                 let defaults = FlowControlQuota::default();
+                // A rejected limit is the caller's argument: `invalid_argument`.
+                let limit = |field: &str, default: usize| {
+                    crate::storage::mailbox::parse_flow_control_limit(
+                        field,
+                        args.get(field),
+                        default,
+                    )
+                    .map_err(invalid_argument)
+                };
                 let quota = FlowControlQuota {
-                    max_queue_messages: crate::storage::mailbox::parse_flow_control_limit(
-                        "max_queue_messages",
-                        args.get("max_queue_messages"),
-                        defaults.max_queue_messages,
-                    )?,
-                    max_queue_bytes: crate::storage::mailbox::parse_flow_control_limit(
-                        "max_queue_bytes",
-                        args.get("max_queue_bytes"),
-                        defaults.max_queue_bytes,
-                    )?,
-                    max_message_bytes: crate::storage::mailbox::parse_flow_control_limit(
-                        "max_message_bytes",
-                        args.get("max_message_bytes"),
-                        defaults.max_message_bytes,
-                    )?,
-                    max_tenant_backlog_bytes: crate::storage::mailbox::parse_flow_control_limit(
+                    max_queue_messages: limit("max_queue_messages", defaults.max_queue_messages)?,
+                    max_queue_bytes: limit("max_queue_bytes", defaults.max_queue_bytes)?,
+                    max_message_bytes: limit("max_message_bytes", defaults.max_message_bytes)?,
+                    max_tenant_backlog_bytes: limit(
                         "max_tenant_backlog_bytes",
-                        args.get("max_tenant_backlog_bytes"),
                         defaults.max_tenant_backlog_bytes,
                     )?,
                 };
-                let policy = match args
-                    .get("overflow_policy")
-                    .and_then(Value::as_str)
-                    .unwrap_or("DropOldest")
-                {
-                    "DropNewest" => EventOverflowPolicy::DropNewest,
-                    "Reject" => EventOverflowPolicy::Reject,
-                    "Block" => EventOverflowPolicy::Block,
-                    _ => EventOverflowPolicy::DropOldest,
-                };
                 let quota_echo = quota_json(&quota);
                 let id = next_handle("mailbox");
-                let mailbox = match args.get("tenant_id").and_then(Value::as_str) {
-                    Some(tenant_id) => BoundedMailbox::new_for_tenant(quota, policy, tenant_id),
-                    None => BoundedMailbox::new(quota, policy),
-                };
-                reg.mailboxes.insert(id.clone(), mailbox);
-                Ok(json!({"handle": id, "quota": quota_echo}))
+                // One mailbox kind: a `path` makes it durable (a SQLite file that survives restarts).
+                match args.get("path") {
+                    None | Some(Value::Null) => {
+                        if args.get("sqlite_synchronous").is_some_and(|v| !v.is_null()) {
+                            return Err(invalid_argument(
+                                "sqlite_synchronous needs a durable mailbox (set path)",
+                            ));
+                        }
+                        let policy = match args
+                            .get("overflow_policy")
+                            .and_then(Value::as_str)
+                            .unwrap_or("drop_oldest")
+                        {
+                            "drop_newest" => EventOverflowPolicy::DropNewest,
+                            "reject" => EventOverflowPolicy::Reject,
+                            "block" => EventOverflowPolicy::Block,
+                            _ => EventOverflowPolicy::DropOldest,
+                        };
+                        let mailbox = match args.get("tenant_id").and_then(Value::as_str) {
+                            Some(tenant_id) => {
+                                BoundedMailbox::new_for_tenant(quota, policy, tenant_id)
+                            }
+                            None => BoundedMailbox::new(quota, policy),
+                        };
+                        reg.mailboxes.insert(id.clone(), mailbox);
+                        Ok(
+                            json!({"handle": id, "quota": quota_echo, "sqlite_synchronous": Value::Null}),
+                        )
+                    }
+                    Some(path) => {
+                        let path = path
+                            .as_str()
+                            .filter(|path| !path.trim().is_empty())
+                            .ok_or_else(|| invalid_argument("path must be a non-empty string"))?;
+                        if args.get("overflow_policy").is_some_and(|v| !v.is_null()) {
+                            return Err(invalid_argument(
+                                "overflow_policy applies to an in-memory mailbox; a durable mailbox keeps every message",
+                            ));
+                        }
+                        // Unset keeps Rust's default SQLite synchronous setting (FULL).
+                        let synchronous =
+                            overrides::sqlite_synchronous(&args, "sqlite_synchronous")?;
+                        let mailbox = match args.get("tenant_id").and_then(Value::as_str) {
+                            Some(tenant_id) => SqliteMailbox::open_for_tenant_with_synchronous(
+                                path,
+                                quota,
+                                tenant_id,
+                                synchronous,
+                            ),
+                            None => SqliteMailbox::open_with_synchronous(path, quota, synchronous),
+                        }
+                        .map_err(|e| e.to_string())?;
+                        let sqlite_synchronous =
+                            mailbox.sqlite_synchronous().map_err(|e| e.to_string())?;
+                        reg.durable_mailboxes.insert(id.clone(), mailbox);
+                        Ok(
+                            json!({"handle": id, "quota": quota_echo, "sqlite_synchronous": sqlite_synchronous}),
+                        )
+                    }
+                }
             }
             "events.mailbox.send" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let mailbox = reg.mailboxes.get(handle).ok_or("Invalid mailbox handle")?;
-                let class = match args
-                    .get("message_class")
-                    .and_then(Value::as_str)
-                    .unwrap_or("BestEffortTelemetry")
-                {
-                    "OrdinaryNotifications" => MessageClass::OrdinaryNotifications,
-                    "WorkflowStateTransitions" => MessageClass::WorkflowStateTransitions,
-                    "DurableMailboxMessages" => MessageClass::DurableMailboxMessages,
-                    _ => MessageClass::BestEffortTelemetry,
-                };
                 let topic = args.get("topic").and_then(Value::as_str).unwrap_or("");
-                let payload = args.get("payload").cloned().unwrap_or(Value::Null);
-                let payload = encode_mailbox_payload(&payload);
-                let sequence = mailbox
-                    .send(class, topic, &payload)
-                    .map_err(|e| e.to_string())?;
+                let payload = encode_mailbox_payload(args.get("payload").unwrap_or(&Value::Null));
+                let class = args.get("message_class").and_then(Value::as_str);
+                let sequence = match mailbox_ref(reg, handle)? {
+                    MailboxRef::Bounded(mailbox) => {
+                        let class = match class.unwrap_or("best_effort_telemetry") {
+                            "ordinary_notifications" => MessageClass::OrdinaryNotifications,
+                            "workflow_state_transitions" => MessageClass::WorkflowStateTransitions,
+                            "durable_mailbox_messages" => MessageClass::DurableMailboxMessages,
+                            _ => MessageClass::BestEffortTelemetry,
+                        };
+                        mailbox
+                            .send(class, topic, &payload)
+                            .map_err(|e| e.to_string())?
+                    }
+                    MailboxRef::Durable(mailbox) => {
+                        if class.is_some_and(|class| class != "durable_mailbox_messages") {
+                            return Err(invalid_argument(
+                                "a durable mailbox sends DurableMailboxMessages only; leave message_class unset",
+                            ));
+                        }
+                        mailbox.send(topic, &payload).map_err(|e| e.to_string())?
+                    }
+                };
                 Ok(json!({"sequence": sequence}))
             }
             "events.mailbox.pop" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let mailbox = reg.mailboxes.get(handle).ok_or("Invalid mailbox handle")?;
-                Ok(json!({"message": mailbox.pop()}))
+                match mailbox_ref(reg, handle)? {
+                    MailboxRef::Bounded(mailbox) => Ok(json!({"message": mailbox.pop()})),
+                    MailboxRef::Durable(mailbox) => {
+                        Ok(json!({"message": mailbox.pop().map_err(|e| e.to_string())?}))
+                    }
+                }
             }
             "events.mailbox.stats" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let mailbox = reg.mailboxes.get(handle).ok_or("Invalid mailbox handle")?;
-                // One snapshot of the queue: len, is_empty and current_bytes always agree.
-                let (len, current_bytes) = mailbox.stats();
-                Ok(json!({
-                    "len": len,
-                    "is_empty": len == 0,
-                    "current_bytes": current_bytes,
-                    "quota": quota_json(&mailbox.quota),
-                    "overflow_policy": format!("{:?}", mailbox.overflow_policy),
-                }))
+                match mailbox_ref(reg, handle)? {
+                    MailboxRef::Bounded(mailbox) => {
+                        // One snapshot of the queue: len, is_empty and current_bytes always agree.
+                        let (len, current_bytes) = mailbox.stats();
+                        Ok(json!({
+                            "len": len,
+                            "is_empty": len == 0,
+                            "current_bytes": current_bytes,
+                            "quota": quota_json(&mailbox.quota),
+                            "overflow_policy": serde_json::to_value(mailbox.overflow_policy).unwrap_or(Value::Null),
+                        }))
+                    }
+                    MailboxRef::Durable(mailbox) => {
+                        let len = mailbox.len().map_err(|e| e.to_string())?;
+                        Ok(json!({
+                            "len": len,
+                            "is_empty": len == 0,
+                            "current_bytes": mailbox.current_bytes().map_err(|e| e.to_string())?,
+                            "quota": quota_json(mailbox.quota()),
+                            "overflow_policy": Value::Null,
+                        }))
+                    }
+                }
             }
             "events.mailbox.delivery_gaps" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let mailbox = reg.mailboxes.get(handle).ok_or("Invalid mailbox handle")?;
-                Ok(json!({"delivery_gaps": mailbox.drain_delivery_gaps()}))
+                let gaps = match mailbox_ref(reg, handle)? {
+                    MailboxRef::Bounded(mailbox) => mailbox.drain_delivery_gaps(),
+                    // A durable mailbox keeps every message (nothing is dropped), so it has no gaps.
+                    MailboxRef::Durable(_) => Vec::new(),
+                };
+                Ok(json!({"delivery_gaps": gaps}))
             }
             "events.mailbox.telemetry_tags" => {
                 let class = match args
                     .get("message_class")
                     .and_then(Value::as_str)
-                    .unwrap_or("BestEffortTelemetry")
+                    .unwrap_or("best_effort_telemetry")
                 {
-                    "OrdinaryNotifications" => MessageClass::OrdinaryNotifications,
-                    "WorkflowStateTransitions" => MessageClass::WorkflowStateTransitions,
-                    "DurableMailboxMessages" => MessageClass::DurableMailboxMessages,
+                    "ordinary_notifications" => MessageClass::OrdinaryNotifications,
+                    "workflow_state_transitions" => MessageClass::WorkflowStateTransitions,
+                    "durable_mailbox_messages" => MessageClass::DurableMailboxMessages,
                     _ => MessageClass::BestEffortTelemetry,
                 };
                 let status = match args
@@ -5377,85 +5524,9 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
                 let tags = BoundedMailbox::static_telemetry_tags(class, status);
                 Ok(json!({"tags": {"event_class": tags[0].1, "status": tags[1].1}}))
             }
-            "events.durable_mailbox.open" => {
-                let path = args
-                    .get("path")
-                    .and_then(Value::as_str)
-                    .filter(|path| !path.trim().is_empty())
-                    .ok_or("path must be a non-empty string")?;
-                let defaults = FlowControlQuota::default();
-                let read_limit = |name: &str, default: usize| -> Result<usize, String> {
-                    match args.get(name) {
-                        None => Ok(default),
-                        Some(value) => value
-                            .as_u64()
-                            .and_then(|number| usize::try_from(number).ok())
-                            .ok_or_else(|| {
-                                invalid_argument(format!(
-                                    "{name} must be a non-negative integer in range"
-                                ))
-                            }),
-                    }
-                };
-                let quota = FlowControlQuota {
-                    max_queue_messages: read_limit(
-                        "max_queue_messages",
-                        defaults.max_queue_messages,
-                    )?,
-                    max_queue_bytes: read_limit("max_queue_bytes", defaults.max_queue_bytes)?,
-                    max_message_bytes: read_limit("max_message_bytes", defaults.max_message_bytes)?,
-                    max_tenant_backlog_bytes: read_limit(
-                        "max_tenant_backlog_bytes",
-                        defaults.max_tenant_backlog_bytes,
-                    )?,
-                };
-                let quota_echo = quota_json(&quota);
-                // Unset keeps Rust's default SQLite synchronous setting (FULL).
-                let synchronous = overrides::sqlite_synchronous(&args, "sqlite_synchronous")?;
-                let mailbox = match args.get("tenant_id").and_then(Value::as_str) {
-                    Some(tenant_id) => SqliteMailbox::open_for_tenant_with_synchronous(
-                        path,
-                        quota,
-                        tenant_id,
-                        synchronous,
-                    ),
-                    None => SqliteMailbox::open_with_synchronous(path, quota, synchronous),
-                }
-                .map_err(|e| e.to_string())?;
-                let sqlite_synchronous = mailbox.sqlite_synchronous().map_err(|e| e.to_string())?;
-                let handle = next_handle("durable_mailbox");
-                reg.durable_mailboxes.insert(handle.clone(), mailbox);
-                Ok(
-                    json!({"handle": handle, "quota": quota_echo, "sqlite_synchronous": sqlite_synchronous}),
-                )
-            }
-            "events.durable_mailbox.send" => {
-                let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let mailbox = reg
-                    .durable_mailboxes
-                    .get(handle)
-                    .ok_or("Invalid durable mailbox handle")?;
-                let topic = args.get("topic").and_then(Value::as_str).unwrap_or("");
-                let payload = args.get("payload").cloned().unwrap_or(Value::Null);
-                let payload = encode_mailbox_payload(&payload);
-                let sequence = mailbox.send(topic, &payload).map_err(|e| e.to_string())?;
-                Ok(json!({"sequence": sequence}))
-            }
-            "events.durable_mailbox.pop" => {
-                let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let mailbox = reg
-                    .durable_mailboxes
-                    .get(handle)
-                    .ok_or("Invalid durable mailbox handle")?;
-                let message = mailbox.pop().map_err(|e| e.to_string())?;
-                Ok(json!({"message": message}))
-            }
             "events.durable_mailbox.claim" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let mailbox = reg
-                    .durable_mailboxes
-                    .get(handle)
-                    .ok_or("Invalid durable mailbox handle")?;
+                let mailbox = durable_mailbox(reg, handle)?;
                 let lease_seconds = match args.get("lease_seconds") {
                     None => ish_data_plane::DEFAULT_LEASE_SECONDS,
                     Some(value) => value
@@ -5467,10 +5538,7 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
             }
             "events.durable_mailbox.ack" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let mailbox = reg
-                    .durable_mailboxes
-                    .get(handle)
-                    .ok_or("Invalid durable mailbox handle")?;
+                let mailbox = durable_mailbox(reg, handle)?;
                 let seq = args
                     .get("seq")
                     .and_then(Value::as_u64)
@@ -5482,20 +5550,6 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
                 Ok(
                     json!({"acknowledged": mailbox.ack(seq, lease_token).map_err(|e| e.to_string())?}),
                 )
-            }
-            "events.durable_mailbox.stats" => {
-                let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let mailbox = reg
-                    .durable_mailboxes
-                    .get(handle)
-                    .ok_or("Invalid durable mailbox handle")?;
-                let len = mailbox.len().map_err(|e| e.to_string())?;
-                Ok(json!({
-                    "len": len,
-                    "is_empty": len == 0,
-                    "current_bytes": mailbox.current_bytes().map_err(|e| e.to_string())?,
-                    "quota": quota_json(mailbox.quota())
-                }))
             }
             // 2. Permissions & Security
             "bm25.create" => {
@@ -5593,21 +5647,8 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
                     .insert(id.clone(), CycleDetector::new(max, window));
                 Ok(json!({"handle": id}))
             }
+            // The one record operation: Rust hashes the payload (callers never pass a hash).
             "cycle_detector.record" => {
-                let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let detector = reg
-                    .cycle_detectors
-                    .get(handle)
-                    .ok_or("Invalid cycle detector handle")?;
-                let name = args.get("tool_name").and_then(Value::as_str).unwrap_or("");
-                let payload_hash = args
-                    .get("payload_hash")
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                let (cycle, repeated_calls) = detector.record_and_check(name, payload_hash);
-                Ok(json!({"cycle": cycle, "repeated_calls": repeated_calls}))
-            }
-            "cycle_detector.record_event" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
                 let detector = reg
                     .cycle_detectors
@@ -5747,8 +5788,8 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
                         "exit_code": result.exit_code,
                         "timed_out": result.timed_out,
                         "output_truncated": result.output_truncated,
-                        "stdout_b64": base64::engine::general_purpose::STANDARD.encode(result.stdout),
-                        "stderr_b64": base64::engine::general_purpose::STANDARD.encode(result.stderr),
+                        "stdout": base64::engine::general_purpose::STANDARD.encode(result.stdout),
+                        "stderr": base64::engine::general_purpose::STANDARD.encode(result.stderr),
                     }))
                 }
                 #[cfg(not(feature = "wasm"))]
@@ -5817,7 +5858,7 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
             "a2a.message.route" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
                 let log = reg.a2a_logs.get(handle).ok_or("Invalid A2A log handle")?;
-                let message = ish_data_plane::protocols::validate_a2a_message(
+                let message = ish_data_plane::protocols::build_a2a_message(
                     args.get("message").unwrap_or(&Value::Null),
                 )
                 .map_err(invalid_argument)?;
@@ -5826,7 +5867,7 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
             "a2a.message.append" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
                 let log = reg.a2a_logs.get(handle).ok_or("Invalid A2A log handle")?;
-                let message = ish_data_plane::protocols::validate_a2a_message(
+                let message = ish_data_plane::protocols::build_a2a_message(
                     args.get("message").unwrap_or(&Value::Null),
                 )
                 .map_err(invalid_argument)?;
@@ -6630,15 +6671,25 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
                 serde_json::to_value(context).map_err(|error| error.to_string())
             }
             "trace.context.format" => {
-                let trace_id = args
-                    .get("trace_id")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| "trace_id is required and must be a string".to_string())?;
-                let parent_id = args
+                // The context is the trace parent `trace.context.parse` returns: its ids and flags.
+                let context = args
+                    .get("context")
+                    .and_then(Value::as_object)
+                    .ok_or_else(|| invalid_argument("trace.context.format requires context"))?;
+                let trace_id =
+                    context
+                        .get("trace_id")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| {
+                            "context.trace_id is required and must be a string".to_string()
+                        })?;
+                let parent_id = context
                     .get("parent_id")
                     .and_then(Value::as_str)
-                    .ok_or_else(|| "parent_id is required and must be a string".to_string())?;
-                let flags = args
+                    .ok_or_else(|| {
+                        "context.parent_id is required and must be a string".to_string()
+                    })?;
+                let flags = context
                     .get("trace_flags")
                     .and_then(Value::as_str)
                     .unwrap_or("01");
@@ -6647,17 +6698,28 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
                 )
             }
             "trace.context.child" => {
-                let traceparent = args
+                // The parent is a trace context (`traceparent` text and optional `tracestate`). Rust makes the
+                // child's span id unless the caller supplies one.
+                let parent = args
+                    .get("parent")
+                    .and_then(Value::as_object)
+                    .ok_or_else(|| invalid_argument("trace.context.child requires parent"))?;
+                let traceparent = parent
                     .get("traceparent")
                     .and_then(Value::as_str)
-                    .ok_or_else(|| "traceparent is required and must be a string".to_string())?;
-                let child_span_id = args
-                    .get("child_span_id")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| "child_span_id is required and must be a string".to_string())?;
-                let tracestate = args.get("tracestate").and_then(Value::as_str);
+                    .ok_or_else(|| {
+                        "parent.traceparent is required and must be a string".to_string()
+                    })?;
+                let tracestate = parent.get("tracestate").and_then(Value::as_str);
+                let child_span_id = match args.get("child_span_id") {
+                    None | Some(Value::Null) => {
+                        Uuid::new_v4().simple().to_string()[..16].to_string()
+                    }
+                    Some(Value::String(id)) => id.clone(),
+                    Some(_) => return Err(invalid_argument("child_span_id must be a string")),
+                };
                 let context = crate::interceptors::TraceContext::parse(traceparent, tracestate)
-                    .and_then(|context| context.child(child_span_id))
+                    .and_then(|context| context.child(&child_span_id))
                     .map_err(str::to_string)?;
                 serde_json::to_value(context).map_err(|error| error.to_string())
             }
@@ -7190,7 +7252,11 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
     };
 
     match res {
-        Ok(val) => json!({"ok": true, "data": val}).to_string(),
+        Ok(mut val) => {
+            agent_definition::tool_descriptors_carry_schema(op, &mut val);
+            unset_members::omit(op, &mut val);
+            json!({"ok": true, "data": val}).to_string()
+        }
         Err(err) => error_envelope(err).to_string(),
     }
 }
@@ -7265,8 +7331,7 @@ mod subagent_abi_tests {
             normalized_envelope["data"],
             json!({
                 "subagent_name":"shard_analyst",
-                "prompt":"Inspect the incident",
-                "context":null
+                "prompt":"Inspect the incident"
             })
         );
 
@@ -7889,7 +7954,7 @@ mod host_error_code_tests {
         assert_eq!(escape["details"]["message"], escape["error"]);
 
         let mailbox = call(
-            "events.durable_mailbox.open",
+            "events.mailbox.create",
             format!(r#"{{"path":"{root}/m.db","max_queue_messages":-1}}"#),
         );
         assert_eq!(
@@ -8155,7 +8220,7 @@ mod host_subagent_run_tests {
                 let envelope: Value = serde_json::from_str(&ish_invoke_json(
                     "agent.run",
                     &json!({
-                        "agent_name": "reviewer",
+                        "name": "reviewer",
                         "user_prompt": arguments["prepared_prompt"],
                         "max_depth": 1,
                         "delegation": arguments["delegation"],
@@ -8198,12 +8263,12 @@ mod host_subagent_run_tests {
         };
         // The forwarded limit applies when the nested run states none.
         let inherited = run(json!({
-            "agent_name": "reviewer",
+            "name": "reviewer",
             "delegation": {"depth": 1, "max_depth": 1, "chain": ["agent"]}
         }));
         assert_eq!(inherited["code"], "subagent_depth_exceeded");
         let cycle = run(json!({
-            "agent_name": "agent",
+            "name": "agent",
             "delegation": {"depth": 2, "max_depth": 5, "chain": ["agent", "reviewer"]}
         }));
         assert_eq!(cycle["code"], "subagent_cycle");
@@ -8225,7 +8290,7 @@ mod host_subagent_run_tests {
         );
         harness
             .run(&json!({
-                "agent_name": "reviewer",
+                "name": "reviewer",
                 "user_prompt": "Audit",
                 "max_depth": 4,
                 "delegation": {"depth": 1, "max_depth": 1, "chain": ["agent"]},
@@ -8573,7 +8638,7 @@ mod host_subagent_run_tests {
         assert!(first["data"]["event"].is_object(), "{first}");
         invoke("agent.stream.close", json!({"stream": stream}));
         let last = invoke("agent.stream.advance", json!({"stream": stream}));
-        assert_eq!(last["data"], json!({"event": null}));
+        assert_eq!(last["data"], json!({}));
         let outcome = runner.join().unwrap();
         assert_eq!(outcome["code"], "stream_cancelled", "{outcome}");
         invoke("handle.close", json!({"handle": stream}));
@@ -8602,7 +8667,7 @@ mod host_subagent_run_tests {
         assert_eq!(
             planned,
             json!({
-                "system_prompt": planned["system_prompt"],
+                "instructions": planned["instructions"],
                 "tools": [{
                     "name": "task",
                     "description": "Delegate a task to a specialized autonomous subagent ('reviewer'). Provide subagent_name and prompt.",
@@ -8632,7 +8697,7 @@ mod host_subagent_run_tests {
         let result = harness
             .run(&json!({
                 "user_prompt": "go",
-                "system_prompt": planned["system_prompt"],
+                "instructions": planned["instructions"],
                 "tools": planned["tools"],
                 "subagents": planned["subagents"]
             }))
@@ -8645,7 +8710,7 @@ mod host_subagent_run_tests {
         );
         assert_eq!(
             harness.model_requests.lock()[0]["messages"][0]["content"],
-            planned["system_prompt"]
+            planned["instructions"]
         );
     }
 
@@ -8787,8 +8852,8 @@ mod host_contract_tests {
             defaults["data"],
             json!({
                 "allowed": true, "request_timeout_seconds": 15.0, "max_body_bytes": 1048576,
-                "host": "127.0.0.1", "port": 8000, "public_base_url": null,
-                "webhook_url": null, "handler_timeout_ms": 0, "handler_deadline_ms": 15000,
+                "host": "127.0.0.1", "port": 8000,
+                "handler_timeout_ms": 0, "handler_deadline_ms": 15000,
                 "keepalive_seconds": 15.0
             })
         );
@@ -9017,13 +9082,13 @@ mod stable_error_code_tests {
 
     #[test]
     fn eval_case_id_keeps_an_explicit_id() {
-        let derived = call("eval.case_id", json!({"input": "hello"}));
+        let derived = call("eval.case_id", json!({"text": "hello"}));
         assert_eq!(
-            call("eval.case_id", json!({"input": "hello", "id": ""}))["data"]["id"],
+            call("eval.case_id", json!({"text": "hello", "id": ""}))["data"]["id"],
             derived["data"]["id"]
         );
         assert_eq!(
-            call("eval.case_id", json!({"input": "hello", "id": "case-1"}))["data"]["id"],
+            call("eval.case_id", json!({"text": "hello", "id": "case-1"}))["data"]["id"],
             "case-1"
         );
     }
@@ -9106,7 +9171,9 @@ mod subagent_guard_enforce_tests {
                                    "chain": ["a"], "enforce": true}));
         assert_eq!(allowed["data"]["allowed"], true);
         assert_eq!(
-            guard(json!({"target_agent": "b", "depth": 0, "max_depth": 2, "enforce": 1}))["code"],
+            guard(
+                json!({"target_agent": "b", "depth": 0, "max_depth": 2, "chain": [], "enforce": 1})
+            )["code"],
             "invalid_type"
         );
     }

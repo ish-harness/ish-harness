@@ -7,20 +7,24 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/ish-harness/ish-harness/sdks/go/internal/core"
+	"github.com/ish-harness/ish-harness/sdks/go/internal/native"
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	isherrors "github.com/ish-harness/ish-harness/sdks/go/ish/errors"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
 
-func open(t *testing.T) ish.IshClient {
+const abcSha256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+
+// load loads the native library the way the first call of a program does (ISH_NATIVE_LIBRARY, else the bundled copy).
+func load(t *testing.T) {
 	t.Helper()
-	client, err := ish.NewIshClient(ish.ClientOptions{})
-	if err != nil {
+	if err := core.LoadNative(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = client.Close() })
-	return client
 }
 
-func sha(text string) ish.CryptoSha256Request { return ish.CryptoSha256Request{Text: &text} }
+func sha(text string) types.CryptoSha256Request { return types.CryptoSha256Request{Text: text} }
 
 func codeOf(t *testing.T, err error) string {
 	t.Helper()
@@ -35,51 +39,50 @@ func codeOf(t *testing.T, err error) string {
 }
 
 func TestOperationReturnsItsTypedResponse(t *testing.T) {
-	response, err := open(t).CryptoSha256(sha("abc"))
+	response, err := core.Call[types.CryptoSha256Response]("crypto.sha256", sha("abc"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if val(response.Sha256) != "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" {
-		t.Fatalf("sha256 = %s", val(response.Sha256))
+	if response.Sha256 != abcSha256 {
+		t.Fatalf("sha256 = %s", response.Sha256)
 	}
 }
 
+// There is no client in 0.2.0: the closest preserved property is that a closed class answers Rust's closed-handle error, typed.
 func TestClosedClientFailsWithRustsError(t *testing.T) {
-	client := open(t)
+	bus := &ish.EventBus{}
+	if _, err := bus.Subscribe("*"); err != nil {
+		t.Fatal(err)
+	}
 	for range 2 {
-		if err := client.Close(); err != nil {
+		if err := bus.Close(); err != nil {
 			t.Fatal(err)
 		}
 	}
-	_, err := client.CryptoSha256(ish.CryptoSha256Request{})
-	if code := codeOf(t, err); code != "client_closed" {
+	_, err := bus.Publish("orders.created", map[string]any{})
+	if code := codeOf(t, err); code != "handle_closed" {
 		t.Fatalf("code = %s", code)
 	}
-	if err.Error() != "the ISH client is closed" {
+	if !strings.Contains(err.Error(), "closed") {
 		t.Fatalf("message = %q", err.Error())
 	}
-	var closed *ish.ClientClosedError
-	if !errors.As(err, &closed) {
-		t.Fatalf("not a ClientClosedError: %T", err)
+	if _, ok := errors.AsType[*isherrors.HandleClosedError](err); !ok {
+		t.Fatalf("not a HandleClosedError: %T", err)
 	}
 }
 
 func TestRustRefusesANonFiniteNumber(t *testing.T) {
 	nan := 0.0
 	nan /= nan
-	_, err := open(t).AgentRun(ish.AgentRunRequest{Timeout: &nan}, ish.AgentHandlers{}, nil)
+	_, err := ish.Agent{Timeout: &nan, ModelHandler: answer("done")}.Run("x")
 	if code := codeOf(t, err); code != "invalid_argument" || !strings.Contains(err.Error(), "non-finite") {
 		t.Fatalf("code = %s (%v)", code, err)
 	}
 }
 
 func TestFacadeOwnsItsHandleAndCloseIsIdempotent(t *testing.T) {
-	client := open(t)
-	scratch, err := ish.Scratchpad{}.Create(client, ish.ScratchpadCreateRequest{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if id, err := scratch.HandleID(); err != nil || id == "" {
+	scratch := &ish.Scratchpad{}
+	if id, err := scratch.ScratchpadHandle(); err != nil || id == "" {
 		t.Fatalf("handle %q %v", id, err)
 	}
 	for range 2 {
@@ -87,88 +90,94 @@ func TestFacadeOwnsItsHandleAndCloseIsIdempotent(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	_, err = scratch.HandleID()
+	_, err := scratch.ScratchpadHandle()
 	if code := codeOf(t, err); code != "handle_closed" {
 		t.Fatalf("code = %s", code)
 	}
 }
 
 func TestAsyncFormMatchesBlockingForm(t *testing.T) {
-	client := open(t)
-	blocking, err := client.CryptoSha256(sha("abc"))
+	blocking, err := core.Call[types.CryptoSha256Response]("crypto.sha256", sha("abc"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	asynchronous, err := client.CryptoSha256Async(sha("abc")).Wait()
+	asynchronous, err := core.Spawn(func() (types.CryptoSha256Response, error) {
+		return core.CallCancellable[types.CryptoSha256Response](nil, "crypto.sha256", sha("abc"), true)
+	}).Wait()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if val(blocking.Sha256) != val(asynchronous.Sha256) {
+	if blocking.Sha256 != asynchronous.Sha256 {
 		t.Fatalf("%v != %v", blocking, asynchronous)
+	}
+	// The same through a public class: the blocking and the async form of one method answer alike.
+	allowed, err := ish.Security.CheckDomain("https://example.com/a", []string{"example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	allowedAsync, err := ish.Security.CheckDomainAsync("https://example.com/a", []string{"example.com"}).Wait()
+	if err != nil || allowed != allowedAsync || !allowed {
+		t.Fatalf("blocking %v async %v (%v)", allowed, allowedAsync, err)
 	}
 }
 
-func hostModel(calls *atomic.Int64) ish.ModelHandler {
-	return ish.ModelHandler{}.Blocking(func(request ish.HostModelRequest, _ *ish.ModelChunks, _ *ish.Cancellation) (ish.ModelResponse, error) {
+// answer is a host model that always answers the text.
+func answer(text string) func(types.HostModelRequest, *ish.ModelChunks) (types.ModelResponse, error) {
+	return func(types.HostModelRequest, *ish.ModelChunks) (types.ModelResponse, error) {
+		return types.ModelResponse{Content: &text}, nil
+	}
+}
+
+// hostModel calls the tool echo once, then (once a tool message is in the conversation) answers "done".
+func hostModel(calls *atomic.Int64) func(types.HostModelRequest, *ish.ModelChunks) (types.ModelResponse, error) {
+	return func(request types.HostModelRequest, _ *ish.ModelChunks) (types.ModelResponse, error) {
 		n := calls.Add(1) - 1
 		for _, message := range request.Messages {
-			if val(message.Role) == "tool" {
+			if message.Role == "tool" {
 				n = 1
 			}
 		}
 		if n == 0 {
-			id, name := "call_1", "echo"
-			return ish.ModelResponse{ToolCalls: []ish.ToolCall{{Id: &id, Name: &name, Arguments: map[string]any{"text": "hi"}}}}, nil
+			return types.ModelResponse{ToolCalls: &[]types.ToolCall{{ID: "call_1", Name: "echo", Arguments: map[string]any{"text": "hi"}}}}, nil
 		}
-		content := "done"
-		return ish.ModelResponse{Content: &content}, nil
-	})
-}
-
-func echoTool(f func(name string, arguments any) (any, error)) ish.HostTool {
-	name, description := "echo", "Echo"
-	handler := ish.ToolHandler{}.Blocking(func(name string, arguments any, _ *ish.Cancellation) (any, error) { return f(name, arguments) })
-	return ish.HostTool{
-		Descriptor: &ish.ToolDescriptor{Name: &name, Description: &description, Parameters: map[string]any{}},
-		Handler:    &handler,
+		return types.ModelResponse{Content: new("done")}, nil
 	}
 }
 
-func prompt(text string) ish.AgentRunRequest { return ish.AgentRunRequest{UserPrompt: &text} }
+func echoTool(f func(arguments map[string]any) (any, error)) ish.Tool {
+	return ish.Tool{Name: new("echo"), Description: new("Echo"), Parameters: new("text: string"),
+		Run: func(arguments map[string]any, _ *ish.Cancellation) (any, error) { return f(arguments) }}
+}
 
 func TestAgentRunServesHostToolsAndAHostModel(t *testing.T) {
 	var calls, seen atomic.Int64
-	model := hostModel(&calls)
-	handlers := ish.AgentHandlers{
-		Tools: []ish.HostTool{echoTool(func(name string, _ any) (any, error) {
-			if name != "echo" {
-				t.Errorf("tool name %q", name)
+	agent := ish.Agent{
+		Tools: []ish.Tool{echoTool(func(arguments map[string]any) (any, error) {
+			if arguments["text"] != "hi" {
+				t.Errorf("tool arguments %v", arguments)
 			}
 			seen.Add(1)
 			return "echoed", nil
 		})},
-		Model: &model,
+		ModelHandler: hostModel(&calls),
 	}
-	response, err := open(t).AgentRun(prompt("say hi"), handlers, nil)
+	response, err := agent.Run("say hi")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if val(response.Content) != "done" || val(response.ToolCallsCount) != 1 || seen.Load() != 1 {
-		t.Fatalf("content %q tools %d seen %d", val(response.Content), response.ToolCallsCount, seen.Load())
+	if response.Content != "done" || response.ToolCallsCount != 1 || seen.Load() != 1 {
+		t.Fatalf("content %q tools %d seen %d", response.Content, response.ToolCallsCount, seen.Load())
 	}
 }
 
 func TestFailingHostToolReportsItsOwnMessage(t *testing.T) {
 	var calls atomic.Int64
-	model := hostModel(&calls)
-	handlers := ish.AgentHandlers{
-		Tools: []ish.HostTool{echoTool(func(string, any) (any, error) { return nil, errors.New("boom") })},
-		Model: &model,
+	agent := ish.Agent{
+		Tools:        []ish.Tool{echoTool(func(map[string]any) (any, error) { return nil, errors.New("boom") })},
+		ModelHandler: hostModel(&calls),
+		ToolErrors:   new(types.ToolErrorPolicyRaise),
 	}
-	request := prompt("x")
-	raise := ish.ToolErrorPolicyRaise
-	request.ToolErrors = &raise
-	_, err := open(t).AgentRun(request, handlers, nil)
+	_, err := agent.Run("x")
 	if code := codeOf(t, err); code != "host_callback_failed" {
 		t.Fatalf("code = %s (%v)", code, err)
 	}
@@ -178,18 +187,12 @@ func TestFailingHostToolReportsItsOwnMessage(t *testing.T) {
 }
 
 func TestAgentStreamIteratesEventsAndReturnsTheResult(t *testing.T) {
-	var calls atomic.Int64
-	calls.Store(1)
-	model := hostModel(&calls)
-	stream, err := open(t).AgentStream(prompt("x"), ish.AgentHandlers{Model: &model}, nil)
+	stream, err := ish.Agent{ModelHandler: answer("done")}.Stream("x")
 	if err != nil {
 		t.Fatal(err)
 	}
 	events := 0
-	for _, err := range stream.Iter() {
-		if err != nil {
-			t.Fatal(err)
-		}
+	for range stream.Events() {
 		events++
 	}
 	if events == 0 {
@@ -201,7 +204,7 @@ func TestAgentStreamIteratesEventsAndReturnsTheResult(t *testing.T) {
 		}
 	}
 	result, err := stream.Result()
-	if err != nil || result == nil || val(result.Content) != "done" {
+	if err != nil || result.Content != "done" {
 		t.Fatalf("result %v %v", result, err)
 	}
 	if err := stream.Close(); err != nil {
@@ -234,45 +237,38 @@ func TestCancellationFiresItsCallbacksOnceAndUnsubscribes(t *testing.T) {
 }
 
 func TestACancelledPollEndsWithStreamCancelled(t *testing.T) {
-	client := open(t)
-	bus, err := ish.EventBus{}.Create(client, ish.EventsCreateRequest{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	bus := &ish.EventBus{}
 	defer bus.Close()
 	cancellation := ish.NewCancellation()
 	cancellation.Cancel()
-	pattern := "*"
-	subscribed, err := bus.Subscribe(ish.EventsSubscribeRequest{Pattern: &pattern})
-	if err != nil {
-		t.Fatal(err)
+	subscription, err := bus.Subscribe("*")
+	if err != nil || subscription == nil {
+		t.Fatalf("subscribe = %v, %v", subscription, err)
 	}
-	_, err = bus.Poll(ish.EventsPollRequest{Subscription: subscribed.Subscription}, cancellation)
+	_, err = bus.PollWith(*subscription, types.EventsPollRequest{Cancellation: cancellation})
 	if code := codeOf(t, err); code != "stream_cancelled" {
 		t.Fatalf("code = %s (%v)", code, err)
 	}
 }
 
-// val is the value of an optional member (zero when unset).
-func val[T any](p *T) T {
-	var zero T
-	if p != nil {
-		return *p
-	}
-	return zero
-}
-
+// There is no client in 0.2.0: a zero-value class holds no handle (Close does nothing) and a closed one answers Rust's closed-handle error;
+// the nil and zero-value Cancellation parts are unchanged.
 func TestZeroValueClientAndCancellationDoNotPanic(t *testing.T) {
-	_ = open(t)
-	var zeroClient ish.IshClient
-	if !zeroClient.IsClosed() {
-		t.Fatal("zero client should report closed")
+	load(t)
+	var zeroClass ish.Scratchpad
+	if err := zeroClass.Close(); err != nil {
+		t.Fatalf("zero class Close: %v", err)
 	}
-	if err := zeroClient.Close(); err != nil {
-		t.Fatalf("zero client Close: %v", err)
+	if err := zeroClass.Close(); err != nil {
+		t.Fatalf("zero class second Close: %v", err)
 	}
-	if _, err := zeroClient.AbiVersion(); codeOf(t, err) != "client_closed" {
-		t.Fatalf("zero client AbiVersion code = %s (%v)", codeOf(t, err), err)
+	closed := &ish.Scratchpad{}
+	if err := closed.Set("k", "v"); err != nil {
+		t.Fatal(err)
+	}
+	_ = closed.Close()
+	if _, err := closed.Get("k"); codeOf(t, err) != "handle_closed" {
+		t.Fatalf("closed class Get code = %s (%v)", codeOf(t, err), err)
 	}
 
 	var nilCancel *ish.Cancellation
@@ -296,27 +292,43 @@ func TestZeroValueClientAndCancellationDoNotPanic(t *testing.T) {
 	}
 }
 
+// There is no explicit-library-path option in 0.2.0: the path comes from ISH_NATIVE_LIBRARY (sdks/generator/targets/native_library.py).
+// A NUL byte in that path is the catalogue's nul_byte error, raised typed.
 func TestNulInExplicitLibraryPathReturnsInvalidArgument(t *testing.T) {
-	bad := "bad\x00path"
-	_, err := ish.NewIshClient(ish.ClientOptions{NativeLibrary: &bad})
-	if code := codeOf(t, err); code != "invalid_argument" {
-		t.Fatalf("code = %s (%v)", code, err)
+	load(t)
+	_, failure := native.Locate("bad\x00path")
+	if failure == nil || failure.Code != "nul_byte" {
+		t.Fatalf("ISH_NATIVE_LIBRARY with a NUL: %v", failure)
+	}
+	typed := core.LoaderHostError(failure)
+	if code := codeOf(t, typed); code != "nul_byte" {
+		t.Fatalf("code = %s (%v)", code, typed)
+	}
+	if _, ok := errors.AsType[*isherrors.NativeCallError](typed); !ok {
+		t.Fatalf("not a NativeCallError: %T", typed)
+	}
+	if _, failure := native.Locate("  /no/such/libish_core.dylib  "); failure == nil || failure.Code != "library_not_found" {
+		t.Fatalf("a missing ISH_NATIVE_LIBRARY file: %v", failure)
 	}
 }
 
 func TestStreamErrorPreservesHostCause(t *testing.T) {
-	model := ish.ModelHandler{}.Blocking(func(_ ish.HostModelRequest, _ *ish.ModelChunks, _ *ish.Cancellation) (ish.ModelResponse, error) {
-		return ish.ModelResponse{}, ish.NewError("model boom", nil, nil, nil)
-	})
-	stream, err := open(t).AgentStream(prompt("x"), ish.AgentHandlers{Model: &model}, nil)
+	model := func(types.HostModelRequest, *ish.ModelChunks) (types.ModelResponse, error) {
+		return types.ModelResponse{}, isherrors.NewError("model boom", nil, nil, nil)
+	}
+	stream, err := ish.Agent{ModelHandler: model}.Stream("x")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = stream.Close() }()
 	var streamErr error
-	for _, iterErr := range stream.Iter() {
-		if iterErr != nil {
-			streamErr = iterErr
+	for {
+		event, nextErr := stream.Next()
+		if nextErr != nil {
+			streamErr = nextErr
+			break
+		}
+		if event == nil {
 			break
 		}
 	}

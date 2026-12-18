@@ -1,32 +1,34 @@
 """Java emitter: the Java SDK, generated from the one SDK description (sdks/generator/describe/api.json) and ish.h.
 
-Emits the package io.github.ishharness (sdks/java): the typed public API (records with plain constructors, open enums, unions, one exception
-hierarchy, handler types, the client, 50 facades, entry classes, the agent entry points and the stream) plus the runtime the
-description specifies as data (JSON codec, completion session, native token, handle cell, library loader) and the generated FFM
-binding over the C ABI. No line of the SDK is hand-written. Python stdlib only.
+Emits four packages under io.github.ishharness (sdks/java):
+
+  io.github.ishharness            the public API: Agent, Tool, the classes (Context, Sandbox, ...), AgentStream, Cancellation and the
+                                  few data types the description lists as top level (AgentRunResponse, StreamEvent, ModelConfig, ProviderKind);
+  io.github.ishharness.types      every other request, response and data type (value classes with `withX` setters, open enums, unions);
+  io.github.ishharness.errors     the one exception hierarchy (IshError and one subclass per error type, each with typed `getDetails()`);
+  io.github.ishharness.internal   the plumbing the other three share and Java cannot keep package-private across packages: the JSON codecs,
+                                  the library loader and the FFM binding. Not API: nothing in it is meant to be called by a host.
+
+There is no client: the native library is loaded on first use. No line of the SDK is hand-written. Python stdlib only.
 """
 
 from __future__ import annotations
 
 import json
-import re
+
 import sys
 from pathlib import Path
 
 from java_classes import ClassesMixin
 from java_native import native_java
-from java_util import BANNER, PKG, SCALARS, camel, const_name, constructors, getter, ident, javadoc, lit, pascal, setter
-from client_name import resolve, resolve_text
+from java_util import ALL_IMPORTS, BANNER, PKG, const_name, head, constructors, getter, ident, javadoc, lit, pascal, setter
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 from targets import native_library  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
-RUNTIME_FILES = ("Cancellation", "Json", "Session", "Calls", "HandleCell", "ModelChunks", "Kernel")
-
-HEAD = BANNER + f"package {PKG};\n\n"
-TYPE_IMPORTS = "import com.fasterxml.jackson.databind.JsonNode;\nimport com.fasterxml.jackson.databind.node.ObjectNode;\nimport java.util.*;\n\n"
-
+# The runtime files and the package each is emitted into ("" is the root package, whose classes stay package-private).
+RUNTIME_FILES = {"Cancellation": "", "Session": "", "Calls": "", "HandleCell": "", "ModelChunks": "", "Ish": "", "Wire": "internal", "Kernel": "internal", "HandleOwner": "internal"}
 
 def _library_lookup(text: str) -> str:
     """Kernel.java with the one native-library lookup (targets/native_library.py) filled in."""
@@ -48,86 +50,124 @@ class Emitter(ClassesMixin):
         for n, t in self.unions.items():
             for v in t["variants"]:
                 self.variant_of.setdefault(v, []).append(n)
+        ns = d["namespaces"]
+        self.top = set(ns["top"])
+        self.in_types = set(ns["types"])
+        self.classes = d["classes"]
+        # host options a method takes (the cancellation, a function) that its request type does not carry: the request type gets them as members that are never sent
+        self.host_extra: dict[str, dict[str, dict]] = {}
+        for c in self.classes.values():
+            for m in c.get("methods", []):
+                if m.get("request"):
+                    for h in m["options"]["host"]:
+                        self.host_extra.setdefault(m["request"], {})[h["name"]] = h
+
+    # ---- where a name lives ----
+    def package_of(self, name: str) -> str:
+        """The package of a type or class: "" (root, the public top level), "types", or "internal" (a type only the plumbing names)."""
+        if name in self.top:
+            return ""
+        if name in self.in_types and self.T.get(name, {}).get("public", True):
+            return "types"
+        return "internal"
 
     # ---- type mapping ----
     def jty(self, t: dict) -> str:
         k = t["k"]
-        if k in SCALARS:
-            return SCALARS[k]
+        if k in ("string", "integer", "number", "boolean"):
+            return {"string": "String", "integer": "Long", "number": "Double", "boolean": "Boolean"}[k]
+        if k == "json":
+            return "Object"
+        if k == "json_object":
+            return "ObjectNode"
+        if k == "bytes":
+            return "byte[]"
         if k == "list":
             return f"List<{self.jty(t['of'])}>"
         if k == "map":
             return f"Map<String, {self.jty(t['of'])}>"
-        if k == "type":
+        if k in ("type", "class"):
             return t["name"]
         raise SystemExit(f"type {t}")
+
+    def member_ty(self, f: dict) -> str:
+        """The public Java type of a member: the class (or list of classes) of a handle member, else its wire type."""
+        h = f.get("handle")
+        if h:
+            return f"List<{h['class']}>" if h["list"] else h["class"]
+        if f.get("host"):
+            return self.host_ty(f["host"], f["name"])
+        return self.jty(f["type"])
 
     def enc(self, t: dict) -> str:
         """Java expression of the Function<T, JsonNode> that encodes a value of type t."""
         k = t["k"]
-        if k == "string":
-            return "Json::str"
-        if k == "integer":
-            return "Json::integer"
-        if k == "number":
-            return "Json::real"
-        if k == "boolean":
-            return "Json::bool"
-        if k == "json":
-            return "Json::same"
+        simple = {"string": "Wire::str", "integer": "Wire::integer", "number": "Wire::real", "boolean": "Wire::bool", "json": "Wire::fromPlain",
+                  "json_object": "Wire::same", "bytes": "Wire::bytes"}
+        if k in simple:
+            return simple[k]
         if k == "list":
-            return f"Json.listOf({self.enc(t['of'])})"
+            return f"Wire.listOf({self.enc(t['of'])})"
         if k == "map":
-            return f"Json.mapOf({self.enc(t['of'])})"
+            return f"Wire.mapOf({self.enc(t['of'])})"
+        if k == "class":
+            return "Wire::handle"
         n = t["name"]
-        return f"Unions::encode{n}" if n in self.unions else f"{n}::encode"
+        return f"Unions::encode{n}" if n in self.unions else f"{n}Codec::encode"
+
+    def member_enc(self, f: dict) -> str:
+        h = f.get("handle")
+        if h:
+            return "Wire.listOf(Wire::handle)" if h["list"] else "Wire::handle"
+        return self.enc(f["type"])
 
     def dec(self, t: dict) -> str:
         k = t["k"]
-        if k == "string":
-            return "Json::asString"
-        if k == "integer":
-            return "Json::asLong"
-        if k == "number":
-            return "Json::asDouble"
-        if k == "boolean":
-            return "Json::asBool"
-        if k == "json":
-            return "Json::asJson"
+        simple = {"string": "Wire::asString", "integer": "Wire::asLong", "number": "Wire::asDouble", "boolean": "Wire::asBool", "json": "Wire::toPlain",
+                  "json_object": "Wire::asObjectNode", "bytes": "Wire::asBytes"}
+        if k in simple:
+            return simple[k]
         if k == "list":
-            return f"Json.readList({self.dec(t['of'])})"
+            return f"Wire.readList({self.dec(t['of'])})"
         if k == "map":
-            return f"Json.readMap({self.dec(t['of'])})"
+            return f"Wire.readMap({self.dec(t['of'])})"
         n = t["name"]
-        return f"Unions::decode{n}" if n in self.unions else f"{n}::decode"
+        return f"Unions::decode{n}" if n in self.unions else f"{n}Codec::decode"
 
     def dec_call(self, t: dict, arg: str) -> str:
         """Java expression decoding the JSON node `arg` as type t."""
         if t["k"] == "type":
             n = t["name"]
-            return f"Unions.decode{n}({arg})" if n in self.unions else f"{n}.decode({arg})"
+            return f"Unions.decode{n}({arg})" if n in self.unions else f"{n}Codec.decode({arg})"
         return f"{self.dec(t)}.apply({arg})"
+
+    def encode_call(self, t: dict, arg: str) -> str:
+        if t["k"] == "type":
+            n = t["name"]
+            return f"Unions.encode{n}({arg})" if n in self.unions else f"{n}Codec.encode({arg})"
+        return f"{self.enc(t)}.apply({arg})"
 
     def is_optional(self, struct: dict, f: dict) -> bool:
         return bool(struct.get("all_optional")) or not f["required"] or f["nullable"]
-
-    def comp_type(self, struct: dict, f: dict) -> str:
-        return self.jty(f["type"])
 
     # ---- types ----
     def type_files(self) -> dict[str, str]:
         out = {}
         for name, t in self.T.items():
+            pkg = self.package_of(name)
+            prefix = f"{pkg}/" if pkg else ""
             if t["kind"] == "enum":
-                out[f"{name}.java"] = self.enum_java(t)
+                out[f"{prefix}{name}.java"] = self.enum_java(t, pkg)
+                out[f"internal/{name}Codec.java"] = self.enum_codec(t)
             elif t["kind"] == "struct":
-                out[f"{name}.java"] = self.struct_java(t)
+                out[f"{prefix}{name}.java"] = self.struct_java(t, pkg)
+                out[f"internal/{name}Codec.java"] = self.struct_codec(t)
             else:
-                out[f"{name}.java"] = self.union_java(t)
-        out["Unions.java"] = self.unions_java()
+                out[f"{prefix}{name}.java"] = head(pkg) + javadoc(t["doc"]) + f"public sealed interface {name} permits {', '.join(t['variants'])} {{}}\n"
+        out["internal/Unions.java"] = self.unions_java()
         return out
 
-    def enum_java(self, t: dict) -> str:
+    def enum_java(self, t: dict, pkg: str) -> str:
         n = t["name"]
         consts, seen = [], set()
         for v in t["values"]:
@@ -136,271 +176,236 @@ class Emitter(ClassesMixin):
                 c += "_"
             seen.add(c)
             consts.append(f"  public static final {n} {c} = new {n}({lit(v['value'])});\n")
-        return (HEAD + TYPE_IMPORTS + javadoc(t["doc"] or f"The {n} value type: any string is accepted and Rust validates it.") +
-                f"@com.fasterxml.jackson.databind.annotation.JsonSerialize(converter = {n}.Encoding.class)\npublic record {n}(String value) {{\n{''.join(consts)}\n  /** An enum value: any text is accepted; Rust validates it. */\n  public {n}(String value) {{\n    this.value = value;\n  }}\n\n  static JsonNode encode({n} value) {{\n    return Json.str(value.value());\n  }}\n\n  /** Writes this type as the JSON the SDK sends, wherever a Jackson mapper meets it (a handler's result, a host's own serialization). */\n  static final class Encoding extends com.fasterxml.jackson.databind.util.StdConverter<{n}, JsonNode> {{\n    @Override\n    public JsonNode convert({n} value) {{\n      return encode(value);\n    }}\n  }}\n\n"
-                f"  static {n} decode(JsonNode node) {{\n    return new {n}(Json.asString(node));\n  }}\n}}\n")
+        return (head(pkg) + "import com.fasterxml.jackson.databind.annotation.JsonSerialize;\nimport io.github.ishharness.internal.*;\n\n"
+                + javadoc(t["doc"] or f"The {n} value type: any string is accepted and Rust validates it.")
+                + f"@JsonSerialize(converter = {n}Codec.Encoding.class)\npublic record {n}(String value) {{\n{''.join(consts)}\n"
+                f"  /** An enum value: any text is accepted; Rust validates it. */\n  public {n}(String value) {{\n    this.value = value;\n  }}\n\n"
+                f"  /** The value of an enum's text (null stays null): any text is accepted; Rust validates it. */\n  public static {n} of(String text) {{\n    return text == null ? null : new {n}(text);\n  }}\n}}\n")
 
-    def union_java(self, t: dict) -> str:
+    def codec_head(self, n: str, extra: str = "") -> str:
+        return (head("internal") + ALL_IMPORTS + "import com.fasterxml.jackson.databind.util.StdConverter;\n\n" + extra
+                + f"/** The JSON codec of {n}. */\npublic final class {n}Codec {{\n  private {n}Codec() {{}}\n\n")
+
+    def encoding_class(self, n: str) -> str:
+        return (f"  /** Writes a {n} as the JSON the SDK sends, wherever a Jackson mapper meets it (a function's result, a host's own serialization). */\n"
+                f"  public static final class Encoding extends StdConverter<{n}, JsonNode> {{\n    @Override\n    public JsonNode convert({n} value) {{\n      return encode(value);\n    }}\n  }}\n}}\n")
+
+    def enum_codec(self, t: dict) -> str:
         n = t["name"]
-        return HEAD + javadoc(t["doc"]) + f"public sealed interface {n} permits {', '.join(t['variants'])} {{}}\n"
+        return (self.codec_head(n) + f"  public static JsonNode encode({n} value) {{\n    return Wire.str(value.value());\n  }}\n\n"
+                f"  public static {n} decode(JsonNode node) {{\n    return new {n}(Wire.asString(node));\n  }}\n\n" + self.encoding_class(n))
 
     def unions_java(self) -> str:
-        parts = [HEAD + TYPE_IMPORTS + "import java.util.function.Function;\n\n/** The codecs of the union types: encoding by the variant, decoding by asking Rust (`ish_ffi_union_variant`). */\nfinal class Unions {\n  private Unions() {}\n\n"]
+        parts = [head("internal") + ALL_IMPORTS + "import java.util.function.Function;\n\n/** The codecs of the union types: encoding by the variant, decoding by asking Rust (`ish_ffi_union_variant`). */\npublic final class Unions {\n  private Unions() {}\n\n"]
         for n, t in self.unions.items():
-            rows = ",\n      ".join(f"{v}.class, value -> {v}.encode(({v}) value)" for v in t["variants"])
-            table = ",\n      ".join(f"{lit(v)}, {v}::decode" for v in t["variants"])
+            rows = ",\n      ".join(f"{v}.class, value -> {v}Codec.encode(({v}) value)" for v in t["variants"])
+            table = ",\n      ".join(f"{lit(v)}, {v}Codec::decode" for v in t["variants"])
             parts.append(f"  private static final Map<Class<?>, Function<Object, JsonNode>> {n.upper()}_ENCODERS = Map.of(\n      {rows});\n\n"
                          f"  private static final Map<String, Function<JsonNode, {n}>> {n.upper()}_DECODERS = Map.of(\n      {table});\n\n"
-                         f"  static JsonNode encode{n}({n} value) {{\n    return Json.encodeUnion({n.upper()}_ENCODERS, value);\n  }}\n\n"
-                         f"  static {n} decode{n}(JsonNode node) {{\n    return Json.decodeRustVariant({lit(n)}, {n.upper()}_DECODERS, node);\n  }}\n\n")
+                         f"  public static JsonNode encode{n}({n} value) {{\n    return Wire.encodeUnion({n.upper()}_ENCODERS, value);\n  }}\n\n"
+                         f"  public static {n} decode{n}(JsonNode node) {{\n    return Wire.decodeRustVariant({lit(n)}, {n.upper()}_DECODERS, node);\n  }}\n\n")
         return "".join(parts).rstrip() + "\n}\n"
 
-    def struct_java(self, t: dict) -> str:
+    def struct_members(self, t: dict) -> list[tuple[dict | None, str, str]]:
+        """(field or None for `extra`, java type, java name) of every member of a struct, in order."""
+        fields = [f for f in t["fields"] if f.get("render") != "filled"]
+        have = {f["name"] for f in fields}
+        for name, h in self.host_extra.get(t["name"], {}).items():
+            if name not in have:
+                fields.append({"key": name, "name": name, "type": {"k": "json"}, "required": False, "nullable": False, "doc": f"Host option `{name}`: used by this SDK, never sent.", "host": h})
+        out = [(f, self.member_ty(f), ident(f["name"])) for f in fields]
+        if t["open"] and not t.get("union_member"):
+            out.append((None, "Map<String, JsonNode>", "extra"))
+        return out
+
+    def struct_java(self, t: dict, pkg: str) -> str:
         n = t["name"]
-        comps: list[tuple[str, str, bool, dict | None]] = []  # (java type, name, optional, field)
-        for f in t["fields"]:
-            comps.append((self.comp_type(t, f), ident(f["name"]), self.is_optional(t, f), f))
-        has_extra = bool(t["open"] and not t.get("union_member"))
-        if has_extra:
-            comps.append(("Map<String, JsonNode>", "extra", True, None))
-        known = [f["key"] for f in t["fields"]]
+        members = self.struct_members(t)
+        cdefs = [(ty, name, f["doc"] if f else "Members this SDK version does not know, kept as given.", "null") for f, ty, name in members]
         implements = f" implements {', '.join(self.variant_of[n])}" if n in self.variant_of else ""
-        body = []
-        if has_extra:
-            body.append(f"  private static final Set<String> KNOWN = Set.of({', '.join(lit(k) for k in known)});\n\n")
-        cdefs = []
-        for ty, name, opt, f in comps:
-            if f is None:
-                cdefs.append((ty, name, "Members this SDK version does not know, kept as given.", "null"))
-            else:
-                cdefs.append((ty, name, f["doc"], "null" if opt else None))
-        wire = {f["key"]: f for f in t["fields"]}
-        order = [ident(wire[k]["name"]) for k in t.get("required_order", []) if not self.is_optional(t, wire[k])]
-        order += [ident(f["name"]) for f in t["fields"] if not self.is_optional(t, f) and ident(f["name"]) not in order]
-        body.append(constructors(n, cdefs, order) + "\n")
+        nn = frozenset(name for f, ty, name in members if f and f.get('render') == 'required')
+        body = [constructors(n, cdefs, enums=frozenset(k for k, v in self.T.items() if v['kind'] == 'enum'), nonnull=nn) + "\n"]
         if t.get("string_shorthand"):
             f = next(x for x in t["fields"] if x["key"] == t["string_shorthand"])
-            given = ident(f["name"])
-            args = []
-            for (ty, name, opt, field), (_, _, _, empty) in zip(comps, cdefs):
-                if field is f:
-                    args.append("value")
-                elif empty is None:
-                    raise SystemExit(f"{n}: the string shorthand {given} leaves the required member {name} unset")
-                else:
-                    args.append(empty)
             body.append(f"  /** The value naming only its `{f['key']}` (the schema's string shorthand): Rust resolves the rest. */\n"
-                        f"  public static {n} from{pascal(f['name'])}({self.jty(f['type'])} value) {{\n    return new {n}({', '.join(args)});\n  }}\n\n")
-        # encode: extra first so declared fields win over extra
-        puts = [f"    Json.putAll(object, value.{getter('extra')}());\n"] if has_extra else []
-        for ty, name, opt, f in comps:
-            if f is None:
-                continue
-            call = f"value.{getter(name)}()"
-            puts.append(f"    Json.put(object, {lit(f['key'])}, {call}, {self.enc(f['type'])});\n")
-        body.append(f"  static JsonNode encode({n} value) {{\n    ObjectNode object = Json.object();\n{''.join(puts)}    return object;\n  }}\n\n")
-        # decode
+                        f"  public static {n} from{pascal(f['name'])}({self.member_ty(f)} value) {{\n    return new {n}().{setter(ident(f['name']))}(value);\n  }}\n")
+        return (head(pkg) + ALL_IMPORTS + "import com.fasterxml.jackson.databind.annotation.JsonSerialize;\n\n" + javadoc(t["doc"])
+                + f"@JsonSerialize(converter = {n}Codec.Encoding.class)\npublic final class {n}{implements} {{\n" + "".join(body) + "}\n")
+
+    def struct_codec(self, t: dict) -> str:
+        n = t["name"]
+        members = self.struct_members(t)
+        has_extra = bool(members) and members[-1][0] is None
+        known = ", ".join(lit(k) for k in dict.fromkeys([f["key"] for f, _, _ in members if f is not None and f.get("key") and not f.get("host")] + [f["key"] for f in t["fields"] if f.get("render") == "filled" and f.get("key")]))
+        puts = [f"    Wire.putAll(object, value.{getter('extra')}());\n"] if has_extra else []
         reads = []
-        for ty, name, opt, f in comps:
+        filled = [f["key"] for f in t["fields"] if f.get("render") == "filled" and f.get("key")]
+        for key in filled:
+            puts.append(f"    Wire.writeKept(value, object, {lit(key)});\n")
+            reads.append(f"    Wire.keep(value, {lit(key)}, object.get({lit(key)}));\n")
+        for f, ty, name in members:
             if f is None:
-                reads.append("Json.extra(object, KNOWN)")
-            elif opt and f["type"]["k"] == "json":
-                reads.append(f"Json.getJson(object, {lit(f['key'])})")
-            else:
-                reads.append(f"Json.get(object, {lit(f['key'])}, {self.dec(f['type'])})")
-        sep = ",\n        "
-        body.append(f"  static {n} decode(JsonNode node) {{\n    JsonNode object = Json.asObject(node);\n    return new {n}(\n        {sep.join(reads)});\n  }}\n")
-        return HEAD + TYPE_IMPORTS + javadoc(t["doc"]) + f"@com.fasterxml.jackson.databind.annotation.JsonSerialize(converter = {n}.Encoding.class)\npublic final class {n}{implements} {{\n" + "".join(body) + f"  /** Writes this type as the JSON the SDK sends, wherever a Jackson mapper meets it (a handler's result, a host's own serialization). */\n  static final class Encoding extends com.fasterxml.jackson.databind.util.StdConverter<{n}, JsonNode> {{\n    @Override\n    public JsonNode convert({n} value) {{\n      return encode(value);\n    }}\n  }}\n\n}}\n"
+                reads.append(f"    value.{setter(name)}(Wire.extra(object, KNOWN));\n")
+                continue
+            if f.get("host"):
+                continue
+            puts.append(f"    Wire.put(object, {lit(f['key'])}, value.{getter(name)}(), {self.member_enc(f)});\n")
+            if f.get("handle"):
+                h = f["handle"]
+                one = f"Wire.borrow({h['class']}.class)"
+                reads.append(f"    value.{setter(name)}(Wire.get(object, {lit(f['key'])}, {'Wire.readList(' + one + ')' if h['list'] else one}));\n")
+                continue
+            reads.append(f"    value.{setter(name)}(Wire.get(object, {lit(f['key'])}, {self.dec(f['type'])}));\n")
+        wire = ", ".join(lit(k) for k in dict.fromkeys(f["key"] for f, _, _ in members if f is not None and f.get("key") and not f.get("host") and not f.get("handle")))
+        known_set = f"  private static final Set<String> WIRE = Set.of({wire});\n" + (f"  private static final Set<String> KNOWN = Set.of({known});\n\n" if has_extra else "\n")
+        return (self.codec_head(n) + known_set
+                + f"  public static JsonNode encode({n} value) {{\n    ObjectNode object = Wire.object();\n{''.join(puts)}    Wire.writeNulls(value, object);\n    return object;\n  }}\n\n"
+                f"  public static {n} decode(JsonNode node) {{\n    JsonNode object = Wire.asObject(node);\n    {n} value = new {n}();\n{''.join(reads)}    Wire.recordNulls(value, object, WIRE);\n    return value;\n  }}\n\n"
+                + self.encoding_class(n))
 
     # ---- errors ----
     def errors_files(self) -> dict[str, str]:
         e = self.d["errors"]
         classes = e["classes"]
         files = {}
-        rows = ",\n      ".join(f"Map.entry({lit(code)}, {pascal(cls)}Exception::new)" for code, cls in e["codes"].items())
+        rows = ",\n      ".join(f"Map.entry({lit(code)}, {pascal(cls)}Error::new)" for code, cls in e["codes"].items())
         host_rows = ", ".join(f"Map.entry({lit(code)}, {lit(spec['message'])})" for code, spec in e["host"].items())
-        files["IshException.java"] = (
-            HEAD + TYPE_IMPORTS + "import com.fasterxml.jackson.databind.node.NullNode;\n\n" +
-            javadoc("The one error of the SDK: Rust's message verbatim (the exception message), its stable code, its details (a JSON object, empty when Rust sent none) and, when a host callback failed, the host's own exception as the cause. One subclass per error type of the catalogue (error-codes.json).") +
-            "public class IshException extends RuntimeException {\n"
-            "  /** How the class of a code is built from an error answer. */\n  @FunctionalInterface\n  interface Maker {\n    IshException make(String message, String code, Map<String, JsonNode> details);\n  }\n\n"
+        files["NonNull.java"] = (
+            head() + "import java.lang.annotation.*;\n\n" + javadoc("Marks a getter whose member Rust always sends (the schema requires it and it is not nullable); every other getter may return null.")
+            + "@Documented\n@Retention(RetentionPolicy.RUNTIME)\n@Target(ElementType.METHOD)\npublic @interface NonNull {\n}\n")
+        files["internal/Errors.java"] = (
+            head("internal") + ALL_IMPORTS + javadoc("Builds the typed errors: the class of an error answer's code (Rust's message verbatim) and the host-raised errors of the catalogue (`host_codes`).")
+            + "public final class Errors {\n"
+            "  /** How the class of a code is built from an error answer. */\n  @FunctionalInterface\n  interface Maker {\n    IshError make(String message, String code, Map<String, JsonNode> details);\n  }\n\n"
             f"  private static final Map<String, Maker> MAKERS = Map.ofEntries(\n      {rows});\n\n"
-            f"  private static final Map<String, String> HOST_ERRORS = Map.ofEntries({host_rows});\n\n"
-            "  /** The text the error prints: Rust's message, as in every SDK. */\n  @Override\n  public String toString() {\n    return getMessage();\n  }\n\n"
-            "  /** The catalogue error type name (e.g. {@code \"ApprovalRequired\"}, or {@code \"Ish\"} for the base class). */\n  public String type() {\n    String name = getClass().getSimpleName();\n    return name.endsWith(\"Exception\") ? name.substring(0, name.length() - \"Exception\".length()) : name;\n  }\n\n"
-            "  /** The stable machine code Rust sent; empty when it sent none. */\n  public final Optional<String> code;\n"
-            "  /** The details object Rust sent. */\n  public final Map<String, JsonNode> details;\n\n"
-            "  /** An error with a message and no code. */\n  public IshException(String message) {\n    this(message, null, new LinkedHashMap<>(), null);\n  }\n\n"
-            "  /** An error with a message and a code. */\n  public IshException(String message, String code) {\n    this(message, code, new LinkedHashMap<>(), null);\n  }\n\n"
-            "  /** An error with a message, a code and details. */\n  public IshException(String message, String code, Map<String, JsonNode> details) {\n    this(message, code, details, null);\n  }\n\n"
-            "  /** An error with a message, a code, details and the host error that caused it. */\n"
-            "  public IshException(String message, String code, Map<String, JsonNode> details, Throwable cause) {\n    super(message);\n    Optional.ofNullable(cause).ifPresent(this::initCause);\n    this.code = Optional.ofNullable(code);\n    this.details = details == null ? new LinkedHashMap<>() : details;\n  }\n\n"
+            "  private Errors() {}\n\n"
             "  /** The typed error of an error answer: the class of its code, Rust's message verbatim. */\n"
-            "  static IshException fromEnvelope(JsonNode envelope) {\n"
+            "  public static IshError fromEnvelope(JsonNode envelope) {\n"
             "    String message = envelope.path(\"error\").asText();\n"
             "    JsonNode sent = envelope.get(\"details\");\n"
-            "    Map<String, JsonNode> details = sent == null || sent.isNull() ? new LinkedHashMap<>() : Json.readMap(Json::asJson).apply(sent);\n"
+            "    Map<String, JsonNode> details = sent == null || sent.isNull() ? new LinkedHashMap<>() : Wire.readMap(Wire::asJson).apply(sent);\n"
             "    return build(message, envelope.path(\"code\").asText(), details);\n  }\n\n"
-            "  private static IshException build(String message, String answered, Map<String, JsonNode> details) {\n"
-            "    Maker maker = MAKERS.get(answered);\n    return maker == null ? new IshException(message, answered, details) : maker.make(message, answered, details);\n  }\n\n"
-            "  /** A host-raised error from the catalogue (`host_codes`), rendering its message template from `details`. */\n"
-            "  static IshException hostError(String code, Map<String, JsonNode> details, Throwable cause) {\n"
-            "    String message = HOST_ERRORS.get(code);\n"
+            "  static IshError build(String message, String answered, Map<String, JsonNode> details) {\n"
+            "    return Optional.ofNullable(MAKERS.get(answered)).map(maker -> maker.make(message, answered, details)).orElseThrow(() -> HostErrors.raise(\"envelope_malformed\", Map.of(), null));\n  }\n\n"
+            "  /** The failure report ish_ffi_callback_fail takes: the class name and message, and a typed ISH error's code and details. */\n"
+            "  public static JsonNode report(Throwable error) {\n    ObjectNode report = Wire.object();\n    report.put(\"type\", error.getClass().getSimpleName());\n"
+            "    report.put(\"message\", Objects.toString(error.getMessage(), \"\"));\n"
+            "    Optional.of(error).filter(IshError.class::isInstance).map(IshError.class::cast).ifPresent(typed -> {\n"
+            "      report.put(\"code\", typed.getCode());\n      report.set(\"details\", Wire.mapOf(Wire::same).apply(typed.getRawDetails()));\n    });\n    return report;\n  }\n}\n")
+        rows = "".join(f"      {{{lit(code)}, {lit(spec['message'])}}},\n" for code, spec in e["host"].items())
+        files["internal/HostErrors.java"] = (
+            head("internal") + ALL_IMPORTS + javadoc("The one way the SDK raises a failure of its own: the code and the message template of the shared host error catalogue (`host_codes`), details filled in.")
+            + "public final class HostErrors {\n"
+            f"  private static final String[][] CATALOGUE = {{\n{rows}  }};\n\n"
+            "  private HostErrors() {}\n\n"
+            "  /** The error of a catalogue kind, its message template rendered from `details`. */\n"
+            "  public static IshError raise(String kind, Map<String, JsonNode> details, Throwable cause) {\n"
+            "    String message = Arrays.stream(CATALOGUE).filter(row -> row[0].equals(kind)).map(row -> row[1]).findFirst().orElse(null);\n"
             "    for (Map.Entry<String, JsonNode> entry : details.entrySet()) {\n"
-            "      message = message.replace(\"{\" + entry.getKey() + \"}\", Json.textOfJson(entry.getValue()));\n"
+            "      message = message.replace(\"{\" + entry.getKey() + \"}\", Wire.textOfJson(entry.getValue()));\n"
             "    }\n"
-            "    IshException error = build(message, code, details);\n"
+            "    IshError error = Errors.build(message, kind, details);\n"
             "    Optional.ofNullable(cause).ifPresent(error::initCause);\n"
             "    return error;\n"
-            "  }\n\n"
-            "  /** The failure report ish_ffi_callback_fail takes: the class name and message, and a typed ISH error's code and details. */\n"
-            "  static JsonNode reportAsJson(Throwable error) {\n    ObjectNode report = Json.object();\n    report.put(\"type\", error.getClass().getSimpleName());\n"
-            "    report.put(\"message\", Objects.toString(error.getMessage(), \"\"));\n"
-            "    Optional.of(error).filter(IshException.class::isInstance).map(IshException.class::cast).ifPresent(typed -> {\n"
-            "      report.put(\"code\", typed.code.orElse(null));\n      report.set(\"details\", Json.mapOf(Json::same).apply(typed.details));\n    });\n    return report;\n  }\n}\n")
-        kinds = {"string": ("String", "Json::asString", "Json::str"), "integer": ("Long", "Json::asLong", "Json::integer"), "number": ("Double", "Json::asDouble", "Json::real"),
-                 "boolean": ("Boolean", "Json::asBool", "Json::bool"), "object": ("Map<String, JsonNode>", "Json.readMap(Json::asJson)", "Json.mapOf(Json::same)"),
-                 "array": ("List<JsonNode>", "Json.readList(Json::asJson)", "Json.listOf(Json::same)")}
+            "  }\n}\n")
+        files["errors/IshError.java"] = (
+            head("errors") + ALL_IMPORTS
+            + javadoc("The one error of the SDK: Rust's message verbatim (the exception message), its stable code, its details and, when a host function failed, the host's own exception as the cause. One subclass per error type of the catalogue (error-codes.json), each with its typed `getDetails()`.")
+            + "public class IshError extends RuntimeException {\n"
+            "  private final String code;\n  private final Map<String, JsonNode> details;\n\n"
+            "  /** The text the error prints: Rust's message, as in every SDK. */\n  @Override\n  public String toString() {\n    return getMessage();\n  }\n\n"
+            "  /** The catalogue error type name (e.g. {@code \"ApprovalRequired\"}, or {@code \"Ish\"} for the base class). */\n  public String type() {\n    String name = getClass().getSimpleName();\n    return name.endsWith(\"Error\") ? name.substring(0, name.length() - \"Error\".length()) : name;\n  }\n\n"
+            "  /** The stable machine code Rust sent; null when it sent none. */\n  public String getCode() {\n    return code;\n  }\n\n"
+            "  /** The details object Rust sent, as JSON members (empty when it sent none). */\n  public Map<String, JsonNode> getRawDetails() {\n    return details;\n  }\n\n"
+            "  /** An error with a message and no code. */\n  public IshError(String message) {\n    this(message, null, new LinkedHashMap<>(), null);\n  }\n\n"
+            "  /** An error with a message and a code. */\n  public IshError(String message, String code) {\n    this(message, code, new LinkedHashMap<>(), null);\n  }\n\n"
+            "  /** An error with a message, a code and details. */\n  public IshError(String message, String code, Map<String, JsonNode> details) {\n    this(message, code, details, null);\n  }\n\n"
+            "  /** An error with a message, a code, details and the host error that caused it. */\n"
+            "  public IshError(String message, String code, Map<String, JsonNode> details, Throwable cause) {\n    super(message);\n    Optional.ofNullable(cause).ifPresent(this::initCause);\n    this.code = code;\n    this.details = details == null ? new LinkedHashMap<>() : details;\n  }\n}\n")
+        kinds = {"string": ("String", "Wire::asString", "Wire::str"), "integer": ("Long", "Wire::asLong", "Wire::integer"), "number": ("Double", "Wire::asDouble", "Wire::real"),
+                 "boolean": ("Boolean", "Wire::asBool", "Wire::bool"), "object": ("Map<String, JsonNode>", "Wire.readMap(Wire::asJson)", "Wire.mapOf(Wire::same)"),
+                 "array": ("List<JsonNode>", "Wire.readList(Wire::asJson)", "Wire.listOf(Wire::same)")}
         for cls, v in classes.items():
-            n = f"{pascal(cls)}Exception"
+            n = f"{pascal(cls)}Error"
             d = f"{pascal(cls)}Details"
             comps = []
             for member, spec in v["details"].items():
                 ts = spec["type"] if isinstance(spec["type"], list) else [spec["type"]]
                 ts = [x for x in ts if x != "null"]
-                ty, dec, enc = kinds[ts[0]] if len(ts) == 1 else ("JsonNode", "Json::asJson", "Json::same")
+                ty, dec, enc = kinds[ts[0]] if len(ts) == 1 else ("JsonNode", "Wire::asJson", "Wire::same")
                 if spec.get("x-ish-type"):
-                    ty, dec, enc = spec["x-ish-type"], f"{spec['x-ish-type']}::decode", f"{spec['x-ish-type']}::encode"
+                    ty, dec, enc = spec["x-ish-type"], f"{spec['x-ish-type']}Codec::decode", f"{spec['x-ish-type']}Codec::encode"
                 comps.append((ident(member), member, ty, dec, enc, spec.get("description", "")))
-            need = [c for c in comps if c[1] in v["required"]]
-            ctors = constructors(d, [(ty, name, f"The `{key}` detail.", None if key in v["required"] else "null") for name, key, ty, _, _, _ in comps], [name for name, key, *_ in sorted((c for c in comps if c[1] in v["required"]), key=lambda c: list(v["details"]).index(c[1]))]) if comps else ""
-            puts = "".join(f"    Json.put(object, {lit(key)}, value.{getter(name)}(), {enc});\n" for name, key, _, _, enc, _ in comps)
-            args = ",\n        ".join(f"Json.get(object, {lit(key)}, {dec})" for name, key, _, dec, _, _ in comps)
-            decode = f"  static {d} decode(JsonNode node) {{\n    JsonNode object = Json.asObject(node);\n    return new {d}(\n        {args});\n  }}\n"
             if comps:
-                files[f"{d}.java"] = (
-                    HEAD + TYPE_IMPORTS + javadoc(f"The details members of a {cls} error: each is present when Rust sent it and it has its type.") + f"public final class {d} {{\n"
-                    f"{ctors}\n"
-                    f"  static JsonNode encode({d} value) {{\n    ObjectNode object = Json.object();\n{puts}    return object;\n  }}\n\n"
-                    f"{decode}}}\n")
-            files[f"{n}.java"] = (
-                HEAD + TYPE_IMPORTS + javadoc(v["doc"]) + f"public final class {n} extends IshException {{\n"
-                + (f"  /** A {cls} error (code {v['codes'][0]}). */\n  public {n}(String message) {{\n    super(message, {lit(v['codes'][0])});\n  }}\n\n")
-                + (f"  /** A {cls} error (code {v['codes'][0]}) with its details. */\n  public {n}(String message, {d} details) {{\n    super(message, {lit(v['codes'][0])}, details == null ? new LinkedHashMap<>() : Json.readMap(Json::asJson).apply({d}.encode(details)));\n  }}\n\n" if comps else "")
-                + f"  {n}(String message, String code, Map<String, JsonNode> details) {{\n    super(message, code, details);\n  }}\n"
-                + (f"\n  /** The details of this error, typed as Rust decides (`ish_ffi_error_details`); empty when the error has none. */\n  public Optional<{d}> typedDetails() {{\n    return code.flatMap(given -> Json.readErrorDetails(given, details)).map({d}::decode);\n  }}\n" if comps else "")
+                cdefs = [(ty, name, f"The `{key}` detail.", "null") for name, key, ty, _, _, _ in comps]
+                puts = "".join(f"    Wire.put(object, {lit(key)}, value.{getter(name)}(), {enc});\n" for name, key, _, _, enc, _ in comps)
+                reads = "".join(f"    value.{setter(name)}(Wire.get(object, {lit(key)}, {dec}));\n" for name, key, _, dec, _, _ in comps)
+                files[f"errors/{d}.java"] = (
+                    head("errors") + ALL_IMPORTS + javadoc(f"The details of a {cls} error: each member is present when Rust sent it and it has its type.") + f"public final class {d} {{\n"
+                    f"{constructors(d, cdefs)}\n"
+                    f"  static JsonNode encode({d} value) {{\n    ObjectNode object = Wire.object();\n{puts}    return object;\n  }}\n\n"
+                    f"  static {d} decode(JsonNode node) {{\n    JsonNode object = Wire.asObject(node);\n    {d} value = new {d}();\n{reads}    return value;\n  }}\n}}\n")
+            files[f"errors/{n}.java"] = (
+                head("errors") + ALL_IMPORTS + javadoc(v["doc"]) + f"public final class {n} extends IshError {{\n"
+                + (f"  private volatile {d} typed;\n\n" if comps else "")
+                + f"  /** A {cls} error (code {v['codes'][0]}). */\n  public {n}(String message) {{\n    super(message, {lit(v['codes'][0])});\n  }}\n\n"
+                + (f"  /** A {cls} error (code {v['codes'][0]}) with its details. */\n  public {n}(String message, {d} details) {{\n    super(message, {lit(v['codes'][0])}, Wire.readMap(Wire::asJson).apply({d}.encode(details == null ? new {d}() : details)));\n    this.typed = details;\n  }}\n\n" if comps else "")
+                + f"  /** A {cls} error as an error answer carries it. */\n  public {n}(String message, String code, Map<String, JsonNode> details) {{\n    super(message, code, details);\n  }}\n"
+                + (f"\n  /** The details of this error, typed as Rust decides (`ish_ffi_error_details`); a member Rust did not send is null. */\n  public {d} getDetails() {{\n"
+                   f"    {d} found = typed;\n    if (found == null) {{\n      found = Optional.ofNullable(getCode()).flatMap(given -> Wire.readErrorDetails(given, getRawDetails())).map({d}::decode).orElse(null);\n      typed = found;\n    }}\n    return found;\n  }}\n" if comps else "")
                 + "}\n")
         return files
-
-    # ---- handlers ----
-    def handler_files(self) -> dict[str, str]:
-        kinds = self.d["runtime"]["handlers"]["kinds"]
-        files = {}
-        for kind, h in kinds.items():
-            files[f"{pascal(kind)}Handler.java"] = self.handler_java(kind, h)
-        return files
-
-    def hty(self, t: dict | None) -> str:
-        if t is None:
-            return "Void"
-        return "ModelChunks" if t["k"] == "chunk_sink" else self.jty(t)
-
-    def handler_java(self, kind: str, h: dict) -> str:
-        n = pascal(kind) + "Handler"
-        params = [(ident(p["name"]), self.hty(p["type"]), p["type"]) for p in h["params"]]
-        ret = self.hty(h["returns"])
-        sig = ", ".join([f"{t} {p}" for p, t, _ in params] + ["Cancellation cancel"])
-        names = ", ".join([p for p, _, _ in params] + ["cancel"])
-        if kind == "tool":
-            decoded = ["name", "arguments"]
-        elif kind == "model":
-            decoded = [self.dec_call(params[0][2], "arguments"), "new ModelChunks(client.library(), id)"]
-        elif kind == "storage_close":
-            decoded = []
-        else:
-            t0 = params[0][2]
-            decoded = ["arguments"] if t0["k"] == "json" else [self.dec_call(t0, "arguments")]
-        decoded_args = ", ".join(decoded + ["cancel"])
-        if h["returns"] is None:
-            encode = "value -> NullNode.getInstance()"
-        else:
-            encode = self.enc(h["returns"])
-        value = f"CompletableFuture.completedFuture(run.handle({names}))"
-        wrap_blocking = (f"      run.handle({names});\n      return CompletableFuture.completedFuture(null);\n" if ret == "Void"
-                         else f"      return {value};\n")
-        return (HEAD + TYPE_IMPORTS + "import com.fasterxml.jackson.databind.node.NullNode;\nimport java.util.concurrent.CompletableFuture;\n\n" + javadoc(h["doc"]) +
-                f"public final class {n} {{\n"
-                f"  /** The handler as a blocking function: it runs to completion on the worker that serves the request. */\n  @FunctionalInterface\n  public interface Blocking {{\n    {'void' if ret == 'Void' else ret} handle({sig}) throws Exception;\n  }}\n\n"
-                f"  /** The handler as an asynchronous function: it answers with a future (usable with the async forms of the calls). */\n  @FunctionalInterface\n  public interface Async {{\n    CompletableFuture<{ret}> handleAsync({sig}) throws Exception;\n  }}\n\n"
-                f"  private final Async run;\n  private final boolean asynchronous;\n\n  private {n}(Async run, boolean asynchronous) {{\n    this.run = run;\n    this.asynchronous = asynchronous;\n  }}\n\n"
-                f"  /** A handler that runs to completion on the calling worker. */\n  public static {n} blocking(Blocking run) {{\n    return new {n}(({', '.join(p for p, _, _ in params + [('cancel', '', None)])}) -> {{\n{wrap_blocking}    }}, false);\n  }}\n\n"
-                f"  /** An asynchronous handler (usable with the async forms of the calls). */\n  public static {n} asynchronous(Async run) {{\n    return new {n}(run, true);\n  }}\n\n"
-                f"  /** The route that serves this handler's requests. */\n  Session.Route route(%%CLIENT%% client) {{\n    return (name, arguments, cancel, id) -> Session.work(cancel, () -> run.handleAsync({decoded_args}).thenApply({encode}), asynchronous);\n  }}\n"
-                + (self.tool_tables() if kind == "tool" else "") + "}\n")
-
-    def tool_tables(self) -> str:
-        return ("\n  /** A route serving every callback name from a table of handlers (a name not in the table is not registered). */\n"
-                "  static Session.Route table(%%CLIENT%% client, Map<String, ToolHandler> handlers) {\n"
-                "    return (name, arguments, cancel, id) -> Optional.ofNullable(handlers.get(name)).orElseThrow(() -> client.require(\"handler\", \"not_registered\", name)).route(client).serve(name, arguments, cancel, id);\n  }\n\n"
-                "  /** A route for one reserved callback name whose requests pick the handler by the member `field` of their arguments. */\n"
-                "  static Session.Route selected(%%CLIENT%% client, Map<String, ToolHandler> handlers, String field, String subject) {\n"
-                "    return (name, arguments, cancel, id) -> {\n      String key = Json.field(arguments, field).filter(JsonNode::isTextual).map(JsonNode::textValue).orElse(null);\n"
-                "      return Optional.ofNullable(key).map(handlers::get).orElseThrow(() -> client.require(subject, \"not_registered\", key)).route(client).serve(key, arguments, cancel, id);\n    };\n  }\n")
 
     # ---- the files ----
     def runtime_files(self) -> dict[str, str]:
         files = {}
-        for name in RUNTIME_FILES:
+        for name, pkg in RUNTIME_FILES.items():
             text = (HERE / "java" / f"{name}.java").read_text(encoding="utf-8")
             if name == "Session":
                 text = text.replace("%%BLOCKING_CALL_MASK%%", f"0x{self.d['runtime']['session']['blocking_call_mask']:X}")
-            files[f"{name}.java"] = BANNER + (_library_lookup(text) if name == "Kernel" else text)
+            if name == "Kernel":
+                text = _library_lookup(text)
+            files[(f"{pkg}/" if pkg else "") + f"{name}.java"] = BANNER + text
         return files
 
     def render(self) -> dict[str, str]:
         files = {}
         files.update(self.type_files())
         files.update(self.errors_files())
-        files.update(self.handler_files())
         files.update(self.runtime_files())
-        files["Native.java"] = native_java(self.d, self.header)
+        files["internal/Native.java"] = native_java(self.d, self.header)
         files.update(self.class_files())
-        return {f"src/main/java/{PKG.replace('.', '/')}/{k}": v for k, v in files.items()}
-
-
-def _render_files(description: dict, header_text: str) -> dict[str, str]:
-    return Emitter(description, header_text).render()
+        out = {f"src/main/java/{PKG.replace('.', '/')}/{k}": v for k, v in files.items()}
+        return out
 
 
 def render_files(description: dict, header_text: str) -> dict[str, str]:
-    result = _render_files(description, header_text)
-    return resolve(description, result)
+    return Emitter(description, header_text).render()
 
 
-def _dispatch_java(description: dict) -> str:
-    """Conformance support: the typed client method of an operation, called from an operation name and a JSON payload,
-    and the typed value of any SDK type from JSON and back.
-
-    The class sits in the SDK's package (compiled with the runner) so the request and response codecs stay package-private."""
+def dispatch_java(description: dict) -> str:
+    """Conformance support: the typed operation layer called from an operation name and a JSON payload, and the typed value of any SDK type
+    from JSON and back. The class sits in the SDK's root package (compiled with the runner) so the package-private operation layer is reachable."""
     arms, regs = [], []
-    for m in description["client_methods"]:
+    for m in description["operation_methods"]:
         rq, rs = m["request"], m["response"]
-        request = f"{rq}.decode(payload)" if rq else "payload"
-        answer = f"{rs}.encode(client.{ident(m['name'])}({request}))" if rs else f"client.{ident(m['name'])}({request})"
+        request = f"{rq}Codec.decode(payload)" if rq else "payload"
+        call = f"Operations.{ident(m['name'])}({request})"
+        answer = f"{rs}Codec.encode({call})" if rs else call
         arms.append(f"      case {lit(m['op'])} -> {answer};\n")
     names = sorted(description["types"])
 
     def codec(name: str) -> str:
         if description["types"][name]["kind"] == "union":
             return f"Unions::decode{name}, Unions::encode{name}"
-        return f"{name}::decode, {name}::encode"
+        return f"{name}Codec::decode, {name}Codec::encode"
 
     for start in range(0, len(names), 200):
         body = "".join(f"    reg({n}.class, {codec(n)});\n" for n in names[start:start + 200])
         regs.append(f"  private static void part{start // 200}() {{\n{body}  }}\n\n")
     calls = "".join(f"    part{i}();\n" for i in range(len(regs)))
-    return (BANNER + f"package {PKG};\n\nimport com.fasterxml.jackson.databind.JsonNode;\nimport java.util.HashMap;\nimport java.util.Map;\nimport java.util.Optional;\nimport java.util.function.Function;\n\n"
-            "/** Typed dispatch of the conformance runner: an operation name and a JSON payload become one call of the SDK's typed client method and its typed response again as JSON. Every request and response passes through the SDK's types. */\n"
+    return (head() + ALL_IMPORTS + "import java.util.function.Function;\n\n"
+            "/** Typed dispatch of the conformance runner: an operation name and a JSON payload become one call of the SDK's typed operation layer and its typed response again as JSON. Every request and response passes through the SDK's types. */\n"
             "public final class Dispatch {\n  private Dispatch() {}\n\n"
             "  private static final Map<Class<?>, Function<JsonNode, Object>> DECODERS = new HashMap<>();\n"
             "  private static final Map<Class<?>, Function<Object, JsonNode>> ENCODERS = new HashMap<>();\n\n"
@@ -409,10 +414,8 @@ def _dispatch_java(description: dict) -> str:
             "  /** The SDK type `type` decoded from JSON (an invalid value fails with the SDK's invalid_argument error). */\n"
             "  public static <T> T typed(Class<T> type, JsonNode value) {\n    return type.cast(DECODERS.get(type).apply(value));\n  }\n\n"
             "  /** An SDK value as JSON. */\n  public static JsonNode toJson(Object value) {\n    return ENCODERS.get(value.getClass()).apply(value);\n  }\n\n"
-            "  public static Optional<JsonNode> call(%%CLIENT%% client, String operation, JsonNode payload) {\n    return Optional.ofNullable(switch (operation) {\n"
+            "  /** The typed call of an operation; a payload that is not a valid host value (a base64 text that is not base64) is handed to Rust as given, which decides the error. */\n"
+            "  public static Optional<JsonNode> call(String operation, JsonNode payload) {\n    try {\n      return typedCall(operation, payload);\n    } catch (io.github.ishharness.errors.IshError error) {\n"
+            "      if (\"decode_failed\".equals(error.getCode())) {\n        return Optional.of(Ish.call(operation, payload));\n      }\n      throw error;\n    }\n  }\n\n"
+            "  private static Optional<JsonNode> typedCall(String operation, JsonNode payload) {\n    return Optional.ofNullable(switch (operation) {\n"
             + "".join(arms) + "      default -> null;\n    });\n  }\n}\n")
-
-
-def dispatch_java(description: dict) -> str:
-    result = _dispatch_java(description)
-    return resolve_text(description, result)

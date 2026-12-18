@@ -2,10 +2,12 @@
 // provider defaults, checkpoints, OTel exporters, model decisions, streaming, implicit context, trace context) and the
 // context result publication.
 using System.Text.Json.Nodes;
+using Ish.Harness.Errors;
+using Ish.Harness.Types;
 
 namespace Ish.Harness.Conformance;
 
-public static partial class Runner
+internal static partial class Runner
 {
     public static void Phase2(Ctx c)
     {
@@ -26,9 +28,9 @@ public static partial class Runner
                         ("api_key", "conformance-test-key"));
                     m[field] = Js.Clone(val);
                     var probeReq = Js.Obj(
-                        ("agent_name", "model-option-probes"),
+                        ("name", "model-option-probes"),
                         ("model", m),
-                        ("system_prompt", "Follow the user instruction exactly."),
+                        ("instructions", "Follow the user instruction exactly."),
                         ("user_prompt", "Return the expected response."));
                     JsonNode? outcome;
                     try
@@ -67,9 +69,9 @@ public static partial class Runner
                 var res = Host.Invoke(
                     "agent.run",
                     Js.Obj(
-                        ("agent_name", "provider-default-probe"),
+                        ("name", "provider-default-probe"),
                         ("model", mc),
-                        ("system_prompt", "Follow the user instruction exactly."),
+                        ("instructions", "Follow the user instruction exactly."),
                         ("user_prompt", "Return the expected response."),
                         ("max_turns", 1)));
                 c.StreamedContent = Js.Str(Js.At(res, "content"));
@@ -280,7 +282,7 @@ public static partial class Runner
                 ("model", Js.At(c.TestCase, "model")),
                 ("base_url", c.MockUrl),
                 ("api_key", "conformance-test-key"),
-                ("input", Js.At(c.TestCase, "input")),
+                ("text", Js.At(c.TestCase, "input")),
                 ("questions", Js.At(c.TestCase, "questions")));
             if (Js.At(c.TestCase, "timeout") is { } t)
             {
@@ -296,7 +298,7 @@ public static partial class Runner
                 c.DecisionResults = Js.Obj(
                     ("model", Js.At(resp, "model")),
                     ("provider", Js.At(resp, "provider")),
-                    ("answers", Js.At(resp, "answers")),
+                    ("answers", Bridge.WithoutNulls(Js.At(resp, "answers"))),
                     ("input_tokens", Js.At(resp, "input_tokens")),
                     ("output_tokens", Js.At(resp, "output_tokens")));
             }
@@ -354,7 +356,7 @@ public static partial class Runner
                     var cp = Js.Str(Js.At(Host.Invoke("context.prompt", Js.Obj(("handle", ctxH))), "prompt")) ?? "";
                     string? cb = cp.Length == 0 ? null : cp;
                     var sp2 = AssembleAgentPrompt(c.BaseInstructions, c.PromptSubagents, cb);
-                    req2Map["system_prompt"] = sp2;
+                    req2Map["instructions"] = sp2;
                 }
                 second = CallAgent(req2Map, false, c.HasPolicy, c.HasLifecycle, c.IsHostModel, c.State);
                 ok = true;
@@ -388,7 +390,9 @@ public static partial class Runner
             var ok = false;
             try
             {
-                res = CallAgent(runReq, false, c.HasPolicy, c.HasLifecycle, c.IsHostModel, c.State);
+                res = Js.At(c.TestCase, "agent_definition") is JsonObject
+                    ? Definition.BaseRun(c.TestCase, Js.At(c.AgentReq, "model"))
+                    : CallAgent(runReq, false, c.HasPolicy, c.HasLifecycle, c.IsHostModel, c.State);
                 ok = true;
             }
             catch (InvokeError err)

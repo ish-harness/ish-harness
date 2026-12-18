@@ -1,9 +1,12 @@
 package io.github.ishharness.conformance;
 
+import io.github.ishharness.*;
+import io.github.ishharness.errors.*;
+import io.github.ishharness.types.*;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import io.github.ishharness.*;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.math.BigInteger;
@@ -56,7 +59,7 @@ public final class CaseProbes {
     if (c == null) {
       return;
     }
-    for (PersistenceStore store : c.connectorStores) {
+    for (Persistence store : c.connectorStores) {
       try {
         store.close();
       } catch (RuntimeException ignored) {
@@ -96,7 +99,7 @@ public final class CaseProbes {
       Path directory = tempRoot().resolve("ish-conformance-context-db-" + UUID.randomUUID());
       mkdirs(directory);
       c.tempGuards.add(new Probes.TempDirGuard(directory));
-      String persistence = h(inv("persistence.create", o("path", directory.resolve("context.sqlite3").toString(), "mode", "DiskSync")));
+      String persistence = h(inv("persistence.create", o("path", directory.resolve("context.sqlite3").toString(), "mode", "disk_sync")));
       String first = h(inv("context.create", o("persistence_handle", persistence, "namespace", "conformance-context-user-a")));
       String second = h(inv("context.create", o("persistence_handle", persistence, "namespace", "conformance-context-user-a")));
       inv("context.set", o("handle", first, "key", "profile", "value", o("scope", "user", "theme", "dark")));
@@ -281,12 +284,12 @@ public final class CaseProbes {
     List<JsonNode> webTools = arr(at(inv("web.tools", o()), "tools"));
     JsonNode fileUrlErr = at(inv("web.fetch_page", o("url", "file:///tmp/blocked", "max_chars", 64)), "output");
     JsonNode wasi = inv("sandbox.wasm.execute", o(
-        "module_b64", "AGFzbQEAAAABBAFgAAADAgEABwoBBl9zdGFydAAACgQBAgAL",
+        "module", "AGFzbQEAAAABBAFgAAADAgEABwoBBl9zdGFydAAACgQBAgAL",
         "args", a(),
         "env", o(),
-        "stdin_b64", ""));
-    int stdoutLen = b64Len(s(at(wasi, "stdout_b64")));
-    int stderrLen = b64Len(s(at(wasi, "stderr_b64")));
+        "stdin", ""));
+    int stdoutLen = b64Len(s(at(wasi, "stdout")));
+    int stderrLen = b64Len(s(at(wasi, "stderr")));
 
     JsonNode domainAllowed = at(inv("security.check_domain", o("url", "https://api.example.com/v1", "allowed_domains", a("*.example.com"))), "allowed");
     JsonNode domainBlocked = at(inv("security.check_domain", o("url", "https://blocked.test/v1", "allowed_domains", a("*.example.com"))), "allowed");
@@ -414,19 +417,17 @@ public final class CaseProbes {
         "server_name", "conformance",
         "server_version", "1.0.0"));
 
-    A2ARouter router = A2ARouter.create(Host.client(), Host.typed(A2aCreateRequest.class, o()));
-    router.registerEndpoint(Host.typed(A2aEndpointRegisterRequest.class, o("name", "worker", "has_handler", true)));
+    Over router = new Over(h(inv("a2a.create", o())), "a2a", null, null);
+    router.call("endpoint.register", o("name", "worker", "has_handler", true));
     java.util.function.Supplier<Map<String, ToolHandler>> endpoints = () -> Map.of(
         "worker",
         Host.toolHandler((name, message) -> Host.F.textNode("received: " + s(at(message, "payload", "task")))));
-    BiFunction<A2ARouter, String[], JsonNode> request = (r, recipientTask) -> {
-      A2aMessage created = r.createMessage(Host.typed(A2aMessageCreateRequest.class, o(
-          "sender", "client", "recipient", recipientTask[0], "action", "delegate", "payload", o("task", recipientTask[1]))))
-          .getMessage();
-      JsonNode message = Host.toJson(created);
-      return Host.toJson(r.send(Host.typed(A2aMessageSendRequest.class, o("message", message)), endpoints.get(), null));
+    BiFunction<Over, String[], JsonNode> request = (r, recipientTask) -> {
+      JsonNode message = at(r.call("message.create", o(
+          "sender", "client", "recipient", recipientTask[0], "action", "delegate", "payload", o("task", recipientTask[1]))), "message");
+      return Host.entryCall("a2a.message.send", o("handle", r.handleId(), "message", message), endpoints.get(), null);
     };
-    Function<A2ARouter, List<JsonNode>> history = r -> arr(at(Host.toJson(r.history(Host.typed(A2aHistoryRequest.class, o()))), "messages"));
+    Function<Over, List<JsonNode>> history = r -> arr(at(r.call("history", o()), "messages"));
     JsonNode a2aSend = request.apply(router, new String[] {"worker", "review"});
     JsonNode unknownRoute = request.apply(router, new String[] {"missing", "review"});
     boolean a2aUnknownRecipientRejected = is(at(unknownRoute, "status"), "unknown_recipient") && history.apply(router).size() == 1;
@@ -434,20 +435,20 @@ public final class CaseProbes {
     JsonNode a2aAnswer = at(a2aSend, "result");
     router.close();
 
-    A2ARouter limited = A2ARouter.create(Host.client(), Host.typed(A2aCreateRequest.class, o("max_messages", 1)));
-    limited.registerEndpoint(Host.typed(A2aEndpointRegisterRequest.class, o("name", "worker", "has_handler", true)));
+    Over limited = new Over(h(inv("a2a.create", o("max_messages", 1))), "a2a", null, null);
+    limited.call("endpoint.register", o("name", "worker", "has_handler", true));
     request.apply(limited, new String[] {"worker", "first"});
     request.apply(limited, new String[] {"worker", "second"});
     List<JsonNode> limHist = history.apply(limited);
     boolean a2aSingleCap = limHist.size() == 1 && "second".equals(str(at(limHist.get(0), "payload", "task")));
     limited.close();
 
-    ACPServer acp = ACPServer.create(Host.client(), Host.typed(AcpCreateRequest.class, o()));
+    Over acp = new Over(h(inv("acp.create", o())), "acp", null, null);
     Function<JsonNode, JsonNode> serve = line -> {
       Map<String, ToolHandler> turn = Map.of(
           "agent_prompt",
           Host.toolHandler((name, args) -> Host.F.textNode("handled: " + s(at(args, "prompt")))));
-      return acp.serveRpc(Host.typed(AcpServeRpcRequest.class, o("request", text(line))), turn, null).getResponse();
+      return at(Host.entryCall("acp.serve_rpc", o("handle", acp.handleId(), "request", text(line)), turn, null), "response");
     };
     serve.apply(o("id", 3, "jsonrpc", "2.0", "method", "initialize"));
     JsonNode acpCreated = serve.apply(o("id", 4, "jsonrpc", "2.0", "method", "session/create"));
@@ -464,7 +465,7 @@ public final class CaseProbes {
     JsonNode acpTurnResult = o(
         "keys", acpKeys,
         "session_id_echoed", sid.equals(str(at(acpPrompted, "result", "sessionId"))));
-    JsonNode acpStatus = at(Host.toJson(acp.sessionStatus(Host.typed(AcpSessionStatusRequest.class, o("session_id", sid)))), "status");
+    JsonNode acpStatus = at(acp.call("session_status", o("session_id", sid)), "status");
     acp.close();
 
     for (String[] event : new String[][] {{"thought", "Analyzing"}, {"token", "ok"}}) {
@@ -551,7 +552,7 @@ public final class CaseProbes {
     JsonNode polled = inv("events.poll", o("subscription", sub, "limit", 10));
     JsonNode unsubscribed = at(inv("events.unsubscribe", o("subscription", sub)), "unsubscribed");
     inv("events.publish", o("handle", ev, "topic", "task.after", "payload", o("n", 4)));
-    String mb = h(inv("events.mailbox.create", o("max_queue_messages", 2, "overflow_policy", "DropOldest", "tenant_id", "conformance-probe")));
+    String mb = h(inv("events.mailbox.create", o("max_queue_messages", 2, "overflow_policy", "drop_oldest", "tenant_id", "conformance-probe")));
     for (String v : List.of("first", "second", "third")) {
       inv("events.mailbox.send", o("handle", mb, "topic", "probe", "payload", o("value", v)));
     }
@@ -728,7 +729,7 @@ public final class CaseProbes {
         "mask_secrets", true,
         "mask_pii", true)));
     String defDp = h(inv("data_policy.create", o()));
-    inv("permissions.explain_file_tool", o("handle", perm, "tool_name", "read", "path", "/safe/config"));
+    inv("permissions.check_file_tool", o("handle", perm, "tool_name", "read", "path", "/safe/config"));
     JsonNode permDefAllow = at(inv("permissions.check", o("handle", defP, "operation", "read", "path", "/unmatched")), "allowed");
     JsonNode permExpCheck = inv("permissions.check", o("handle", perm, "operation", "read", "path", "/safe/config"));
     JsonNode permDefDeny = at(inv("permissions.check", o("handle", perm, "operation", "write", "path", "/unmatched")), "allowed");
@@ -782,10 +783,10 @@ public final class CaseProbes {
     String obj = h(inv("data.object.create", o()));
     String objRef = s(at(inv("data.object.store", o("handle", obj, "text", "portable object payload")), "reference"));
     JsonNode objText = at(inv("data.object.get_str", o("handle", obj, "reference", objRef)), "text");
-    boolean objMissingNull = at(inv("data.object.get", o("handle", obj, "reference", "missing-object-reference")), "bytes").isNull();
+    boolean objMissingNull = at(inv("data.object.get", o("handle", obj, "reference", "missing-object-reference")), "data").isNull();
     JsonNode objContains = at(inv("data.object.contains", o("handle", obj, "reference", objRef)), "contains");
     JsonNode objBeforeDel = at(inv("data.object.len", o("handle", obj)), "count");
-    String binRef = s(at(inv("data.object.store", o("handle", obj, "bytes", a(255, 0))), "reference"));
+    String binRef = s(at(inv("data.object.store", o("handle", obj, "data", Host.base64(a(255, 0)))), "reference"));
     boolean binNotText = at(inv("data.object.get_str", o("handle", obj, "reference", binRef)), "text").isNull();
     JsonNode objBinDel = at(inv("data.object.delete", o("handle", obj, "reference", binRef)), "deleted");
     JsonNode objAfterDel = at(inv("data.object.len", o("handle", obj)), "count");
@@ -802,7 +803,7 @@ public final class CaseProbes {
     String blobPath = s(at(inv("data.blob.path", o("handle", bl, "reference", blobRef)), "path"));
     boolean pathMatches = blobPath.equals(str(at(blobMeta, "path"))) && Files.exists(Path.of(blobPath));
     JsonNode blobContains = at(inv("data.blob.contains", o("handle", bl, "reference", blobRef)), "contains");
-    String blobText = utf8OrEmpty(at(inv("data.blob.get", o("handle", bl, "reference", blobRef)), "bytes"));
+    String blobText = utf8OrEmpty(base64Bytes(at(inv("data.blob.get", o("handle", bl, "reference", blobRef)), "data")));
     JsonNode defMime = at(inv("data.blob.metadata", o("handle", bl, "reference", defBlobRef)), "metadata", "mime_type");
     inv("data.blob.clear", o("handle", bl));
     JsonNode cacheAfter = inv("data.blob.cache_stats", o("handle", bl));
@@ -811,7 +812,7 @@ public final class CaseProbes {
     String z = h(inv("data.blob.create", o("directory", blobDir.resolve("zero-cache").toString(), "cache_capacity_bytes", 0)));
     String zRef = s(at(inv("data.blob.store", o("handle", z, "text", "uncached blob", "mime_type", "text/plain")), "reference"));
     JsonNode ovrStats = inv("data.blob.cache_stats", o("handle", z));
-    String ovrText = utf8OrEmpty(at(inv("data.blob.get", o("handle", z, "reference", zRef)), "bytes"));
+    String ovrText = utf8OrEmpty(base64Bytes(at(inv("data.blob.get", o("handle", z, "reference", zRef)), "data")));
 
     String max = h(inv("data.blob.create", o("directory", blobDir.resolve("max-cache").toString(), "cache_capacity_bytes", 9007199254740991L)));
     JsonNode maxCap = at(inv("data.blob.cache_stats", o("handle", max)), "cache_capacity_bytes");
@@ -922,11 +923,11 @@ public final class CaseProbes {
     }
     JsonNode searchMetadata = at(inv("bm25.search", o("handle", bm, "query", "aster", "top_k", 5)), "results", 0, "metadata");
 
-    JsonNode pRead = at(inv("permissions.check_file_tool", o("handle", perm, "tool_name", "read_file", "path", "secret/api-key")), "allowed");
-    JsonNode pExp = at(inv("permissions.explain_file_tool", o("handle", perm, "tool_name", "read_file", "path", "secret/api-key")), "decision");
-    JsonNode pWrite = at(inv("permissions.check_file_tool", o("handle", perm, "tool_name", "write_file", "path", "secret/config")), "allowed");
-    JsonNode pUnk = at(inv("permissions.check_file_tool", o("handle", perm, "tool_name", "custom_tool", "path", "secret/api-key")), "allowed");
-    JsonNode pUnkExp = at(inv("permissions.explain_file_tool", o("handle", perm, "tool_name", "custom_tool", "path", "secret/api-key")), "decision");
+    JsonNode pRead = at(inv("permissions.check_file_tool", o("handle", perm, "tool_name", "read_file", "path", "secret/api-key")), "decision", "allowed");
+    JsonNode pExp = at(inv("permissions.check_file_tool", o("handle", perm, "tool_name", "read_file", "path", "secret/api-key")), "decision");
+    JsonNode pWrite = at(inv("permissions.check_file_tool", o("handle", perm, "tool_name", "write_file", "path", "secret/config")), "decision", "allowed");
+    JsonNode pUnk = at(inv("permissions.check_file_tool", o("handle", perm, "tool_name", "custom_tool", "path", "secret/api-key")), "decision", "allowed");
+    JsonNode pUnkExp = at(inv("permissions.check_file_tool", o("handle", perm, "tool_name", "custom_tool", "path", "secret/api-key")), "decision");
 
     JsonNode sha = at(inv("crypto.sha256", o("text", "conformance")), "sha256");
     JsonNode modifiedEntry = getOpt(modified, "source.txt");
@@ -1070,10 +1071,7 @@ public final class CaseProbes {
   /** The workflow graph evidence of the workflow_spec_validation / workflow_fanout_conditional_loop_and_replay cases. */
   static JsonNode workflowGraphEvidence(Ctx c, ObjectNode portableHelperResults) {
     Host.MemoryConnector graphConnector = new Host.MemoryConnector();
-    PersistenceStore graphStore = Host.client().openPersistenceConnector(
-        Host.typed(PersistenceOpenConnectorRequest.class, o("mode", "Memory", "capacity", 128, "overflow_policy", "Reject")),
-        graphConnector.handler(),
-        null);
+    Persistence graphStore = Host.connector(graphConnector.storage(), o("mode", "memory", "capacity", 128, "overflow_policy", "reject"));
     try {
       String persistenceHandle = graphStore.handleId();
       JsonNode graph = parse("""
@@ -1117,7 +1115,7 @@ public final class CaseProbes {
           "branch_b_calls", callsAfterReplay.getOrDefault("branch_b", 0L),
           "draft_calls", callsAfterReplay.getOrDefault("draft", 0L)));
       if (is(getOpt(c.testCase, "id"), "workflow_fanout_conditional_loop_and_replay")) {
-        JsonNode sqliteHandleNode = at(inv("persistence.create", o("mode", "Memory")), "handle");
+        JsonNode sqliteHandleNode = at(inv("persistence.create", o("mode", "memory")), "handle");
         if (!sqliteHandleNode.isTextual()) {
           throw new Host.InvokeError("SQLite persistence handle missing");
         }
@@ -1131,7 +1129,7 @@ public final class CaseProbes {
       close(persistenceHandle);
       return evidence;
     } finally {
-      graphStore.close();
+      closeQuietly(graphStore);
     }
   }
 
@@ -1312,7 +1310,7 @@ public final class CaseProbes {
     inv("events.mailbox.send", o("handle", ovrMb, "topic", "override.probe", "payload", o("sequence", 1)));
     inv("events.mailbox.send", o("handle", ovrMb, "topic", "override.probe", "payload", o("sequence", 2)));
     JsonNode ovrStats = inv("events.mailbox.stats", o("handle", ovrMb));
-    JsonNode telTags = at(inv("events.mailbox.telemetry_tags", o("message_class", "WorkflowStateTransitions", "status", "success")), "tags");
+    JsonNode telTags = at(inv("events.mailbox.telemetry_tags", o("message_class", "workflow_state_transitions", "status", "success")), "tags");
     close(ovrMb);
     close(mb);
     boolean closedMbRej = isErr("events.mailbox.stats", o("handle", mb));
@@ -1508,10 +1506,19 @@ public final class CaseProbes {
         "progress_revision", at(progressSaved, "revision"));
   }
 
+  /** Releases a store the probe already closed by handle (a second release only reports the closed handle). */
+  static void closeQuietly(AutoCloseable store) {
+    try {
+      store.close();
+    } catch (Exception ignored) {
+      // the handle was closed explicitly first
+    }
+  }
+
   static JsonNode workflowAdapter() {
     Map<String, JsonNode> rows = new HashMap<>();
-    StorageHandler adapter = StorageHandler.blocking((storageRequest, cancel) -> {
-      JsonNode request = Host.toJson(storageRequest);
+    Function<StorageRequest, Object> adapter = storageRequest -> {
+      JsonNode request = io.github.ishharness.internal.Unions.encodeStorageRequest(storageRequest);
       String method = s(at(request, "method"));
       JsonNode payload = at(request, "arguments");
       String key = strOr(at(payload, "workflow_id"), "") + "/" + strOr(at(payload, "step_name"), "") + "/" + strOr(at(payload, "step_key"), "");
@@ -1539,15 +1546,12 @@ public final class CaseProbes {
             return at(payload, "absent");
           }
           default:
-            throw new IshException("unknown workflow adapter callback " + method, "", java.util.Map.of());
+            throw new IshError("unknown workflow adapter callback " + method);
         }
       }
-    });
-    PersistenceStore adapterStore = Host.client().openPersistenceConnector(
-        Host.typed(PersistenceOpenConnectorRequest.class, o("mode", "Memory", "workflow_adapter", true,
-            "connector_methods", a("get_step_result", "claim_workflow_step", "save_step_result"))),
-        adapter,
-        null);
+    };
+    Persistence adapterStore = Host.connector(adapter, o("mode", "memory", "workflow_adapter", true,
+            "connector_methods", a("get_step_result", "claim_workflow_step", "save_step_result")));
     try {
       String handle = adapterStore.handleId();
       JsonNode request = o("handle", handle, "workflow_id", "adapter-workflow", "step_name", "work",
@@ -1558,17 +1562,17 @@ public final class CaseProbes {
       }
       JsonNode finished = inv("workflow.callback_step.finish", o("handle", handle,
           "workflow_id", "adapter-workflow", "step_name", "work", "step_key", "fixed",
-          "input", o("value", 1), "status", "completed", "output", o("answer", 42)));
+          "input", o("value", 1), "status", "completed", "output", o("answer", 42), "duration_ms", 0));
       JsonNode replay = inv("workflow.callback_step.prepare", request);
       close(handle);
       return o("first", at(finished, "output"), "replay", at(replay, "output"), "callback_count", 1);
     } finally {
-      adapterStore.close();
+      closeQuietly(adapterStore);
     }
   }
 
   static JsonNode workflowCallbackStepLifecycle() {
-    String handle = h(inv("persistence.create", o("mode", "Memory")));
+    String handle = h(inv("persistence.create", o("mode", "memory")));
     JsonNode input = o("value", 1);
     ObjectNode request = o(
         "handle", handle,
@@ -1581,16 +1585,15 @@ public final class CaseProbes {
         "backoff_seconds", 0.0);
     Probes.WorkflowCallbackStepProbeState state = new Probes.WorkflowCallbackStepProbeState();
     Function<JsonNode, JsonNode> call = body -> {
-      DurableWorkflow workflow = DurableWorkflow.borrow(Host.client(), Probes.handleText(body), new DurableWorkflowOptions());
-      WorkflowCallbackStepRunRequest typedRequest;
+      String workflow = Probes.handleText(body);
       try {
-        typedRequest = Host.typed(WorkflowCallbackStepRunRequest.class, body.deepCopy());
-      } catch (IshException error) {
+        Host.typed(WorkflowCallbackStepRunRequest.class, body.deepCopy());
+      } catch (IshError error) {
         throw Host.InvokeError.from(error);
       }
       try {
-        return Host.toJson(workflow.runHostStep(typedRequest, Probes.workflowCallbackStepProbe(state), null));
-      } catch (IshException error) {
+        return Host.runHostStep(workflow, body.deepCopy(), Probes.workflowCallbackStepProbe(state), null);
+      } catch (IshError error) {
         throw new Host.InvokeError(error.getMessage());
       }
     };
@@ -1685,7 +1688,7 @@ public final class CaseProbes {
   }
 
   static JsonNode workflowImplicitPositions() {
-    JsonNode store = at(inv("persistence.create", o("mode", "Memory")), "handle");
+    JsonNode store = at(inv("persistence.create", o("mode", "memory")), "handle");
     String workflowId = "implicit-position-workflow";
     String stepName = "repeat_same";
     JsonNode input = o("args", a(o("value", "same")), "kwargs", o());
@@ -1803,12 +1806,12 @@ public final class CaseProbes {
       if (def.isObject()) {
         def.fields().forEachRemaining(field -> sub.set(field.getKey(), field.getValue().deepCopy()));
       }
-      String message = errMsg("agent.run", o(
+      String message = errMsg("agent.run", Host.definition(o(
           "agent_name", "validation-probe",
           "model", o("provider", "openai_chat", "name", "gpt-4.1", "base_url", c.mockUrl, "api_key", "conformance-test-key"),
           "system_prompt", "Validate subagent configuration.",
           "user_prompt", "Probe.",
-          "subagents", a(sub)));
+          "subagents", a(sub))));
       return message == null ? "" : message;
     };
     return o(
@@ -1912,15 +1915,15 @@ public final class CaseProbes {
         "idempotency_key", "conformance-key-51",
         "tool_name", "charge_card",
         "arguments", o("amount", 51),
-        "capability_tier", "Neither",
-        "status", "PendingIntent",
+        "capability_tier", "neither",
+        "status", "pending_intent",
         "created_at", 1,
         "updated_at", 1);
     JsonNode firstClaim = inv("persistence.intent.claim_irreversible", o("handle", ph, "intent", intent));
     JsonNode compRes = o("receipt", "RCPT-51");
-    inv("persistence.intent.update", o("handle", ph, "intent_id", "conformance-irreversible-claim", "status", "Completed", "result", compRes));
+    inv("persistence.intent.update", o("handle", ph, "intent_id", "conformance-irreversible-claim", "status", "completed", "result", compRes));
     ObjectNode replayIntent = intent.deepCopy();
-    replayIntent.put("status", "Completed");
+    replayIntent.put("status", "completed");
     replayIntent.put("updated_at", 2);
     replayIntent.set("result", compRes);
     JsonNode completedReplay = inv("persistence.intent.claim_irreversible", o("handle", ph, "intent", replayIntent));
@@ -1990,8 +1993,8 @@ public final class CaseProbes {
     if (!flag(c.testCase, "persistence_limits")) {
       return;
     }
-    String def = h(inv("persistence.create", o("mode", "Memory")));
-    String z = h(inv("persistence.create", o("mode", "Memory", "capacity", 0)));
+    String def = h(inv("persistence.create", o("mode", "memory")));
+    String z = h(inv("persistence.create", o("mode", "memory", "capacity", 0)));
     inv("persistence.trace.start", o("handle", def, "trace_id", "limit-trace", "agent_name", "agent", "input_prompt", ""));
     inv("persistence.trace.finish", o("handle", def, "trace_id", "limit-trace", "status", "completed"));
     inv("persistence.step.save", o("handle", def, "workflow_id", "limit-workflow", "step_name", "step", "snapshot_id", "limit-snapshot", "input", o(), "output", o()));
@@ -2000,7 +2003,7 @@ public final class CaseProbes {
     for (Object[] row : labels) {
       String label = (String) row[0];
       Object val = row[1];
-      invErrs.set("capacity_" + label, j(errMsg("persistence.create", o("mode", "Memory", "capacity", val))));
+      invErrs.set("capacity_" + label, j(errMsg("persistence.create", o("mode", "memory", "capacity", val))));
       invErrs.set("trace_limit_" + label, j(errMsg("persistence.trace.list", o("handle", def, "limit", val))));
       invErrs.set("workflow_limit_" + label, j(errMsg("persistence.workflow.list", o("handle", def, "limit", val))));
     }
@@ -2012,7 +2015,7 @@ public final class CaseProbes {
     int zWl = lenOr0(at(inv("persistence.workflow.list", o("handle", def, "limit", 0)), "workflows"));
     close(def);
     close(z);
-    String telemetryHandle = h(inv("persistence.create", o("mode", "Memory")));
+    String telemetryHandle = h(inv("persistence.create", o("mode", "memory")));
     Function<ObjectNode, JsonNode> telemetryOp = extra -> {
       ObjectNode request = o("handle", telemetryHandle);
       request.setAll(extra);
@@ -2282,7 +2285,7 @@ public final class CaseProbes {
       }
     }
 
-    return o(
+    ObjectNode out = o(
         "content", c.finalContent,
         "trace_id", c.traceId,
         "stream_summary", c.streamSummary,
@@ -2361,6 +2364,11 @@ public final class CaseProbes {
         "model_config_errors", c.modelConfigErrors,
         "verification", c.verification,
         "abi", c.abi);
+    Map.Entry<String, JsonNode> simple = SimpleApi.kindResults(c.testCase);
+    if (simple != null) {
+      out.set(simple.getKey(), simple.getValue());
+    }
+    return out;
   }
 
   static JsonNode hostModelResults(List<?> requests) {
@@ -2831,6 +2839,18 @@ public final class CaseProbes {
   }
 
   /** The byte array JSON as strict UTF-8 text ("" when not an array or not UTF-8), keeping the u64 members as bytes. */
+  /** The byte values (a JSON array) of the base64 text binary data travels as; null for anything else. */
+  static JsonNode base64Bytes(JsonNode data) {
+    if (data == null || !data.isTextual()) {
+      return Host.F.nullNode();
+    }
+    ArrayNode out = Host.F.arrayNode();
+    for (byte value : java.util.Base64.getDecoder().decode(data.asText())) {
+      out.add(value & 0xff);
+    }
+    return out;
+  }
+
   static String utf8OrEmpty(JsonNode bytes) {
     if (bytes == null || !bytes.isArray()) {
       return "";

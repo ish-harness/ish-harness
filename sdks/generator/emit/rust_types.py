@@ -1,0 +1,693 @@
+"""Rust emission of the data types: the public `types` namespace, the internal wire types and the error namespace.
+
+Every struct member is a plain value where the description says `plain` (rules 13 and 21: strings, lists, maps, bytes, JSON and
+zero- or false-default scalars; an empty value is "not set" and is left off the wire) and an `Option` otherwise. Every struct has
+chained setters that take `impl Into<T>` (rule 26), so user code never writes `.into()`, `Some(..)` or `..Default::default()`.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+
+from rust_util import BANNER, FUNCTIONS, doc, ident, pascal_words, snake_words
+
+SKIP = {
+    "String": "String::is_empty",
+    "bool": "crate::runtime::is_false",
+    "i64": "crate::runtime::is_zero",
+    "f64": "crate::runtime::is_zero_f64",
+    "Json": "Json::is_null",
+    "Bytes": "Vec::is_empty",
+    "Map": "serde_json::Map::is_empty",
+}
+SETTER_RESERVED = {"new", "clone", "default", "from", "into", "eq", "ne", "fmt", "borrow", "as_ref", "to_owned", "drop"}
+
+
+class TypesMixin:
+    # ---- type names ----
+    def public_types(self) -> set[str]:
+        ns = self.d.get("namespaces")
+        if not ns:
+            return set(self.T)
+        return {n for n in set(ns["types"]) | {n for n in ns["top"] if n in self.T} if self.T[n].get("public", True)}
+
+    def rty(self, t: dict) -> str:
+        k = t["k"]
+        simple = {"string": "String", "integer": "i64", "number": "f64", "boolean": "bool", "json": "Json",
+                  "json_object": "serde_json::Map<String, Json>", "bytes": "Vec<u8>"}
+        if k in simple:
+            return simple[k]
+        if k == "list":
+            return f"Vec<{self.rty(t['of'])}>"
+        if k == "map":
+            return f"BTreeMap<String, {self.rty(t['of'])}>"
+        if k == "class":
+            return t["name"]
+        return t["name"]
+
+    def resp_ty(self, name: str | None) -> str:
+        return name if name else "Json"
+
+    # ---- recursion ----
+    def _recursive(self) -> set[tuple[str, str]]:
+        """(struct, member key) pairs whose direct type reference closes a cycle and must be boxed."""
+        direct: dict[str, set[str]] = {}
+        for n, t in self.T.items():
+            if t["kind"] == "struct":
+                direct[n] = {f["type"]["name"] for f in t["fields"] if f["type"]["k"] == "type"}
+            elif t["kind"] == "union":
+                direct[n] = set(t["variants"])
+        reach: dict[str, set[str]] = {}
+
+        def walk(n: str, seen: set[str]) -> set[str]:
+            for m in direct.get(n, ()):
+                if m not in seen:
+                    seen.add(m)
+                    walk(m, seen)
+            return seen
+
+        out = set()
+        for n in direct:
+            reach[n] = walk(n, set())
+        for n, t in self.T.items():
+            if t["kind"] == "struct":
+                for f in t["fields"]:
+                    if f["type"]["k"] == "type" and (n in reach.get(f["type"]["name"], ()) or f["type"]["name"] == n):
+                        out.add((n, f["key"]))
+        for n, t in self.T.items():
+            if t["kind"] == "union":
+                for v in t["variants"]:
+                    if n in reach.get(v, ()):
+                        out.add((n, v))
+        return out
+
+    # ---- member shapes ----
+    def is_plain(self, f: dict) -> bool:
+        """Whether a member is a plain value (empty or zero is "not set") rather than an `Option`."""
+        if f.get("host") or f.get("handle"):
+            return False
+        if "render" in f:
+            return f["render"] == "plain"
+        if "plain" in f:
+            return bool(f["plain"])
+        k = f["type"]["k"]
+        if k in ("string", "list", "map", "bytes", "json", "json_object"):
+            return True
+        if k in ("integer", "number", "boolean"):
+            return f.get("default") in (None, 0, 0.0, False)
+        return False
+
+    def is_required_value(self, struct: dict, f: dict) -> bool:
+        """A member of a data type the schema requires and does not allow null is a plain value, never an `Option` (union values have no default)."""
+        if "direction" not in struct or f.get("render") != "required":
+            return False
+        t = f["type"]
+        if t["k"] == "type" and self.T[t["name"]]["kind"] == "union":
+            return False
+        if t["k"] == "list" and t["of"]["k"] == "bytes":
+            return False
+        return True
+
+    def shape(self, struct: dict, f: dict) -> dict:
+        """How a member is declared: Rust type, serde attributes and the setter that sets it."""
+        t = f["type"]
+        k = t["k"]
+        host, handle = f.get("host"), f.get("handle")
+        if f.get("render") == "filled":
+            host = handle = None  # the SDK fills it from the handle the class holds: a wire member, never an object
+        if host or handle:
+            return self.host_shape(struct, f)
+        base = self.rty(t)
+        boxed = (struct["name"], f["key"]) in self.recursive
+        attrs = [f"rename = {json.dumps(f['key'])}", "default"]
+        required = self.is_required_value(struct, f) and not boxed
+        if self.is_plain(f) or required:
+            if k == "string":
+                kind, skip = "String", SKIP["String"]
+            elif k == "boolean":
+                kind, skip = "bool", SKIP["bool"]
+            elif k == "integer":
+                kind, skip = "i64", SKIP["i64"]
+            elif k == "number":
+                kind, skip = "f64", SKIP["f64"]
+            elif k == "json":
+                kind, skip = "Json", SKIP["Json"]
+            elif k == "json_object":
+                kind, skip = "Map", SKIP["Map"]
+            elif k == "bytes":
+                kind, skip = "Bytes", SKIP["Bytes"]
+            elif k == "list":
+                kind, skip = "List", "Vec::is_empty"
+            elif k == "map":
+                kind, skip = "Dict", "BTreeMap::is_empty"
+            elif k == "type":
+                kind, skip = "Type", None
+            else:
+                raise SystemExit(f"{struct['name']}.{f['key']}: a {k} member is not plain")
+            if skip and not required:
+                attrs.append(f"skip_serializing_if = {json.dumps(skip)}")
+            if k == "number":
+                attrs.append('with = "crate::runtime::serde_f64"')
+            elif k == "bytes":
+                attrs.append('with = "crate::runtime::serde_bytes"')
+            elif k == "list" and t["of"]["k"] == "number":
+                attrs.append('with = "crate::runtime::serde_vec_f64"')
+            elif k == "list" and t["of"]["k"] == "bytes":
+                raise SystemExit(f"{struct['name']}.{f['key']}: a list of bytes has no wire form")
+            elif k not in ("json", "boolean", "integer"):
+                attrs.append('deserialize_with = "crate::runtime::null_default"')
+            return {"ty": base, "attrs": attrs, "optional": False, "kind": kind, "boxed": False, "host": False}
+        ty = f"Box<{base}>" if boxed else base
+        attrs.append('skip_serializing_if = "Option::is_none"')
+        if k == "number":
+            attrs.append('with = "crate::runtime::serde_opt_f64"')
+        elif k == "list" and t["of"]["k"] == "number":
+            attrs.append('with = "crate::runtime::serde_opt_vec_f64"')
+        elif k == "bytes":
+            attrs.append('with = "crate::runtime::serde_opt_bytes"')
+        return {"ty": f"Option<{ty}>", "attrs": attrs, "optional": True, "kind": k, "boxed": boxed, "host": False, "base": base}
+
+    def host_shape(self, struct: dict, f: dict) -> dict:
+        """A member the host keeps: an object or list of objects (sent as handle ids), a function, a tool list or a cancellation."""
+        handle, host = f.get("handle"), f.get("host")
+        if handle:
+            cls = handle["class"]
+            if not handle.get("list") and f.get("render") == "plain":
+                return {"ty": cls, "attrs": [f"rename = {json.dumps(f['key'])}", "skip_deserializing", 'skip_serializing_if = "crate::runtime::handle_unset"', 'serialize_with = "crate::runtime::handle_id_ser"'], "optional": False, "kind": "handle_plain", "boxed": False, "host": True, "class": cls, "handle": handle}
+            if handle.get("list") and f.get("render") == "optional":
+                return {"ty": f"Option<Vec<{cls}>>", "attrs": ["skip"], "optional": True, "kind": "handle_list_opt", "boxed": False, "host": True, "class": cls, "handle": handle}
+            ty = f"Vec<{cls}>" if handle.get("list") else f"Option<{cls}>"
+            return {"ty": ty, "attrs": ["skip"], "optional": not handle.get("list"), "kind": "handle_list" if handle.get("list") else "handle",
+                    "boxed": False, "host": True, "class": cls, "handle": handle}
+        return self.host_member_shape(host, f)
+
+    def host_member_shape(self, host: dict, f: dict) -> dict:
+        kind = host["kind"]
+        if kind == "cancellation":
+            return {"ty": "Option<Cancellation>", "attrs": ["skip"], "optional": True, "kind": "cancellation", "boxed": False, "host": True}
+        if kind in ("tools", "subagents"):
+            return {"ty": f"Vec<{host['item']}>", "attrs": ["skip"], "optional": False, "kind": kind, "boxed": False, "host": True, "item": host["item"]}
+        if kind in ("function", "callback"):
+            sig = host["signature"]
+            return {"ty": f"Option<{FUNCTIONS[sig]['handler']}>", "attrs": ["skip"], "optional": True, "kind": "function",
+                    "boxed": False, "host": True, "signature": sig, "asynchronous": f["name"].startswith("async_")}
+        if kind == "functions_by_name":
+            sig = host["signature"]
+            return {"ty": f"BTreeMap<String, {FUNCTIONS[sig]['handler']}>", "attrs": ["skip"], "optional": False, "kind": "functions_by_name",
+                    "boxed": False, "host": True, "signature": sig}
+        raise SystemExit(f"host member kind {kind}")
+
+    def fident(self, f: dict) -> str:
+        """The field a data type's member lives in: its wire key when that is a plain snake-case word (the key is the member's identity across the SDKs)."""
+        key = f.get("key")
+        if key and not f.get("host") and not f.get("handle") and re.fullmatch(r"[a-z][a-z0-9_]*", key):
+            return ident(key)
+        return ident(f["name"])
+
+    def setter(self, struct: dict, f: dict, s: dict) -> str:
+        field = self.fident(f) if "direction" in struct else ident(f["name"])
+        # a setter never shares the name of an associated function every type has (`new`, `default`, `clone`, ...)
+        name = ident(f["name"] + "_") if f["name"] in SETTER_RESERVED else ident(f["name"])
+        d = doc(f.get("doc", ""), "    ")
+        t = f["type"]
+        k = t["k"]
+        head = f"{d}    pub fn {name}(mut self, value: "
+        if s["host"]:
+            return self.host_setter(f, s, head, field)
+        if s["optional"] and k == "list" and not s["boxed"] and t["of"]["k"] != "number":
+            of = self.rty(t["of"])
+            return (f"{head}impl IntoIterator<Item = impl Into<{of}>>) -> Self {{\n        self.{field} = Some(value.into_iter().map(Into::into).collect());\n        self\n    }}\n\n")
+        if s["optional"] and k == "map" and not s["boxed"]:
+            of = self.rty(t["of"])
+            return (f"{head}impl IntoIterator<Item = (impl Into<String>, impl Into<{of}>)>) -> Self {{\n"
+                    f"        self.{field} = Some(value.into_iter().map(|(key, value)| (key.into(), value.into())).collect());\n        self\n    }}\n\n")
+        if s["optional"]:
+            wrap = "Some(Box::new(value.into()))" if s["boxed"] else "Some(value.into())"
+            return f"{head}impl Into<{s['base']}>) -> Self {{\n        self.{field} = {wrap};\n        self\n    }}\n\n"
+        kind = s["kind"]
+        if kind == "List":
+            of = self.rty(t["of"])
+            return (f"{head}impl IntoIterator<Item = impl Into<{of}>>) -> Self {{\n        self.{field} = value.into_iter().map(Into::into).collect();\n        self\n    }}\n\n")
+        if kind == "Dict":
+            of = self.rty(t["of"])
+            return (f"{head}impl IntoIterator<Item = (impl Into<String>, impl Into<{of}>)>) -> Self {{\n"
+                    f"        self.{field} = value.into_iter().map(|(key, value)| (key.into(), value.into())).collect();\n        self\n    }}\n\n")
+        return f"{head}impl Into<{s['ty']}>) -> Self {{\n        self.{field} = value.into();\n        self\n    }}\n\n"
+
+    def host_setter(self, f: dict, s: dict, head: str, field: str) -> str:
+        kind = s["kind"]
+        if kind == "handle":
+            return f"{head}impl Into<{s['class']}>) -> Self {{\n        self.{field} = Some(value.into());\n        self\n    }}\n\n"
+        if kind == "handle_list_opt":
+            return (f"{head}impl IntoIterator<Item = impl Into<{s['class']}>>) -> Self {{\n        self.{field} = Some(value.into_iter().map(Into::into).collect());\n        self\n    }}\n\n")
+        if kind == "handle_plain":
+            return f"{head}impl Into<{s['class']}>) -> Self {{\n        self.{field} = value.into();\n        self\n    }}\n\n"
+        if kind == "handle_list":
+            return (f"{head}impl IntoIterator<Item = impl Into<{s['class']}>>) -> Self {{\n        self.{field} = value.into_iter().map(Into::into).collect();\n        self\n    }}\n\n")
+        if kind == "cancellation":
+            return f"{head}impl Into<Cancellation>) -> Self {{\n        self.{field} = Some(value.into());\n        self\n    }}\n\n"
+        if kind in ("tools", "subagents"):
+            return (f"{head}impl IntoIterator<Item = impl Into<{s['item']}>>) -> Self {{\n        self.{field} = value.into_iter().map(Into::into).collect();\n        self\n    }}\n\n")
+        return self.function_setter(s, f, head.replace("value: ", "function: "), field)
+
+    def function_setter(self, s: dict, f: dict, head: str, field: str) -> str:
+        """The setter of a function member: any closure of the signature, wrapped into the internal handler by the generated handlers."""
+        fn = FUNCTIONS[s["signature"]]
+        asynchronous = s.get("asynchronous")
+        generic = fn["generic"]
+        if asynchronous:
+            gen = f"<{generic or ''}{', ' if generic else ''}Fut: std::future::Future<Output = Result<{fn['ret']}, Error>> + Send + 'static>"
+        else:
+            gen = f"<{generic}>" if generic else ""
+        ret = fn["ret"]
+        args = fn["args"]
+        wrap = fn["wrap"] + ("_async" if asynchronous else "")
+        if s["kind"] == "functions_by_name":
+            name = head.replace("function: ", "name: impl Into<String>, function: ")
+            head2 = head.replace("pub fn " + field + "(", "pub fn " + field.removesuffix("s") + gen + "(", 1).replace("function: ", "name: impl Into<String>, function: ")
+            return (f"{head2}{self.fn_bound(fn, asynchronous)}) -> Self {{\n        self.{field}.insert(name.into(), crate::handlers::{wrap}(function));\n        self\n    }}\n\n")
+        head = head.replace(f"pub fn {field}(", f"pub fn {field}{gen}(", 1)
+        return f"{head}{self.fn_bound(fn, asynchronous)}) -> Self {{\n        self.{field} = Some(crate::handlers::{wrap}(function));\n        self\n    }}\n\n"
+
+    def fn_bound(self, fn: dict, asynchronous: bool) -> str:
+        if asynchronous:
+            return f"impl Fn({fn['args']}) -> Fut + Send + Sync + 'static"
+        return f"impl Fn({fn['args']}) -> Result<{fn['ret']}, Error> + Send + Sync + 'static"
+
+    # ---- types ----
+    def struct_has_host(self, t: dict) -> bool:
+        return any((f.get("host") or f.get("handle")) and f.get("render") != "filled" for f in t["fields"])
+
+    def struct_rs(self, t: dict) -> str:
+        n = t["name"]
+        host = self.struct_has_host(t)
+        derives = "Debug, Clone, Default" if host else "Debug, Clone, PartialEq, Default"
+        vis = "pub" if t.get("public", True) else "pub(crate)"
+        lines = [doc(t["doc"]), f"#[derive({derives})]\n", f"{vis} struct {n} {{\n"]
+        mirror = [f"#[derive(Serialize, Deserialize)]\n#[serde(remote = {json.dumps(n)})]\n" + ("#[serde(deny_unknown_fields)]\n" if t.get("union_member") else "") + f"struct {n}Wire {{\n"]
+        known = []
+        setters = []
+        for f in t["fields"]:
+            s = self.shape(t, f)
+            attrs = ", ".join(s["attrs"])
+            lines.append(doc(f.get("doc", ""), "    ") + f"    {'pub(crate)' if f.get('render') == 'filled' else 'pub'} {self.fident(f)}: {s['ty']},\n")
+            mirror.append(f"    #[serde({attrs})]\n    {self.fident(f)}: {s['ty']},\n")
+            if not any(a.strip() == "skip" for a in s["attrs"]):
+                known.append(json.dumps(f["key"]))
+            if f.get("render") != "filled":
+                setters.append(self.setter(t, f, s))
+        if t["open"] and not t.get("union_member"):
+            lines.append("    /// Members this SDK version does not know, kept as given.\n    pub extra: BTreeMap<String, Json>,\n")
+            mirror.append("    #[serde(flatten)]\n    extra: BTreeMap<String, Json>,\n")
+        lines.append("    /// Members Rust sent as an explicit null (written back as one).\n    pub(crate) nulls: crate::runtime::Nulls,\n")
+        mirror.append("    #[serde(skip)]\n    nulls: crate::runtime::Nulls,\n")
+        codec = (f"impl Serialize for {n} {{\n    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {{\n"
+                 f"        let mut value = {n}Wire::serialize(self, serde_json::value::Serializer).map_err(serde::ser::Error::custom)?;\n"
+                 f"        self.nulls.write(&mut value);\n        value.serialize(serializer)\n    }}\n}}\n\n"
+                 f"impl<'de> Deserialize<'de> for {n} {{\n    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {{\n"
+                 f"        let raw = Json::deserialize(deserializer)?;\n        let nulls = crate::runtime::Nulls::of(&raw, &[{', '.join(known)}]);\n"
+                 f"        let mut value = {n}Wire::deserialize(raw).map_err(serde::de::Error::custom)?;\n        value.nulls = nulls;\n        Ok(value)\n    }}\n}}\n\n")
+        lines.append("}\n\n")
+        lines.append("".join(mirror) + "}\n\n")
+        lines.append(codec)
+        shorthand = ""
+        if t.get("string_shorthand"):
+            key = t["string_shorthand"]
+            f = next(x for x in t["fields"] if x["key"] == key)
+            s = self.shape(t, f)
+            value = "Some(value.into())" if s["optional"] else "value.into()"
+            shorthand = (f"    /// The value naming only its `{key}` (the schema's string shorthand): Rust resolves the rest.\n"
+                         f"    pub fn from_{f['name']}(value: impl Into<String>) -> Self {{\n        {n} {{ {self.fident(f)}: {value}, ..{n}::default() }}\n    }}\n\n")
+        lines.append(f"impl {n} {{\n    /// An empty {n}: every member unset.\n    pub fn new() -> Self {{\n        Self::default()\n    }}\n\n{shorthand}{''.join(setters).rstrip()}\n}}\n\n")
+        lines.append(f"impl From<&{n}> for {n} {{\n    fn from(value: &{n}) -> Self {{\n        value.clone()\n    }}\n}}\n\n")
+        wire = self.wire_fn(t)
+        if wire:
+            lines.append(wire)
+        return "".join(lines)
+
+    def wire_fn(self, t: dict) -> str:
+        """`wire`: the struct as the JSON Rust receives: its members, then the handle id of every object member (made first if needed)."""
+        handles = [f for f in t["fields"] if f.get("handle") and f.get("render") != "filled"]
+        if not handles:
+            return ""
+        n = t["name"]
+        rows = []
+        for f in handles:
+            key, field = json.dumps(f["key"]), self.fident(f)
+            if f["handle"].get("list") and f.get("render") == "optional":
+                rows.append(f"        if let Some(list) = &self.{field} {{\n            let ids = list.iter().map(|object| object.handle_id().map(Json::from)).collect::<Result<Vec<Json>, Error>>()?;\n"
+                            f"            members.insert({key}.to_string(), Json::Array(ids));\n        }}\n")
+            elif f["handle"].get("list"):
+                rows.append(f"        if !self.{field}.is_empty() {{\n            let ids = self.{field}.iter().map(|object| object.handle_id().map(Json::from)).collect::<Result<Vec<Json>, Error>>()?;\n"
+                            f"            members.insert({key}.to_string(), Json::Array(ids));\n        }}\n")
+            elif f.get("render") == "plain":
+                rows.append(f"        if self.{field}.is_set() {{\n            members.insert({key}.to_string(), Json::from(self.{field}.handle_id()?));\n        }}\n")
+            else:
+                rows.append(f"        if let Some(object) = &self.{field} {{\n            members.insert({key}.to_string(), Json::from(object.handle_id()?));\n        }}\n")
+        return (f"impl {n} {{\n    /// The JSON members of this value, the objects it holds as their handle ids.\n    pub(crate) fn wire(&self) -> Result<Json, Error> {{\n"
+                f"        let mut value = crate::runtime::encode_value(self)?;\n        let members = value.as_object_mut().ok_or_else(|| crate::errors::encode_failed(\"not an object\"))?;\n"
+                + "".join(rows) + "        Ok(value)\n    }\n}\n\n")
+
+    def enum_rs(self, t: dict) -> str:
+        n = t["name"]
+        consts = []
+        seen = set()
+        for v in t["values"]:
+            c = re.sub(r"[^0-9A-Za-z]+", "_", v["name"]).upper().strip("_") or "EMPTY"
+            if c[0].isdigit():
+                c = "V_" + c
+            while c in seen:
+                c += "_"
+            seen.add(c)
+            consts.append(f"    pub const {c}: {n} = {n}(Cow::Borrowed({json.dumps(v['value'])}));\n")
+        return (doc(t["doc"]) + f"#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Default, Serialize, Deserialize)]\n#[serde(transparent)]\npub struct {n}(pub Cow<'static, str>);\n\n"
+                f"impl {n} {{\n{''.join(consts)}    /// The value as text.\n    pub fn as_str(&self) -> &str {{\n        &self.0\n    }}\n}}\n\n"
+                f"impl From<&str> for {n} {{\n    fn from(value: &str) -> Self {{\n        {n}(Cow::Owned(value.to_string()))\n    }}\n}}\n\n"
+                f"impl From<String> for {n} {{\n    fn from(value: String) -> Self {{\n        {n}(Cow::Owned(value))\n    }}\n}}\n\n"
+                f"impl From<&{n}> for {n} {{\n    fn from(value: &{n}) -> Self {{\n        value.clone()\n    }}\n}}\n\n")
+
+    def union_rs(self, t: dict) -> str:
+        n = t["name"]
+        rows, table, picks = [], [], []
+        for v in t["variants"]:
+            boxed = (n, v) in self.recursive
+            rows.append(f"    {v}({f'Box<{v}>' if boxed else v}),\n")
+            wrap = f"|value| Self::{v}(Box::new(value))" if boxed else f"Self::{v}"
+            picks.append(f"            |union| match union {{ Self::{v}(value) => Some(serde_json::to_value(value)), _ => None }},\n")
+            table.append(f"            ({json.dumps(v)}, |json| serde_json::from_value::<{v}>(json).map({wrap})),\n")
+        decode = (f"impl<'de> Deserialize<'de> for {n} {{\n    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {{\n"
+                  f"        crate::runtime::decode_union({json.dumps(n)}, Json::deserialize(deserializer)?, &[\n" + "".join(table) + "        ])\n    }\n}\n\n")
+        encoded = (f"impl Serialize for {n} {{\n    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {{\n"
+                   "        crate::runtime::serialize_union(serializer, self, &[\n" + "".join(picks) + "        ])\n    }\n}\n\n")
+        return (doc(t["doc"]) + f"#[derive(Debug, Clone, PartialEq)]\npub enum {n} {{\n{''.join(rows)}}}\n\n" + encoded + decode
+                + f"impl From<&{n}> for {n} {{\n    fn from(value: &{n}) -> Self {{\n        value.clone()\n    }}\n}}\n\n")
+
+    def type_rs(self, name: str) -> str:
+        return self.type_body(name) + self.json_from(name)
+
+    def json_from(self, name: str) -> str:
+        """A type is a JSON value where a member takes any JSON (`model_config(ModelConfig::new()...)`)."""
+        return (f"impl From<{name}> for Json {{\n    fn from(value: {name}) -> Json {{\n        serde_json::to_value(&value).unwrap_or(Json::Null)\n    }}\n}}\n\n"
+                f"impl From<&{name}> for Json {{\n    fn from(value: &{name}) -> Json {{\n        serde_json::to_value(value).unwrap_or(Json::Null)\n    }}\n}}\n\n")
+
+    def type_body(self, name: str) -> str:
+        t = self.T[name]
+        if t["kind"] == "enum":
+            return self.enum_rs(t)
+        if t["kind"] == "struct":
+            out = self.struct_rs(t)
+            if name == "AgentRunRequest":
+                hosts = self.hosts_fn(t["fields"]).replace("Hosts", "crate::agent::Hosts")
+                out += f"impl {name} {{\n{hosts}}}\n\n"
+            return out
+        return self.union_rs(t)
+
+    def types_header(self, extra_uses: str = "") -> str:
+        return (BANNER + "#![allow(clippy::all, missing_docs, dead_code, unused_imports)]\n\nuse crate::errors::Error;\nuse crate::handlers::*;\nuse crate::runtime::{Cancellation, Json};\nuse crate::values::*;\nuse serde_json::Map;\n"
+                + extra_uses + "use serde::{Deserialize, Serialize};\nuse std::borrow::Cow;\nuse std::collections::BTreeMap;\n\n")
+
+    def class_uses(self) -> str:
+        names = sorted(n for n, c in self.d.get("classes", {}).items() if c["kind"] != "static" or True)
+        return ""
+
+    def types_rs(self) -> str:
+        """The public `types` namespace: every type a program names that is not one of the top-level names."""
+        public = self.public_types()
+        body = "".join(self.type_rs(n) for n in sorted(self.T) if n in public)
+        return self.types_header("use crate::classes::*;\nuse crate::wire::*;\nuse crate::runtime::*;\n") + body
+
+    def wire_rs(self) -> str:
+        """Types only the SDK's internal layer names (descriptors, callback requests, ...)."""
+        public = self.public_types()
+        body = "".join(self.type_rs(n) for n in sorted(self.T) if n not in public)
+        return self.types_header("use crate::classes::*;\nuse crate::types::*;\nuse crate::runtime::*;\n") + body
+
+    # ---- errors ----
+    def error_rs(self) -> str:
+        e = self.d["errors"]
+        classes = e["classes"]
+        code_rows = "".join(f'    ({json.dumps(code)}, {json.dumps(cls)}),\n' for code, cls in e["codes"].items())
+        host_rows = "".join(f'    ({json.dumps(code)}, {json.dumps(spec["message"])}),\n' for code, spec in e["host"].items())
+        kinds = {"string": ("String", "String::is_empty"), "integer": ("i64", "crate::runtime::is_zero"), "number": ("f64", "crate::runtime::is_zero_f64"),
+                 "boolean": ("bool", "crate::runtime::is_false"), "object": ("BTreeMap<String, Json>", "BTreeMap::is_empty"), "array": ("Vec<Json>", "Vec::is_empty")}
+        base = e["base"].removesuffix("Error")
+        names = [(c, f"{c}Error") for c in classes]
+        blocks, variants, ctor_rows, dispatch = [], [f"    {base}(Box<{base}Error>),\n"], [], []
+        for c, v in [(base, {"doc": "An error whose code no class names, or none.", "codes": [], "details": {}})] + list(classes.items()):
+            name = f"{c}Error"
+            code = v["codes"][0] if v["codes"] else None
+            if c != base:
+                variants.append(f"    {c}(Box<{name}>),\n")
+            block = [doc(v["doc"]), f"#[derive(Debug, Clone)]\npub struct {name} {{\n    /// The details members of the error.\n    pub details: {c + 'Details' if v['details'] else 'serde_json::Map<String, Json>'},\n    failure: Failure,\n}}\n\n"]
+            if v["details"]:
+                fields = []
+                for member, spec in v["details"].items():
+                    ts = spec["type"] if isinstance(spec["type"], list) else [spec["type"]]
+                    ts = [x for x in ts if x != "null"]
+                    named = spec.get("x-ish-type")
+                    if named:
+                        ty, skip, attrs = named, None, ['deserialize_with = "crate::runtime::null_default"']
+                        if spec.get("type") == "array":
+                            ty = f"Vec<{named}>"
+                        attrs.append('skip_serializing_if = "Option::is_none"') if False else None
+                    elif len(ts) == 1:
+                        ty, skip = kinds[ts[0]]
+                        attrs = []
+                    else:
+                        ty, skip, attrs = "Json", "Json::is_null", []
+                    parts = [f"rename = {json.dumps(member)}", "default"]
+                    if skip:
+                        parts.append(f"skip_serializing_if = {json.dumps(skip)}")
+                    if ty == "f64":
+                        parts.append('with = "crate::runtime::serde_f64"')
+                    elif ty not in ("Json", "bool", "i64"):
+                        parts.append('deserialize_with = "crate::runtime::null_default"')
+                    fields.append(f"    #[serde({', '.join(parts)})]\n    pub {ident(snake_words(member))}: {ty},\n")
+                blocks_details = (f"#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]\n/// The details members of {'an ' if c[0] in 'AEIOU' else 'a '}{c} error.\n"
+                                  f"pub struct {c}Details {{\n{''.join(fields)}}}\n\n")
+            else:
+                blocks_details = ""
+            block.insert(0, blocks_details)
+            block.append(f"impl std::ops::Deref for {name} {{\n    type Target = Failure;\n\n    fn deref(&self) -> &Failure {{\n        &self.failure\n    }}\n}}\n\n")
+            block.append(f"impl fmt::Display for {name} {{\n    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {{\n        self.failure.fmt(f)\n    }}\n}}\n\n")
+            block.append(f"impl std::error::Error for {name} {{\n    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {{\n        std::error::Error::source(&self.failure)\n    }}\n}}\n\n")
+            block.append(f"impl From<{name}> for Error {{\n    fn from(error: {name}) -> Error {{\n        Error::{c}(Box::new(error))\n    }}\n}}\n\n")
+            if v["details"]:
+                made = f"{name} {{ details: serde_json::from_value(Json::Object(failure.details.clone())).unwrap_or_default(), failure }}"
+            else:
+                made = f"{name} {{ details: failure.details.clone(), failure }}"
+            dispatch.append(f"            {json.dumps(c)} => Error::{c}(Box::new({made})),\n")
+            if v["details"]:
+                new_args = f"message: impl Into<String>, details: {c}Details"
+                new_body = (f"let details = serde_json::to_value(&details).ok().and_then(|value| match value {{ Json::Object(members) => Some(members), _ => None }}).unwrap_or_default();\n"
+                            f"        match Error::build(message, {json.dumps(code)}, Some(Json::Object(details))) {{\n            Error::{c}(error) => *error,\n            _ => unreachable!(\"a class's own code belongs to the class\"),\n        }}")
+            elif code:
+                new_args = "message: impl Into<String>"
+                new_body = (f"match Error::build(message, {json.dumps(code)}, None) {{\n            Error::{c}(error) => *error,\n            _ => unreachable!(\"a class's own code belongs to the class\"),\n        }}")
+            else:
+                new_args = "message: impl Into<String>"
+                new_body = f"match Error::new(message, None, None, None) {{\n            Error::{c}(error) => *error,\n            _ => unreachable!(\"an unclassified error is the base class\"),\n        }}"
+            block.append(f"impl {name} {{\n    /// {'An' if c[0] in 'AEIOU' else 'A'} {c} error{f' (code {code})' if code else ''}.\n    pub fn new({new_args}) -> {name} {{\n        {new_body}\n    }}\n}}\n\n")
+            blocks.append("".join(block))
+        class_arms = "".join(f"            Error::{c}(_) => {json.dumps(c)},\n" for c in [base] + list(classes))
+        match_arms = "".join(f"            Error::{c}(e) => &e.failure,\n" for c in [base] + list(classes))
+        is_arms = ""
+        named_uses = sorted({spec["x-ish-type"] for v in classes.values() for spec in v["details"].values() if spec.get("x-ish-type")})
+        named_use = f"use crate::types::{{{', '.join(named_uses)}}};\n" if named_uses else ""
+        return BANNER + f'''#![allow(clippy::all, missing_docs, dead_code, unused_imports)]
+
+use crate::runtime::{{Json, Session}};
+{named_use}use serde::{{Deserialize, Serialize}};
+use std::collections::BTreeMap;
+use std::fmt;
+use std::sync::Arc;
+
+/// Every stable error code and the name of its class (error-codes.json).
+const CLASSES: &[(&str, &str)] = &[
+{code_rows}];
+
+/// The class name of a code (`ApprovalRequired`, ...); None for a code outside the catalogue. An absent code is the base error's.
+fn class_of(sent: Option<&str>) -> Option<&'static str> {{
+    match sent {{
+        None => Some({json.dumps(base)}),
+        Some(name) => CLASSES.iter().find(|row| row.0 == name).map(|row| row.1),
+    }}
+}}
+
+/// Host-generated error templates keyed by their stable error code.
+const HOST_MESSAGES: &[(&str, &str)] = &[
+{host_rows}];
+
+pub(crate) fn host_error(code: &str, details: Option<serde_json::Map<String, Json>>, cause: Option<Cause>) -> Error {{
+    let template = match HOST_MESSAGES.iter().find(|row| row.0 == code) {{
+        Some(row) => row.1,
+        None => code,
+    }};
+    let message = details.iter().flatten().fold(template.to_string(), |text, (name, value)| {{
+        let replacement = match value {{
+            Json::String(s) => s.clone(),
+            other => other.to_string(),
+        }};
+        text.replace(&format!("{{{{{{name}}}}}}"), &replacement)
+    }});
+    Error::new(message, Some(code), details, cause)
+}}
+
+/// What caused an SDK-raised error: the native or codec error as it came.
+pub(crate) type Cause = Box<dyn std::error::Error + Send + Sync>;
+
+/// A value that could not be encoded as JSON: the catalogue's `encode_failed`.
+pub(crate) fn encode_failed(cause: impl Into<Cause>) -> Error {{
+    host_error("encode_failed", None, Some(cause.into()))
+}}
+
+/// A JSON value that does not have the expected type: the catalogue's `decode_failed`.
+pub(crate) fn decode_failed(cause: impl Into<Cause>) -> Error {{
+    host_error("decode_failed", None, Some(cause.into()))
+}}
+
+/// What every error carries: Rust's message verbatim, its stable code, its details (a JSON object) and its cause.
+#[derive(Debug, Clone)]
+pub struct Failure {{
+    code: Option<String>,
+    message: String,
+    details: serde_json::Map<String, Json>,
+    cause: Option<Arc<dyn std::error::Error + Send + Sync>>,
+}}
+
+impl fmt::Display for Failure {{
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {{
+        f.write_str(&self.message)
+    }}
+}}
+
+impl std::error::Error for Failure {{
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {{
+        self.cause.as_deref().map(|e| e as &(dyn std::error::Error + 'static))
+    }}
+}}
+
+impl Failure {{
+    /// The stable machine code Rust sent; None when it sent none.
+    pub fn code(&self) -> Option<&str> {{
+        self.code.as_deref()
+    }}
+
+    /// Rust's message, verbatim.
+    pub fn message(&self) -> &str {{
+        &self.message
+    }}
+
+    /// The details object as Rust sent it ({{}} when it sent none).
+    pub fn raw_details(&self) -> &serde_json::Map<String, Json> {{
+        &self.details
+    }}
+
+    /// The host error that caused this one, when a host callback failed.
+    pub fn cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)> {{
+        self.cause.as_deref()
+    }}
+}}
+
+/// The one error of the SDK: one variant per error class, each holding the class's own error with its typed `details`.
+#[derive(Debug, Clone)]
+pub enum Error {{
+{''.join(variants)}}}
+
+impl fmt::Display for Error {{
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {{
+        self.failure().fmt(f)
+    }}
+}}
+
+impl std::error::Error for Error {{
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {{
+        std::error::Error::source(self.failure())
+    }}
+}}
+
+/// A JSON error becomes the SDK error, so `?` works on `serde_json` results: a failed write is `encode_failed`, any other
+/// (a value of the wrong shape, malformed text) is `decode_failed`, with the JSON error as its cause.
+impl From<serde_json::Error> for Error {{
+    fn from(error: serde_json::Error) -> Error {{
+        if error.classify() == serde_json::error::Category::Io {{
+            encode_failed(error)
+        }} else {{
+            decode_failed(error)
+        }}
+    }}
+}}
+
+{chr(10).join(b.rstrip() + chr(10) for b in blocks)}
+impl Error {{
+    /// An error: Rust's message, its stable code, the details object and the error that caused it.
+    pub fn new(message: impl Into<String>, code: Option<&str>, details: Option<serde_json::Map<String, Json>>, cause: Option<Cause>) -> Error {{
+        let failure = Failure {{ code: code.map(str::to_string), message: message.into(), details: details.unwrap_or_default(), cause: cause.map(Arc::from) }};
+        let Some(class) = class_of(code) else {{
+            return host_error("envelope_malformed", None, None);
+        }};
+        match class {{
+{''.join(dispatch)}            _ => unreachable!("every class has an arm"),
+        }}
+    }}
+
+    /// An error with details; details that are not an object are carried as {{"value": <it>}}.
+    pub(crate) fn build(message: impl Into<String>, code: &str, details: Option<Json>) -> Error {{
+        let details = details.map(|value| match value {{
+            Json::Object(map) => map,
+            other => serde_json::Map::from_iter([("value".to_string(), other)]),
+        }});
+        Error::new(message, Some(code), details, None)
+    }}
+
+    /// The class name of the error (`ApprovalRequired`, ...).
+    pub(crate) fn class_name(&self) -> &'static str {{
+        match self {{
+{class_arms}        }}
+    }}
+
+    fn failure(&self) -> &Failure {{
+        match self {{
+{match_arms}        }}
+    }}
+
+    /// The stable machine code Rust sent; None when it sent none.
+    pub fn code(&self) -> Option<&str> {{
+        self.failure().code()
+    }}
+
+    /// Rust's message, verbatim.
+    pub fn message(&self) -> &str {{
+        self.failure().message()
+    }}
+
+    /// The details object as Rust sent it ({{}} when it sent none); each class also has them typed in its `details` member.
+    pub fn raw_details(&self) -> &serde_json::Map<String, Json> {{
+        self.failure().raw_details()
+    }}
+
+    /// The host error that caused this one, when a host callback failed.
+    pub fn cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)> {{
+        self.failure().cause()
+    }}
+
+    pub(crate) fn with_cause(self, session: &Session) -> Error {{
+        let id = self.raw_details().get("callback_id").and_then(Json::as_u64);
+        match (id, session) {{
+            (Some(id), session) => {{
+                let cause = session.failure(id).map(|failure| Arc::new(failure) as Arc<dyn std::error::Error + Send + Sync>);
+                Error::with_failure(self, |failure| failure.cause = cause)
+            }}
+            _ => self,
+        }}
+    }}
+
+    fn with_failure(mut self, change: impl FnOnce(&mut Failure)) -> Error {{
+        let failure = match &mut self {{
+{''.join(f"            Error::{c}(e) => &mut e.failure,{chr(10)}" for c in [base] + list(classes))}        }};
+        change(failure);
+        self
+    }}
+}}
+'''

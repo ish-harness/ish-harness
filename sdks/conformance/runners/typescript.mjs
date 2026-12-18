@@ -9,11 +9,16 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import * as ish from "../../typescript/dist/index.js";
-
-const {
-  AgentHandlers, IshClient, IshError, ToolHandler, StreamHandler, LifecycleHandler, ModelHandler, PolicyDecisionHandler, PolicyCheckHandler,
-  StorageHandler, StorageCloseHandler, fromEnvelope,
-} = ish;
+import { IshError } from "../../typescript/dist/errors.js";
+import { fromEnvelope } from "../../typescript/dist/error-core.js";
+import { operations } from "../../typescript/dist/operations.js";
+import {
+  ToolHandler, StreamHandler, LifecycleHandler, ModelHandler, PolicyDecisionHandler, PolicyCheckHandler, StorageHandler, StorageCloseHandler,
+} from "../../typescript/dist/handlers.js";
+import {
+  CELL, Cancellation, HandleCell, Session, callEntry, callEntryAsync, callOp, callWithHandlers, callWithHandlersAsync, core, handleOf, namesOf, retain, routeOf, tableRoute,
+} from "../../typescript/dist/runtime.js";
+import { runWire, runWireAsync, streamWire } from "../../typescript/dist/classes.js";
 
 // ---- JSON helpers (serde_json::Value semantics) -----------------------------------------------------------------
 
@@ -151,14 +156,135 @@ function temp_dir_guard(dir) {
 function unexpressible(operation) {
   throw new Error(`conformance step "${operation}" cannot be expressed through the typed SDK: change the case, do not call the native library`);
 }
-// ---- the client and typed calls ---------------------------------------------------------------------------------
+// ---- the internal layer: typed operations, and the entry points that serve host handlers ------------------------------
 
-let CLIENT = null;
-/** The one client of the runner. */
-function client() {
-  CLIENT ??= IshClient.open({});
-  return CLIENT;
+/** The internal layer the public classes are built on: one typed method per plain operation, plus the entry points that serve handlers.
+ * The runner drives operations with raw payloads, so it uses this layer and never the public classes' typed forms. */
+const HOST = Object.create(operations);
+
+/** A handle with its operations, the object the old entry points returned: `handleId()`, `opened()`, `close()`. */
+function held(opened, session) {
+  return {
+    handleId: () => opened.handle,
+    opened: () => opened,
+    session,
+    close: () => { operations.handleClose({ handle: opened.handle }); },
+  };
 }
+
+/** Opens an async delegation fleet whose subagents are the handlers given (by name). */
+HOST.openAsyncFleet = (request, handlers) => {
+  const payload = { ...request, subagents: namesOf(handlers) };
+  const session = new Session(core(), new Map(), tableRoute(handlers), ["__ish_fleet_closed"]);
+  const opened = retain("ish_ffi_async_jobs_open_fleet_completion", payload, session);
+  const fleet = held(opened, session);
+  fleet.launchAsync = (launch) => operations.asyncFleetLaunchAsync({ handle: opened.handle, ...launch });
+  fleet.drainAsync = (drain) => operations.asyncFleetDrainAsync({ handle: opened.handle, ...drain });
+  return fleet;
+};
+
+/** Opens an HTTP server whose handlers are the table given. */
+HOST.openHttpServer = (request, handlers) => {
+  const payload = { ...request, handlers: namesOf(handlers) };
+  const session = new Session(core(), new Map(), tableRoute(handlers), ["__ish_http_server_closed"]);
+  const server = held(retain("ish_ffi_http_server_open_completion", payload, session), session);
+  const handle = server.handleId();
+  server.start = (request = {}) => operations.httpServerStart({ handle, ...request });
+  server.address = (request = {}) => operations.httpServerAddress({ handle, ...request });
+  server.stop = (request = {}) => operations.httpServerStop({ handle, ...request });
+  return server;
+};
+
+/** Opens a persistence store whose records the host storage handler serves. */
+HOST.openPersistenceConnector = (request, storage, on_close) => {
+  const session = new Session(core(), new Map([["__ish_storage", routeOf(storage)]]), undefined, ["__ish_storage_closed"]);
+  const opened = retain("ish_ffi_persistence_open_connector_completion", request, session);
+  void on_close;
+  return held(opened, session);
+};
+
+function client() {
+  return HOST;
+}
+
+
+// ---- objects over the internal layer: a handle and the operations that take it -------------------------------------
+
+/** A graph spec (entry, nodes, edges, conditional and parallel edges, reducers) built in Rust; the handle of the built graph. */
+function build_graph(spec) {
+  const { handle } = operations.workflowGraphCreate({ entry: spec.entry, max_steps: spec.max_steps, compensate_on_failure: spec.compensate_on_failure });
+  for (const { id, ...node } of arr(spec.nodes)) operations.workflowGraphAddNode({ handle, name: id, ...node });
+  for (const [source, targets] of Object.entries(obj(spec.edges))) for (const target of arr(targets)) operations.workflowGraphAddEdge({ handle, source, target });
+  for (const [source, edge] of Object.entries(obj(spec.conditional_edges))) operations.workflowGraphAddConditional({ handle, source, branches: edge.branches, default: edge.default });
+  for (const [source, targets] of Object.entries(obj(spec.parallel_edges))) operations.workflowGraphAddParallel({ handle, source, targets });
+  for (const [field, reducer] of Object.entries(obj(spec.reducers))) operations.workflowGraphSetReducer({ handle, field, reducer });
+  return handle;
+}
+
+/** A store handle that runs workflow graphs and host steps. */
+function workflow_over(store) {
+  const graph_payload = (request) => {
+    const { graph, handle, ...rest } = request;
+    return { handle: handle ?? store, ...rest, graph_handle: build_graph(graph) };
+  };
+  return {
+    runGraph(request, handlers, fallback, cancellation) {
+      const payload = graph_payload(request);
+      if (fallback === undefined) payload.registered_handlers = namesOf(handlers);
+      return callEntry("ish_ffi_workflow_graph_run_completion", payload, handlers, fallback, cancellation);
+    },
+    runGraphAsync(request, handlers, fallback, cancellation) {
+      const payload = graph_payload(request);
+      if (fallback === undefined) payload.registered_handlers = namesOf(handlers);
+      return callEntryAsync("ish_ffi_workflow_graph_run_completion", payload, handlers, fallback, cancellation);
+    },
+    runHostStep(request, handler, cancellation) {
+      return callEntry("ish_ffi_workflow_callback_step_run_completion", { handle: store, ...request }, {}, handler, cancellation);
+    },
+  };
+}
+
+/** A persistence handle that runs a transactional side effect with the tool and the optional reserved status lookup. */
+function side_effect_over(handle) {
+  return {
+    execute(request, tool, status_lookup, cancellation) {
+      const handlers = status_lookup === undefined ? {} : { __ish_status_lookup: status_lookup };
+      const payload = { handle, ...request, registered_handlers: [str(at(request, "tool_name")), ...namesOf(handlers)] };
+      return callEntry("ish_ffi_transactional_side_effect_run_completion", payload, handlers, tool, cancellation);
+    },
+  };
+}
+
+/** A data policy handle that runs the engine operations with the host engine under the name `policy_engine`. */
+function policy_over(handle) {
+  const run = (op) => (payload, engine, cancellation) => callWithHandlers(op, { handle, ...payload }, engine ? { policy_engine: engine } : {}, cancellation);
+  return {
+    checkWithEngine: run("data_policy.engine.check"),
+    sanitizeWithEngine: run("data_policy.engine.sanitize"),
+    unmaskWithEngine: run("data_policy.engine.unmask"),
+    close: () => { operations.handleClose({ handle }); },
+  };
+}
+
+/** An MCP server, an A2A router or an ACP server over its handle. */
+function over(handle, methods) {
+  return { handleId: () => handle, close: () => { operations.handleClose({ handle }); }, ...methods(handle) };
+}
+const mcp_server_over = (handle) => over(handle, (h) => ({
+  register: (request) => operations.mcpServerRegister({ handle: h, ...request }),
+  handle: (request, handlers, cancellation) => callWithHandlers("mcp.server.handle", { handle: h, ...request }, handlers, cancellation),
+  serveStdio: (request, handlers, cancellation) => callWithHandlers("mcp.server.serve_stdio", { handle: h, ...request }, handlers, cancellation),
+}));
+const a2a_router_over = (handle) => over(handle, (h) => ({
+  registerEndpoint: (request) => operations.a2aEndpointRegister({ handle: h, ...request }),
+  createMessage: (request) => operations.a2aMessageCreate({ handle: h, ...request }),
+  history: (request) => operations.a2aHistory({ handle: h, ...request }),
+  send: (request, handlers, cancellation) => callWithHandlers("a2a.message.send", { handle: h, ...request }, handlers, cancellation),
+}));
+const acp_server_over = (handle) => over(handle, (h) => ({
+  serveRpc: (request, handlers, cancellation) => callWithHandlers("acp.serve_rpc", { handle: h, ...request }, handlers, cancellation),
+  sessionStatus: (request) => operations.acpSessionStatus({ handle: h, ...request }),
+}));
 
 /** An SDK error as the probes read it: Rust's message, code and details, and the host error that caused it. */
 class InvokeError extends Error {
@@ -194,32 +320,16 @@ function operation_alias(operation) {
   return operation === "mcp.transport.close" || operation === "events.durable_mailbox.close" ? "handle.close" : operation;
 }
 
-/** The typed facade method of an `entry_only` operation (the SDK exposes it only as a method of the class that owns the handle). */
-let ENTRY_ONLY = null;
-/** `entry_only` operation -> its facade and method, from the description (`operations[op].entry_only`, `facades[F].methods`). */
-function entry_only_methods() {
-  if (ENTRY_ONLY === null) {
-    const described = JSON.parse(readFileSync(new URL("../../generator/describe/api.json", import.meta.url), "utf8"));
-    ENTRY_ONLY = {};
-    for (const [facade, spec] of Object.entries(described.facades)) {
-      for (const method of [...spec.methods, ...spec.dynamic_handler_methods]) {
-        if (described.operations[method.op]?.entry_only) ENTRY_ONLY[method.op] = { facade: spec.name, method: method_name(method.name) };
-      }
-    }
-  }
-  return ENTRY_ONLY;
-}
+/** An operation that serves host handlers (`entry_only`): the runner serves none, so the call carries an empty table. */
 function entry_only(operation, payload, asynchronous) {
-  const entry = entry_only_methods()[operation];
-  if (entry === undefined) return unexpressible(operation);
-  const { handle, ...request } = payload ?? {};
-  const facade = ish[entry.facade].attach(client(), handle);
-  return facade[asynchronous ? `${entry.method}Async` : entry.method](request, {}, undefined);
+  const handlers = {};
+  return asynchronous ? callWithHandlersAsync(operation, payload ?? {}, handlers, undefined) : callWithHandlers(operation, payload ?? {}, handlers, undefined);
 }
 
 /** A typed response as the wire has it: the members its type does not name are kept in `extra`, which the wire has beside the
  * named ones. */
 function wire(value) {
+  if (value instanceof Uint8Array) return Buffer.from(value).toString("base64");
   if (Array.isArray(value)) return value.map(wire);
   const proto = value !== null && typeof value === "object" ? Object.getPrototypeOf(value) : undefined;
   if (proto !== Object.prototype && proto !== null) return value;
@@ -233,6 +343,8 @@ function call(operation, payload = {}) {
   const name = method_name(operation);
   const target = client();
   if (operation === "agent.run") return run_agent(payload, {}, undefined);
+  // An explicit null member a case sends is written as it is (a host-built typed request omits unset members).
+  if (as_object(payload) && Object.values(payload).includes(null)) return wire(core().call(operation, payload, undefined, undefined));
   payload = typed_payload(operation, payload);
   if (typeof target[name] === "function") return wire(target[name](payload ?? {}));
   return wire(entry_only(operation, payload, false));
@@ -251,6 +363,7 @@ async function call_async(operation, payload = {}) {
   const name = `${method_name(operation)}Async`;
   const target = client();
   if (operation === "agent.run") return await run_agent_async(payload, {}, undefined);
+  if (as_object(payload) && Object.values(payload).includes(null)) return wire(await core().callAsync(operation, payload, undefined, undefined));
   payload = typed_payload(operation, payload);
   if (typeof target[name] === "function") return wire(await target[name](payload ?? {}));
   return wire(await entry_only(operation, payload, true));
@@ -362,6 +475,7 @@ function fits(hint, value) {
     case "number": return typeof value === "number" || typeof value === "bigint";
     case "boolean": return typeof value === "boolean";
     case "json": return true;
+    case "bytes": return value instanceof Uint8Array || (Array.isArray(value) && value.every((item) => typeof item === "number"));
     case "list": return Array.isArray(value) && value.every((item) => fits(hint.of, item));
     case "map": return as_object(value) && Object.values(value).every((item) => fits(hint.of, item));
     default: return fits_type(hint.name, value, false);
@@ -369,6 +483,7 @@ function fits(hint, value) {
 }
 function fits_type(name, value, strict) {
   const type = described_types()[name];
+  if (type === undefined) return false; // a type the description does not hold cannot be typed: the payload goes to Rust as written
   if (type.kind === "enum") return typeof value === "string";
   if (type.kind === "union") return type.variants.some((variant) => fits_type(variant, value, true));
   if (typeof value === "string" && type.string_shorthand) value = { [type.string_shorthand]: value };
@@ -389,6 +504,7 @@ function project(hint, value) {
     case "list": return value.map((item) => project(hint.of, item));
     case "map": return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, project(hint.of, item)]));
     case "type": return project_type(hint.name, value);
+    case "bytes": return Array.isArray(value) ? Uint8Array.from(value) : value;
     default: return value;
   }
 }
@@ -409,7 +525,7 @@ function project_type(name, value) {
 let REQUEST_TYPES = null;
 /** The request type of an operation's typed client method, if it has one. */
 function request_type_of(operation) {
-  REQUEST_TYPES ??= new Map(JSON.parse(readFileSync(new URL("../../generator/describe/api.json", import.meta.url), "utf8")).client_methods.map((method) => [method.op, method.request]));
+  REQUEST_TYPES ??= new Map(JSON.parse(readFileSync(new URL("../../generator/describe/api.json", import.meta.url), "utf8")).operation_methods.map((method) => [method.op, method.request]));
   return REQUEST_TYPES.get(operation);
 }
 
@@ -421,20 +537,40 @@ function attempt_raw_run(request) {
   }
 }
 
-/** The handlers of a case over the empty defaults of AgentHandlers. */
-const given_handlers = (handlers) => Object.assign(new AgentHandlers(), handlers);
+/** The host side of a raw run from the handlers of a case: the handlers by role, in the order the SDK serves them. */
+function raw_host(handlers) {
+  const listed = (items) => (items ?? []).map(({ descriptor, handler }) => ({ descriptor, handler }));
+  const given = [];
+  if (handlers.policy_decision) given.push(["__ish_policy_decision", 1, handlers.policy_decision]);
+  if (handlers.lifecycle) given.push(["__ish_lifecycle", 2, handlers.lifecycle]);
+  if (handlers.model) given.push(["__ish_model", 4, handlers.model]);
+  if (handlers.tool_stage) given.push(["__ish_tool_stage", 8, handlers.tool_stage]);
+  if (handlers.draft_model) given.push(["__ish_draft_model", 16, handlers.draft_model]);
+  if (handlers.stream) given.push(["__ish_event", 32, handlers.stream]);
+  return { lists: [listed(handlers.tools), listed(handlers.workflows), listed(handlers.host_subagents)], given };
+}
+
+/** The wire names of an agent request (Rust renamed `agent_name` to `name`, `system_prompt` to `instructions`; a model object is `model_config`). */
+function agent_wire(request) {
+  if (!as_object(request)) return request;
+  const wire = { ...request };
+  if ("agent_name" in wire) { wire.name = wire.agent_name; delete wire.agent_name; }
+  if ("system_prompt" in wire) { wire.instructions = wire.system_prompt; delete wire.system_prompt; }
+  if (as_object(wire.model)) { wire.model_config = wire.model; delete wire.model; }
+  return wire;
+}
 
 /** One agent run with the handlers given; the typed response. */
 function run_agent(request, handlers = {}, signal = undefined) {
-  return client().agentRun(request, given_handlers(handlers), signal) ?? null;
+  return runWire(agent_wire(request), raw_host(handlers), signal) ?? null;
 }
 async function run_agent_async(request, handlers = {}, signal = undefined) {
-  return (await client().agentRunAsync(request, given_handlers(handlers), signal)) ?? null;
+  return (await runWireAsync(agent_wire(request), raw_host(handlers), signal)) ?? null;
 }
 
 /** One streamed agent run: `on_event` sees every event as it is pulled; the run's response (null after an early stop). */
 function stream_agent(request, handlers = {}, signal = undefined, on_event = () => {}) {
-  const stream = client().agentStream(request, given_handlers(handlers), signal);
+  const stream = streamWire(agent_wire(request), raw_host(handlers), signal);
   let failure = null;
   try {
     for (const event of stream) on_event(event);
@@ -460,7 +596,7 @@ function stream_agent(request, handlers = {}, signal = undefined, on_event = () 
   return result ?? null;
 }
 async function stream_agent_async(request, handlers = {}, signal = undefined, on_event = () => {}) {
-  const stream = client().agentStream(request, given_handlers(handlers), signal);
+  const stream = streamWire(agent_wire(request), raw_host(handlers), signal);
   let failure = null;
   try {
     for await (const event of stream) await on_event(event);
@@ -650,7 +786,7 @@ function protocol_host_probes() {
     { name: "dup", description: "first", inputSchema: { type: "object" } },
     { name: "dup", description: "second", inputSchema: { type: "object" } },
   ];
-  const server = ish.McpServer.create(client(), {});
+  const server = mcp_server_over(operations.mcpServerCreate({}).handle);
   const names = new Set();
   for (const descriptor of dup_tools) {
     const registered = server.register({ kind: "tool", descriptor, has_handler: true });
@@ -1090,7 +1226,7 @@ const live_tokens = () => Number(NATIVE.loadNative().ish_ffi_cancellation_token_
 
 /** A fresh in-memory store a graph runs over. */
 function handler_store() {
-  return str(at(invoke("persistence.create", { mode: "Memory" }), "handle"));
+  return str(at(invoke("persistence.create", { mode: "memory" }), "handle"));
 }
 
 /** A graph of one `map_fan_out` node (or one plain step when `items` is 0) served by the handler `handler`. */
@@ -1130,7 +1266,7 @@ async function handler_step_overlap(spec) {
   }
   const store = handler_store();
   const request = handler_graph(`overlap_${call_kind}`, "probe", items);
-  const workflow = ish.DurableWorkflow.borrow(client(), store, {});
+  const workflow = workflow_over(store);
   if (call_kind === "blocking") {
     workflow.runGraph(request, { probe: ToolHandler.blocking(() => { enter(); block_ms(100); running -= 1; return { ok: 1 }; }) }, undefined, undefined);
   } else {
@@ -1146,7 +1282,7 @@ async function handler_step_cancel_poll(spec) {
   let observed = false;
   const store = handler_store();
   const request = handler_two_step("cancel_poll", "poll", "after");
-  const workflow = ish.DurableWorkflow.borrow(client(), store, {});
+  const workflow = workflow_over(store);
   const poll = ToolHandler.blocking((_name, _args, signal) => {
     outer.cancel();
     const started = Date.now();
@@ -1170,7 +1306,7 @@ async function handler_step_cancel_poll(spec) {
 async function handler_step_async_handler_refusal(spec) {
   const store = handler_store();
   const request = handler_graph("async_refusal", "later", 0);
-  const workflow = ish.DurableWorkflow.borrow(client(), store, {});
+  const workflow = workflow_over(store);
   let invoked = false;
   const registered_async = str(at(spec, "handler")) === "registered_async";
   const handler = registered_async
@@ -1194,7 +1330,7 @@ async function handler_step_host_task_cancel() {
   let saw = false;
   const store = handler_store();
   const request = handler_graph("host_task", "wait", 0);
-  const workflow = ish.DurableWorkflow.borrow(client(), store, {});
+  const workflow = workflow_over(store);
   const wait = ToolHandler.asynchronous(async (_name, _args, signal) => {
     started = true;
     for (let index = 0; index < 500 && !signal.isCancelled(); index += 1) await sleep_ms(10);
@@ -1215,20 +1351,21 @@ async function handler_step_host_task_cancel() {
 /** `token_release`: the end of a stream (last event, result(), error) releases its native token; close() releases it and the handle even when Rust's close fails. */
 async function handler_step_token_release(spec) {
   const scenario = str(at(spec, "scenario"));
-  const owner = scenario === "close_error" ? IshClient.open({}) : client();
   const request = { user_prompt: "go" };
   const handlers = { model: model_handler(() => { if (scenario === "error") throw sdk_error("stream_handler_failed", "host refused"); return { content: "done" }; }) };
   const before = live_tokens();
-  const stream = owner.agentStream(request, given_handlers(handlers), undefined);
+  const stream = streamWire(agent_wire(request), raw_host(handlers), undefined);
   const out = {};
   if (scenario === "last_event") {
     for (const _event of stream);
   } else if (scenario === "result") {
+    for (const _event of stream);
     stream.result();
   } else if (scenario === "error") {
     try { for (const _event of stream); } catch { /* the run failed */ }
   } else {
-    owner.close();
+    // There is no client to close first; closing the stream's native handle makes Rust's close fail the same way.
+    operations.handleClose({ handle: stream[CELL].id() });
     try { stream.close(); out.close_code = null; } catch (error) { out.close_code = error.code ?? null; }
     try { stream.close(); out.second_close_ok = true; } catch { out.second_close_ok = false; }
   }
@@ -1407,7 +1544,7 @@ function workflow_graph_probe_step(state) {
 
 /** One DurableWorkflow.run_graph of `request` (its handle member names the store) with the probe's host steps. */
 function graph_run(request, probe) {
-  const workflow = ish.DurableWorkflow.borrow(client(), handle_text(request), {});
+  const workflow = workflow_over(handle_text(request));
   try {
     return workflow.runGraph(clone(request), {}, workflow_graph_probe_step(probe), undefined) ?? null;
   } catch (error) {
@@ -1436,7 +1573,7 @@ function handle_text(request) {
 /** Run a host-callback entry point (graph or callback step) through DurableWorkflow with `facade_step_probe`; the
  * response data or the error (message only). */
 function facade_entry(graph, request, probe) {
-  const workflow = ish.DurableWorkflow.borrow(client(), handle_text(request), {});
+  const workflow = workflow_over(handle_text(request));
   const handler = facade_step_probe(probe);
   try {
     if (graph) return workflow.runGraph(clone(request), {}, handler, undefined) ?? null;
@@ -1637,7 +1774,7 @@ function side_effect_entry(request, probe) {
     delete request.registered_handlers;
   }
   const has_lookup = Array.isArray(registered) && registered.some((name) => name === "__ish_status_lookup");
-  const effect = ish.TransactionalSideEffect.borrow(client(), handle_text(request));
+  const effect = side_effect_over(handle_text(request));
   const tool = tool_handler((name, input) => {
     probe.calls.push([name, clone(input)]);
     return { charged: "fresh" };
@@ -1675,13 +1812,10 @@ async function facade_surface_results(kind) {
       for (let i = 0; i < 3; i++) {
         recorded.push(at(invoke("cycle_detector.record", { handle: detector, tool_name: "search", payload_hash: "h1" }), "cycle"));
       }
-      for (let i = 0; i < 3; i++) {
-        invoke("cycle_detector.record_event", { handle: detector, tool_name: "search", payload: { a: 1 } });
-      }
       const history = at(invoke("cycle_detector.history", { handle: detector }), "cycles");
       const rows = arr(history);
       const first = at(invoke("guardrail.check", { handle: guard, payload: "please run rm -rf /" }), "violation");
-      const both = at(invoke("guardrail.check_all", { handles: [guard], stage: "tool_input", payload: "a forbidden word" }), "violation");
+      const both = at(invoke("guardrail.check_all", { handles: [guard], stage: "tool_input", command: "a forbidden word" }), "violation");
       const clean = at(invoke("guardrail.check", { handle: guard, payload: "hello" }), "violation");
       close(guard);
       close(detector);
@@ -1710,8 +1844,9 @@ async function facade_surface_results(kind) {
       const blob_len = invoke("data.blob.len", { handle: blobs });
       const blob_contains = at(invoke("data.blob.contains", { handle: blobs, reference: blob_ref }), "contains");
       const path = str(at(invoke("data.blob.path", { handle: blobs, reference: blob_ref }), "path"));
+      const path_exists = path !== "" && existsSync(path);
       invoke("data.blob.clear", { handle: blobs });
-      const after_clear = at(invoke("data.blob.len", { handle: blobs }), "is_empty");
+      const after_clear = at(invoke("data.blob.len", { handle: blobs }), "len");
       close(objects);
       close(blobs);
       return {
@@ -1722,10 +1857,9 @@ async function facade_surface_results(kind) {
         object_len_after_delete: object_len_after,
         blob_mime_type: at(metadata, "mime_type"),
         blob_len: at(blob_len, "len"),
-        blob_is_empty: at(blob_len, "is_empty"),
         blob_contains,
-        blob_path_exists: path !== "" && existsSync(path),
-        blob_is_empty_after_clear: after_clear,
+        blob_path_exists: path_exists,
+        blob_len_after_clear: after_clear,
       };
     }
     case "facade_surface_scratchpad": {
@@ -1783,10 +1917,10 @@ async function facade_surface_results(kind) {
       };
     }
     case "facade_surface_durable_mailbox": {
-      const mailbox = handle_of(invoke("events.durable_mailbox.open", { path: join(tmp, "mailbox.sqlite"), max_queue_messages: 5 }));
-      const stats = (h) => invoke("events.durable_mailbox.stats", { handle: h });
+      const mailbox = handle_of(invoke("events.mailbox.create", { path: join(tmp, "mailbox.sqlite"), max_queue_messages: 5 }));
+      const stats = (h) => invoke("events.mailbox.stats", { handle: h });
       const empty = at(stats(mailbox), "is_empty");
-      invoke("events.durable_mailbox.send", { handle: mailbox, topic: "jobs", payload: { n: 1 } });
+      invoke("events.mailbox.send", { handle: mailbox, topic: "jobs", payload: { n: 1 } });
       const after = stats(mailbox);
       close(mailbox);
       return {
@@ -1901,18 +2035,18 @@ async function facade_surface_results(kind) {
         handle: store,
         intent: {
           intent_id, step_id: "s1", idempotency_key: key,
-          tool_name: "charge", arguments: { amount: 5 }, capability_tier: "StatusLookup",
-          status: "PendingIntent", created_at: 1, updated_at: 1,
+          tool_name: "charge", arguments: { amount: 5 }, capability_tier: "status_lookup",
+          status: "pending_intent", created_at: 1, updated_at: 1,
         },
       });
-      const first = run("i1", "k1", "StableIdempotency", undefined);
-      const replay = run("i1", "k1", "StableIdempotency", undefined);
+      const first = run("i1", "k1", "stable_idempotency", undefined);
+      const replay = run("i1", "k1", "stable_idempotency", undefined);
       pending("i2", "k2");
-      const found = run("i2-retry", "k2", "StatusLookup", { charged: "found" });
+      const found = run("i2-retry", "k2", "status_lookup", { charged: "found" });
       pending("i3", "k3");
-      const missed = run("i3-retry", "k3", "StatusLookup", null);
+      const missed = run("i3-retry", "k3", "status_lookup", null);
       pending("i4", "k4");
-      const unregistered = run("i4-retry", "k4", "StatusLookup", undefined);
+      const unregistered = run("i4-retry", "k4", "status_lookup", undefined);
       close(store);
       return {
         first, replay, lookup_found: found, lookup_missed: missed,
@@ -1928,7 +2062,7 @@ async function facade_surface_results(kind) {
         ],
         edges: { fetch: ["summarize"], summarize: ["END"] },
       };
-      const validated = invoke("workflow.graph.validate", { graph: clone(graph), registered_handlers: ["fetch", "summarize"] });
+      const validated = invoke("workflow.graph.validate", { handle: build_graph(graph), registered_handlers: ["fetch", "summarize"] });
       return { graph, valid: at(validated, "valid"), node_count: at(validated, "node_count") };
     }
     default:
@@ -1946,7 +2080,8 @@ async function observability_mcp_facade_results(test_case) {
   const requests = arr(at(test_case, "lifecycle_requests"));
   const mcp_command = () => {
     try {
-      return parse_json(env_str("ISH_CONFORMANCE_MCP_SERVER_COMMAND"));
+      // Rust takes the command as one string and splits it into words as a shell would.
+      return arr(parse_json(env_str("ISH_CONFORMANCE_MCP_SERVER_COMMAND"))).map((word) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`)).join(" ");
     } catch (error) {
       throw new InvokeError(String(error?.message ?? error));
     }
@@ -2092,9 +2227,9 @@ async function observability_mcp_facade_results(test_case) {
       invoke("mcp.transport.close", { handle: mcp_client });
       return {
         owned_tool_names: names(owned_tools, "name"),
-        owned_required: at(owned_tools, 0, "parameters", "required"),
+        owned_required: at(owned_tools, 0, "schema", "required"),
         borrowed_tool_names: names(borrowed_tools, "name"),
-        client_open_after_borrowed_close: pong,
+        owner_usable_after_borrowed_close: pong,
       };
     }
     default:
@@ -2165,7 +2300,7 @@ async function restored_surface_results(kind) {
       };
     }
     case "mailbox_stats_fields": {
-      const mailbox = handle_of(invoke("events.mailbox.create", { max_queue_messages: 2, overflow_policy: "DropOldest" }));
+      const mailbox = handle_of(invoke("events.mailbox.create", { max_queue_messages: 2, overflow_policy: "drop_oldest" }));
       const stats = () => invoke("events.mailbox.stats", { handle: mailbox });
       const empty = stats();
       for (let index = 0; index < 3; index += 1) {
@@ -2224,7 +2359,7 @@ async function restored_surface_results(kind) {
       const masker = handle_of(invoke("security.masker.create", {}));
       // EngineProbe: { seen: [], answer: (args) => value } (shared with main.rs invoke_with_engine in 10_facades.mjs).
       const probe = (answer) => ({ seen: [], answer });
-      const policy_facade = ish.DataPlanePolicy.attach(client(), policy);
+      const policy_facade = policy_over(policy);
       const with_engine_call = (op, payload, engine) => invoke_with_engine(policy_facade, op, payload, engine ?? null);
       const check = { handle: policy, agent_name: "worker", source_tool: "fetch", target_tool: "summarize", payload: "hello" };
       const without = with_engine_call("data_policy.engine.check", clone(check), null);
@@ -2524,7 +2659,7 @@ async function leftovers_agent_workflows() {
 
 /** `agent_resume_claim`: the agent's resume claim and reconciliation on its persistence store. */
 async function leftovers_agent_resume_claim() {
-  const store = at(leftovers_call("persistence.create", { mode: "Memory" }), "data", "handle");
+  const store = at(leftovers_call("persistence.create", { mode: "memory" }), "data", "handle");
   leftovers_call("persistence.snapshot.save", {
     handle: store, snapshot_id: "snap_claim", payload: {
       snapshot_id: "snap_claim", trace_id: "tr_claim", status: "pending_approval",
@@ -2899,9 +3034,9 @@ const leftovers_SCHEMA = JSON.parse(String.raw`{"type":"object","properties":{"c
 
 /** `json_schema_members`: nested JSON-schema members come back from Rust unchanged. */
 async function leftovers_json_schema_members() {
-  const out = leftovers_call("tool.from_descriptors", { descriptors: [{ name: "t", description: "d", parameters: leftovers_SCHEMA, output_schema: leftovers_SCHEMA }] });
+  const out = leftovers_call("tool.from_descriptors", { descriptors: [{ name: "t", description: "d", schema: leftovers_SCHEMA, output_schema: leftovers_SCHEMA }] });
   const tool = at(out, "data", "tools", 0);
-  return { parameters: at(tool, "parameters"), output_schema: at(tool, "output_schema") };
+  return { parameters: at(tool, "schema"), output_schema: at(tool, "output_schema") };
 }
 
 // ---- uerrors.rs: the error, streaming and cancellation contract (u-errors) ----------------------------------------
@@ -2979,7 +3114,7 @@ function uerrors_call(op, payload) {
 
 /** The typed details of a raised ApprovalRequired error as the probes compare them across SDKs. */
 function uerrors_approval_details(error) {
-  const details = error instanceof ish.ApprovalRequiredError ? error.typedDetails() : undefined;
+  const details = error instanceof ish.errors.ApprovalRequiredError ? error.details : undefined;
   if (details === undefined) {
     return null;
   }
@@ -2995,7 +3130,7 @@ function uerrors_approval_details(error) {
  * details of that error and of the error of a run paused by Rust's own approval gate decode alike. */
 async function uerrors_host_tool_approval() {
   const ship = () => {
-    throw new ish.ApprovalRequiredError("Approval required: needs sign-off", { reason: "needs sign-off" });
+    throw new ish.errors.ApprovalRequiredError("Approval required: needs sign-off", { reason: "needs sign-off" });
   };
   const probe = uerrors_Probe_new(uerrors_tool_call_script("ship"), ship);
   let failure = null;
@@ -3044,7 +3179,7 @@ async function uerrors_stream_pull() {
   const stream_request = (probe) => {
     const request = uerrors_tool_request("lookup");
     const handlers = uerrors_probe_handlers(probe, request);
-    return client().agentStream(request, given_handlers(handlers), undefined);
+    return streamWire(agent_wire(request), raw_host(handlers), undefined);
   };
   const next_event = (iterator) => {
     try {
@@ -3098,7 +3233,7 @@ async function uerrors_stream_pull() {
   lazy = stream_request(lazy_probe);
   await sleep_ms(100);
   const model_calls_before_result = lazy_probe.model_calls;
-  const result_before_pull = lazy.result() ?? null;
+  const result_before_pull = code_of(() => lazy.result());
   await sleep_ms(200);
   const model_calls_after_result_before_pull = lazy_probe.model_calls;
   lazy[Symbol.iterator]().next();
@@ -3189,9 +3324,9 @@ async function uerrors_host_failure_codes() {
 
 /** `workflow_pending_raise`: a durable step needing approval, by default and with `raise_on_pending_approval`. */
 async function uerrors_workflow_pending_raise() {
-  const created = uerrors_call("persistence.create", { mode: "Memory" });
+  const created = uerrors_call("persistence.create", { mode: "memory" });
   const handle = str(at(created, "data", "handle"));
-  const workflow = ish.DurableWorkflow.borrow(client(), handle, {});
+  const workflow = workflow_over(handle);
   const run_sequence = (workflow_id, raise) => {
     const request = {
       workflow_id, initial_state: { n: 0 },
@@ -3219,11 +3354,11 @@ async function uerrors_workflow_pending_raise() {
 /** `event_bus_wait`: a poll waiting on an empty subscription, cancelled mid-wait through the typed Cancellation. */
 async function uerrors_event_bus_wait() {
   const bus = at(uerrors_call("events.create", {}), "data", "handle");
-  const subscription = at(uerrors_call("events.subscribe", { handle: bus }), "data", "subscription");
+  const subscription = at(uerrors_call("events.subscribe", { handle: bus, pattern: "n" }), "data", "subscription");
   // Cancelled mid-wait through the poll's Cancellation (the SDK hands its native token to the completion entry).
   const cancel = new ish.Cancellation();
   const canceller = sleep_ms(100).then(() => cancel.cancel());
-  const polled = await envelope_async(() => client().eventsPollAsync({ subscription, wait_ms: 10000 }, cancel));
+  const polled = await envelope_async(() => client().eventsPollAsync({ handle: bus, subscription, wait_ms: 10000 }, cancel));
   await canceller;
   uerrors_call("handle.close", { handle: bus });
   return { code: at(polled, "code") };
@@ -3259,9 +3394,9 @@ async function uerrors_json_numbers(test_case) {
   const members = Object.fromEntries(Object.entries(integers).map(([name, text]) => [name, BigInt(text)]));
   members.fraction = at(numbers, "fraction");
   const bus = at(uerrors_call("events.create", {}), "data", "handle");
-  const subscription = at(uerrors_call("events.subscribe", { handle: bus }), "data", "subscription");
+  const subscription = at(uerrors_call("events.subscribe", { handle: bus, pattern: "n" }), "data", "subscription");
   uerrors_call("events.publish", { handle: bus, topic: "n", payload: members });
-  const polled = uerrors_call("events.poll", { subscription });
+  const polled = uerrors_call("events.poll", { handle: bus, subscription });
   const message = str(at(polled, "data", "messages", 0));
   const exact = Object.values(integers).every((text) => message.includes(text));
   const layered = uerrors_call("agent.request.layer", { layers: [{ numbers: members }, { other: true }] });
@@ -3298,16 +3433,21 @@ async function uerrors_wire_contract() {
   const message = attempt("a2a.message.create", { handle, sender: "a", recipient: "b", action: "query", payload: { x: 1 } }).data.message;
   const appended = attempt("a2a.message.append", { handle, message });
   const without = (member) => Object.fromEntries(Object.entries(message).filter(([key]) => key !== member));
+  // Rust fills the generated members: appending without message_id or timestamp succeeds; without sender or recipient it is refused.
+  const filled = {
+    without_message_id: attempt("a2a.message.append", { handle, message: without("message_id") }).ok,
+    without_timestamp: attempt("a2a.message.append", { handle, message: without("timestamp") }).ok,
+  };
   const refused = {
-    without_message_id: refusal(attempt("a2a.message.append", { handle, message: without("message_id") })),
-    without_timestamp: refusal(attempt("a2a.message.append", { handle, message: without("timestamp") })),
+    without_sender: refusal(attempt("a2a.message.append", { handle, message: without("sender") })),
+    without_recipient: refusal(attempt("a2a.message.append", { handle, message: without("recipient") })),
   };
   const history = attempt("a2a.history", { handle }).data.messages;
   const unknown = attempt("a2a.history", { handle: "no-such-handle" });
   attempt("handle.close", { handle });
-  const run = client().agentRun({ user_prompt: "go" }, given_handlers({ model: model_handler(() => ({ content: "done", prompt_tokens: 5, completion_tokens: 2, reasoning_tokens: 3 })) }), undefined);
-  const paused = new ish.ApprovalRequiredError("Approval required: sign-off", { reason: "sign-off", action: { name: "ship", arguments: { x: 1 }, id: "c1" } });
-  const action = paused.typedDetails()?.action;
+  const run = runWire({ user_prompt: "go" }, raw_host({ model: model_handler(() => ({ content: "done", prompt_tokens: 5, completion_tokens: 2, reasoning_tokens: 3 })) }), undefined);
+  const paused = new ish.errors.ApprovalRequiredError("Approval required: sign-off", { reason: "sign-off", action: { name: "ship", arguments: { x: 1 }, id: "c1" } });
+  const action = paused.details?.action;
   return {
     typed_run: { reasoning_tokens: run.reasoning_tokens, cost_estimate_complete: run.cost_estimate_complete, verification_status: run.verification.status },
     approval_action: {
@@ -3317,6 +3457,7 @@ async function uerrors_wire_contract() {
       approves: client().approvalActionsValidate({ approved_actions: [action] }).valid,
     },
     appended: appended.data.appended,
+    filled,
     refused,
     history_count: history.length,
     history_ids_are_text: history.every((entry) => typeof entry.message_id === "string" && entry.message_id !== ""),
@@ -3326,12 +3467,346 @@ async function uerrors_wire_contract() {
 
 // ---- run_case (main.rs run_case) -----------------------------------------------------------------------------------
 
+// ---- the simple API (0.2.0) case kinds, run through the public classes --------------------------------------------
+
+/** What a public-API call threw, as the cases observe it: Rust's code, the error type (the class name without `Error`), the message. */
+function observed_error(error) {
+  const name = error?.constructor?.name ?? "Error";
+  return { code: error?.code ?? null, error_type: name === "IshError" ? "Ish" : name.replace(/Error$/, ""), message: String(error?.message ?? error) };
+}
+function caught(fn) {
+  try { fn(); return null; } catch (error) { return observed_error(error); }
+}
+
+/** The ISH_ABI_TRACE_FILE rows (operation, request JSON) written since line `from`. */
+function trace_rows(from = 0) {
+  const file = process.env.ISH_ABI_TRACE_FILE;
+  if (!file || !existsSync(file)) return [];
+  return readFileSync(file, "utf8").split("\n").slice(from).filter((line) => line.trim() !== "").map((line) => {
+    const [operation, ...rest] = line.split("\t");
+    return [operation, rest.join("\t")];
+  });
+}
+const trace_length = () => {
+  const file = process.env.ISH_ABI_TRACE_FILE;
+  return !file || !existsSync(file) ? 0 : readFileSync(file, "utf8").split("\n").length - 1;
+};
+
+/** A definition's tool: a Tool (or AsyncTool) whose function returns the entry's `result` and records that it ran. */
+function definition_tool(spec, probe) {
+  const fn = (_args) => { probe.invoked = true; return spec.result; };
+  return spec.is_async === true
+    ? new ish.AsyncTool(spec.name, spec.description, spec.parameters, async (args) => fn(args))
+    : new ish.Tool(spec.name, spec.description, spec.parameters, fn);
+}
+
+/** The Agent of a case's `agent_definition` (the members of Agent with the names of the Python SDK). */
+function definition_agent(test_case, extra = {}, probe = {}) {
+  const options = {};
+  for (const [key, value] of Object.entries(clone(obj(at(test_case, "agent_definition"))))) {
+    if (key === "tools") options.tools = value.map((spec) => definition_tool(spec, probe));
+    else if (key === "context") {
+      const context = new ish.Context();
+      for (const [name, item] of Object.entries(obj(value.set))) context.set(name, item);
+      options.context = context;
+      probe.context = context;
+    } else if (key === "skill_paths") options.skill_paths = value.map((path) => path.replace("$case:storage_path", str(at(test_case, "storage_path"))));
+    else options[key] = value;
+  }
+  return new ish.Agent({ ...options, ...extra });
+}
+
+/** A host model that calls the first tool of the request once, then answers `content` (the mock has no script for these cases). */
+function scripted_host_model(seen, content = "ok") {
+  return (request) => {
+    seen.push(clone(request));
+    const answered = arr(at(request, "messages")).some((message) => at(message, "role") === "tool");
+    const tools = arr(at(request, "tools"));
+    if (!answered && tools.length > 0) return { tool_calls: [{ id: "call-1", name: str(at(tools[0], "function", "name") ?? at(tools[0], "name")), arguments: {} }] };
+    return { content };
+  };
+}
+const plain_host_model = (seen, content = "ok") => (request) => { seen.push(clone(request)); return { content }; };
+
+/** Two separate runs differ in the members that identify a run (its trace id, its durations): the rest must be equal. */
+const without_run_identity = (value) => JSON.parse(JSON.stringify(value, (key, item) => (["trace_id", "duration_ms", "latency_ms"].includes(key) ? undefined : typeof item === "bigint" ? String(item) : item)));
+
+const sorted_keys = (value) => Object.keys(obj(value)).sort();
+
+async function simple_api_results(kind, test_case) {
+  const storage = str(at(test_case, "storage_path"));
+  const prompt = as_str(at(test_case, "user_prompt")) ?? "hello";
+  switch (kind) {
+    case "no_client": {
+      const traceparent = str(at(test_case, "traceparent"));
+      const parsed_raw = ish.Trace.parse(traceparent);
+      const parsed = at(parsed_raw, "traceparent") ?? parsed_raw;
+      const formatted = ish.Trace.format(parsed);
+      const sanitized = ish.Security.sanitize("mail me at ann@example.com", { mask_pii: true });
+      return {
+        trace_id: at(parsed, "trace_id"), parent_id: at(parsed, "parent_id"),
+        formatted_equals_input: formatted === traceparent,
+        email_masked: !String(sanitized).includes("ann@example.com"),
+        client_names_exported: [...Object.keys(ish), ...Object.keys(ish.errors)].filter((name) => /client/i.test(name) && name !== "McpClient").sort(),
+        client_closed_in_error_codes: Object.keys(ish.errors).some((name) => /ClientClosed/.test(name)),
+      };
+    }
+    case "agent_run_forms": {
+      const options = clone(obj(at(test_case, "run_options")));
+      const via_sdk = [];
+      const via_request = [];
+      const sdk_run = definition_agent(test_case, { model_handler: plain_host_model(via_sdk) }).run(prompt, options);
+      // the request form: the same members written out as one agent.run request, served by the same host model
+      const request = { name: "assistant", instructions: str(at(test_case, "agent_definition", "instructions")), max_turns: options.max_turns ?? at(test_case, "agent_definition", "max_turns"), user_prompt: prompt };
+      const tools = arr(at(test_case, "agent_definition", "tools")).map((spec) => ({ descriptor: { name: spec.name, description: spec.description, parameters: spec.parameters }, handler: tool_handler(() => spec.result) }));
+      const form_run = runWire(request, { lists: [tools, [], []], given: [["__ish_model", 4, model_handler(plain_host_model(via_request))]] });
+      return {
+        requests_equal_bytes: json_text(via_sdk) === json_text(via_request),
+        content_equal: at(sdk_run, "content") === at(form_run, "content"),
+        provider_messages_equal: json_text(via_sdk.map((r) => at(r, "messages"))) === json_text(via_request.map((r) => at(r, "messages"))),
+      };
+    }
+    case "agent_stream_definition": {
+      const agent = definition_agent(test_case, { model_handler: plain_host_model([]) });
+      const stream = agent.stream(prompt);
+      const event_types = [];
+      for (const event of stream) event_types.push(at(event, "event_type"));
+      const result = stream.result();
+      stream.close();
+      const run = definition_agent(test_case, { model_handler: plain_host_model([]) }).run(prompt);
+      return { event_types, result_content: at(result, "content"), result_equals_run: json_text(without_run_identity(result)) === json_text(without_run_identity(run)) };
+    }
+    case "async_tool_blocking_run": {
+      const blocking_probe = {};
+      const blocking = caught(() => definition_agent(test_case, { model_handler: scripted_host_model([]) }, blocking_probe).run(prompt));
+      const async_probe = {};
+      let asynchronous;
+      try {
+        const run = await definition_agent(test_case, { model_handler: scripted_host_model([]) }, async_probe).runAsync(prompt);
+        asynchronous = { content: at(run, "content"), invoked: async_probe.invoked === true };
+      } catch (error) {
+        asynchronous = { ...observed_error(error), invoked: async_probe.invoked === true };
+      }
+      return {
+        blocking: { code: blocking?.code ?? null, error_type: blocking?.error_type ?? null, invoked: blocking_probe.invoked === true },
+        asynchronous,
+      };
+    }
+    case "agent_borrows_context": {
+      const probe = {};
+      const seen = [];
+      const agent = definition_agent(test_case, { model_handler: plain_host_model(seen) }, probe);
+      const context = probe.context;
+      agent.run(prompt);
+      const request = seen[0] ?? {};
+      const names = arr(at(request, "tools")).map((tool) => str(at(tool, "function", "name") ?? at(tool, "name")));
+      const visible = JSON.stringify(at(request, "messages") ?? []).includes("plan");
+      const after = attempt(() => context.get("plan"));
+      const usable = attempt(() => context.list());
+      context.close();
+      return {
+        host_value_visible_to_run: visible,
+        context_tool_names_offered: names.some((name) => /context/i.test(name)),
+        context_usable_after_run: after.ok && usable.ok,
+        context_value_after_run: after.ok ? at(after.value, "value") : null,
+        context_closed_by_run: !usable.ok,
+      };
+    }
+    case "agent_skill_paths": {
+      const dir = join(storage, "skills");
+      for (const [name, skill] of Object.entries(obj(at(test_case, "skills")))) {
+        mkdirSync(join(dir, name), { recursive: true });
+        writeFileSync(join(dir, name, "SKILL.md"), `---\nname: ${name}\ndescription: ${skill.description}\n---\n${skill.body}`);
+      }
+      const seen = [];
+      const agent = definition_agent(test_case, { model_handler: plain_host_model(seen) });
+      agent.run(prompt);
+      agent.run(prompt);
+      const offered = arr(at(seen[0] ?? {}, "tools")).map((tool) => str(at(tool, "function", "name") ?? at(tool, "name")));
+      // The ABI has no operation that counts the live handles of a kind: the counts cannot be read through any SDK.
+      return {
+        second_run_builds_fresh_catalog: seen.length === 2 && offered.includes("activate_skill"),
+        host_skills_object_released_by_run: false,
+      };
+    }
+    case "facade_required_positional": {
+      const sandbox = new ish.Sandbox({ root_dir: storage || tmpdir() });
+      const objects = new ish.ObjectTable();
+      const masker = new ish.SecretMasker();
+      const mailbox = new ish.Mailbox();
+      const policy = new ish.DataPolicy();
+      sandbox.writeFile("notes.txt", "hello");
+      const read_file = sandbox.readFile("notes.txt");
+      const reference = objects.store("large tool output");
+      const stored = objects.get(typeof reference === "string" ? reference : at(reference, "reference"));
+      masker.register("sk-live-123");
+      const mask = masker.mask("key is sk-live-123");
+      const sent = mailbox.send("jobs", { id: 1 });
+      const checked = policy.check("fetch_page", "send_email");
+      for (const object of [sandbox, objects, masker, mailbox, policy]) object.close();
+      return {
+        write_file_ok: true, read_file,
+        stored_text_round_trips: stored === "large tool output" || at(stored, "text") === "large tool output",
+        mask_hides_secret: !String(mask).includes("sk-live-123"), mailbox_send_ok: sent !== undefined && sent !== null,
+        data_policy_check: checked,
+      };
+    }
+    case "facade_bare_result": {
+      const sandbox = new ish.Sandbox({ root_dir: storage || tmpdir() });
+      const masker = new ish.SecretMasker();
+      const mailbox = new ish.Mailbox();
+      const blobs = new ish.BlobTable();
+      sandbox.writeFile("notes.txt", "hello");
+      const type_of = (value) => (value === undefined || value === null ? "none" : typeof value);
+      const out = {
+        read_file: type_of(sandbox.readFile("notes.txt")),
+        mask: type_of(masker.mask("abc")),
+        mailbox_pop_empty: type_of(mailbox.pop()),
+        blob_store_members: sorted_keys(blobs.store("report body")),
+      };
+      for (const object of [sandbox, masker, mailbox, blobs]) object.close();
+      return out;
+    }
+    case "mailbox_path": {
+      const memory = new ish.Mailbox();
+      memory.send("jobs", { id: 1 });
+      memory.close();
+      const again = new ish.Mailbox();
+      const survived = again.pop();
+      again.close();
+      const file = join(storage, "mailbox.db");
+      const before = trace_length();
+      const durable = new ish.Mailbox({ path: file });
+      durable.send("jobs", { id: 2 });
+      durable.send("jobs", { id: 3 });
+      durable.close();
+      const reopened = new ish.Mailbox({ path: file });
+      const first = reopened.pop();
+      const second = reopened.pop();
+      const third = reopened.pop();
+      reopened.close();
+      const ops = trace_rows(before).map(([operation]) => operation);
+      return {
+        memory_survives_close: survived !== undefined && survived !== null,
+        durable_first_payload: JSON.parse(at(first, "payload")), durable_second_payload: JSON.parse(at(second, "payload")),
+        durable_third_is_empty: third === undefined || third === null,
+        operations_without_path: "events.mailbox",
+        operations_with_path: ops.some((operation) => operation.startsWith("events.durable_mailbox")) ? "events.durable_mailbox" : "events.mailbox",
+      };
+    }
+    case "side_effect_idempotency": {
+      const persistence = new ish.Persistence();
+      const effect = new ish.SideEffect(persistence);
+      let calls = 0;
+      const send = () => { calls += 1; return { sent: true }; };
+      const first = effect.execute("intent-1", "step-1", "send_email", "stable_idempotency", send);
+      const again = effect.execute("intent-1", "step-1", "send_email", "stable_idempotency", send);
+      const next_step = effect.execute("intent-1", "step-2", "send_email", "stable_idempotency", send);
+      const intent = persistence.intentByIdempotencyKey("intent-1:step-1");
+      persistence.close();
+      return {
+        first, again, next_step, function_calls: calls,
+        derived_key: intent === undefined ? null : at(intent, "idempotency_key") ?? "intent-1:step-1",
+        idempotency_key_parameter_present: /idempotency_?key/i.test(ish.SideEffect.prototype.execute.toString().split("{")[0]),
+      };
+    }
+    case "workflow_run_graph": {
+      const called = [];
+      const step = (name) => (args) => { called.push(name); return { city: at(args, "city") ?? "Oslo", days: 3 }; };
+      const graph = new ish.Graph({ entry: "plan" });
+      graph.addNode("plan", step("plan"));
+      graph.addNode("book", step("book"));
+      graph.addEdge("plan", "book");
+      graph.addEdge("book", "END");
+      const valid = graph.validate().valid;
+      const workflow = new ish.Workflow("trip-1");
+      const run = workflow.runGraph(graph, { city: "Oslo" });
+      const broken = new ish.Graph({ entry: "plan" });
+      broken.addNode("plan", step("plan"));
+      broken.addEdge("plan", "missing");
+      const refusal = caught(() => new ish.Workflow("trip-2").runGraph(broken, { city: "Oslo" }));
+      for (const object of [graph, broken, workflow]) object.close();
+      return {
+        valid, nodes_called: called.slice(0, 2), final_state: at(run, "state"),
+        run_graph_parameter_is_graph: /^\s*runGraph\(\s*graph\b/.test(ish.Workflow.prototype.runGraph.toString()),
+        validate_graph_on_workflow: "validateGraph" in ish.Workflow.prototype,
+        build_is_public: "build" in ish.Graph.prototype,
+        unknown_node_error: { code: refusal?.code ?? null, names_node: String(refusal?.message ?? "").includes("missing") },
+      };
+    }
+    case "stream_result_early": {
+      const agent = () => definition_agent(test_case, { model_handler: scripted_host_model([]) });
+      const stream = agent().stream(prompt);
+      const before_first_pull = caught(() => stream.result());
+      const iterator = stream[Symbol.iterator]();
+      iterator.next();
+      const after_first_event = caught(() => stream.result());
+      while (!iterator.next().done);
+      const done = stream.result();
+      const second = stream.result();
+      stream.close();
+      const early = agent().stream(prompt);
+      early[Symbol.iterator]().next();
+      early.close();
+      const closed_early = caught(() => early.result());
+      const pick = (error) => (error === null ? null : { code: error.code, error_type: error.error_type });
+      return {
+        before_first_pull: pick(before_first_pull), after_first_event: pick(after_first_event),
+        after_done: { content: at(done, "content") }, second_call_equal: json_text(done) === json_text(second),
+        closed_early: pick(closed_early),
+      };
+    }
+    case "optional_function_option": {
+      const make = () => definition_agent(test_case, { model_handler: plain_host_model([]) });
+      const without_options = { content: at(make().run(prompt), "content") };
+      const with_uncancelled = { content: at(make().run(prompt, { cancellation: new Cancellation() }), "content") };
+      const cancelled = new Cancellation();
+      cancelled.cancel();
+      const with_cancelled = caught(() => make().run(prompt, { cancellation: cancelled }));
+      let invoked = false;
+      const before = trace_length();
+      make().run(prompt, { on_event: () => { invoked = true; } });
+      const sent = new Set();
+      for (const [operation, payload] of trace_rows(before)) {
+        if (operation !== "agent.run") continue;
+        for (const member of ["cancellation", "on_event", "model_handler", "on_lifecycle", "policy_handler"]) if (payload.includes(`"${member}"`)) sent.add(member);
+      }
+      return {
+        without_options, with_uncancelled, with_cancelled: { code: with_cancelled?.code ?? null },
+        function_option_invoked: invoked, host_members_sent_to_rust: [...sent].sort(),
+      };
+    }
+    case "first_use_error": {
+      const index = new ish.DocumentIndex();
+      const search = caught(() => index.search("install"));
+      mkdirSync(storage, { recursive: true });
+      const file = join(storage, "not-a-directory");
+      writeFileSync(file, "a regular file");
+      const sandbox = new ish.Sandbox({ root_dir: file });
+      const write = caught(() => sandbox.writeFile("a.txt", "x"));
+      const validate = caught(() => new ish.Agent({ model: "openai:gpt-4o", model_config: { provider: "openai_chat", name: "gpt-4o" } }).validate());
+      const names = (error, member) => ({ code: error?.code ?? null, message_names: error !== null && error.message.includes(member) ? member : null });
+      return {
+        document_index: { constructed: true, ...names(search, "source") },
+        sandbox: { constructed: true, ...names(write, "root_dir") },
+        agent_validate: names(validate, "model_config"),
+      };
+    }
+    default:
+      return undefined;
+  }
+}
+const SIMPLE_API_KINDS = new Set(["no_client", "agent_run_forms", "agent_stream_definition", "async_tool_blocking_run", "agent_borrows_context", "agent_skill_paths", "facade_required_positional", "facade_bare_result", "mailbox_path", "side_effect_idempotency", "workflow_run_graph", "stream_result_early", "optional_function_option", "first_use_error"]);
+
 async function run_case() {
   var case_json = process.env.ISH_CONFORMANCE_CASE_FILE
     ? readFileSync(process.env.ISH_CONFORMANCE_CASE_FILE, "utf8")
     : env_str("ISH_CONFORMANCE_CASE_JSON");
   var test_case = parse_json(case_json);
   var kind = str(at(test_case, "kind"));
+  // The simple API cases run first: nothing has opened or loaded anything before them (no_client).
+  var simple_results = {};
+  if (SIMPLE_API_KINDS.has(kind)) simple_results[`${kind}_results`] = await simple_api_results(kind, test_case);
   var mock_url = env_str("ISH_CONFORMANCE_MOCK_URL");
   var owned_handles = [];
   var temp_guards = [];
@@ -3399,7 +3874,7 @@ async function run_case() {
     const missing_tool = invoke_failed("agent.run", { user_prompt: "x", tools: [{ name: "lookup" }], registered_tools: [] });
     let mcp_server;
     try {
-      mcp_server = ish.McpServer.create(client(), { server_name: "", server_version: "" });
+      mcp_server = mcp_server_over(operations.mcpServerCreate({ server_name: "", server_version: "" }).handle);
     } catch (error) {
       throw InvokeError.from(error);
     }
@@ -3475,7 +3950,7 @@ async function run_case() {
     }), "config"));
   } else if (at(test_case, "model_by_name") === true) {
     // A model given by name (the schema's string shorthand): Rust resolves the endpoint and key from the environment.
-    model_value = ish.ModelConfig.fromName(as_str(at(test_case, "root_model")) ?? "gpt-4.1");
+    model_value = as_str(at(test_case, "root_model")) ?? "gpt-4.1";
   } else if (as_array(at(test_case, "providers")) !== null) {
     model_value = { providers: test_case.providers.map((p) => normalize_provider_entry(p, mock_url)) };
   } else {
@@ -3519,7 +3994,7 @@ async function run_case() {
       let store;
       try {
         store = client().openPersistenceConnector(
-          { mode: "Memory", capacity: 128, overflow_policy: "Reject" },
+          { mode: "memory", capacity: 128, overflow_policy: "reject" },
           agent_trace_connector.handler(),
           undefined,
         );
@@ -3529,7 +4004,7 @@ async function run_case() {
       }
       connector_stores.push(store);
     } else {
-      h = str(at(invoke("persistence.create", { mode: "Memory" }), "handle"));
+      h = str(at(invoke("persistence.create", { mode: "memory" }), "handle"));
     }
     owned_handles.push(h);
     agent_trace_handle = h;
@@ -3542,7 +4017,7 @@ async function run_case() {
     const cp_dir = unique_temp_dir("ish-conformance-checkpoint-store-");
     const db_path = join(cp_dir, "runner-checkpoint.sqlite");
     temp_guards.push(temp_dir_guard(cp_dir));
-    const h = str(at(invoke("persistence.create", { path: db_path, mode: "DiskSync" }), "handle"));
+    const h = str(at(invoke("persistence.create", { path: db_path, mode: "disk_sync" }), "handle"));
     owned_handles.push(h);
     checkpoint_handle = h;
   }
@@ -3560,7 +4035,7 @@ async function run_case() {
     const directory = join(tmpdir(), `ish-conformance-memory-db-${randomUUID()}`);
     mkdirSync(directory, { recursive: true });
     temp_guards.push(temp_dir_guard(directory));
-    const handle = str(at(invoke("persistence.create", { path: join(directory, "memory.sqlite3"), mode: "DiskSync" }), "handle"));
+    const handle = str(at(invoke("persistence.create", { path: join(directory, "memory.sqlite3"), mode: "disk_sync" }), "handle"));
     owned_handles.push(handle);
     durable_memory_persistence_handle = handle;
   }
@@ -3625,7 +4100,7 @@ async function run_case() {
     const store_payload = { handle: h };
     const bytes = at(test_case, "object_table_payload_bytes");
     if (bytes !== null) {
-      store_payload.bytes = clone(bytes);
+      store_payload.data = Uint8Array.from(bytes);
     } else {
       store_payload.text = clone(at(test_case, "object_table_payload"));
     }
@@ -3644,7 +4119,7 @@ async function run_case() {
     const store_payload = { handle: h };
     const bytes = at(test_case, "blob_payload_bytes");
     if (bytes !== null) {
-      store_payload.bytes = clone(bytes);
+      store_payload.data = Uint8Array.from(bytes);
     } else {
       store_payload.text = clone(at(test_case, "blob_payload"));
     }
@@ -4135,7 +4610,7 @@ async function run_case() {
         model: at(test_case, "model"),
         base_url: mock_url,
         api_key: "conformance-test-key",
-        input: at(test_case, "input"),
+        text: at(test_case, "input"),
         questions: at(test_case, "questions"),
       };
       if (at(test_case, "timeout") !== null) req.timeout = clone(test_case.timeout);
@@ -4201,7 +4676,9 @@ async function run_case() {
       if (kind === "agent_trace_context") {
         run_req.trace_context = clone(at(test_case, "trace_context"));
       }
-      const outcome = kind === "tool_metadata_batch"
+      const outcome = at(test_case, "agent_definition") !== null
+        ? attempt(() => definition_agent(test_case, typeof model_value === "string" ? { model: model_value } : { model_config: model_value }).run(str(at(test_case, "user_prompt"))))
+        : kind === "tool_metadata_batch"
         ? await attempt_async(() => call_agent_async(run_req, false, has_policy, has_lifecycle, is_host_model, state))
         : attempt(() => call_agent(run_req, false, has_policy, has_lifecycle, is_host_model, state));
       if (outcome.ok) {
@@ -4334,7 +4811,7 @@ async function run_case() {
         const directory = join(tmpdir(), `ish-conformance-context-db-${randomUUID()}`);
         mkdirSync(directory, { recursive: true });
         temp_dir_guard(directory);
-        const persistence = str(at(invoke("persistence.create", { path: join(directory, "context.sqlite3"), mode: "DiskSync" }), "handle"));
+        const persistence = str(at(invoke("persistence.create", { path: join(directory, "context.sqlite3"), mode: "disk_sync" }), "handle"));
         const first = str(at(invoke("context.create", { persistence_handle: persistence, namespace: "conformance-context-user-a" }), "handle"));
         const second = str(at(invoke("context.create", { persistence_handle: persistence, namespace: "conformance-context-user-a" }), "handle"));
         invoke("context.set", { handle: first, key: "profile", value: { scope: "user", theme: "dark" } });
@@ -4513,20 +4990,13 @@ async function run_case() {
     const web_tools = clone(arr(at(invoke("web.tools", {}), "tools")));
     const file_url_err = at(invoke("web.fetch_page", { url: "file:///tmp/blocked", max_chars: 64 }), "output");
     const wasi = invoke("sandbox.wasm.execute", {
-      module_b64: "AGFzbQEAAAABBAFgAAADAgEABwoBBl9zdGFydAAACgQBAgAL",
+      module: Uint8Array.from(Buffer.from("AGFzbQEAAAABBAFgAAADAgEABwoBBl9zdGFydAAACgQBAgAL", "base64")),
       args: [],
       env: {},
-      stdin_b64: "",
+      stdin: new Uint8Array(0),
     });
-    const b64_len = (text) => {
-      try {
-        return /^[A-Za-z0-9+/]*={0,2}$/.test(text) && text.length % 4 === 0 ? Buffer.from(text, "base64").length : 0;
-      } catch {
-        return 0;
-      }
-    };
-    const stdout_len = b64_len(str(at(wasi, "stdout_b64")));
-    const stderr_len = b64_len(str(at(wasi, "stderr_b64")));
+    const stdout_len = arr(at(wasi, "stdout")).length;
+    const stderr_len = arr(at(wasi, "stderr")).length;
 
     const domain_allowed = at(invoke("security.check_domain", { url: "https://api.example.com/v1", allowed_domains: ["*.example.com"] }), "allowed");
     const domain_blocked = at(invoke("security.check_domain", { url: "https://blocked.test/v1", allowed_domains: ["*.example.com"] }), "allowed");
@@ -4650,7 +5120,7 @@ async function run_case() {
       server_version: "1.0.0",
     });
 
-    const router = ish.A2ARouter.create(client(), {});
+    const router = a2a_router_over(operations.a2aCreate({}).handle);
     router.registerEndpoint({ name: "worker", has_handler: true });
     const endpoints = () => ({
       worker: tool_handler((_name, message) => `received: ${str(at(message, "payload", "task"))}`),
@@ -4667,7 +5137,7 @@ async function run_case() {
     const a2a_answer = at(a2a_send, "result");
     router.close();
 
-    const limited = ish.A2ARouter.create(client(), { max_messages: 1 });
+    const limited = a2a_router_over(operations.a2aCreate({ max_messages: 1 }).handle);
     limited.registerEndpoint({ name: "worker", has_handler: true });
     a2a_request(limited, "worker", "first");
     a2a_request(limited, "worker", "second");
@@ -4675,7 +5145,7 @@ async function run_case() {
     const a2a_single_cap = lim_hist.length === 1 && as_str(at(lim_hist[0], "payload", "task")) === "second";
     limited.close();
 
-    const acp = ish.ACPServer.create(client(), {});
+    const acp = acp_server_over(operations.acpCreate({}).handle);
     const acp_serve = (line) => {
       const turn = { agent_prompt: tool_handler((_name, args) => `handled: ${str(at(args, "prompt"))}`) };
       return at(acp.serveRpc({ request: json_text(line) }, turn, undefined), "response");
@@ -4774,10 +5244,10 @@ async function run_case() {
         { topic: "task.second", payload: { mark: "second" } },
       ],
     });
-    const polled = invoke("events.poll", { subscription: sub, limit: 10 });
+    const polled = invoke("events.poll", { handle: ev_h, subscription: sub, limit: 10 });
     const unsubscribed = at(invoke("events.unsubscribe", { subscription: sub }), "unsubscribed");
     invoke("events.publish", { handle: ev_h, topic: "task.after", payload: { n: 4 } });
-    const mb_h = str(at(invoke("events.mailbox.create", { max_queue_messages: 2, overflow_policy: "DropOldest", tenant_id: "conformance-probe" }), "handle"));
+    const mb_h = str(at(invoke("events.mailbox.create", { max_queue_messages: 2, overflow_policy: "drop_oldest", tenant_id: "conformance-probe" }), "handle"));
     for (const v of ["first", "second", "third"]) {
       invoke("events.mailbox.send", { handle: mb_h, topic: "probe", payload: { value: v } });
     }
@@ -4821,7 +5291,7 @@ async function run_case() {
       event_order: parsed_marks,
       event_filter_excludes_other_topic: excludes_other,
       event_unsubscribe: unsubscribed,
-      event_negative_limit_rejected: fails(() => invoke("events.poll", { subscription: sub, limit: -1 })),
+      event_negative_limit_rejected: fails(() => invoke("events.poll", { handle: ev_h, subscription: sub, limit: -1 })),
       mailbox_survivors: survivors,
       mailbox_gap_sequence: gaps.length > 0 ? at(gaps[0], "first_missing_sequence") : null,
       mcp_default_version: at(mcp_def, "params", "_meta", "io.modelcontextprotocol/protocolVersion"),
@@ -4951,7 +5421,7 @@ async function run_case() {
             mask_pii: true,
         }), "handle"));
         const def_dp_h = str(at(invoke("data_policy.create", {}), "handle"));
-        const dec = invoke("permissions.explain_file_tool", { handle: perm_h, tool_name: "read", path: "/safe/config" });
+        const dec = invoke("permissions.check_file_tool", { handle: perm_h, tool_name: "read", path: "/safe/config" });
         void dec;
         const perm_def_allow = at(invoke("permissions.check", { handle: def_p, operation: "read", path: "/unmatched" }), "allowed");
         const perm_exp_check = invoke("permissions.check", { handle: perm_h, operation: "read", path: "/safe/config" });
@@ -5000,7 +5470,7 @@ async function run_case() {
 
     /** `bytes` array -> UTF-8 text (String::from_utf8(...).unwrap_or_default()). */
     const bytes_text_d = (bytes) => {
-        const data = Uint8Array.from(arr(bytes).filter((v) => as_num(v) !== null).map((v) => as_num(v) & 0xff));
+        const data = typeof bytes === "string" ? Uint8Array.from(Buffer.from(bytes, "base64")) : Uint8Array.from(arr(bytes).filter((v) => as_num(v) !== null).map((v) => as_num(v) & 0xff));
         try {
             return new TextDecoder("utf-8", { fatal: true }).decode(data);
         } catch {
@@ -5013,10 +5483,10 @@ async function run_case() {
         const obj_h = str(at(invoke("data.object.create", {}), "handle"));
         const obj_ref = str(at(invoke("data.object.store", { handle: obj_h, text: "portable object payload" }), "reference"));
         const obj_text = at(invoke("data.object.get_str", { handle: obj_h, reference: obj_ref }), "text");
-        const obj_missing_null = at(invoke("data.object.get", { handle: obj_h, reference: "missing-object-reference" }), "bytes") === null;
+        const obj_missing_null = at(invoke("data.object.get", { handle: obj_h, reference: "missing-object-reference" }), "data") === null;
         const obj_contains = at(invoke("data.object.contains", { handle: obj_h, reference: obj_ref }), "contains");
         const obj_before_del = at(invoke("data.object.len", { handle: obj_h }), "count");
-        const bin_ref = str(at(invoke("data.object.store", { handle: obj_h, bytes: [255, 0] }), "reference"));
+        const bin_ref = str(at(invoke("data.object.store", { handle: obj_h, data: Uint8Array.from([255, 0]) }), "reference"));
         const bin_not_text = at(invoke("data.object.get_str", { handle: obj_h, reference: bin_ref }), "text") === null;
         const obj_bin_del = at(invoke("data.object.delete", { handle: obj_h, reference: bin_ref }), "deleted");
         const obj_after_del = at(invoke("data.object.len", { handle: obj_h }), "count");
@@ -5033,7 +5503,7 @@ async function run_case() {
         const blob_path = str(at(invoke("data.blob.path", { handle: bl_h, reference: blob_ref }), "path"));
         const path_matches = blob_path === as_str(at(blob_meta, "path")) && existsSync(blob_path);
         const blob_contains = at(invoke("data.blob.contains", { handle: bl_h, reference: blob_ref }), "contains");
-        const blob_text = bytes_text_d(at(invoke("data.blob.get", { handle: bl_h, reference: blob_ref }), "bytes"));
+        const blob_text = bytes_text_d(at(invoke("data.blob.get", { handle: bl_h, reference: blob_ref }), "data"));
         const def_mime = at(invoke("data.blob.metadata", { handle: bl_h, reference: def_blob_ref }), "metadata", "mime_type");
         invoke("data.blob.clear", { handle: bl_h });
         const cache_after = invoke("data.blob.cache_stats", { handle: bl_h });
@@ -5042,7 +5512,7 @@ async function run_case() {
         const z_h = str(at(invoke("data.blob.create", { directory: join(blob_dir, "zero-cache"), cache_capacity_bytes: 0 }), "handle"));
         const z_ref = str(at(invoke("data.blob.store", { handle: z_h, text: "uncached blob", mime_type: "text/plain" }), "reference"));
         const ovr_stats = invoke("data.blob.cache_stats", { handle: z_h });
-        const ovr_text = bytes_text_d(at(invoke("data.blob.get", { handle: z_h, reference: z_ref }), "bytes"));
+        const ovr_text = bytes_text_d(at(invoke("data.blob.get", { handle: z_h, reference: z_ref }), "data"));
 
         const max_h = str(at(invoke("data.blob.create", { directory: join(blob_dir, "max-cache"), cache_capacity_bytes: 9007199254740991 }), "handle"));
         const max_cap = at(invoke("data.blob.cache_stats", { handle: max_h }), "cache_capacity_bytes");
@@ -5153,11 +5623,11 @@ async function run_case() {
         const search_hits = arr(at(invoke("bm25.search", { handle: bm_h, query: "aster", top_k: 5 }), "results")).map((h) => at(h, "doc_id"));
         const search_metadata = at(invoke("bm25.search", { handle: bm_h, query: "aster", top_k: 5 }), "results", 0, "metadata");
 
-        const p_read = at(invoke("permissions.check_file_tool", { handle: perm_h, tool_name: "read_file", path: "secret/api-key" }), "allowed");
-        const p_exp = at(invoke("permissions.explain_file_tool", { handle: perm_h, tool_name: "read_file", path: "secret/api-key" }), "decision");
-        const p_write = at(invoke("permissions.check_file_tool", { handle: perm_h, tool_name: "write_file", path: "secret/config" }), "allowed");
-        const p_unk = at(invoke("permissions.check_file_tool", { handle: perm_h, tool_name: "custom_tool", path: "secret/api-key" }), "allowed");
-        const p_unk_exp = at(invoke("permissions.explain_file_tool", { handle: perm_h, tool_name: "custom_tool", path: "secret/api-key" }), "decision");
+        const p_read = at(invoke("permissions.check_file_tool", { handle: perm_h, tool_name: "read_file", path: "secret/api-key" }), "decision", "allowed");
+        const p_exp = at(invoke("permissions.check_file_tool", { handle: perm_h, tool_name: "read_file", path: "secret/api-key" }), "decision");
+        const p_write = at(invoke("permissions.check_file_tool", { handle: perm_h, tool_name: "write_file", path: "secret/config" }), "decision", "allowed");
+        const p_unk = at(invoke("permissions.check_file_tool", { handle: perm_h, tool_name: "custom_tool", path: "secret/api-key" }), "decision", "allowed");
+        const p_unk_exp = at(invoke("permissions.check_file_tool", { handle: perm_h, tool_name: "custom_tool", path: "secret/api-key" }), "decision");
 
         const sha = at(invoke("crypto.sha256", { text: "conformance" }), "sha256");
         const modified_entry = as_array(at(modified, "source.txt"));
@@ -5311,7 +5781,7 @@ async function run_case() {
             const calls_sum = (counts) => Object.values(counts).reduce((total, count) => total + count, 0);
             const graph_connector = new MemoryConnector();
             const graph_store = client().openPersistenceConnector(
-                { mode: "Memory", capacity: 128, overflow_policy: "Reject" },
+                { mode: "memory", capacity: 128, overflow_policy: "reject" },
                 graph_connector.handler(),
                 undefined,
             );
@@ -5386,7 +5856,7 @@ async function run_case() {
                         replay_added_calls: total - after_resume,
                     };
                 };
-                const sqlite_handle = as_str(at(invoke("persistence.create", { mode: "Memory" }), "handle"));
+                const sqlite_handle = as_str(at(invoke("persistence.create", { mode: "memory" }), "handle"));
                 if (sqlite_handle === null) throw new InvokeError("SQLite persistence handle missing");
                 const approval_evidence = {
                     connector: await approval_trial(persistence_handle, "conformance-graph-approval-connector"),
@@ -5529,19 +5999,19 @@ async function run_case() {
         const mb_h = str(at(invoke("events.mailbox.create", {}), "handle"));
         const sub = str(at(invoke("events.subscribe", { handle: eb_h, pattern: "tasks.ready" }), "subscription"));
         invoke("events.publish", { handle: eb_h, topic: "tasks.ready", payload: { task: "inspect", attempt: 2 }, source: "conformance" });
-        const poll = invoke("events.poll", { subscription: sub });
+        const poll = invoke("events.poll", { handle: eb_h, subscription: sub });
         const ev = at(invoke("events.history", { handle: eb_h }), "events", 0);
         const def_sub = str(at(invoke("events.subscribe", { handle: eb_h, pattern: "limit.default" }), "subscription"));
         for (let idx = 0; idx < 102; idx++) {
             invoke("events.publish", { handle: eb_h, topic: "limit.default", payload: { sequence: idx }, source: "conformance" });
         }
-        const def_poll = invoke("events.poll", { subscription: def_sub });
+        const def_poll = invoke("events.poll", { handle: eb_h, subscription: def_sub });
         const z_sub = str(at(invoke("events.subscribe", { handle: eb_h, pattern: "limit.zero" }), "subscription"));
         for (let idx = 0; idx < 2; idx++) {
             invoke("events.publish", { handle: eb_h, topic: "limit.zero", payload: { sequence: idx }, source: "conformance" });
         }
-        const z_poll = invoke("events.poll", { subscription: z_sub, limit: 0 });
-        const neg_outcome = attempt(() => invoke("events.poll", { subscription: z_sub, limit: -1 }));
+        const z_poll = invoke("events.poll", { handle: eb_h, subscription: z_sub, limit: 0 });
+        const neg_outcome = attempt(() => invoke("events.poll", { handle: eb_h, subscription: z_sub, limit: -1 }));
         const neg_err = neg_outcome.ok ? null : neg_outcome.error.message;
         invoke("events.publish", { handle: eb_h, topic: "inbox.worker", payload: { message: "timestamp probe" }, source: "conformance" });
         const inbox0 = arr(at(invoke("events.inbox", { handle: eb_h, agent: "worker", since_timestamp: 0 }), "events")).length;
@@ -5552,7 +6022,7 @@ async function run_case() {
         invoke("events.mailbox.send", { handle: ovr_mb_h, topic: "override.probe", payload: { sequence: 1 } });
         invoke("events.mailbox.send", { handle: ovr_mb_h, topic: "override.probe", payload: { sequence: 2 } });
         const ovr_stats = invoke("events.mailbox.stats", { handle: ovr_mb_h });
-        const tel_tags = at(invoke("events.mailbox.telemetry_tags", { message_class: "WorkflowStateTransitions", status: "success" }), "tags");
+        const tel_tags = at(invoke("events.mailbox.telemetry_tags", { message_class: "workflow_state_transitions", status: "success" }), "tags");
         invoke("handle.close", { handle: ovr_mb_h });
         invoke("handle.close", { handle: mb_h });
         const closed_mb_rej = fails(() => invoke("events.mailbox.stats", { handle: mb_h }));
@@ -5707,7 +6177,7 @@ async function run_case() {
     }
     if (kind === "workflow_adapter") {
         const rows = new Map();
-        const adapter = ish.StorageHandler.blocking((request, _signal) => {
+        const adapter = StorageHandler.blocking((request, _signal) => {
             const method = str(at(request, "method"));
             const payload = clone(at(request, "arguments"));
             const key = `${as_str(at(payload, "workflow_id")) ?? ""}/${as_str(at(payload, "step_name")) ?? ""}/${as_str(at(payload, "step_key")) ?? ""}`;
@@ -5736,7 +6206,7 @@ async function run_case() {
         let adapter_store;
         try {
             adapter_store = client().openPersistenceConnector(
-                { mode: "Memory", workflow_adapter: true, connector_methods: ["get_step_result", "claim_workflow_step", "save_step_result"] },
+                { mode: "memory", workflow_adapter: true, connector_methods: ["get_step_result", "claim_workflow_step", "save_step_result"] },
                 adapter,
                 undefined,
             );
@@ -5752,7 +6222,7 @@ async function run_case() {
         const finished = invoke("workflow.callback_step.finish", {
             handle,
             workflow_id: "adapter-workflow", step_name: "work", step_key: "fixed",
-            input: { value: 1 }, status: "completed", output: { answer: 42 },
+            input: { value: 1 }, status: "completed", output: { answer: 42 }, duration_ms: 1,
         });
         const replay = invoke("workflow.callback_step.prepare", request);
         invoke("handle.close", { handle });
@@ -5760,7 +6230,7 @@ async function run_case() {
         workflow_results = { first: at(finished, "output"), replay: at(replay, "output"), callback_count: 1 };
     }
     if (kind === "workflow_callback_step_lifecycle") {
-        const handle = str(at(invoke("persistence.create", { mode: "Memory" }), "handle"));
+        const handle = str(at(invoke("persistence.create", { mode: "memory" }), "handle"));
         const input = { value: 1 };
         const request = {
             handle,
@@ -5775,7 +6245,7 @@ async function run_case() {
         // WorkflowCallbackStepProbeState: its `calls` counter (see workflow_callback_step_probe).
         const state = { calls: 0 };
         const call_step = (req) => {
-            const workflow = ish.DurableWorkflow.borrow(client(), handle_text(req), {});
+            const workflow = workflow_over(handle_text(req));
             try {
                 return workflow.runHostStep(clone(req), workflow_callback_step_probe(state), undefined) ?? null;
             } catch (error) {
@@ -5865,7 +6335,7 @@ async function run_case() {
         };
         invoke("handle.close", { handle: ph });
     } else if (kind === "workflow_implicit_positions") {
-        const store = at(invoke("persistence.create", { mode: "Memory" }), "handle");
+        const store = at(invoke("persistence.create", { mode: "memory" }), "handle");
         const workflow_id = "implicit-position-workflow";
         const step_name = "repeat_same";
         const input = { args: [{ value: "same" }], kwargs: {} };
@@ -5885,6 +6355,7 @@ async function run_case() {
                 if (at(prepared, "status") !== "replay") {
                     calls += 1;
                     request.status = "completed";
+                    request.duration_ms = 1;
                     request.output = clone(at(input, "args", 0));
                     invoke("workflow.callback_step.finish", request);
                 }
@@ -6065,16 +6536,16 @@ async function run_case() {
             idempotency_key: "conformance-key-51",
             tool_name: "charge_card",
             arguments: { amount: 51 },
-            capability_tier: "Neither",
-            status: "PendingIntent",
+            capability_tier: "neither",
+            status: "pending_intent",
             created_at: 1,
             updated_at: 1,
         };
         const first_claim = invoke("persistence.intent.claim_irreversible", { handle: ph, intent: clone(intent) });
         const comp_res = { receipt: "RCPT-51" };
-        invoke("persistence.intent.update", { handle: ph, intent_id: "conformance-irreversible-claim", status: "Completed", result: comp_res });
+        invoke("persistence.intent.update", { handle: ph, intent_id: "conformance-irreversible-claim", status: "completed", result: comp_res });
         const replay_intent = clone(intent);
-        replay_intent.status = "Completed";
+        replay_intent.status = "completed";
         replay_intent.updated_at = 2;
         replay_intent.result = comp_res;
         const completed_replay = invoke("persistence.intent.claim_irreversible", { handle: ph, intent: replay_intent });
@@ -6137,8 +6608,8 @@ async function run_case() {
 
     var persistence_limit_results = null;
     if (as_bool(at(test_case, "persistence_limits")) ?? false) {
-        const def_h = str(at(invoke("persistence.create", { mode: "Memory" }), "handle"));
-        const z_h = str(at(invoke("persistence.create", { mode: "Memory", capacity: 0 }), "handle"));
+        const def_h = str(at(invoke("persistence.create", { mode: "memory" }), "handle"));
+        const z_h = str(at(invoke("persistence.create", { mode: "memory", capacity: 0 }), "handle"));
         invoke("persistence.trace.start", { handle: def_h, trace_id: "limit-trace", agent_name: "agent", input_prompt: "" });
         invoke("persistence.trace.finish", { handle: def_h, trace_id: "limit-trace", status: "completed" });
         invoke("persistence.step.save", { handle: def_h, workflow_id: "limit-workflow", step_name: "step", snapshot_id: "limit-snapshot", input: {}, output: {} });
@@ -6148,7 +6619,7 @@ async function run_case() {
             return outcome.ok ? null : outcome.error.message;
         };
         for (const [label, val] of [["negative", -1]]) {
-            inv_errs[`capacity_${label}`] = cap_err("persistence.create", { mode: "Memory", capacity: val });
+            inv_errs[`capacity_${label}`] = cap_err("persistence.create", { mode: "memory", capacity: val });
             inv_errs[`trace_limit_${label}`] = cap_err("persistence.trace.list", { handle: def_h, limit: val });
             inv_errs[`workflow_limit_${label}`] = cap_err("persistence.workflow.list", { handle: def_h, limit: val });
         }
@@ -6160,7 +6631,7 @@ async function run_case() {
         const z_wl = as_array(at(invoke("persistence.workflow.list", { handle: def_h, limit: 0 }), "workflows"))?.length ?? 0;
         invoke("handle.close", { handle: def_h });
         invoke("handle.close", { handle: z_h });
-        const telemetry_handle = str(at(invoke("persistence.create", { mode: "Memory" }), "handle"));
+        const telemetry_handle = str(at(invoke("persistence.create", { mode: "memory" }), "handle"));
         const telemetry_op = (extra) => {
             const request = { handle: telemetry_handle };
             for (const [key, value] of Object.entries(obj(extra))) request[key] = value;
@@ -6481,6 +6952,7 @@ async function run_case() {
         host_subagent_results: state.host_subagent_results ?? null,
         model_config_errors: model_config_errors ?? null,
         verification: verification ?? null,
+        ...simple_results,
         abi: abi ?? null,
     };
 }

@@ -2581,7 +2581,7 @@ pub async fn handle_request(
                 json!({"ok":false,"error":"Audit storage unavailable"}),
             ));
         }
-        let changed=get_db_conn(&state).and_then(|c|c.execute("UPDATE side_effect_intents SET status=?1,updated_at=?2 WHERE intent_id=?3 AND status IN ('ManualReconciliationRequired','manual_reconciliation_required','uncertain')",params![status,chrono::Utc::now().timestamp() as f64,id]).ok()).unwrap_or(0);
+        let changed=get_db_conn(&state).and_then(|c|c.execute("UPDATE side_effect_intents SET status=?1,updated_at=?2 WHERE intent_id=?3 AND status IN ('manual_reconciliation_required','manual_reconciliation_required','uncertain')",params![status,chrono::Utc::now().timestamp() as f64,id]).ok()).unwrap_or(0);
         return Ok(json_response(
             if changed == 1 {
                 StatusCode::OK
@@ -3746,7 +3746,7 @@ mod audit_chain_tests {
             .unwrap();
         }
         conn.execute("INSERT INTO step_snapshots(snapshot_id,workflow_id,step_name,step_key,status,input_payload,output_payload,error,duration_ms,created_at) VALUES('step-a','flow-a','load','k1','completed','{}','{}',NULL,12,1000)",[]).unwrap();
-        conn.execute("INSERT INTO side_effect_intents(intent_id,idempotency_key,tool_name,capability_tier,status,created_at,updated_at) VALUES('intent-a','idem-a','send','Neither','ManualReconciliationRequired',1000,1000)",[]).unwrap();
+        conn.execute("INSERT INTO side_effect_intents(intent_id,idempotency_key,tool_name,capability_tier,status,created_at,updated_at) VALUES('intent-a','idem-a','send','neither','manual_reconciliation_required',1000,1000)",[]).unwrap();
         conn.execute("INSERT INTO snapshots(snapshot_id,payload_json,updated_at,revision) VALUES('approval-a','{\"tool\":\"write\"}',1000,1)",[]).unwrap();
         conn.execute("INSERT INTO evaluation_runs(run_id,artifact_json,input_sha256,report_sha256,total,passed,failed,created_at) VALUES('eval-a','{}','in','out',4,3,1,1000)",[]).unwrap();
         drop(conn);
@@ -4295,7 +4295,7 @@ mod audit_chain_tests {
 
         let unauthorized = client
             .post(format!("{base}/api/decide"))
-            .json(&json!({"input": "validate-only", "questions": []}))
+            .json(&json!({"text": "validate-only", "questions": []}))
             .send()
             .await
             .unwrap();
@@ -4304,7 +4304,7 @@ mod audit_chain_tests {
         let response = client
             .post(format!("{base}/api/decide"))
             .bearer_auth(admin_key)
-            .json(&json!({"input": "validate-only", "questions": []}))
+            .json(&json!({"text": "validate-only", "questions": []}))
             .send()
             .await
             .unwrap();

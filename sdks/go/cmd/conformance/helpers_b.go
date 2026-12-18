@@ -4,6 +4,7 @@ package main
 // (the Go forms of the Rust runner's host.rs MemoryConnector, graph probe and socket host).
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,7 +12,9 @@ import (
 	"sort"
 	"sync"
 
-	gen "github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/internal/core"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
 
 // b_memoryConnector is a host-owned record map served as a persistence storage connector (Rust host.rs MemoryConnector).
@@ -74,7 +77,7 @@ func b_compareValues(left, right any, leftOK, rightOK bool) int {
 	return 0
 }
 
-func (m *b_memoryConnector) query(collection string, filters map[string]any, orderBy *string, descending bool, limit *int64) []any {
+func (m *b_memoryConnector) query(collection string, filters map[string]any, orderBy string, descending bool, limit *int) []any {
 	m.mu.Lock()
 	rows := []map[string]any{}
 	for slot, value := range m.rows {
@@ -95,8 +98,8 @@ func (m *b_memoryConnector) query(collection string, filters map[string]any, ord
 		}
 	}
 	m.mu.Unlock()
-	if orderBy != nil {
-		key := *orderBy
+	if orderBy != "" {
+		key := orderBy
 		sort.SliceStable(rows, func(i, j int) bool {
 			li, lok := rows[i][key]
 			ri, rok := rows[j][key]
@@ -114,7 +117,7 @@ func (m *b_memoryConnector) query(collection string, filters map[string]any, ord
 			}
 		}
 	}
-	if limit != nil && *limit >= 0 && int64(len(rows)) > *limit {
+	if limit != nil && *limit >= 0 && len(rows) > *limit {
 		rows = rows[:*limit]
 	}
 	out := make([]any, 0, len(rows))
@@ -124,21 +127,21 @@ func (m *b_memoryConnector) query(collection string, filters map[string]any, ord
 	return out
 }
 
-func (m *b_memoryConnector) serve(request gen.StorageRequest) (any, error) {
+func (m *b_memoryConnector) serve(request types.StorageRequest) (any, error) {
 	switch r := request.(type) {
-	case gen.StorageGet:
+	case types.StorageGet:
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		return m.rows[[2]string{val(r.Collection), val(r.Key)}], nil
-	case gen.StoragePut:
+		return m.rows[[2]string{r.Collection, r.Key}], nil
+	case types.StoragePut:
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		m.rows[[2]string{val(r.Collection), val(r.Key)}] = plain(r.Record)
+		m.rows[[2]string{r.Collection, r.Key}] = plain(r.Record)
 		return nil, nil
-	case gen.StoragePutIf:
+	case types.StoragePutIf:
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		slot := [2]string{val(r.Collection), val(r.Key)}
+		slot := [2]string{r.Collection, r.Key}
 		existing, exists := m.rows[slot]
 		allowed := false
 		switch {
@@ -146,22 +149,20 @@ func (m *b_memoryConnector) serve(request gen.StorageRequest) (any, error) {
 			allowed = true
 		case exists && r.ExpectedRevision != nil:
 			revision, ok := asInt64(asMap(existing)["revision"])
-			allowed = ok && revision >= 0 && revision == *r.ExpectedRevision
+			allowed = ok && revision >= 0 && revision == int64(*r.ExpectedRevision)
 		}
 		if allowed {
 			m.rows[slot] = plain(r.Record)
 		}
 		return allowed, nil
-	case gen.StorageQuery:
-		descending := r.Descending
-		filters, _ := r.Filters.(map[string]any)
-		return m.query(val(r.Collection), filters, r.OrderBy, val(descending), r.Limit), nil
-	case gen.StorageScan:
-		return m.query(val(r.Collection), nil, nil, false, nil), nil
-	case gen.StorageDelete:
+	case types.StorageQuery:
+		return m.query(r.Collection, asMap(plain(r.Filters)), core.Deref(r.OrderBy), r.Descending, r.Limit), nil
+	case types.StorageScan:
+		return m.query(r.Collection, nil, "", false, nil), nil
+	case types.StorageDelete:
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		slot := [2]string{val(r.Collection), val(r.Key)}
+		slot := [2]string{r.Collection, r.Key}
 		_, ok := m.rows[slot]
 		delete(m.rows, slot)
 		return ok, nil
@@ -169,24 +170,23 @@ func (m *b_memoryConnector) serve(request gen.StorageRequest) (any, error) {
 	return nil, fmt.Errorf("unsupported storage operation %T", request)
 }
 
-func (m *b_memoryConnector) handler() gen.StorageHandler {
-	return gen.StorageHandler{}.Blocking(func(request gen.StorageRequest, _ *gen.Cancellation) (any, error) {
-		return m.serve(request)
-	})
+// handler is the connector as the SDK's storage function (ish.PersistenceConnect).
+func (m *b_memoryConnector) handler() func(types.StorageRequest) (any, error) {
+	return m.serve
 }
 
 // b_workflowAdapterHandler is the workflow_adapter step store of the workflow_adapter case: rows keyed by
 // workflow_id/step_name/step_key, answering get_step_result, claim_workflow_step and save_step_result.
-func b_workflowAdapterHandler() gen.StorageHandler {
+func b_workflowAdapterHandler() func(types.StorageRequest) (any, error) {
 	var mu sync.Mutex
 	rows := map[string]any{}
-	return gen.StorageHandler{}.Blocking(func(request gen.StorageRequest, _ *gen.Cancellation) (any, error) {
-		adapter, ok := request.(gen.StorageWorkflowAdapter)
+	return func(request types.StorageRequest) (any, error) {
+		adapter, ok := request.(types.StorageWorkflowAdapter)
 		if !ok {
 			return nil, fmt.Errorf("unexpected storage request %T", request)
 		}
-		method := string(val(adapter.Method))
-		payload := asMap(adapter.Arguments)
+		method := string(adapter.Method)
+		payload := asMap(plain(adapter.Arguments))
 		key := fmt.Sprintf("%s/%s/%s", asString(payload["workflow_id"]), asString(payload["step_name"]), asString(payload["step_key"]))
 		mu.Lock()
 		defer mu.Unlock()
@@ -213,7 +213,7 @@ func b_workflowAdapterHandler() gen.StorageHandler {
 			return payload["absent"], nil
 		}
 		return nil, fmt.Errorf("unknown workflow adapter callback %s", method)
-	})
+	}
 }
 
 // b_graphProbe counts the host step calls of the graph workflow cases by step name (Rust WorkflowGraphProbeState).
@@ -242,8 +242,9 @@ func b_sumCalls(calls map[string]int) int {
 	return total
 }
 
-func (p *b_graphProbe) handler() gen.ToolHandler {
-	return gen.ToolHandler{}.Blocking(func(name string, arguments any, _ *gen.Cancellation) (any, error) {
+// handler serves every host step of the graph by its handler name.
+func (p *b_graphProbe) handler() c_hostFunction {
+	return func(name string, arguments any, _ *ish.Cancellation) (any, error) {
 		p.mu.Lock()
 		p.calls[name]++
 		p.mu.Unlock()
@@ -260,31 +261,114 @@ func (p *b_graphProbe) handler() gen.ToolHandler {
 			return map[string]any{"score": score + 0.4}, nil
 		}
 		return map[string]any{}, nil
-	})
+	}
 }
 
-// b_graphRun is one DurableWorkflow.RunGraph of request (its handle member names the store) with the probe's host steps.
+// b_graphRun is one graph run of request (its handle member names the persistence store, its graph member the
+// graph definition) with the probe's host steps.
 func b_graphRun(client *IshClient, request map[string]any, probe *b_graphProbe) (map[string]any, error) {
-	typed, err := viaJSON[gen.WorkflowGraphRunRequest](request)
+	return b_runGraphRequest(client, request, probe.handler())
+}
+
+// b_buildGraph builds a workflow graph handle from a graph definition (entry, max_steps, compensate_on_failure, nodes,
+// edges, parallel_edges, conditional_edges, reducers) through the workflow.graph.* builder operations: Rust takes a
+// graph handle, not an inline definition. The caller closes the handle.
+func b_buildGraph(client *IshClient, definition map[string]any) (_ string, err error) {
+	create := map[string]any{}
+	for _, key := range []string{"entry", "max_steps", "compensate_on_failure"} {
+		if value, ok := definition[key]; ok && value != nil {
+			create[key] = value
+		}
+	}
+	created, err := invoke(client, "workflow.graph.create", create)
+	if err != nil {
+		return "", err
+	}
+	handle := asString(created["handle"])
+	defer func() {
+		if err != nil {
+			_ = c_close(client, handle)
+		}
+	}()
+	for _, raw := range asSlice(definition["nodes"]) {
+		node := map[string]any{"handle": handle}
+		for key, value := range asMap(raw) {
+			if key == "id" {
+				key = "name"
+			}
+			node[key] = value
+		}
+		if _, err := invoke(client, "workflow.graph.add_node", node); err != nil {
+			return "", err
+		}
+	}
+	for _, source := range b_sortedKeys(asMap(definition["edges"])) {
+		for _, target := range asSlice(asMap(definition["edges"])[source]) {
+			if _, err := invoke(client, "workflow.graph.add_edge", map[string]any{"handle": handle, "source": source, "target": target}); err != nil {
+				return "", err
+			}
+		}
+	}
+	for _, source := range b_sortedKeys(asMap(definition["parallel_edges"])) {
+		targets := asSlice(asMap(definition["parallel_edges"])[source])
+		if _, err := invoke(client, "workflow.graph.add_parallel", map[string]any{"handle": handle, "source": source, "targets": targets}); err != nil {
+			return "", err
+		}
+	}
+	for _, source := range b_sortedKeys(asMap(definition["conditional_edges"])) {
+		edge := asMap(asMap(definition["conditional_edges"])[source])
+		if _, err := invoke(client, "workflow.graph.add_conditional", map[string]any{"handle": handle, "source": source,
+			"branches": asSlice(edge["branches"]), "default": edge["default"]}); err != nil {
+			return "", err
+		}
+	}
+	for _, field := range b_sortedKeys(asMap(definition["reducers"])) {
+		if _, err := invoke(client, "workflow.graph.set_reducer", map[string]any{"handle": handle, "field": field,
+			"reducer": asMap(definition["reducers"])[field]}); err != nil {
+			return "", err
+		}
+	}
+	return handle, nil
+}
+
+func b_sortedKeys(m map[string]any) []string {
+	keys := make([]string, 0, len(m))
+	for key := range m {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// b_runGraphRequest runs a graph run request through the workflow graph entry point (the internal layer: the store
+// is a persistence handle the case opened, which the public Workflow cannot take): its graph member is built into a
+// graph handle first, and fallback serves every host step by its handler name. The response data or the error.
+func b_runGraphRequest(client *IshClient, request map[string]any, fallback c_hostFunction) (_ map[string]any, err error) {
+	payload := cloneMap(request)
+	if definition, ok := payload["graph"].(map[string]any); ok {
+		graphHandle, err := b_buildGraph(client, definition)
+		if err != nil {
+			return nil, err
+		}
+		defer func() {
+			if closeErr := c_close(client, graphHandle); closeErr != nil && err == nil {
+				err = closeErr
+			}
+		}()
+		delete(payload, "graph")
+		payload["graph_handle"] = graphHandle
+	}
+	response, err := core.RunEntryAs[types.WorkflowGraphRunResponse](nil, "ish_ffi_workflow_graph_run_completion", payload, c_route(fallback), nil, false, 0)
 	if err != nil {
 		return nil, err
 	}
-	workflow := gen.DurableWorkflow{}.Borrow(client.c, asString(request["handle"]), gen.DurableWorkflowOptions{})
-	fallback := probe.handler()
-	result, err := workflow.RunGraph(typed, nil, &fallback, nil)
-	if err != nil {
-		return nil, err
-	}
-	return asMap(plain(result)), nil
+	return asMap(plain(response)), nil
 }
 
 // b_callbackStepProbe is the host step of the workflow_callback_step_lifecycle case: the first call fails, the
 // second answers.
-func b_callbackStepProbe(calls *int, mu *sync.Mutex) gen.ToolHandler {
-	return gen.ToolHandler{}.Blocking(func(name string, _ any, _ *gen.Cancellation) (any, error) {
-		if name != "callback_lifecycle" {
-			return nil, errors.New("unexpected workflow callback name")
-		}
+func b_callbackStepProbe(calls *int, mu *sync.Mutex) func(map[string]any, *ish.Cancellation) (any, error) {
+	return func(_ map[string]any, _ *ish.Cancellation) (any, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		*calls++
@@ -292,19 +376,11 @@ func b_callbackStepProbe(calls *int, mu *sync.Mutex) gen.ToolHandler {
 			return nil, errors.New("retry once")
 		}
 		return map[string]any{"answer": 42}, nil
-	})
+	}
 }
 
 // b_agentRun is the Rust runner's agent.run fallback (host.rs call): the payload as the SDK's typed request, run
-// with no host handlers; the typed response as JSON.
+// with no host functions; the typed response as JSON.
 func b_agentRun(client *IshClient, payload map[string]any) (map[string]any, error) {
-	request, err := viaJSON[gen.AgentRunRequest](payload)
-	if err != nil {
-		return nil, undecodable(AgentRunRequest{AdditionalProperties: payload}, err)
-	}
-	response, err := client.c.AgentRun(request, gen.AgentHandlers{}, nil)
-	if err != nil {
-		return nil, err
-	}
-	return asMap(plain(response)), nil
+	return client.Run(context.Background(), AgentRunRequest{AdditionalProperties: payload})
 }

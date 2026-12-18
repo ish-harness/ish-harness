@@ -1132,7 +1132,7 @@ impl RunnerConfig {
                 None => None,
             };
             let agent_name = val
-                .get("agent_name")
+                .get("name")
                 .and_then(|v| v.as_str())
                 .unwrap_or("agent")
                 .to_string();

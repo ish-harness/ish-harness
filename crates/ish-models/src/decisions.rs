@@ -886,9 +886,9 @@ pub fn decide_from_args(args: &Value) -> Result<Value, String> {
         .unwrap_or("")
         .to_string();
     let input = args
-        .get("input")
+        .get("text")
         .and_then(Value::as_str)
-        .ok_or("model.decide requires an 'input' string")?;
+        .ok_or("model.decide requires a 'text' string")?;
     let raw_questions = args
         .get("questions")
         .and_then(Value::as_array)

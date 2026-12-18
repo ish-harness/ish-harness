@@ -238,12 +238,6 @@ struct StateRule {
 
 const STATE_RULES: &[StateRule] = &[
     StateRule {
-        subject: "client",
-        state: "closed",
-        code: "client_closed",
-        text: "the ISH client is closed",
-    },
-    StateRule {
         subject: "runner",
         state: "closed",
         code: "runner_closed",
@@ -650,13 +644,6 @@ mod tests {
     fn host_states_are_worded_and_coded_by_rust() {
         let cases = [
             (
-                "client",
-                "closed",
-                None,
-                "client_closed",
-                "the ISH client is closed",
-            ),
-            (
                 "runner",
                 "closed",
                 None,
@@ -791,8 +778,8 @@ mod tests {
                 json!({"subject": "nothing", "state": "closed"}),
                 "does not know the subject",
             ),
-            (json!({"state": "closed"}), "string subject"),
-            (json!({"subject": "client"}), "string state"),
+            (json!({"state": "closed"}), "requires subject"),
+            (json!({"subject": "runner"}), "requires state"),
         ] {
             let out = envelope("host.state.require", args.clone());
             assert_eq!(out["code"], "invalid_argument", "{args}: {out}");

@@ -85,16 +85,11 @@ func fsGuardrailCycle(client *IshClient) (map[string]any, error) {
 	}
 	recorded := []any{}
 	for i := 0; i < 3; i++ {
-		r, err := invoke(client, "cycle_detector.record", map[string]any{"handle": detector, "tool_name": "search", "payload_hash": "h1"})
+		r, err := invoke(client, "cycle_detector.record", map[string]any{"handle": detector, "tool_name": "search", "payload": map[string]any{"a": 1}})
 		if err != nil {
 			return nil, err
 		}
 		recorded = append(recorded, r["cycle"])
-	}
-	for i := 0; i < 3; i++ {
-		if _, err := invoke(client, "cycle_detector.record_event", map[string]any{"handle": detector, "tool_name": "search", "payload": map[string]any{"a": 1}}); err != nil {
-			return nil, err
-		}
 	}
 	history, err := invoke(client, "cycle_detector.history", map[string]any{"handle": detector})
 	if err != nil {
@@ -105,7 +100,7 @@ func fsGuardrailCycle(client *IshClient) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	both, err := invoke(client, "guardrail.check_all", map[string]any{"handles": []any{guard}, "stage": "tool_input", "payload": "a forbidden word"})
+	both, err := invoke(client, "guardrail.check_all", map[string]any{"handles": []any{guard}, "stage": "tool_input", "command": "a forbidden word"})
 	if err != nil {
 		return nil, err
 	}
@@ -166,13 +161,16 @@ func fsTables(client *IshClient, tmp string) (map[string]any, error) {
 		{"data.blob.len", map[string]any{"handle": blobs}},
 	}
 	out := make([]map[string]any, len(steps))
+	var statErr error
 	for i, step := range steps {
 		if out[i], err = invoke(client, step.op, step.payload); err != nil {
 			return nil, err
 		}
+		if i == 8 { // the blob's file exists when its path is returned (data.blob.clear then removes the files)
+			_, statErr = os.Stat(asString(out[8]["path"]))
+		}
 	}
 	path := asString(out[8]["path"])
-	_, statErr := os.Stat(path)
 	if err := c_close(client, objects); err != nil {
 		return nil, err
 	}
@@ -180,17 +178,16 @@ func fsTables(client *IshClient, tmp string) (map[string]any, error) {
 		return nil, err
 	}
 	return map[string]any{
-		"object_text":               out[0]["text"],
-		"object_len":                out[1]["count"],
-		"object_contains":           out[2]["contains"],
-		"object_deleted":            out[3]["deleted"],
-		"object_len_after_delete":   out[4]["count"],
-		"blob_mime_type":            c_field(out[5], "metadata", "mime_type"),
-		"blob_len":                  out[6]["len"],
-		"blob_is_empty":             out[6]["is_empty"],
-		"blob_contains":             out[7]["contains"],
-		"blob_path_exists":          path != "" && statErr == nil,
-		"blob_is_empty_after_clear": out[10]["is_empty"],
+		"object_text":             out[0]["text"],
+		"object_len":              out[1]["count"],
+		"object_contains":         out[2]["contains"],
+		"object_deleted":          out[3]["deleted"],
+		"object_len_after_delete": out[4]["count"],
+		"blob_mime_type":          c_field(out[5], "metadata", "mime_type"),
+		"blob_len":                out[6]["len"],
+		"blob_contains":           out[7]["contains"],
+		"blob_path_exists":        path != "" && statErr == nil,
+		"blob_len_after_clear":    out[10]["len"],
 	}, nil
 }
 
@@ -328,18 +325,18 @@ func fsEventBus(client *IshClient) (map[string]any, error) {
 }
 
 func fsDurableMailbox(client *IshClient, tmp string) (map[string]any, error) {
-	mailbox, err := fsCreate(client, "events.durable_mailbox.open", map[string]any{"path": filepath.Join(tmp, "mailbox.sqlite"), "max_queue_messages": 5})
+	mailbox, err := fsCreate(client, "events.mailbox.create", map[string]any{"path": filepath.Join(tmp, "mailbox.sqlite"), "max_queue_messages": 5})
 	if err != nil {
 		return nil, err
 	}
 	stats := func() (map[string]any, error) {
-		return invoke(client, "events.durable_mailbox.stats", map[string]any{"handle": mailbox})
+		return invoke(client, "events.mailbox.stats", map[string]any{"handle": mailbox})
 	}
 	before, err := stats()
 	if err != nil {
 		return nil, err
 	}
-	if _, err := invoke(client, "events.durable_mailbox.send", map[string]any{"handle": mailbox, "topic": "jobs", "payload": map[string]any{"n": 1}}); err != nil {
+	if _, err := invoke(client, "events.mailbox.send", map[string]any{"handle": mailbox, "topic": "jobs", "payload": map[string]any{"n": 1}}); err != nil {
 		return nil, err
 	}
 	after, err := stats()
@@ -595,24 +592,24 @@ func fsSideEffect(client *IshClient) (map[string]any, error) {
 	}
 	pending := func(intentID, key string) error {
 		_, err := invoke(client, "persistence.intent.save", map[string]any{"handle": store, "intent": map[string]any{"intent_id": intentID,
-			"step_id": "s1", "idempotency_key": key, "tool_name": "charge", "arguments": map[string]any{"amount": 5}, "capability_tier": "StatusLookup",
-			"status": "PendingIntent", "created_at": 1, "updated_at": 1}})
+			"step_id": "s1", "idempotency_key": key, "tool_name": "charge", "arguments": map[string]any{"amount": 5}, "capability_tier": "status_lookup",
+			"status": "pending_intent", "created_at": 1, "updated_at": 1}})
 		return err
 	}
-	first := run("i1", "k1", "StableIdempotency", nil)
-	replay := run("i1", "k1", "StableIdempotency", nil)
+	first := run("i1", "k1", "stable_idempotency", nil)
+	replay := run("i1", "k1", "stable_idempotency", nil)
 	if err := pending("i2", "k2"); err != nil {
 		return nil, err
 	}
-	found := run("i2-retry", "k2", "StatusLookup", ref[any](map[string]any{"charged": "found"}))
+	found := run("i2-retry", "k2", "status_lookup", ref[any](map[string]any{"charged": "found"}))
 	if err := pending("i3", "k3"); err != nil {
 		return nil, err
 	}
-	missed := run("i3-retry", "k3", "StatusLookup", ref[any](nil))
+	missed := run("i3-retry", "k3", "status_lookup", ref[any](nil))
 	if err := pending("i4", "k4"); err != nil {
 		return nil, err
 	}
-	unregistered := run("i4-retry", "k4", "StatusLookup", nil)
+	unregistered := run("i4-retry", "k4", "status_lookup", nil)
 	if err := c_close(client, store); err != nil {
 		return nil, err
 	}
@@ -631,8 +628,15 @@ func fsGraphBuilder(client *IshClient) (map[string]any, error) {
 		},
 		"edges": map[string]any{"fetch": []any{"summarize"}, "summarize": []any{"END"}},
 	}
-	validated, err := invoke(client, "workflow.graph.validate", map[string]any{"graph": graph, "registered_handlers": []any{"fetch", "summarize"}})
+	built, err := b_buildGraph(client, graph)
 	if err != nil {
+		return nil, err
+	}
+	validated, err := invoke(client, "workflow.graph.validate", map[string]any{"handle": built, "registered_handlers": []any{"fetch", "summarize"}})
+	if err != nil {
+		return nil, err
+	}
+	if err := c_close(client, built); err != nil {
 		return nil, err
 	}
 	return map[string]any{"graph": graph, "valid": validated["valid"], "node_count": validated["node_count"]}, nil

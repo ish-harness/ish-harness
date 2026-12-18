@@ -1,8 +1,8 @@
 {
-  "abi_version": "1.16",
+  "abi_version": "5.0",
   "schema_dialect": "https://json-schema.org/draft/2020-12/schema",
   "coverage": "partial",
-  "covered_operation_count": 78,
+  "covered_operation_count": 74,
   "enforcement": "request validation is available through abi.validate; normal calls retain compatibility defaults",
   "operations": {
     "abi.schema": {
@@ -55,7 +55,9 @@
           }
         },
         "additionalProperties": true
-      }
+      },
+      "required_order": [],
+      "internal": true
     },
     "abi.validate": {
       "request_schema": {
@@ -102,7 +104,11 @@
         },
         "additionalProperties": false,
         "x-ish-name": "AbiValidation"
-      }
+      },
+      "required_order": [
+        "operation"
+      ],
+      "internal": true
     },
     "agent.resume.plan": {
       "request_schema": {
@@ -187,7 +193,10 @@
                       "name": {
                         "type": "string"
                       },
-                      "arguments": {}
+                      "arguments": {
+                        "type": "object",
+                        "x-ish-type": "json_object"
+                      }
                     },
                     "required": [
                       "id",
@@ -226,7 +235,11 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "snapshot"
+      ],
+      "internal": true
     },
     "agent.run": {
       "cancellable": true,
@@ -252,16 +265,28 @@
               "$ref": "#/$defs/LifecycleObserver"
             }
           },
+          "name": {
+            "type": "string",
+            "default": "agent",
+            "description": "The agent's name (`agent` when unset). It names the run in traces and delegation chains."
+          },
           "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A model string: `provider:name` (provider one of openai, openai_chat, openai_responses, anthropic, gemini) or a bare model name whose provider Rust infers from the name and the endpoint (model.provider.resolve). Refused beside model_config."
+          },
+          "model_config": {
             "anyOf": [
               {
-                "type": "string",
-                "description": "A model name: the shorthand of {\"name\": <string>}, resolved by agent.run."
+                "$ref": "#/$defs/ModelConfig"
               },
               {
-                "$ref": "#/$defs/ModelConfig"
+                "type": "null"
               }
-            ]
+            ],
+            "description": "The full model configuration. Refused beside model."
           },
           "reasoning_effort": {
             "type": [
@@ -283,95 +308,15 @@
               "null"
             ],
             "items": {
-              "type": "object",
-              "required": [
-                "name"
-              ],
-              "properties": {
-                "name": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "description": {
-                  "type": "string"
-                },
-                "parameters": {
-                  "type": "object",
-                  "x-ish-type": "json"
-                },
-                "requires_approval": {
-                  "type": "boolean"
-                },
-                "secret_inputs": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "raw_handles": {
-                  "type": "boolean"
-                },
-                "exposed_to_model": {
-                  "type": "boolean",
-                  "default": true
-                },
-                "read_only": {
-                  "type": "boolean"
-                },
-                "return_direct": {
-                  "type": "boolean"
-                },
-                "parallel_safe": {
-                  "type": "boolean"
-                },
-                "mutates": {
-                  "type": "boolean"
-                },
-                "staged": {
-                  "type": "boolean",
-                  "default": false,
-                  "description": "Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after, discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`. Rust mints the invocation token (`ish-inv-<n>`) and sends it as `token` with the prepare request; the host keeps its invocation state under it and every later stage carries it (a token in the prepare answer is ignored); the prepare answer is {arguments?}. Requires bit 8 of the `handlers` mask of ish_ffi_agent_*_completion_v2."
-                },
-                "unfoldable": {
-                  "type": "boolean",
-                  "description": "Allow the Rust runner to fan array-valued arguments into multiple tool calls."
-                },
-                "unfold_strategy": {
-                  "type": "string",
-                  "enum": [
-                    "zip",
-                    "cartesian_product"
-                  ],
-                  "description": "Array combination strategy when multiple argument fields are arrays.",
-                  "title": "UnfoldStrategy"
-                },
-                "requires_skill": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "skill_catalog_handle": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                }
-              },
-              "additionalProperties": true,
-              "title": "WorkflowDefinition"
+              "$ref": "#/$defs/ToolDescriptor"
             },
-            "description": "Agent-callable workflows: host tool descriptors (the shape of a `tools` entry without a Rust `operation`) served by the host tool callback like tools. Rust appends them to the model's tools after `tools` (a name may not repeat a tool's) and reports each call's lifecycle events with entity_type `workflow` instead of `tool`. Omitted/null: none."
+            "description": "Agent-callable workflows: tool descriptors of the same shape as `tools`. Each becomes a model tool of entity type workflow (lifecycle observers see workflow events)."
           },
           "max_turns": {
             "type": "integer",
             "minimum": 1,
             "maximum": 256,
             "default": 20
-          },
-          "agent_name": {
-            "type": "string",
-            "default": "agent"
           },
           "preset": {
             "type": "string",
@@ -438,11 +383,13 @@
                   "minimum": 0
                 },
                 "pass_by_reference": {
-                  "type": "boolean"
+                  "type": "boolean",
+                  "default": false
                 },
                 "return_direct": {
                   "type": "boolean",
-                  "description": "Return this child result directly when it is the only configured child."
+                  "description": "Return this child result directly when it is the only configured child.",
+                  "default": false
                 },
                 "subagents": {
                   "type": "array",
@@ -466,18 +413,13 @@
             "default": false
           },
           "trace_id": {
-            "type": "string"
-          },
-          "system_prompt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "default": "You are a helpful AI assistant."
+            "type": "string",
+            "x-ish-per-run": true
           },
           "user_prompt": {
             "type": "string",
-            "default": ""
+            "default": "",
+            "x-ish-per-run": true
           },
           "history": {
             "type": "array",
@@ -519,7 +461,10 @@
                       "name": {
                         "type": "string"
                       },
-                      "arguments": {}
+                      "arguments": {
+                        "type": "object",
+                        "x-ish-type": "json_object"
+                      }
                     },
                     "required": [
                       "id",
@@ -536,7 +481,8 @@
               ],
               "additionalProperties": false,
               "title": "ChatMessage"
-            }
+            },
+            "x-ish-per-run": true
           },
           "approved_actions": {
             "type": "array",
@@ -553,7 +499,7 @@
                 },
                 "arguments": {
                   "type": "object",
-                  "x-ish-type": "json"
+                  "x-ish-type": "json_object"
                 },
                 "id": {
                   "type": "string",
@@ -562,7 +508,8 @@
               },
               "additionalProperties": false,
               "title": "ToolInvocation"
-            }
+            },
+            "x-ish-per-run": true
           },
           "timeout": {
             "type": "number",
@@ -752,7 +699,8 @@
             }
           },
           "artifact_barrier": {
-            "type": "boolean"
+            "type": "boolean",
+            "default": false
           },
           "max_artifact_retries": {
             "type": "integer",
@@ -873,13 +821,16 @@
             "title": "GuardrailSet"
           },
           "blob_table_handle": {
-            "type": "string"
+            "type": "string",
+            "x-ish-handle": "blob_table"
           },
           "object_table_handle": {
-            "type": "string"
+            "type": "string",
+            "x-ish-handle": "object_table"
           },
           "persistence_handle": {
-            "type": "string"
+            "type": "string",
+            "x-ish-handle": "persistence"
           },
           "session_id": {
             "type": "string",
@@ -914,10 +865,12 @@
             "description": "A persistence object implemented by the host (the 0.1.2 Python duck-typed store): true for all five hooks, or {\"hooks\": [...]} for those the host implements (at least one: an empty list is refused with invalid_argument). Rust calls them through the tool callback as `__ish_host_persistence` (host-callbacks.json callbacks.host_persistence) and owns the session: session_id is not handed to a Rust store. Not with persistence_handle."
           },
           "data_policy_handle": {
-            "type": "string"
+            "type": "string",
+            "x-ish-handle": "data_policy"
           },
           "secret_masker_handle": {
-            "type": "string"
+            "type": "string",
+            "x-ish-handle": "secret_masker"
           },
           "data_plane_policy": {
             "type": "object",
@@ -927,11 +880,13 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 128,
-            "description": "Stable identifier for a durable runner checkpoint."
+            "description": "Stable identifier for a durable runner checkpoint.",
+            "x-ish-per-run": true
           },
           "resume_checkpoint": {
             "type": "boolean",
-            "default": false
+            "default": false,
+            "x-ish-per-run": true
           },
           "execution_fingerprint": {
             "type": "string",
@@ -961,7 +916,8 @@
               }
             },
             "additionalProperties": false,
-            "title": "TraceContext"
+            "title": "TraceContext",
+            "x-ish-per-run": true
           },
           "context_window_tokens": {
             "type": [
@@ -975,14 +931,16 @@
               "string",
               "null"
             ],
-            "description": "Optional handle to an active SkillCatalog for skill-gated tools."
+            "description": "Optional handle to an active SkillCatalog for skill-gated tools.",
+            "x-ish-handle": "skills"
           },
           "instructions": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Alias of system_prompt used when system_prompt is absent."
+            "default": "You are a helpful AI assistant.",
+            "description": "The system prompt of the agent."
           },
           "host_subagents": {
             "type": [
@@ -1005,11 +963,13 @@
                 },
                 "return_direct": {
                   "type": "boolean",
-                  "description": "Return the child's result as the final answer. Applies when exactly one host subagent is declared."
+                  "description": "Return the child's result as the final answer. Applies when exactly one host subagent is declared.",
+                  "default": false
                 },
                 "requires_approval": {
                   "type": "boolean",
-                  "description": "Any child that requires approval makes the whole `task` tool require approval."
+                  "description": "Any child that requires approval makes the whole `task` tool require approval.",
+                  "default": false
                 }
               },
               "title": "HostSubagentDescriptor"
@@ -1060,7 +1020,8 @@
               "string",
               "null"
             ],
-            "description": "ContextStore handle. Rust adds the shared context tools and the context prompt block, and uses the storage directory the handle was created with; hosts send only the handle."
+            "description": "ContextStore handle. Rust adds the shared context tools and the context prompt block, and uses the storage directory the handle was created with; hosts send only the handle.",
+            "x-ish-handle": "context"
           },
           "context_keys": {
             "type": [
@@ -1110,7 +1071,8 @@
               "string",
               "null"
             ],
-            "description": "An agent stream handle (agent.stream.open): the run delivers its stream events into that stream, starts at the first agent.stream.advance (agent.stream.result and agent.stream.close before it never start it), blocks while the stream is full and marks it done when it ends; agent.stream.close cancels it. Works with every agent run entry point."
+            "description": "An agent stream handle (agent.stream.open): the run delivers its stream events into that stream, starts at the first agent.stream.advance (agent.stream.result and agent.stream.close before it never start it), blocks while the stream is full and marks it done when it ends; agent.stream.close cancels it. Works with every agent run entry point.",
+            "x-ish-per-run": true
           },
           "context_tools": {
             "type": "array",
@@ -1161,6 +1123,119 @@
               "type": "string"
             },
             "description": "Warnings a host runner collected (agent.host_runner.prepare warnings); returned as warnings on the result."
+          },
+          "memory_handle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-ish-handle": "memory",
+            "description": "Memory handle. Rust adds the memory tools (recall_memory, persist_memory) and the memory prompt block."
+          },
+          "sandbox_handle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-ish-handle": "sandbox",
+            "description": "Sandbox handle. Rust adds the sandbox tools bound to it."
+          },
+          "plan_handle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-ish-handle": "plan",
+            "description": "Plan handle. Rust adds the plan tool."
+          },
+          "event_bus_handle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-ish-handle": "events",
+            "description": "Event bus handle. Rust adds the event tools bound to it, for this agent."
+          },
+          "mcp_client_handles": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "x-ish-handle": "mcp_transport"
+            },
+            "description": "MCP client handles. Rust lists each server's tools and runs them through the client, which must stay open for the run."
+          },
+          "mcp_servers": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "MCP servers as strings: a command line (`npx -y mcp-server-time`) or an http(s) URL. Rust starts each one for the run, adds its tools and stops it when the run ends."
+          },
+          "skill_paths": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Skill directories. Rust builds a skill catalog from them for the run and releases it when the run ends. Refused beside skill_catalog_handle."
+          },
+          "web": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "default": false,
+            "description": "Give the agent the web tools."
+          },
+          "on_event": {
+            "type": "null",
+            "x-ish-host": true,
+            "description": "Host member, never sent. A function that receives each stream event of the run (completion handler bit 32)."
+          },
+          "on_lifecycle": {
+            "type": "null",
+            "x-ish-host": true,
+            "description": "Host member, never sent. A function that receives lifecycle events and may change them (completion handler bit 2)."
+          },
+          "on_tool_stage": {
+            "type": "null",
+            "x-ish-host": true,
+            "description": "Host member, never sent. A function that serves the stages of staged tools (completion handler bit 8)."
+          },
+          "policy_handler": {
+            "type": "null",
+            "x-ish-host": true,
+            "description": "Host member, never sent. A function that decides policy questions (completion handler bit 1)."
+          },
+          "model_handler": {
+            "type": "null",
+            "x-ish-host": true,
+            "description": "Host member, never sent. A function that serves the model (completion handler bit 4). One model handler per agent: refused beside async_model_handler."
+          },
+          "async_model_handler": {
+            "type": "null",
+            "x-ish-host": true,
+            "description": "Host member, never sent. An asynchronous function that serves the model (completion handler bit 64). Refused beside model_handler."
+          },
+          "draft_model_handler": {
+            "type": "null",
+            "x-ish-host": true,
+            "description": "Host member, never sent. A function that serves the speculative draft model (completion handler bit 16)."
+          },
+          "persistence_hooks": {
+            "type": "null",
+            "x-ish-host": true,
+            "description": "Host member, never sent. Host persistence hooks by name (start_trace, get_session_history, log_span, end_trace, save_session_message)."
           }
         },
         "additionalProperties": true,
@@ -1225,7 +1300,7 @@
           },
           "ModelConfig": {
             "type": "object",
-            "description": "An agent.run model configuration: provider, model name (name), endpoint, key and provider options; members a caller leaves out keep Rust's defaults, applied when the model runs. model.config builds one for a provider. A bare string is the shorthand of {\"name\": <string>}: agent.run resolves it.",
+            "description": "An agent.run model configuration: provider, model name (name), endpoint, key and provider options; members a caller leaves out keep Rust's defaults, applied when the model runs. model.config builds one for a provider. agent.run takes it as model_config; model is the string form.",
             "properties": {
               "connect_timeout": {
                 "type": [
@@ -1318,7 +1393,8 @@
                 "minimum": 0
               },
               "anthropic_prompt_caching": {
-                "type": "boolean"
+                "type": "boolean",
+                "default": false
               },
               "extra_headers": {
                 "type": [
@@ -1514,8 +1590,14 @@
                 "type": "string"
               },
               "parameters": {
+                "type": "string",
+                "default": "",
+                "description": "The parameters of the tool as the short form \"city: string, days: integer?\": comma-separated `name: type` members, the type one of string, integer, number, boolean, array, object, a trailing `?` for an optional parameter (every other one is required). Rust expands it into the JSON Schema the model sees and refuses an unknown type with invalid_argument. A full JSON Schema goes in `schema` instead; the two together are refused. Empty: no parameters (or the `schema`)."
+              },
+              "schema": {
                 "type": "object",
-                "x-ish-type": "json"
+                "x-ish-type": "json",
+                "description": "The full JSON Schema of the tool's parameters (a JSON object). Use it instead of the short form in `parameters`."
               },
               "base_payload": {
                 "type": "object",
@@ -1529,7 +1611,8 @@
                 "description": "For an `operation` tool: a dotted path (for example `params.arguments`) at which the model's arguments are placed, as one object, inside a copy of base_payload instead of being merged with it (mcp.transport.agent_tools descriptors use it)."
               },
               "requires_approval": {
-                "type": "boolean"
+                "type": "boolean",
+                "default": false
               },
               "secret_inputs": {
                 "type": "array",
@@ -1538,7 +1621,8 @@
                 }
               },
               "raw_handles": {
-                "type": "boolean"
+                "type": "boolean",
+                "default": false
               },
               "exposed_to_model": {
                 "type": "boolean",
@@ -1548,7 +1632,8 @@
                 "type": "boolean"
               },
               "return_direct": {
-                "type": "boolean"
+                "type": "boolean",
+                "default": false
               },
               "parallel_safe": {
                 "type": "boolean"
@@ -1563,7 +1648,8 @@
               },
               "unfoldable": {
                 "type": "boolean",
-                "description": "Allow the Rust runner to fan array-valued arguments into multiple tool calls."
+                "description": "Allow the Rust runner to fan array-valued arguments into multiple tool calls.",
+                "default": false
               },
               "unfold_strategy": {
                 "type": "string",
@@ -1609,7 +1695,7 @@
               }
             },
             "additionalProperties": true,
-            "description": "One agent tool: a host tool (name, description, parameters) or a tool Rust runs itself (operation, base_payload). The tool lists Rust returns (context.agent_tools and the like) hold these, and agent.run takes them as they are."
+            "description": "One agent tool: a host tool (name, description, parameters as the short form or schema as a full JSON Schema) the host's function serves. An entry with `operation` is a tool Rust runs itself (internal)."
           }
         }
       },
@@ -1678,7 +1764,10 @@
                       "name": {
                         "type": "string"
                       },
-                      "arguments": {}
+                      "arguments": {
+                        "type": "object",
+                        "x-ish-type": "json_object"
+                      }
                     },
                     "required": [
                       "id",
@@ -1826,7 +1915,8 @@
           }
         },
         "additionalProperties": true
-      }
+      },
+      "required_order": []
     },
     "approval.resume.begin": {
       "request_schema": {
@@ -1887,7 +1977,11 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "snapshot_id"
+      ],
+      "internal": true
     },
     "async_jobs.cancel_claimed": {
       "request_schema": {
@@ -1930,7 +2024,13 @@
           }
         },
         "additionalProperties": true
-      }
+      },
+      "required_order": [
+        "job_id",
+        "worker_id",
+        "claim_token"
+      ],
+      "internal": true
     },
     "async_jobs.claim": {
       "request_schema": {
@@ -1961,9 +2061,6 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH async_jobs.claim response data",
         "type": "object",
-        "required": [
-          "job"
-        ],
         "properties": {
           "job": {
             "type": [
@@ -1974,7 +2071,12 @@
           }
         },
         "additionalProperties": true
-      }
+      },
+      "required_order": [
+        "worker_id",
+        "lease_seconds"
+      ],
+      "internal": true
     },
     "async_jobs.complete_claimed": {
       "request_schema": {
@@ -2021,7 +2123,14 @@
           }
         },
         "additionalProperties": true
-      }
+      },
+      "required_order": [
+        "job_id",
+        "worker_id",
+        "claim_token",
+        "result"
+      ],
+      "internal": true
     },
     "async_jobs.create": {
       "request_schema": {
@@ -2048,8 +2157,7 @@
         "title": "ISH async_jobs.create response data",
         "type": "object",
         "required": [
-          "handle",
-          "sqlite_synchronous"
+          "handle"
         ],
         "properties": {
           "sqlite_synchronous": {
@@ -2064,7 +2172,9 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [],
+      "internal": true
     },
     "async_jobs.fail_claimed": {
       "request_schema": {
@@ -2111,7 +2221,14 @@
           }
         },
         "additionalProperties": true
-      }
+      },
+      "required_order": [
+        "job_id",
+        "worker_id",
+        "claim_token",
+        "error"
+      ],
+      "internal": true
     },
     "async_jobs.reconcile": {
       "request_schema": {
@@ -2196,20 +2313,20 @@
               "subagent_name",
               "prompt",
               "started_at",
-              "status",
-              "result",
-              "error",
-              "completed_at"
+              "status"
             ],
             "additionalProperties": true,
             "title": "AsyncJob"
           }
         },
-        "required": [
-          "job"
-        ],
         "additionalProperties": true
-      }
+      },
+      "required_order": [
+        "job_id",
+        "outcome",
+        "detail"
+      ],
+      "internal": true
     },
     "async_jobs.release": {
       "request_schema": {
@@ -2251,7 +2368,13 @@
           }
         },
         "additionalProperties": true
-      }
+      },
+      "required_order": [
+        "job_id",
+        "worker_id",
+        "claim_token"
+      ],
+      "internal": true
     },
     "async_jobs.renew": {
       "request_schema": {
@@ -2300,7 +2423,14 @@
           }
         },
         "additionalProperties": true
-      }
+      },
+      "required_order": [
+        "job_id",
+        "worker_id",
+        "claim_token",
+        "lease_seconds"
+      ],
+      "internal": true
     },
     "async_jobs.update_claimed": {
       "request_schema": {
@@ -2347,7 +2477,14 @@
           }
         },
         "additionalProperties": true
-      }
+      },
+      "required_order": [
+        "job_id",
+        "worker_id",
+        "claim_token",
+        "message"
+      ],
+      "internal": true
     },
     "context.agent_tools": {
       "request_schema": {
@@ -2369,7 +2506,8 @@
             "type": "string"
           },
           "blackboard_only": {
-            "type": "boolean"
+            "type": "boolean",
+            "default": false
           },
           "storage_dir": {
             "type": "string",
@@ -2396,18 +2534,18 @@
           "tools": {
             "type": "array",
             "items": {
-              "$ref": "#/$defs/ToolDescriptor"
+              "$ref": "#/$defs/OperationToolDescriptor"
             }
           }
         },
         "additionalProperties": false,
         "$defs": {
-          "ToolDescriptor": {
+          "OperationToolDescriptor": {
             "type": "object",
             "required": [
               "name",
               "description",
-              "parameters"
+              "schema"
             ],
             "properties": {
               "name": {
@@ -2422,9 +2560,10 @@
               "description": {
                 "type": "string"
               },
-              "parameters": {
+              "schema": {
                 "type": "object",
-                "x-ish-type": "json"
+                "x-ish-type": "json",
+                "description": "The tool's full JSON Schema (rule 13); `parameters` is only the short form a caller writes."
               },
               "base_payload": {
                 "type": "object",
@@ -2521,7 +2660,9 @@
             "description": "One agent tool: a host tool (name, description, parameters) or a tool Rust runs itself (operation, base_payload). The tool lists Rust returns (context.agent_tools and the like) hold these, and agent.run takes them as they are."
           }
         }
-      }
+      },
+      "required_order": [],
+      "internal": true
     },
     "context.blackboard.action": {
       "request_schema": {
@@ -2578,7 +2719,11 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "action"
+      ],
+      "internal": true
     },
     "context.list_formatted": {
       "request_schema": {
@@ -2609,7 +2754,8 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": []
     },
     "context.offload_output": {
       "request_schema": {
@@ -2647,9 +2793,6 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH context.offload_output response data",
         "type": "object",
-        "required": [
-          "offloaded"
-        ],
         "properties": {
           "offloaded": {
             "type": [
@@ -2659,7 +2802,11 @@
           }
         },
         "additionalProperties": true
-      }
+      },
+      "required_order": [
+        "output"
+      ],
+      "internal": true
     },
     "context.read_formatted": {
       "request_schema": {
@@ -2703,7 +2850,10 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "key"
+      ]
     },
     "context.search_formatted": {
       "request_schema": {
@@ -2728,7 +2878,8 @@
             "type": "string"
           },
           "use_regex": {
-            "type": "boolean"
+            "type": "boolean",
+            "default": false
           },
           "max_matches": {
             "type": "integer",
@@ -2750,7 +2901,11 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "key",
+        "query"
+      ]
     },
     "context.storage.create": {
       "request_schema": {
@@ -2781,7 +2936,11 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "storage_dir"
+      ],
+      "internal": true
     },
     "context.tool_action": {
       "request_schema": {
@@ -2827,7 +2986,11 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "tool"
+      ],
+      "internal": true
     },
     "crypto.info": {
       "request_schema": {
@@ -2877,7 +3040,9 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [],
+      "internal": true
     },
     "crypto.sha256": {
       "request_schema": {
@@ -2889,10 +3054,11 @@
             "type": "string",
             "default": ""
           },
-          "data_b64": {
+          "data": {
             "type": "string",
             "contentEncoding": "base64",
-            "description": "Raw bytes to hash (standard base64). When present, text is ignored and backend details are returned."
+            "description": "Raw bytes to hash (standard base64). When present, text is ignored and backend details are returned.",
+            "x-ish-type": "bytes"
           },
           "forced_backend": {
             "type": "string",
@@ -2939,7 +3105,9 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [],
+      "internal": true
     },
     "eval.aggregate": {
       "request_schema": {
@@ -2952,11 +3120,13 @@
             "items": {
               "type": "object",
               "x-ish-type": "json"
-            },
-            "default": []
+            }
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "required": [
+          "results"
+        ]
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2994,7 +3164,10 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "results"
+      ]
     },
     "eval.aggregate_by_tag": {
       "request_schema": {
@@ -3275,7 +3448,10 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "artifact"
+      ]
     },
     "eval.assert": {
       "request_schema": {
@@ -3284,8 +3460,7 @@
         "type": "object",
         "properties": {
           "content": {
-            "type": "string",
-            "default": ""
+            "type": "string"
           },
           "turns": {
             "type": "integer",
@@ -3331,7 +3506,7 @@
                 },
                 "arguments": {
                   "type": "object",
-                  "x-ish-type": "json"
+                  "x-ish-type": "json_object"
                 },
                 "id": {
                   "type": "string",
@@ -3393,7 +3568,10 @@
             "minimum": 0
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "required": [
+          "content"
+        ]
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -3415,7 +3593,10 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "content"
+      ]
     },
     "eval.case": {
       "request_schema": {
@@ -3428,14 +3609,8 @@
             "description": "Raw evaluation case definition including its ID and expected assertions.",
             "x-ish-type": "json"
           },
-          "result": {
-            "type": "object",
-            "description": "Raw AgentResult fields or an execution_error payload.",
-            "x-ish-type": "json"
-          },
           "content": {
-            "type": "string",
-            "default": ""
+            "type": "string"
           },
           "case_id": {
             "type": "string",
@@ -3447,7 +3622,8 @@
           },
           "cancelled": {
             "type": "boolean",
-            "description": "When true on the raw agent result, Rust records the canonical evaluation-cancelled failure."
+            "description": "When true on the raw agent result, Rust records the canonical evaluation-cancelled failure.",
+            "default": false
           },
           "history": {
             "type": "array",
@@ -3489,7 +3665,10 @@
                       "name": {
                         "type": "string"
                       },
-                      "arguments": {}
+                      "arguments": {
+                        "type": "object",
+                        "x-ish-type": "json_object"
+                      }
                     },
                     "required": [
                       "id",
@@ -3551,7 +3730,7 @@
                 },
                 "arguments": {
                   "type": "object",
-                  "x-ish-type": "json"
+                  "x-ish-type": "json_object"
                 },
                 "id": {
                   "type": "string",
@@ -3593,13 +3772,30 @@
             "x-ish-type": "json"
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "anyOf": [
+          {
+            "required": [
+              "case",
+              "agent_result"
+            ]
+          },
+          {
+            "required": [
+              "content"
+            ]
+          },
+          {
+            "required": [
+              "execution_error"
+            ]
+          }
+        ]
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH eval.case response data",
         "type": "object",
-        "required": [],
         "properties": {
           "passed": {
             "type": "boolean"
@@ -3659,7 +3855,11 @@
           }
         },
         "additionalProperties": true
-      }
+      },
+      "required_order": [
+        "case",
+        "agent_result"
+      ]
     },
     "eval.case_id": {
       "request_schema": {
@@ -3667,16 +3867,27 @@
         "title": "ISH eval.case_id request payload",
         "type": "object",
         "properties": {
-          "input": {
-            "type": "string",
-            "default": ""
+          "text": {
+            "type": "string"
           },
           "id": {
             "type": "string",
-            "description": "An explicit case id; when present and non-empty it is the result, otherwise the id is derived from input."
+            "description": "An explicit case id; when present and non-empty it is the result, otherwise the id is derived from text."
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "anyOf": [
+          {
+            "required": [
+              "text"
+            ]
+          },
+          {
+            "required": [
+              "id"
+            ]
+          }
+        ]
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -3691,7 +3902,10 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "text"
+      ]
     },
     "eval.diff": {
       "request_schema": {
@@ -4082,7 +4296,21 @@
             "description": "The artifact to compare against before_artifact."
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "required": [
+              "before_cases",
+              "after_cases"
+            ]
+          },
+          {
+            "required": [
+              "before_artifact",
+              "after_artifact"
+            ]
+          }
+        ]
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4469,7 +4697,11 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "before_cases",
+        "after_cases"
+      ]
     },
     "eval.quality_gate": {
       "request_schema": {
@@ -4814,7 +5046,11 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "artifact",
+        "policy"
+      ]
     },
     "eval.run.claim": {
       "request_schema": {
@@ -4828,7 +5064,8 @@
         "properties": {
           "handle": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-handle": "persistence"
           },
           "run_id": {
             "type": "string",
@@ -4859,7 +5096,11 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "run_id"
+      ],
+      "internal": true
     },
     "eval.run.get": {
       "request_schema": {
@@ -4873,7 +5114,8 @@
         "properties": {
           "handle": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-handle": "persistence"
           },
           "run_id": {
             "type": "string",
@@ -4887,9 +5129,6 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH eval.run.get response data",
         "type": "object",
-        "required": [
-          "artifact"
-        ],
         "properties": {
           "artifact": {
             "type": [
@@ -5079,7 +5318,10 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "run_id"
+      ]
     },
     "eval.run.list": {
       "request_schema": {
@@ -5092,7 +5334,8 @@
         "properties": {
           "handle": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-handle": "persistence"
           },
           "limit": {
             "type": "integer",
@@ -5161,7 +5404,8 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": []
     },
     "eval.run.release": {
       "request_schema": {
@@ -5175,7 +5419,8 @@
         "properties": {
           "handle": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-handle": "persistence"
           },
           "run_id": {
             "type": "string",
@@ -5202,7 +5447,11 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "run_id"
+      ],
+      "internal": true
     },
     "eval.run.save": {
       "request_schema": {
@@ -5217,7 +5466,8 @@
         "properties": {
           "handle": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-handle": "persistence"
           },
           "run_id": {
             "type": "string",
@@ -5431,7 +5681,11 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "run_id",
+        "artifact"
+      ]
     },
     "eval.run.save_claimed": {
       "request_schema": {
@@ -5446,7 +5700,8 @@
         "properties": {
           "handle": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-handle": "persistence"
           },
           "run_id": {
             "type": "string",
@@ -5845,7 +6100,12 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "run_id",
+        "artifact"
+      ],
+      "internal": true
     },
     "eval.suite": {
       "request_schema": {
@@ -6413,7 +6673,10 @@
             "description": "Artifact form returned when Rust runs the suite from cases."
           }
         ]
-      }
+      },
+      "required_order": [
+        "cases"
+      ]
     },
     "eval.validate_cases": {
       "request_schema": {
@@ -6483,7 +6746,10 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "cases"
+      ]
     },
     "events.durable_mailbox.ack": {
       "request_schema": {
@@ -6497,7 +6763,8 @@
         ],
         "properties": {
           "handle": {
-            "type": "string"
+            "type": "string",
+            "description": "Handle returned by events.mailbox.create with a path (a durable mailbox)."
           },
           "seq": {
             "type": "integer",
@@ -6522,7 +6789,11 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "seq",
+        "lease_token"
+      ]
     },
     "events.durable_mailbox.claim": {
       "request_schema": {
@@ -6534,7 +6805,8 @@
         ],
         "properties": {
           "handle": {
-            "type": "string"
+            "type": "string",
+            "description": "Handle returned by events.mailbox.create with a path (a durable mailbox)."
           },
           "lease_seconds": {
             "type": "number",
@@ -6548,9 +6820,6 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH durable mailbox claim response",
         "type": "object",
-        "required": [
-          "claim"
-        ],
         "properties": {
           "claim": {
             "type": [
@@ -6568,10 +6837,10 @@
                   "class": {
                     "type": "string",
                     "enum": [
-                      "BestEffortTelemetry",
-                      "OrdinaryNotifications",
-                      "WorkflowStateTransitions",
-                      "DurableMailboxMessages"
+                      "best_effort_telemetry",
+                      "ordinary_notifications",
+                      "workflow_state_transitions",
+                      "durable_mailbox_messages"
                     ],
                     "title": "MessageClass"
                   },
@@ -6617,291 +6886,8 @@
           }
         },
         "additionalProperties": false
-      }
-    },
-    "events.durable_mailbox.open": {
-      "request_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH events.durable_mailbox.open request payload",
-        "type": "object",
-        "required": [
-          "path"
-        ],
-        "properties": {
-          "sqlite_synchronous": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default."
-          },
-          "path": {
-            "type": "string",
-            "description": "Filesystem path to the persistent SQLite mailbox."
-          },
-          "max_queue_messages": {
-            "type": "integer",
-            "minimum": 0,
-            "default": 1000
-          },
-          "max_queue_bytes": {
-            "type": "integer",
-            "minimum": 0,
-            "default": 10485760
-          },
-          "max_message_bytes": {
-            "type": "integer",
-            "minimum": 0,
-            "default": 1048576
-          },
-          "max_tenant_backlog_bytes": {
-            "type": "integer",
-            "minimum": 0,
-            "default": 52428800
-          },
-          "tenant_id": {
-            "type": "string",
-            "description": "Optional quota aggregation key shared by mailboxes for this tenant in the current Rust process. Omission isolates this mailbox."
-          }
-        },
-        "additionalProperties": false
       },
-      "response_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH events.durable_mailbox.open response data",
-        "type": "object",
-        "required": [
-          "handle",
-          "quota",
-          "sqlite_synchronous"
-        ],
-        "properties": {
-          "sqlite_synchronous": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "SQLite synchronous setting of the store, read back from SQLite; null for an in-memory store."
-          },
-          "handle": {
-            "type": "string"
-          },
-          "quota": {
-            "type": "object",
-            "required": [
-              "max_queue_messages",
-              "max_queue_bytes",
-              "max_message_bytes",
-              "max_tenant_backlog_bytes"
-            ],
-            "properties": {
-              "max_queue_messages": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "max_queue_bytes": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "max_message_bytes": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "max_tenant_backlog_bytes": {
-                "type": "integer",
-                "minimum": 0
-              }
-            },
-            "additionalProperties": false,
-            "description": "The flow-control limits in effect, defaults included.",
-            "title": "MailboxQuota"
-          }
-        },
-        "additionalProperties": true
-      }
-    },
-    "events.durable_mailbox.pop": {
-      "request_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH events.durable_mailbox.pop request payload",
-        "type": "object",
-        "required": [
-          "handle"
-        ],
-        "properties": {
-          "handle": {
-            "type": "string",
-            "description": "Handle returned by events.durable_mailbox.open."
-          }
-        },
-        "additionalProperties": false
-      },
-      "response_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH events.durable_mailbox.pop response data",
-        "type": "object",
-        "required": [
-          "message"
-        ],
-        "properties": {
-          "message": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "seq": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "class": {
-                "type": "string",
-                "enum": [
-                  "BestEffortTelemetry",
-                  "OrdinaryNotifications",
-                  "WorkflowStateTransitions",
-                  "DurableMailboxMessages"
-                ],
-                "title": "MessageClass"
-              },
-              "topic": {
-                "type": "string"
-              },
-              "payload": {
-                "type": "string"
-              },
-              "size_bytes": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "timestamp": {
-                "type": "number"
-              }
-            },
-            "required": [
-              "seq",
-              "class",
-              "topic",
-              "payload",
-              "size_bytes",
-              "timestamp"
-            ],
-            "additionalProperties": false,
-            "title": "MailboxMessage"
-          }
-        },
-        "additionalProperties": true
-      }
-    },
-    "events.durable_mailbox.send": {
-      "request_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH events.durable_mailbox.send request payload",
-        "type": "object",
-        "required": [
-          "handle",
-          "topic",
-          "payload"
-        ],
-        "properties": {
-          "handle": {
-            "type": "string",
-            "description": "Handle returned by events.durable_mailbox.open."
-          },
-          "topic": {
-            "type": "string"
-          },
-          "payload": {}
-        },
-        "additionalProperties": false
-      },
-      "response_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH events.durable_mailbox.send response data",
-        "type": "object",
-        "required": [
-          "sequence"
-        ],
-        "properties": {
-          "sequence": {
-            "type": "integer",
-            "minimum": 1
-          }
-        },
-        "additionalProperties": true
-      }
-    },
-    "events.durable_mailbox.stats": {
-      "request_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH events.durable_mailbox.stats request payload",
-        "type": "object",
-        "required": [
-          "handle"
-        ],
-        "properties": {
-          "handle": {
-            "type": "string",
-            "description": "Handle returned by events.durable_mailbox.open."
-          }
-        },
-        "additionalProperties": false
-      },
-      "response_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH events.durable_mailbox.stats response data",
-        "type": "object",
-        "required": [
-          "len",
-          "is_empty",
-          "current_bytes",
-          "quota"
-        ],
-        "properties": {
-          "len": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "current_bytes": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "is_empty": {
-            "type": "boolean"
-          },
-          "quota": {
-            "type": "object",
-            "required": [
-              "max_queue_messages",
-              "max_queue_bytes",
-              "max_message_bytes",
-              "max_tenant_backlog_bytes"
-            ],
-            "properties": {
-              "max_queue_messages": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "max_queue_bytes": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "max_message_bytes": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "max_tenant_backlog_bytes": {
-                "type": "integer",
-                "minimum": 0
-              }
-            },
-            "additionalProperties": false,
-            "description": "The flow-control limits in effect, defaults included.",
-            "title": "MailboxQuota"
-          }
-        },
-        "additionalProperties": true
-      }
+      "required_order": []
     },
     "events.mailbox.create": {
       "request_schema": {
@@ -6932,17 +6918,29 @@
           "overflow_policy": {
             "type": "string",
             "enum": [
-              "DropOldest",
-              "DropNewest",
-              "Reject",
-              "Block"
+              "drop_oldest",
+              "drop_newest",
+              "reject",
+              "block"
             ],
-            "description": "The overflow policy in effect.",
+            "description": "The overflow policy of an in-memory mailbox (not with path: a durable mailbox keeps every message).",
             "title": "OverflowPolicy"
           },
           "tenant_id": {
             "type": "string",
             "description": "Optional in-process quota aggregation key. Omission isolates this mailbox."
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Filesystem path of a persistent SQLite mailbox; with it the mailbox is durable (its messages survive restarts, and claim/ack are available). Without it the mailbox is in memory."
+          },
+          "sqlite_synchronous": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default. Only with path."
           }
         },
         "additionalProperties": false
@@ -6988,10 +6986,18 @@
             "additionalProperties": false,
             "description": "The flow-control limits in effect, defaults included.",
             "title": "MailboxQuota"
+          },
+          "sqlite_synchronous": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "SQLite synchronous setting of the store, read back from SQLite; null for an in-memory store."
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": []
     },
     "id.generate": {
       "request_schema": {
@@ -7025,7 +7031,9 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [],
+      "internal": true
     },
     "mcp.client.catalog": {
       "request_schema": {
@@ -7058,7 +7066,12 @@
         "title": "ISH mcp.client.catalog response data",
         "type": "object",
         "additionalProperties": true
-      }
+      },
+      "required_order": [
+        "result",
+        "kind"
+      ],
+      "internal": true
     },
     "mcp.client.catalog_continue": {
       "request_schema": {
@@ -7110,7 +7123,12 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "seen_cursors",
+        "pages_returned"
+      ],
+      "internal": true
     },
     "mcp.client.catalog_page": {
       "request_schema": {
@@ -7143,8 +7161,7 @@
         "title": "ISH mcp.client.catalog_page response data",
         "type": "object",
         "required": [
-          "items",
-          "next_cursor"
+          "items"
         ],
         "properties": {
           "items": {
@@ -7159,7 +7176,12 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "result",
+        "kind"
+      ],
+      "internal": true
     },
     "mcp.server.complete_result": {
       "request_schema": {
@@ -7174,7 +7196,8 @@
           "id": {},
           "result": {},
           "modern": {
-            "type": "boolean"
+            "type": "boolean",
+            "default": false
           },
           "server_name": {
             "type": "string",
@@ -7240,7 +7263,8 @@
                 "x-ish-type": "json"
               },
               "modern": {
-                "type": "boolean"
+                "type": "boolean",
+                "default": false
               },
               "output_schema": {
                 "type": [
@@ -7278,7 +7302,12 @@
         "title": "ISH mcp.server.complete_result response data",
         "type": "object",
         "additionalProperties": true
-      }
+      },
+      "required_order": [
+        "id",
+        "result"
+      ],
+      "internal": true
     },
     "mcp.server.dispatch": {
       "request_schema": {
@@ -7353,7 +7382,11 @@
         "title": "ISH mcp.server.dispatch response data",
         "type": "object",
         "additionalProperties": true
-      }
+      },
+      "required_order": [
+        "request"
+      ],
+      "internal": true
     },
     "mcp.server.error": {
       "request_schema": {
@@ -7388,7 +7421,11 @@
         "title": "ISH mcp.server.error response data",
         "type": "object",
         "additionalProperties": true
-      }
+      },
+      "required_order": [
+        "id"
+      ],
+      "internal": true
     },
     "otel.export_payload": {
       "request_schema": {
@@ -7426,7 +7463,11 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "spans"
+      ],
+      "internal": true
     },
     "otel.lifecycle_span": {
       "request_schema": {
@@ -7506,7 +7547,11 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "context"
+      ],
+      "internal": true
     },
     "otel.project": {
       "request_schema": {
@@ -7533,7 +7578,9 @@
           "projected": {}
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [],
+      "internal": true
     },
     "persistence.intent.claim_irreversible": {
       "request_schema": {
@@ -7569,25 +7616,25 @@
               "capability_tier": {
                 "type": "string",
                 "enum": [
-                  "StableIdempotency",
-                  "StatusLookup",
-                  "Neither"
+                  "stable_idempotency",
+                  "status_lookup",
+                  "neither"
                 ],
-                "description": "Omitted: StableIdempotency (Rust default).",
+                "description": "Omitted: stable_idempotency (Rust default).",
                 "title": "SideEffectCapabilityTier"
               },
               "status": {
                 "type": "string",
                 "enum": [
-                  "PendingIntent",
-                  "CommittedIntent",
-                  "Executed",
-                  "Completed",
-                  "Failed",
-                  "ManualReconciliationRequired"
+                  "pending_intent",
+                  "committed_intent",
+                  "executed",
+                  "completed",
+                  "failed",
+                  "manual_reconciliation_required"
                 ],
-                "default": "ManualReconciliationRequired",
-                "description": "Omitted: PendingIntent (Rust default).",
+                "default": "manual_reconciliation_required",
+                "description": "Omitted: pending_intent (Rust default).",
                 "title": "SideEffectStatus"
               },
               "created_at": {
@@ -7626,19 +7673,22 @@
         "title": "ISH persistence.intent.claim_irreversible response data",
         "type": "object",
         "required": [
-          "claimed",
-          "completed_result"
+          "claimed"
         ],
         "properties": {
           "claimed": {
             "type": "boolean"
           },
           "completed_result": {
-            "description": "The result a completed intent already stored, null when the call claimed the intent."
+            "description": "The result a completed intent already stored; absent when the call claimed the intent."
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "intent"
+      ],
+      "internal": true
     },
     "persistence.snapshot.claim_resume": {
       "request_schema": {
@@ -7681,7 +7731,13 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "snapshot_id",
+        "expected_revision",
+        "claim_token"
+      ],
+      "internal": true
     },
     "persistence.snapshot.finish_resume": {
       "request_schema": {
@@ -7728,7 +7784,13 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "snapshot_id",
+        "claim_token",
+        "status"
+      ],
+      "internal": true
     },
     "persistence.snapshot.get": {
       "request_schema": {
@@ -7753,11 +7815,6 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH persistence.snapshot.get response data",
         "type": "object",
-        "required": [
-          "payload",
-          "revision",
-          "payload_text"
-        ],
         "properties": {
           "payload": {
             "type": [
@@ -7782,7 +7839,10 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "snapshot_id"
+      ]
     },
     "persistence.snapshot.get_resume_claim": {
       "request_schema": {
@@ -7807,9 +7867,6 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH persistence.snapshot.get_resume_claim response data",
         "type": "object",
-        "required": [
-          "claim"
-        ],
         "properties": {
           "claim": {
             "type": [
@@ -7833,7 +7890,11 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "snapshot_id"
+      ],
+      "internal": true
     },
     "persistence.snapshot.reconcile_resume": {
       "request_schema": {
@@ -7884,7 +7945,13 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "snapshot_id",
+        "resolution",
+        "process_stopped"
+      ],
+      "internal": true
     },
     "persistence.snapshot.save_claimed": {
       "request_schema": {
@@ -7933,8 +8000,7 @@
         "title": "ISH persistence.snapshot.save_claimed response data",
         "type": "object",
         "required": [
-          "saved",
-          "revision"
+          "saved"
         ],
         "properties": {
           "saved": {
@@ -7949,7 +8015,14 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "snapshot_id",
+        "expected_revision",
+        "claim_token",
+        "payload"
+      ],
+      "internal": true
     },
     "persistence.span.list": {
       "request_schema": {
@@ -7987,10 +8060,8 @@
               "required": [
                 "span_id",
                 "trace_id",
-                "parent_span_id",
                 "name",
                 "entity_type",
-                "output_text",
                 "duration_ms"
               ],
               "properties": {
@@ -8037,7 +8108,10 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "trace_id"
+      ]
     },
     "persistence.span.log": {
       "request_schema": {
@@ -8105,7 +8179,12 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "span_id",
+        "trace_id",
+        "name"
+      ]
     },
     "prompt.assemble": {
       "request_schema": {
@@ -8181,7 +8260,9 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [],
+      "internal": true
     },
     "runner.checkpoint.get": {
       "request_schema": {
@@ -8218,11 +8299,12 @@
             "x-ish-type": "json"
           }
         },
-        "required": [
-          "checkpoint"
-        ],
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "run_id"
+      ],
+      "internal": true
     },
     "runner.checkpoint.reconcile": {
       "request_schema": {
@@ -8274,11 +8356,15 @@
             "x-ish-type": "json"
           }
         },
-        "required": [
-          "checkpoint"
-        ],
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "run_id",
+        "expected_revision",
+        "sequence",
+        "state"
+      ],
+      "internal": true
     },
     "sandbox.assess": {
       "request_schema": {
@@ -8307,7 +8393,6 @@
         "type": "object",
         "required": [
           "profile",
-          "backend",
           "accepted",
           "unsupported",
           "isolation_level"
@@ -8337,7 +8422,11 @@
           }
         },
         "additionalProperties": true
-      }
+      },
+      "required_order": [
+        "profile",
+        "capabilities"
+      ]
     },
     "sandbox.wasm.execute": {
       "request_schema": {
@@ -8345,7 +8434,7 @@
         "title": "ISH sandbox.wasm.execute request payload",
         "type": "object",
         "required": [
-          "module_b64"
+          "module"
         ],
         "properties": {
           "profile": {
@@ -8355,11 +8444,12 @@
             },
             "x-ish-type": "json"
           },
-          "module_b64": {
+          "module": {
             "type": "string",
             "minLength": 1,
             "maxLength": 11184812,
-            "contentEncoding": "base64"
+            "contentEncoding": "base64",
+            "x-ish-type": "bytes"
           },
           "args": {
             "type": "array",
@@ -8374,10 +8464,11 @@
               "type": "string"
             }
           },
-          "stdin_b64": {
+          "stdin": {
             "type": "string",
             "maxLength": 22369624,
-            "contentEncoding": "base64"
+            "contentEncoding": "base64",
+            "x-ish-type": "bytes"
           },
           "fuel_limit": {
             "type": [
@@ -8395,11 +8486,10 @@
         "title": "ISH sandbox.wasm.execute response data",
         "type": "object",
         "required": [
-          "exit_code",
           "timed_out",
           "output_truncated",
-          "stdout_b64",
-          "stderr_b64"
+          "stdout",
+          "stderr"
         ],
         "properties": {
           "exit_code": {
@@ -8414,17 +8504,22 @@
           "output_truncated": {
             "type": "boolean"
           },
-          "stdout_b64": {
+          "stdout": {
             "type": "string",
-            "contentEncoding": "base64"
+            "contentEncoding": "base64",
+            "x-ish-type": "bytes"
           },
-          "stderr_b64": {
+          "stderr": {
             "type": "string",
-            "contentEncoding": "base64"
+            "contentEncoding": "base64",
+            "x-ish-type": "bytes"
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "module"
+      ]
     },
     "server.validate_bind": {
       "request_schema": {
@@ -8515,8 +8610,6 @@
           "max_body_bytes",
           "host",
           "port",
-          "public_base_url",
-          "webhook_url",
           "handler_timeout_ms",
           "handler_deadline_ms",
           "keepalive_seconds"
@@ -8575,7 +8668,9 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [],
+      "internal": true
     },
     "server.validate_request": {
       "request_schema": {
@@ -8636,7 +8731,9 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [],
+      "internal": true
     },
     "subagent.task.normalize": {
       "request_schema": {
@@ -8649,7 +8746,8 @@
         "properties": {
           "standalone": {
             "type": "boolean",
-            "description": "Require the named host tool's task argument and preserve its optional context string."
+            "description": "Require the named host tool's task argument and preserve its optional context string.",
+            "default": false
           },
           "arguments": {
             "type": "object",
@@ -8665,8 +8763,7 @@
         "type": "object",
         "required": [
           "subagent_name",
-          "prompt",
-          "context"
+          "prompt"
         ],
         "properties": {
           "subagent_name": {
@@ -8683,7 +8780,11 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "arguments"
+      ],
+      "internal": true
     },
     "subagent.task.schema": {
       "request_schema": {
@@ -8693,7 +8794,8 @@
         "properties": {
           "standalone": {
             "type": "boolean",
-            "description": "Build a named task tool from exactly one host subagent descriptor."
+            "description": "Build a named task tool from exactly one host subagent descriptor.",
+            "default": false
           },
           "subagents": {
             "type": "object",
@@ -8702,7 +8804,8 @@
             }
           },
           "include_description": {
-            "type": "boolean"
+            "type": "boolean",
+            "default": false
           },
           "unknown_name": {
             "type": "string"
@@ -8725,11 +8828,13 @@
                 },
                 "return_direct": {
                   "type": "boolean",
-                  "description": "Return the child's result as the final answer. Applies when exactly one host subagent is declared."
+                  "description": "Return the child's result as the final answer. Applies when exactly one host subagent is declared.",
+                  "default": false
                 },
                 "requires_approval": {
                   "type": "boolean",
-                  "description": "Any child that requires approval makes the whole `task` tool require approval."
+                  "description": "Any child that requires approval makes the whole `task` tool require approval.",
+                  "default": false
                 }
               },
               "title": "HostSubagentDescriptor"
@@ -8806,7 +8911,9 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [],
+      "internal": true
     },
     "tool.accepts_secret_path": {
       "request_schema": {
@@ -8842,7 +8949,9 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [],
+      "internal": true
     },
     "trace.context.child": {
       "request_schema": {
@@ -8850,26 +8959,39 @@
         "title": "ISH trace.context.child request payload",
         "type": "object",
         "required": [
-          "traceparent",
-          "child_span_id"
+          "parent"
         ],
         "properties": {
-          "traceparent": {
-            "type": "string",
-            "minLength": 55,
-            "maxLength": 55
+          "parent": {
+            "type": "object",
+            "required": [
+              "traceparent"
+            ],
+            "properties": {
+              "traceparent": {
+                "type": "string",
+                "minLength": 55,
+                "maxLength": 55
+              },
+              "tracestate": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 512
+              }
+            },
+            "additionalProperties": false,
+            "title": "TraceContext"
           },
-          "tracestate": {
+          "child_span_id": {
             "type": [
               "string",
               "null"
             ],
-            "maxLength": 512
-          },
-          "child_span_id": {
-            "type": "string",
             "minLength": 16,
-            "maxLength": 16
+            "maxLength": 16,
+            "description": "Rust generates it when omitted."
           }
         },
         "additionalProperties": false
@@ -8879,8 +9001,7 @@
         "title": "ISH trace.context.child response data",
         "type": "object",
         "required": [
-          "traceparent",
-          "tracestate"
+          "traceparent"
         ],
         "properties": {
           "traceparent": {
@@ -8923,7 +9044,10 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "parent"
+      ]
     },
     "trace.context.parse": {
       "request_schema": {
@@ -8954,8 +9078,7 @@
         "title": "ISH trace.context.parse response data",
         "type": "object",
         "required": [
-          "traceparent",
-          "tracestate"
+          "traceparent"
         ],
         "properties": {
           "traceparent": {
@@ -8998,7 +9121,10 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "traceparent"
+      ]
     },
     "workflow.reconcile_claim": {
       "request_schema": {
@@ -9055,8 +9181,7 @@
         "type": "object",
         "required": [
           "resolved",
-          "resolution",
-          "snapshot_id"
+          "resolution"
         ],
         "properties": {
           "resolved": {
@@ -9078,7 +9203,15 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "workflow_id",
+        "step_name",
+        "step_key",
+        "resolution",
+        "process_stopped"
+      ],
+      "internal": true
     }
   }
 }

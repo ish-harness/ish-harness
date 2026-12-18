@@ -8,11 +8,11 @@
   ],
   "abi": {
     "version": {
-      "major": 4,
+      "major": 5,
       "minor": 0,
-      "encoded": 262144
+      "encoded": 327680
     },
-    "operation_count": 491
+    "operation_count": 484
   },
   "agent_request_contract": {
     "type": "agent_request",
@@ -37,7 +37,6 @@
       "catalog_cursor_repeated",
       "catalog_page_limit",
       "checkpoint_error",
-      "client_closed",
       "context_key_not_found",
       "cost_configuration",
       "data_plane_policy_violation",
@@ -72,6 +71,7 @@
       "stream_cancelled",
       "stream_closed",
       "stream_handler_failed",
+      "stream_not_finished",
       "stream_not_open",
       "structured_output_configuration",
       "subagent_cycle",
@@ -34225,7 +34225,7 @@
       },
       "handler_kinds": [],
       "rust_operations": [
-        "data.blob.purge"
+        "data.blob.clear"
       ],
       "errors": {
         "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
@@ -42941,7 +42941,7 @@
       },
       "handler_kinds": [],
       "rust_operations": [
-        "cycle_detector.record_event"
+        "cycle_detector.record"
       ],
       "errors": {
         "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
@@ -48276,7 +48276,7 @@
       },
       "handler_kinds": [],
       "rust_operations": [
-        "events.durable_mailbox.stats"
+        "events.mailbox.stats"
       ],
       "errors": {
         "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
@@ -48354,7 +48354,7 @@
       },
       "handler_kinds": [],
       "rust_operations": [
-        "events.durable_mailbox.stats"
+        "events.mailbox.stats"
       ],
       "errors": {
         "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
@@ -48376,7 +48376,7 @@
       },
       "handler_kinds": [],
       "rust_operations": [
-        "events.durable_mailbox.stats"
+        "events.mailbox.stats"
       ],
       "errors": {
         "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
@@ -48476,7 +48476,7 @@
       },
       "handler_kinds": [],
       "rust_operations": [
-        "events.durable_mailbox.pop"
+        "events.mailbox.pop"
       ],
       "errors": {
         "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
@@ -48498,7 +48498,7 @@
       },
       "handler_kinds": [],
       "rust_operations": [
-        "events.durable_mailbox.stats"
+        "events.mailbox.stats"
       ],
       "errors": {
         "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
@@ -48536,7 +48536,7 @@
       },
       "handler_kinds": [],
       "rust_operations": [
-        "events.durable_mailbox.send"
+        "events.mailbox.send"
       ],
       "errors": {
         "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
@@ -48558,7 +48558,7 @@
       },
       "handler_kinds": [],
       "rust_operations": [
-        "events.durable_mailbox.stats"
+        "events.mailbox.stats"
       ],
       "errors": {
         "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
@@ -82688,7 +82688,7 @@
       },
       "handler_kinds": [],
       "rust_operations": [
-        "cycle_detector.record_event"
+        "cycle_detector.record"
       ],
       "errors": {
         "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
@@ -83337,7 +83337,7 @@
       },
       "handler_kinds": [],
       "rust_operations": [
-        "data.blob.purge"
+        "data.blob.clear"
       ],
       "errors": {
         "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
@@ -87985,7 +87985,7 @@
       },
       "handler_kinds": [],
       "rust_operations": [
-        "events.durable_mailbox.open"
+        "events.mailbox.create"
       ],
       "errors": {
         "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
@@ -88030,7 +88030,7 @@
       },
       "handler_kinds": [],
       "rust_operations": [
-        "events.durable_mailbox.pop"
+        "events.mailbox.pop"
       ],
       "errors": {
         "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
@@ -88103,7 +88103,7 @@
       },
       "handler_kinds": [],
       "rust_operations": [
-        "events.durable_mailbox.send"
+        "events.mailbox.send"
       ],
       "errors": {
         "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
@@ -88148,7 +88148,7 @@
       },
       "handler_kinds": [],
       "rust_operations": [
-        "events.durable_mailbox.stats"
+        "events.mailbox.stats"
       ],
       "errors": {
         "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
@@ -96056,7 +96056,7 @@
       },
       "handler_kinds": [],
       "rust_operations": [
-        "permissions.explain_file_tool"
+        "permissions.check_file_tool"
       ],
       "errors": {
         "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
@@ -142348,7 +142348,7 @@
       },
       "handler_kinds": [],
       "rust_operations": [
-        "permissions.explain_file_tool"
+        "permissions.check_file_tool"
       ],
       "errors": {
         "catalog": "crates/ish-core/schemas/error-codes.json#/codes",

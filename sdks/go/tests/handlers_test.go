@@ -1,74 +1,101 @@
 package tests
 
 import (
-	"encoding/json"
 	"runtime"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/ish-harness/ish-harness/sdks/go/internal/core"
 	"github.com/ish-harness/ish-harness/sdks/go/internal/native"
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
 
-func decode[T any](value any) (T, error) {
-	var out T
-	raw, err := json.Marshal(value)
-	if err == nil {
-		err = json.Unmarshal(raw, &out)
-	}
-	return out, err
-}
+type node func(map[string]any, *ish.Cancellation) (any, error)
 
-// fanOut is a workflow graph of one fan-out node over the items 0..n-1 (handler "probe"), or two steps of the handler "probe" in a row.
-func fanOut(items int) (ish.WorkflowGraphRunRequest, error) {
-	list := make([]any, items)
-	for i := range list {
-		list[i] = i
-	}
-	return decode[ish.WorkflowGraphRunRequest](map[string]any{"workflow_id": "w", "initial_state": map[string]any{"items": list},
-		"graph": map[string]any{"entry": "probe", "max_steps": 100, "edges": map[string]any{"probe": []any{"END"}},
-			"nodes": []any{map[string]any{"id": "probe", "kind": "map_fan_out", "handler": "probe", "items_path": "items", "output_key": "out", "max_concurrency": items}}}})
-}
+// Graph.AddNode cannot be used here: the generated method sends `registered_handlers` with `workflow.graph.add_node`, which Rust's
+// add_node refuses as an unknown node member. The graph is built through the internal layer with the same operations instead, and run on
+// a public Workflow's handle through the completion entry point the generated Workflow.RunGraph uses, under the same session rules.
 
-func twoSteps() (ish.WorkflowGraphRunRequest, error) {
-	return decode[ish.WorkflowGraphRunRequest](map[string]any{"workflow_id": "w", "initial_state": map[string]any{},
-		"graph": map[string]any{"entry": "a", "max_steps": 100, "edges": map[string]any{"a": []any{"b"}, "b": []any{"END"}},
-			"nodes": []any{map[string]any{"id": "a", "kind": "step", "handler": "probe"}, map[string]any{"id": "b", "kind": "step", "handler": "probe"}}}})
-}
-
-func workflowOf(t *testing.T, client ish.IshClient) *ish.DurableWorkflow {
+// graphOf creates a graph (`workflow.graph.create`) with the nodes and edges.
+func graphOf(t *testing.T, entry string, nodes []map[string]any, edges [][2]string) string {
 	t.Helper()
-	created, err := client.PersistenceCreate(ish.PersistenceCreateRequest{})
+	raw, err := core.Call[core.Raw]("workflow.graph.create", map[string]any{"entry": entry, "max_steps": 100})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return ish.DurableWorkflow{}.Borrow(client, *created.Handle, ish.DurableWorkflowOptions{})
+	// The handle is not a member of WorkflowGraphCreateResponse (the class fills it): it is read from the raw response, as Graph does.
+	handle, err := core.HandleField(raw, "handle")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range nodes {
+		n["handle"] = handle
+		if _, err := core.Call[types.WorkflowGraphAddNodeResponse]("workflow.graph.add_node", n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, edge := range edges {
+		if _, err := core.Call[types.WorkflowGraphAddEdgeResponse]("workflow.graph.add_edge", map[string]any{"handle": handle, "source": edge[0], "target": edge[1]}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { _, _ = core.Call[any]("handle.close", map[string]any{"handle": handle}) })
+	return handle
+}
+
+// fanOut is a graph of one fan-out node over n items (handler "probe"), and its initial state holding the items.
+func fanOut(t *testing.T, items int) (string, map[string]any) {
+	t.Helper()
+	list := make([]any, items)
+	for i := range list {
+		list[i] = map[string]any{"i": i}
+	}
+	graph := graphOf(t, "probe", []map[string]any{{"name": "probe", "kind": "map_fan_out", "items_path": "items", "output_key": "out", "max_concurrency": items}},
+		[][2]string{{"probe", "END"}})
+	return graph, map[string]any{"items": list}
+}
+
+// twoSteps is a graph of two steps of the handler "probe" in a row.
+func twoSteps(t *testing.T) string {
+	t.Helper()
+	return graphOf(t, "a", []map[string]any{{"name": "a", "handler": "probe"}, {"name": "b", "handler": "probe"}}, [][2]string{{"a", "b"}, {"b", "END"}})
+}
+
+// runGraph runs the graph on a new public Workflow with the probe as the handler "probe": the async form when async is set.
+func runGraph(t *testing.T, graph string, state any, probe node, cancellation *ish.Cancellation, async bool) (types.WorkflowGraphRunResponse, error) {
+	t.Helper()
+	w := &ish.Workflow{WorkflowID: new("w")}
+	t.Cleanup(func() { _ = w.Close() })
+	handle, err := w.WorkflowHandle()
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := map[string]any{"handle": handle, "workflow_id": "w", "graph_handle": graph, "initial_state": state, "registered_handlers": []string{"probe"}}
+	routes := map[string]core.Route{"probe": core.FunctionRoute(probe, false)}
+	run := func() (types.WorkflowGraphRunResponse, error) {
+		return core.RunEntryAs[types.WorkflowGraphRunResponse](cancellation, "ish_ffi_workflow_graph_run_completion", payload, nil, routes, async, 0)
+	}
+	if async {
+		return core.Spawn(run).Wait()
+	}
+	return run()
 }
 
 func peakOf(t *testing.T, async bool) int64 {
 	t.Helper()
 	var running, peak atomic.Int64
-	handler := ish.ToolHandler{}.Blocking(func(_ string, arguments any, _ *ish.Cancellation) (any, error) {
+	probe := func(arguments map[string]any, _ *ish.Cancellation) (any, error) {
 		now := running.Add(1)
 		for seen := peak.Load(); now > seen && !peak.CompareAndSwap(seen, now); seen = peak.Load() {
 		}
 		time.Sleep(60 * time.Millisecond)
 		running.Add(-1)
 		return arguments, nil
-	})
-	request, err := fanOut(4)
-	if err != nil {
-		t.Fatal(err)
 	}
-	workflow := workflowOf(t, open(t))
-	handlers := map[string]ish.ToolHandler{"probe": handler}
-	if async {
-		_, err = workflow.RunGraphAsync(request, handlers, nil, nil).Wait()
-	} else {
-		_, err = workflow.RunGraph(request, handlers, nil, nil)
-	}
-	if err != nil {
+	graph, state := fanOut(t, 4)
+	if _, err := runGraph(t, graph, state, probe, nil, async); err != nil {
 		t.Fatal(err)
 	}
 	return peak.Load()
@@ -83,31 +110,31 @@ func TestABlockingCallNeverOverlapsHandlersAndAnAsyncCallDoes(t *testing.T) {
 	}
 }
 
+// A graph node function has no async form in 0.2.0; the function registered as asynchronous is a Tool with IsAsync, served by an agent run.
 func TestAHandlerRegisteredAsAsyncIsRefusedBeforeItRunsInABlockingCall(t *testing.T) {
 	var invoked atomic.Bool
-	handler := ish.ToolHandler{}.Asynchronous(func(_ string, _ any, _ *ish.Cancellation) func() (any, error) {
+	tool := echoTool(func(map[string]any) (any, error) {
 		invoked.Store(true)
-		return func() (any, error) { return nil, nil }
+		return "echoed", nil
 	})
-	request, _ := twoSteps()
-	workflow := workflowOf(t, open(t))
-	handlers := map[string]ish.ToolHandler{"probe": handler}
-	_, err := workflow.RunGraph(request, handlers, nil, nil)
+	tool.IsAsync = true
+	var calls atomic.Int64
+	agent := ish.Agent{Tools: []ish.Tool{tool}, ModelHandler: hostModel(&calls), ToolErrors: new(types.ToolErrorPolicyRaise)}
+	_, err := agent.Run("x")
 	if code := codeOf(t, err); code != "async_handler_in_sync_call" || invoked.Load() {
 		t.Fatalf("blocking call: code %s invoked %v", code, invoked.Load())
 	}
-	if _, err := workflowOf(t, open(t)).RunGraphAsync(request, handlers, nil, nil).Wait(); err != nil || !invoked.Load() {
+	calls.Store(0)
+	if _, err := agent.RunAsync("x").Wait(); err != nil || !invoked.Load() {
 		t.Fatalf("async call: %v invoked %v", err, invoked.Load())
 	}
 }
 
 func TestABlockingHandlerThatReturnsAFutureIsRefused(t *testing.T) {
-	client := open(t)
-	handler := ish.ToolHandler{}.Blocking(func(_ string, _ any, _ *ish.Cancellation) (any, error) {
-		return client.PersistenceCreateAsync(ish.PersistenceCreateRequest{}), nil
-	})
-	request, _ := twoSteps()
-	_, err := workflowOf(t, client).RunGraph(request, map[string]ish.ToolHandler{"probe": handler}, nil, nil)
+	probe := func(map[string]any, *ish.Cancellation) (any, error) {
+		return ish.Security.CheckDomainAsync("https://example.com", []string{"example.com"}), nil
+	}
+	_, err := runGraph(t, twoSteps(t), map[string]any{}, probe, nil, false)
 	if code := codeOf(t, err); code != "async_handler_in_sync_call" {
 		t.Fatalf("code %s", code)
 	}
@@ -118,7 +145,7 @@ func TestAHandlerPollsRustsCancelStateAndAnUncancelledCallSeesNone(t *testing.T)
 	for _, cancelled := range []bool{true, false} {
 		call := ish.NewCancellation()
 		var saw atomic.Bool
-		handler := ish.ToolHandler{}.Blocking(func(_ string, _ any, handlerCancellation *ish.Cancellation) (any, error) {
+		probe := func(_ map[string]any, handlerCancellation *ish.Cancellation) (any, error) {
 			if cancelled {
 				call.Cancel()
 				for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline) && !handlerCancellation.IsCancelled(); time.Sleep(time.Millisecond) {
@@ -128,9 +155,8 @@ func TestAHandlerPollsRustsCancelStateAndAnUncancelledCallSeesNone(t *testing.T)
 				saw.Store(true)
 			}
 			return nil, nil
-		})
-		request, _ := twoSteps()
-		_, err := workflowOf(t, open(t)).RunGraph(request, map[string]ish.ToolHandler{"probe": handler}, nil, call)
+		}
+		_, err := runGraph(t, twoSteps(t), map[string]any{}, probe, call, false)
 		if cancelled != saw.Load() {
 			t.Fatalf("cancelled=%v but the handler saw %v", cancelled, saw.Load())
 		}
@@ -145,7 +171,7 @@ func TestAHandlerPollsRustsCancelStateAndAnUncancelledCallSeesNone(t *testing.T)
 
 // A Cancellation owns one Rust token, released when it is collected.
 func TestACancellationsRustTokenIsReleasedWhenItIsCollected(t *testing.T) {
-	open(t)
+	load(t)
 	baseline := native.Loaded().TokenLiveCount()
 	for range 20 {
 		ish.NewCancellation().Cancel()

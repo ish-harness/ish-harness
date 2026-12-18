@@ -551,24 +551,29 @@ def fn_line(header: str, owner: str) -> str:
 
 def rust_api(src: Path = SOURCES["rust"][0]) -> list[str]:
     """One line per public declaration of the crate: the items `lib.rs` re-exports and their public members."""
-    lib = rust_clean((src / "lib.rs").read_text(encoding="utf-8"))
-    exports: dict[str, set | None] = {}  # module -> exported names (None: all)
+    raw = (src / "lib.rs").read_text(encoding="utf-8")
+    hidden = set(re.findall(r"#\[doc\(hidden\)\]\s*pub mod (\w+)", raw))  # not part of the public API (the conformance runner's typed calls)
+    lib = rust_clean(raw)
+    exports: list[tuple[str, set | None, str]] = []  # (module, exported names (None: all), namespace prefix of the names)
     for header, body in rust_items(lib):
         m = re.match(r"^pub use (\w+)::(\*|\w+)?$", header)
         if m:  # `pub use module::*`, `pub use module::Name`, `pub use module::{A, B}`
             names = None if m.group(2) == "*" else {n.strip() for n in (body if m.group(2) is None else m.group(2)).split(",")}
-            exports[m.group(1)] = names
+            exports.append((m.group(1), names, ""))
+        pm = re.match(r"^pub mod (\w+)$", header)
+        if pm and pm.group(1) not in hidden:  # `pub mod types;`: every public item of the module, under `ish.types.`
+            exports.append((pm.group(1), None, pm.group(1) + "."))
     out: set[str] = set()
     pending_impls = []
     public_types: set[str] = set()
-    for module, names in exports.items():
+    for module, names, ns in exports:
         text = rust_clean((src / f"{module}.rs").read_text(encoding="utf-8"))
         for header, body in rust_items(text):
             has_default = header.startswith("@default ")
             if has_default:
                 header = header[len("@default "):]
             if header.startswith("impl"):
-                pending_impls.append((header, body))
+                pending_impls.append((header, body, ns))
                 continue
             m = RUST_ITEM.match(header)
             if not m:
@@ -579,17 +584,18 @@ def rust_api(src: Path = SOURCES["rust"][0]) -> list[str]:
                 path = u.group(1) + ("::" + u.group(2) if u.group(2) else "")
                 name = u.group(3) or path.split("::")[-1]
                 if names is None or name in names:
-                    out.add(f"type ish.{name} = {path}")
+                    out.add(f"type ish.{ns}{name} = {path}")
                 continue
             if kind == "fn":
                 name = re.match(r"^pub (?:async )?fn (\w+)", header).group(1)
                 if names is None or name in names:
-                    out.add(fn_line(header, ""))
+                    out.add(fn_line(header, ns.rstrip(".")))
                 continue
             nm = re.match(rf"^pub {kind} (\w+)", header)
             name = nm.group(1)
             if names is not None and name not in names:
                 continue
+            name = ns + name
             rest = header[nm.end():]
             if kind == "struct":
                 public_types.add(name)
@@ -619,9 +625,13 @@ def rust_api(src: Path = SOURCES["rust"][0]) -> list[str]:
                 out.add(f"type ish.{name}{rest}")
             elif kind in ("const", "static"):
                 out.add(f"const ish.{name}{rest.split(' = ')[0]}")
-    for header, body in pending_impls:
-        im = re.match(r"^impl (\w+)$", header)  # inherent impls only; trait impls are the trait's API
+    for header, body, ns in pending_impls:
+        im = re.match(r"^impl (\w+)$", header)
+        if im:
+            im = re.match(r"^impl (.+)$", f"impl {ns}{im.group(1)}")  # inherent impls only; trait impls are the trait's API
         tm = re.match(r"^impl ([\w:]+) for (\w+)$", header)
+        if tm:
+            tm = re.match(r"^impl (.+) for (.+)$", f"impl {tm.group(1)} for {ns}{tm.group(2)}")
         if tm and tm.group(2) in public_types and tm.group(1) == "Default":
             out.add(f"impl ish.{tm.group(2)}: Default")
             continue
@@ -656,7 +666,7 @@ def extract(lang: str) -> list[str]:
         if not base.is_dir():
             continue
         for path in sorted(base.rglob(EXT[lang])):
-            if any(part in ("bin", "obj", "tests", "conformance") for part in path.relative_to(ROOT).parts):
+            if any(part in ("bin", "obj", "tests", "conformance") for part in path.relative_to(ROOT).parts) or (lang == "java" and "internal" in path.relative_to(base).parts):
                 continue
             if path.name.endswith("_test.go"):  # a Go test file is not part of the package's API
                 continue

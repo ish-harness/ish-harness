@@ -449,7 +449,7 @@ impl BlobTable {
         }
     }
 
-    /// Legacy compatibility clear() - clears in-memory cache
+    /// Forgets the index and the cache but keeps the files on disk. Internal: the public clear is `purge_all`.
     pub fn clear(&self) {
         self.clear_cache();
         self.metadata.clear();

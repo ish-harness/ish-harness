@@ -824,7 +824,21 @@ pub(super) fn dispatch(
                 )));
             }
             let mut start = serde_json::Map::new();
-            for field in own.iter().chain(
+            // The command is one string, split into words as a shell would (the design's `command="npx -y server"`).
+            if transport == "stdio" {
+                let line = args["command"].as_str().ok_or_else(|| {
+                    super::invalid_argument("mcp.transport.start command must be a string")
+                })?;
+                let words = super::agent_definition::command_words(line)
+                    .map_err(super::invalid_argument)?;
+                if words.is_empty() {
+                    return Err(super::invalid_argument(
+                        "mcp.transport.start command must not be empty",
+                    ));
+                }
+                start.insert("command".into(), json!(words));
+            }
+            for field in own.iter().filter(|field| **field != "command").chain(
                 [
                     "timeout",
                     "client_name",

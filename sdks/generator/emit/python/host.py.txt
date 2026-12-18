@@ -1,0 +1,84 @@
+"""Calls that hand host functions to Rust: operations that name handlers, completion entry points with a callback, graph runs, entry classes
+(Fleet, HttpServer) and the persistence connector.
+
+Every function is a plain callable; it is wrapped into the internal route of its signature here. Rust names the callback it wants; the SDK serves it.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Callable, Mapping
+
+
+def host_routes(owner: Any, params: dict[str, Any], host: dict[str, Any], shape: dict[str, Any]) -> tuple[dict[str, Route], Route | None]:
+    """The routes of the functions one call was given by callback name, and the route that serves every other name."""
+    routes: dict[str, Route] = {}
+    fallback: Route | None = None
+    for key, (name, signature) in shape["functions"].items():
+        function = host.get(key)
+        if function is not None:
+            route = function_route(signature, function, is_async_function(function))
+            if name is None:
+                fallback = route
+            else:
+                routes[name] = route
+    given = None if shape["tools"] is None else host[shape["tools"]]
+    if given is not None:
+        for item in given:
+            routes[item.name] = item_route(item)
+    stored = owner if shape["owner_functions"] else None if shape["graph"] is None else params[shape["graph"]]
+    if stored is not None:
+        for name, function in stored._functions.items():
+            routes[name] = function_route("tool", function, is_async_function(function))
+    return routes, fallback
+
+
+def host_send(owner: Any, operation: str, params: dict[str, Any], options: Mapping[str, object], host: dict[str, Any], shape: dict[str, Any], cancel: Cancellation | None, loop: Any) -> Any:
+    """The data of Rust's answer to one call that serves host functions."""
+    request = built_request(owner, params, options, shape)
+    routes, fallback = host_routes(owner, params, host, shape)
+    via = shape["via"]
+    if via == "store":
+        owner._functions[options.get("handler") or params[shape["stored"]]] = host["function"]
+        return native_call(operation, encode(request))
+    primary = request.get(shape["by"]) if shape["by"] and fallback is not None else None
+    names = ([] if primary is None else [primary]) + list(routes)
+    register = shape["register"]
+    if via == "handlers":
+        if register is not None:
+            request[register] = names
+        return run_call(_ops.CALL_WITH_HANDLERS, {"operation": operation, "payload": request}, None, routes, cancel, loop)
+    if register is not None and (fallback is None or via in ("callback", "graph")):
+        request[register] = names
+    return run_call(operation + "_completion" if shape["completion"] is None else shape["completion"], request, fallback, routes, cancel, loop)
+
+
+def call_host(owner: Any, operation: str, params: dict[str, Any], options: Mapping[str, object], host: dict[str, Any], response: Any, **shape: Any) -> Any:
+    """Sends a call that serves host functions and decodes Rust's answer as `response`."""
+    return decode(response, host_send(owner, operation, params, options, host, shape, host.get("cancellation"), None))
+
+
+async def call_host_async(owner: Any, operation: str, params: dict[str, Any], options: Mapping[str, object], host: dict[str, Any], response: Any, **shape: Any) -> Any:
+    """The async version of `call_host`: on a worker thread; cancelling the task cancels Rust."""
+    return decode(response, await offload(host.get("cancellation"), host_send, owner, operation, params, options, host, shape))
+
+
+def open_entry(owner: Object, entry: str, members: dict[str, Any], response: Any, items: str, wire: str, closed: str, unlisted: tuple[str, ...] = ()) -> None:
+    """The creator of Fleet and HttpServer: the members' functions are served until Rust's closed notice; the request names them under `wire`."""
+    served = members[items]
+    request = wire_members({name: value for name, value in members.items() if name != items}, {})
+    request[wire] = [item.name for item in served if item.name not in unlisted]
+    data, session = open_call(entry, request, None, {item.name: item_route(item) for item in served}, (closed,))
+    created = adopt(response, data, session)
+    owner._own(created_handle(data), created)
+
+
+def open_store(alternative: dict[str, Any], members: dict[str, Any], plain: dict[str, Any], renames: dict[str, str]) -> tuple[Any, Any]:
+    """The storage creator of Persistence: the records are the host's, the storage function serves every storage operation until Rust's
+    closed notice releases it."""
+    storage, finish = members["storage"], members.get("storage_close")
+    session = Session({"__ish_storage": function_route("storage", storage, is_async_function(storage))}, None, None, (alternative["closed"],), True)
+    if finish is not None:
+        route = function_route("storage_close", finish, is_async_function(finish))
+        session.on_closed = lambda: settle_sync(route("", None, Cancellation(), 0))
+    data = open_retained(alternative["entry"], encode(wire_members(plain, renames)), session)
+    return data, adopt(alternative["response"], data, session)

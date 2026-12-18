@@ -447,7 +447,9 @@ fn test_trace_context_json_abi_operations() {
 
     let child: Value = serde_json::from_str(&ish_invoke_json(
         "trace.context.child",
-        &format!(r#"{{"traceparent":"{traceparent}","child_span_id":"b7ad6b7169203331"}}"#),
+        &format!(
+            r#"{{"parent":{{"traceparent":"{traceparent}"}},"child_span_id":"b7ad6b7169203331"}}"#
+        ),
     ))
     .unwrap();
     assert_eq!(child["ok"], true);

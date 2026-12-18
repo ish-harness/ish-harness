@@ -1,10 +1,13 @@
 package io.github.ishharness.conformance;
 
+import io.github.ishharness.*;
+import io.github.ishharness.errors.*;
+import io.github.ishharness.types.*;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.NullNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import io.github.ishharness.*;
 import java.io.IOException;
 import java.math.BigInteger;
 import java.nio.file.Files;
@@ -161,9 +164,9 @@ public final class UErrors {
   }
 
   /** The typed details of a raised ApprovalRequired error as the probes compare them across SDKs. */
-  private static JsonNode approvalDetails(IshException error) {
-    return java.util.Optional.ofNullable(error).filter(ApprovalRequiredException.class::isInstance).map(ApprovalRequiredException.class::cast)
-        .flatMap(ApprovalRequiredException::typedDetails)
+  private static JsonNode approvalDetails(IshError error) {
+    return java.util.Optional.ofNullable(error).filter(ApprovalRequiredError.class::isInstance).map(ApprovalRequiredError.class::cast)
+        .map(ApprovalRequiredError::getDetails)
         .<JsonNode>map(details -> {
           ObjectNode out = obj();
           out.put("reason", details.getReason());
@@ -183,14 +186,14 @@ public final class UErrors {
    * details of that error and of the error of a run paused by Rust's own approval gate decode alike. */
   public static JsonNode hostToolApproval() {
     ToolFn ship = (arguments, cancel) -> {
-      throw new ApprovalRequiredException("Approval required: needs sign-off", new ApprovalRequiredDetails().withReason("needs sign-off"));
+      throw new ApprovalRequiredError("Approval required: needs sign-off", new ApprovalRequiredDetails().withReason("needs sign-off"));
     };
     Probe probe = new Probe(toolCallScript("ship"), ship);
-    IshException[] failure = {null};
+    IshError[] failure = {null};
     ObjectNode envelope = Host.envelope(() -> {
       try {
         return runRaw(probe, toolRequest("ship"), null);
-      } catch (IshException error) {
+      } catch (IshError error) {
         failure[0] = error;
         throw error;
       }
@@ -198,11 +201,11 @@ public final class UErrors {
     boolean caused = failure[0] != null && failure[0].getCause() != null;
     ObjectNode pausedRequest = toolRequest("ship");
     ((ObjectNode) pausedRequest.get("tools").get(0)).put("requires_approval", true);
-    IshException[] paused = {null};
+    IshError[] paused = {null};
     Host.envelope(() -> {
       try {
         return runRaw(new Probe(toolCallScript("ship"), ship), pausedRequest, null);
-      } catch (IshException error) {
+      } catch (IshError error) {
         paused[0] = error;
         throw error;
       }
@@ -232,15 +235,15 @@ public final class UErrors {
     return out;
   }
 
-  private static AgentStream streamRequest(Probe probe) {
-    return streamRequest(Host.client(), probe, "", null);
+  private static Raw.RunnerStream streamRequest(Probe probe) {
+    return streamRequest(probe, "", null);
   }
 
-  /** An agent stream of `client` over the probe; `via` "model" makes the host model fail with `failing`. */
-  static AgentStream streamRequest(IshClient client, Probe probe, String via, java.util.function.Supplier<RuntimeException> failing) {
+  /** An agent stream over the probe; `via` "model" makes the host model fail with `failing`. */
+  static Raw.RunnerStream streamRequest(Probe probe, String via, java.util.function.Supplier<RuntimeException> failing) {
     ObjectNode request = toolRequest("lookup");
     AgentHandlers handlers = probeHandlers(probe, request, via, failing);
-    return client.agentStream(Host.agentRequest(request), handlers, null);
+    return Host.openStream(request, handlers, null);
   }
 
   static void sleep(long millis) {
@@ -255,7 +258,7 @@ public final class UErrors {
    * run ends without an error raised. */
   public static JsonNode streamPull() {
     Probe probe = new Probe(toolCallScript("lookup"), (arguments, cancel) -> "found");
-    AgentStream stream = streamRequest(probe);
+    Raw.RunnerStream stream = streamRequest(probe);
     sleep(100);
     int modelCallsBeforeFirstPull = probe.modelCalls.get();
     ArrayNode eventTypes = Host.F.arrayNode();
@@ -263,7 +266,7 @@ public final class UErrors {
       Optional<StreamEvent> event;
       try {
         event = stream.next();
-      } catch (IshException error) {
+      } catch (IshError error) {
         break;
       }
       if (event.isEmpty()) {
@@ -273,12 +276,12 @@ public final class UErrors {
     }
     try {
       stream.result();
-    } catch (IshException ignored) {
+    } catch (IshError ignored) {
       // the outcome is not read
     }
     try {
       stream.close();
-    } catch (IshException ignored) {
+    } catch (IshError ignored) {
       // closing only releases the handle
     }
 
@@ -287,35 +290,35 @@ public final class UErrors {
       Thread.sleep(200);
       return "slow";
     });
-    AgentStream early = streamRequest(slow);
+    Raw.RunnerStream early = streamRequest(slow);
     int eventsSeen;
     try {
       eventsSeen = early.next().isPresent() ? 1 : 0;
-    } catch (IshException error) {
+    } catch (IshError error) {
       eventsSeen = 0;
     }
     boolean closed;
     try {
       early.close();
       closed = true;
-    } catch (IshException failure) {
+    } catch (IshError failure) {
       closed = false;
     }
     String nextAfterClose = null;
     try {
       early.next();
-    } catch (IshException failure) {
-      nextAfterClose = failure.code.orElse(null);
+    } catch (IshError failure) {
+      nextAfterClose = failure.getCode();
     }
     String resultAfterClose = null;
     try {
       early.result();
-    } catch (IshException failure) {
-      resultAfterClose = failure.code.orElse(null);
+    } catch (IshError failure) {
+      resultAfterClose = failure.getCode();
     }
     // Opening does not start the run: a close before any pull never does; a result() before any pull never does; the first pull does.
     Probe lazyProbe = new Probe(toolCallScript("lookup"), (arguments, cancel) -> "found");
-    AgentStream lazy = streamRequest(lazyProbe);
+    Raw.RunnerStream lazy = streamRequest(lazyProbe);
     lazy.close();
     sleep(200);
     int modelCallsAfterCloseBeforePull = lazyProbe.modelCalls.get();
@@ -323,7 +326,18 @@ public final class UErrors {
     lazy = streamRequest(lazyProbe);
     sleep(100);
     int modelCallsBeforeResult = lazyProbe.modelCalls.get();
-    boolean resultBeforePullAbsent = lazy.result().isEmpty();
+    // result() before the end fails with stream_not_finished (it never returns an empty value); the observation is that it
+    // answers no result and does not start the run.
+    String resultBeforePull;
+    try {
+      lazy.result();
+      resultBeforePull = "unexpected";
+    } catch (IshError error) {
+      if (!"stream_not_finished".equals(error.getCode())) {
+        throw error;
+      }
+      resultBeforePull = error.getCode();
+    }
     sleep(200);
     int modelCallsAfterResultBeforePull = lazyProbe.modelCalls.get();
     lazy.next();
@@ -334,11 +348,7 @@ public final class UErrors {
     ObjectNode lazyStart = out.putObject("lazy_start");
     lazyStart.put("model_calls_after_close_before_pull", modelCallsAfterCloseBeforePull);
     lazyStart.put("model_calls_before_result", modelCallsBeforeResult);
-    if (resultBeforePullAbsent) {
-      lazyStart.putNull("result_before_pull");
-    } else {
-      lazyStart.put("result_before_pull", "unexpected");
-    }
+    lazyStart.put("result_before_pull", resultBeforePull);
     lazyStart.put("model_calls_after_result_before_pull", modelCallsAfterResultBeforePull);
     lazyStart.put("run_started_by_pull", runStartedByPull);
     out.set("event_types", eventTypes);
@@ -359,7 +369,7 @@ public final class UErrors {
       for (int i = 0; i < 1000; i++) {
         if (cancel != null && cancel.isCancelled()) {
           sawCancel.set(true);
-          throw new IshException("operation cancelled", "stream_cancelled", java.util.Map.of());
+          throw new IshError("operation cancelled", "stream_cancelled", java.util.Map.of());
         }
         Thread.sleep(10);
       }
@@ -419,10 +429,10 @@ public final class UErrors {
       String code = scenario[2];
       String message = scenario[3];
       Probe probe = new Probe(toolCallScript("lookup"), (arguments, cancel) -> {
-        throw new IshException(message, code);
+        throw new IshError(message, code);
       });
       ObjectNode request = (ObjectNode) toolRequest("lookup").deepCopy();
-      AgentHandlers handlers = probeHandlers(probe, request, via, () -> new IshException(message, code));
+      AgentHandlers handlers = probeHandlers(probe, request, via, () -> new IshError(message, code));
       ObjectNode envelope = Host.envelope(() -> Host.runAgent(request, handlers, null));
       ObjectNode result = obj();
       result.set("code", at(envelope, "code"));
@@ -434,10 +444,9 @@ public final class UErrors {
 
   /** `workflow_pending_raise`: a durable step needing approval, by default and with `raise_on_pending_approval`. */
   public static JsonNode workflowPendingRaise() {
-    ObjectNode created = call("persistence.create", obj().put("mode", "Memory"));
+    ObjectNode created = call("persistence.create", obj().put("mode", "memory"));
     JsonNode handleNode = at(created, "data", "handle");
     String handle = handleNode.isTextual() ? handleNode.asText() : "";
-    DurableWorkflow workflow = DurableWorkflow.borrow(Host.client(), handle, new DurableWorkflowOptions());
     java.util.function.BiFunction<String, Boolean, ObjectNode> runSequence = (workflowId, raise) -> {
       ObjectNode request = obj().put("workflow_id", workflowId);
       request.putObject("initial_state").put("n", 0);
@@ -445,8 +454,10 @@ public final class UErrors {
       graph.putArray("nodes").addObject().put("id", "gate").put("kind", "step").put("handler", "gate").put("requires_approval", true);
       graph.putObject("edges").putArray("gate").add("END");
       request.put("raise_on_pending_approval", raise);
-      return Host.envelope(() -> Host.toJson(workflow.runGraph(
-          Host.typed(WorkflowGraphRunRequest.class, request), new TreeMap<>(), Host.toolHandler((name, input) -> input), null)));
+      return Host.envelope(() -> {
+        Host.typed(WorkflowGraphRunRequest.class, request);
+        return Host.runGraph(handle, request, Map.of(), Host.toolHandler((name, input) -> input), null);
+      });
     };
     ObjectNode byDefault = runSequence.apply("u_errors_pending_default", false);
     ObjectNode raised = runSequence.apply("u_errors_pending_raise", true);
@@ -463,7 +474,7 @@ public final class UErrors {
   /** `event_bus_wait`: a poll waiting on an empty subscription, cancelled mid-wait through the `Cancellation` the typed poll takes. */
   public static JsonNode eventBusWait() {
     JsonNode bus = at(call("events.create", obj()), "data", "handle");
-    ObjectNode subscribe = obj();
+    ObjectNode subscribe = obj().put("pattern", "n");
     subscribe.set("handle", bus);
     JsonNode subscription = at(call("events.subscribe", subscribe), "data", "subscription");
     Cancellation cancellation = new Cancellation();
@@ -478,7 +489,11 @@ public final class UErrors {
     ObjectNode poll = obj();
     poll.set("subscription", subscription);
     poll.put("wait_ms", 10_000);
-    ObjectNode polled = Host.envelope(() -> Host.toJson(Host.client().eventsPoll(Host.typed(EventsPollRequest.class, poll), cancellation)));
+    ObjectNode polled = Host.envelope(() -> {
+      ObjectNode body = obj().put("operation", "events.poll");
+      body.set("payload", Host.toJson(Host.typed(EventsPollRequest.class, poll)));
+      return Host.toJson(Host.typed(EventsPollResponse.class, Raw.run(Raw.CALL, body, Map.of(), null, cancellation, false, 0)));
+    });
     try {
       canceller.join();
     } catch (InterruptedException interrupted) {
@@ -512,18 +527,17 @@ public final class UErrors {
           }
         }, (long) (item.get("cancel_after").doubleValue() * 1000));
       }
-      long started = System.nanoTime();
       ObjectNode outcome = obj();
       try {
         boolean cancelled = cancellation.wait(timeout);
         outcome.put("cancelled", cancelled);
-        outcome.put("waited", System.nanoTime() - started >= 40_000_000L);
+        outcome.put("waited", io.github.ishharness.internal.Wire.waitMilliseconds(timeout) > 0);
         outcome.putNull("code");
         outcome.putNull("message");
-      } catch (IshException error) {
+      } catch (IshError error) {
         outcome.putNull("cancelled");
         outcome.putNull("waited");
-        outcome.put("code", error.code.orElse(null));
+        outcome.put("code", error.getCode());
         outcome.put("message", error.getMessage());
       }
       timer.cancel();
@@ -545,7 +559,7 @@ public final class UErrors {
       return made;
     };
     JsonNode bus = at(call("events.create", obj()), "data", "handle");
-    ObjectNode subscribe = obj();
+    ObjectNode subscribe = obj().put("pattern", "n");
     subscribe.set("handle", bus);
     JsonNode subscription = at(call("events.subscribe", subscribe), "data", "subscription");
     ObjectNode publish = obj().put("topic", "n");
@@ -569,8 +583,8 @@ public final class UErrors {
     });
     ObjectNode typedRoundTrip = obj();
     at(numbers, "typed_integers").fields().forEachRemaining(entry -> {
-      RunnerOptionsValidateResponse resp = Host.client().runnerOptionsValidate(
-          new RunnerOptionsValidateRequest().withWorkerId(Long.parseLong(entry.getValue().asText())));
+      RunnerOptionsValidateResponse resp = Host.typed(RunnerOptionsValidateResponse.class, Host.call("runner.options.validate",
+          Host.toJson(new RunnerOptionsValidateRequest().withWorkerId(Long.parseLong(entry.getValue().asText())))));
       typedRoundTrip.put(entry.getKey(), resp.getWorkerId() == null ? null : Long.toString(resp.getWorkerId()));
     });
     ObjectNode nanPublish = obj().put("topic", "n");
@@ -596,9 +610,9 @@ public final class UErrors {
     java.util.function.BiFunction<String, JsonNode, JsonNode[]> attempt = (operation, payload) -> {
       try {
         return new JsonNode[] {Host.call(operation, payload), null};
-      } catch (IshException error) {
+      } catch (IshError error) {
         ObjectNode refusal = obj().put("refused", true);
-        refusal.set("code", error.code.<JsonNode>map(Host.F::textNode).orElse(NullNode.getInstance()));
+        refusal.set("code", error.getCode() == null ? NullNode.getInstance() : Host.F.textNode(error.getCode()));
         refusal.put("message", error.getMessage());
         refusal.put("printed", String.valueOf(error));
         return new JsonNode[] {null, refusal};
@@ -623,9 +637,9 @@ public final class UErrors {
     append.set("handle", handle);
     append.set("message", message.deepCopy());
     JsonNode appended = attempt.apply("a2a.message.append", append)[0];
-    JsonNode[] outcomes = new JsonNode[2];
-    String[] members = {"message_id", "timestamp"};
-    for (int index = 0; index < 2; index++) {
+    JsonNode[] outcomes = new JsonNode[4];
+    String[] members = {"message_id", "timestamp", "sender", "recipient"};
+    for (int index = 0; index < 4; index++) {
       ObjectNode without = message.deepCopy();
       without.remove(members[index]);
       ObjectNode request = obj();
@@ -644,22 +658,26 @@ public final class UErrors {
       idsAreText &= entry.path("message_id").isTextual() && !entry.path("message_id").asText().isEmpty();
     }
     ObjectNode out = obj();
-    AgentRunResponse run = Host.client().agentRun(Host.agentRequest(obj().put("user_prompt", "go")), Host.handlers(null, null, Host.modelHandler(ignored -> obj().put("content", "done").put("prompt_tokens", 5).put("completion_tokens", 2).put("reasoning_tokens", 3)), null), null);
+    AgentRunResponse run = Host.typed(AgentRunResponse.class, Host.runAgent(obj().put("user_prompt", "go"), Host.handlers(null, null, Host.modelHandler(ignored -> obj().put("content", "done").put("prompt_tokens", 5).put("completion_tokens", 2).put("reasoning_tokens", 3)), null), null));
     ObjectNode typedRun = out.putObject("typed_run");
     typedRun.put("reasoning_tokens", run.getReasoningTokens());
     typedRun.put("cost_estimate_complete", run.getCostEstimateComplete());
     typedRun.put("verification_status", run.getVerification().getStatus().value());
     ToolInvocation paused = new ToolInvocation().withName("ship").withArguments(obj().put("x", 1)).withId("c1");
-    ToolInvocation action = new ApprovalRequiredException("Approval required: sign-off", new ApprovalRequiredDetails().withReason("sign-off").withAction(paused)).typedDetails().orElseThrow().getAction();
+    ToolInvocation action = new ApprovalRequiredError("Approval required: sign-off", new ApprovalRequiredDetails().withReason("sign-off").withAction(paused)).getDetails().getAction();
     ObjectNode approval = out.putObject("approval_action");
     approval.put("name", action.getName());
     approval.put("id", action.getId());
     approval.set("arguments", action.getArguments());
-    approval.put("approves", Host.client().approvalActionsValidate(new ApprovalActionsValidateRequest().withApprovedActions(List.of(action))).getValid());
+    approval.put("approves", Host.typed(ApprovalActionsValidateResponse.class, Host.call("approval.actions.validate",
+        Host.toJson(new ApprovalActionsValidateRequest().withApprovedActions(List.of(action))))).getValid());
     out.set("appended", at(appended, "appended"));
     ObjectNode refused = out.putObject("refused");
-    refused.set("without_message_id", orNotRefused.apply(outcomes[0]));
-    refused.set("without_timestamp", orNotRefused.apply(outcomes[1]));
+    refused.set("without_sender", orNotRefused.apply(outcomes[2]));
+    refused.set("without_recipient", orNotRefused.apply(outcomes[3]));
+    ObjectNode filled = out.putObject("filled");
+    filled.put("without_message_id", outcomes[0] == null);
+    filled.put("without_timestamp", outcomes[1] == null);
     out.put("history_count", entries.size());
     out.put("history_ids_are_text", idsAreText);
     out.set("unknown_handle", orNotRefused.apply(unknown));

@@ -11,8 +11,8 @@
   "behavioral_authority": "Rust runtime and C ABI; SDKs are adapters",
   "scope_rule": "Portable contract rows must pass the same differential fixture in all six SDKs (Rust, Python, TypeScript, C#, Java, and Go). Host extensions and transport boundaries are documented separately and are not silently treated as portable parity.",
   "abi_inventory": {
-    "abi_version": "4.0",
-    "operation_count": 491,
+    "abi_version": "5.0",
+    "operation_count": 484,
     "operation_manifest": [
       "a2a.clear",
       "a2a.create",
@@ -150,7 +150,6 @@
       "cycle_detector.create",
       "cycle_detector.history",
       "cycle_detector.record",
-      "cycle_detector.record_event",
       "data.blob.cache_stats",
       "data.blob.clear",
       "data.blob.clear_cache",
@@ -161,7 +160,6 @@
       "data.blob.len",
       "data.blob.metadata",
       "data.blob.path",
-      "data.blob.purge",
       "data.blob.store",
       "data.object.clear",
       "data.object.contains",
@@ -221,10 +219,6 @@
       "events.create",
       "events.durable_mailbox.ack",
       "events.durable_mailbox.claim",
-      "events.durable_mailbox.open",
-      "events.durable_mailbox.pop",
-      "events.durable_mailbox.send",
-      "events.durable_mailbox.stats",
       "events.failures",
       "events.history",
       "events.inbox",
@@ -325,7 +319,6 @@
       "permissions.check_tool_call",
       "permissions.create",
       "permissions.describe",
-      "permissions.explain_file_tool",
       "persistence.argument.check",
       "persistence.await_durable_ack",
       "persistence.create",
@@ -524,9 +517,9 @@
         "crates/ish-core/src/ffi/async_jobs.rs",
         "crates/ish-data-plane/src/protocols/async_jobs.rs",
         "sdks/typescript/src/index.ts",
-        "sdks/go/ish/client.go",
-        "sdks/csharp/ish/IshClient.g.cs",
-        "sdks/java/src/main/java/io/github/ishharness/AsyncDelegationFleet.java"
+        "sdks/go/ish/classes.go",
+        "sdks/csharp/ish/Classes.g.cs",
+        "sdks/java/src/main/java/io/github/ishharness/Fleet.java"
       ]
     },
     {
@@ -759,9 +752,9 @@
       "contract_ids": [],
       "scope": "host-specific",
       "source_files": [
-        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+        "sdks/java/src/main/java/io/github/ishharness/Ish.java",
         "sdks/java/conformance/src/io/github/ishharness/conformance/ConformanceRunner.java",
-        "sdks/go/ish/client.go"
+        "sdks/go/ish/classes.go"
       ]
     },
     {
@@ -787,13 +780,13 @@
       "source_files": [
         "crates/ish-core/src/ffi.rs",
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/ish/IshClient.g.cs",
-        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+        "sdks/csharp/ish/Classes.g.cs",
+        "sdks/java/src/main/java/io/github/ishharness/Ish.java",
         "sdks/conformance/runners/python.py",
         "sdks/conformance/runners/typescript.mjs",
         "sdks/csharp/conformance/Program.cs",
         "sdks/java/conformance/src/io/github/ishharness/conformance/ConformanceRunner.java",
-        "sdks/go/ish/client.go",
+        "sdks/go/ish/classes.go",
         "sdks/go/cmd/conformance/main.go"
       ],
       "contract_ids": []
@@ -810,9 +803,9 @@
       "scope": "host-specific",
       "source_files": [
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/ish/IshClient.g.cs",
-        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
-        "sdks/go/ish/client.go"
+        "sdks/csharp/ish/Classes.g.cs",
+        "sdks/java/src/main/java/io/github/ishharness/Ish.java",
+        "sdks/go/ish/classes.go"
       ]
     },
     {
@@ -828,9 +821,9 @@
       "contract_ids": [],
       "scope": "host-specific",
       "source_files": [
-        "sdks/csharp/ish/IshClient.g.cs",
-        "sdks/go/ish/client.go",
-        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+        "sdks/csharp/ish/Classes.g.cs",
+        "sdks/go/ish/classes.go",
+        "sdks/java/src/main/java/io/github/ishharness/Ish.java",
         "sdks/typescript/src/index.ts"
       ]
     },
@@ -846,9 +839,9 @@
       "source_files": [
         "sdks/python/src/ish/facades.py",
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/ish/IshClient.g.cs",
-        "sdks/java/src/main/java/io/github/ishharness/EvaluationClient.java",
-        "sdks/go/ish/client.go"
+        "sdks/csharp/ish/Classes.g.cs",
+        "sdks/java/src/main/java/io/github/ishharness/Evaluation.java",
+        "sdks/go/ish/classes.go"
       ]
     },
     {
@@ -862,9 +855,9 @@
       "scope": "host-specific",
       "source_files": [
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/ish/IshClient.g.cs",
-        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
-        "sdks/go/ish/client.go"
+        "sdks/csharp/ish/Classes.g.cs",
+        "sdks/java/src/main/java/io/github/ishharness/Ish.java",
+        "sdks/go/ish/classes.go"
       ]
     },
     {
@@ -880,9 +873,9 @@
         "crates/ish-caps/src/os_sandbox.rs",
         "crates/ish-core/src/ffi/sandbox_fs.rs",
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/ish/IshClient.g.cs",
+        "sdks/csharp/ish/Classes.g.cs",
         "sdks/java/src/main/java/io/github/ishharness/Sandbox.java",
-        "sdks/go/ish/client.go"
+        "sdks/go/ish/classes.go"
       ]
     },
     {
@@ -899,9 +892,9 @@
       "scope": "host-specific",
       "source_files": [
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/ish/IshClient.g.cs",
-        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
-        "sdks/go/ish/client.go"
+        "sdks/csharp/ish/Classes.g.cs",
+        "sdks/java/src/main/java/io/github/ishharness/Ish.java",
+        "sdks/go/ish/classes.go"
       ]
     },
     {
@@ -917,8 +910,8 @@
       "source_files": [
         "sdks/python/src/ish/facades.py",
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/ish/IshClient.g.cs",
-        "sdks/go/ish/client.go"
+        "sdks/csharp/ish/Classes.g.cs",
+        "sdks/go/ish/classes.go"
       ]
     },
     {
@@ -934,13 +927,13 @@
       "scope": "host-specific",
       "source_files": [
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/ish/IshClient.g.cs",
-        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+        "sdks/csharp/ish/Classes.g.cs",
+        "sdks/java/src/main/java/io/github/ishharness/Ish.java",
         "sdks/conformance/runners/python.py",
         "sdks/conformance/runners/typescript.mjs",
         "sdks/csharp/conformance/Program.cs",
         "sdks/java/conformance/src/io/github/ishharness/conformance/ConformanceRunner.java",
-        "sdks/go/ish/client.go",
+        "sdks/go/ish/classes.go",
         "sdks/go/cmd/conformance/main.go"
       ],
       "contract_ids": []
@@ -959,9 +952,9 @@
       "source_files": [
         "sdks/python/src/ish/facades.py",
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/ish/IshClient.g.cs",
-        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
-        "sdks/go/ish/client.go",
+        "sdks/csharp/ish/Classes.g.cs",
+        "sdks/java/src/main/java/io/github/ishharness/Ish.java",
+        "sdks/go/ish/classes.go",
         "crates/ish-core/src/ffi.rs",
         "crates/ish-core/src/ffi/handles.rs"
       ]
@@ -978,9 +971,9 @@
       "scope": "host-specific",
       "source_files": [
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/ish/IshClient.g.cs",
-        "sdks/java/src/main/java/io/github/ishharness/PersistenceStore.java",
-        "sdks/go/ish/client.go"
+        "sdks/csharp/ish/Classes.g.cs",
+        "sdks/java/src/main/java/io/github/ishharness/Persistence.java",
+        "sdks/go/ish/classes.go"
       ]
     },
     {
@@ -994,9 +987,9 @@
       "scope": "host-specific",
       "source_files": [
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/ish/IshClient.g.cs",
-        "sdks/java/src/main/java/io/github/ishharness/PersistenceStore.java",
-        "sdks/go/ish/client.go"
+        "sdks/csharp/ish/Classes.g.cs",
+        "sdks/java/src/main/java/io/github/ishharness/Persistence.java",
+        "sdks/go/ish/classes.go"
       ],
       "contract_ids": []
     },
@@ -1011,10 +1004,10 @@
       "scope": "host-specific",
       "source_files": [
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/ish/IshClient.g.cs",
-        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+        "sdks/csharp/ish/Classes.g.cs",
+        "sdks/java/src/main/java/io/github/ishharness/Ish.java",
         "sdks/java/src/main/java/io/github/ishharness/McpServer.java",
-        "sdks/go/ish/client.go"
+        "sdks/go/ish/classes.go"
       ]
     },
     {
@@ -1030,9 +1023,9 @@
       "scope": "host-specific",
       "source_files": [
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/ish/IshClient.g.cs",
-        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
-        "sdks/go/ish/client.go"
+        "sdks/csharp/ish/Classes.g.cs",
+        "sdks/java/src/main/java/io/github/ishharness/Ish.java",
+        "sdks/go/ish/classes.go"
       ]
     },
     {
@@ -1080,9 +1073,9 @@
       "scope": "host-specific",
       "source_files": [
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/ish/IshClient.g.cs",
-        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
-        "sdks/go/ish/client.go"
+        "sdks/csharp/ish/Classes.g.cs",
+        "sdks/java/src/main/java/io/github/ishharness/Ish.java",
+        "sdks/go/ish/classes.go"
       ]
     },
     {
@@ -1099,9 +1092,9 @@
       "scope": "host-specific",
       "source_files": [
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/ish/IshClient.g.cs",
-        "sdks/java/src/main/java/io/github/ishharness/ContextStore.java",
-        "sdks/go/ish/client.go"
+        "sdks/csharp/ish/Classes.g.cs",
+        "sdks/java/src/main/java/io/github/ishharness/Context.java",
+        "sdks/go/ish/classes.go"
       ]
     },
     {
@@ -1120,9 +1113,9 @@
       "scope": "host-specific",
       "source_files": [
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/ish/IshClient.g.cs",
-        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
-        "sdks/go/ish/client.go"
+        "sdks/csharp/ish/Classes.g.cs",
+        "sdks/java/src/main/java/io/github/ishharness/Ish.java",
+        "sdks/go/ish/classes.go"
       ]
     },
     {
@@ -1139,9 +1132,9 @@
       "scope": "host-specific",
       "source_files": [
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/ish/IshClient.g.cs",
-        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
-        "sdks/go/ish/client.go"
+        "sdks/csharp/ish/Classes.g.cs",
+        "sdks/java/src/main/java/io/github/ishharness/Ish.java",
+        "sdks/go/ish/classes.go"
       ]
     },
     {
@@ -1160,10 +1153,9 @@
         "crates/ish-core/src/ffi.rs",
         "crates/ish-core/src/http_server.rs",
         "crates/ish-data-plane/src/protocols.rs",
-        "sdks/csharp/ish/IshClient.g.cs",
-        "sdks/go/ish/client.go",
-        "sdks/java/src/main/java/io/github/ishharness/AgentHttpServer.java",
-        "sdks/java/src/main/java/io/github/ishharness/HttpServerPolicy.java",
+        "sdks/csharp/ish/Classes.g.cs",
+        "sdks/go/ish/classes.go",
+        "sdks/java/src/main/java/io/github/ishharness/HttpServer.java",
         "sdks/typescript/src/index.ts"
       ]
     },
@@ -1184,9 +1176,9 @@
         "crates/ish-core/src/ffi.rs",
         "crates/ish-server/src/lib.rs",
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/ish/IshClient.g.cs",
-        "sdks/java/src/main/java/io/github/ishharness/AgentHttpServer.java",
-        "sdks/go/ish/client.go"
+        "sdks/csharp/ish/Classes.g.cs",
+        "sdks/java/src/main/java/io/github/ishharness/HttpServer.java",
+        "sdks/go/ish/classes.go"
       ]
     },
     {
@@ -1360,9 +1352,9 @@
         "crates/ish-core/src/ffi.rs",
         "crates/ish-core/src/ffi/handles.rs",
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/ish/IshClient.g.cs",
-        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
-        "sdks/go/ish/client.go"
+        "sdks/csharp/ish/Classes.g.cs",
+        "sdks/java/src/main/java/io/github/ishharness/Ish.java",
+        "sdks/go/ish/classes.go"
       ],
       "cases": [
         "otel_exporter_preset_resolution",
@@ -1740,7 +1732,8 @@
         "All six backends return the same final state and callback counts; replay invokes no completed step callback again.",
         "Approval-required graph nodes pause, approval resumes the graph, and replay does not duplicate completed side effects using both StorageConnector-backed and SQLite persistence."
       ],
-      "source": "Rust declarative durable workflow validator in crates/ish-workflows/src/graph.rs and executor in crates/ish-workflows/src/lib.rs, reached by all six SDK wrappers (C ABI: crates/ish-core/src/ffi/c_api.rs)."
+      "source": "Rust declarative durable workflow validator in crates/ish-workflows/src/graph.rs and executor in crates/ish-workflows/src/lib.rs, reached by all six SDK wrappers (C ABI: crates/ish-core/src/ffi/c_api.rs).",
+      "source_files": []
     },
     {
       "id": "workflows-checkpoints-approval-resume",
@@ -1771,9 +1764,9 @@
       ],
       "source_files": [
         "sdks/typescript/src/index.ts",
-        "sdks/go/ish/client.go",
-        "sdks/csharp/ish/IshClient.g.cs",
-        "sdks/java/src/main/java/io/github/ishharness/AgentHttpServer.java"
+        "sdks/go/ish/classes.go",
+        "sdks/csharp/ish/Classes.g.cs",
+        "sdks/java/src/main/java/io/github/ishharness/HttpServer.java"
       ]
     },
     {
@@ -1849,9 +1842,9 @@
         "crates/ish-core/schemas/error-codes.json",
         "sdks/python/src/ish/errors.py",
         "sdks/typescript/src/index.ts",
-        "sdks/go/ish/errors.go",
+        "sdks/go/ish/errors/errors.go",
         "sdks/csharp/ish/Errors.g.cs",
-        "sdks/java/src/main/java/io/github/ishharness/IshException.java"
+        "sdks/java/src/main/java/io/github/ishharness/errors/IshError.java"
       ]
     },
     {

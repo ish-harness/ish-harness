@@ -2,8 +2,9 @@
 
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Ish.Harness;
 
-namespace Ish.Harness;
+namespace Ish.Harness.Errors;
 
 /// <summary>The one error of the SDK: Rust's message verbatim, its stable code, and its details (a JSON object). Every class of the catalogue extends it.</summary>
 public class IshException : Exception
@@ -21,7 +22,7 @@ public class IshException : Exception
     /// <summary>The stable machine code (null when the error does not come from Rust).</summary>
     public string? Code { get; }
 
-    /// <summary>The details object (empty when Rust sent none).</summary>
+    /// <summary>The details object as Rust sent it (empty when it sent none). An error class that documents its details has a typed `Details` of its own.</summary>
     public IReadOnlyDictionary<string, JsonElement> Details { get; }
 
     /// <summary>The catalogue type of the error's code (ApprovalRequired); "Ish" for the base error (a code the catalogue does not know).</summary>
@@ -34,7 +35,7 @@ public class IshException : Exception
     internal T? ErrorDetailsAs<T>() where T : class => Runtime.ErrorDetails<T>(Code, Details);
 }
 
-internal static class Errors
+internal static class ErrorTable
 {
     private delegate IshException Build(string code, string message, IReadOnlyDictionary<string, JsonElement>? details, Exception? cause);
 
@@ -43,16 +44,21 @@ internal static class Errors
     {
 %%arms%%    };
 
-    /// <summary>The error of a stable code, in the class the catalogue gives it (an unknown or absent code is the base error).</summary>
-    internal static IshException Create(string? code, string message, IReadOnlyDictionary<string, JsonElement>? details, Exception? cause) =>
-        code is not null && Classes.TryGetValue(code, out var build) ? build(code, message, details, cause) : new IshException(message, code, details, cause);
+    /// <summary>The error of a stable code, in the class the catalogue gives it (every code of the catalogue has one; there is no fallback class).</summary>
+    internal static IshException Create(string code, string message, IReadOnlyDictionary<string, JsonElement>? details, Exception? cause) =>
+        Classes[code](code, message, details, cause);
+
+    /// <summary>Whether the catalogue has a class for the code.</summary>
+    internal static bool Has(string? code) => code is not null && Classes.ContainsKey(code);
 
     /// <summary>Throws an error already built (a throw that is an expression).</summary>
     internal static T Raise<T>(IshException error) => throw error;
 
     /// <summary>The typed error of a failure envelope; when the call failed because of a host request, that request's host error is the cause.</summary>
     internal static IshException FromEnvelope(Envelope envelope, Session? session) =>
-        Create(envelope.Code, envelope.Error!, envelope.Details, session?.Failure(envelope.Details));
+        Has(envelope.Code)
+            ? Create(envelope.Code!, envelope.Error!, envelope.Details, session?.Failure(envelope.Details))
+            : HostErrors.Make("envelope_malformed", session?.Failure(envelope.Details));
 }
 
 /// <summary>The failures the SDK raises itself: the shared catalogue's code and message (error-codes.json host_codes), the details filled in; the
@@ -67,7 +73,7 @@ internal static class HostErrors
     internal static IshException Make(string code, Exception? cause, params (string Name, object Value)[] details)
     {
         var text = details.Aggregate(Messages[code], (message, member) => message.Replace("{" + member.Name + "}", Convert.ToString(member.Value, System.Globalization.CultureInfo.InvariantCulture)));
-        return Errors.Create(code, text, details.ToDictionary(member => member.Name, member => Codec.ToElement(member.Value)), cause);
+        return ErrorTable.Create(code, text, details.ToDictionary(member => member.Name, member => Codec.ToElement(member.Value)), cause);
     }
 
     /// <summary>Throws the catalogue's error (a throw that is an expression).</summary>

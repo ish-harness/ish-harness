@@ -78,7 +78,7 @@ pub(super) fn plan_agent_request(
     registry: &UniversalHandleRegistry,
 ) -> Result<Value, String> {
     let agent_name = args
-        .get("agent_name")
+        .get("name")
         .and_then(Value::as_str)
         .filter(|value| !value.is_empty())
         .unwrap_or(super::DEFAULT_AGENT_NAME);
@@ -241,10 +241,88 @@ pub(super) fn plan_agent_request(
             replace_or_append(&mut tools, tool.clone());
         }
     }
+    // The other objects an agent takes (rule 10): Rust adds each one's tools, and the memory its prompt block. An explicit
+    // application tool of the same name wins, as for skills.
+    let mut object_prompt_blocks: Vec<String> = Vec::new();
+    for (member, operation, extra_payload) in [
+        ("memory_handle", "memory.agent_tools", json!({})),
+        ("sandbox_handle", "sandbox.tools", json!({})),
+        ("plan_handle", "plan.agent_tools", json!({})),
+        (
+            "event_bus_handle",
+            "events.agent_tools",
+            json!({"agent_name": agent_name}),
+        ),
+    ] {
+        let Some(handle) = args
+            .get(member)
+            .and_then(Value::as_str)
+            .filter(|handle| !handle.is_empty())
+        else {
+            continue;
+        };
+        let mut payload = extra_payload;
+        payload["handle"] = json!(handle);
+        for tool in operation_data(operation, payload)?
+            .get("tools")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            if !user_names.contains(name(tool)) {
+                replace_or_append(&mut tools, tool.clone());
+            }
+        }
+        if member == "memory_handle" {
+            let block = operation_data("memory.prompt", json!({"handle": handle}))?;
+            if let Some(block) = block
+                .get("prompt_block")
+                .and_then(Value::as_str)
+                .filter(|block| !block.is_empty())
+            {
+                object_prompt_blocks.push(block.to_string());
+            }
+        }
+    }
+    for handle in args
+        .get("mcp_client_handles")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|handle| !handle.is_empty())
+    {
+        for tool in operation_data("mcp.transport.agent_tools", json!({"handle": handle}))?
+            .get("tools")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            if !user_names.contains(name(tool)) {
+                replace_or_append(&mut tools, tool.clone());
+            }
+        }
+    }
+    if args.get("web").and_then(Value::as_bool) == Some(true) {
+        for tool in operation_data("web.tools", json!({}))?
+            .get("tools")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            if !user_names.contains(name(tool)) {
+                replace_or_append(&mut tools, tool.clone());
+            }
+        }
+    }
+
+    // Descriptors Rust's own producers handed out carry their schema in `schema`: the run reads one `parameters`.
+    for tool in tools.iter_mut() {
+        super::agent_definition::expand_tool_parameters(tool, "a tool")?;
+    }
 
     let mut prompt = args
-        .get("system_prompt")
-        .or_else(|| args.get("instructions"))
+        .get("instructions")
         .and_then(Value::as_str)
         .filter(|prompt| !prompt.trim().is_empty())
         .unwrap_or(crate::engine::DEFAULT_AGENT_SYSTEM_PROMPT)
@@ -381,6 +459,9 @@ pub(super) fn plan_agent_request(
     if let Some(skill_prompt) = args.get("skill_prompt").and_then(Value::as_str) {
         prompt = attach_prompt(&prompt, skill_prompt)?;
     }
+    for block in &object_prompt_blocks {
+        prompt = attach_prompt(&prompt, block)?;
+    }
     if let Some(handle) = skill_handle {
         let skill_data = operation_data(
             "skills.prompt",
@@ -429,7 +510,7 @@ pub(super) fn plan_agent_request(
                 .collect::<Vec<_>>()
         });
     let mut planned = json!({
-        "system_prompt": prompt,
+        "instructions": prompt,
         "tools": tools,
         "subagents": native_subagents,
         "host_subagent_names": host_subagents.iter().filter_map(|item| item.get("name").cloned()).collect::<Vec<_>>(),
@@ -491,9 +572,7 @@ fn compose_agent_request(
     let planned = plan_agent_request(&Value::Object(planning), registry)?;
 
     let mut composed = request.clone();
-    composed.insert("system_prompt".into(), planned["system_prompt"].clone());
-    // `system_prompt` wins over its alias `instructions`; the plan used it, so the alias is dropped.
-    composed.remove("instructions");
+    composed.insert("instructions".into(), planned["instructions"].clone());
     // Split planned tools back into wire `tools` and wire `workflows` (stripping the
     // planner's internal `entity_type`) so handing `composed` directly to `agent.run`
     // is idempotent and preserves workflow lifecycle identity.
@@ -631,6 +710,49 @@ mod tests {
     }
 
     #[test]
+    fn objects_given_to_the_agent_join_it_with_their_tools() {
+        fn call(operation: &str, payload: Value) -> Value {
+            let request = json!({"operation": operation, "payload": payload});
+            let out: Value = serde_json::from_str(&crate::ffi::ish_invoke_json(
+                operation,
+                &payload.to_string(),
+            ))
+            .unwrap();
+            assert_eq!(out["ok"], true, "{request}: {out}");
+            out["data"].clone()
+        }
+        let memory = call("memory.create", json!({}))["handle"].clone();
+        let plan = call("plan.create", json!({}))["handle"].clone();
+        let events = call("events.create", json!({}))["handle"].clone();
+        let planned = call(
+            "agent.request.compose",
+            json!({"request": {
+                "memory_handle": memory, "plan_handle": plan, "event_bus_handle": events,
+                "web": true,
+                "tools": [{"name": "mine", "description": "an explicit tool"}]
+            }}),
+        );
+        let names: Vec<&str> = planned["request"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap())
+            .collect();
+        assert!(names.contains(&"mine"), "{names:?}");
+        let joined = names.len();
+        assert!(
+            joined > 4,
+            "memory, plan, events and web tools joined: {names:?}"
+        );
+        // Without the objects only the explicit tool remains.
+        let alone = call(
+            "agent.request.compose",
+            json!({"request": {"tools": [{"name": "mine", "description": "an explicit tool"}]}}),
+        );
+        assert_eq!(alone["request"]["tools"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
     fn workflows_are_planned_after_the_tools_as_workflow_entities() {
         let registry = registry();
         let planned = plan_agent_request(
@@ -750,7 +872,7 @@ mod tests {
             "context_host_entries":[{"key":"profile","text":"trusted profile"}]
         });
         let planned = plan_agent_request(&request, &registry).unwrap();
-        let prompt = planned["system_prompt"].as_str().unwrap();
+        let prompt = planned["instructions"].as_str().unwrap();
         assert!(
             prompt.find("- `alpha`: A child").unwrap() < prompt.find("- `zeta`: Z child").unwrap()
         );
@@ -787,7 +909,7 @@ mod tests {
         let planned = plan_agent_request(&request, &registry()).unwrap();
         let mut echoed = request.clone();
         echoed["tools"] = planned["tools"].clone();
-        echoed["system_prompt"] = planned["system_prompt"].clone();
+        echoed["instructions"] = planned["instructions"].clone();
         assert_eq!(plan_agent_request(&echoed, &registry()).unwrap(), planned);
         // A host that echoes only the name, description and parameters (Python).
         echoed["tools"][1] = json!({
@@ -857,7 +979,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            planned["system_prompt"],
+            planned["instructions"],
             crate::engine::DEFAULT_AGENT_SYSTEM_PROMPT
         );
     }
@@ -898,7 +1020,7 @@ mod tests {
             explicit["context_tool_names"],
             by_handle["context_tool_names"]
         );
-        assert!(by_handle["system_prompt"]
+        assert!(by_handle["instructions"]
             .as_str()
             .unwrap()
             .contains("notes.txt"));
@@ -927,7 +1049,7 @@ mod tests {
             ),
             omitted
         );
-        assert!(omitted["system_prompt"]
+        assert!(omitted["instructions"]
             .as_str()
             .unwrap()
             .contains("- `alpha`: Subagent alpha"));
@@ -937,7 +1059,7 @@ mod tests {
             "return_direct": true, "requires_approval": true}]));
         assert_eq!(flagged["tools"][0]["return_direct"], true);
         assert_eq!(flagged["tools"][0]["requires_approval"], true);
-        assert!(flagged["system_prompt"]
+        assert!(flagged["instructions"]
             .as_str()
             .unwrap()
             .contains("- `alpha`: Does work"));
@@ -1152,7 +1274,10 @@ mod tests {
             json!({"temperature": 0.5}),
         )
         .unwrap();
-        assert_eq!(composed["request"]["model"], json!({"temperature": 0.5}));
+        assert_eq!(
+            composed["request"]["model_config"],
+            json!({"temperature": 0.5})
+        );
         assert_eq!(
             composed["request"]["speculative_draft_model"],
             json!({"host": true})
@@ -1162,11 +1287,11 @@ mod tests {
             Value::Null,
         )
         .unwrap();
-        assert_eq!(composed["request"]["model"], json!({}));
+        assert_eq!(composed["request"]["model_config"], json!({}));
         assert!(composed["request"].get("speculative_draft_model").is_none());
-        // Without a provider an unset model is the empty configuration and an unset draft is dropped.
+        // Without a provider an unset model stays unset and an unset draft is dropped.
         let composed = facts(json!([]), Value::Null).unwrap();
-        assert_eq!(composed["request"]["model"], json!({}));
+        assert!(composed["request"].get("model_config").is_none());
         assert!(composed["request"].get("speculative_draft_model").is_none());
         // The same refusals as model.argument.check.
         let error = facts(
@@ -1305,16 +1430,10 @@ mod tests {
     }
 
     #[test]
-    fn the_system_prompt_beats_its_alias_instructions() {
-        let composed = compose(
-            json!({"system_prompt": "Be brief.", "instructions": "Be long."}),
-            json!({}),
-        )
-        .unwrap();
-        assert_eq!(composed["request"]["system_prompt"], "Be brief.");
-        assert!(composed["request"].get("instructions").is_none());
+    fn compose_plans_the_instructions_and_keeps_no_alias() {
         let composed = compose(json!({"instructions": "Be long."}), json!({})).unwrap();
-        assert_eq!(composed["request"]["system_prompt"], "Be long.");
+        assert_eq!(composed["request"]["instructions"], "Be long.");
+        assert!(composed["request"].get("system_prompt").is_none());
     }
 
     #[test]
@@ -1322,8 +1441,8 @@ mod tests {
         let layered = |layers: Value| layer_agent_request(&json!({"layers": layers}));
         let merged = layered(json!([
             {"model": "m", "max_turns": 5, "tools": [{"name": "a"}], "source_data": {"a": "1"},
-             "agent_name": "default", "temperature": 0.5, "stream": true},
-            {"agent_name": "runner", "source_data": {"b": "2"}},
+             "name": "default", "temperature": 0.5, "stream": true},
+            {"name": "runner", "source_data": {"b": "2"}},
             null,
             {"max_turns": 0, "tools": [], "temperature": null, "stream": false, "model": ""}
         ]))
@@ -1331,7 +1450,7 @@ mod tests {
         assert_eq!(
             merged["request"],
             json!({"model": "", "max_turns": 0, "tools": [], "source_data": {"b": "2"},
-                   "agent_name": "runner", "temperature": null, "stream": false})
+                   "name": "runner", "temperature": null, "stream": false})
         );
         assert_eq!(layered(json!([])).unwrap()["request"], json!({}));
         let error = layered(json!([{}, 3])).unwrap_err();

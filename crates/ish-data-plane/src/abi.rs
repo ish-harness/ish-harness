@@ -118,7 +118,12 @@ pub fn validate_json(instance: &Value, schema: &Value) -> Vec<String> {
 /// derive the string-taking forms from it; validation ignores it) and the `x-ish-name: <Type>` annotation of an operation payload (the name SDK
 /// generators give the payload type; validation ignores it) and the `x-ish-type: json` annotation of a member whose SDK type is the
 /// untyped JSON value although validation still requires its schema type (the arguments of a tool call are an object to Rust and one
-/// type, plain JSON, in every SDK; validation ignores the annotation). Host-supplied schemas (MCP tools,
+/// type, plain JSON, in every SDK; validation ignores the annotation) and its two siblings: `x-ish-type: json_object` (a JSON object
+/// in every SDK, for the arguments of a tool call) and `x-ish-type: bytes` (a string of standard base64 that every SDK types as its
+/// byte type; it needs `type: string` and `contentEncoding: base64`, and an instance must decode) and the `x-ish-handle: <kind>`
+/// annotation (the string member holds a handle of that kind; SDK generators type it as the object), `x-ish-host: true` (a member the
+/// host keeps and never sends) and `x-ish-per-run: true` (a member of one run, not of the agent definition); validation ignores the
+/// last three. Host-supplied schemas (MCP tools,
 /// evaluations) keep using [`validate_json`], where those keywords stay unsupported and fail closed.
 pub fn validate_catalog_json(instance: &Value, schema: &Value) -> Vec<String> {
     let mut errors = Vec::new();
@@ -170,6 +175,9 @@ const EXTENDED_KEYWORDS: &[&str] = &[
     "x-ish-string-shorthand",
     "x-ish-name",
     "x-ish-type",
+    "x-ish-handle",
+    "x-ish-host",
+    "x-ish-per-run",
 ];
 
 /// Validate schema structure and supported keywords without checking an
@@ -295,6 +303,49 @@ fn validate_schema_at(schema: &Value, ctx: &Ctx, path: &str, errors: &mut Vec<St
         .is_some_and(|value| value.as_str() != Some("base64"))
     {
         errors.push(format!("{path}: 'contentEncoding' must be \"base64\""));
+    }
+
+    // The annotation kinds (see the contract of `x-ish-*` in the module docs of the catalog).
+    let allows_type = |wanted: &str| match object.get("type") {
+        Some(Value::String(kind)) => kind == wanted,
+        Some(Value::Array(kinds)) => kinds.iter().any(|kind| kind.as_str() == Some(wanted)),
+        _ => false,
+    };
+    match object.get("x-ish-type").map(Value::as_str) {
+        None | Some(Some("json")) => {}
+        Some(Some("json_object")) => {
+            if !allows_type("object") {
+                errors.push(format!(
+                    "{path}: 'x-ish-type: json_object' needs type object"
+                ));
+            }
+        }
+        Some(Some("bytes")) => {
+            if !allows_type("string")
+                || object.get("contentEncoding").and_then(Value::as_str) != Some("base64")
+            {
+                errors.push(format!(
+                    "{path}: 'x-ish-type: bytes' needs type string and contentEncoding base64"
+                ));
+            }
+        }
+        Some(_) => errors.push(format!(
+            "{path}: 'x-ish-type' must be \"json\", \"json_object\" or \"bytes\""
+        )),
+    }
+    if object
+        .get("x-ish-handle")
+        .is_some_and(|kind| !kind.as_str().is_some_and(|kind| !kind.is_empty()))
+    {
+        errors.push(format!("{path}: 'x-ish-handle' must be a handle kind name"));
+    }
+    for flag in ["x-ish-host", "x-ish-per-run"] {
+        if object
+            .get(flag)
+            .is_some_and(|value| *value != Value::Bool(true))
+        {
+            errors.push(format!("{path}: '{flag}' must be true"));
+        }
     }
 
     for keyword in ["$schema", "title", "description"] {
@@ -569,6 +620,13 @@ fn validate_at(instance: &Value, schema: &Value, ctx: &Ctx, path: &str, errors: 
     }
 
     if let Some(text) = instance.as_str() {
+        // `x-ish-type: bytes` is standard-alphabet base64 on the wire.
+        if ctx.extended
+            && schema.get("x-ish-type").and_then(Value::as_str) == Some("bytes")
+            && base64::Engine::decode(&base64::engine::general_purpose::STANDARD, text).is_err()
+        {
+            errors.push(format!("{path}: bytes must be standard base64 text"));
+        }
         if let Some(minimum) = schema.get("minLength").and_then(Value::as_u64) {
             if text.chars().count() < minimum as usize {
                 errors.push(format!(
@@ -686,7 +744,7 @@ fn value_type_name(value: &Value) -> &'static str {
 /// The encoded C ABI version (major << 16 | minor) of this workspace. ish-core's
 /// `ish_ffi_abi_version` returns the same value (a test there keeps them equal); the standalone
 /// `ish-server` binary, which does not link ish-core, reports it.
-pub const C_ABI_VERSION: u32 = 0x0004_0000;
+pub const C_ABI_VERSION: u32 = 0x0005_0000;
 
 #[cfg(test)]
 mod catalog_tests {
@@ -733,6 +791,46 @@ mod catalog_tests {
     }
 
     #[test]
+    fn the_bytes_kind_is_base64_text_and_the_annotations_are_checked() {
+        let bytes = serde_json::json!({"type": "string", "contentEncoding": "base64", "x-ish-type": "bytes"});
+        assert!(validate_catalog_schema(&bytes).is_empty());
+        assert!(validate_catalog_json(&serde_json::json!("AAEC/w=="), &bytes).is_empty());
+        let invalid = validate_catalog_json(&serde_json::json!("not base64!"), &bytes);
+        assert!(
+            invalid
+                .iter()
+                .any(|error| error.contains("standard base64")),
+            "{invalid:?}"
+        );
+        // The kind needs its pieces.
+        for broken in [
+            serde_json::json!({"type": "string", "x-ish-type": "bytes"}),
+            serde_json::json!({"type": "array", "contentEncoding": "base64", "x-ish-type": "bytes"}),
+            serde_json::json!({"type": "string", "x-ish-type": "binary"}),
+            serde_json::json!({"type": "string", "x-ish-type": "json_object"}),
+            serde_json::json!({"type": "string", "x-ish-handle": ""}),
+            serde_json::json!({"type": "null", "x-ish-host": false}),
+            serde_json::json!({"type": "boolean", "x-ish-per-run": 1}),
+        ] {
+            assert!(!validate_catalog_schema(&broken).is_empty(), "{broken}");
+        }
+        for fine in [
+            serde_json::json!({"type": ["string", "null"], "contentEncoding": "base64", "x-ish-type": "bytes"}),
+            serde_json::json!({"type": "object", "x-ish-type": "json_object"}),
+            serde_json::json!({"type": "string", "x-ish-handle": "context"}),
+            serde_json::json!({"type": "null", "x-ish-host": true}),
+            serde_json::json!({"type": "string", "x-ish-per-run": true}),
+        ] {
+            assert!(validate_catalog_schema(&fine).is_empty(), "{fine}");
+        }
+        // Plain validation keeps rejecting the annotations (they are catalog-only).
+        assert!(!validate_schema(
+            &serde_json::json!({"type": "string", "x-ish-handle": "context"})
+        )
+        .is_empty());
+    }
+
+    #[test]
     fn content_encoding_is_a_catalog_only_base64_annotation() {
         let schema = serde_json::json!({"type": "string", "contentEncoding": "base64"});
         assert!(validate_catalog_schema(&schema).is_empty());
@@ -761,10 +859,17 @@ mod catalog_tests {
         assert!(!validate_catalog_json(&invalid_approval, &schema).is_empty());
 
         let valid = serde_json::json!({
-            "tools": [{"name":"lookup", "description":"Search memory", "parameters":{"type":"object"}, "operation":"memory.search", "read_only":true, "mutates":false, "parallel_safe":true}],
+            "tools": [{"name":"lookup", "description":"Search memory", "parameters":"query: string, limit: integer?", "operation":"memory.search", "read_only":true, "mutates":false, "parallel_safe":true},
+                {"name":"full", "description":"d", "parameters":"", "schema":{"type":"object","properties":{}}}],
             "approved_actions": [{"name":"write_file", "arguments":{"path":"x"}}]
         });
         assert!(validate_catalog_json(&valid, &schema).is_empty());
+        // The old object form of the parameters is not the wire form any more.
+        let object_form = serde_json::json!({"tools": [{"name":"lookup", "description":"d", "parameters":{"type":"object"}}]});
+        assert!(!validate_catalog_json(&object_form, &schema).is_empty());
+        // Host functions are never sent.
+        let sent = serde_json::json!({"on_event": "function", "model_handler": {"x": 1}});
+        assert!(validate_catalog_json(&sent, &schema).len() == 2);
     }
 
     #[test]

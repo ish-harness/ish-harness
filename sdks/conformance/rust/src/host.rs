@@ -2,17 +2,13 @@
 //! a JSON payload (`dispatch.rs`, generated), the coded error shape every probe reads and the host handlers (tools,
 //! host model, lifecycle, policy decision) every agent probe builds from a plain closure.
 
+use ish_harness::conformance::{AgentHandlers, HostTool, LifecycleHandler, ModelHandler, PolicyDecisionHandler, ToolHandler};
+use ish_harness::errors::Error;
+use ish_harness::types::{AgentRunRequest, ModelResponse};
 use ish_harness::*;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::sync::OnceLock;
-
-/// The one client of the runner.
-pub fn client() -> &'static IshClient {
-    static CLIENT: OnceLock<IshClient> = OnceLock::new();
-    CLIENT.get_or_init(|| IshClient::open(ClientOptions::default()).expect("open the SDK client"))
-}
 
 /// An SDK error as the probes read it: Rust's message, code and details, and the host error that caused it.
 #[derive(Debug, Clone)]
@@ -38,7 +34,7 @@ impl InvokeError {
         Self {
             message: error.message().to_string(),
             code: error.code().map(str::to_string),
-            details: Some(Value::Object(error.details().clone()))
+            details: Some(Value::Object(error.raw_details().clone()))
                 .filter(|details| details.as_object().map_or(true, |o| !o.is_empty())),
             cause: error.cause().map(|cause| cause.to_string()),
         }
@@ -70,7 +66,7 @@ pub fn call(operation: &str, payload: Value) -> Result<Value, Error> {
     } else {
         operation
     };
-    match crate::dispatch::call(client(), operation, payload.clone()) {
+    match crate::dispatch::call(operation, payload.clone()) {
         Some(answer) => answer,
         None if operation == "agent.run" => run_agent(payload, AgentHandlers::default(), None),
         None => Err(Error::new(
@@ -92,8 +88,8 @@ pub fn envelope(result: Result<Value, Error>) -> Value {
         Ok(data) => json!({"ok": true, "data": data}),
         Err(error) => {
             let mut out = json!({"ok": false, "error": error.message(), "code": error.code()});
-            if !error.details().is_empty() {
-                out["details"] = Value::Object(error.details().clone());
+            if !error.raw_details().is_empty() {
+                out["details"] = Value::Object(error.raw_details().clone());
             }
             out
         }
@@ -105,13 +101,8 @@ pub fn call_envelope(operation: &str, payload: Value) -> Value {
     envelope(call(operation, payload))
 }
 
-/// The typed agent request of a JSON payload; a model given as a bare string is the SDK's `ModelConfig::from_name`.
+/// The typed agent request of a JSON payload.
 pub fn agent_request(request: Value) -> Result<AgentRunRequest, Error> {
-    let mut request = request;
-    let named = request["model"].as_str().map(ModelConfig::from_name);
-    if let Some(model) = named {
-        request["model"] = to_json(model)?;
-    }
     typed(request)
 }
 
@@ -121,10 +112,8 @@ pub fn run_agent(
     handlers: AgentHandlers,
     cancel: Option<&Cancellation>,
 ) -> Result<Value, Error> {
-    match agent_request(request.clone()) {
-        Ok(typed_request) => to_json(client().agent_run(typed_request, handlers, cancel)?),
-        Err(error) => Err(error),
-    }
+    let typed_request = agent_request(request)?;
+    to_json(ish_harness::conformance::agent_run(typed_request, handlers, cancel, false)?)
 }
 
 /// One agent run through the asynchronous form of the call (a blocking call serves its handlers one at a time).
@@ -134,7 +123,7 @@ pub fn run_agent_async(request: Value, handlers: AgentHandlers) -> Result<Value,
         .enable_all()
         .build()
         .expect("tokio runtime");
-    to_json(runtime.block_on(client().agent_run_async(typed_request, handlers, None))?)
+    to_json(runtime.block_on(ish_harness::conformance::agent_run_async(typed_request, handlers))?)
 }
 
 /// One streamed agent run: `on_event` sees every event as it is pulled; the run's response (null after an early stop).
@@ -145,7 +134,7 @@ pub fn stream_agent(
     mut on_event: impl FnMut(Value),
 ) -> Result<Value, Error> {
     let request = agent_request(request)?;
-    let stream = client().agent_stream(request, handlers, cancel)?;
+    let stream = ish_harness::conformance::agent_stream(request, handlers, cancel, false)?;
     let mut failure = None;
     loop {
         match stream.next() {
@@ -162,11 +151,12 @@ pub fn stream_agent(
     if let Some(error) = failure {
         return Err(error);
     }
-    let result = result?;
     closed?;
     match result {
-        Some(response) => to_json(response),
-        None => Ok(Value::Null),
+        Ok(response) if to_json(&response)? == to_json(ish_harness::types::AgentRunResponse::default())? => Ok(Value::Null),
+        Ok(response) => to_json(response),
+        Err(error) if error.code() == Some("stream_not_finished") => Ok(Value::Null),
+        Err(error) => Err(error),
     }
 }
 
@@ -225,8 +215,8 @@ pub fn host_primitives(
                 kept.push(descriptor);
             } else {
                 handlers.tools.push(HostTool {
-                    descriptor: Some(typed(descriptor)?),
-                    handler: Some(tool.clone()),
+                    descriptor,
+                    handler: tool.clone(),
                 });
             }
         }
@@ -235,22 +225,51 @@ pub fn host_primitives(
     // The request's `workflows` descriptors become host workflows, each served by the same handler.
     if let Some(Value::Array(workflows)) = object.remove("workflows") {
         for descriptor in workflows {
-            handlers.workflows.push(HostWorkflow {
-                descriptor: Some(typed(descriptor)?),
-                handler: Some(tool.clone()),
+            handlers.workflows.push(HostTool {
+                descriptor,
+                handler: tool.clone(),
             });
         }
     }
     if let Some(Value::Array(subagents)) = object.remove("host_subagents") {
         for descriptor in subagents {
-            handlers.host_subagents.push(HostSubagent {
-                descriptor: Some(typed(descriptor)?),
-                handler: Some(subagent.clone()),
+            handlers.host_subagents.push(HostTool {
+                descriptor,
+                handler: subagent.clone(),
             });
         }
     }
     object.remove("registered_tools");
     Ok(())
+}
+
+/// A persistence store whose records the host stores: `options` are the connector's request members.
+pub fn connect_store<F>(options: Value, function: F) -> Result<ish_harness::Persistence, Error>
+where
+    F: Fn(Value) -> Result<Value, Error> + Send + Sync + 'static,
+{
+    let mut store = ish_harness::Persistence::new();
+    if !options["mode"].is_null() {
+        store = store.mode(typed::<ish_harness::types::WalMode>(options["mode"].clone())?);
+    }
+    if let Some(capacity) = options["capacity"].as_i64() {
+        store = store.capacity(capacity);
+    }
+    if !options["overflow_policy"].is_null() {
+        store = store.overflow_policy(typed::<ish_harness::types::WalOverflowPolicy>(options["overflow_policy"].clone())?);
+    }
+    if let Some(flag) = options["workflow_adapter"].as_bool() {
+        store = store.workflow_adapter(flag);
+    }
+    if let Some(flag) = options["scan_mode"].as_bool() {
+        store = store.scan_mode(flag);
+    }
+    if !options["connector_methods"].is_null() {
+        store = store.connector_methods(typed::<Vec<ish_harness::types::StorageMethod>>(options["connector_methods"].clone())?);
+    }
+    let store = store.storage(move |request: ish_harness::types::StorageRequest| function(to_json(&request)?));
+    ish_harness::conformance::handle_of_persistence(&store)?;
+    Ok(store)
 }
 
 // ---- an in-memory host storage connector ------------------------------------------------------------------------
@@ -299,14 +318,10 @@ impl MemoryConnector {
             .collect()
     }
 
-    /// The storage handler of this connector; `workflow_steps` serves the workflow-adapter methods when given.
-    pub fn handler(&self) -> StorageHandler {
+    /// The storage function of this connector, as `connect_store` takes it.
+    pub fn function(&self) -> impl Fn(Value) -> Result<Value, Error> + Send + Sync + 'static {
         let this = self.clone();
-        StorageHandler::blocking(move |request, _cancel| {
-            let request = serde_json::to_value(&request)
-                .map_err(|e| Error::new(e.to_string(), None, None, None))?;
-            this.serve(&request)
-        })
+        move |request| this.serve(&request)
     }
 
     fn serve(&self, request: &Value) -> Result<Value, Error> {

@@ -310,13 +310,13 @@ fn snapshot_revision_migrates_existing_sqlite_databases() {
 }
 
 #[test]
-fn ffi_durable_mailbox_open_send_pop_stats_close_survives_reopen() {
+fn ffi_durable_mailbox_create_send_pop_stats_close_survives_reopen() {
     use ish_core::ffi::ish_invoke_json;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ffi-mailbox.sqlite");
     let open_payload = serde_json::json!({"path":path,"max_queue_messages":4,"max_queue_bytes":128,"max_message_bytes":64});
     let opened: serde_json::Value = serde_json::from_str(&ish_invoke_json(
-        "events.durable_mailbox.open",
+        "events.mailbox.create",
         &open_payload.to_string(),
     ))
     .unwrap();
@@ -327,7 +327,7 @@ fn ffi_durable_mailbox_open_send_pop_stats_close_survives_reopen() {
         let request =
             serde_json::json!({"handle":first_handle,"topic":"inbox.agent","payload":payload});
         let sent: serde_json::Value = serde_json::from_str(&ish_invoke_json(
-            "events.durable_mailbox.send",
+            "events.mailbox.send",
             &request.to_string(),
         ))
         .unwrap();
@@ -341,14 +341,14 @@ fn ffi_durable_mailbox_open_send_pop_stats_close_survives_reopen() {
     assert_eq!(closed["data"]["closed"], true, "{closed}");
 
     let reopened: serde_json::Value = serde_json::from_str(&ish_invoke_json(
-        "events.durable_mailbox.open",
+        "events.mailbox.create",
         &open_payload.to_string(),
     ))
     .unwrap();
     assert_eq!(reopened["ok"], true, "{reopened}");
     let handle = reopened["data"]["handle"].as_str().unwrap();
     let stats: serde_json::Value = serde_json::from_str(&ish_invoke_json(
-        "events.durable_mailbox.stats",
+        "events.mailbox.stats",
         &serde_json::json!({"handle":handle}).to_string(),
     ))
     .unwrap();
@@ -379,7 +379,7 @@ fn ffi_durable_mailbox_open_send_pop_stats_close_survives_reopen() {
     .unwrap();
     assert_eq!(ack["data"]["acknowledged"], true, "{ack}");
     let popped: serde_json::Value = serde_json::from_str(&ish_invoke_json(
-        "events.durable_mailbox.pop",
+        "events.mailbox.pop",
         &serde_json::json!({"handle":handle}).to_string(),
     ))
     .unwrap();
@@ -416,7 +416,7 @@ fn ffi_mailboxes_share_aggregate_tenant_backlog_quota() {
             "events.mailbox.send",
             &serde_json::json!({
                 "handle":handle,"topic":"inbox","payload":payload,
-                "message_class":"OrdinaryNotifications"
+                "message_class":"ordinary_notifications"
             })
             .to_string(),
         ))
@@ -980,9 +980,8 @@ fn a2a_ffi_refuses_a_message_that_history_could_not_decode() {
         serde_json::from_str(&ish_invoke_json("a2a.create", "{}")).unwrap();
     let handle = created["data"]["handle"].as_str().unwrap();
     for message in [
-        json!({"sender": "a", "recipient": "b", "action": "query", "payload": null}),
-        json!({"sender": "a", "recipient": "b", "action": "query", "payload": null, "message_id": "m"}),
         json!({"sender": "a", "recipient": "b", "action": "query", "payload": null, "message_id": "m", "timestamp": 1.0, "extra": 1}),
+        json!({"sender": "a", "payload": null}),
         json!({"number": 1}),
     ] {
         for op in ["a2a.message.append", "a2a.message.route"] {
@@ -1013,15 +1012,12 @@ fn handle_close_closes_a_durable_mailbox() {
     let dir = tempfile::tempdir().unwrap();
     for (index, close_op) in ["handle.close"].into_iter().enumerate() {
         let path = dir.path().join(format!("close-{index}.sqlite"));
-        let opened = ffi_call(
-            "events.durable_mailbox.open",
-            serde_json::json!({"path": path}),
-        );
+        let opened = ffi_call("events.mailbox.create", serde_json::json!({"path": path}));
         assert_eq!(opened["ok"], true, "{opened}");
         let handle = opened["data"]["handle"].as_str().unwrap().to_owned();
-        assert!(handle.starts_with("durable_mailbox_"), "{handle}");
+        assert!(handle.starts_with("mailbox_"), "{handle}");
         let sent = ffi_call(
-            "events.durable_mailbox.send",
+            "events.mailbox.send",
             serde_json::json!({"handle": handle, "topic": "t", "payload": "x"}),
         );
         assert_eq!(sent["ok"], true, "{sent}");
@@ -1035,7 +1031,7 @@ fn handle_close_closes_a_durable_mailbox() {
         );
         // The mailbox is gone for every operation, through either close path.
         let stats = ffi_call(
-            "events.durable_mailbox.stats",
+            "events.mailbox.stats",
             serde_json::json!({"handle": handle}),
         );
         assert_eq!(stats["ok"], false, "{close_op}: {stats}");
@@ -1048,15 +1044,9 @@ fn handle_close_closes_a_durable_mailbox() {
             "{again}: {twice}"
         );
         // Durable state survives either close.
-        let reopened = ffi_call(
-            "events.durable_mailbox.open",
-            serde_json::json!({"path": path}),
-        );
+        let reopened = ffi_call("events.mailbox.create", serde_json::json!({"path": path}));
         let again = reopened["data"]["handle"].as_str().unwrap().to_owned();
-        let stats = ffi_call(
-            "events.durable_mailbox.stats",
-            serde_json::json!({"handle": again}),
-        );
+        let stats = ffi_call("events.mailbox.stats", serde_json::json!({"handle": again}));
         assert_eq!(stats["data"]["len"], 1, "{close_op}: {stats}");
     }
 }
@@ -1068,12 +1058,12 @@ fn events_operations_reject_null_and_missing_handles() {
     let cases = [
         (
             "events.subscribe",
-            serde_json::json!({}),
+            serde_json::json!({"pattern": "*"}),
             "Invalid event bus handle",
         ),
         (
             "events.publish",
-            serde_json::json!({"topic": "t"}),
+            serde_json::json!({"topic": "t", "payload": 1}),
             "Invalid event bus handle",
         ),
         (
@@ -1098,12 +1088,12 @@ fn events_operations_reject_null_and_missing_handles() {
         ),
         (
             "events.matches_topic",
-            serde_json::json!({"topic": "t"}),
+            serde_json::json!({"topic": "t", "pattern": "*"}),
             "Invalid event bus handle",
         ),
         (
             "events.mailbox.send",
-            serde_json::json!({"topic": "t"}),
+            serde_json::json!({"topic": "t", "payload": 1}),
             "Invalid mailbox handle",
         ),
         (

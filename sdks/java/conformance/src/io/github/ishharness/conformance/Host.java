@@ -1,33 +1,28 @@
 package io.github.ishharness.conformance;
 
+import io.github.ishharness.*;
+import io.github.ishharness.errors.*;
+import io.github.ishharness.types.*;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import io.github.ishharness.*;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
-/** The Java runner's glue over the generated SDK: one shared client, the typed call of an operation from a JSON payload
- * (Dispatch, generated), the coded error shape every probe reads and the host handlers (tools, host model, lifecycle,
- * policy decision) every agent probe builds from a plain function. Mirrors sdks/conformance/rust/src/host.rs. */
+/** The Java runner's glue over the generated SDK: the typed call of an operation from a JSON payload (Dispatch, generated, over
+ * the SDK's internal operation layer), the coded error shape every probe reads and the host handlers (tools, host model,
+ * lifecycle, policy decision) every agent probe builds from a plain function (Raw, the runner's completion kernel). The SDK has
+ * no client: every call reaches the process's native library. Mirrors sdks/conformance/rust/src/host.rs. */
 public final class Host {
   public static final ObjectMapper MAPPER = new ObjectMapper();
   public static final JsonNodeFactory F = JsonNodeFactory.instance;
-  private static IshClient client;
 
   private Host() {}
-
-  /** The one client of the runner. */
-  public static synchronized IshClient client() {
-    if (client == null) {
-      client = IshClient.open(new ClientOptions());
-    }
-    return client;
-  }
 
   /** An SDK error as the probes read it: the SDK's message, code and details, and the host error that caused it. */
   public static final class InvokeError extends RuntimeException {
@@ -48,12 +43,46 @@ public final class Host {
       this.cause = cause;
     }
 
-    public static InvokeError from(IshException error) {
+    public static InvokeError from(IshError error) {
       JsonNode details = detailsNode(error);
       boolean empty = details == null || details.isNull() || (details.isObject() && details.isEmpty());
       Throwable cause = error.getCause();
-      return new InvokeError(error.getMessage(), error.code.orElse(null), empty ? null : details, cause == null ? null : cause.getMessage());
+      return new InvokeError(error.getMessage(), error.getCode(), empty ? null : details, cause == null ? null : cause.getMessage());
     }
+  }
+
+  /** An error with a message and no code, as a host function raises it. */
+  public static IshError hostError(String message) {
+    return new IshError(message);
+  }
+
+  /** The code of an SDK error (null when Rust sent none). */
+  public static String codeOf(IshError error) {
+    return error.getCode();
+  }
+
+  /** The base64 text of a JSON array of byte values (the wire form of binary data). */
+  public static String base64(JsonNode bytes) {
+    byte[] out = new byte[bytes.size()];
+    for (int index = 0; index < out.length; index++) {
+      out[index] = (byte) bytes.get(index).asInt();
+    }
+    return Base64.getEncoder().encodeToString(out);
+  }
+
+  /** A persistence store whose records the host stores: the connector members of Persistence set from a JSON object. */
+  public static Persistence connector(java.util.function.Function<StorageRequest, Object> storage, JsonNode options) {
+    Persistence store = new Persistence().withStorage(storage);
+    if (options.has("mode")) store.withMode(options.get("mode").asText());
+    if (options.has("capacity")) store.withCapacity(options.get("capacity").asLong());
+    if (options.has("overflow_policy")) store.withOverflowPolicy(options.get("overflow_policy").asText());
+    if (options.has("workflow_adapter")) store.withWorkflowAdapter(options.get("workflow_adapter").asBoolean());
+    if (options.has("connector_methods")) {
+      List<StorageMethod> methods = new ArrayList<>();
+      options.get("connector_methods").forEach(method -> methods.add(new StorageMethod(method.asText())));
+      store.withConnectorMethods(methods);
+    }
+    return store;
   }
 
   /** The SDK type `type` from JSON (an invalid value fails with the SDK's invalid_argument error). */
@@ -61,40 +90,169 @@ public final class Host {
     return Dispatch.typed(type, value);
   }
 
-  /** An SDK value as JSON. */
   /** The details of an error as a JSON object. */
-  public static JsonNode detailsNode(IshException error) {
+  public static JsonNode detailsNode(IshError error) {
     ObjectNode out = F.objectNode();
-    error.details.forEach(out::set);
+    error.getRawDetails().forEach(out::set);
     return out;
   }
 
+  /** An SDK value as JSON. */
   public static JsonNode toJson(Object value) {
-    return Dispatch.toJson(value);
+    if (value == null) {
+      return F.nullNode();
+    }
+    if (value instanceof JsonNode node) {
+      return node;
+    }
+    if (value instanceof List<?> list) {
+      com.fasterxml.jackson.databind.node.ArrayNode out = F.arrayNode();
+      list.forEach(item -> out.add(toJson(item)));
+      return out;
+    }
+    if (value instanceof Map<?, ?> map) {
+      ObjectNode out = F.objectNode();
+      map.forEach((key, item) -> out.set(String.valueOf(key), toJson(item)));
+      return out;
+    }
+    try {
+      return Dispatch.toJson(value);
+    } catch (NullPointerException notRegistered) {
+      // not a type of the operation layer (a public value class, a plain value): its own Jackson serialization
+      return MAPPER.valueToTree(value);
+    }
+  }
+
+  /** The entry-only operations (served through the handler-taking entry point) and their response types. */
+  private static final Map<String, Class<?>> ENTRY_ONLY = Map.of(
+      "a2a.message.send", A2aMessageSendResponse.class,
+      "acp.serve_rpc", AcpServeRpcResponse.class,
+      "mcp.server.handle", McpServerHandleResponse.class,
+      "mcp.server.serve_stdio", McpServerServeStdioResponse.class);
+
+  /** The request members the generated request codecs encode but do not decode (a handle of an SDK object): a request JSON that
+   * carries one loses it in `Dispatch.typed` (handoff-0.2.0/issues-emit-java.md, "conformance runner"). */
+  private static final Map<String, List<String>> DECODE_DROPS = Map.of();
+
+  /** The SDK type of an operation's request or response (`acp.complete_turn` + Request: AcpCompleteTurnRequest); null when none. */
+  private static Class<?> operationType(String operation, String suffix) {
+    StringBuilder name = new StringBuilder("io.github.ishharness.types.");
+    for (String part : operation.split("[._]")) {
+      if (!part.isEmpty()) {
+        name.append(Character.toUpperCase(part.charAt(0))).append(part.substring(1));
+      }
+    }
+    try {
+      return Class.forName(name.append(suffix).toString());
+    } catch (ClassNotFoundException error) {
+      return null;
+    }
+  }
+
+  /** Whether the typed request of `payload` cannot carry what the payload says: a handle member the request codec drops, or a
+   * member given as JSON null that the typed request omits (an `Object` member cannot hold JSON null). Both are generated-SDK
+   * defects; such a call is sent as the payload (validated by the typed decode first) and its response decoded through the SDK. */
+  private static boolean lossyRequest(String operation, JsonNode payload) {
+    if (!(payload instanceof ObjectNode object)) {
+      return false;
+    }
+    for (String member : DECODE_DROPS.getOrDefault(operation, List.of())) {
+      if (object.hasNonNull(member)) {
+        return true;
+      }
+    }
+    Class<?> type = operationType(operation, "Request");
+    if (type == null) {
+      return false;
+    }
+    List<String> nulls = new ArrayList<>();
+    object.fields().forEachRemaining(field -> {
+      if (field.getValue().isNull()) {
+        nulls.add(field.getKey());
+      }
+    });
+    if (nulls.isEmpty()) {
+      return false;
+    }
+    JsonNode encoded;
+    try {
+      encoded = toJson(typed(type, payload));
+    } catch (RuntimeException error) {
+      return false;
+    }
+    return nulls.stream().anyMatch(member -> !encoded.has(member) && knownMember(type, member));
+  }
+
+  /** Whether `member` is a member of the request type (its encoding writes it when set). */
+  private static boolean knownMember(Class<?> type, String member) {
+    StringBuilder camel = new StringBuilder();
+    boolean upper = true;
+    for (char ch : member.toCharArray()) {
+      if (ch == '_') {
+        upper = true;
+      } else {
+        camel.append(upper ? Character.toUpperCase(ch) : ch);
+        upper = false;
+      }
+    }
+    for (java.lang.reflect.Method method : type.getMethods()) {
+      if (method.getName().equals("get" + camel)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** The typed call of one operation: the payload becomes the SDK's request type, the typed response comes back as JSON. */
   public static JsonNode call(String operation, JsonNode payload) {
-    String name = operation;
-    Optional<JsonNode> answer = Dispatch.call(client(), name, payload);
+    if (operation.equals("workflow.graph.validate") && payload instanceof ObjectNode given && given.path("graph").isObject()) {
+      // A graph given as its JSON definition: Rust validates a graph by its handle, so it is built first.
+      ObjectNode request = given.deepCopy();
+      String built = withGraphHandle(request, "handle");
+      try {
+        return call(operation, request);
+      } finally {
+        closeBuilt(built);
+      }
+    }
+    if (lossyRequest(operation, payload)) {
+      Class<?> request = operationType(operation, "Request");
+      Class<?> response = operationType(operation, "Response");
+      if (request != null) {
+        typed(request, payload);
+      }
+      JsonNode data = Raw.nativeCall(operation, payload);
+      return response == null ? data : toJson(typed(response, data));
+    }
+    Optional<JsonNode> answer = Dispatch.call(operation, payload);
     if (answer.isPresent()) {
       return answer.get();
     }
-    if (name.equals("agent.run")) {
+    if (operation.equals("agent.run")) {
       return runAgent(payload, new AgentHandlers(), null);
     }
-    JsonNode entry = entryOperation(name, payload);
-    if (entry != null) {
-      return entry;
+    if (ENTRY_ONLY.containsKey(operation)) {
+      // an entry-only operation with no host handler given: the payload (its handle and registered_handlers included) goes to Rust unchanged
+      ObjectNode body = F.objectNode();
+      body.put("operation", operation);
+      body.set("payload", payload);
+      return toJson(typed(ENTRY_ONLY.get(operation), Raw.run(Raw.CALL_WITH_HANDLERS, body, Map.of(), null, null, false, 0)));
     }
-    throw new IllegalStateException("the typed SDK has no method for the operation " + name + "; change the case to use the public SDK path");
+    throw new IllegalStateException("the typed SDK has no method for the operation " + operation + "; change the case to use the public SDK path");
+  }
+
+  /** An entry-only operation with host handlers: `registered_handlers` names them; the typed response as JSON. */
+  public static JsonNode entryCall(String operation, JsonNode payload, Map<String, ? extends Raw.Handler> handlers, Cancellation cancel) {
+    JsonNode data = Raw.runHandlers(operation, payload, handlers, cancel);
+    Class<?> type = ENTRY_ONLY.get(operation);
+    return type == null ? data : toJson(typed(type, data));
   }
 
   /** A call whose SDK error is an InvokeError. */
   public static JsonNode invoke(String operation, JsonNode payload) {
     try {
       return call(operation, payload);
-    } catch (IshException error) {
+    } catch (IshError error) {
       throw InvokeError.from(error);
     }
   }
@@ -106,11 +264,11 @@ public final class Host {
       JsonNode data = call.get();
       out.put("ok", true);
       out.set("data", data);
-    } catch (IshException error) {
+    } catch (IshError error) {
       out.put("ok", false);
       out.put("error", error.getMessage());
-      out.set("code", error.code.<JsonNode>map(F::textNode).orElse(F.nullNode()));
-      if (!error.details.isEmpty()) {
+      out.put("code", error.getCode());
+      if (!error.getRawDetails().isEmpty()) {
         out.set("details", detailsNode(error));
       }
     }
@@ -122,84 +280,80 @@ public final class Host {
     return envelope(() -> call(operation, payload));
   }
 
-  /** The typed agent request of a JSON payload; a model given as a bare string is the SDK's `ModelConfig.fromName`. */
-  public static AgentRunRequest agentRequest(JsonNode request) {
-    JsonNode copy = request.deepCopy();
-    if (copy.isObject() && copy.path("model").isTextual()) {
-      ((ObjectNode) copy).set("model", toJson(ModelConfig.fromName(copy.path("model").asText())));
+  /** The agent request of a JSON payload: a JSON object (an IshError otherwise). It is not decoded as `AgentRunRequest`: that
+   * type is the public per-run options (Tool values), not the wire descriptors the cases send, so Rust alone checks the members. */
+  public static ObjectNode agentRequest(JsonNode request) {
+    if (request instanceof ObjectNode object) {
+      return object;
     }
-    return typed(AgentRunRequest.class, copy);
+    throw new IshError("agent request must be a JSON object", "invalid_argument");
   }
 
-  private static final java.util.List<AutoCloseable> ATTACHED = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+  /** A runner-built agent request in the 0.2.0 definition member names (Rust refuses the 0.1 names): `agent_name` is `name`,
+   * `system_prompt` is `instructions`, and a model configuration object is `model_config` (`model` is a string). The case's own
+   * payloads (operation_sequence steps) are never rewritten. */
+  public static JsonNode definition(JsonNode request) {
+    if (!(request instanceof ObjectNode given)) {
+      return request;
+    }
+    ObjectNode copy = given.deepCopy();
+    rename(copy, "agent_name", "name");
+    rename(copy, "system_prompt", "instructions");
+    JsonNode model = copy.get("model");
+    if (model != null && model.isObject() && !copy.has("model_config")) {
+      copy.remove("model");
+      copy.set("model_config", model);
+    }
+    return copy;
+  }
 
-  /** The operations only a handle-bound entry exposes, called through that typed entry with no host handlers; null for any other operation. */
-  private static JsonNode entryOperation(String name, JsonNode payload) {
-    String handle = payload.path("handle").asText();
-    ObjectNode body = ((ObjectNode) payload).deepCopy();
-    body.remove("handle");
-    java.util.Map<String, ToolHandler> none = new java.util.HashMap<>();
-    return switch (name) {
-      case "a2a.message.send" -> {
-        A2ARouter router = A2ARouter.attach(client(), handle);
-        ATTACHED.add(router);
-        yield toJson(router.send(typed(A2aMessageSendRequest.class, body), none));
-      }
-      case "acp.serve_rpc" -> {
-        ACPServer server = ACPServer.attach(client(), handle);
-        ATTACHED.add(server);
-        yield toJson(server.serveRpc(typed(AcpServeRpcRequest.class, body), none));
-      }
-      case "mcp.server.handle" -> {
-        McpServer server = McpServer.attach(client(), handle);
-        ATTACHED.add(server);
-        yield toJson(server.handle(typed(McpServerHandleRequest.class, body), none));
-      }
-      case "mcp.server.serve_stdio" -> {
-        McpServer server = McpServer.attach(client(), handle);
-        ATTACHED.add(server);
-        yield toJson(server.serveStdio(typed(McpServerServeStdioRequest.class, body), none));
-      }
-      default -> null;
-    };
+  private static void rename(ObjectNode request, String from, String to) {
+    if (request.has(from) && !request.has(to)) {
+      request.set(to, request.remove(from));
+    }
   }
 
   /** One agent run with the handlers given; the typed response as JSON. */
   public static JsonNode runAgent(JsonNode request, AgentHandlers handlers, Cancellation cancel) {
-    return toJson(client().agentRun(agentRequest(request), handlers, cancel));
+    return toJson(typed(AgentRunResponse.class, Raw.runAgent(agentRequest(request), handlers, cancel)));
   }
 
   /** One agent run in the async form (Rust serves an asynchronous call's handlers concurrently, a blocking call's one at a time). */
   public static JsonNode runAgentAsync(JsonNode request, AgentHandlers handlers, Cancellation cancel) {
     try {
-      return toJson(client().agentRunAsync(agentRequest(request), handlers, cancel).join());
+      return toJson(typed(AgentRunResponse.class, Raw.runAgentAsync(agentRequest(request), handlers, cancel).join()));
     } catch (java.util.concurrent.CompletionException error) {
       throw error.getCause() instanceof RuntimeException cause ? cause : error;
     }
   }
 
+  /** Opens one streamed agent run (the first pull starts it). */
+  public static Raw.RunnerStream openStream(JsonNode request, AgentHandlers handlers, Cancellation cancel) {
+    return Raw.openStream(agentRequest(request), handlers, cancel);
+  }
+
   /** One streamed agent run: `onEvent` sees every event as it is pulled; the run's response (null node after an early stop). */
   public static JsonNode streamAgent(JsonNode request, AgentHandlers handlers, Cancellation cancel, java.util.function.Consumer<JsonNode> onEvent) {
-    AgentStream stream = client().agentStream(agentRequest(request), handlers, cancel);
-    IshException failure = null;
+    Raw.RunnerStream stream = openStream(request, handlers, cancel);
+    IshError failure = null;
     try {
       for (Optional<StreamEvent> event = stream.next(); event.isPresent(); event = stream.next()) {
         onEvent.accept(toJson(event.get()));
       }
-    } catch (IshException error) {
+    } catch (IshError error) {
       failure = error;
     }
     Optional<AgentRunResponse> result = Optional.empty();
-    IshException resultFailure = null;
+    IshError resultFailure = null;
     try {
       result = stream.result();
-    } catch (IshException error) {
+    } catch (IshError error) {
       resultFailure = error;
     }
-    IshException closeFailure = null;
+    IshError closeFailure = null;
     try {
       stream.close();
-    } catch (IshException error) {
+    } catch (IshError error) {
       closeFailure = error;
     }
     if (failure != null) {
@@ -247,8 +401,8 @@ public final class Host {
     return new AgentHandlers().withStream(stream).withLifecycle(lifecycle).withModel(model).withPolicyDecision(policy);
   }
 
-  /** Moves the host tools (descriptors without an `operation`) and the host subagents out of the request into the
-   * handlers; the SDK composes `registered_tools` and the callback order from them. */
+  /** Moves the host tools and host workflows (descriptors without an `operation`) and the host subagents out of the request into
+   * the handlers; the runner composes `registered_tools` and the callback order from them. */
   public static AgentHandlers hostPrimitives(ObjectNode request, AgentHandlers given, List<HostTool> tools, List<HostSubagent> subagents, ToolHandler tool, ToolHandler subagent) {
     JsonNode listed = request.get("tools");
     if (listed != null && listed.isArray()) {
@@ -257,26 +411,233 @@ public final class Host {
         if (descriptor.hasNonNull("operation")) {
           kept.add(descriptor);
         } else {
-          tools.add(new HostTool().withDescriptor(typed(ToolDescriptor.class, descriptor)).withHandler(tool));
+          tools.add(new HostTool().withDescriptor(descriptor).withHandler(tool));
         }
       }
       request.set("tools", kept);
     }
-    JsonNode flows = request.remove("workflows");
+    JsonNode flows = request.get("workflows");
     List<HostWorkflow> workflows = new ArrayList<>();
     if (flows != null && flows.isArray()) {
+      ArrayNode kept = F.arrayNode();
       for (JsonNode descriptor : flows) {
-        workflows.add(new HostWorkflow().withDescriptor(typed(ToolDescriptor.class, descriptor)).withHandler(tool));
+        if (descriptor.hasNonNull("operation")) {
+          kept.add(descriptor);
+        } else {
+          workflows.add(new HostWorkflow().withDescriptor(descriptor).withHandler(tool));
+        }
       }
+      request.set("workflows", kept);
     }
     JsonNode hosted = request.remove("host_subagents");
     if (hosted != null && hosted.isArray()) {
       for (JsonNode descriptor : hosted) {
-        subagents.add(new HostSubagent().withDescriptor(typed(HostSubagentDescriptor.class, descriptor)).withHandler(subagent));
+        subagents.add(new HostSubagent().withDescriptor(descriptor).withHandler(subagent));
       }
     }
     request.remove("registered_tools");
-    return given.withTools(tools).withWorkflows(workflows).withHostSubagents(subagents);
+    List<Raw.HostPrimitive> allTools = new ArrayList<>(given.tools);
+    allTools.addAll(tools);
+    List<Raw.HostPrimitive> allFlows = new ArrayList<>(given.workflows);
+    allFlows.addAll(workflows);
+    List<Raw.HostPrimitive> allSubagents = new ArrayList<>(given.hostSubagents);
+    allSubagents.addAll(subagents);
+    return given.withTools(allTools).withWorkflows(allFlows).withHostSubagents(allSubagents);
+  }
+
+  // ---- objects over a Rust handle (what the 0.1 facades answered) ----
+
+  /** Opens a retained session through an entry point whose handlers are a table by name. */
+  public static Over openEntry(String entry, ObjectNode request, Map<String, ? extends Raw.Handler> handlers, String closed, String prefix) {
+    Raw.Opened opened = Raw.open(entry, request, Map.of(), Raw.tableRoute(handlers), List.of(closed));
+    String handle = opened.data().path("handle").asText(null);
+    if (handle == null) {
+      opened.session().release();
+      throw new IshError("the open call answered no handle", "no_handle");
+    }
+    return new Over(handle, prefix, opened.data(), opened.session());
+  }
+
+  /** A fleet of asynchronous subagent jobs run by host handlers; the handlers' names are the request's subagents. */
+  public static Over openAsyncFleet(JsonNode request, Map<String, ToolHandler> handlers) {
+    ObjectNode body = request == null || !request.isObject() ? F.objectNode() : ((ObjectNode) request).deepCopy();
+    ArrayNode names = body.putArray("subagents");
+    handlers.keySet().forEach(names::add);
+    Over fleet = openEntry("ish_ffi_async_jobs_open_fleet_completion", body, handlers, "__ish_fleet_closed", "async_fleet");
+    toJson(typed(AsyncJobsOpenFleetResponse.class, fleet.opened()));
+    return fleet;
+  }
+
+  /** The agent HTTP server: Rust owns the socket, the host serves the routes; the handlers' names are the request's handlers. */
+  public static Over openHttpServer(JsonNode request, Map<String, ToolHandler> handlers) {
+    ObjectNode body = request == null || !request.isObject() ? F.objectNode() : ((ObjectNode) request).deepCopy();
+    ArrayNode names = body.putArray("handlers");
+    handlers.keySet().forEach(names::add);
+    Over server = openEntry("ish_ffi_http_server_open_completion", body, handlers, "__ish_http_server_closed", "http_server");
+    toJson(typed(HttpServerOpenResponse.class, server.opened()));
+    return server;
+  }
+
+  /** A persistence store whose records the host stores (a storage connector); `onClose` runs at the connector's closed notice. */
+  public static Over openPersistenceConnector(JsonNode request, StorageHandler storage, Runnable onClose) {
+    Raw.Session session = new Raw.Session(Map.of("__ish_storage", storage.route()), null, true, List.of("__ish_storage_closed"));
+    if (onClose != null) {
+      session.onClosed = onClose;
+    }
+    JsonNode data;
+    try {
+      io.github.ishharness.internal.Native lib = Raw.lib();
+      data = io.github.ishharness.internal.Wire.readEnvelope(lib, lib.open("ish_ffi_persistence_open_connector_completion",
+          io.github.ishharness.internal.Wire.text(request == null ? F.objectNode() : request), session.key, 0));
+    } catch (IshError error) {
+      session.release();
+      throw error;
+    }
+    toJson(typed(PersistenceOpenConnectorResponse.class, data));
+    return new Over(data.path("handle").asText(), "persistence", data, session);
+  }
+
+  // ---- the durable workflow runs over a persistence handle ----
+
+  /** A graph run with host step handlers (by name) and an optional fallback handler; the typed response as JSON. A graph the case
+   * gives as a JSON definition (`graph`) is built first through the graph builder operations: Rust runs a graph by its handle. */
+  public static JsonNode runGraph(String handle, JsonNode request, Map<String, ? extends Raw.Handler> handlers, Raw.Handler fallback, Cancellation cancel) {
+    ObjectNode payload = graphPayload(handle, request, handlers, fallback);
+    String built = withGraphHandle(payload, "graph_handle");
+    try {
+      JsonNode data = Raw.run("ish_ffi_workflow_graph_run_completion", payload, Raw.routesOf(handlers), fallback == null ? null : fallback.route(), cancel, false, 0);
+      return toJson(typed(WorkflowGraphRunResponse.class, data));
+    } finally {
+      closeBuilt(built);
+    }
+  }
+
+  /** The async form of `runGraph` (its handlers may run concurrently). */
+  public static CompletableFuture<JsonNode> runGraphAsync(String handle, JsonNode request, Map<String, ? extends Raw.Handler> handlers, Raw.Handler fallback, Cancellation cancel) {
+    ObjectNode payload = graphPayload(handle, request, handlers, fallback);
+    String built = withGraphHandle(payload, "graph_handle");
+    CompletableFuture<JsonNode> run = Raw.runAsync("ish_ffi_workflow_graph_run_completion", payload, Raw.routesOf(handlers), fallback == null ? null : fallback.route(), cancel, 0);
+    run.whenComplete((value, error) -> closeBuilt(built));
+    CompletableFuture<JsonNode> decoded = run.thenApply(data -> toJson(typed(WorkflowGraphRunResponse.class, data)));
+    // Cancelling the returned future cancels the run itself (its cancel-forwarding future).
+    decoded.whenComplete((value, error) -> {
+      if (decoded.isCancelled()) {
+        run.cancel(true);
+      }
+    });
+    return decoded;
+  }
+
+  private static ObjectNode graphPayload(String handle, JsonNode request, Map<String, ? extends Raw.Handler> handlers, Raw.Handler fallback) {
+    ObjectNode payload = Raw.layered(request, F.objectNode().put("handle", handle));
+    if (fallback == null) {
+      payload = Raw.withMember(payload, "registered_handlers", Raw.registered(null, handlers));
+    }
+    return payload;
+  }
+
+  /** Replaces a JSON `graph` of the payload by the handle (under `member`) of the same graph built through the builder operations;
+   * the built handle (null when the payload named no graph). */
+  public static String withGraphHandle(ObjectNode payload, String member) {
+    JsonNode graph = payload.get("graph");
+    if (graph == null || !graph.isObject()) {
+      return null;
+    }
+    String built = buildGraph(graph);
+    payload.remove("graph");
+    payload.put(member, built);
+    return built;
+  }
+
+  private static void closeBuilt(String handle) {
+    if (handle != null) {
+      try {
+        Raw.closeHandle(handle);
+      } catch (IshError ignored) {
+        // a graph handle the run already released
+      }
+    }
+  }
+
+  /** The handle of a graph built from its JSON definition through workflow.graph.create, add_node, add_edge, add_parallel,
+   * add_conditional and set_reducer (each through the SDK's typed operation layer). */
+  public static String buildGraph(JsonNode graph) {
+    ObjectNode create = F.objectNode();
+    for (String member : List.of("entry", "max_steps", "compensate_on_failure")) {
+      if (graph.hasNonNull(member)) {
+        create.set(member, graph.get(member));
+      }
+    }
+    String handle = call("workflow.graph.create", create).path("handle").asText();
+    try {
+      for (JsonNode node : graph.path("nodes")) {
+        ObjectNode add = node.isObject() ? ((ObjectNode) node).deepCopy() : F.objectNode();
+        if (add.has("id")) {
+          add.set("name", add.remove("id"));
+        }
+        add.put("handle", handle);
+        call("workflow.graph.add_node", add);
+      }
+      for (Iterator<Map.Entry<String, JsonNode>> it = graph.path("edges").fields(); it.hasNext();) {
+        Map.Entry<String, JsonNode> edge = it.next();
+        for (JsonNode target : edge.getValue()) {
+          call("workflow.graph.add_edge", F.objectNode().put("handle", handle).put("source", edge.getKey()).put("target", target.asText()));
+        }
+      }
+      for (Iterator<Map.Entry<String, JsonNode>> it = graph.path("parallel_edges").fields(); it.hasNext();) {
+        Map.Entry<String, JsonNode> edge = it.next();
+        ObjectNode add = F.objectNode().put("handle", handle).put("source", edge.getKey());
+        add.set("targets", edge.getValue());
+        call("workflow.graph.add_parallel", add);
+      }
+      for (Iterator<Map.Entry<String, JsonNode>> it = graph.path("conditional_edges").fields(); it.hasNext();) {
+        Map.Entry<String, JsonNode> edge = it.next();
+        ObjectNode add = F.objectNode().put("handle", handle).put("source", edge.getKey());
+        add.set("branches", edge.getValue().path("branches"));
+        add.set("default", edge.getValue().path("default"));
+        call("workflow.graph.add_conditional", add);
+      }
+      for (Iterator<Map.Entry<String, JsonNode>> it = graph.path("reducers").fields(); it.hasNext();) {
+        Map.Entry<String, JsonNode> reducer = it.next();
+        ObjectNode add = F.objectNode().put("handle", handle).put("field", reducer.getKey());
+        add.set("reducer", reducer.getValue());
+        call("workflow.graph.set_reducer", add);
+      }
+    } catch (RuntimeException error) {
+      closeBuilt(handle);
+      throw error;
+    }
+    return handle;
+  }
+
+  /** A host callback step of a durable workflow; the typed response as JSON. */
+  public static JsonNode runHostStep(String handle, JsonNode request, Raw.Handler handler, Cancellation cancel) {
+    ObjectNode payload = Raw.layered(request, F.objectNode().put("handle", handle));
+    JsonNode data = Raw.run("ish_ffi_workflow_callback_step_run_completion", payload, Map.of(), handler.route(), cancel, false, 0);
+    return toJson(typed(WorkflowCallbackStepRunResponse.class, data));
+  }
+
+  /** A transactional side effect over a persistence handle: the tool's handler, and the reserved status lookup when given. */
+  public static JsonNode sideEffectExecute(String handle, JsonNode request, Raw.Handler handler, Raw.Handler statusLookup, Cancellation cancel) {
+    ObjectNode payload = Raw.layered(request, F.objectNode().put("handle", handle));
+    Map<String, Raw.Handler> reserved = new LinkedHashMap<>();
+    reserved.put("__ish_status_lookup", statusLookup);
+    String tool = payload.path("tool_name").isTextual() ? payload.path("tool_name").asText() : null;
+    payload = Raw.withMember(payload, "registered_handlers", Raw.registered(tool, reserved));
+    return Raw.run("ish_ffi_transactional_side_effect_run_completion", payload, Raw.routesOf(reserved), handler.route(), cancel, false, 0);
+  }
+
+  /** A data policy engine operation (check, sanitize, unmask) with the host engine, when given, under the name `policy_engine`. */
+  public static JsonNode policyEngineCall(String handle, String operation, JsonNode request, Raw.Handler engine, Cancellation cancel) {
+    ObjectNode payload = Raw.layered(request, F.objectNode().put("handle", handle));
+    Map<String, Raw.Handler> reserved = new LinkedHashMap<>();
+    reserved.put("policy_engine", engine);
+    Class<?> type = switch (operation) {
+      case "data_policy.engine.check" -> DataPolicyEngineCheckResponse.class;
+      case "data_policy.engine.sanitize" -> DataPolicyEngineSanitizeResponse.class;
+      default -> DataPolicyEngineUnmaskResponse.class;
+    };
+    return toJson(typed(type, Raw.runHandlers(operation, payload, reserved, cancel)));
   }
 
   // ---- an in-memory host storage connector ----
@@ -317,9 +678,14 @@ public final class Host {
       return left.asText().compareTo(right.asText());
     }
 
+    /** The storage function of `Persistence.connect`: one StorageRequest in, the answer out. */
+    public Function<StorageRequest, Object> storage() {
+      return request -> serve(io.github.ishharness.internal.Unions.encodeStorageRequest(request));
+    }
+
     /** The storage handler: one StorageRequest in, the answer out. */
     public StorageHandler handler() {
-      return StorageHandler.blocking((request, cancel) -> serve(toJson(request)));
+      return StorageHandler.blocking((request, cancel) -> serve(request));
     }
 
     public JsonNode serve(JsonNode request) {
@@ -386,7 +752,7 @@ public final class Host {
         case "delete":
           return F.booleanNode(rows.remove(slot(collection, key)) != null);
         default:
-          throw new IshException("unsupported storage operation " + operation, "", java.util.Map.of());
+          throw new IshError("unsupported storage operation " + operation, "host_callback_failed");
       }
     }
   }

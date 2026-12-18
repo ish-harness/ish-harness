@@ -13,55 +13,104 @@ The Maven artifact is `io.github.ish-harness:ish-harness`.
 
 ## Quick start
 
-Open an explicit client and call any Rust operation through its typed method. This needs no model provider:
+There is no client to open, pass or close. A tool is a plain function, and an agent is a value built from its members; Rust creates the handle on first use. This needs a configured model provider (here OpenAI, with `OPENAI_API_KEY` set):
 
 ```java
-import io.github.ishharness.ClientOptions;
-import io.github.ishharness.CryptoSha256Request;
-import io.github.ishharness.IshClient;
-
-try (IshClient ish = IshClient.open(new ClientOptions())) {
-    var digest = ish.cryptoSha256(new CryptoSha256Request().withText("hello"));
-    System.out.println(digest.getSha256());
-}
-```
-
-Run an agent with a host tool. This needs a configured model provider:
-
-```java
-import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.ishharness.AgentHandlers;
-import io.github.ishharness.AgentRunRequest;
-import io.github.ishharness.ClientOptions;
-import io.github.ishharness.HostTool;
-import io.github.ishharness.IshClient;
-import io.github.ishharness.ToolDescriptor;
-import io.github.ishharness.ToolHandler;
+import io.github.ishharness.*;
+import io.github.ishharness.types.*;
 import java.util.List;
 
-try (IshClient ish = IshClient.open(new ClientOptions())) {
-    ToolHandler weather = ToolHandler.blocking((name, arguments, cancel) -> new ObjectMapper().valueToTree("Sunny"));
-    ToolDescriptor descriptor = new ToolDescriptor().withName("weather").withDescription("Look up the weather").withParameters(new ObjectMapper().createObjectNode());
-    AgentHandlers handlers = new AgentHandlers().withTools(List.of(new HostTool().withDescriptor(descriptor).withHandler(weather)));
-    AgentRunRequest request = new AgentRunRequest().withUserPrompt("Weather in Paris?");
-    var response = ish.agentRun(request, handlers, null);
-    System.out.println(response.getContent());
-}
+var weather = new Tool("get_weather", "Current weather for a city.", "city: string",
+    (args, c) -> "Sunny in " + args.get("city").asText());
+var agent = new Agent()
+    .withName("assistant")
+    .withModel("openai:gpt-4o")
+    .withInstructions("You are a helpful assistant.")
+    .withTools(List.of(weather));
+
+AgentRunResponse result = agent.run("What's the weather in Oslo?");
+System.out.println(result.getContent());
+System.out.println(agent.run("And tomorrow?", new AgentRunRequest().withHistory(result.getHistory())).getContent());
+```
+
+The model is a `provider:model` string. An agent does not remember the conversation between runs: pass `history`, or a session id with persistence. A tool that must not hold a run thread is an `AsyncTool` over a function that returns a `CompletableFuture`, and `runAsync` returns the run as one:
+
+```java
+import io.github.ishharness.*;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+
+var price = new AsyncTool("lookup_price", "Look up an item's list price.", "item: string",
+    (args, c) -> CompletableFuture.<Object>completedFuture(Map.of("item", args.get("item").asText(), "price", 240.0)))
+    .withReadOnly(true);
+var agent = new Agent().withModel("openai:gpt-4o").withTools(List.of(price));
+
+System.out.println(agent.runAsync("What is 15% off the lamp?").get().getContent());
 ```
 
 ## How it works
 
 Every SDK (Python, TypeScript, Go, C#, Java and Rust) is generated from the same description, so they have the same public surface and behaviour. Only casing, the async primitive and the cancellation primitive differ.
 
-- One typed request in, one typed response out. A request or response is a mutable value class made with `new` whose members are all nullable (null means not set and is not sent; Rust refuses a request that lacks a required member). Read a member with `getX()`; set it with `withX(value)`, which sets it on the same object and returns it: `new AgentRunRequest().withMaxTurns(5L).withUserPrompt("Hi")`. An open type keeps the members it does not know in `getExtra()`. A JSON-schema member (`parameters`, `output_schema`) is one plain `JsonNode`.
+- Every class is a value built with `new` from its required members (`new Tool(name, description, parameters, function)`) and set with `withX(value)`, which sets the member on the same object and returns it. A member is read with `getX()`; an unset member is null, is not sent, and Rust refuses a missing required member. Stateless classes are called statically (`Security.sanitize`, `CodeEvaluator.eval`, `Evaluation.evaluateCase`, `Decisions.decide`, `Web.fetchPage`, `Trace.parse`).
+- Optional members of a call are the last argument, a request built with `with` setters (`agent.run("And tomorrow?", new AgentRunRequest().withHistory(result.getHistory()))`). Request and response types live in `io.github.ishharness.types` and errors in `io.github.ishharness.errors`.
 - Every call has a blocking form `name` and an async form `nameAsync` that returns a `CompletableFuture`.
-- The client is explicit. `close()` is idempotent and every later call fails with Rust's `client_closed` error.
 - Enums are open string-backed value types and Rust validates them.
-- Cancellation is a `Cancellation` you create and `cancel()`. It is the last, optional parameter of the operations Rust declares cancellable (an overload leaves it out) and of every call that runs host callbacks; pass `null` for none.
-- One handler class per callback kind (`ToolHandler`, `ModelHandler`, `LifecycleHandler`, `PolicyDecisionHandler`, `StreamHandler`, `StorageHandler`), each built with `blocking(...)` or `asynchronous(...)`.
+- Cancellation is a `Cancellation` you create and `cancel()`; it is a member of the per-run request (`new AgentRunRequest().withCancellation(cancellation)`).
+- Tools, subagents, graph nodes and side effects are plain functions. Models, skills and MCP servers are strings on `Agent`; `Context`, `Memory`, `Sandbox`, `Plan`, `EventBus` and `Persistence` are objects passed as members.
 - A stream (`AgentStream`) is `Iterable` (synchronous iteration) and has `aiter()` (asynchronous iteration, a `Flow.Publisher`), `next`, `request`, `result` and `close`; each has an async form.
-- Errors are one hierarchy generated from Rust's error catalogue: `IshException` with `code`, `details` and Rust's message verbatim, and a subclass per error type; `typedDetails()` returns the details typed as Rust decides them (empty when there are none). When a host callback caused the failure, `getCause()` is the exception your callback threw.
-- Facade classes (`Scratchpad`, `ContextStore`, `PersistenceStore`, `DurableWorkflow` and the rest) are made with `create`, `attach` or `borrow`; each owns a Rust handle and `close()` releases it.
+- Errors are one hierarchy generated from Rust's error catalogue: `IshException` with `code`, `details` and Rust's message verbatim, and a subclass per error type (`ApprovalRequiredError`, ...); when a host function caused the failure, `getCause()` is the exception it threw.
+- Each object owns a Rust handle and `close()` releases it; closing twice does nothing.
+
+## Streaming, errors and cancellation
+
+```java
+import io.github.ishharness.*;
+import io.github.ishharness.errors.ApprovalRequiredError;
+import io.github.ishharness.types.*;
+import java.util.List;
+
+var cancellation = new Cancellation();
+var agent = new Agent().withModel("openai:gpt-4o");
+AgentStream stream = agent.stream("Plan a trip to Oslo.", new AgentRunRequest().withCancellation(cancellation));
+for (StreamEvent e : stream) System.out.println(e.getEventType());
+System.out.println(stream.result().getContent());
+
+var deleteFiles = new Tool("delete_files", "Delete files.", "path: string", (args, c) -> "deleted").withRequiresApproval(true);
+try {
+    new Agent().withModel("openai:gpt-4o").withTools(List.of(deleteFiles)).run("Delete the files in /tmp/demo.");
+} catch (ApprovalRequiredError error) {
+    System.out.println("needs approval: " + error.getDetails().getReason());
+} finally {
+    cancellation.cancel();
+}
+```
+
+## State, policy and servers
+
+```java
+import io.github.ishharness.*;
+import java.util.List;
+import java.util.Map;
+
+var context = new Context();
+var memory = new Memory();
+var sandbox = new Sandbox().withRootDir("./work");
+var persistence = new Persistence().withPath("ish.db");
+var agent = new Agent().withModel("openai:gpt-4o").withContext(context).withMemory(memory).withSandbox(sandbox)
+    .withPersistence(persistence);
+
+context.set("plan", Map.of("steps", 3));
+System.out.println(context.get("plan"));
+memory.store("policy", "All changes need a review.");
+sandbox.writeFile("notes.txt", "hello");
+System.out.println(sandbox.readFile("notes.txt"));
+
+var weather = new Tool("get_weather", "Current weather for a city.", "city: string", (args, c) -> "Sunny");
+System.out.println(new HttpServer(List.of(weather)).start());
+System.out.println(new ControlPlaneServer().withPort(8787).status());
+```
 
 ## Building from source
 
@@ -88,14 +137,13 @@ mvn test
 
 The first step that yields a path decides, in this order, identically in every ISH SDK:
 
-1. The explicit path given to the client (`nativeLibrary` in its options), trimmed; blank is none. It must name an existing regular file.
-2. The `ISH_NATIVE_LIBRARY` environment variable, trimmed; blank is none. It must name an existing regular file.
-3. The copy bundled with the package, when it exists: `native/<os>-<arch>/<file>` under the jar's resources (`/native/<os>-<arch>/<file>`, extracted to a content-addressed temporary file before loading).
-4. The platform file name (`libish_core.so`, `libish_core.dylib` or `ish_core.dll`) for the system loader.
+1. The `ISH_NATIVE_LIBRARY` environment variable, trimmed; blank is none. It must name an existing regular file. The SDKs have no client or options object, so this is the only way to name a library.
+2. The copy bundled with the package, when it exists: `native/<os>-<arch>/<file>` under the jar's resources (`/native/<os>-<arch>/<file>`, extracted to a content-addressed temporary file before loading).
+3. The platform file name (`libish_core.so`, `libish_core.dylib` or `ish_core.dll`) for the system loader.
 
-A path in step 1 or 2 that is not an existing regular file fails with `library_not_found` (detail `path`). The system loader refusing a file is `library_load_failed` (detail `path`) and a missing entry point is `library_symbol_missing` (detail `symbol`). Rust's own answer to `ish_ffi_abi_check` is `library_abi_mismatch`.
+A path in step 1 that is not an existing regular file fails with `library_not_found` (detail `path`). The system loader refusing a file is `library_load_failed` (detail `path`) and a missing entry point is `library_symbol_missing` (detail `symbol`). Rust's own answer to `ish_ffi_abi_check` is `library_abi_mismatch`.
 
-A process loads one library: the first load decides, and a later explicit path naming a different file fails with `library_already_loaded` (details `loaded` and `asked`).
+The library is loaded once, on first use, and stays loaded for the process.
 
 | OS | Architecture | Bundled copy |
 | --- | --- | --- |
@@ -106,7 +154,7 @@ A process loads one library: the first load decides, and a later explicit path n
 | windows | x86_64 | `native/windows-x86_64/ish_core.dll` |
 | windows | aarch64 | `native/windows-aarch64/ish_core.dll` |
 
-The operating system is `windows`, `macos` or else `linux`. The architecture is `x86_64` (`x86_64`, `amd64`, `x64`) or `aarch64` (`aarch64`, `arm64`); any other processor finds nothing in step 3.
+The operating system is `windows`, `macos` or else `linux`. The architecture is `x86_64` (`x86_64`, `amd64`, `x64`) or `aarch64` (`aarch64`, `arm64`); any other processor finds nothing in step 2.
 
 The releases bundle `linux-x86_64`, `linux-aarch64`, `macos-aarch64`, `windows-x86_64`; the other rows are recognised, but no release carries them.
 

@@ -16,7 +16,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ish-harness/ish-harness/sdks/go/internal/core"
 	gen "github.com/ish-harness/ish-harness/sdks/go/ish"
+	isherrors "github.com/ish-harness/ish-harness/sdks/go/ish/errors"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
 
 type sectionResults struct {
@@ -55,15 +58,15 @@ type conformanceStorageConnector struct {
 // runWorkflowAdapterSection drives a workflow_adapter step store opened over host callbacks: prepare claims the
 // step, finish saves it and a second prepare replays the saved output.
 func runWorkflowAdapterSection(client *IshClient) (_ map[string]any, closeErr error) {
-	store, err := client.c.OpenPersistenceConnector(gen.PersistenceOpenConnectorRequest{
-		Mode: ref(gen.WalModeMemory), WorkflowAdapter: ref(true),
-		ConnectorMethods: []gen.StorageMethod{"get_step_result", "claim_workflow_step", "save_step_result"},
-	}, b_workflowAdapterHandler(), nil)
+	store := &gen.Persistence{Storage: b_workflowAdapterHandler(),
+		Mode: new(types.WalModeMemory), WorkflowAdapter: true,
+		ConnectorMethods: []types.StorageMethod{"get_step_result", "claim_workflow_step", "save_step_result"},
+	}
+	defer closeInto(&closeErr, store)
+	handle, err := store.PersistenceHandle()
 	if err != nil {
 		return nil, err
 	}
-	defer closeInto(&closeErr, store)
-	handle := hid(store)
 	request := map[string]any{
 		"handle": handle, "workflow_id": "adapter-workflow", "step_name": "work",
 		"step_key": "fixed", "input": map[string]any{"value": 1},
@@ -86,7 +89,8 @@ func runWorkflowAdapterSection(client *IshClient) (_ map[string]any, closeErr er
 	if err != nil {
 		return nil, err
 	}
-	if _, err := invoke(client, "handle.close", map[string]any{"handle": handle}); err != nil {
+	// handle.close through the store (a second Close from the deferred closeInto is idempotent).
+	if err := store.Close(); err != nil {
 		return nil, err
 	}
 	return map[string]any{
@@ -95,21 +99,20 @@ func runWorkflowAdapterSection(client *IshClient) (_ map[string]any, closeErr er
 }
 
 func runWorkflowCallbackStepLifecycleSection(client *IshClient) (_ map[string]any, closeErr error) {
-	store, err := gen.PersistenceStore{}.Create(client.c, gen.PersistenceCreateRequest{Mode: ref(gen.WalModeMemory)})
+	// The workflow is its own in-memory step store (the old DurableWorkflow borrowed a separate persistence handle).
+	workflow := &gen.Workflow{WorkflowID: new("conformance-callback-lifecycle"), Mode: new(types.WalModeMemory)}
+	defer closeInto(&closeErr, workflow)
+	storeHandle, err := workflow.WorkflowHandle()
 	if err != nil {
 		return nil, err
 	}
-	defer closeInto(&closeErr, store)
 	var mu sync.Mutex
 	calls := 0
-	request := gen.WorkflowCallbackStepRunRequest{
-		Handle: ref(hid(store)), WorkflowId: ref("conformance-callback-lifecycle"), StepName: ref("callback_lifecycle"),
-		StepKey: ref("callback-lifecycle-key"), Input: map[string]any{"value": 1}, RequiresApproval: ref(true), Retries: ref(int64(1)),
-		BackoffSeconds: ref(0.0),
+	options := types.WorkflowCallbackStepRunRequest{
+		Input: new(any(map[string]any{"value": 1})), RequiresApproval: true, Retries: 1, BackoffSeconds: ref(0.0),
 	}
-	workflow := gen.DurableWorkflow{}.Borrow(client.c, hid(store), gen.DurableWorkflowOptions{})
 	call := func() (map[string]any, error) {
-		result, err := workflow.RunHostStep(request, b_callbackStepProbe(&calls, &mu), nil)
+		result, err := workflow.RunStepWith("callback_lifecycle", "callback-lifecycle-key", b_callbackStepProbe(&calls, &mu), options)
 		if err != nil {
 			return nil, err
 		}
@@ -125,7 +128,7 @@ func runWorkflowCallbackStepLifecycleSection(client *IshClient) (_ map[string]an
 	mu.Lock()
 	pausedCount := calls
 	mu.Unlock()
-	if _, err := invoke(client, "workflow.approve", map[string]any{"handle": hid(store), "snapshot_id": asString(paused["snapshot_id"])}); err != nil {
+	if _, err := invoke(client, "workflow.approve", map[string]any{"handle": storeHandle, "snapshot_id": asString(paused["snapshot_id"])}); err != nil {
 		return nil, err
 	}
 	resumed, err := call()
@@ -305,57 +308,57 @@ func runConformanceSections(
 				return out, err
 			}
 			*tempDirs = append(*tempDirs, dbDir)
-			persistence, err := gen.PersistenceStore{}.Create(client.c, gen.PersistenceCreateRequest{Path: ptr(filepath.Join(dbDir, "context.sqlite3")), Mode: ref(gen.WalModeDiskSync)})
-			if err != nil {
+			persistence := &gen.Persistence{Path: filepath.Join(dbDir, "context.sqlite3"), Mode: new(types.WalModeDiskSync)}
+			if _, err := persistence.PersistenceHandle(); err != nil {
 				return out, err
 			}
-			first, err := gen.ContextStore{}.Create(client.c, gen.ContextCreateRequest{Namespace: ptr("conformance-context-user-a"), PersistenceHandle: ref(hid(persistence))})
-			if err != nil {
+			first := &gen.Context{Namespace: "conformance-context-user-a", Persistence: persistence}
+			if _, err := first.ContextHandle(); err != nil {
 				persistence.Close()
 				return out, err
 			}
-			second, err := gen.ContextStore{}.Create(client.c, gen.ContextCreateRequest{Namespace: ptr("conformance-context-user-a"), PersistenceHandle: ref(hid(persistence))})
-			if err != nil {
+			second := &gen.Context{Namespace: "conformance-context-user-a", Persistence: persistence}
+			if _, err := second.ContextHandle(); err != nil {
 				first.Close()
 				persistence.Close()
 				return out, err
 			}
-			if _, err = first.Set(gen.ContextSetRequest{Key: ref("profile"), Value: map[string]any{"scope": "user", "theme": "dark"}}); err != nil {
+			if _, err = first.Set("profile", map[string]any{"scope": "user", "theme": "dark"}); err != nil {
 				return out, err
 			}
-			if _, err = second.Set(gen.ContextSetRequest{Key: ref("locale"), Value: "en-US"}); err != nil {
+			if _, err = second.Set("locale", "en-US"); err != nil {
 				return out, err
 			}
-			reopened, err := gen.ContextStore{}.Create(client.c, gen.ContextCreateRequest{Namespace: ptr("conformance-context-user-a"), PersistenceHandle: ref(hid(persistence))})
+			reopened := &gen.Context{Namespace: "conformance-context-user-a", Persistence: persistence}
+			if _, err := reopened.ContextHandle(); err != nil {
+				return out, err
+			}
+			isolated := &gen.Context{Namespace: "conformance-context-user-b", Persistence: persistence}
+			if _, err := isolated.ContextHandle(); err != nil {
+				return out, err
+			}
+			entryRec, err := reopened.Get("profile")
+			entry, found := asMap(plain(entryRec)), entryRec != nil
 			if err != nil {
 				return out, err
 			}
-			isolated, err := gen.ContextStore{}.Create(client.c, gen.ContextCreateRequest{Namespace: ptr("conformance-context-user-b"), PersistenceHandle: ref(hid(persistence))})
+			otherFound, err := isolated.Has("profile")
 			if err != nil {
 				return out, err
 			}
-			entryRec, err := reopened.Get(gen.ContextGetRequest{Key: ref("profile")})
-			entry, found := entryMap(entryRec.Entry)
+			localeRec, err := first.Get("locale")
+			locale, localeFound := asMap(plain(localeRec)), localeRec != nil
 			if err != nil {
 				return out, err
 			}
-			otherFound, err := isolated.Has(gen.ContextHasRequest{Key: ref("profile")})
-			if err != nil {
-				return out, err
-			}
-			localeRec, err := first.Get(gen.ContextGetRequest{Key: ref("locale")})
-			locale, localeFound := entryMap(localeRec.Entry)
-			if err != nil {
-				return out, err
-			}
-			profileRec, err := second.Get(gen.ContextGetRequest{Key: ref("profile")})
-			profile, profileFound := entryMap(profileRec.Entry)
+			profileRec, err := second.Get("profile")
+			profile, profileFound := asMap(plain(profileRec)), profileRec != nil
 			if err != nil {
 				return out, err
 			}
 			out.durableStateResults = map[string]any{
 				"context_reopened_value":              entry["value"],
-				"context_namespace_isolated":          !val(otherFound.Exists),
+				"context_namespace_isolated":          !otherFound,
 				"context_multi_handle_shared_entries": localeFound && profileFound && locale["value"] == "en-US" && asMap(profile["value"])["theme"] == "dark",
 			}
 			if !found {
@@ -637,22 +640,22 @@ func runConformanceSections(
 			}
 		}
 		if testCase["id"] == "workflow_spec_validation" || testCase["id"] == "workflow_fanout_conditional_loop_and_replay" {
-			graphStore, err := client.c.OpenPersistenceConnector(gen.PersistenceOpenConnectorRequest{
-				Mode: ref(gen.WalModeMemory), Capacity: ref(int64(128)),
-				OverflowPolicy: ref(gen.WalOverflowPolicyReject),
-			}, b_newMemoryConnector().handler(), nil)
+			graphStore := &gen.Persistence{Storage: b_newMemoryConnector().handler(),
+				Mode: new(types.WalModeMemory), Capacity: ref(128),
+				OverflowPolicy: new(types.WalOverflowPolicyReject),
+			}
+			defer closeInto(&closeErr, graphStore)
+			graphHandle, err := graphStore.PersistenceHandle()
 			if err != nil {
 				return out, err
 			}
-			defer closeInto(&closeErr, graphStore)
-			graphHandle := hid(graphStore)
 			execution, err := runWorkflowExecutionSection(client, graphHandle)
 			if err != nil {
 				return out, err
 			}
 			portableResults["workflow_execution"] = execution
 			if testCase["id"] == "workflow_fanout_conditional_loop_and_replay" {
-				sqliteRes, err := invoke(client, "persistence.create", map[string]any{"mode": "Memory"})
+				sqliteRes, err := invoke(client, "persistence.create", map[string]any{"mode": "memory"})
 				if err != nil {
 					return out, err
 				}
@@ -1095,7 +1098,7 @@ func runWorkflowApprovalGraphTrial(client *IshClient, persistenceHandle string, 
 }
 
 func runWorkflowImplicitPositionsSection(client *IshClient) (map[string]any, error) {
-	created, err := invoke(client, "persistence.create", map[string]any{"mode": "Memory"})
+	created, err := invoke(client, "persistence.create", map[string]any{"mode": "memory"})
 	if err != nil {
 		return nil, err
 	}
@@ -1473,8 +1476,12 @@ func runSandboxWebSection(client *IshClient, tempDirs *[]string) (_ any, closeEr
 	if err != nil {
 		return nil, err
 	}
-	wasiRes, err := client.c.SandboxWasmExecute(gen.SandboxWasmExecuteRequest{
-		ModuleB64: ref("AGFzbQEAAAABBAFgAAADAgEABwoBBl9zdGFydAAACgQBAgAL"), Args: []string{}, Env: map[string]string{}, StdinB64: ref(""),
+	wasiModule, err := base64.StdEncoding.DecodeString("AGFzbQEAAAABBAFgAAADAgEABwoBBl9zdGFydAAACgQBAgAL")
+	if err != nil {
+		return nil, err
+	}
+	wasiRes, err := (&gen.Sandbox{}).RunWasiModuleWith(wasiModule, types.SandboxWasmExecuteRequest{
+		Args: []string{}, Env: map[string]string{}, Stdin: []byte{},
 	})
 	wasi := decodeWasi(ref(wasiRes))
 	if err != nil {
@@ -1681,32 +1688,36 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 	}
 
 	// A2A: the worker endpoint is a host endpoint, so a dispatched message is answered by the host.
-	router, err := gen.A2ARouter{}.Create(client.c, gen.A2aCreateRequest{})
-	if err != nil {
+	router := &gen.A2aRouter{}
+	if _, err := router.RegisterEndpointWith("worker", types.A2aEndpointRegisterRequest{HasHandler: true}); err != nil {
 		return nil, err
 	}
-	if _, err := router.RegisterEndpoint(gen.A2aEndpointRegisterRequest{Name: ref("worker"), HasHandler: ref(true)}); err != nil {
-		return nil, err
-	}
-	a2aEndpoints := map[string]gen.ToolHandler{
-		"worker": gen.ToolHandler{}.Blocking(func(_ string, message any, _ *gen.Cancellation) (any, error) {
-			return "received: " + asString(asMap(asMap(message)["payload"])["task"]), nil
-		}),
-	}
-	a2aRequest := func(target *gen.A2ARouter, recipient, task string) (map[string]any, error) {
-		created, err := target.CreateMessage(gen.A2aMessageCreateRequest{Sender: ref("client"), Recipient: ref(recipient), Action: ref("delegate"), Payload: map[string]any{"task": task}})
+	a2aEndpoints := []gen.Tool{{Name: new("worker"), Run: func(message map[string]any, _ *gen.Cancellation) (any, error) {
+		return "received: " + asString(asMap(message["payload"])["task"]), nil
+	}}}
+	a2aRequest := func(target *gen.A2aRouter, recipient, task string) (map[string]any, error) {
+		// a2a.message.create has no class method: it runs through the operation layer on the router's handle.
+		routerHandle, err := target.A2aRouterHandle()
 		if err != nil {
 			return nil, err
 		}
-		sent, err := target.Send(gen.A2aMessageSendRequest{Message: created.Message}, a2aEndpoints, nil)
+		created, err := invoke(client, "a2a.message.create", map[string]any{"handle": routerHandle, "sender": "client", "recipient": recipient, "action": "delegate", "payload": map[string]any{"task": task}})
+		if err != nil {
+			return nil, err
+		}
+		message, err := viaJSON[types.A2aMessageInput](created["message"])
+		if err != nil {
+			return nil, err
+		}
+		sent, err := target.Send(message, a2aEndpoints)
 		if err != nil {
 			return nil, err
 		}
 		return asMap(plain(sent)), nil
 	}
-	a2aHistoryOf := func(target *gen.A2ARouter) ([]any, error) {
-		history, err := target.History(gen.A2aHistoryRequest{})
-		return asSlice(plain(history.Messages)), err
+	a2aHistoryOf := func(target *gen.A2aRouter) ([]any, error) {
+		history, err := target.History()
+		return asSlice(plain(history)), err
 	}
 	a2aSendResponse, err := a2aRequest(router, "worker", "review")
 	if err != nil {
@@ -1729,11 +1740,8 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 	if err := router.Close(); err != nil {
 		return nil, err
 	}
-	limited, err := gen.A2ARouter{}.Create(client.c, gen.A2aCreateRequest{MaxMessages: ref(int64(1))})
-	if err != nil {
-		return nil, err
-	}
-	if _, err := limited.RegisterEndpoint(gen.A2aEndpointRegisterRequest{Name: ref("worker"), HasHandler: ref(true)}); err != nil {
+	limited := &gen.A2aRouter{MaxMessages: ref(1)}
+	if _, err := limited.RegisterEndpointWith("worker", types.A2aEndpointRegisterRequest{HasHandler: true}); err != nil {
 		return nil, err
 	}
 	for _, task := range []string{"first", "second"} {
@@ -1751,21 +1759,16 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 	}
 
 	// ACP: session/prompt needs the host's agent turn, which the host completes through the agent_prompt handler.
-	acp, err := gen.ACPServer{}.Create(client.c, gen.AcpCreateRequest{})
-	if err != nil {
-		return nil, err
-	}
+	acp := &gen.AcpServer{}
 	acpServe := func(line string) (map[string]any, error) {
-		turn := map[string]gen.ToolHandler{
-			"agent_prompt": gen.ToolHandler{}.Blocking(func(_ string, arguments any, _ *gen.Cancellation) (any, error) {
-				return "handled: " + asString(asMap(arguments)["prompt"]), nil
-			}),
-		}
-		served, err := acp.ServeRpc(gen.AcpServeRpcRequest{Request: ref(line)}, turn, nil)
+		turn := []gen.Tool{{Name: new("agent_prompt"), Run: func(arguments map[string]any, _ *gen.Cancellation) (any, error) {
+			return "handled: " + asString(arguments["prompt"]), nil
+		}}}
+		served, err := acp.ServeRpc(line, turn)
 		if err != nil {
 			return nil, err
 		}
-		return asMap(plain(served.Response)), nil
+		return asMap(plain(served)), nil
 	}
 	acpRequest := func(id int, method string, params map[string]any) string {
 		request := map[string]any{"jsonrpc": "2.0", "id": id, "method": method}
@@ -1789,7 +1792,7 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 	}
 	acpAnswer := asMap(acpPrompted["result"])["response"]
 	acpTurnResult := asMap(acpPrompted["result"])
-	acpStatusRes, err := acp.SessionStatus(gen.AcpSessionStatusRequest{SessionId: ref(sid)})
+	acpStatusRes, err := acp.SessionStatus(sid)
 	if err != nil {
 		return nil, err
 	}
@@ -1923,7 +1926,7 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 		"mcp_tool_result":                       mcpToolResult,
 		"mcp_tool_error":                        mcpToolError,
 		"acp_answer":                            acpAnswer,
-		"acp_status":                            plain(acpStatusRes.Status),
+		"acp_status":                            acpStatusRes,
 		"a2a_answer":                            a2aAnswer,
 		"a2a_history_count":                     len(a2aHistory),
 		"a2a_unknown_recipient_rejected":        a2aUnknownRejected,
@@ -1958,69 +1961,72 @@ const protocolStdioInput = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\r
 
 // protocolHostProbes: duplicate MCP tool names (first registration wins) and the MCP stdio loop, through McpServer.
 func protocolHostProbes(client *IshClient) (_ map[string]any, closeErr error) {
-	server, err := gen.McpServer{}.Create(client.c, gen.McpServerCreateRequest{})
+	server := &gen.McpServer{}
+	defer closeInto(&closeErr, server)
+	serverHandle, err := server.McpServerHandle()
 	if err != nil {
 		return nil, err
 	}
-	defer closeInto(&closeErr, server)
 	names := map[string]struct{}{}
 	for _, description := range []string{"first", "second"} {
-		registered, err := server.Register(gen.McpServerRegisterRequest{
-			Kind:       ref("tool"),
-			Descriptor: map[string]any{"name": "dup", "description": description, "inputSchema": map[string]any{"type": "object"}},
-			HasHandler: ref(true),
+		// mcp.server.register has no class method: it runs through the operation layer on the server's handle.
+		registered, err := invoke(client, "mcp.server.register", map[string]any{
+			"handle":      serverHandle,
+			"kind":        "tool",
+			"descriptor":  map[string]any{"name": "dup", "description": description, "inputSchema": map[string]any{"type": "object"}},
+			"has_handler": true,
 		})
 		if err != nil {
 			return nil, err
 		}
-		names[val(registered.Handler)] = struct{}{}
+		names[asString(registered["handler"])] = struct{}{}
 	}
 	// first registration wins: the host table holds the first handler for tool:dup
-	tools := func() map[string]gen.ToolHandler {
-		table := map[string]gen.ToolHandler{}
+	tools := func() []gen.Tool {
+		table := []gen.Tool{}
 		for name := range names {
-			table[name] = gen.ToolHandler{}.Blocking(func(name string, _ any, _ *gen.Cancellation) (any, error) {
+			table = append(table, gen.Tool{Name: new(name), Run: func(map[string]any, *gen.Cancellation) (any, error) {
 				if name == "tool:dup" {
 					return "first", nil
 				}
 				return nil, fmt.Errorf("unexpected handler %s", name)
-			})
+			}})
 		}
 		return table
 	}
-	listed, err := server.Handle(gen.McpServerHandleRequest{Request: map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}}, tools(), nil)
+	listed, err := server.Handle(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, tools())
 	if err != nil {
 		return nil, err
 	}
-	called, err := server.Handle(gen.McpServerHandleRequest{Request: map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": map[string]any{"name": "dup", "arguments": map[string]any{}}}}, tools(), nil)
+	called, err := server.Handle(map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": map[string]any{"name": "dup", "arguments": map[string]any{}}}, tools())
 	if err != nil {
 		return nil, err
 	}
 	descriptions := []any{}
-	for _, item := range asSlice(asMap(asMap(listed.Response)["result"])["tools"]) {
+	for _, item := range asSlice(asMap(asMap(plain(listed))["result"])["tools"]) {
 		descriptions = append(descriptions, asMap(item)["description"])
 	}
 	var calledText any
-	if content := asSlice(asMap(asMap(called.Response)["result"])["content"]); len(content) > 0 {
+	if content := asSlice(asMap(asMap(plain(called))["result"])["content"]); len(content) > 0 {
 		calledText = asMap(content[0])["text"]
 	}
-	stdioHandlers := func(written *strings.Builder) map[string]gen.ToolHandler {
+	stdioHandlers := func(written *strings.Builder) []gen.Tool {
 		var mu sync.Mutex
 		input := base64.StdEncoding.EncodeToString([]byte(protocolStdioInput))
 		table := tools()
-		table["__ish_stdio_read"] = gen.ToolHandler{}.Blocking(func(_ string, _ any, _ *gen.Cancellation) (any, error) {
+		table = append(table, gen.Tool{Name: new("__ish_stdio_read"), Run: func(map[string]any, *gen.Cancellation) (any, error) {
 			mu.Lock()
 			defer mu.Unlock()
 			out := input
 			input = ""
 			return out, nil
-		})
-		table["__ish_stdio_write"] = gen.ToolHandler{}.Blocking(func(_ string, arguments any, _ *gen.Cancellation) (any, error) {
+		}})
+		table = append(table, gen.Tool{Name: new("__ish_stdio_write"), Run: func(arguments map[string]any, _ *gen.Cancellation) (any, error) {
 			mu.Lock()
 			defer mu.Unlock()
-			written.WriteString(asString(asMap(arguments)["data"]))
+			written.WriteString(asString(arguments["data"]))
 			return nil, nil
-		})
+		}})
 		return table
 	}
 	decode := func(text string) []any {
@@ -2039,14 +2045,14 @@ func protocolHostProbes(client *IshClient) (_ map[string]any, closeErr error) {
 		return responses
 	}
 	var output strings.Builder
-	handled, err := server.ServeStdio(gen.McpServerServeStdioRequest{}, stdioHandlers(&output), nil)
+	handled, err := server.ServeStdio(stdioHandlers(&output))
 	if err != nil {
 		return nil, err
 	}
 	return map[string]any{
 		"mcp_duplicate_tools": map[string]any{"listed": descriptions, "called": calledText},
-		"mcp_stdio":           map[string]any{"handled": handled.Messages, "responses": decode(output.String())},
-		"mcp_stdio_async":     map[string]any{"handled": handled.Messages, "responses": decode(output.String())},
+		"mcp_stdio":           map[string]any{"handled": handled, "responses": decode(output.String())},
+		"mcp_stdio_async":     map[string]any{"handled": handled, "responses": decode(output.String())},
 	}, nil
 }
 
@@ -2085,7 +2091,7 @@ func runProtocolEventProbesSection(client *IshClient) (any, error) {
 	}
 
 	mbRes, err := invoke(client, "events.mailbox.create", map[string]any{
-		"max_queue_messages": 2, "overflow_policy": "DropOldest", "tenant_id": "conformance-probe",
+		"max_queue_messages": 2, "overflow_policy": "drop_oldest", "tenant_id": "conformance-probe",
 	})
 	if err != nil {
 		return nil, err
@@ -2550,6 +2556,13 @@ func runSecurityPolicySection(client *IshClient) (any, error) {
 }
 
 func extractBytesString(raw any) string {
+	if text, ok := raw.(string); ok { // bytes are base64 text on the wire
+		decoded, err := base64.StdEncoding.DecodeString(text)
+		if err != nil {
+			return ""
+		}
+		return string(decoded)
+	}
 	arr := asSlice(raw)
 	buf := make([]byte, 0, len(arr))
 	for _, v := range arr {
@@ -2587,7 +2600,7 @@ func runDataPlaneSection(client *IshClient, tempDirs *[]string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	binRefRes, err := invoke(client, "data.object.store", map[string]any{"handle": objH, "bytes": []int{255, 0}})
+	binRefRes, err := invoke(client, "data.object.store", map[string]any{"handle": objH, "data": []byte{255, 0}})
 	if err != nil {
 		return nil, err
 	}
@@ -2656,7 +2669,7 @@ func runDataPlaneSection(client *IshClient, tempDirs *[]string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	blobText := extractBytesString(blobGetRes["bytes"])
+	blobText := extractBytesString(blobGetRes["data"])
 	defMetaRes, err := invoke(client, "data.blob.metadata", map[string]any{"handle": blH, "reference": defBlobRef})
 	if err != nil {
 		return nil, err
@@ -2692,7 +2705,7 @@ func runDataPlaneSection(client *IshClient, tempDirs *[]string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	ovrText := extractBytesString(ovrGetRes["bytes"])
+	ovrText := extractBytesString(ovrGetRes["data"])
 
 	maxRes, err := invoke(client, "data.blob.create", map[string]any{"directory": filepath.Join(blobDir, "max-cache"), "cache_capacity_bytes": uint64(9007199254740991)})
 	if err != nil {
@@ -2741,7 +2754,7 @@ func runDataPlaneSection(client *IshClient, tempDirs *[]string) (any, error) {
 
 	return map[string]any{
 		"object_text":                    objText["text"],
-		"object_missing_is_null":         objMiss["bytes"] == nil,
+		"object_missing_is_null":         objMiss["data"] == nil,
 		"object_contains":                objContains["contains"],
 		"object_count_before_delete":     objBeforeDel["count"],
 		"object_binary_is_not_text":      binStr["text"] == nil,
@@ -2896,7 +2909,7 @@ func runPortableHelpersSection(client *IshClient, tempDirs *[]string, probes []a
 	if err != nil {
 		return nil, err
 	}
-	pExp, err := invoke(client, "permissions.explain_file_tool", map[string]any{"handle": permH, "tool_name": "read_file", "path": "secret/api-key"})
+	pExp, err := invoke(client, "permissions.check_file_tool", map[string]any{"handle": permH, "tool_name": "read_file", "path": "secret/api-key"})
 	if err != nil {
 		return nil, err
 	}
@@ -2908,7 +2921,7 @@ func runPortableHelpersSection(client *IshClient, tempDirs *[]string, probes []a
 	if err != nil {
 		return nil, err
 	}
-	pUnkExp, err := invoke(client, "permissions.explain_file_tool", map[string]any{"handle": permH, "tool_name": "custom_tool", "path": "secret/api-key"})
+	pUnkExp, err := invoke(client, "permissions.check_file_tool", map[string]any{"handle": permH, "tool_name": "custom_tool", "path": "secret/api-key"})
 	if err != nil {
 		return nil, err
 	}
@@ -3003,10 +3016,10 @@ func runPortableHelpersSection(client *IshClient, tempDirs *[]string, probes []a
 		"bm25_first_id":                                  firstAddRes["doc_id"],
 		"bm25_search_ids":                                searchIDs,
 		"bm25_search_metadata":                           searchMetadata,
-		"permission_file_tool_allowed":                   pRead["allowed"],
+		"permission_file_tool_allowed":                   asMap(pRead["decision"])["allowed"],
 		"permission_explanation":                         pExp["decision"],
-		"permission_write_tool_allowed":                  pWrite["allowed"],
-		"permission_unknown_tool_allowed":                pUnk["allowed"],
+		"permission_write_tool_allowed":                  asMap(pWrite["decision"])["allowed"],
+		"permission_unknown_tool_allowed":                asMap(pUnk["decision"])["allowed"],
 		"permission_unknown_tool_explanation":            pUnkExp["decision"],
 		"environment_max_files_one_count":                len(fpHashes),
 		"environment_max_files_zero_count":               len(asMap(emptyFP["file_hashes"])),
@@ -3279,7 +3292,7 @@ func runEventBusSection(client *IshClient) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	telTags, err := invoke(client, "events.mailbox.telemetry_tags", map[string]any{"message_class": "WorkflowStateTransitions", "status": "success"})
+	telTags, err := invoke(client, "events.mailbox.telemetry_tags", map[string]any{"message_class": "workflow_state_transitions", "status": "success"})
 	if err != nil {
 		return nil, err
 	}
@@ -3743,13 +3756,13 @@ func runSubagentConfigValidationSection(client *IshClient, mockURL string) any {
 			sub[k] = v
 		}
 		_, err := b_agentRun(client, map[string]any{
-			"agent_name": "validation-probe",
+			"name": "validation-probe",
 			"model": map[string]any{
 				"provider": "openai_chat", "name": "gpt-4.1", "base_url": mockURL, "api_key": "conformance-test-key",
 			},
-			"system_prompt": "Validate subagent configuration.",
-			"user_prompt":   "Probe.",
-			"subagents":     []any{sub},
+			"instructions": "Validate subagent configuration.",
+			"user_prompt":  "Probe.",
+			"subagents":    []any{sub},
 		})
 		if err != nil {
 			return err.Error()
@@ -3901,8 +3914,8 @@ func runPersistenceSection(client *IshClient) (any, error) {
 		"idempotency_key": "conformance-key-51",
 		"tool_name":       "charge_card",
 		"arguments":       map[string]any{"amount": 51},
-		"capability_tier": "Neither",
-		"status":          "PendingIntent",
+		"capability_tier": "neither",
+		"status":          "pending_intent",
 		"created_at":      1,
 		"updated_at":      1,
 	}
@@ -3912,12 +3925,12 @@ func runPersistenceSection(client *IshClient) (any, error) {
 	}
 	compRes := map[string]any{"receipt": "RCPT-51"}
 	if _, err := invoke(client, "persistence.intent.update", map[string]any{
-		"handle": ph, "intent_id": "conformance-irreversible-claim", "status": "Completed", "result": compRes,
+		"handle": ph, "intent_id": "conformance-irreversible-claim", "status": "completed", "result": compRes,
 	}); err != nil {
 		return nil, err
 	}
 	replayIntent := cloneMap(intent)
-	replayIntent["status"] = "Completed"
+	replayIntent["status"] = "completed"
 	replayIntent["updated_at"] = 2
 	replayIntent["result"] = compRes
 	completedReplay, err := invoke(client, "persistence.intent.claim_irreversible", map[string]any{"handle": ph, "intent": replayIntent})
@@ -4072,12 +4085,12 @@ func runPersistenceSection(client *IshClient) (any, error) {
 }
 
 func runPersistenceLimitSection(client *IshClient) (_ any, closeErr error) {
-	defRes, err := invoke(client, "persistence.create", map[string]any{"mode": "Memory"})
+	defRes, err := invoke(client, "persistence.create", map[string]any{"mode": "memory"})
 	if err != nil {
 		return nil, err
 	}
 	defH := asString(defRes["handle"])
-	zRes, err := invoke(client, "persistence.create", map[string]any{"mode": "Memory", "capacity": 0})
+	zRes, err := invoke(client, "persistence.create", map[string]any{"mode": "memory", "capacity": 0})
 	if err != nil {
 		return nil, err
 	}
@@ -4105,7 +4118,7 @@ func runPersistenceLimitSection(client *IshClient) (_ any, closeErr error) {
 	}{
 		{"negative", -1},
 	} {
-		invErrs["capacity_"+pair.label] = capErr("persistence.create", map[string]any{"mode": "Memory", "capacity": pair.val})
+		invErrs["capacity_"+pair.label] = capErr("persistence.create", map[string]any{"mode": "memory", "capacity": pair.val})
 		invErrs["trace_limit_"+pair.label] = capErr("persistence.trace.list", map[string]any{"handle": defH, "limit": pair.val})
 		invErrs["workflow_limit_"+pair.label] = capErr("persistence.workflow.list", map[string]any{"handle": defH, "limit": pair.val})
 	}
@@ -4139,24 +4152,40 @@ func runPersistenceLimitSection(client *IshClient) (_ any, closeErr error) {
 	if _, err := invoke(client, "handle.close", map[string]any{"handle": zH}); err != nil {
 		return nil, err
 	}
-	telemetryStore, err := gen.PersistenceStore{}.Create(client.c, gen.PersistenceCreateRequest{Mode: ref(gen.WalModeMemory)})
+	telemetryStore := &gen.Persistence{Mode: new(types.WalModeMemory)}
+	defer closeInto(&closeErr, telemetryStore)
+	telemetryHandle, err := telemetryStore.PersistenceHandle()
 	if err != nil {
 		return nil, err
 	}
-	defer closeInto(&closeErr, telemetryStore)
-	if err = telemetryStore.SetDiagnosticCapacity(gen.PersistenceTelemetryRequest{DiagnosticCapacity: ref(int64(2))}); err != nil {
+	// persistence.telemetry has no class method: each action runs through the operation layer on the store's handle.
+	telemetry := func(action string, members map[string]any) (map[string]any, error) {
+		request := map[string]any{"handle": telemetryHandle, "action": action}
+		for key, value := range members {
+			request[key] = value
+		}
+		return invoke(client, "persistence.telemetry", request)
+	}
+	telemetryDiagnostics := func() ([]any, error) {
+		res, err := telemetry("diagnostics", nil)
+		if err != nil {
+			return nil, err
+		}
+		return asSlice(res["diagnostics"]), nil
+	}
+	if _, err = telemetry("configure", map[string]any{"diagnostic_capacity": 2}); err != nil {
 		return nil, err
 	}
 	for index := 1; index <= 3; index++ {
 		timestamp := float64(index)
-		if err = telemetryStore.RecordDiagnostic(gen.PersistenceTelemetryRequest{Operation: ptr("write"), ErrorType: ptr("IOError"), Message: ptr(fmt.Sprintf("failure-%d", index)), Timestamp: &timestamp}); err != nil {
+		if _, err = telemetry("record_diagnostic", map[string]any{"operation": "write", "error_type": "IOError", "message": fmt.Sprintf("failure-%d", index), "timestamp": timestamp}); err != nil {
 			return nil, err
 		}
-		if err = telemetryStore.RecordCommitLatency(gen.PersistenceTelemetryRequest{ElapsedMs: ref(float64(index * 10))}); err != nil {
+		if _, err = telemetry("record_latency", map[string]any{"elapsed_ms": float64(index * 10)}); err != nil {
 			return nil, err
 		}
 	}
-	diagnostics, err := telemetryDiagnostics(telemetryStore)
+	diagnostics, err := telemetryDiagnostics()
 	if err != nil {
 		return nil, err
 	}
@@ -4164,18 +4193,19 @@ func runPersistenceLimitSection(client *IshClient) (_ any, closeErr error) {
 	for _, row := range diagnostics {
 		messages = append(messages, row.(map[string]any)["message"])
 	}
-	latency, err := telemetryLatency(telemetryStore)
+	latency, err := telemetry("latency_percentiles", nil)
 	if err != nil {
 		return nil, err
 	}
-	if err = telemetryStore.ClearDiagnostics(gen.PersistenceTelemetryRequest{}); err != nil {
+	if _, err = telemetry("clear_diagnostics", nil); err != nil {
 		return nil, err
 	}
-	diagnostics, err = telemetryDiagnostics(telemetryStore)
+	diagnostics, err = telemetryDiagnostics()
 	if err != nil {
 		return nil, err
 	}
-	telemetryRejected := telemetryStore.SetDiagnosticCapacity(gen.PersistenceTelemetryRequest{DiagnosticCapacity: ref(int64(0))}) != nil
+	_, telemetryErr := telemetry("configure", map[string]any{"diagnostic_capacity": 0})
+	telemetryRejected := telemetryErr != nil
 	return map[string]any{
 		"default_capacity":             defCapRes["capacity"],
 		"zero_capacity":                zCapRes["capacity"],
@@ -4189,7 +4219,6 @@ func runPersistenceLimitSection(client *IshClient) (_ any, closeErr error) {
 }
 
 func runHttpServerPolicySection(client *IshClient) (any, error) {
-	policy := gen.NewHttpServerPolicy(client.c)
 	normRoute := func(method string, target string, body string) (map[string]any, error) {
 		v, err := invoke(client, "server.route", map[string]any{"method": method, "target": target, "body": body, "accept": ""})
 		if err != nil {
@@ -4209,18 +4238,18 @@ func runHttpServerPolicySection(client *IshClient) (any, error) {
 		}, nil
 	}
 	normVal := func(auth string, tok any, cl uint64, maxb uint64, te string, hasCL bool) (map[string]any, error) {
-		var token *string
+		request := map[string]any{"authorization": auth, "content_length": cl, "max_body_bytes": maxb, "transfer_encoding": te, "has_content_length": hasCL}
 		if value, ok := tok.(string); ok {
-			token = &value
+			request["auth_token"] = value
 		}
-		v, err := policy.ValidateRequest(gen.ServerValidateRequestRequest{Authorization: &auth, AuthToken: token, ContentLength: ref(int64(cl)), MaxBodyBytes: ref(int64(maxb)), TransferEncoding: &te, HasContentLength: &hasCL})
+		v, err := invoke(client, "server.validate_request", request)
 		if err != nil {
 			return nil, err
 		}
 		return map[string]any{
-			"allowed": v.Allowed,
-			"status":  v.Status,
-			"error":   v.Error,
+			"allowed": v["allowed"],
+			"status":  v["status"],
+			"error":   v["error"],
 		}, nil
 	}
 	_, bindDefErr := invoke(client, "server.validate_bind", map[string]any{"host": "127.0.0.1", "has_auth_token": false})
@@ -4381,7 +4410,7 @@ func runHttpServerPolicySection(client *IshClient) (any, error) {
 		statusPathBodies = append(statusPathBodies, plan["body"])
 	}
 
-	_, invalidEnumErr := client.c.ServerStreamPlan(gen.ServerStreamPlanRequest{Format: ref(gen.StreamFormat("bogus"))})
+	_, invalidEnumErr := invoke(client, "server.stream_plan", map[string]any{"format": "bogus"})
 	invalidEnumError := ""
 	if invalidEnumErr != nil {
 		invalidEnumError = invalidEnumErr.Error()
@@ -4430,11 +4459,38 @@ func (s *conformanceStorageConnector) Scan(collection string) ([]map[string]any,
 }
 
 // connectorOptions asks Rust to open the host connector in scan mode.
-func connectorOptions() gen.PersistenceOpenConnectorRequest {
-	return gen.PersistenceOpenConnectorRequest{
-		Capacity: ref(int64(1024)), Mode: ref(gen.WalModeMemory),
-		OverflowPolicy: ref(gen.WalOverflowPolicyReject), ScanMode: ref(true),
+func connectorStore(storage func(types.StorageRequest) (any, error)) *gen.Persistence {
+	return &gen.Persistence{Storage: storage,
+		Capacity: ref(1024), Mode: new(types.WalModeMemory),
+		OverflowPolicy: new(types.WalOverflowPolicyReject), ScanMode: true,
 	}
+}
+
+// openHttpServerDefaults opens an agent HTTP server with every default option and only the run handler, and answers
+// the open response (the bind defaults Rust resolved). The HttpServer class does not expose its open response, so
+// this opens the server through the internal layer exactly as the class does; the caller stops and closes the handle.
+func openHttpServerDefaults(run gen.Tool) (string, types.HttpServerOpenResponse, error) {
+	var zero types.HttpServerOpenResponse
+	payload, err := core.WithMembers(types.HttpServerOpenRequest{}, map[string]any{"handlers": []string{deref(run.Name)}})
+	if err != nil {
+		return "", zero, err
+	}
+	library, err := core.LoadedLibrary()
+	if err != nil {
+		return "", zero, err
+	}
+	routes := map[string]core.Route{deref(run.Name): core.FunctionRoute(run.Run, run.IsAsync)}
+	session := core.NewSession(nil, routes, nil, true, []string{"__ish_http_server_closed"})
+	raw, err := core.OpenOn[core.Raw](library.HttpServerOpen, payload, session)
+	if err != nil {
+		return "", zero, err
+	}
+	handle, err := core.HandleField(raw, "handle")
+	if err != nil {
+		return "", zero, err
+	}
+	opened, err := core.DecodeAs[types.HttpServerOpenResponse](raw)
+	return handle, opened, err
 }
 
 // httpSocketResults runs the http_server_socket case over the public AgentHttpServer: each raw request (code points
@@ -4451,10 +4507,10 @@ func httpSocketResults(client *IshClient, spec map[string]any) (_ map[string]any
 	pulls := map[string]int{}
 	// run echoes the prompt ("approve" asks for approval without a snapshot, "fail" fails, "slow" waits for its
 	// cancellation); the stream producer yields one item then fails.
-	handlers := map[string]gen.ToolHandler{
-		"run": gen.ToolHandler{}.Blocking(func(_ string, arguments any, cancellation *gen.Cancellation) (any, error) {
+	handlers := map[string]func(map[string]any, *gen.Cancellation) (any, error){
+		"run": func(arguments map[string]any, cancellation *gen.Cancellation) (any, error) {
 			ctx := contextOf(cancellation)
-			args := asMap(arguments)
+			args := arguments
 			switch asString(args["prompt"]) {
 			case "approve":
 				return map[string]any{"approval_required": map[string]any{"reason": "needs review", "action": map[string]any{"tool": "t"}}}, nil
@@ -4471,29 +4527,33 @@ func httpSocketResults(client *IshClient, spec map[string]any) (_ map[string]any
 				return nil, errors.New("cancelled")
 			}
 			return map[string]any{"echo": args["prompt"]}, nil
-		}),
-		"stream": gen.ToolHandler{}.Blocking(func(_ string, arguments any, _ *gen.Cancellation) (any, error) {
+		},
+		"stream": func(arguments map[string]any, _ *gen.Cancellation) (any, error) {
 			pullMu.Lock()
 			defer pullMu.Unlock()
-			pulls[asString(asMap(arguments)["request_id"])] = 0
+			pulls[asString(arguments["request_id"])] = 0
 			return nil, nil
-		}),
-		"stream_next": gen.ToolHandler{}.Blocking(func(_ string, arguments any, _ *gen.Cancellation) (any, error) {
+		},
+		"stream_next": func(arguments map[string]any, _ *gen.Cancellation) (any, error) {
 			pullMu.Lock()
 			defer pullMu.Unlock()
-			id := asString(asMap(arguments)["request_id"])
+			id := asString(arguments["request_id"])
 			pulls[id]++
 			if pulls[id] == 1 {
 				return map[string]any{"events": []any{map[string]any{"n": 1}}, "done": false}, nil
 			}
 			return nil, errors.New("producer failed")
-		}),
-		"stream_close": gen.ToolHandler{}.Blocking(func(_ string, arguments any, _ *gen.Cancellation) (any, error) {
+		},
+		"stream_close": func(arguments map[string]any, _ *gen.Cancellation) (any, error) {
 			pullMu.Lock()
 			defer pullMu.Unlock()
-			delete(pulls, asString(asMap(arguments)["request_id"]))
+			delete(pulls, asString(arguments["request_id"]))
 			return nil, nil
-		}),
+		},
+	}
+	tools := []gen.Tool{}
+	for _, name := range []string{"run", "stream", "stream_next", "stream_close"} {
+		tools = append(tools, gen.Tool{Name: new(name), Run: handlers[name]})
 	}
 	latin1 := func(s string) []byte {
 		out := make([]byte, 0, len(s))
@@ -4516,27 +4576,26 @@ func httpSocketResults(client *IshClient, spec map[string]any) (_ map[string]any
 		return strings.ToValidUTF8(string(data), "�"), nil
 	}
 
-	defaultsServer, err := client.c.OpenHttpServer(gen.HttpServerOpenRequest{}, map[string]gen.ToolHandler{"run": handlers["run"]})
+	defaultHandle, defaultBind, err := openHttpServerDefaults(gen.Tool{Name: new("run"), Run: handlers["run"]})
 	if err != nil {
 		return nil, err
 	}
-	defaultBind := defaultsServer.Opened()
-	if _, err := defaultsServer.Stop(gen.HttpServerStopRequest{}); err != nil {
+	if _, err := invoke(client, "http_server.stop", map[string]any{"handle": defaultHandle}); err != nil {
 		return nil, err
 	}
-	if err := defaultsServer.Close(); err != nil {
+	if _, err := invoke(client, "handle.close", map[string]any{"handle": defaultHandle}); err != nil {
 		return nil, err
 	}
-	options, err := viaJSON[gen.HttpServerOptions](spec["options"])
+	server, err := viaJSON[*gen.HttpServer](spec["options"])
 	if err != nil {
 		return nil, err
 	}
-	server, err := client.c.OpenHttpServer(gen.HttpServerOpenRequest{Options: &options}, handlers)
-	if err != nil {
-		return nil, err
+	if server == nil {
+		server = &gen.HttpServer{}
 	}
+	server.Tools = tools
 	defer closeInto(&closeErr, server)
-	handle, err := server.HandleID()
+	handle, err := server.HttpServerHandle()
 	if err != nil {
 		return nil, err
 	}
@@ -4600,8 +4659,7 @@ func protocolRegistrationErrors(client *IshClient, a2aHandle string) map[string]
 		if err == nil {
 			return "accepted"
 		}
-		var ishErr *gen.Error
-		if errors.As(err, &ishErr) {
+		if ishErr, ok := errors.AsType[*isherrors.Error](err); ok {
 			return ishErr.Message()
 		}
 		return err.Error()

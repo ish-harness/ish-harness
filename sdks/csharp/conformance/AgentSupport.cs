@@ -4,11 +4,13 @@
 using System.Text;
 using System.Text.Json.Nodes;
 using Ish.Harness;
+using Ish.Harness.Errors;
+using Ish.Harness.Types;
 
 namespace Ish.Harness.Conformance;
 
 /// <summary>Removes its directory (recursively, errors ignored) when disposed: Rust's `TempDirGuard(PathBuf)`.</summary>
-public sealed class TempDirGuard : IDisposable
+internal sealed class TempDirGuard : IDisposable
 {
     /// <summary>The guarded directory (Rust's tuple field `.0`).</summary>
     public readonly string Dir;
@@ -31,7 +33,7 @@ public sealed class TempDirGuard : IDisposable
 }
 
 /// <summary>The state the host callbacks of one agent run share (every mutable field is guarded by <see cref="Gate"/>).</summary>
-public sealed class AgentCallbackState
+internal sealed class AgentCallbackState
 {
     public readonly object Gate = new();
     public string Kind;
@@ -57,7 +59,7 @@ public sealed class AgentCallbackState
     }
 }
 
-public static partial class Runner
+internal static partial class Runner
 {
     /// <summary>The bytes every runner serves through the MCP stdio loop (cases.json mcp_acp_a2a_agui_portable_adapters):
     /// CRLF framing, a blank line, a malformed line, a notification and a final line without a newline.</summary>
@@ -124,13 +126,13 @@ public static partial class Runner
             var dupTools = Js.Arr(
                 Js.Obj(("name", "dup"), ("description", "first"), ("inputSchema", Js.Obj(("type", "object")))),
                 Js.Obj(("name", "dup"), ("description", "second"), ("inputSchema", Js.Obj(("type", "object")))));
-            var server = McpServer.Create(Host.SharedClient(), Host.Typed<McpServerCreateRequest>(Js.Obj()));
+            var server = Bridge.Create("mcp.server.create", Js.Obj(), "McpServer");
             var names = new SortedSet<string>(StringComparer.Ordinal);
             foreach (var descriptor in dupTools.ToList())
             {
-                var registered = server.Register(Host.Typed<McpServerRegisterRequest>(
-                    Js.Obj(("kind", "tool"), ("descriptor", Js.Clone(descriptor)), ("has_handler", true))));
-                names.Add(registered.Handler);
+                var registered = server.Op("mcp.server.register",
+                    Js.Obj(("kind", "tool"), ("descriptor", Js.Clone(descriptor)), ("has_handler", true)));
+                names.Add(Js.Str(Js.At(registered, "handler")) ?? "");
             }
             // first registration wins: the host table holds the first handler for tool:dup
             SortedDictionary<string, ToolHandler> Tool()
@@ -146,14 +148,8 @@ public static partial class Runner
                 }
                 return map;
             }
-            var listedRaw = server.Handle(
-                Host.Typed<McpServerHandleRequest>(Js.Obj(("request", Js.Obj(("jsonrpc", "2.0"), ("id", 1), ("method", "tools/list"))))),
-                Tool());
-            var calledRaw = server.Handle(
-                Host.Typed<McpServerHandleRequest>(Js.Obj(("request", Js.Obj(("jsonrpc", "2.0"), ("id", 2), ("method", "tools/call"), ("params", Js.Obj(("name", "dup"), ("arguments", Js.Obj()))))))),
-                Tool());
-            var listed = Host.ToJson(listedRaw);
-            var called = Host.ToJson(calledRaw);
+            var listed = server.Handlers("mcp.server.handle", Js.Obj(("request", Js.Obj(("jsonrpc", "2.0"), ("id", 1), ("method", "tools/list")))), Tool());
+            var called = server.Handlers("mcp.server.handle", Js.Obj(("request", Js.Obj(("jsonrpc", "2.0"), ("id", 2), ("method", "tools/call"), ("params", Js.Obj(("name", "dup"), ("arguments", Js.Obj())))))), Tool());
             var listedDescriptions = new JsonArray();
             foreach (var t in Js.AsArray(Js.Get(listed, "response", "result", "tools")) ?? new JsonArray())
             {
@@ -186,7 +182,7 @@ public static partial class Runner
                     return null;
                 });
             }
-            var served = server.ServeStdio(Host.Typed<McpServerServeStdioRequest>(Js.Obj()), stdioHandlers);
+            var served = server.Handlers("mcp.server.serve_stdio", Js.Obj(), stdioHandlers);
             var responses = new JsonArray();
             string writtenText;
             lock (writtenGate) writtenText = written.ToString();
@@ -203,7 +199,7 @@ public static partial class Runner
                 }
                 responses.Add(parsed);
             }
-            var stdioResult = Js.Obj(("handled", served.Messages), ("responses", responses));
+            var stdioResult = Js.Obj(("handled", Js.At(served, "messages")), ("responses", responses));
             output["mcp_stdio_async"] = stdioResult.DeepClone();
             output["mcp_stdio"] = stdioResult;
             server.Close();
@@ -427,9 +423,9 @@ public static partial class Runner
                         var count = (Js.I64(MapIndex(results, "outer_invocations")) ?? 0) + 1;
                         results["outer_invocations"] = JsonValue.Create(count);
                         var nested = Js.Obj(
-                            ("agent_name", "reviewer"),
+                            ("name", "reviewer"),
                             ("model", Js.Clone(state.NestedModel)),
-                            ("system_prompt", "Follow the user instruction exactly."),
+                            ("instructions", "Follow the user instruction exactly."),
                             ("user_prompt", "nested"),
                             ("delegation", Js.Clone(Js.At(args, "delegation"))));
                         var nestedState = new AgentCallbackState("nested", new JsonObject());
@@ -631,7 +627,7 @@ public static partial class Runner
             {
                 // Rust serves one handler at a time in a blocking call; the metadata batch observes parallel dispatch, which only the async form has.
                 if (state.Kind == "tool_metadata_batch")
-                    return Host.ToJson(Host.SharedClient().AgentRunAsync(Host.AgentRequest(req), handlers).GetAwaiter().GetResult());
+                    return Bridge.Run(Host.AgentRequest(req), handlers, null, allowAsync: true);
                 return Host.RunAgent(req, handlers, null);
             }
         }
@@ -927,7 +923,7 @@ public static partial class Runner
 
     /// <summary>An `open_async_fleet` step: opens an async delegation fleet whose host subagents answer `echo`
     /// ("done: &lt;prompt&gt;") or fail (`fail`); the later steps address it by its handle.</summary>
-    static (AsyncDelegationFleet Fleet, JsonNode Answer) OpenSequenceFleet(JsonNode? spec)
+    static (Owned Fleet, JsonNode Answer) OpenSequenceFleet(JsonNode? spec)
     {
         var handlers = new SortedDictionary<string, ToolHandler>(StringComparer.Ordinal);
         if (Js.At(spec, "handlers") is JsonObject named)
@@ -939,7 +935,7 @@ public static partial class Runner
                     : Host.ToolHandlerOf((_name, _args) => throw new InvalidOperationException("subagent failed"));
             }
         }
-        var fleet = Host.SharedClient().OpenAsyncFleet(Host.Typed<AsyncJobsOpenFleetRequest>(Js.Obj()), handlers);
+        var fleet = Bridge.OpenSession("ish_ffi_async_jobs_open_fleet_completion", "__ish_fleet_closed", Js.Obj(("subagents", Js.ArrOf(handlers.Keys.Select(name => (object?)name)))), handlers, "Fleet");
         return (fleet, Js.Obj(("handle", fleet.HandleId())));
     }
 
@@ -955,7 +951,7 @@ public static partial class Runner
         }
         var results = new JsonObject();
         var recorded = new JsonObject();
-        var opened = new List<AsyncDelegationFleet>();
+        var opened = new List<Owned>();
         try
         {
         foreach (var step in steps)
@@ -1039,9 +1035,9 @@ public static partial class Runner
                     var obj = new JsonObject();
                     foreach (var f in fields)
                     {
-                        if (Js.Str(f) is { } fieldName && SequenceField(value, fieldName) is { } found)
+                        if (Js.Str(f) is { } fieldName)
                         {
-                            obj[fieldName] = found;
+                            if (SequenceField(value, fieldName) is { } found) obj[fieldName] = found;
                         }
                     }
                     shownValue = obj;

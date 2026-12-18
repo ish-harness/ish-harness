@@ -208,10 +208,10 @@ fn a_stream_handler_failure_reported_on_the_token_is_a_stream_handler_failed_err
     let token = ish_ffi_cancellation_token_new();
     let payload = CString::new(
         json!({
-            "agent_name": "stream_failure",
-            "system_prompt": "s",
+            "name": "stream_failure",
+            "instructions": "s",
             "user_prompt": "p",
-            "model": {"provider": "openai_chat", "name": "fixture",
+            "model_config": {"provider": "openai_chat", "name": "fixture",
                       "base_url": format!("http://{address}/v1"), "api_key": "fixture"},
         })
         .to_string(),
@@ -296,10 +296,10 @@ fn host_served_events_come_one_at_a_time_and_a_failed_one_is_stream_handler_fail
     });
     let payload = CString::new(
         json!({
-            "agent_name": "host_events",
-            "system_prompt": "s",
+            "name": "host_events",
+            "instructions": "s",
             "user_prompt": "p",
-            "model": {"provider": "openai_chat", "name": "fixture",
+            "model_config": {"provider": "openai_chat", "name": "fixture",
                       "base_url": format!("http://{address}/v1"), "api_key": "fixture"},
         })
         .to_string(),
@@ -555,7 +555,7 @@ fn a_sequence_step_may_write_non_finite_numbers_and_can_require_an_object_output
     }
     let store: Value = serde_json::from_str(&super::ish_invoke_json(
         "persistence.create",
-        r#"{"mode":"Memory"}"#,
+        r#"{"mode":"memory"}"#,
     ))
     .unwrap();
     let handle = store["data"]["handle"].as_str().unwrap().to_string();

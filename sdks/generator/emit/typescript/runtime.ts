@@ -4,7 +4,7 @@
 // callback on the calling thread; the async forms run the call on a Rust thread and answer callbacks on the event loop.
 import { types } from "node:util";
 import { MessageChannel, type MessagePort } from "node:worker_threads";
-import { hostError, IshError, openText } from "./errors.js";
+import { hostError, IshError, openText } from "./error-core.js";
 import { loadNative, registerCallback, type Native } from "./native.js";
 import { OPERATIONS, SHAPES, UNIONS, type Ref, type StructShape } from "./shapes.js";
 
@@ -92,7 +92,8 @@ function decodeError(): never {
   throw hostError("decode_failed");
 }
 
-function encodeShape(value: unknown, ref: Ref): unknown {
+export function encodeShape(value: unknown, ref: Ref): unknown {
+  if (ref === "y") return value instanceof Uint8Array ? Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString("base64") : value;
   return ref === 0 || typeof ref === "string" ? value : encodeWalk(value, ref);
 }
 
@@ -102,6 +103,13 @@ function encodeWalk(value: unknown, ref: Exclude<Ref, 0 | string>): unknown {
 
 function encodeExtra(value: JsonObject, shape: StructShape): JsonObject {
   return shape.open && codecIsRecord(value.extra) ? { ...value.extra } : {};
+}
+
+/** The members Rust sent as an explicit null: kept off the value's public members, written back as a null while they stay unset. */
+const NULLS = Symbol("ish.nulls");
+
+function nullsOf(value: JsonObject): Set<string> | undefined {
+  return (value as { [NULLS]?: Set<string> })[NULLS];
 }
 
 function encodeKnownField(out: JsonObject, key: string, item: unknown, ref: Ref): void {
@@ -116,6 +124,7 @@ function encodeField(out: JsonObject, key: string, item: unknown, shape: StructS
 function encodeStructFields(value: JsonObject, shape: StructShape): JsonObject {
   const out = encodeExtra(value, shape);
   for (const [key, item] of Object.entries(value)) encodeField(out, key, item, shape);
+  for (const key of itemsOf(nullsOf(value))) if (key in shape.fields && (value[key] === null || value[key] === undefined)) out[key] = null;
   return out;
 }
 
@@ -145,6 +154,7 @@ function decodeScalar(value: unknown, kind: string): unknown {
     b: (v) => (typeof v === "boolean" ? v : decodeError()),
     i: (v) => (typeof v === "number" || typeof v === "bigint" ? v : decodeError()),
     n: (v) => (typeof v === "number" ? v : typeof v === "bigint" ? Number(v) : decodeError()),
+    y: (v) => (typeof v === "string" ? new Uint8Array(Buffer.from(v, "base64")) : decodeError()),
   };
   return table[kind]!(value);
 }
@@ -160,6 +170,11 @@ function decodeTyped(value: unknown, ref: Exclude<Ref, 0>): unknown {
 
 function decodeKnownMember(out: JsonObject, key: string, item: unknown, ref: Ref): void {
   if (item !== null && item !== undefined) out[key] = decodeShape(item, ref);
+  else if (item === null) {
+    const nulls = nullsOf(out) ?? new Set<string>();
+    Object.defineProperty(out, NULLS, { value: nulls, enumerable: false, configurable: true });
+    nulls.add(key);
+  }
 }
 
 function decodeMember(out: JsonObject, extra: JsonObject, key: string, item: unknown, shape: StructShape): void {
@@ -233,7 +248,7 @@ export function unionVariant(native: Native, unionName: string, value: unknown):
   return unionAnswer(native, unionName, value).variant;
 }
 
-/** Rust's own error for a state the host found (the client is closed, a handler is not registered, ...). */
+/** Rust's own error for a state the host found (a handle is closed, a handler is not registered, ...). */
 export function requireState(native: Native, subject: string, state: string, name?: string): never {
   const payload = encode({ subject, state, name });
   openEnvelope(native.ish_ffi_call("@@REQUIRE_OP@@", payload));
@@ -333,7 +348,7 @@ export function releaseCancellation(cancellation: Cancellation): void {
   native.ish_ffi_cancellation_token_release(token);
 }
 
-/** A native id (a request, a token, a client): a number, or a bigint beyond 2^53. */
+/** A native id (a request, a token): a number, or a bigint beyond 2^53. */
 export type Id = number | bigint;
 
 /** Whether a handler's answer is a promise: a value only an asynchronous call can wait for. */
@@ -480,9 +495,9 @@ const closedNotice = (host: Host, session: Session, name: string): void => {
 
 let shared: Host | undefined;
 
-/** The process's host over the library `explicit` (or the default lookup) names. */
-export function hostFor(explicit?: string): Host {
-  const native = loadNative(explicit);
+/** The process's host over the native library, loaded on first use. */
+export function hostFor(): Host {
+  const native = loadNative();
   return (shared ??= new Host(native));
 }
 
@@ -513,35 +528,18 @@ function serveInline(host: Host, session: Session, id: Id, name: string, argsTex
   }
 }
 
-// ---- the client's core -----------------------------------------------------------------------------------------------
+// ---- the process core -----------------------------------------------------------------------------------------------
 
-/** What every class made from one client shares. */
+/** What every class of the process shares: the loaded library, the host and the retained sessions. There is no client. */
 export class Core {
-  readonly id: Id;
   readonly host: Host;
   readonly native: Native;
   /** The retained sessions (storage connector, fleet, HTTP server) by the handle they serve. */
   readonly retained = new Map<string, Session>();
 
-  constructor(explicit?: string) {
-    this.host = hostFor(explicit);
+  constructor() {
+    this.host = hostFor();
     this.native = this.host.native;
-    this.id = this.native.ish_ffi_client_open() as Id;
-  }
-
-  /** Closes the Rust-tracked client handle. Idempotent. */
-  close(): void {
-    openEnvelope(this.native.ish_ffi_client_close(this.id) as string | null);
-  }
-
-  /** Whether the Rust-tracked client handle is closed. */
-  isClosed(): boolean {
-    return (this.native.ish_ffi_client_is_closed(this.id) as number) !== 0;
-  }
-
-  /** Rust's own `client_closed` error when the client is closed. */
-  requireOpen(): void {
-    openEnvelope(this.native.ish_ffi_client_require_open(this.id) as string | null);
   }
 
   /** A blocking operation: a plain native call, or a pump when the request names a handle a retained session serves. */
@@ -610,43 +608,31 @@ export class Core {
   }
 }
 
-const coreKey = Symbol("ish.core");
+let processCore: Core | undefined;
 
-/** The core a client object runs on, kept on the object itself. */
-export function registerClient(client: object, core: Core): void {
-  Object.defineProperty(client, coreKey, { value: core });
+/** The process's core: the native library is located, loaded and ABI-checked on first use (`ISH_NATIVE_LIBRARY` or the packaged library). */
+export function core(): Core {
+  return (processCore ??= new Core());
 }
 
-export function coreOf(client: object): Core {
-  return (client as { [coreKey]: Core })[coreKey];
-}
-
-export function clientCall(client: object, operation: string, request: unknown, cancellation?: Cancellation, session?: Session): unknown {
-  const core = coreOf(client);
-  core.requireOpen();
+export function callOp(operation: string, request: unknown, cancellation?: Cancellation, session?: Session): unknown {
   const [asked, answered] = typesOf(operation);
-  return decodeShape(core.call(operation, encodeShape(request, asked), cancellation, session), answered);
+  return decodeShape(core().call(operation, encodeShape(request, asked), cancellation, session), answered);
 }
 
-export async function clientCallAsync(client: object, operation: string, request: unknown, cancellation?: Cancellation, session?: Session): Promise<unknown> {
-  const core = coreOf(client);
-  core.requireOpen();
+export async function callOpAsync(operation: string, request: unknown, cancellation?: Cancellation, session?: Session): Promise<unknown> {
   const [asked, answered] = typesOf(operation);
-  return decodeShape(await core.callAsync(operation, encodeShape(request, asked), cancellation, session), answered);
+  return decodeShape(await core().callAsync(operation, encodeShape(request, asked), cancellation, session), answered);
 }
 
-export function clientWithHandlers(client: object, operation: string, request: object, handlers: Handlers, cancellation: Cancellation | undefined): unknown {
-  const core = coreOf(client);
-  core.requireOpen();
+export function callWithHandlers(operation: string, request: object, handlers: Handlers, cancellation: Cancellation | undefined): unknown {
   const [asked, answered] = typesOf(operation);
-  return decodeShape(core.withHandlers(operation, encodeShape(request, asked) as object, handlers, cancellation), answered);
+  return decodeShape(core().withHandlers(operation, encodeShape(request, asked) as object, handlers, cancellation), answered);
 }
 
-export async function clientWithHandlersAsync(client: object, operation: string, request: object, handlers: Handlers, cancellation: Cancellation | undefined): Promise<unknown> {
-  const core = coreOf(client);
-  core.requireOpen();
+export async function callWithHandlersAsync(operation: string, request: object, handlers: Handlers, cancellation: Cancellation | undefined): Promise<unknown> {
   const [asked, answered] = typesOf(operation);
-  return decodeShape(await core.withHandlersAsync(operation, encodeShape(request, asked) as object, handlers, cancellation), answered);
+  return decodeShape(await core().withHandlersAsync(operation, encodeShape(request, asked) as object, handlers, cancellation), answered);
 }
 
 /** Runs a non-completion native step asynchronously on a microtask turn (never synchronously on the caller). */
@@ -655,24 +641,18 @@ export async function offload<T>(work: () => T): Promise<T> {
   return work();
 }
 
-export function clientEntry(client: object, entry: string, payload: object, handlers: Handlers, fallback: Routable | undefined, cancellation: Cancellation | undefined): unknown {
-  const core = coreOf(client);
-  core.requireOpen();
-  return core.runBlocking(makeCall(core, entry, payload, handlers, fallback, 0, false), cancellation);
+export function callEntry(entry: string, payload: object, handlers: Handlers, fallback: Routable | undefined, cancellation: Cancellation | undefined): unknown {
+  return core().runBlocking(makeCall(core(), entry, payload, handlers, fallback, 0, false), cancellation);
 }
 
-export async function clientEntryAsync(client: object, entry: string, payload: object, handlers: Handlers, fallback: Routable | undefined, cancellation: Cancellation | undefined): Promise<unknown> {
-  const core = coreOf(client);
-  core.requireOpen();
-  return core.runAsync(makeCall(core, entry, payload, handlers, fallback, 0, false), cancellation);
+export async function callEntryAsync(entry: string, payload: object, handlers: Handlers, fallback: Routable | undefined, cancellation: Cancellation | undefined): Promise<unknown> {
+  return core().runAsync(makeCall(core(), entry, payload, handlers, fallback, 0, false), cancellation);
 }
 
-export function clientRetain(client: object, open: string, payload: object, session: Session): { handle: string; [key: string]: unknown } {
-  const core = coreOf(client);
-  core.requireOpen();
-  const data = core.openRetained(open, encode(payload), session) as { handle: string; [key: string]: unknown };
-  core.retained.set(data.handle, session);
-  session.onClosed = () => core.retained.delete(data.handle);
+export function retain(open: string, payload: object, session: Session): { handle: string; [key: string]: unknown } {
+  const data = core().openRetained(open, encode(payload), session) as { handle: string; [key: string]: unknown };
+  core().retained.set(data.handle, session);
+  session.onClosed = () => core().retained.delete(data.handle);
   return data;
 }
 
@@ -806,7 +786,8 @@ export class StreamPump {
 
 function answers(envelope: string, member: string): boolean {
   const answer = decode(envelope) as { ok?: unknown; data?: unknown } | null;
-  return answer?.ok === false || member in Object(answer?.data);
+  // The run's own response (it carries the trace_id) is not the answer: an answer without the member (the end of a stream is `{}`) is.
+  return answer?.ok === false || member in Object(answer?.data) || !("trace_id" in Object(answer?.data));
 }
 
 /** Runs a generator to its return value. */
@@ -818,12 +799,12 @@ export function drain<T>(items: Generator<unknown, T>): T {
 
 // ---- classes' handles ------------------------------------------------------------------------------------------------
 
-interface Owned { core: Core; id: string; open: boolean }
+interface Owned { id: string; open: boolean }
 const finalizer = new FinalizationRegistry<Owned>((owned) => closeOwned(owned));
 
 function closeOwned(owned: Owned): void {
   try {
-    owned.open && owned.core.call("@@CLOSE_OP@@", { handle: owned.id });
+    owned.open && core().call("@@CLOSE_OP@@", { handle: owned.id });
   } catch {
     // a finalizer never raises
   } finally {
@@ -831,20 +812,59 @@ function closeOwned(owned: Owned): void {
   }
 }
 
-/** The handle of a class: released by close() when the class owns it and, best effort, when the class is garbage collected. */
-export class HandleCell {
-  private state: "open" | "borrowed" | "closed";
-  private readonly owned: Owned;
+/** The key under which a class gives the handle id of its object to another class (created first when it has none). */
+/** The members the generated classes share with the package and not with its callers: symbol-keyed, so no caller can name them. */
+export const CELL = Symbol("ish.cell");
+export const DESCRIPTOR = Symbol("ish.descriptor");
+export const HANDLER = Symbol("ish.handler");
+export const HANDLERS = Symbol("ish.handlers");
+export const HANDLE = Symbol("ish.handle");
+/** The asynchronous counterpart of `HANDLE`. */
+export const HANDLE_ASYNC = Symbol("ish.handle.async");
 
-  constructor(private readonly core: Core, id: string, owns: boolean, private readonly label: string, private readonly subject = "handle") {
-    this.owned = { core, id, open: owns };
-    this.state = owns ? "open" : "borrowed";
-    owns && finalizer.register(this, this.owned, this.owned);
+/**
+ * The handle of a class. A class is a value until first use: the handle is created once, by `create`, when a method (or a class that
+ * holds this object) first needs it. `close()` releases it, and, best effort, so does garbage collection.
+ */
+export class HandleCell {
+  private state: "unset" | "open" | "closed" = "unset";
+  private owned: Owned | undefined;
+  private pending: Promise<string> | undefined;
+
+  constructor(
+    private readonly label: string,
+    private readonly create: (() => string) | undefined,
+    private readonly createAsync: (() => Promise<string>) | undefined,
+    private readonly subject: string,
+  ) {}
+
+  /** A cell over a handle that already exists (a stream, a retained object, an object an operation returned); `close` releases it. */
+  static of(label: string, id: string, subject: string): HandleCell {
+    const cell = new HandleCell(label, undefined, undefined, subject);
+    cell.adopt(id);
+    return cell;
   }
 
-  /** The handle id; Rust's `handle_closed` error once the class is closed. */
+  /** Takes the handle `id` as this cell's own. */
+  adopt(id: string): string {
+    this.owned = { id, open: true };
+    this.state = "open";
+    finalizer.register(this, this.owned, this.owned);
+    return id;
+  }
+
+  /** The handle id; created on first use; Rust's `handle_closed` error once the class is closed. */
   id(): string {
-    return this.state === "closed" ? requireState(this.core.native, this.subject, "closed", this.label || undefined) : this.owned.id;
+    if (this.state === "closed") return requireState(core().native, this.subject, "closed", this.label || undefined);
+    return this.owned?.id ?? this.adopt(this.create!());
+  }
+
+  /** The asynchronous counterpart of `id`. */
+  async idAsync(): Promise<string> {
+    if (this.state === "closed") return requireState(core().native, this.subject, "closed", this.label || undefined);
+    if (this.owned !== undefined) return this.owned.id;
+    this.pending ??= this.createAsync!().then((id) => (this.owned?.id ?? this.adopt(id)), (error) => { this.pending = undefined; throw error; });
+    return this.pending;
   }
 
   /** Whether close() was called. */
@@ -852,23 +872,34 @@ export class HandleCell {
     return this.state === "closed";
   }
 
-  /** Releases the handle when this class owns it (Rust's answer is authoritative); idempotent. */
+  /** Releases the handle if one was created (Rust's answer is authoritative); idempotent. */
   close(): void {
-    const was = this.state;
+    const owned = this.owned;
     this.state = "closed";
-    this.owned.open = false;
-    finalizer.unregister(this.owned);
-    was === "open" && this.core.call("@@CLOSE_OP@@", { handle: this.owned.id });
+    if (owned === undefined) return;
+    const was = owned.open;
+    owned.open = false;
+    finalizer.unregister(owned);
+    was && core().call("@@CLOSE_OP@@", { handle: owned.id });
   }
 
   /** The asynchronous counterpart of close(). */
   async closeAsync(): Promise<void> {
-    const was = this.state;
+    const owned = this.owned;
     this.state = "closed";
-    this.owned.open = false;
-    finalizer.unregister(this.owned);
-    was === "open" && (await this.core.callAsync("@@CLOSE_OP@@", { handle: this.owned.id }));
+    if (owned === undefined) return;
+    const was = owned.open;
+    owned.open = false;
+    finalizer.unregister(owned);
+    was && (await core().callAsync("@@CLOSE_OP@@", { handle: owned.id }));
   }
+}
+
+/** Gives a class that is not built by its own constructor (a stream, an object an operation returned) its handle. */
+export function adopted<T>(cls: Function, id: string): T {
+  const object = Reflect.construct(cls, []) as { [CELL]: HandleCell };
+  object[CELL].adopt(id);
+  return object as unknown as T;
 }
 
 /** The members of a handler list a caller left out: a member that is not given holds nothing. */
@@ -996,6 +1027,16 @@ export function fireAndForget(core: Core, handler: Routable | undefined): void {
 }
 
 /** The handle a creator answered: Rust's answer carries it; an answer without one is an error of the call. */
+/** The items of a list that may be absent: an absent list has no items (nothing is supplied in its place). */
+export function itemsOf<T>(list: Iterable<T> | undefined): T[] {
+  return list === undefined ? Array.from<T>({ length: 0 }) : Array.from(list);
+}
+
+/** A member the SDK fills (a handle): types never show it, the SDK reads it from the response. */
+export function filled(response: unknown, field: string): string | undefined {
+  return (response as { [key: string]: string | undefined })[field];
+}
+
 export function handleOf(handle: string | null | undefined): string {
   return handle ?? (() => { throw hostError("no_handle"); })();
 }

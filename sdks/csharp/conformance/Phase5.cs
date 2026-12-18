@@ -5,10 +5,12 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Ish.Harness;
+using Ish.Harness.Errors;
+using Ish.Harness.Types;
 
 namespace Ish.Harness.Conformance;
 
-public static partial class Runner
+internal static partial class Runner
 {
     public static void Phase5(Ctx c)
     {
@@ -196,7 +198,7 @@ public static partial class Runner
         Inv5("events.mailbox.send", Js.Obj(("handle", ovrMbH), ("topic", "override.probe"), ("payload", Js.Obj(("sequence", 1)))));
         Inv5("events.mailbox.send", Js.Obj(("handle", ovrMbH), ("topic", "override.probe"), ("payload", Js.Obj(("sequence", 2)))));
         var ovrStats = Inv5("events.mailbox.stats", Js.Obj(("handle", ovrMbH)));
-        var telTags = Js.Clone(Js.At(Inv5("events.mailbox.telemetry_tags", Js.Obj(("message_class", "WorkflowStateTransitions"), ("status", "success"))), "tags"));
+        var telTags = Js.Clone(Js.At(Inv5("events.mailbox.telemetry_tags", Js.Obj(("message_class", "workflow_state_transitions"), ("status", "success"))), "tags"));
         Inv5("handle.close", Js.Obj(("handle", ovrMbH)));
         Inv5("handle.close", Js.Obj(("handle", mbH)));
         bool closedMbRej;
@@ -485,13 +487,13 @@ public static partial class Runner
                 }
             }
         });
-        PersistenceStore adapterStore;
+        Owned adapterStore;
         string handle;
         try
         {
-            adapterStore = Host.SharedClient().OpenPersistenceConnector(
-                Host.Typed<PersistenceOpenConnectorRequest>(Js.Obj(("mode", "Memory"), ("workflow_adapter", true),
-                    ("connector_methods", Js.Arr("get_step_result", "claim_workflow_step", "save_step_result")))),
+            adapterStore = Bridge.OpenConnector(
+                Js.Obj(("mode", "memory"), ("workflow_adapter", true),
+                    ("connector_methods", Js.Arr("get_step_result", "claim_workflow_step", "save_step_result"))),
                 adapter,
                 null);
         }
@@ -518,7 +520,7 @@ public static partial class Runner
             }
             var finished = Inv5("workflow.callback_step.finish", Js.Obj(("handle", handle),
                 ("workflow_id", "adapter-workflow"), ("step_name", "work"), ("step_key", "fixed"),
-                ("input", Js.Obj(("value", 1))), ("status", "completed"), ("output", Js.Obj(("answer", 42)))));
+                ("input", Js.Obj(("value", 1))), ("status", "completed"), ("output", Js.Obj(("answer", 42))), ("duration_ms", 0.0)));
             var replay = Inv5("workflow.callback_step.prepare", request);
             Inv5("handle.close", Js.Obj(("handle", handle)));
             c.WorkflowResults = Js.Obj(("first", Js.At(finished, "output")), ("replay", Js.At(replay, "output")), ("callback_count", 1));
@@ -527,7 +529,7 @@ public static partial class Runner
 
     private static void Phase5WorkflowCallbackStepLifecycle(Ctx c)
     {
-        var handle = HandleOf5(Inv5("persistence.create", Js.Obj(("mode", "Memory"))));
+        var handle = HandleOf5(Inv5("persistence.create", Js.Obj(("mode", "memory"))));
         var input = Js.Obj(("value", 1));
         var request = Js.Obj(
             ("handle", handle),
@@ -541,19 +543,9 @@ public static partial class Runner
         var state = new WorkflowCallbackStepProbeState();
         JsonNode? Call(JsonNode? req)
         {
-            var workflow = DurableWorkflow.Borrow(Host.SharedClient(), HandleText(req), new DurableWorkflowOptions());
-            WorkflowCallbackStepRunRequest typedRequest;
             try
             {
-                typedRequest = Host.Typed<WorkflowCallbackStepRunRequest>(Js.Clone(req));
-            }
-            catch (IshException error)
-            {
-                throw InvokeError.From(error);
-            }
-            try
-            {
-                return Host.ToJson(workflow.RunHostStep(typedRequest, WorkflowCallbackStepProbe(state)));
+                return Bridge.Entry("ish_ffi_workflow_callback_step_run_completion", Js.Clone(req), null, WorkflowCallbackStepProbe(state));
             }
             catch (IshException error)
             {
@@ -649,7 +641,7 @@ public static partial class Runner
 
     private static void Phase5WorkflowImplicitPositions(Ctx c)
     {
-        var store = Js.Clone(Js.At(Inv5("persistence.create", Js.Obj(("mode", "Memory"))), "handle"));
+        var store = Js.Clone(Js.At(Inv5("persistence.create", Js.Obj(("mode", "memory"))), "handle"));
         var workflowId = "implicit-position-workflow";
         var stepName = "repeat_same";
         var input = Js.Obj(("args", Js.Arr(Js.Obj(("value", "same")))), ("kwargs", new JsonObject()));
@@ -678,6 +670,7 @@ public static partial class Runner
                     calls += 1;
                     request["status"] = "completed";
                     request["output"] = Js.Clone(Js.At(Js.At(input, "args"), 0));
+                    request["duration_ms"] = 0.0;
                     Inv5("workflow.callback_step.finish", request);
                 }
             }
@@ -770,9 +763,9 @@ public static partial class Runner
             try
             {
                 Inv5("agent.run", Js.Obj(
-                    ("agent_name", "validation-probe"),
+                    ("name", "validation-probe"),
                     ("model", Js.Obj(("provider", "openai_chat"), ("name", "gpt-4.1"), ("base_url", c.MockUrl), ("api_key", "conformance-test-key"))),
-                    ("system_prompt", "Validate subagent configuration."),
+                    ("instructions", "Validate subagent configuration."),
                     ("user_prompt", "Probe."),
                     ("subagents", Js.Arr(sub))));
                 return "";

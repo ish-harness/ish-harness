@@ -7,11 +7,9 @@ mod leftovers;
 mod uerrors;
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
-use host::{client, invoke, tool_handler, typed, InvokeError};
-use ish_harness::{
-    A2ARouter, ACPServer, AgentHandlers, DataPlanePolicy, DurableWorkflow, DurableWorkflowOptions,
-    Error, McpServer, ToolHandler, TransactionalSideEffect,
-};
+use host::{invoke, tool_handler, typed, InvokeError};
+use ish_harness::conformance::{AgentHandlers, DurableWorkflow, ToolHandler};
+use ish_harness::errors::Error;
 use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -67,12 +65,8 @@ fn workflow_graph_probe_step(state: Arc<WorkflowGraphProbeState>) -> ToolHandler
 
 /// One DurableWorkflow.run_graph of `request` (its handle member names the store) with the probe's host steps.
 fn graph_run(request: &Value, probe: &Arc<WorkflowGraphProbeState>) -> Result<Value, InvokeError> {
-    let workflow = DurableWorkflow::borrow(
-        client(),
-        handle_text(request),
-        DurableWorkflowOptions::default(),
-    );
-    let request = typed(request.clone()).map_err(InvokeError::from)?;
+    let workflow = DurableWorkflow::borrow(handle_text(request));
+    let request = request.clone();
     workflow
         .run_graph(
             request,
@@ -113,19 +107,15 @@ fn facade_entry(
     request: &Value,
     probe: &FacadeStepProbe,
 ) -> Result<Value, InvokeError> {
-    let workflow = DurableWorkflow::borrow(
-        client(),
-        handle_text(request),
-        DurableWorkflowOptions::default(),
-    );
+    let workflow = DurableWorkflow::borrow(handle_text(request));
     let handler = facade_step_probe(probe);
     let outcome = if graph {
-        let request = typed(request.clone()).map_err(InvokeError::from)?;
+        let request = request.clone();
         workflow
             .run_graph(request, BTreeMap::new(), Some(handler), None)
             .and_then(host::to_json)
     } else {
-        let request = typed(request.clone()).map_err(InvokeError::from)?;
+        let request = request.clone();
         workflow
             .run_host_step(request, handler, None)
             .and_then(host::to_json)
@@ -371,7 +361,7 @@ struct EngineProbe {
 /// Run a host-handler operation of the policy (check, sanitize, unmask) through DataPlanePolicy; `engine` (when
 /// given) serves "policy_engine".
 fn invoke_with_engine(
-    policy: &DataPlanePolicy,
+    policy: &ish_harness::DataPolicy,
     op: &str,
     payload: Value,
     engine: Option<&EngineProbe>,
@@ -385,16 +375,36 @@ fn invoke_with_engine(
             Ok(out)
         })
     });
+    let mut members = payload;
+    let masker = members
+        .as_object_mut()
+        .and_then(|object| object.remove("masker"));
+    if let Some(object) = members.as_object_mut() {
+        object.remove("handle");
+    }
+    let text = |key: &str| members[key].as_str().unwrap_or_default().to_string();
     let outcome = match op {
-        "data_policy.engine.check" => typed(payload)
-            .and_then(|request| policy.check_with_engine(request, handler, None))
-            .and_then(host::to_json),
-        "data_policy.engine.sanitize" => typed(payload)
-            .and_then(|request| policy.sanitize_with_engine(request, handler, None))
-            .and_then(host::to_json),
-        "data_policy.engine.unmask" => typed(payload)
-            .and_then(|request| policy.unmask_with_engine(request, handler, None))
-            .and_then(host::to_json),
+        "data_policy.engine.check" => {
+            typed::<ish_harness::types::DataPolicyEngineCheckRequest>(members.clone()).and_then(|mut request| {
+                request.engine = handler;
+                host::to_json(policy.check_with(text("source_tool"), text("target_tool"), request)?)
+            })
+        }
+        "data_policy.engine.sanitize" => {
+            typed::<ish_harness::types::DataPolicyEngineSanitizeRequest>(members.clone()).and_then(|mut request| {
+                request.engine = handler;
+                host::to_json(policy.sanitize_with(text("payload"), request)?)
+            })
+        }
+        "data_policy.engine.unmask" => {
+            typed::<ish_harness::types::DataPolicyEngineUnmaskRequest>(members.clone()).and_then(|mut request| {
+                request.engine = handler;
+                let masker = ish_harness::conformance::attach_secret_masker(
+                    masker.as_ref().and_then(Value::as_str).unwrap_or_default(),
+                );
+                host::to_json(policy.unmask_with(masker, request)?)
+            })
+        }
         other => Err(Error::new(
             format!("not a policy engine operation: {other}"),
             None,
@@ -412,7 +422,7 @@ struct SideEffectProbe {
     lookup: Value,
 }
 
-/// TransactionalSideEffect.execute with the probe; the response data or the coded error.
+/// SideEffect.execute with the probe; the response data or the coded error.
 fn side_effect_entry(request: &Value, probe: &SideEffectProbe) -> Result<Value, InvokeError> {
     let mut request = request.clone();
     let registered = request
@@ -422,23 +432,43 @@ fn side_effect_entry(request: &Value, probe: &SideEffectProbe) -> Result<Value, 
     let has_lookup = registered
         .as_array()
         .is_some_and(|names| names.iter().any(|name| name == "__ish_status_lookup"));
-    let effect = TransactionalSideEffect::borrow(client(), handle_text(&request));
-    let calls = probe.calls.clone();
-    let tool = tool_handler(move |name, input| {
-        calls.lock().push((name.to_string(), input.clone()));
-        Ok(json!({"charged": "fresh"}))
-    });
+    let effect = ish_harness::SideEffect::new(ish_harness::conformance::attach_persistence(
+        handle_text(&request),
+    ));
+    let text = |key: &str| request[key].as_str().unwrap_or_default().to_string();
+    let (intent_id, step_id, tool_name) = (text("intent_id"), text("step_id"), text("tool_name"));
+    let tier: ish_harness::types::SideEffectCapabilityTier =
+        typed(request["capability_tier"].clone()).map_err(InvokeError::from)?;
     let calls = probe.calls.clone();
     let lookup = probe.lookup.clone();
-    let status_lookup = has_lookup.then(|| {
-        tool_handler(move |name, input| {
-            calls.lock().push((name.to_string(), input.clone()));
+    let mut run = ish_harness::types::TransactionalSideEffectRunRequest::new();
+    if let Some(key) = request["idempotency_key"].as_str() {
+        run = run.idempotency_key(key);
+    }
+    if let Some(arguments) = request.get("arguments") {
+        run = run.arguments(arguments.clone());
+    }
+    if has_lookup {
+        let lookup_calls = calls.clone();
+        run.status_lookup = Some(tool_handler(move |name, input| {
+            lookup_calls.lock().push((name.to_string(), input.clone()));
             Ok(lookup.clone())
-        })
-    });
-    let request = typed(request).map_err(InvokeError::from)?;
+        }));
+    }
     effect
-        .execute(request, tool, status_lookup, None)
+        .execute_with(
+            intent_id,
+            step_id,
+            tool_name,
+            tier,
+            move |input: serde_json::Map<String, Value>, _cancel| {
+                calls
+                    .lock()
+                    .push(("charge".to_string(), Value::Object(input)));
+                Ok(json!({"charged": "fresh"}))
+            },
+            run,
+        )
         .map_err(InvokeError::from)
 }
 
@@ -874,23 +904,23 @@ fn facade_surface_results(kind: &str) -> Result<Value, InvokeError> {
                 invoke(
                     "persistence.intent.save",
                     json!({"handle": store, "intent": {"intent_id": intent_id, "step_id": "s1", "idempotency_key": key,
-                        "tool_name": "charge", "arguments": {"amount": 5}, "capability_tier": "StatusLookup",
-                        "status": "PendingIntent", "created_at": 1, "updated_at": 1}}),
+                        "tool_name": "charge", "arguments": {"amount": 5}, "capability_tier": "status_lookup",
+                        "status": "pending_intent", "created_at": 1, "updated_at": 1}}),
                 )
             };
-            let first = run("i1", "k1", "StableIdempotency", None);
-            let replay = run("i1", "k1", "StableIdempotency", None);
+            let first = run("i1", "k1", "stable_idempotency", None);
+            let replay = run("i1", "k1", "stable_idempotency", None);
             pending("i2", "k2")?;
             let found = run(
                 "i2-retry",
                 "k2",
-                "StatusLookup",
+                "status_lookup",
                 Some(json!({"charged": "found"})),
             );
             pending("i3", "k3")?;
-            let missed = run("i3-retry", "k3", "StatusLookup", Some(Value::Null));
+            let missed = run("i3-retry", "k3", "status_lookup", Some(Value::Null));
             pending("i4", "k4")?;
-            let unregistered = run("i4-retry", "k4", "StatusLookup", None);
+            let unregistered = run("i4-retry", "k4", "status_lookup", None);
             close(&store)?;
             json!({"first": first, "replay": replay, "lookup_found": found, "lookup_missed": missed,
                 "lookup_unregistered": unregistered, "execute_inputs": executed, "lookup_inputs": looked_up})
@@ -1184,7 +1214,7 @@ fn observability_mcp_facade_results(test_case: &Value) -> Result<Value, InvokeEr
             invoke("mcp.transport.close", json!({"handle": client}))?;
             json!({
                 "owned_tool_names": names(&owned_tools, "name"),
-                "owned_required": owned_tools[0]["parameters"]["required"],
+                "owned_required": owned_tools[0]["schema"]["required"],
                 "borrowed_tool_names": names(&borrowed_tools, "name"),
                 "client_open_after_borrowed_close": pong,
             })
@@ -1270,7 +1300,7 @@ fn restored_surface_results(kind: &str) -> Result<Value, InvokeError> {
         "mailbox_stats_fields" => {
             let mailbox = handle_of(invoke(
                 "events.mailbox.create",
-                json!({"max_queue_messages": 2, "overflow_policy": "DropOldest"}),
+                json!({"max_queue_messages": 2, "overflow_policy": "drop_oldest"}),
             )?);
             let stats = || invoke("events.mailbox.stats", json!({"handle": mailbox}));
             let empty = stats()?;
@@ -1368,7 +1398,7 @@ fn restored_surface_results(kind: &str) -> Result<Value, InvokeError> {
                 seen: Arc::new(Mutex::new(Vec::new())),
                 answer: Arc::from(answer),
             };
-            let policy_facade = DataPlanePolicy::attach(client(), policy.clone());
+            let policy_facade = ish_harness::conformance::attach_data_policy(policy.clone());
             let invoke_with_engine = |op: &str, payload: Value, engine: Option<&EngineProbe>| {
                 invoke_with_engine(&policy_facade, op, payload, engine)
             };
@@ -1574,86 +1604,85 @@ const PROTOCOL_STDIO_INPUT: &str = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"p
 /// The protocol probes every SDK runs through its McpServer, A2ARouter and ACPServer. The SDK has no A2A router or
 /// ACP server host method, so only the MCP probes run here (a2a_send_response and acp_turn_result are a generator gap).
 fn protocol_host_probes() -> Result<Map<String, Value>, InvokeError> {
+    use ish_harness::conformance::attach_mcp_server;
+    use ish_harness::Tool;
     let mut out = Map::new();
     let dup_tools = json!([
         {"name": "dup", "description": "first", "inputSchema": {"type": "object"}},
         {"name": "dup", "description": "second", "inputSchema": {"type": "object"}},
     ]);
-    let server = McpServer::create(client(), typed(json!({}))?)?;
+    let handle = host::call("mcp.server.create", json!({}))?["handle"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    let server = attach_mcp_server(handle.clone());
     let mut names = BTreeSet::new();
     for descriptor in dup_tools.as_array().cloned().unwrap_or_default() {
-        let registered = server.register(typed(
-            json!({"kind": "tool", "descriptor": descriptor, "has_handler": true}),
-        )?)?;
-        names.extend(registered.handler);
+        let registered = host::call(
+            "mcp.server.register",
+            json!({"handle": handle, "kind": "tool", "descriptor": descriptor, "has_handler": true}),
+        )?;
+        names.extend(registered["handler"].as_str().map(str::to_string));
     }
     // first registration wins: the host table holds the first handler for tool:dup
-    let tool = || {
+    let tools = || -> Vec<Tool> {
         names
             .iter()
             .map(|name| {
-                (
-                    name.clone(),
-                    tool_handler(|name, _args| match name {
-                        "tool:dup" => Ok(json!("first")),
-                        other => Err(Error::new(
-                            format!("unexpected handler {other}"),
-                            None,
-                            None,
-                            None,
-                        )),
-                    }),
-                )
+                let name = name.clone();
+                let own = name.clone();
+                Tool::new(name, "", "", move |_args, _cancel| match own.as_str() {
+                    "tool:dup" => Ok(json!("first")),
+                    other => Err(Error::new(
+                        format!("unexpected handler {other}"),
+                        None,
+                        None,
+                        None,
+                    )),
+                })
             })
-            .collect::<BTreeMap<_, _>>()
+            .collect()
     };
     let listed = server.handle(
-        typed(json!({"request": {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}}))?,
-        tool(),
-        None,
+        json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+        tools(),
     )?;
     let called = server.handle(
-        typed(json!({"request": {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "dup", "arguments": {}}}}))?,
-        tool(),
-        None,
+        json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "dup", "arguments": {}}}),
+        tools(),
     )?;
-    let listed = host::to_json(listed)?;
-    let called = host::to_json(called)?;
+    let listed = listed.unwrap_or(Value::Null);
+    let called = called.unwrap_or(Value::Null);
     out.insert(
         "mcp_duplicate_tools".into(),
         json!({
-            "listed": listed["response"]["result"]["tools"].as_array().unwrap_or(&Vec::new()).iter().map(|t| t["description"].clone()).collect::<Vec<_>>(),
-            "called": called["response"]["result"]["content"][0]["text"],
+            "listed": listed["result"]["tools"].as_array().unwrap_or(&Vec::new()).iter().map(|t| t["description"].clone()).collect::<Vec<_>>(),
+            "called": called["result"]["content"][0]["text"],
         }),
     );
     let input = Arc::new(Mutex::new(Some(B64.encode(PROTOCOL_STDIO_INPUT))));
     let written = Arc::new(Mutex::new(String::new()));
-    let mut stdio_handlers = tool();
+    let mut stdio_tools = tools();
     {
         let input = input.clone();
-        stdio_handlers.insert(
-            "__ish_stdio_read".into(),
-            tool_handler(move |_name, _args| Ok(json!(input.lock().take().unwrap_or_default()))),
-        );
+        stdio_tools.push(Tool::new("__ish_stdio_read", "", "", move |_args, _cancel| {
+            Ok(json!(input.lock().take().unwrap_or_default()))
+        }));
         let written = written.clone();
-        stdio_handlers.insert(
-            "__ish_stdio_write".into(),
-            tool_handler(move |_name, args| {
-                written
-                    .lock()
-                    .push_str(args["data"].as_str().unwrap_or_default());
-                Ok(Value::Null)
-            }),
-        );
+        stdio_tools.push(Tool::new("__ish_stdio_write", "", "", move |args, _cancel| {
+            written
+                .lock()
+                .push_str(args["data"].as_str().unwrap_or_default());
+            Ok(Value::Null)
+        }));
     }
-    let served = server.serve_stdio(typed(json!({}))?, stdio_handlers, None)?;
+    let served = server.serve_stdio(stdio_tools)?;
     let responses: Vec<Value> = written
         .lock()
         .lines()
         .map(|line| serde_json::from_str(line).unwrap_or(Value::Null))
         .collect();
-    let stdio_result =
-        json!({"handled": host::to_json(served)?["messages"], "responses": responses});
+    let stdio_result = json!({"handled": served, "responses": responses});
     out.insert("mcp_stdio_async".into(), stdio_result.clone());
     out.insert("mcp_stdio".into(), stdio_result);
     server.close()?;
@@ -2266,8 +2295,8 @@ fn sequence_field(value: &Value, path: &str) -> Value {
 /// ("done: <prompt>") or fail (`fail`); the later steps address it by its handle.
 fn open_sequence_fleet(
     spec: &Value,
-) -> Result<(ish_harness::AsyncDelegationFleet, Value), InvokeError> {
-    let mut handlers = BTreeMap::new();
+) -> Result<(ish_harness::Fleet, Value), InvokeError> {
+    let mut subagents = Vec::new();
     for (name, behaviour) in spec["handlers"].as_object().into_iter().flatten() {
         let handler = if behaviour.as_str() == Some("echo") {
             tool_handler(|_name, args| {
@@ -2279,15 +2308,11 @@ fn open_sequence_fleet(
         } else {
             tool_handler(|_name, _args| Err(Error::new("subagent failed", None, None, None)))
         };
-        handlers.insert(name.clone(), handler);
+        subagents.push(ish_harness::conformance::subagent(name, handler));
     }
-    let fleet = client()
-        .open_async_fleet(typed(json!({}))?, handlers)
+    let fleet = ish_harness::Fleet::new(subagents);
+    let handle = ish_harness::conformance::handle_of_fleet(&fleet)
         .map_err(|error| InvokeError::new(error.message()))?;
-    let handle = fleet
-        .handle_id()
-        .map_err(|error| InvokeError::new(error.message()))?
-        .to_string();
     Ok((fleet, json!({"handle": handle})))
 }
 
@@ -2409,8 +2434,8 @@ fn run_case() -> Result<Value, InvokeError> {
                 "api_key": "conformance-test-key",
             },
             "tools": [
-                {"name": "duplicate_lookup", "description": "", "parameters": {"type": "object", "properties": {}}},
-                {"name": "duplicate_lookup", "description": "", "parameters": {"type": "object", "properties": {}}},
+                {"name": "duplicate_lookup", "description": "", "schema": {"type": "object", "properties": {}}},
+                {"name": "duplicate_lookup", "description": "", "schema": {"type": "object", "properties": {}}},
             ],
             "user_prompt": "Probe duplicate tool names.",
         });
@@ -2464,25 +2489,21 @@ fn run_case() -> Result<Value, InvokeError> {
             "agent.run",
             json!({"user_prompt": "x", "tools": [{"name": "lookup"}], "registered_tools": []}),
         );
-        let mcp_server = McpServer::create(
-            client(),
-            typed(json!({"server_name": "", "server_version": ""}))?,
-        )?;
-        let mcp_info = host::to_json(mcp_server.handle(
-            typed(
-                json!({"request": {"jsonrpc": "2.0", "id": 1, "method": "initialize",
-                "params": {"protocolVersion": "2024-11-05"}}}),
-            )?,
-            BTreeMap::new(),
-            None,
-        )?)?;
+        let mcp_server = ish_harness::McpServer::new().server_name("").server_version("");
+        let mcp_info = mcp_server
+            .handle(
+                json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {"protocolVersion": "2024-11-05"}}),
+                Vec::<ish_harness::Tool>::new(),
+            )?
+            .unwrap_or(Value::Null);
         mcp_server.close()?;
         let results = json!({
             "bind_resolved": bind,
             "bind_defaults": bind_defaults,
             "bind_negative_handler_timeout_rejected": negative_timeout.is_some(),
             "missing_tool_code": missing_tool,
-            "mcp_default_identity": mcp_info["response"]["result"]["serverInfo"]["name"],
+            "mcp_default_identity": mcp_info["result"]["serverInfo"]["name"],
         });
         let abi = invoke("abi.schema", json!({}))?;
         return Ok(json!({
@@ -2625,19 +2646,18 @@ fn run_case() -> Result<Value, InvokeError> {
         .unwrap_or(false);
     let agent_trace_connector = storage_connector_test.then(host::MemoryConnector::default);
     // The store a host connector backs; it lives as long as the case so Drop never closes it early.
-    let mut connector_stores: Vec<ish_harness::PersistenceStore> = Vec::new();
+    let mut connector_stores: Vec<ish_harness::Persistence> = Vec::new();
     let agent_trace_handle = if kind == "agent_trace_context" {
         let h = if let Some(connector) = agent_trace_connector.as_ref() {
-            let store = client().open_persistence_connector(
-                typed(json!({"mode": "Memory", "capacity": 128, "overflow_policy": "Reject"}))?,
-                connector.handler(),
-                None,
+            let store = host::connect_store(
+                json!({"mode": "memory", "capacity": 128, "overflow_policy": "reject"}),
+                connector.function(),
             )?;
-            let h = store.handle_id()?.to_string();
+            let h = ish_harness::conformance::handle_of_persistence(&store)?;
             connector_stores.push(store);
             h
         } else {
-            invoke("persistence.create", json!({"mode": "Memory"}))?["handle"]
+            invoke("persistence.create", json!({"mode": "memory"}))?["handle"]
                 .as_str()
                 .unwrap_or_default()
                 .to_string()
@@ -2661,7 +2681,7 @@ fn run_case() -> Result<Value, InvokeError> {
         temp_guards.push(TempDirGuard(cp_dir));
         let h = invoke(
             "persistence.create",
-            json!({"path": db_path.to_string_lossy(), "mode": "DiskSync"}),
+            json!({"path": db_path.to_string_lossy(), "mode": "disk_sync"}),
         )?["handle"]
             .as_str()
             .unwrap_or_default()
@@ -2697,7 +2717,7 @@ fn run_case() -> Result<Value, InvokeError> {
         temp_guards.push(TempDirGuard(directory.clone()));
         let handle = invoke(
             "persistence.create",
-            json!({"path":directory.join("memory.sqlite3"),"mode":"DiskSync"}),
+            json!({"path":directory.join("memory.sqlite3"),"mode":"disk_sync"}),
         )?["handle"]
             .as_str()
             .unwrap_or_default()
@@ -2897,7 +2917,7 @@ fn run_case() -> Result<Value, InvokeError> {
         configured_tools.push(json!({
             "name": "review_document",
             "description": "Review a case document.",
-            "parameters": {"type": "object", "properties": {"case_id": {"type": "string"}}, "required": ["case_id"]},
+            "schema": {"type": "object", "properties": {"case_id": {"type": "string"}}, "required": ["case_id"]},
             "requires_skill": "incident-review",
             "skill_catalog_handle": sc_h,
         }));
@@ -2906,20 +2926,20 @@ fn run_case() -> Result<Value, InvokeError> {
         configured_tools.push(json!({
             "name": "lookup",
             "description": "Look up a host model callback fixture.",
-            "parameters": {"type": "object", "properties": {"key": {"type": "string"}}, "required": ["key"]},
+            "schema": {"type": "object", "properties": {"key": {"type": "string"}}, "required": ["key"]},
         }));
     }
     if kind == "speculative_prefetch" {
         configured_tools.push(json!({
             "name": "read_metrics",
             "description": "Read system metrics",
-            "parameters": {"type": "object", "properties": {}},
+            "schema": {"type": "object", "properties": {}},
             "read_only": true,
         }));
         configured_tools.push(json!({
             "name": "write_metrics",
             "description": "Write system metrics",
-            "parameters": {"type": "object", "properties": {}},
+            "schema": {"type": "object", "properties": {}},
             "read_only": false,
         }));
     }
@@ -2928,7 +2948,7 @@ fn run_case() -> Result<Value, InvokeError> {
             let mut def = json!({
                 "name": name,
                 "description": "Observe tool metadata scheduling.",
-                "parameters": {"type": "object", "properties": {"value": {"type": "string"}}, "required": ["value"]},
+                "schema": {"type": "object", "properties": {"value": {"type": "string"}}, "required": ["value"]},
             });
             let m = def.as_object_mut().unwrap();
             for (k, v) in &tool_flags {
@@ -2941,12 +2961,12 @@ fn run_case() -> Result<Value, InvokeError> {
         configured_tools.push(json!({
             "name": "echo",
             "description": "Echo the supplied value",
-            "parameters": {"type": "object", "properties": {"value": {"type": "string"}}, "required": ["value"]},
+            "schema": {"type": "object", "properties": {"value": {"type": "string"}}, "required": ["value"]},
         }));
         configured_tools.push(json!({
             "name": "flaky_query",
             "description": "Look up a record.",
-            "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
+            "schema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
         }));
     }
     if matches!(
@@ -2956,7 +2976,7 @@ fn run_case() -> Result<Value, InvokeError> {
         configured_tools.push(json!({
             "name": "large_output",
             "description": "Return a long record body.",
-            "parameters": {"type": "object", "properties": {"value": {"type": "string"}}, "required": ["value"]},
+            "schema": {"type": "object", "properties": {"value": {"type": "string"}}, "required": ["value"]},
         }));
     }
     if matches!(
@@ -2972,7 +2992,7 @@ fn run_case() -> Result<Value, InvokeError> {
             configured_tools.push(json!({
                 "name": if *strategy == "zip" { "zip_pairs" } else { "cartesian_pairs" },
                 "description": if *strategy == "zip" { "Pair corresponding entries." } else { "Pair every left and right entry." },
-                "parameters": {
+                "schema": {
                     "type": "object",
                     "properties": {
                         "left": {"type": "array", "items": {"type": "string"}},
@@ -2989,7 +3009,7 @@ fn run_case() -> Result<Value, InvokeError> {
         configured_tools.push(json!({
             "name": "invalid_pairs",
             "description": "Pair arrays with an invalid strategy.",
-            "parameters": {
+            "schema": {
                 "type": "object",
                 "properties": {
                     "left": {"type": "array", "items": {"type": "string"}},
@@ -3005,7 +3025,7 @@ fn run_case() -> Result<Value, InvokeError> {
         configured_tools.push(json!({
             "name": "failing_lookup",
             "description": "Look up a record; this one always fails.",
-            "parameters": {
+            "schema": {
                 "type": "object",
                 "properties": {"value": {"type": "string"}},
                 "required": ["value"],
@@ -3019,7 +3039,7 @@ fn run_case() -> Result<Value, InvokeError> {
         configured_tools.push(json!({
             "name": "batch_lookup",
             "description": "Look up each supplied record.",
-            "parameters": {
+            "schema": {
                 "type": "object",
                 "properties": {"items": {"type": "array", "items": {"type": "string"}}},
                 "required": ["items"],
@@ -3031,7 +3051,7 @@ fn run_case() -> Result<Value, InvokeError> {
         configured_tools.push(json!({
             "name": "flaky_query",
             "description": "Look up a record.",
-            "parameters": {
+            "schema": {
                 "type": "object",
                 "properties": {"query": {"type": "string"}},
                 "required": ["query"],
@@ -3068,7 +3088,7 @@ fn run_case() -> Result<Value, InvokeError> {
         configured_tools.push(json!({
             "name": "echo",
             "description": if kind == "approved_action_tool" { "Execute an approved action." } else { "Echo the supplied value" },
-            "parameters": {
+            "schema": {
                 "type": "object",
                 "properties": props,
                 "required": if kind == "tool_number_kinds" { json!([]) } else { json!(["value"]) },
@@ -3117,7 +3137,7 @@ fn run_case() -> Result<Value, InvokeError> {
         configured_tools.push(json!({
             "name": "task",
             "description": "Delegate a task to a specialized autonomous subagent ('reviewer'). Provide subagent_name and prompt.",
-            "parameters": params,
+            "schema": params,
             "return_direct": true,
         }));
     }
@@ -3323,7 +3343,7 @@ fn run_case() -> Result<Value, InvokeError> {
             json!([{
                 "name": "lookup",
                 "description": "Look up a record.",
-                "parameters": {"type": "object", "properties": {}},
+                "schema": {"type": "object", "properties": {}},
             }]),
         );
         agent_req.insert("registered_tools".to_string(), json!([]));
@@ -3998,7 +4018,7 @@ fn run_case() -> Result<Value, InvokeError> {
             temp_guards.push(TempDirGuard(directory.clone()));
             let persistence = invoke(
                 "persistence.create",
-                json!({"path":directory.join("context.sqlite3"),"mode":"DiskSync"}),
+                json!({"path":directory.join("context.sqlite3"),"mode":"disk_sync"}),
             )?["handle"]
                 .as_str()
                 .unwrap_or_default()
@@ -4673,36 +4693,39 @@ fn run_case() -> Result<Value, InvokeError> {
             }),
         )?;
 
-        let router = A2ARouter::create(client(), typed(json!({}))?)?;
-        router.register_endpoint(typed(json!({"name": "worker", "has_handler": true}))?)?;
+        use ish_harness::types::{A2aEndpointRegisterRequest, A2aMessageInput};
+        let router = ish_harness::A2aRouter::new();
+        router.register_endpoint_with("worker", A2aEndpointRegisterRequest::new().has_handler(true))?;
         let endpoints = || {
-            BTreeMap::from([(
-                "worker".to_string(),
-                tool_handler(|_name, message| {
+            vec![ish_harness::Tool::new(
+                "worker",
+                "",
+                "",
+                |message: serde_json::Map<String, Value>, _cancel| {
                     Ok(json!(format!(
                         "received: {}",
                         message["payload"]["task"].as_str().unwrap_or_default()
                     )))
-                }),
-            )])
+                },
+            )]
         };
-        let request = |router: &A2ARouter,
+        let request = |router: &ish_harness::A2aRouter,
                        recipient: &str,
                        task: &str|
          -> Result<Value, InvokeError> {
-            let created = router.create_message(typed(json!({
-                "sender": "client", "recipient": recipient, "action": "delegate", "payload": {"task": task},
-            }))?)?;
-            let message = host::to_json(created)?["message"].clone();
-            Ok(host::to_json(router.send(
-                typed(json!({"message": message}))?,
-                endpoints(),
-                None,
-            )?)?)
+            let message = A2aMessageInput::new()
+                .sender("client")
+                .recipient(recipient)
+                .action("delegate")
+                .payload(json!({"task": task}));
+            Ok(host::to_json(router.send(message, endpoints())?)?)
         };
-        let history = |router: &A2ARouter| -> Result<Vec<Value>, InvokeError> {
-            let messages = host::to_json(router.history(typed(json!({}))?)?)?;
-            Ok(messages["messages"].as_array().cloned().unwrap_or_default())
+        let history = |router: &ish_harness::A2aRouter| -> Result<Vec<Value>, InvokeError> {
+            router
+                .history()?
+                .into_iter()
+                .map(|message| host::to_json(message).map_err(InvokeError::from))
+                .collect()
         };
         let a2a_send = request(&router, "worker", "review")?;
         let unknown_route = request(&router, "missing", "review")?;
@@ -4712,8 +4735,8 @@ fn run_case() -> Result<Value, InvokeError> {
         let a2a_answer = a2a_send["result"].clone();
         router.close()?;
 
-        let limited = A2ARouter::create(client(), typed(json!({"max_messages": 1}))?)?;
-        limited.register_endpoint(typed(json!({"name": "worker", "has_handler": true}))?)?;
+        let limited = ish_harness::A2aRouter::new().max_messages(1);
+        limited.register_endpoint_with("worker", A2aEndpointRegisterRequest::new().has_handler(true))?;
         request(&limited, "worker", "first")?;
         request(&limited, "worker", "second")?;
         let lim_hist = history(&limited)?;
@@ -4721,21 +4744,20 @@ fn run_case() -> Result<Value, InvokeError> {
             lim_hist.len() == 1 && lim_hist[0]["payload"]["task"].as_str() == Some("second");
         limited.close()?;
 
-        let acp = ACPServer::create(client(), typed(json!({}))?)?;
+        let acp = ish_harness::AcpServer::new();
         let serve = |line: Value| -> Result<Value, InvokeError> {
-            let turn = BTreeMap::from([(
-                "agent_prompt".to_string(),
-                tool_handler(|_name, args| {
+            let turn = vec![ish_harness::Tool::new(
+                "agent_prompt",
+                "",
+                "",
+                |args: serde_json::Map<String, Value>, _cancel| {
                     Ok(json!(format!(
                         "handled: {}",
                         args["prompt"].as_str().unwrap_or_default()
                     )))
-                }),
-            )]);
-            Ok(acp
-                .serve_rpc(typed(json!({"request": line.to_string()}))?, turn, None)?
-                .response
-                .unwrap_or(Value::Null))
+                },
+            )];
+            Ok(acp.serve_rpc(line.to_string(), turn)?)
         };
         serve(json!({"jsonrpc": "2.0", "id": 3, "method": "initialize"}))?;
         let acp_created = serve(json!({"jsonrpc": "2.0", "id": 4, "method": "session/create"}))?;
@@ -4757,9 +4779,7 @@ fn run_case() -> Result<Value, InvokeError> {
             "keys": acp_keys,
             "session_id_echoed": acp_prompted["result"]["sessionId"].as_str() == Some(sid.as_str()),
         });
-        let acp_status = host::to_json(acp.session_status(typed(json!({"session_id": sid}))?)?)?
-            ["status"]
-            .clone();
+        let acp_status = json!(acp.session_status(sid.clone())?);
         acp.close()?;
 
         for (et, d) in [("thought", "Analyzing"), ("token", "ok")] {
@@ -4937,7 +4957,7 @@ fn run_case() -> Result<Value, InvokeError> {
         )?;
         let mb_h = invoke(
             "events.mailbox.create",
-            json!({"max_queue_messages": 2, "overflow_policy": "DropOldest", "tenant_id": "conformance-probe"}),
+            json!({"max_queue_messages": 2, "overflow_policy": "drop_oldest", "tenant_id": "conformance-probe"}),
         )?["handle"]
             .as_str()
             .unwrap_or_default()
@@ -6018,12 +6038,11 @@ fn run_case() -> Result<Value, InvokeError> {
             Some("workflow_spec_validation" | "workflow_fanout_conditional_loop_and_replay")
         ) {
             let graph_connector = host::MemoryConnector::default();
-            let graph_store = client().open_persistence_connector(
-                typed(json!({"mode": "Memory", "capacity": 128, "overflow_policy": "Reject"}))?,
-                graph_connector.handler(),
-                None,
+            let graph_store = host::connect_store(
+                json!({"mode": "memory", "capacity": 128, "overflow_policy": "reject"}),
+                graph_connector.function(),
             )?;
-            let persistence_handle = graph_store.handle_id()?.to_string();
+            let persistence_handle = ish_harness::conformance::handle_of_persistence(&graph_store)?;
             let graph = json!({
                 "entry": "start", "max_steps": 24,
                 "nodes": [
@@ -6105,7 +6124,7 @@ fn run_case() -> Result<Value, InvokeError> {
                         "replay_added_calls":total-after_resume
                     }))
                 };
-                let sqlite_handle = invoke("persistence.create", json!({"mode":"Memory"}))?
+                let sqlite_handle = invoke("persistence.create", json!({"mode":"memory"}))?
                     ["handle"]
                     .as_str()
                     .ok_or_else(|| InvokeError::new("SQLite persistence handle missing"))?
@@ -6736,9 +6755,7 @@ fn run_case() -> Result<Value, InvokeError> {
     if kind == "workflow_adapter" {
         let rows: Arc<Mutex<HashMap<String, Value>>> = Arc::new(Mutex::new(HashMap::new()));
         let rows_for_store = rows.clone();
-        let adapter = ish_harness::StorageHandler::blocking(move |request, _cancel| {
-            let request = serde_json::to_value(&request)
-                .map_err(|e| Error::new(e.to_string(), None, None, None))?;
+        let adapter = move |request: Value| -> Result<Value, Error> {
             let method = request["method"].as_str().unwrap_or_default();
             let payload = request["arguments"].clone();
             let key = format!(
@@ -6776,14 +6793,13 @@ fn run_case() -> Result<Value, InvokeError> {
                     None,
                 )),
             }
-        });
-        let adapter_store = client().open_persistence_connector(
-            typed(json!({"mode": "Memory", "workflow_adapter": true,
-                "connector_methods": ["get_step_result", "claim_workflow_step", "save_step_result"]}))?,
+        };
+        let adapter_store = host::connect_store(
+            json!({"mode": "memory", "workflow_adapter": true,
+                "connector_methods": ["get_step_result", "claim_workflow_step", "save_step_result"]}),
             adapter,
-            None,
         )?;
-        let handle = adapter_store.handle_id()?.to_string();
+        let handle = ish_harness::conformance::handle_of_persistence(&adapter_store)?;
         let handle = handle.as_str();
         let request = json!({"handle":handle,"workflow_id":"adapter-workflow","step_name":"work",
             "step_key":"fixed","input":{"value":1}});
@@ -6803,7 +6819,7 @@ fn run_case() -> Result<Value, InvokeError> {
             json!({"first":finished["output"],"replay":replay["output"],"callback_count":1});
     }
     if kind == "workflow_callback_step_lifecycle" {
-        let handle = invoke("persistence.create", json!({"mode":"Memory"}))?["handle"]
+        let handle = invoke("persistence.create", json!({"mode":"memory"}))?["handle"]
             .as_str()
             .unwrap_or_default()
             .to_string();
@@ -6820,11 +6836,7 @@ fn run_case() -> Result<Value, InvokeError> {
         });
         let state = Arc::new(WorkflowCallbackStepProbeState::default());
         let call = |request: &Value| -> Result<Value, InvokeError> {
-            let workflow = DurableWorkflow::borrow(
-                client(),
-                handle_text(request),
-                DurableWorkflowOptions::default(),
-            );
+            let workflow = DurableWorkflow::borrow(handle_text(request));
             let request = typed(request.clone()).map_err(InvokeError::from)?;
             workflow
                 .run_host_step(request, workflow_callback_step_probe(state.clone()), None)
@@ -6953,7 +6965,7 @@ fn run_case() -> Result<Value, InvokeError> {
         });
         invoke("handle.close", json!({"handle": ph}))?;
     } else if kind == "workflow_implicit_positions" {
-        let store = invoke("persistence.create", json!({"mode": "Memory"}))?["handle"].clone();
+        let store = invoke("persistence.create", json!({"mode": "memory"}))?["handle"].clone();
         let workflow_id = "implicit-position-workflow";
         let step_name = "repeat_same";
         let input = json!({"args": [{"value": "same"}], "kwargs": {}});
@@ -7289,8 +7301,8 @@ fn run_case() -> Result<Value, InvokeError> {
             "idempotency_key": "conformance-key-51",
             "tool_name": "charge_card",
             "arguments": {"amount": 51},
-            "capability_tier": "Neither",
-            "status": "PendingIntent",
+            "capability_tier": "neither",
+            "status": "pending_intent",
             "created_at": 1,
             "updated_at": 1,
         });
@@ -7301,7 +7313,7 @@ fn run_case() -> Result<Value, InvokeError> {
         let comp_res = json!({"receipt": "RCPT-51"});
         invoke(
             "persistence.intent.update",
-            json!({"handle": ph, "intent_id": "conformance-irreversible-claim", "status": "Completed", "result": comp_res}),
+            json!({"handle": ph, "intent_id": "conformance-irreversible-claim", "status": "completed", "result": comp_res}),
         )?;
         let mut replay_intent = intent.clone();
         replay_intent["status"] = json!("Completed");
@@ -7451,13 +7463,13 @@ fn run_case() -> Result<Value, InvokeError> {
         .and_then(Value::as_bool)
         .unwrap_or(false)
     {
-        let def_h = invoke("persistence.create", json!({"mode": "Memory"}))?["handle"]
+        let def_h = invoke("persistence.create", json!({"mode": "memory"}))?["handle"]
             .as_str()
             .unwrap_or_default()
             .to_string();
         let z_h = invoke(
             "persistence.create",
-            json!({"mode": "Memory", "capacity": 0}),
+            json!({"mode": "memory", "capacity": 0}),
         )?["handle"]
             .as_str()
             .unwrap_or_default()
@@ -7486,7 +7498,7 @@ fn run_case() -> Result<Value, InvokeError> {
                 format!("capacity_{label}"),
                 cap_err(
                     "persistence.create",
-                    json!({"mode": "Memory", "capacity": val}),
+                    json!({"mode": "memory", "capacity": val}),
                 ),
             );
             inv_errs.insert(
@@ -7538,7 +7550,7 @@ fn run_case() -> Result<Value, InvokeError> {
             .unwrap_or(0);
         invoke("handle.close", json!({"handle": def_h}))?;
         invoke("handle.close", json!({"handle": z_h}))?;
-        let telemetry_handle = invoke("persistence.create", json!({"mode": "Memory"}))?["handle"]
+        let telemetry_handle = invoke("persistence.create", json!({"mode": "memory"}))?["handle"]
             .as_str()
             .unwrap_or_default()
             .to_string();
@@ -8092,13 +8104,31 @@ fn socket_handlers() -> BTreeMap<String, ToolHandler> {
 fn open_socket_server(
     handlers: &[&str],
     options: Value,
-) -> Result<ish_harness::AgentHttpServer, InvokeError> {
+) -> Result<ish_harness::HttpServer, InvokeError> {
     let mut table = socket_handlers();
     table.retain(|name, _| handlers.contains(&name.as_str()));
-    let request = typed(json!({"options": options})).map_err(InvokeError::from)?;
-    client()
-        .open_http_server(request, table)
-        .map_err(InvokeError::from)
+    let tools: Vec<ish_harness::Tool> = table
+        .into_iter()
+        .map(|(name, handler)| ish_harness::conformance::tool(&name, handler))
+        .collect();
+    let mut server = ish_harness::HttpServer::new(tools);
+    if !options.is_null() {
+        let o = typed::<ish_harness::types::HttpServerOptions>(options).map_err(InvokeError::from)?;
+        server.host = o.host;
+        server.port = o.port;
+        server.auth_token = o.auth_token;
+        server.max_body_bytes = o.max_body_bytes;
+        server.request_timeout_seconds = o.request_timeout_seconds;
+        server.handler_timeout_ms = o.handler_timeout_ms;
+        server.keepalive_seconds = o.keepalive_seconds;
+        server.public_base_url = o.public_base_url;
+        server.webhook_url = o.webhook_url;
+        server.webhook_timeout_seconds = o.webhook_timeout_seconds;
+        server.webhook_max_redirects = o.webhook_max_redirects;
+        server.stream_events = o.stream_events;
+        server.allow_private_webhooks = o.allow_private_webhooks;
+    }
+    Ok(server)
 }
 
 /// The case's raw requests are strings of code points below 256, one byte each.
@@ -8121,14 +8151,12 @@ fn socket_exchange(port: u64, raw: &[u8]) -> String {
 
 fn http_server_socket_results(case: &Value) -> Result<Value, InvokeError> {
     let spec = &case["socket"];
-    let defaults_server = open_socket_server(&["run"], Value::Null)?;
-    let defaults = host::to_json(defaults_server.opened())?;
-    defaults_server.stop(typed(json!({}))?)?;
+    let defaults = invoke("server.validate_bind", json!({}))?;
     let server = open_socket_server(
         &["run", "stream", "stream_next", "stream_close"],
         spec["options"].clone(),
     )?;
-    let handle = Value::from(server.handle_id()?);
+    let handle = Value::from(ish_harness::conformance::handle_of_http_server(&server)?);
     let before = invoke("http_server.address", json!({"handle": handle}))?;
     let started = invoke("http_server.start", json!({"handle": handle}))?;
     let port = started["port"].as_u64().unwrap_or_default();

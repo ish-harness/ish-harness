@@ -24,9 +24,9 @@ Rules (the nine of the behaviour plan, then the mechanical surface rules of the 
   DEFAULT      a default for a member (`or []`, `?? 0`, `.get(k, 1)`, `getOrDefault`, `unwrap_or`, `orElse(x)`, `cmp.Or`,
                `#[serde(default)]`, `= []`/`= new Dictionary` property initialisers); only null/absent is allowed.
   VALIDATE     a type, emptiness or range test on a value that crosses the boundary (`isinstance`, `typeof x ===`,
-               `instanceof`, `.as_str()`, `== ""`, `.isEmpty()`, `len(x) == 0`, `ValueKind ==`), outside a codec function
-               (functions named encode/decode/serialize/deserialize/parse/convert/read/write/marshal/unmarshal) and not on a
-               native status, pointer or error value.
+               `instanceof`, `.as_str()`, `== ""`, `.isEmpty()`, `len(x) == 0`, `ValueKind ==`), outside codec scope
+               (defined by role, see TYPE_SOURCES/CODEC_MODULES below: the generated type encoders/decoders and the pure value
+               converters of each SDK's codec module, never by function name) and not on a native status, pointer or error value.
   VARIANT      a union variant chosen by trial or by member probing: guard tables, `firstOf`, `decodeUnion`, `pick::<V>`,
                `data did not match any variant`; decoding switches on the discriminator Rust wrote.
   REWRITE      sort/reorder/dedupe/merge/zip/truncate/slice/rename/coerce of data that crosses the boundary (`sorted(`,
@@ -412,7 +412,63 @@ DEFAULT = {
              r"\bDefault::default\(\)"],
 }
 
-CODEC_SCOPE = re.compile(r"(?i)(encode|decode|serial|parse|convert|read|write|marshal|json|codec|cast|coerce|require|converter|^equals$|hash|^tostring$|^string$|compare|__eq__|__repr__)")
+# Codec scope, by ROLE (not by function name): where type probing (VALIDATE) is the job. Defined the same way for all six SDKs:
+#  1. a type source: code emitted for the description's types (the generated encoder/decoder of each type) is codec as a whole;
+#  2. the codec module of the SDK (the generated runtime that converts values to and from their wire form): a callable of it that is a
+#     pure value converter - it neither crosses the native/host boundary (no native call, handler, callback, session, kernel or
+#     receiver state) nor answers a predicate (a bool result), and it returns a value;
+#  3. the object protocol of a language (equality, hashing, text and JSON forms), which the language fixes by name.
+# Renaming a function can therefore not move it in or out of scope: only where it is emitted and what it does decide.
+TYPE_SOURCES = {
+    "python": re.compile(r"(?:^|/)(?:types\.py|python_types\.py)$"),
+    "typescript": re.compile(r"(?:^|/)(?:types\.ts|typescript_types?\.py)$"),
+    "go": re.compile(r"(?:^|/)(?:types/[^/]+\.go|go_types?\.py)$"),
+    "csharp": re.compile(r"(?:^|/)(?:Types\.g\.cs|csharp_types?\.py)$"),
+    "java": re.compile(r"(?:^|/)(?:types/[^/]+\.java|java_types?\.py)$"),
+    "rust": re.compile(r"(?:^|/)(?:types\.rs|rust_types\.py)$"),
+}
+CODEC_MODULES = {
+    "python": re.compile(r"(?:^|/)(?:_kernel\.py|runtime\.py\.txt|objects\.py\.txt)$"),
+    "typescript": re.compile(r"(?:^|/)runtime\.ts$"),
+    "go": re.compile(r"(?:^|/)(?:core\.go|wire\.go|core\.go\.txt|wire\.go\.txt)$"),
+    "csharp": re.compile(r"(?:^|/)(?:Runtime\.g\.cs|Runtime\.cs)$"),
+    "java": re.compile(r"(?:^|/)(?:Json|Wire)\.java$"),
+    "rust": re.compile(r"(?:^|/)(?:runtime\.rs|wire\.rs)$"),
+}
+OBJECT_PROTOCOL = {
+    "python": re.compile(r"^__(?:eq|ne|hash|repr|str|lt|le|gt|ge)__$"),
+    "typescript": re.compile(r"^(?:toString|toJSON|equals|hashCode|valueOf)$"),
+    "go": re.compile(r"^(?:String|Equal|Compare|MarshalJSON|UnmarshalJSON|MarshalText|UnmarshalText)$"),
+    "csharp": re.compile(r"^(?:Equals|GetHashCode|ToString|CompareTo|Read|Write)$"),
+    "java": re.compile(r"^(?:equals|hashCode|toString|compareTo)$"),
+    "rust": re.compile(r"^(?:fmt|eq|ne|hash|partial_cmp|cmp|serialize|deserialize)$"),
+}
+BOUNDARY = re.compile(r"(?i)\b(?:native|ffi|dlsym|loadlib|dispatch|handler|callback|session|kernel|self|this|abort|cancel)\w*")
+PREDICATE_RESULT = re.compile(r"(?:->\s*bool\b|\)\s*:\s*(?:boolean|bool)\b|\)\s*(?:bool|boolean)\s*\{|\b(?:bool|boolean)\s+\w+\s*\()")
+
+
+def codec_lines(lang: str, lines: list[Line], spans: list[tuple[str, int, int]], path: str) -> list[bool]:
+    """Per line: is it inside codec scope (see the definition above)?"""
+    flags = [False] * len(lines)
+    if TYPE_SOURCES[lang].search(path):
+        return [True] * len(lines)
+    in_module = bool(CODEC_MODULES[lang].search(path))
+    for name, a, b in sorted(spans, key=lambda s: s[2] - s[1], reverse=True):
+        body = lines[a:b + 1]
+        text = " ".join(ln.code for ln in body)
+        header = lines[a].code
+        if OBJECT_PROTOCOL[lang].match(name):
+            ok = True
+        elif in_module:
+            ok = (not BOUNDARY.search(text) and not PREDICATE_RESULT.search(header)
+                  and any(re.search(r"\breturn\b|=>", ln.code) for ln in body))
+        else:
+            ok = False
+        for k in range(a, b + 1):
+            flags[k] = ok
+    return flags
+
+
 NATIVE_VALUE = re.compile(r"(?i)\b(status|ptr|pointer|errno|rc|err|error|exception|handle|token|nullptr)\b")
 VALIDATE = {
     "python": [r"\bisinstance\(", r"\blen\([^)]*\)\s*(?:==|!=|<|>|<=|>=)\s*\d", r"[!=]=\s*\"\"", r"\bnot\s+\w+\.strip\(\)"],
@@ -557,10 +613,11 @@ def own_operation_names(code: str, lines: "list[Line]", idx: int, spans: "list[t
 DOC_ONLY = re.compile(r'^\s*#\[doc\s*=\s*"…?"\s*\]\s*$')
 
 
-# AgentHandlers is the container of the user's own callbacks (runtime description `agent_handlers.fields`); it starts
-# empty in every SDK. An empty-collection initialiser on exactly those members is not a value Rust could own.
+# `Agent` (and its per-run options type `AgentRunRequest`) holds the user's own callbacks in its host members (runtime description
+# `agent.members`: tools, workflows, subagents, persistence_hooks, on_event, ...); they start empty in every SDK. An empty-collection
+# initialiser on exactly those members is not a value Rust could own. (v1 named this container AgentHandlers.)
 def _handler_container_default() -> "re.Pattern[str]":
-    fields = json.loads((ROOT / "sdks/generator/describe/api.json").read_text(encoding="utf-8"))["runtime"]["agent_handlers"]["fields"]
+    fields = json.loads((ROOT / "sdks/generator/describe/api.json").read_text(encoding="utf-8"))["runtime"]["agent"]["members"]
     names = set()
     for f in fields:
         words = f["name"].split("_")
@@ -596,11 +653,11 @@ WAIT_CLAMP = re.compile(
 
 
 def _agent_handlers_lines(lang: str, lines: list[Line]) -> list[bool]:
-    """True for each line inside the `AgentHandlers` type declaration body."""
+    """True for each line inside the `Agent` / `AgentRunRequest` type declaration body (the holders of the host members)."""
     inside = [False] * len(lines)
     if lang == "python":
         for idx, line in enumerate(lines):
-            m = re.match(r"^(?P<ind>\s*)class\s+AgentHandlers\b", line.code)
+            m = re.match(r"^(?P<ind>\s*)class\s+Agent(?:RunRequest)?\b", line.code)
             if not m:
                 continue
             indent = len(m.group("ind"))
@@ -610,7 +667,7 @@ def _agent_handlers_lines(lang: str, lines: list[Line]) -> list[bool]:
                     break
                 inside[j] = True
         return inside
-    decl = re.compile(r"\b(?:class|interface|record|struct|type)\s+AgentHandlers\b")
+    decl = re.compile(r"\b(?:class|interface|record|struct|type)\s+Agent(?:RunRequest)?\b")
     for idx, line in enumerate(lines):
         if not decl.search(line.code):
             continue
@@ -727,6 +784,7 @@ def line_findings(lang: str, lines: list[Line], origin: str, path: str, offset: 
         for k in range(a, b + 1):
             scope[k] = name
             span_at[k] = (a, b)
+    codec = codec_lines(lang, lines, spans, path)
     wait_clamp_spans = _wait_clamp_scopes(lines, spans)
     json_number_in_file = any(JSON_NUMBER_CALL.search(ln.code) and "JsonNumber" in ln.lits for ln in lines)
     json_number_spans = {
@@ -758,7 +816,7 @@ def line_findings(lang: str, lines: list[Line], origin: str, path: str, offset: 
         if any(re.search(p, code) for p in DEFAULT[lang]) and not re.search(r"\bextra\b", code):  # the open-struct bag is the SDK's own member
             add("DEFAULT", line, idx)
         # ---- VALIDATE
-        if not CODEC_SCOPE.search(scope[idx]) and not NATIVE_VALUE.search(code) and any(re.search(p, code) for p in VALIDATE[lang]):
+        if not codec[idx] and not NATIVE_VALUE.search(code) and any(re.search(p, code) for p in VALIDATE[lang]):
             add("VALIDATE", line, idx)
         # ---- VARIANT
         if any(re.search(p, code) for p in VARIANT) or any(VARIANT_TEXT.search(t) for t in line.lits):
@@ -807,7 +865,7 @@ def scan_code(lang: str, text: str, origin: str = "template", path: str = "<memo
 TEMPLATES = {
     "python": ("python/runtime.py.txt", "python/cancellation.py.txt"),
     "typescript": ("typescript/runtime.ts",),
-    "go": ("go/runtime.go.txt",),
+    "go": ("go/wire.go.txt", "go/core.go.txt"),
     "csharp": ("csharp/Client.cs", "csharp/Compose.cs", "csharp/Dispatch.cs", "csharp/Errors.cs", "csharp/Runtime.cs"),
     "java": tuple(f"java/{n}.java" for n in ("Calls", "Cancellation", "HandleCell", "Json", "Kernel", "ModelChunks", "Session")),
     "rust": ("rust/runtime.rs",),
@@ -815,7 +873,7 @@ TEMPLATES = {
 GENERATED = {
     "python": (("sdks/python/src/ish", "**/*.py"),),
     "typescript": (("sdks/typescript/src", "*.ts"),),
-    "go": (("sdks/go/ish", "*.go"), ("sdks/go/internal/native", "*.go"), ("sdks/go/internal/native", "*.c")),  # the cgo bridge is SDK code too
+    "go": (("sdks/go/ish", "**/*.go"), ("sdks/go/internal/wire", "*.go"), ("sdks/go/internal/core", "*.go"), ("sdks/go/internal/native", "*.go"), ("sdks/go/internal/native", "*.c")),  # the cgo bridge is SDK code too
     "csharp": (("sdks/csharp/ish", "*.cs"), ("sdks/csharp/native", "*.cs")),
     "java": (("sdks/java/src/main/java", "**/*.java"),),
     "rust": (("crates/ish-harness/src", "*.rs"),),
@@ -851,9 +909,9 @@ def generated_files(sdk: str, root: Path = ROOT) -> list[Path]:
 
 
 def handler_member_lines(tree: ast.AST) -> set[int]:
-    """The first lines of the f-strings an emitter writes for ONE runtime-described AgentHandlers member: a string inside
-    `for f in <ah>["fields"]` (`<ah>` read from the runtime description's `agent_handlers`) that spells the member's own name,
-    `f["name"]`. Anything else an AgentHandlers emitter writes is not a member's initialiser."""
+    """The first lines of the f-strings an emitter writes for ONE runtime-described Agent host member: a string inside
+    `for f in <ah>["members"]` (`<ah>` read from the runtime description's `agent`) that spells the member's own name,
+    `f["name"]`. Anything else an Agent emitter writes is not a member's initialiser."""
 
     def subscript_of(node: ast.AST, key: str) -> ast.Subscript | None:
         return next((n for n in ast.walk(node) if isinstance(n, ast.Subscript) and isinstance(n.slice, ast.Constant) and n.slice.value == key), None)
@@ -862,11 +920,11 @@ def handler_member_lines(tree: ast.AST) -> set[int]:
     for function in ast.walk(tree):
         if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
-        described = {target.id for assign in ast.walk(function) if isinstance(assign, ast.Assign) and subscript_of(assign.value, "agent_handlers")
+        described = {target.id for assign in ast.walk(function) if isinstance(assign, ast.Assign) and subscript_of(assign.value, "agent")
                      for target in assign.targets if isinstance(target, ast.Name)}
         for loop in ast.walk(function):
             fields = loop.iter if isinstance(loop, ast.For) else None
-            if not (isinstance(fields, ast.Subscript) and isinstance(fields.slice, ast.Constant) and fields.slice.value == "fields"
+            if not (isinstance(fields, ast.Subscript) and isinstance(fields.slice, ast.Constant) and fields.slice.value == "members"
                     and isinstance(fields.value, ast.Name) and fields.value.id in described and isinstance(loop.target, ast.Name)):
                 continue
             for text in ast.walk(loop):
@@ -933,7 +991,6 @@ def scan_file(sdk: str, path: Path, origin: str, root: Path = ROOT) -> list[Find
 
 PLUMBING_SITES = {
     "library_not_found": r"(?i)is not a file|library not found",
-    "library_already_loaded": r"(?i)already loaded",
     "library_load_failed": r"(?i)could not load|cannot load|not a native library",
     "library_symbol_missing": r"(?i)missing ISH native symbol",
     "library_abi_mismatch": r"(?i)\babi\b.*(?:mismatch|incompatible|expected|version)|(?:mismatch|incompatible).*\babi\b",
@@ -1140,7 +1197,7 @@ def scan_tree(root: Path = ROOT, sdks=SDKS) -> tuple[list[Finding], list[str]]:
             for lineno, text in emitted_strings(path):
                 lines = lex(sdk, text)
                 found = line_findings(sdk, lines, "emitter", rel, offset=lineno - 1)
-                # the AgentHandlers emitter writes each runtime-described member's empty initialiser (see
+                # the Agent emitter writes each runtime-described host member's empty initialiser (see
                 # HANDLER_CONTAINER_DEFAULT): the container of the user's own callbacks starts empty in every SDK. Only the string
                 # that spells one such member (handler_member_lines) is read this way; every other string of that emitter is checked.
                 if lineno in handler_lines:

@@ -5,10 +5,12 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Ish.Harness;
+using Ish.Harness.Errors;
+using Ish.Harness.Types;
 
 namespace Ish.Harness.Conformance;
 
-public static class Leftovers
+internal static class Leftovers
 {
     /// <summary>A scripted host model, host tools that answer `"&lt;name&gt;:ok"`, and an optional host policy.</summary>
     private sealed class Script
@@ -144,7 +146,7 @@ public static class Leftovers
     /// retry; a snapshot that does not exist is not reconciled.</summary>
     public static JsonNode? AgentResumeClaim()
     {
-        var store = Js.Clone(Js.Get(Call("persistence.create", Js.Obj(("mode", "Memory"))), "data", "handle"));
+        var store = Js.Clone(Js.Get(Call("persistence.create", Js.Obj(("mode", "memory"))), "data", "handle"));
         Call(
             "persistence.snapshot.save",
             Js.Obj(("handle", store), ("snapshot_id", "snap_claim"), ("payload", Js.Obj(
@@ -420,7 +422,7 @@ public static class Leftovers
                 return Host.RunAgent(request, handlers, null);
             }
             var typed = Host.AgentRequest(request);
-            return Host.ToJson(Host.SharedClient().AgentRunAsync(typed, handlers).GetAwaiter().GetResult());
+            return Bridge.Run(typed, handlers, null, allowAsync: true);
         });
     }
 
@@ -618,7 +620,8 @@ public static class Leftovers
     {
         try
         {
-            Host.SharedClient().HostValueRequire(new HostValueRequireRequest { Rule = "callable", Kind = "null", Name = "lone \ud800 surrogate" });
+            // The request text is written by hand: a JSON tree cannot hold a lone surrogate, the escape in the text can.
+            Runtime.NativeCall("host.value.require", "{\"rule\":\"callable\",\"kind\":\"null\",\"name\":\"lone \\ud800 surrogate\"}");
             return Js.Obj(("code", null), ("message", null));
         }
         catch (IshException error)
@@ -653,8 +656,8 @@ public static class Leftovers
     public static JsonNode? JsonSchemaMembers()
     {
         var schema = JsonNode.Parse(NestedSchema);
-        var output = Call("tool.from_descriptors", Js.Obj(("descriptors", Js.Arr(Js.Obj(("name", "t"), ("description", "d"), ("parameters", schema!.DeepClone()), ("output_schema", schema.DeepClone()))))));
+        var output = Call("tool.from_descriptors", Js.Obj(("descriptors", Js.Arr(Js.Obj(("name", "t"), ("description", "d"), ("schema", schema!.DeepClone()), ("output_schema", schema.DeepClone()))))));
         var tool = Js.At(Js.At(Js.At(output, "data"), "tools"), 0);
-        return Js.Obj(("parameters", Js.At(tool, "parameters")), ("output_schema", Js.At(tool, "output_schema")));
+        return Js.Obj(("parameters", Js.At(tool, "schema")), ("output_schema", Js.At(tool, "output_schema")));
     }
 }

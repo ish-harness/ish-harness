@@ -21,7 +21,7 @@ from spec import ROOT  # noqa: E402
 
 NAME = "go"
 OUT = ROOT / "sdks/go"
-OWNED_DIRS = ("internal/native", "ish", *(m["dir"] for m in native_library.go_modules()))
+OWNED_DIRS = ("internal/native", "internal/wire", "internal/core", "internal/inner", "ish", *(m["dir"] for m in native_library.go_modules()))
 HAND_WRITTEN: tuple[str, ...] = ()
 COMMITTED = ("README.md",)  # generated, and kept in git: the Go module README shown on GitHub (generate.py --check compares it)
 SOURCE_ROOT = ROOT / "sdks/go"
@@ -41,17 +41,23 @@ def gofmt(text: str, name: str) -> str:
     return done.stdout
 
 
+def generated_tests(description: dict, header_text: str) -> dict[str, str]:
+    """The tests generated beside the SDK, run by its own test command (go test ./...). A test of an unexported name sits in that package
+    (unions decode through ish/types' unexported decoders); the rest use the public packages and the internal layer as tests of the module."""
+    return {
+        "tests/generated_facades_test.go": facade_tests.go(description),
+        "tests/generated_values_test.go": facade_tests.go_values(),
+        "ish/types/unions_generated_test.go": facade_tests.go_unions(description),
+        "ish/numbers_generated_test.go": facade_tests.go_numbers(),
+        "ish/library_lookup_generated_test.go": native_tests.go(description),
+        "ish/envelope_generated_test.go": envelope_tests.go(description),
+        "tests/generated_native_extraction_test.go": native_tests.go_extraction(),
+        "tests/generated_typing_test.go": typing_tests.go(emitter.Emitter(description, header_text), description),
+    }
+
+
 def render(spec):
     description = build.build()
     files = emitter.render_files(description, spec.header_text)
-    # The facade construction test runs with the SDK's own test command (go test ./...).
-    files["tests/generated_facades_test.go"] = facade_tests.go(description)
-    files["tests/generated_values_test.go"] = facade_tests.go_values()
-    # Unions decode through unexported functions: the test sits in package ish.
-    files["ish/unions_generated_test.go"] = facade_tests.go_unions(description)
-    files["ish/numbers_generated_test.go"] = facade_tests.go_numbers()
-    files["ish/library_lookup_generated_test.go"] = native_tests.go(description)
-    files["ish/envelope_generated_test.go"] = envelope_tests.go(description)
-    files["tests/generated_native_extraction_test.go"] = native_tests.go_extraction()
-    files["tests/generated_typing_test.go"] = typing_tests.go(emitter.Emitter(description, spec.header_text), description)
+    files.update(generated_tests(description, spec.header_text))
     return {name: gofmt(text, name) for name, text in files.items()}

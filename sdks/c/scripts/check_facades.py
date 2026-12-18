@@ -1,33 +1,30 @@
 #!/usr/bin/env python3
-"""Check the language-neutral facade spec (sdks/c/abi/facades.json) against the ABI.
+"""Check the language-neutral class spec (sdks/c/abi/facades.json, version 2) against the ABI.
 
-The spec lists the host classes that are pure wrappers over operations (handle kinds, one
-operation per method, which response field a method returns). It names only operations, request
-and response fields, and snake_case method names, so every SDK generator can consume it. This gate
-keeps it from going stale:
+The spec lists the public classes (and the internal ones the SDK keeps for kernels and runners) and, for each, which
+operations are its methods. It names only operations, entry points, request and response members and snake_case names,
+so every SDK generator consumes it. This gate keeps it from going stale and enforces the simplicity checklist of
+docs/design/simple-agent-api.md 6.7 on the names it can see:
 
-* every operation, request field and response field it names exists in the manifest / schemas;
-* every operation under a facade's prefixes is either a method, the constructor, the close
-  operation, or listed under ``excluded`` with a reason (a new Rust operation forces a decision);
-* handle kinds name a real creator (whose response carries ``handle``) and a real close operation;
-* the facade-owned handle field exists in every request that receives it;
-* ``fixed`` values fit the request field they fill;
-* ``constructor_response_properties`` (host property name -> creator response field) name real, scalar creator response fields;
-* ``request_defaults`` (request fields the host supplies once at construction) are optional request fields of the
-  facade's methods, never the handle field;
-* ``uses_handle`` (a handle of a kind another facade owns) names an owned kind, on a facade with no handle kind of its own;
-* ``constructor_fields`` are request fields of the facade's methods, callback methods or graph run, never the handle field;
-* ``host_engine`` (the handler a facade keeps one engine for) is a handler of one of the facade's methods;
-* ``handlers`` (on a method) name the fixed handlers of an ish_ffi_call_with_handlers operation (host-callbacks.json);
-* ``callback_methods`` name host-callback entry points (host-callbacks.json) and a real response field; their
-  ``reserved`` names are reserved callback names of the entry, whose dispatch names a registered field and a request field;
-* ``graph`` names a run entry point whose request carries ``graph``, a validate operation taking ``graph``, and a
-  ``pending_approval`` status/member the run response really has.
+* every operation, entry point, request member and response member the spec names exists in the manifest, schemas and host-callbacks.json;
+* every operation under a class's prefixes is a method, an internal method, the creator, the close operation or `excluded`
+  with a reason (a new Rust operation forces a decision), and no operation has two public homes (one place per operation);
+* handle kinds name a real creator (operation or entry point) whose response carries the handle, a real close operation,
+  a request member the handle fills, and the class that owns them; `x-ish-handle` kinds in the schemas are handle kinds;
+* class kinds: `static` classes hold no handle and no state, `value` and `handle` classes are values built from their creator
+  request (rule 19), `stream` classes are Rust-driven streams;
+* member renames and host members name real request members; function members have a signature;
+* names: snake_case, one verb per action (no `get_`, `remove_`, `contains`, `record_`, `log_` synonyms), no `list_` before a noun,
+  no acronym in capitals, no builtin or keyword as a method or parameter name (rule 11, 6.9), no role suffix on a class name;
+* parameter order (rules 4, 23): required members first, then required functions or tools, then options with
+  cancellation first: no optional function ever precedes `cancellation`;
+* the public top-level namespace has exactly 54 names (the design's 53 plus ModelChunks, the chunk sink of the model-handler functions) (rule 15).
 """
 
 from __future__ import annotations
 
 import json
+import keyword
 import re
 import sys
 from pathlib import Path
@@ -40,280 +37,294 @@ HOST_CALLBACKS = ROOT / "crates/ish-core/schemas/host-callbacks.json"
 
 SNAKE = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
 CLASS = re.compile(r"^[A-Z][A-Za-z0-9]*$")
-HANDLE_KIND_KEYS = {"creator", "close", "owned_prefix", "request_field"}
-FACADE_KEYS = {"handle_kind", "prefixes", "methods", "excluded", "constructor_handle_fields", "constructor_response_properties",
-               "request_defaults", "uses_handle", "constructor_fields", "callback_methods", "graph", "host_engine",
-               "dynamic_handler_methods"}
-USES_HANDLE_KEYS = {"kind", "create"}
-CALLBACK_METHOD_KEYS = {"name", "entry", "result"}
-CALLBACK_METHOD_OPTIONAL_KEYS = {"reserved"}
-GRAPH_KEYS = {"run", "validate", "pending_approval"}
-METHOD_KEYS = {"name", "op", "result", "fixed", "handlers"}
+ACRONYM = re.compile(r"[A-Z]{3,}")
+KINDS = {"handle", "value", "static", "stream"}
+HANDLE_KIND_KEYS = {"creator", "creator_entry", "close", "owned_prefix", "request_field", "response_field", "class"}
+CLASS_KEYS = {"kind", "internal", "prefixes", "handle_kind", "methods", "internal_methods", "excluded", "uses_handle", "carried", "properties",
+              "internal_properties", "creator_entry", "creator_alternatives", "constructible", "close", "value", "doc"}
+METHOD_KEYS = {"name", "op", "entry", "call", "fixed", "functions", "static", "returns", "ack", "durable_op", "requires_variant",
+               "graph_member", "graph_class", "positional_skip", "callback", "reserved", "handlers", "form", "omit", "stored_functions"}
+FUNCTION_KINDS = {"function", "tools", "subagents", "functions_by_name"}
+CALL_KINDS = {"operation", "handlers", "callback", "connector", "graph_run", "self_request", "agent_run", "agent_stream"}
+# Public names that read as a builtin, a keyword or a reserved word in at least one SDK language.
+RESERVED_NAMES = set(keyword.kwlist) | {
+    "from", "input", "export", "type", "id", "object", "list", "dict", "set", "str", "int", "float", "bool", "bytes", "format", "filter", "map",
+    "range", "len", "min", "max", "sum", "any", "all", "open", "print", "iter", "next", "hash", "sorted", "super", "default", "function", "new",
+    "delete", "var", "const", "let", "switch", "case", "package", "import", "interface", "class", "final", "void", "null", "this", "true", "false",
+    "lambda", "yield", "await", "async", "def", "struct", "enum", "fn", "impl", "mod", "pub", "ref", "match", "move", "mut", "use", "where",
+    "string", "number", "boolean", "undefined", "typeof", "instanceof", "in", "of", "do", "to", "with", "is", "as", "not",
+}
+# Names a METHOD may carry although the word is reserved somewhere: methods are called on an object, so only the
+# unqualified forms below clash (Python keywords/builtins used unqualified, Go keywords, Rust keywords).
+METHOD_ALLOWED = {"format", "list", "delete", "map", "filter", "next", "open", "hash", "any", "all", "sum", "min", "max", "iter", "range", "len",
+                  "default", "set", "dict", "type", "id", "object", "print", "str", "int", "float", "bool", "bytes", "sorted", "super", "new", "move",
+                  "ref", "match", "use", "in", "of", "to", "with", "is", "as", "not", "mod", "where", "string", "number", "boolean", "const", "var",
+                  "function", "case", "switch", "package", "import", "interface", "class", "final", "void", "null", "struct", "enum", "fn", "impl", "pub",
+                  "mut", "do", "typeof", "instanceof", "undefined", "let", "export"}
+FORBIDDEN_VERBS = {"get_": "no get_ prefix (rule 11)", "remove_": "delete is the one verb for removal", "contains": "has is the one verb for membership",
+                   "log_": "save is the one verb for storing a record", "record_": "save is the one verb for storing a record"}
+EXEMPT_VERB_METHODS = {("EvalRun", "record_case"), ("Metrics", "record_call"), ("Metrics", "record_error"), ("Persistence", "record_diagnostic"),
+                       ("Persistence", "record_commit_latency")}
+PUBLIC_TOP_LEVEL_COUNT = 54
+EXTRA_TOP_LEVEL = ["Cancellation", "AgentRunResponse", "StreamEvent", "ModelConfig", "ProviderKind", "ModelChunks"]
+VALUE_TOP_LEVEL = ["Agent", "Tool", "AsyncTool", "Subagent", "AsyncSubagent", "Model", "Trace"]
+ROLE_SUFFIXES = ("Manager", "Handler", "Helper", "Wrapper", "Factory", "Util", "Utils")
+EXEMPT_NAMES = {("Context", "list_text")}  # named by the design (simple-api-before-after.md 5)
+ONE_HOME_EXCEPTIONS = {("Evaluation", "finish_run", "eval.run.finish")}  # EvalRun.finish or Evaluation.finish_run (6.10)
 
 
 def props(schema: dict) -> dict:
     return schema.get("properties", {}) if isinstance(schema, dict) else {}
 
 
+def handle_kinds_in(node) -> set[str]:
+    found: set[str] = set()
+    if isinstance(node, dict):
+        v = node.get("x-ish-handle")
+        if isinstance(v, str):
+            found.add(v)
+        for x in node.values():
+            found |= handle_kinds_in(x)
+    elif isinstance(node, list):
+        for x in node:
+            found |= handle_kinds_in(x)
+    return found
+
+
 def check_facades(spec: dict, operations: list[str], schemas: dict, entries: dict | None = None) -> list[str]:
     errors: list[str] = []
     entries = entries or {}
     ops = set(operations)
+    if ops != set(schemas):
+        errors.append(f"the operation manifest and operation-schemas.json list different operations: manifest only {sorted(ops - set(schemas))}, "
+                      f"schemas only {sorted(set(schemas) - ops)} (regenerate sdks/c/abi/operations.json)")
+        ops &= set(schemas)
 
     def err(msg: str) -> None:
         errors.append(msg)
 
+    if spec.get("facade_spec_version") != 2:
+        err("facade_spec_version must be 2")
+        return errors
+    kinds = spec.get("handle_kinds", {})
+    classes = spec.get("classes", {})
+    renames = spec.get("member_renames", {})
+    host_members = spec.get("host_members", {})
+
     def req(op: str) -> dict:
-        return schemas.get(op, {}).get("request_schema", {})
+        return schemas[op]["request_schema"]
 
     def res(op: str) -> dict:
-        return schemas.get(op, {}).get("response_schema", {})
+        return schemas[op]["response_schema"]
 
-    if spec.get("facade_spec_version") != 1:
-        err("facade_spec_version must be 1")
-    kinds = spec.get("handle_kinds", {})
-    for kind, k in sorted(kinds.items()):
-        if set(k) != HANDLE_KIND_KEYS:
-            err(f"handle kind {kind}: keys must be {sorted(HANDLE_KIND_KEYS)}")
+    def entry_req(entry: str) -> dict:
+        return entries[entry].get("request_schema", {})
+
+    def request_of(m: dict) -> dict:
+        return req(m["op"]) if m.get("op") else entry_req(m["entry"]) if m.get("entry") else {}
+
+    # ---- handle kinds ----
+    owners: dict[str, str] = {}
+    for kind, k in kinds.items():
+        where = f"handle kind {kind!r}"
+        if not SNAKE.match(kind):
+            err(f"{where}: name must be snake_case")
+        if set(k) - HANDLE_KIND_KEYS:
+            err(f"{where}: unknown keys {sorted(set(k) - HANDLE_KIND_KEYS)}")
+        for key in ("close", "owned_prefix", "request_field", "class"):
+            if key not in k:
+                err(f"{where}: missing {key!r}")
+        creator, creator_entry = k.get("creator"), k.get("creator_entry")
+        if bool(creator) == bool(creator_entry):
+            err(f"{where}: exactly one of creator (an operation) and creator_entry (an entry point) is required")
+        elif creator:
+            if creator not in ops:
+                err(f"{where}: creator {creator!r} is not an operation")
+            elif k.get("response_field", "handle") not in props(res(creator)):
+                err(f"{where}: creator {creator} response has no {k.get('response_field', 'handle')!r} member")
+        elif creator_entry not in entries:
+            err(f"{where}: creator_entry {creator_entry!r} is not a host-callbacks.json entry point")
+        elif k.get("response_field", "handle") not in props(entries[creator_entry].get("response_schema", {})):
+            err(f"{where}: creator_entry {creator_entry} response has no handle member")
+        if k.get("close") and k["close"] not in ops:
+            err(f"{where}: close {k['close']!r} is not an operation")
+        if k.get("class") not in classes:
+            err(f"{where}: class {k.get('class')!r} is not a class of the spec")
+        else:
+            owners[kind] = k["class"]
+    used_kinds: set[str] = set()
+    for op in ops:
+        used_kinds |= handle_kinds_in(req(op)) | handle_kinds_in(res(op))
+    for kind in sorted(used_kinds - set(kinds)):
+        err(f"schemas annotate x-ish-handle {kind!r} but facades.json has no such handle kind")
+
+    for member, spec_ in renames.items():
+        if not isinstance(spec_, str) or not SNAKE.match(spec_):
+            err(f"member_renames {member!r}: the public name must be a snake_case string")
+    for name, h in host_members.items():
+        if not SNAKE.match(name):
+            err(f"host member {name!r} must be snake_case")
+        if h.get("kind") not in FUNCTION_KINDS | {"cancellation"}:
+            err(f"host member {name!r}: kind {h.get('kind')!r} is not one of {sorted(FUNCTION_KINDS | {'cancellation'})}")
+    order = [n for n in host_members if n != "cancellation"]
+    names = list(host_members)
+    if "cancellation" not in host_members:
+        err("host_members must define cancellation (rule 23)")
+    elif names.index("cancellation") != 0:
+        err("host_members: cancellation must come first, so no optional function precedes it (rule 23)")
+    del order
+
+    # ---- classes ----
+    seen_public_ops: dict[str, str] = {}
+    all_method_ops: set[str] = set()
+    for c in classes.values():
+        for m in [*c.get("methods", []), *c.get("internal_methods", [])]:
+            if m.get("op"):
+                all_method_ops.add(m["op"])
+        for kk in [kinds.get(c.get("handle_kind") or "", {})]:
+            all_method_ops |= {x for x in (kk.get("creator"), kk.get("close")) if x}
+        all_method_ops |= {a["op"] for a in c.get("creator_alternatives", []) if a.get("op")}
+    public = [n for n, c in classes.items() if not c.get("internal")]
+    for name, c in classes.items():
+        where = f"class {name!r}"
+        if not CLASS.match(name) or ACRONYM.search(name):
+            err(f"{where}: class names are PascalCase with no acronym in capitals")
+        if name.endswith(ROLE_SUFFIXES) and not c.get("internal"):
+            err(f"{where}: a class name carries no role suffix (rule 11)")
+        if set(c) - CLASS_KEYS:
+            err(f"{where}: unknown keys {sorted(set(c) - CLASS_KEYS)}")
+        if c.get("kind") not in KINDS:
+            err(f"{where}: kind must be one of {sorted(KINDS)}")
             continue
-        for key in ("creator", "close"):
-            if k[key] not in ops:
-                err(f"handle kind {kind}: {key} operation {k[key]!r} does not exist")
-        if k["creator"] in ops and "handle" not in props(res(k["creator"])):
-            err(f"handle kind {kind}: creator {k['creator']} response has no 'handle' field")
-        if k["close"] in ops:
-            close_req = req(k["close"])
-            if k["request_field"] not in props(close_req) or k["request_field"] not in close_req.get("required", []):
-                err(f"handle kind {kind}: close {k['close']} does not require request field {k['request_field']!r}")
-        if not any(o.startswith(k["owned_prefix"]) for o in ops):
-            err(f"handle kind {kind}: owned_prefix {k['owned_prefix']!r} matches no operation")
-        if not k["creator"].startswith(k["owned_prefix"]):
-            err(f"handle kind {kind}: creator {k['creator']} is outside owned_prefix {k['owned_prefix']!r}")
-
-    facades = spec.get("facades", {})
-    by_kind: dict[str, list[str]] = {}
-    for cls, f in facades.items():
-        if f.get("handle_kind"):
-            by_kind.setdefault(f["handle_kind"], []).append(cls)
-    for kind, owners in sorted(by_kind.items()):
-        if len(owners) > 1:
-            err(f"handle kind {kind} is owned by several facades: {owners}")
-
-    for cls, f in sorted(facades.items()):
-        where = f"facade {cls}"
-        if not CLASS.match(cls):
-            err(f"{where}: class name must be PascalCase")
-        missing = {"handle_kind", "prefixes", "methods", "excluded"} - set(f)
-        unknown = set(f) - FACADE_KEYS
-        if missing or unknown:
-            err(f"{where}: missing keys {sorted(missing)}, unknown keys {sorted(unknown)}")
-            continue
-        engine = f.get("host_engine")
-        if engine is not None and not any(engine in m.get("handlers", []) for m in f["methods"]):
-            err(f"{where}: host_engine {engine!r} is not a handler of any of its methods")
-        kind = f["handle_kind"]
+        if c["kind"] == "static" and (c.get("handle_kind") or c.get("uses_handle") or c.get("carried")):
+            err(f"{where}: a static class holds no handle and no state (rule 17)")
+        kind = c.get("handle_kind")
         k = kinds.get(kind) if kind else None
         if kind and k is None:
-            err(f"{where}: unknown handle kind {kind!r}")
+            err(f"{where}: handle_kind {kind!r} is not a handle kind")
             continue
-        prefixes = f["prefixes"]
-        if not prefixes:
-            err(f"{where}: prefixes must not be empty")
-        if k and not any(k["owned_prefix"].startswith(p) for p in prefixes):
-            err(f"{where}: prefixes {prefixes} do not cover handle kind {kind}'s owned prefix")
-        for field, fkind in f.get("constructor_handle_fields", {}).items():
-            if not k:
-                err(f"{where}: constructor_handle_fields needs a handle kind")
-            elif field not in props(req(k["creator"])):
-                err(f"{where}: constructor field {field!r} is not a request field of {k['creator']}")
-            if fkind not in kinds:
-                err(f"{where}: constructor field {field!r} names unknown handle kind {fkind!r}")
-            elif fkind not in by_kind:
-                err(f"{where}: constructor field {field!r}: no facade owns handle kind {fkind!r}")
-        for prop, field in f.get("constructor_response_properties", {}).items():
-            if not k:
-                err(f"{where}: constructor_response_properties needs a handle kind")
-                continue
-            if not SNAKE.match(prop):
-                err(f"{where}: constructor response property {prop!r} must be snake_case")
-            field_schema = props(res(k["creator"])).get(field)
-            if field_schema is None:
-                err(f"{where}: constructor response property {prop!r}: {field!r} is not a response field of {k['creator']}")
-            elif not set([field_schema.get("type")] if isinstance(field_schema.get("type"), str)
-                         else field_schema.get("type") or ["object"]) <= {"string", "integer", "number", "boolean", "null"}:
-                err(f"{where}: constructor response property {prop!r}: {field!r} must be a scalar (string, integer, number or "
-                    f"boolean, possibly nullable)")
-        defaults = f.get("request_defaults", [])
-        for field in defaults:
-            carriers = [m["op"] for m in f["methods"] if field in props(req(m["op"]))]
-            if not carriers:
-                err(f"{where}: request default {field!r} is a request field of no method")
-            for op in carriers:
-                if field in req(op).get("required", []):
-                    err(f"{where}: request default {field!r} is required by {op}; defaults fill optional fields only")
-                if k and field == k["request_field"]:
-                    err(f"{where}: the handle field cannot be a request default")
-        uses = f.get("uses_handle")
-        hk = None  # the handle kind whose request field the facade fills (its own or a borrowed one)
-        if uses is not None:
-            if not isinstance(uses, dict) or set(uses) != USES_HANDLE_KEYS or not isinstance(uses.get("create"), bool):
-                err(f"{where}: uses_handle keys must be {sorted(USES_HANDLE_KEYS)} with a boolean 'create'")
-            elif kind:
-                err(f"{where}: uses_handle is for facades with no handle kind of their own")
-            elif uses["kind"] not in kinds:
-                err(f"{where}: uses_handle names unknown handle kind {uses['kind']!r}")
-            elif uses["kind"] not in by_kind:
-                err(f"{where}: uses_handle kind {uses['kind']!r} is owned by no facade")
-            else:
-                hk = kinds[uses["kind"]]
-        hk = hk or k
-
-        def entry_req(name: str) -> dict:
-            return entries.get(name, {}).get("request_schema", {})
-
-        graph = f.get("graph")
-        callbacks = f.get("callback_methods", [])
-        field_carriers = [props(req(m["op"])) for m in f["methods"] if isinstance(m, dict) and m.get("op") in schemas]
-        field_carriers += [props(entry_req(c["entry"])) for c in callbacks if isinstance(c, dict) and c.get("entry") in entries]
-        if isinstance(graph, dict) and graph.get("run") in entries:
-            field_carriers.append(props(entry_req(graph["run"])))
-        for field in f.get("constructor_fields", []):
-            if not isinstance(field, str) or not any(field in c for c in field_carriers):
-                err(f"{where}: constructor field {field!r} is a request field of no method, callback method or graph run")
-            if hk and field == hk["request_field"]:
-                err(f"{where}: the handle field cannot be a constructor field")
-            if field in f.get("request_defaults", []):
-                err(f"{where}: {field!r} is both a constructor field and a request default")
-        names: set[str] = set()
-        for c in callbacks:
-            label = f"{where}.{c.get('name') if isinstance(c, dict) else c}"
-            if not isinstance(c, dict) or not CALLBACK_METHOD_KEYS <= set(c) <= CALLBACK_METHOD_KEYS | CALLBACK_METHOD_OPTIONAL_KEYS:
-                err(f"{label}: callback method keys must be {sorted(CALLBACK_METHOD_KEYS)} (optionally "
-                    f"{sorted(CALLBACK_METHOD_OPTIONAL_KEYS)})")
-                continue
-            if not SNAKE.match(c["name"]):
-                err(f"{label}: method name must be snake_case")
-            if c["name"] in names:
-                err(f"{label}: duplicate method name")
-            names.add(c["name"])
-            entry = entries.get(c["entry"])
-            if entry is None:
-                err(f"{label}: entry point {c['entry']!r} is not in host-callbacks.json")
-                continue
-            if "reserved" in c:
-                dispatch = entry.get("dispatch") or {}
-                names = set(dispatch.get("reserved_names", {}))
-                if not c["reserved"] or not set(c["reserved"]) <= names or len(set(c["reserved"])) != len(c["reserved"]):
-                    err(f"{label}: reserved {c['reserved']} must be distinct reserved names of {c['entry']} {sorted(names)}")
-                if not dispatch.get("registered_field") or dispatch.get("by") not in props(entry_req(c["entry"])):
-                    err(f"{label}: reserved names need an entry whose dispatch names a registered field and a request field")
-            if c["result"] != "*" and c["result"] not in props(entry.get("response_schema", {})):
-                err(f"{label}: result field {c['result']!r} is not a property of the {c['entry']} response schema")
-            if hk and hk["request_field"] not in props(entry_req(c["entry"])):
-                err(f"{label}: {c['entry']} takes no {hk['request_field']!r} for the facade's handle")
-        graph_ops: set[str] = set()
-        if graph is not None:
-            if not isinstance(graph, dict) or not {"run", "validate"} <= set(graph) or set(graph) - GRAPH_KEYS:
-                err(f"{where}: graph keys must include run and validate, within {sorted(GRAPH_KEYS)}")
-            else:
-                run = entries.get(graph["run"])
-                if run is None or "graph" not in props(entry_req(graph["run"])):
-                    err(f"{where}: graph run {graph['run']!r} is not an entry point taking 'graph'")
-                if graph["validate"] not in ops or "graph" not in props(req(graph["validate"])):
-                    err(f"{where}: graph validate {graph['validate']!r} is not an operation taking 'graph'")
-                graph_ops.add(graph["validate"])
-                pending = graph.get("pending_approval")
-                if pending is not None and run is not None:
-                    rprops = props(run.get("response_schema", {}))
-                    if not isinstance(pending, dict) or set(pending) != {"status", "field"}:
-                        err(f"{where}: graph pending_approval keys must be ['field', 'status']")
-                    elif pending["field"] not in rprops:
-                        err(f"{where}: graph pending_approval field {pending['field']!r} is not a {graph['run']} response field")
-                    elif pending["status"] not in rprops.get("status", {}).get("enum", []):
-                        err(f"{where}: graph pending_approval status {pending['status']!r} is not a {graph['run']} response status")
-                    else:
-                        approval = rprops[pending["field"]]
-                        approval = approval.get("anyOf", [approval])
-                        if not any({"reason", "snapshot_id", "action"} <= set(props(a)) for a in approval if isinstance(a, dict)):
-                            err(f"{where}: graph pending_approval field {pending['field']!r} lacks reason, snapshot_id and action")
+        if kind and owners.get(kind) != name:
+            err(f"{where}: handle kind {kind!r} belongs to class {owners.get(kind)!r}")
+        uses = c.get("uses_handle")
+        if uses and (uses.get("kind") not in kinds or kind):
+            err(f"{where}: uses_handle names an owned handle kind and the class owns no handle kind of its own")
+        prefixes = c.get("prefixes", [])
+        methods = c.get("methods", [])
+        internal_methods = c.get("internal_methods", [])
         method_ops: set[str] = set()
-        for m in f["methods"]:
-            label = f"{where}.{m.get('name')}"
-            if set(m) - METHOD_KEYS or not {"name", "op", "result"} <= set(m):
-                err(f"{label}: keys must be within {sorted(METHOD_KEYS)} and include name, op, result")
+        method_names: set[str] = set()
+        for m in [*methods, *internal_methods]:
+            mname = m.get("name", "?")
+            mwhere = f"{where} method {mname!r}"
+            if set(m) - METHOD_KEYS:
+                err(f"{mwhere}: unknown keys {sorted(set(m) - METHOD_KEYS)}")
+            if not SNAKE.match(mname):
+                err(f"{mwhere}: method names are snake_case")
+            if mname in method_names:
+                err(f"{mwhere}: duplicate method name")
+            method_names.add(mname)
+            op, entry = m.get("op"), m.get("entry")
+            if op is not None and op not in ops:
+                err(f"{mwhere}: op {op!r} is not in the operation manifest")
                 continue
-            if not SNAKE.match(m["name"]):
-                err(f"{label}: method name must be snake_case")
-            if m["name"] in names:
-                err(f"{label}: duplicate method name")
-            names.add(m["name"])
-            op = m["op"]
-            if op not in ops:
-                err(f"{label}: operation {op!r} does not exist")
+            if entry is not None and entry not in entries:
+                err(f"{mwhere}: entry {entry!r} is not a host-callbacks.json entry point")
                 continue
-            if op not in schemas:
-                err(f"{label}: operation {op!r} has no schema")
+            if not (op or entry) and m.get("call") not in ("agent_run", "agent_stream"):
+                err(f"{mwhere}: needs an op or an entry")
                 continue
-            method_ops.add(op)
-            rq = req(op)
-            if hk:
-                hf = hk["request_field"]
-                if hf in props(rq):
-                    if k and not op.startswith(k["owned_prefix"]):
-                        err(f"{label}: {op} takes {hf!r} but is outside owned prefix {k['owned_prefix']!r}")
-                    if props(rq)[hf].get("type") != "string":
-                        err(f"{label}: request field {hf!r} is not a string")
-                # The close operation may also be a method when it takes more than the handle (stop(timeout_ms)).
-                if k and (op == k["creator"] or (op == k["close"] and set(props(rq)) <= {k["request_field"]})):
-                    err(f"{label}: {op} is the constructor/close operation, not a method")
-            result = m["result"]
-            if result is not None and result != "*":
-                rsp = res(op)
-                if rsp.get("type") != "object" or result not in props(rsp):
-                    err(f"{label}: result field {result!r} is not a property of the {op} response schema")
-            if "handlers" in m:
-                host_ops = entries.get("ish_ffi_call_with_handlers", {}).get("operations", {})
-                fixed = host_ops.get(op, {}).get("dispatch", {}).get("fixed_names")
-                if fixed is None:
-                    err(f"{label}: handlers need an ish_ffi_call_with_handlers operation with fixed handler names; {op} is not one")
-                elif not m["handlers"] or not set(m["handlers"]) <= set(fixed) or len(set(m["handlers"])) != len(m["handlers"]):
-                    err(f"{label}: handlers {m['handlers']} must be distinct names of {op}'s fixed handlers {fixed}")
-                elif not all(SNAKE.match(name) for name in m["handlers"]):
-                    err(f"{label}: handler names must be snake_case")
-            for field, value in m.get("fixed", {}).items():
-                p = props(rq).get(field)
-                if p is None:
-                    err(f"{label}: fixed field {field!r} is not a request field of {op}")
-                    continue
-                if k and field == k["request_field"]:
-                    err(f"{label}: the handle field cannot be fixed")
-                if "enum" in p and value not in p["enum"]:
-                    err(f"{label}: fixed {field}={value!r} is not in the schema enum {p['enum']}")
-                if not isinstance(value, (str, bool)):
-                    err(f"{label}: fixed values must be strings or booleans")
-        excluded = f["excluded"]
+            if op:
+                method_ops.add(op)
+            if m.get("call", "operation") not in CALL_KINDS:
+                err(f"{mwhere}: call {m.get('call')!r} is not one of {sorted(CALL_KINDS)}")
+            if m.get("durable_op"):
+                method_ops.add(m["durable_op"])
+                if m["durable_op"] not in ops:
+                    err(f"{mwhere}: durable_op {m['durable_op']!r} is not an operation")
+            request = request_of(m)
+            for key in m.get("fixed", {}):
+                if key not in props(request):
+                    err(f"{mwhere}: fixed {key!r} is not a request member")
+            for fn in m.get("functions", []):
+                if fn.get("kind") not in FUNCTION_KINDS or not SNAKE.match(fn.get("name", "")):
+                    err(f"{mwhere}: function {fn.get('name')!r} needs a snake_case name and a kind of {sorted(FUNCTION_KINDS)}")
+                elif fn["kind"] == "function" and not fn.get("signature"):
+                    err(f"{mwhere}: function {fn['name']!r} needs a signature")
+                if fn.get("request_member") and fn["request_member"] not in props(request):
+                    err(f"{mwhere}: function {fn['name']!r} request_member {fn['request_member']!r} is not a request member")
+            fn_required = [bool(fn.get("required")) for fn in m.get("functions", [])]
+            if fn_required != sorted(fn_required, reverse=True):
+                err(f"{mwhere}: required functions come before optional functions (rule 4)")
+            public_method = not c.get("internal") and m in methods
+            for bad, why in FORBIDDEN_VERBS.items():
+                if public_method and (mname.startswith(bad) or mname == bad.rstrip("_") and bad == "contains") and (name, mname) not in EXEMPT_VERB_METHODS:
+                    err(f"{mwhere}: {why}")
+            if mname.startswith("list_") and not c.get("internal") and (name, mname) not in EXEMPT_NAMES:
+                err(f"{mwhere}: no list_ before a noun (the noun is the method, rule 6.9)")
+            if mname in RESERVED_NAMES - METHOD_ALLOWED:
+                err(f"{mwhere}: {mname!r} is a keyword or builtin of an SDK language")
+            if mname.endswith(("_handle", "_id")) and mname in ("handle_id",):
+                err(f"{mwhere}: handle_id is not public (rule 18)")
+            if m.get("returns"):
+                rc = m["returns"].get("class")
+                if rc not in classes:
+                    err(f"{mwhere}: returns class {rc!r} is not a class of the spec")
+                elif m["returns"].get("field") and m["returns"]["field"] not in props(res(op) if op else entries[entry].get("response_schema", {})):
+                    err(f"{mwhere}: returns field {m['returns']['field']!r} is not a response member")
+            if op and not c.get("internal") and m in methods:
+                if op in seen_public_ops and (name, mname, op) not in ONE_HOME_EXCEPTIONS:
+                    err(f"{mwhere}: operation {op} is already public as {seen_public_ops[op]} (one place per operation, rule 8)")
+                seen_public_ops[op] = f"{name}.{mname}"
+            if op and m in methods and not m.get("ack"):
+                response = res(op)
+                if isinstance(response, dict) and response.get("type") == "object" and not props(response) and not m.get("returns") and not response.get("additionalProperties"):
+                    err(f"{mwhere}: the response of {op} has no members; mark the method `ack`")
+        for prop, field in {**c.get("properties", {}), **c.get("internal_properties", {})}.items():
+            if not SNAKE.match(prop):
+                err(f"{where}: property {prop!r} must be snake_case")
+            if k and k.get("creator") and field not in props(res(k["creator"])):
+                err(f"{where}: property {prop!r} reads {field!r}, which is no creator response member")
+        for alt in c.get("creator_alternatives", []):
+            if alt.get("entry"):
+                if alt["entry"] not in entries or alt.get("handle_kind") not in kinds:
+                    err(f"{where}: creator alternative {alt.get('entry')!r} names an unknown entry point or handle kind")
+                continue
+            if alt["op"] not in ops or alt["handle_kind"] not in kinds or alt["when_member"] not in props(req(alt["op"])):
+                err(f"{where}: creator alternative {alt} names an unknown operation, handle kind or member")
+            else:
+                method_ops.add(alt["op"])
+        ce = c.get("creator_entry")
+        if ce:
+            if ce.get("entry") not in entries:
+                err(f"{where}: creator_entry {ce.get('entry')!r} is not an entry point")
+            for fn in ce.get("functions", []):
+                if fn.get("request_member") not in props(entries.get(ce.get("entry"), {}).get("request_schema", {})):
+                    err(f"{where}: creator function {fn.get('name')!r} request_member {fn.get('request_member')!r} is not a request member")
+        for car in c.get("carried", []):
+            key = car["key"] if isinstance(car, dict) else car
+            if not any(key in props(request_of(m)) for m in [*methods, *internal_methods]) and not ce:
+                err(f"{where}: carried member {key!r} is a request member of no method")
+        excluded = c.get("excluded", {})
         for op, why in excluded.items():
             if op not in ops:
-                err(f"{where}: excluded operation {op!r} does not exist")
-            if op in method_ops:
-                err(f"{where}: {op} is both a method and excluded")
+                err(f"{where}: excluded operation {op!r} is not in the manifest")
             if not isinstance(why, str) or len(why.strip()) < 10:
                 err(f"{where}: excluded {op} needs a reason")
-        dynamic = f.get("dynamic_handler_methods", [])
-        with_handlers = entries.get("ish_ffi_call_with_handlers", {}).get("operations", {})
-        for m in dynamic:
-            if set(m) != {"name", "entry", "op", "result"} or m["entry"] != "ish_ffi_call_with_handlers":
-                err(f"{where}: dynamic handler method {m.get('name')!r} needs name, entry ish_ffi_call_with_handlers, op, result")
-            elif m["op"] not in with_handlers or m["op"] not in ops:
-                err(f"{where}: dynamic handler method {m['name']} op {m['op']!r} is not an ish_ffi_call_with_handlers operation")
-            elif m["result"] != "*" and m["result"] not in props(res(m["op"])):
-                err(f"{where}: dynamic handler method {m['name']} result {m['result']!r} is not a response field of {m['op']}")
-        accounted = set(method_ops) | set(excluded) | graph_ops | {m["op"] for m in dynamic if isinstance(m, dict)}
+        accounted = method_ops | set(excluded)
         if k:
-            accounted |= {k["creator"], k["close"]}
+            accounted |= {x for x in (k.get("creator"), k.get("close")) if x}
         for op in sorted(ops):
-            if any(op.startswith(p) for p in prefixes) and op not in accounted:
+            if any(op.startswith(p) for p in prefixes) and op not in accounted and op not in all_method_ops:
                 err(f"{where}: operation {op!r} is under prefixes {prefixes} but is neither a method nor excluded")
+
+    # ---- the public namespace ----
+    top = [n for n in public if n not in VALUE_TOP_LEVEL] + [n for n in VALUE_TOP_LEVEL if n in classes] + EXTRA_TOP_LEVEL
+    top = list(dict.fromkeys(top))
+    for n in VALUE_TOP_LEVEL:
+        if n not in classes and n != "Trace":
+            err(f"class {n!r} is missing from the spec")
+    if len(top) != PUBLIC_TOP_LEVEL_COUNT:
+        err(f"the public top level has {len(top)} names, the design fixes {PUBLIC_TOP_LEVEL_COUNT} (rule 15)")
     return errors
 
 
@@ -331,8 +342,9 @@ def main() -> int:
     if errors:
         print("facade spec is stale or invalid:", *errors, sep="\n  ", file=sys.stderr)
         return 1
-    n = sum(len(f["methods"]) for f in spec["facades"].values())
-    print(f"facade spec matches the ABI ({len(spec['facades'])} facades, {n} methods, {len(spec['handle_kinds'])} handle kinds)")
+    n = sum(len(c["methods"]) for c in spec["classes"].values())
+    public = sum(1 for c in spec["classes"].values() if not c["internal"])
+    print(f"facade spec matches the ABI ({len(spec['classes'])} classes, {public} public, {n} public methods, {len(spec['handle_kinds'])} handle kinds)")
     return 0
 
 

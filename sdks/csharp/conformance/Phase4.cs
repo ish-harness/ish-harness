@@ -3,10 +3,12 @@
 using System.Text;
 using System.Text.Json.Nodes;
 using Ish.Harness;
+using Ish.Harness.Errors;
+using Ish.Harness.Types;
 
 namespace Ish.Harness.Conformance;
 
-public static partial class Runner
+internal static partial class Runner
 {
     public static void Phase4(Ctx c)
     {
@@ -50,7 +52,17 @@ public static partial class Runner
     private static string Phase4BytesText(JsonNode? bytes)
     {
         var list = new List<byte>();
-        if (Js.AsArray(bytes) is { } arr)
+        if (Js.Str(bytes) is { } encoded)
+        {
+            try
+            {
+                list.AddRange(Convert.FromBase64String(encoded));
+            }
+            catch (FormatException)
+            {
+            }
+        }
+        else if (Js.AsArray(bytes) is { } arr)
         {
             foreach (var v in arr)
             {
@@ -233,11 +245,6 @@ public static partial class Runner
                 ("mask_secrets", true),
                 ("mask_pii", true))));
         var defDpH = Phase4Handle(Host.Invoke("data_policy.create", Js.Obj()));
-        var dec = Host.Invoke(
-            "permissions.explain_file_tool",
-            Js.Obj(("handle", permH), ("tool_name", "read"), ("path", "/safe/config")));
-        // Note (Rust): check permissions.check vs check_file_tool!
-        _ = dec;
         var permDefAllow = Js.Clone(Js.At(Host.Invoke(
             "permissions.check",
             Js.Obj(("handle", defP), ("operation", "read"), ("path", "/unmatched"))), "allowed"));
@@ -332,7 +339,7 @@ public static partial class Runner
         var objBeforeDel = Js.Clone(Js.At(Host.Invoke("data.object.len", Js.Obj(("handle", objH))), "count"));
         var binRef = Js.Str(Js.At(Host.Invoke(
             "data.object.store",
-            Js.Obj(("handle", objH), ("bytes", Js.Arr(255, 0)))), "reference")) ?? "";
+            Js.Obj(("handle", objH), ("data", Convert.ToBase64String(new byte[] { 255, 0 })))), "reference")) ?? "";
         var binNotText = Js.At(Host.Invoke(
             "data.object.get_str",
             Js.Obj(("handle", objH), ("reference", binRef))), "text") is null;
@@ -368,7 +375,7 @@ public static partial class Runner
             Js.Obj(("handle", blH), ("reference", blobRef))), "contains"));
         var blobText = Phase4BytesText(Js.At(Host.Invoke(
             "data.blob.get",
-            Js.Obj(("handle", blH), ("reference", blobRef))), "bytes"));
+            Js.Obj(("handle", blH), ("reference", blobRef))), "data"));
         var defMime = Js.Clone(Js.Get(Host.Invoke(
             "data.blob.metadata",
             Js.Obj(("handle", blH), ("reference", defBlobRef))), "metadata", "mime_type"));
@@ -385,7 +392,7 @@ public static partial class Runner
             "data.blob.store",
             Js.Obj(("handle", zH), ("text", "uncached blob"), ("mime_type", "text/plain"))), "reference")) ?? "";
         var ovrStats = Host.Invoke("data.blob.cache_stats", Js.Obj(("handle", zH)));
-        var ovrText = Phase4BytesText(Js.At(Host.Invoke("data.blob.get", Js.Obj(("handle", zH), ("reference", zRef))), "bytes"));
+        var ovrText = Phase4BytesText(Js.At(Host.Invoke("data.blob.get", Js.Obj(("handle", zH), ("reference", zRef))), "data"));
 
         var maxH = Phase4Handle(Host.Invoke(
             "data.blob.create",
@@ -556,21 +563,16 @@ public static partial class Runner
             "bm25.search",
             Js.Obj(("handle", bmH), ("query", "aster"), ("top_k", 5))), "results"), 0), "metadata"));
 
-        var pRead = Js.Clone(Js.At(Host.Invoke(
+        JsonNode? FileToolDecision(string tool, string path) => Js.At(Host.Invoke(
             "permissions.check_file_tool",
-            Js.Obj(("handle", permH), ("tool_name", "read_file"), ("path", "secret/api-key"))), "allowed"));
-        var pExp = Js.Clone(Js.At(Host.Invoke(
-            "permissions.explain_file_tool",
-            Js.Obj(("handle", permH), ("tool_name", "read_file"), ("path", "secret/api-key"))), "decision"));
-        var pWrite = Js.Clone(Js.At(Host.Invoke(
-            "permissions.check_file_tool",
-            Js.Obj(("handle", permH), ("tool_name", "write_file"), ("path", "secret/config"))), "allowed"));
-        var pUnk = Js.Clone(Js.At(Host.Invoke(
-            "permissions.check_file_tool",
-            Js.Obj(("handle", permH), ("tool_name", "custom_tool"), ("path", "secret/api-key"))), "allowed"));
-        var pUnkExp = Js.Clone(Js.At(Host.Invoke(
-            "permissions.explain_file_tool",
-            Js.Obj(("handle", permH), ("tool_name", "custom_tool"), ("path", "secret/api-key"))), "decision"));
+            Js.Obj(("handle", permH), ("tool_name", tool), ("path", path))), "decision");
+        var readDecision = FileToolDecision("read_file", "secret/api-key");
+        var pRead = Js.Clone(Js.At(readDecision, "allowed"));
+        var pExp = Js.Clone(readDecision);
+        var pWrite = Js.Clone(Js.At(FileToolDecision("write_file", "secret/config"), "allowed"));
+        var unknownDecision = FileToolDecision("custom_tool", "secret/api-key");
+        var pUnk = Js.Clone(Js.At(unknownDecision, "allowed"));
+        var pUnkExp = Js.Clone(unknownDecision);
 
         var sha = Js.Clone(Js.At(Host.Invoke("crypto.sha256", Js.Obj(("text", "conformance"))), "sha256"));
         var detectsMod = false;
@@ -762,12 +764,12 @@ public static partial class Runner
     private static void Phase4WorkflowGraph(Ctx c)
     {
         var graphConnector = new MemoryConnector();
-        PersistenceStore graphStore;
+        Owned graphStore;
         string persistenceHandle;
         try
         {
-            graphStore = Host.SharedClient().OpenPersistenceConnector(
-                Host.Typed<PersistenceOpenConnectorRequest>(Js.Obj(("mode", "Memory"), ("capacity", 128), ("overflow_policy", "Reject"))),
+            graphStore = Bridge.OpenConnector(
+                Js.Obj(("mode", "memory"), ("capacity", 128), ("overflow_policy", "reject")),
                 graphConnector.Handler(),
                 null);
         }
@@ -859,7 +861,7 @@ public static partial class Runner
                         ("post_resume_callback_count", afterResume), ("replay_status", Js.At(replayed, "status")),
                         ("replay_added_calls", total - afterResume));
                 }
-                var sqliteHandle = Js.Str(Js.At(Host.Invoke("persistence.create", Js.Obj(("mode", "Memory"))), "handle"))
+                var sqliteHandle = Js.Str(Js.At(Host.Invoke("persistence.create", Js.Obj(("mode", "memory"))), "handle"))
                     ?? throw new InvokeError("SQLite persistence handle missing");
                 var approvalEvidence = Js.Obj(
                     ("connector", ApprovalTrial(persistenceHandle, "conformance-graph-approval-connector")),

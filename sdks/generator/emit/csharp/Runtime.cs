@@ -9,7 +9,10 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
+using Ish.Harness.Errors;
 using Ish.Harness.Native;
 
 namespace Ish.Harness;
@@ -226,6 +229,7 @@ internal static class Codec
             DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
             Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
             MaxDepth = int.MaxValue,
+            TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { WriteRecordedNulls } },
         };
         options.Converters.Add(new FloatConverter());
         options.Converters.Add(new TextConverter());
@@ -234,6 +238,50 @@ internal static class Codec
     }
 
     internal static JsonElement Null { get; } = Parse("null");
+
+    /// <summary>The members of a decoded value that Rust sent as an explicit null: written back as null (any other unset member is omitted).</summary>
+    private static readonly ConditionalWeakTable<object, HashSet<string>> Nulls = new();
+
+    private static void WriteRecordedNulls(JsonTypeInfo info)
+    {
+        if (info.Kind != JsonTypeInfoKind.Object || info.Type.Namespace != "Ish.Harness.Types") return;
+        foreach (var property in info.Properties)
+        {
+            var name = property.Name;
+            property.ShouldSerialize = (owner, value) => value is not null || (Nulls.TryGetValue(owner, out var recorded) && recorded.Contains(name));
+        }
+    }
+
+    /// <summary>Records, in a value decoded from `element`, the known members that arrived as an explicit null (and those of the values inside it).</summary>
+    private static void DecodeNulls(object? value, JsonElement element)
+    {
+        if (value is null) return;
+        if (element.ValueKind == JsonValueKind.Array && value is System.Collections.IList list)
+        {
+            var index = 0;
+            foreach (var item in element.EnumerateArray())
+            {
+                if (index < list.Count) DecodeNulls(list[index], item);
+                index++;
+            }
+            return;
+        }
+        if (element.ValueKind != JsonValueKind.Object || value.GetType().Namespace != "Ish.Harness.Types") return;
+        var info = Options.GetTypeInfo(value.GetType());
+        foreach (var member in element.EnumerateObject())
+        {
+            var property = info.Properties.FirstOrDefault(p => p.Name == member.Name);
+            if (property?.Get is null) continue;
+            if (member.Value.ValueKind == JsonValueKind.Null)
+            {
+                if (property.Get(value) is null) Nulls.GetOrCreateValue(value).Add(member.Name);
+            }
+            else
+            {
+                DecodeNulls(property.Get(value), member.Value);
+            }
+        }
+    }
 
     internal static JsonElement Parse(string? text)
     {
@@ -309,6 +357,14 @@ internal static class Codec
 
     internal static JsonElement ToElement(object? value) => Parse(Encode(value));
 
+    /// <summary>The arguments of a tool call as the JSON object a host function reads (an absent or non-object value is an empty object).</summary>
+    /// <summary>A member of a JSON object value (none when the value is not an object or lacks it).</summary>
+    internal static JsonElement? ParseMember(JsonElement element, string name) =>
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var member) ? member : null;
+
+    internal static JsonObject ParseArguments(JsonElement element) =>
+        element.ValueKind == JsonValueKind.Object ? JsonNode.Parse(element.GetRawText())!.AsObject() : new JsonObject();
+
     /// <summary>The members of a JSON object value (empty for null).</summary>
     internal static IReadOnlyDictionary<string, JsonElement>? ToObject(object? value) =>
         JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(Encode(value), Options);
@@ -318,7 +374,9 @@ internal static class Codec
         if (typeof(T) == typeof(JsonElement)) return (T)(object)element;
         try
         {
-            return element.Deserialize<T>(Options) ?? HostErrors.Raise<T>("decode_failed", null);
+            var decoded = element.Deserialize<T>(Options) ?? HostErrors.Raise<T>("decode_failed", null);
+            DecodeNulls(decoded, element);
+            return decoded;
         }
         catch (Exception error) when (error is JsonException or InvalidOperationException or FormatException)
         {
@@ -406,7 +464,7 @@ internal static class Runtime
     internal static JsonElement OpenEnvelope(string? text, Session? session = null)
     {
         var envelope = ReadEnvelope(Library.EnvelopeNormalize(text));
-        return envelope.Ok == true ? envelope.Data ?? Codec.Null : Errors.Raise<JsonElement>(Errors.FromEnvelope(envelope, session));
+        return envelope.Ok == true ? envelope.Data ?? Codec.Null : ErrorTable.Raise<JsonElement>(ErrorTable.FromEnvelope(envelope, session));
     }
 
     private static Envelope ReadEnvelope(string? text)
@@ -456,7 +514,7 @@ internal static class Runtime
         }
         catch (IshException error)
         {
-            return Errors.Raise<T>(error);
+            return ErrorTable.Raise<T>(error);
         }
         return HostErrors.StateUnexpected<T>(subject, state);
     }

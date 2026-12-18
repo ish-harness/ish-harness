@@ -256,7 +256,90 @@ pub(super) fn check_condition(op: &str, condition: &Value) -> Result<(), String>
     Ok(())
 }
 
+/// The graph a request names by the handle of a graph being built (`member`), built by Rust (rule 18). A
+/// `graph` member beside it, or instead of it, is refused: a graph is validated and run one way.
+pub(super) fn graph_from_handle(
+    reg: &UniversalHandleRegistry,
+    args: &Value,
+    op: &str,
+    member: &str,
+) -> Result<Value, String> {
+    if args.get("graph").is_some() {
+        return Err(refuse(
+            op,
+            &format!("takes the graph handle ({member}), not a graph"),
+        ));
+    }
+    match args.get(member) {
+        Some(Value::String(handle)) if !handle.is_empty() => build_graph(reg, handle),
+        Some(_) => Err(refuse(op, &format!("{member} must be a non-empty string"))),
+        None => Err(refuse(op, &format!("requires {member}"))),
+    }
+}
+
 /// The definition of the draft behind `handle`.
+/// Test support: registers a graph builder holding `definition` (the shape `workflow.graph.build` returns) in the
+/// global registry and returns its handle, so a run test can name a graph by handle as hosts do.
+#[cfg(test)]
+pub(crate) fn test_graph_handle(definition: &Value) -> String {
+    let strings = |value: Option<&Value>| -> BTreeMap<String, Vec<String>> {
+        value
+            .and_then(Value::as_object)
+            .map(|object| {
+                object
+                    .iter()
+                    .map(|(key, list)| {
+                        let items = list
+                            .as_array()
+                            .map(|items| {
+                                items
+                                    .iter()
+                                    .filter_map(|item| item.as_str().map(str::to_owned))
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        (key.clone(), items)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let draft = GraphDraft {
+        entry: definition["entry"].as_str().map(str::to_owned),
+        max_steps: definition["max_steps"].as_u64(),
+        compensate_on_failure: definition["compensate_on_failure"].as_bool(),
+        nodes: definition["nodes"]
+            .as_array()
+            .map(|nodes| {
+                nodes
+                    .iter()
+                    .filter_map(|n| n.as_object().cloned())
+                    .collect()
+            })
+            .unwrap_or_default(),
+        edges: strings(definition.get("edges")),
+        parallel_edges: strings(definition.get("parallel_edges")),
+        conditional_edges: definition["conditional_edges"]
+            .as_object()
+            .map(|object| object.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+            .unwrap_or_default(),
+        reducers: definition["reducers"]
+            .as_object()
+            .map(|object| {
+                object
+                    .iter()
+                    .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_owned())))
+                    .collect()
+            })
+            .unwrap_or_default(),
+    };
+    let handle = super::next_handle("workflow_graph");
+    super::global_registry()
+        .workflow_graphs
+        .insert(handle.clone(), draft);
+    handle
+}
+
 pub(super) fn build_graph(reg: &UniversalHandleRegistry, handle: &str) -> Result<Value, String> {
     reg.workflow_graphs
         .get(handle)
@@ -313,7 +396,24 @@ pub(super) fn dispatch(
             Ok(json!({}))
         }),
         "workflow.graph.add_node" => {
-            let node = normalize_node(op, args.get("node").unwrap_or(&Value::Null))?;
+            // The node is the call's own members: `name` (its id, and its handler unless `handler` is given) and the
+            // node options beside it.
+            let mut given = Map::new();
+            for (key, value) in args.as_object().into_iter().flatten() {
+                match key.as_str() {
+                    "handle" => {}
+                    "name" => {
+                        given.insert("id".into(), value.clone());
+                    }
+                    _ => {
+                        given.insert(key.clone(), value.clone());
+                    }
+                }
+            }
+            if !given.contains_key("id") {
+                return Err(refuse(op, "needs a non-empty string name"));
+            }
+            let node = normalize_node(op, &Value::Object(given))?;
             with_draft(op, args, reg, |draft| {
                 let id = node["id"].as_str().unwrap_or_default();
                 if draft
@@ -323,13 +423,14 @@ pub(super) fn dispatch(
                 {
                     return Err(refuse(op, &format!("node '{id}' is already in the graph")));
                 }
-                let answer = json!({"id": node["id"], "handler": node["handler"]});
+                // The node's position in the graph (the order nodes were added).
+                let index = draft.nodes.len();
                 draft.nodes.push(node);
-                Ok(answer)
+                Ok(json!({"index": index}))
             })
         }
         "workflow.graph.add_edge" => {
-            let (from, to) = (text(op, args, "from")?, text(op, args, "to")?);
+            let (from, to) = (text(op, args, "source")?, text(op, args, "target")?);
             with_draft(op, args, reg, |draft| {
                 let targets = draft.edges.entry(from.to_owned()).or_default();
                 targets.push(to.to_owned());
@@ -337,7 +438,7 @@ pub(super) fn dispatch(
             })
         }
         "workflow.graph.add_parallel" => {
-            let from = text(op, args, "from")?;
+            let from = text(op, args, "source")?;
             let targets = string_list(op, args, "targets")?;
             if targets.is_empty() {
                 return Err(refuse(op, "needs at least one target"));
@@ -348,7 +449,7 @@ pub(super) fn dispatch(
             })
         }
         "workflow.graph.add_conditional" => {
-            let from = text(op, args, "from")?;
+            let from = text(op, args, "source")?;
             let default = text(op, args, "default")?;
             let branches = args
                 .get("branches")
@@ -486,32 +587,38 @@ mod tests {
         // A node's handler is its id by default; null members are unset.
         let added = ok(
             "workflow.graph.add_node",
-            json!({"node": {"id": "a", "output_key": null}}),
+            json!({"name": "a", "output_key": null}),
         );
-        assert_eq!(added, json!({"id": "a", "handler": "a"}));
+        assert_eq!(added, json!({"index": 0}));
         ok(
             "workflow.graph.add_node",
-            json!({"node": {"id": "b", "handler": "shared", "kind": "map_fan_out", "items_path": "xs", "output_key": "ys", "max_concurrency": 2}}),
+            json!({"name": "b", "handler": "shared", "kind": "map_fan_out", "items_path": "xs", "output_key": "ys", "max_concurrency": 2}),
         );
         ok(
             "workflow.graph.add_node",
-            json!({"node": {"id": "c", "handler": "shared", "join": true}}),
+            json!({"name": "c", "handler": "shared", "join": true}),
         );
         assert_eq!(
-            ok("workflow.graph.add_edge", json!({"from": "a", "to": "b"})),
+            ok(
+                "workflow.graph.add_edge",
+                json!({"source": "a", "target": "b"})
+            ),
             json!({"targets": 1})
         );
         assert_eq!(
-            ok("workflow.graph.add_edge", json!({"from": "a", "to": "c"})),
+            ok(
+                "workflow.graph.add_edge",
+                json!({"source": "a", "target": "c"})
+            ),
             json!({"targets": 2})
         );
         ok(
             "workflow.graph.add_parallel",
-            json!({"from": "p", "targets": ["x"]}),
+            json!({"source": "p", "targets": ["x"]}),
         );
         ok(
             "workflow.graph.add_parallel",
-            json!({"from": "p", "targets": ["y", "z"]}),
+            json!({"source": "p", "targets": ["y", "z"]}),
         );
         let cond = run(
             &reg,
@@ -523,7 +630,7 @@ mod tests {
         assert_eq!(
             ok(
                 "workflow.graph.add_conditional",
-                json!({"from": "b", "branches": [{"when": cond, "to": "c"}], "default": "END"})
+                json!({"source": "b", "branches": [{"when": cond, "to": "c"}], "default": "END"})
             ),
             json!({"branches": 1})
         );
@@ -553,7 +660,10 @@ mod tests {
             json!({"op": "eq", "path": "s.k", "value": null})
         );
         // Build is a snapshot: later changes do not alter it.
-        ok("workflow.graph.add_edge", json!({"from": "a", "to": "d"}));
+        ok(
+            "workflow.graph.add_edge",
+            json!({"source": "a", "target": "d"}),
+        );
         assert_eq!(graph["edges"]["a"], json!(["b", "c"]));
     }
 
@@ -564,13 +674,13 @@ mod tests {
         run(
             &reg,
             "workflow.graph.add_node",
-            json!({"handle": h, "node": {"id": "a"}}),
+            json!({"handle": h, "name": "a"}),
         )
         .unwrap();
         run(
             &reg,
             "workflow.graph.add_edge",
-            json!({"handle": h, "from": "a", "to": "END"}),
+            json!({"handle": h, "source": "a", "target": "END"}),
         )
         .unwrap();
         let out = super::super::workflow::dispatch(
@@ -596,8 +706,10 @@ mod tests {
                 .unwrap_err()
         };
         assert!(validate(json!({"handle": h, "graph": {"entry": "a"}}))
-            .contains("a graph or a handle, not both"));
-        assert!(validate(json!({"handle": 4})).contains("handle must be a string"));
+            .contains("takes the graph handle (handle), not a graph"));
+        assert!(validate(json!({"graph": {"entry": "a"}}))
+            .contains("takes the graph handle (handle), not a graph"));
+        assert!(validate(json!({"handle": 4})).contains("handle must be a non-empty string"));
         assert!(validate(json!({"handle": "workflow_graph_missing"}))
             .contains("Invalid workflow graph handle"));
         // A draft that is not a graph yet (no entry) is refused by Rust's own validation.
@@ -657,10 +769,18 @@ mod tests {
     fn nodes_edges_and_reducers_refuse_every_malformed_input() {
         let reg = UniversalHandleRegistry::default();
         let h = draft(&reg, json!({}));
-        let node = |node: Value| json!({"handle": h, "node": node});
+        let node = |node: Value| {
+            // The node's members are the call's members; its id is the call's `name`.
+            let mut call = node.as_object().cloned().unwrap_or_default();
+            if let Some(id) = call.remove("id") {
+                call.insert("name".into(), id);
+            }
+            call.insert("handle".into(), json!(h));
+            Value::Object(call)
+        };
         for (bad, needle) in [
-            (json!(null), "node must be an object"),
-            (json!({"handler": "x"}), "node needs a non-empty string id"),
+            (json!(null), "needs a non-empty string name"),
+            (json!({"handler": "x"}), "needs a non-empty string name"),
             (json!({"id": " "}), "node needs a non-empty string id"),
             (json!({"id": "a", "other": 1}), "unknown member 'other'"),
             (
@@ -700,31 +820,31 @@ mod tests {
         refused(
             &reg,
             "workflow.graph.add_edge",
-            json!({"handle": h, "to": "b"}),
-            "needs a non-empty string from",
+            json!({"handle": h, "target": "b"}),
+            "needs a non-empty string source",
         );
         refused(
             &reg,
             "workflow.graph.add_edge",
-            json!({"handle": h, "from": "a"}),
-            "needs a non-empty string to",
+            json!({"handle": h, "source": "a"}),
+            "needs a non-empty string target",
         );
         refused(
             &reg,
             "workflow.graph.add_parallel",
-            json!({"handle": h, "from": "a", "targets": []}),
+            json!({"handle": h, "source": "a", "targets": []}),
             "needs at least one target",
         );
         refused(
             &reg,
             "workflow.graph.add_parallel",
-            json!({"handle": h, "from": "a", "targets": [1]}),
+            json!({"handle": h, "source": "a", "targets": [1]}),
             "targets must be an array of strings",
         );
         refused(
             &reg,
             "workflow.graph.add_parallel",
-            json!({"handle": h, "from": "a"}),
+            json!({"handle": h, "source": "a"}),
             "targets must be an array of strings",
         );
         refused(
@@ -742,27 +862,27 @@ mod tests {
         let when = json!({"op": "exists", "path": "k"});
         for (args, needle) in [
             (
-                json!({"from": "a", "branches": "x", "default": "END"}),
+                json!({"source": "a", "branches": "x", "default": "END"}),
                 "branches must be an array",
             ),
             (
-                json!({"from": "a", "branches": [], "default": ""}),
+                json!({"source": "a", "branches": [], "default": ""}),
                 "needs a non-empty string default",
             ),
             (
-                json!({"from": "a", "branches": [1], "default": "END"}),
+                json!({"source": "a", "branches": [1], "default": "END"}),
                 "every branch is {when, to}",
             ),
             (
-                json!({"from": "a", "branches": [{"when": when, "to": "b", "x": 1}], "default": "END"}),
+                json!({"source": "a", "branches": [{"when": when, "to": "b", "x": 1}], "default": "END"}),
                 "every branch is {when, to}",
             ),
             (
-                json!({"from": "a", "branches": [{"when": when}], "default": "END"}),
+                json!({"source": "a", "branches": [{"when": when}], "default": "END"}),
                 "every branch needs a non-empty string to",
             ),
             (
-                json!({"from": "a", "branches": [{"when": {"op": "nope", "path": "k"}, "to": "b"}], "default": "END"}),
+                json!({"source": "a", "branches": [{"when": {"op": "nope", "path": "k"}, "to": "b"}], "default": "END"}),
                 "condition op 'nope' is not supported",
             ),
         ] {
@@ -790,13 +910,13 @@ mod tests {
             refused(
                 &reg,
                 op,
-                json!({"from": "a", "to": "b"}),
+                json!({"source": "a", "target": "b"}),
                 "needs a non-empty string handle",
             );
             refused(
                 &reg,
                 op,
-                json!({"handle": "workflow_graph_missing", "from": "a", "to": "b"}),
+                json!({"handle": "workflow_graph_missing", "source": "a", "target": "b"}),
                 "Invalid workflow graph handle",
             );
         }

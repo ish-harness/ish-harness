@@ -1,6 +1,9 @@
 package io.github.ishharness;
 
 import java.lang.ref.Cleaner;
+import io.github.ishharness.internal.Wire;
+import io.github.ishharness.internal.Kernel;
+import io.github.ishharness.internal.Native;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -43,7 +46,7 @@ public final class Cancellation {
   synchronized long tokenId() {
     if (id == 0) {
       if (lib == null) {
-        lib = Kernel.load(null);
+        lib = Kernel.load();
       }
       id = lib.tokenCreate();
       cleanable = CLEANER.register(this, new Release(lib, id));
@@ -107,7 +110,7 @@ public final class Cancellation {
    * longest delay a host timer accepts waits that long.
    */
   public boolean wait(Double timeout) {
-    signal.copy().completeOnTimeout(null, Json.waitMilliseconds(timeout), TimeUnit.MILLISECONDS).join();
+    signal.copy().completeOnTimeout(null, Wire.waitMilliseconds(timeout), TimeUnit.MILLISECONDS).join();
     return isCancelled();
   }
 

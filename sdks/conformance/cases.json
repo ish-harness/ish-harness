@@ -1253,7 +1253,7 @@
         "blob_path_matches_metadata": true,
         "blob_contains": true,
         "blob_cached_bytes_after_clear": 0,
-        "blob_contains_after_clear": true,
+        "blob_contains_after_clear": false,
         "blob_override_capacity_bytes": 0,
         "blob_override_cached_bytes": 0,
         "blob_override_text": "uncached blob",
@@ -1395,7 +1395,9 @@
                     "name": "eval_code",
                     "operation": "sandbox.eval_expression",
                     "parallel_safe": true,
-                    "parameters": {
+                    "read_only": true,
+                    "result_text_field": "output",
+                    "schema": {
                       "properties": {
                         "code": {
                           "type": "string"
@@ -1405,9 +1407,7 @@
                         "code"
                       ],
                       "type": "object"
-                    },
-                    "read_only": true,
-                    "result_text_field": "output"
+                    }
                   }
                 ]
               },
@@ -1547,7 +1547,7 @@
                   {
                     "description": "Publish a message to an event topic.",
                     "name": "publish_event",
-                    "parameters": {
+                    "schema": {
                       "properties": {
                         "message": {
                           "type": "string"
@@ -1566,7 +1566,7 @@
                   {
                     "description": "Send a direct message to another agent.",
                     "name": "send_message",
-                    "parameters": {
+                    "schema": {
                       "properties": {
                         "message": {
                           "type": "string"
@@ -1585,7 +1585,7 @@
                   {
                     "description": "Check for unread messages addressed to this agent.",
                     "name": "check_inbox",
-                    "parameters": {
+                    "schema": {
                       "properties": {},
                       "type": "object"
                     }
@@ -1605,7 +1605,7 @@
                       "type": "object"
                     },
                     "name": "echo",
-                    "parameters": {
+                    "schema": {
                       "properties": {
                         "text": {
                           "type": "string"
@@ -1667,11 +1667,6 @@
               "server.notify_webhook": {
                 "accepted": true,
                 "resume_url": "https://example.test/v1/approvals/snap-1"
-              },
-              "workflow.graph.validate": {
-                "valid": true,
-                "node_count": 2,
-                "max_steps": 50
               },
               "context.prompt_projection": {
                 "value": "{'count': 2, 'items': ['plain', \"has'quote\", True, None], 'name': 'Ada'}"
@@ -1796,11 +1791,6 @@
                   "artifact_barrier": true,
                   "expected_artifacts": [],
                   "max_turns": 4,
-                  "model": {
-                    "model": "gpt-test",
-                    "provider": "openai_chat",
-                    "timeout": 7.5
-                  },
                   "secret_masker_handle": "masker_1",
                   "tools": [
                     {
@@ -1828,7 +1818,11 @@
                       "requires_approval": false
                     }
                   ],
-                  "system_prompt": null
+                  "model_config": {
+                    "model": "gpt-test",
+                    "provider": "openai_chat",
+                    "timeout": 7.5
+                  }
                 },
                 "tool_names": [
                   "lookup",
@@ -1840,13 +1834,13 @@
                 "host_model": true,
                 "request": {
                   "artifact_barrier": false,
-                  "model": {
-                    "temperature": 0.2
-                  },
                   "speculative_draft_model": {
                     "host": true
                   },
-                  "tools": []
+                  "tools": [],
+                  "model_config": {
+                    "temperature": 0.2
+                  }
                 },
                 "tool_names": [],
                 "warnings": []
@@ -2075,32 +2069,6 @@
           }
         },
         {
-          "operation": "workflow.graph.validate",
-          "payload": {
-            "graph": {
-              "entry": "start",
-              "nodes": [
-                {
-                  "id": "start",
-                  "handler": "prepare"
-                },
-                {
-                  "id": "finish",
-                  "handler": "finish"
-                }
-              ],
-              "edges": {
-                "start": [
-                  "finish"
-                ],
-                "finish": [
-                  "END"
-                ]
-              }
-            }
-          }
-        },
-        {
           "operation": "context.prompt_projection",
           "payload": {
             "value": {
@@ -2185,7 +2153,6 @@
           "operation": "agent.host_runner.prepare",
           "payload": {
             "config": {
-              "system_prompt": null,
               "tools": [
                 {
                   "name": "base"
@@ -6308,13 +6275,7 @@
               "requested_included": true,
               "requested_is_null": true
             },
-            "operation_probes": {
-              "workflow.graph.validate": {
-                "valid": true,
-                "node_count": 2,
-                "max_steps": 50
-              }
-            }
+            "operation_probes": {}
           },
           "workflow_execution": {
             "status": "completed",
@@ -6348,34 +6309,7 @@
           "permission_unknown_tool_explanation": null
         }
       },
-      "operation_probes": [
-        {
-          "operation": "workflow.graph.validate",
-          "payload": {
-            "graph": {
-              "entry": "start",
-              "nodes": [
-                {
-                  "id": "start",
-                  "handler": "prepare"
-                },
-                {
-                  "id": "finish",
-                  "handler": "finish"
-                }
-              ],
-              "edges": {
-                "start": [
-                  "finish"
-                ],
-                "finish": [
-                  "END"
-                ]
-              }
-            }
-          }
-        }
-      ],
+      "operation_probes": [],
       "abi_validation_probes": []
     },
     {
@@ -6452,13 +6386,7 @@
               "requested_included": true,
               "requested_is_null": true
             },
-            "operation_probes": {
-              "workflow.graph.validate": {
-                "valid": true,
-                "node_count": 2,
-                "max_steps": 50
-              }
-            }
+            "operation_probes": {}
           },
           "workflow_execution": {
             "status": "completed",
@@ -6512,34 +6440,7 @@
           "permission_unknown_tool_explanation": null
         }
       },
-      "operation_probes": [
-        {
-          "operation": "workflow.graph.validate",
-          "payload": {
-            "graph": {
-              "entry": "start",
-              "nodes": [
-                {
-                  "id": "start",
-                  "handler": "prepare"
-                },
-                {
-                  "id": "finish",
-                  "handler": "finish"
-                }
-              ],
-              "edges": {
-                "start": [
-                  "finish"
-                ],
-                "finish": [
-                  "END"
-                ]
-              }
-            }
-          }
-        }
-      ],
+      "operation_probes": [],
       "abi_validation_probes": []
     },
     {
@@ -6581,8 +6482,8 @@
           "operation": "agent.options.validate",
           "payload": {
             "options": {
-              "agent_name": "planner",
-              "max_depth": 5
+              "max_depth": 5,
+              "name": "planner"
             }
           }
         },
@@ -7036,7 +6937,7 @@
         "model_calls": 1,
         "operation_sequence_results": {
           "agent_options_budget_warning": {
-            "agent_name": "agent",
+            "name": "agent",
             "max_depth": 3,
             "valid": true,
             "warnings": [
@@ -7049,12 +6950,12 @@
             "error_type": "Unclassified"
           },
           "agent_options_named": {
-            "agent_name": "planner",
+            "name": "planner",
             "max_depth": 5,
             "valid": true
           },
           "agent_options_valid": {
-            "agent_name": "agent",
+            "name": "agent",
             "max_depth": 3,
             "valid": true
           },
@@ -7104,10 +7005,10 @@
             "host_model": true,
             "request": {
               "artifact_barrier": false,
-              "model": {
+              "tools": [],
+              "model_config": {
                 "temperature": 0.2
-              },
-              "tools": []
+              }
             },
             "tool_names": [],
             "warnings": []
@@ -7117,12 +7018,12 @@
             "request": {
               "artifact_barrier": false,
               "max_turns": 2,
-              "model": {
+              "tools": [],
+              "model_config": {
                 "model": "gpt-test",
                 "provider": "openai_chat",
                 "timeout": 7.5
-              },
-              "tools": []
+              }
             },
             "tool_names": [],
             "warnings": []
@@ -7292,7 +7193,7 @@
           "key": "trace_headers",
           "operation": "trace.context.parse_headers",
           "payload": {
-            "trace_context": {
+            "headers": {
               "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
             }
           }
@@ -7769,7 +7670,7 @@
           "key": "store",
           "operation": "persistence.create",
           "payload": {
-            "mode": "Memory"
+            "mode": "memory"
           },
           "record": false
         },
@@ -8076,7 +7977,7 @@
           "key": "store",
           "operation": "persistence.create",
           "payload": {
-            "mode": "Memory"
+            "mode": "memory"
           },
           "record": false
         },
@@ -8180,7 +8081,7 @@
           "key": "disk",
           "operation": "persistence.create",
           "payload": {
-            "mode": "DiskSync",
+            "mode": "disk_sync",
             "path": "$case:storage_path/spans.db"
           },
           "record": false
@@ -8256,13 +8157,13 @@
         "model_calls": 1,
         "operation_sequence_results": {
           "disk_info": {
-            "wal_mode": "DiskSync"
+            "wal_mode": "disk_sync"
           },
           "fresh_latency_samples": {
             "samples": []
           },
           "memory_info": {
-            "wal_mode": "Memory"
+            "wal_mode": "memory"
           },
           "reapproval": {
             "saved": true,
@@ -8452,8 +8353,8 @@
           }
         },
         {
-          "key": "disk_blob_purge",
-          "operation": "data.blob.purge",
+          "key": "disk_blob_clear",
+          "operation": "data.blob.clear",
           "payload": {
             "handle": "$ref:disk_blob.handle"
           }
@@ -8528,7 +8429,7 @@
         },
         {
           "key": "mailbox",
-          "operation": "events.durable_mailbox.open",
+          "operation": "events.mailbox.create",
           "payload": {
             "path": "$case:storage_path/mailbox.db"
           },
@@ -8543,7 +8444,7 @@
         },
         {
           "key": "mailbox_send_after_close",
-          "operation": "events.durable_mailbox.send",
+          "operation": "events.mailbox.send",
           "payload": {
             "handle": "$ref:mailbox.handle",
             "topic": "t",
@@ -8580,7 +8481,7 @@
               "$ref:keyword_guardrail.handle"
             ],
             "stage": "tool_input",
-            "payload": "{\"command\": \"ls\"}"
+            "command": "{\"command\": \"ls\"}"
           }
         },
         {
@@ -8592,14 +8493,14 @@
               "$ref:keyword_guardrail.handle"
             ],
             "stage": "tool_output",
-            "payload": "the password is hunter2"
+            "command": "the password is hunter2"
           }
         },
         {
           "key": "context_store",
           "operation": "persistence.create",
           "payload": {
-            "mode": "Memory"
+            "mode": "memory"
           },
           "record": false
         },
@@ -8784,15 +8685,12 @@
             "cleared": true
           },
           "blob_len_after_clear_cache": {
-            "is_empty": true,
             "len": 0
           },
           "blob_len_empty": {
-            "is_empty": true,
             "len": 0
           },
           "blob_len_one": {
-            "is_empty": false,
             "len": 1
           },
           "context_list": {
@@ -8814,15 +8712,10 @@
             "contains": false
           },
           "disk_blob_len_after_clear_cache": {
-            "is_empty": true,
             "len": 0
           },
           "disk_blob_len_after_purge": {
-            "is_empty": true,
             "len": 0
-          },
-          "disk_blob_purge": {
-            "purged": true
           },
           "guardrails_clean": {},
           "guardrails_violation": {
@@ -8837,7 +8730,7 @@
           },
           "mailbox_send_after_close": {
             "code": "unclassified_error",
-            "error": "Invalid durable mailbox handle",
+            "error": "Invalid mailbox handle",
             "error_type": "Unclassified"
           },
           "policy_sanitized": {
@@ -8898,6 +8791,9 @@
             "code": "security_policy_violation",
             "error": "SecurityPolicyError: Forged or unissued secret reference '[SECRET:forged]' rejected by anti-injection gate",
             "error_type": "SecurityPolicy"
+          },
+          "disk_blob_clear": {
+            "cleared": true
           }
         }
       }
@@ -8911,19 +8807,14 @@
           "key": "generate",
           "operation": "model.generate",
           "payload": {
-            "model": {
+            "model_config": {
               "provider": "openai_chat",
-              "model": "gpt-4.1",
               "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
               "api_key": "conformance-test-key",
-              "temperature": 0.7
+              "temperature": 0.7,
+              "name": "gpt-4.1"
             },
-            "messages": [
-              {
-                "role": "user",
-                "content": "Return the expected response."
-              }
-            ]
+            "prompt": "Return the expected response."
           },
           "fields": [
             "content",
@@ -9115,7 +9006,7 @@
           "fields": [
             "tools.0.name",
             "tools.0.description",
-            "tools.0.parameters",
+            "tools.0.schema",
             "tools.0.operation",
             "tools.0.base_payload.action",
             "tools.0.base_payload.params",
@@ -9190,7 +9081,8 @@
             "tools.0.description": "Echo a value over the MCP transport",
             "tools.0.name": "echo",
             "tools.0.operation": "mcp.transport.call",
-            "tools.0.parameters": {
+            "tools.0.result_text_field": "text",
+            "tools.0.schema": {
               "properties": {
                 "value": {
                   "type": "integer"
@@ -9200,8 +9092,7 @@
                 "value"
               ],
               "type": "object"
-            },
-            "tools.0.result_text_field": "text"
+            }
           },
           "request": {
             "operation": "mcp.transport.call",
@@ -9233,7 +9124,7 @@
           "key": "opened",
           "operation": "persistence.resolve",
           "payload": {
-            "mode": "Memory"
+            "mode": "memory"
           },
           "fields": [
             "created",
@@ -9294,7 +9185,7 @@
           "opened": {
             "created": true,
             "memory": true,
-            "wal_mode": "Memory"
+            "wal_mode": "memory"
           },
           "other_backend": {
             "code": "not_implemented",
@@ -9304,7 +9195,7 @@
           "reused": {
             "created": false,
             "memory": true,
-            "wal_mode": "Memory"
+            "wal_mode": "memory"
           }
         }
       }
@@ -9358,7 +9249,7 @@
             "model_calls_before_result": 0,
             "model_calls_after_result_before_pull": 0,
             "run_started_by_pull": true,
-            "result_before_pull": null
+            "result_before_pull": "stream_not_finished"
           },
           "event_types": [
             "tool_start",
@@ -9373,7 +9264,8 @@
             "result_after_close": "stream_closed"
           }
         }
-      }
+      },
+      "description": "Reading result() before the stream has ended is the error stream_not_finished (it never returns an empty value and never starts the run); `result_before_pull` is that error code, the same way `result_after_close` is stream_closed. After the end the result is the run response (stream_result_before_end_fails)."
     },
     {
       "id": "cancel_reaches_rust_and_the_host_callback_with_one_code",
@@ -9552,20 +9444,20 @@
         "wire_contract_results": {
           "appended": true,
           "refused": {
-            "without_message_id": {
+            "without_sender": {
               "refused": true,
               "code": "invalid_argument",
-              "message": "A2A message needs a string message_id",
-              "printed": "A2A message needs a string message_id"
+              "message": "A2A message needs a string sender",
+              "printed": "A2A message needs a string sender"
             },
-            "without_timestamp": {
+            "without_recipient": {
               "refused": true,
               "code": "invalid_argument",
-              "message": "A2A message needs a numeric timestamp",
-              "printed": "A2A message needs a numeric timestamp"
+              "message": "A2A message needs a string recipient",
+              "printed": "A2A message needs a string recipient"
             }
           },
-          "history_count": 1,
+          "history_count": 3,
           "history_ids_are_text": true,
           "unknown_handle": {
             "refused": true,
@@ -9585,9 +9477,14 @@
             "reasoning_tokens": 3,
             "cost_estimate_complete": true,
             "verification_status": "not_configured"
+          },
+          "filled": {
+            "without_message_id": true,
+            "without_timestamp": true
           }
         }
-      }
+      },
+      "description": "Rust fills the generated members of an A2A message: appending a message without message_id or without timestamp succeeds (`filled.*` true: `appended` is true) and the history then holds 3 messages with text ids. A message missing a truly required member is refused: sender or recipient, invalid_argument, `A2A message needs a string sender|recipient`, printed identically in every SDK. Order: append the whole message, then without message_id, without timestamp, then without sender and without recipient."
     },
     {
       "id": "rust_default_overrides_pass_through",
@@ -9717,7 +9614,7 @@
         },
         {
           "key": "mailbox_set",
-          "operation": "events.durable_mailbox.open",
+          "operation": "events.mailbox.create",
           "payload": {
             "path": "$case:storage_path/mailbox.db",
             "sqlite_synchronous": "off"
@@ -10132,7 +10029,7 @@
           "key": "store",
           "operation": "persistence.create",
           "payload": {
-            "mode": "Memory"
+            "mode": "memory"
           },
           "record": false
         },
@@ -10348,16 +10245,11 @@
           "key": "model_missing_api_key",
           "operation": "model.generate",
           "payload": {
-            "model": {
+            "model_config": {
               "provider": "gemini",
-              "model": "gemini-2.5-flash"
+              "name": "gemini-2.5-flash"
             },
-            "messages": [
-              {
-                "role": "user",
-                "content": "hi"
-              }
-            ]
+            "prompt": "hi"
           },
           "expect_error": true
         },
@@ -10392,7 +10284,6 @@
           "operation": "agent.run",
           "payload": {
             "user_prompt": "hi",
-            "agent_name": "child",
             "model_config": {
               "provider": "gemini",
               "model": "gemini-2.5-flash"
@@ -10403,7 +10294,8 @@
               "chain": [
                 "parent"
               ]
-            }
+            },
+            "name": "child"
           },
           "expect_error": true
         },
@@ -10412,7 +10304,6 @@
           "operation": "agent.run",
           "payload": {
             "user_prompt": "hi",
-            "agent_name": "parent",
             "model_config": {
               "provider": "gemini",
               "model": "gemini-2.5-flash"
@@ -10423,7 +10314,8 @@
               "chain": [
                 "parent"
               ]
-            }
+            },
+            "name": "parent"
           },
           "expect_error": true
         },
@@ -10526,43 +10418,71 @@
           "operation": "agent.request.compose",
           "payload": {
             "request": {
-              "agent_name": "planner",
               "instructions": "Base.",
               "skill_prompt": "Use the skills.",
-              "context_prompt": "Known context."
+              "context_prompt": "Known context.",
+              "name": "planner"
             },
             "host": {}
           },
           "fields": [
-            "request.system_prompt"
+            "request.instructions"
           ]
+        },
+        {
+          "key": "workflow_all_handlers_registered_graph",
+          "operation": "workflow.graph.create",
+          "payload": {
+            "entry": "first",
+            "max_steps": 5
+          },
+          "record": false
+        },
+        {
+          "key": "workflow_all_handlers_registered_node_first",
+          "operation": "workflow.graph.add_node",
+          "payload": {
+            "handle": "$ref:workflow_all_handlers_registered_graph.handle",
+            "name": "first",
+            "handler": "echo"
+          },
+          "record": false
+        },
+        {
+          "key": "workflow_all_handlers_registered_node_second",
+          "operation": "workflow.graph.add_node",
+          "payload": {
+            "handle": "$ref:workflow_all_handlers_registered_graph.handle",
+            "name": "second",
+            "handler": "summarize"
+          },
+          "record": false
+        },
+        {
+          "key": "workflow_all_handlers_registered_edge_first",
+          "operation": "workflow.graph.add_edge",
+          "payload": {
+            "handle": "$ref:workflow_all_handlers_registered_graph.handle",
+            "source": "first",
+            "target": "second"
+          },
+          "record": false
+        },
+        {
+          "key": "workflow_all_handlers_registered_edge_second",
+          "operation": "workflow.graph.add_edge",
+          "payload": {
+            "handle": "$ref:workflow_all_handlers_registered_graph.handle",
+            "source": "second",
+            "target": "END"
+          },
+          "record": false
         },
         {
           "key": "workflow_all_handlers_registered",
           "operation": "workflow.graph.validate",
           "payload": {
-            "graph": {
-              "entry": "first",
-              "max_steps": 5,
-              "nodes": [
-                {
-                  "id": "first",
-                  "handler": "echo"
-                },
-                {
-                  "id": "second",
-                  "handler": "summarize"
-                }
-              ],
-              "edges": {
-                "first": [
-                  "second"
-                ],
-                "second": [
-                  "END"
-                ]
-              }
-            },
+            "handle": "$ref:workflow_all_handlers_registered_graph.handle",
             "registered_handlers": [
               "echo",
               "summarize"
@@ -10574,31 +10494,59 @@
           ]
         },
         {
+          "key": "workflow_missing_handler_graph",
+          "operation": "workflow.graph.create",
+          "payload": {
+            "entry": "first",
+            "max_steps": 5
+          },
+          "record": false
+        },
+        {
+          "key": "workflow_missing_handler_node_first",
+          "operation": "workflow.graph.add_node",
+          "payload": {
+            "handle": "$ref:workflow_missing_handler_graph.handle",
+            "name": "first",
+            "handler": "echo"
+          },
+          "record": false
+        },
+        {
+          "key": "workflow_missing_handler_node_second",
+          "operation": "workflow.graph.add_node",
+          "payload": {
+            "handle": "$ref:workflow_missing_handler_graph.handle",
+            "name": "second",
+            "handler": "summarize"
+          },
+          "record": false
+        },
+        {
+          "key": "workflow_missing_handler_edge_first",
+          "operation": "workflow.graph.add_edge",
+          "payload": {
+            "handle": "$ref:workflow_missing_handler_graph.handle",
+            "source": "first",
+            "target": "second"
+          },
+          "record": false
+        },
+        {
+          "key": "workflow_missing_handler_edge_second",
+          "operation": "workflow.graph.add_edge",
+          "payload": {
+            "handle": "$ref:workflow_missing_handler_graph.handle",
+            "source": "second",
+            "target": "END"
+          },
+          "record": false
+        },
+        {
           "key": "workflow_missing_handler",
           "operation": "workflow.graph.validate",
           "payload": {
-            "graph": {
-              "entry": "first",
-              "max_steps": 5,
-              "nodes": [
-                {
-                  "id": "first",
-                  "handler": "echo"
-                },
-                {
-                  "id": "second",
-                  "handler": "summarize"
-                }
-              ],
-              "edges": {
-                "first": [
-                  "second"
-                ],
-                "second": [
-                  "END"
-                ]
-              }
-            },
+            "handle": "$ref:workflow_missing_handler_graph.handle",
             "registered_handlers": [
               "echo"
             ]
@@ -10696,6 +10644,70 @@
             "job_id": "job_x"
           },
           "expect_error": true
+        },
+        {
+          "key": "workflow_default_graph",
+          "operation": "workflow.graph.create",
+          "payload": {
+            "entry": "start"
+          },
+          "record": false
+        },
+        {
+          "key": "workflow_default_node_start",
+          "operation": "workflow.graph.add_node",
+          "payload": {
+            "handle": "$ref:workflow_default_graph.handle",
+            "name": "start",
+            "handler": "prepare"
+          },
+          "record": false
+        },
+        {
+          "key": "workflow_default_node_finish",
+          "operation": "workflow.graph.add_node",
+          "payload": {
+            "handle": "$ref:workflow_default_graph.handle",
+            "name": "finish",
+            "handler": "finish"
+          },
+          "record": false
+        },
+        {
+          "key": "workflow_default_edge_start",
+          "operation": "workflow.graph.add_edge",
+          "payload": {
+            "handle": "$ref:workflow_default_graph.handle",
+            "source": "start",
+            "target": "finish"
+          },
+          "record": false
+        },
+        {
+          "key": "workflow_default_edge_finish",
+          "operation": "workflow.graph.add_edge",
+          "payload": {
+            "handle": "$ref:workflow_default_graph.handle",
+            "source": "finish",
+            "target": "END"
+          },
+          "record": false
+        },
+        {
+          "key": "workflow_default_validate",
+          "operation": "workflow.graph.validate",
+          "payload": {
+            "handle": "$ref:workflow_default_graph.handle",
+            "registered_handlers": [
+              "prepare",
+              "finish"
+            ]
+          },
+          "fields": [
+            "valid",
+            "node_count",
+            "max_steps"
+          ]
         }
       ],
       "expected": {
@@ -10709,7 +10721,7 @@
             "error_type": "Unclassified"
           },
           "plan_skill_and_context_prompt": {
-            "request.system_prompt": "Base.\n\nKnown context.\n\nUse the skills."
+            "request.instructions": "Base.\n\nKnown context.\n\nUse the skills."
           },
           "workflow_all_handlers_registered": {
             "valid": true,
@@ -10745,6 +10757,11 @@
             "error": "Invalid async fleet handle",
             "code": "unclassified_error",
             "error_type": "Unclassified"
+          },
+          "workflow_default_validate": {
+            "valid": true,
+            "node_count": 2,
+            "max_steps": 50
           }
         }
       }
@@ -10782,7 +10799,7 @@
             30.0,
             40.0
           ],
-          "wal_mode": "Memory"
+          "wal_mode": "memory"
         }
       }
     },
@@ -10971,7 +10988,7 @@
             "max_queue_messages": 2,
             "max_tenant_backlog_bytes": 52428800
           },
-          "overflow_policy": "DropOldest"
+          "overflow_policy": "drop_oldest"
         }
       }
     },
@@ -11160,10 +11177,9 @@
           "object_len_after_delete": 0,
           "blob_mime_type": "text/plain",
           "blob_len": 1,
-          "blob_is_empty": false,
           "blob_contains": true,
           "blob_path_exists": true,
-          "blob_is_empty_after_clear": true
+          "blob_len_after_clear": 0
         }
       }
     },
@@ -11241,7 +11257,8 @@
           "stats_len": 1,
           "quota_max_queue_messages": 5
         }
-      }
+      },
+      "description": "One Mailbox class: Mailbox(path=file) is durable. After one send, empty() is false, len() is 1, stats() has one entry and the quota echoes max_queue_messages 5; the same stats and quota members work on an in-memory Mailbox()."
     },
     {
       "id": "facade_agui_event_and_stream",
@@ -12234,9 +12251,10 @@
           "borrowed_tool_names": [
             "echo"
           ],
-          "client_open_after_borrowed_close": true
+          "owner_usable_after_borrowed_close": true
         }
-      }
+      },
+      "description": "McpClient.tools() of a client the case starts itself (owned) and of one it borrows from a started client (borrowed) list the same tool `echo` with its required member `value`; closing the borrowed one leaves the owner usable."
     },
     {
       "id": "model_providers_facade",
@@ -12499,7 +12517,7 @@
           "key": "store",
           "operation": "persistence.create",
           "payload": {
-            "mode": "Memory"
+            "mode": "memory"
           },
           "record": false
         },
@@ -12872,7 +12890,6 @@
                 "publish"
               ],
               "subagents": [],
-              "system_prompt": "You are a helpful AI assistant.",
               "temperature": 0.25,
               "tools": [
                 {
@@ -12886,7 +12903,8 @@
                   "description": "Publish",
                   "name": "publish"
                 }
-              ]
+              ],
+              "instructions": "You are a helpful AI assistant."
             },
             "primitive_order": [
               "lookup",
@@ -13011,7 +13029,7 @@
           "key": "trace_context_not_an_object",
           "operation": "trace.context.parse_headers",
           "payload": {
-            "trace_context": "traceparent"
+            "headers": "traceparent"
           },
           "expect_error": true
         },
@@ -13019,7 +13037,7 @@
           "key": "trace_context_unknown_member",
           "operation": "trace.context.parse_headers",
           "payload": {
-            "trace_context": {
+            "headers": {
               "traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
               "baggage": "x"
             }
@@ -13448,18 +13466,9 @@
       "id": "rust_owned_state_and_data_error_codes",
       "kind": "basic",
       "temperature": null,
-      "description": "Rust names a closed or missing host object, a missing blob or artifact and a lost write with its catalogue code, the same in every SDK: host.state.require reports client_closed, runner_closed, stream_closed, handle_closed and stream_not_open; data.blob.get reports blob_not_found; context.file.read reports file_not_found; a context write whose expected_rev is stale reports revision_conflict (the message continues with a timestamp, so the case records only its stable prefix).",
+      "description": "Rust names a closed or missing host object, a missing blob or artifact and a lost write with its catalogue code, the same in every SDK: host.state.require reports runner_closed, stream_closed, handle_closed and stream_not_open; data.blob.get reports blob_not_found; context.file.read reports file_not_found; a context write whose expected_rev is stale reports revision_conflict (the message continues with a timestamp, so the case records only its stable prefix).",
       "temporary_directory": true,
       "operation_sequence": [
-        {
-          "key": "client_closed",
-          "operation": "host.state.require",
-          "payload": {
-            "subject": "client",
-            "state": "closed"
-          },
-          "expect_error": true
-        },
         {
           "key": "runner_closed",
           "operation": "host.state.require",
@@ -13563,11 +13572,6 @@
         "content": "ok",
         "model_calls": 1,
         "operation_sequence_results": {
-          "client_closed": {
-            "error": "the ISH client is closed",
-            "code": "client_closed",
-            "error_type": "ClientClosed"
-          },
           "runner_closed": {
             "error": "the runner is closed",
             "code": "runner_closed",
@@ -13846,15 +13850,15 @@
           "operation": "agent.run",
           "payload": {
             "user_prompt": "[[budget]] budget_exceeded",
-            "model": {
+            "max_total_tokens": 10,
+            "on_budget_exceeded": "raise",
+            "model_config": {
               "provider": "openai_chat",
               "name": "gpt-4.1",
               "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
               "api_key": "conformance-test-key",
               "temperature": 0.7
-            },
-            "max_total_tokens": 10,
-            "on_budget_exceeded": "raise"
+            }
           },
           "expect_error": true
         },
@@ -13863,13 +13867,6 @@
           "operation": "agent.run",
           "payload": {
             "user_prompt": "[[usage]] model_usage_error",
-            "model": {
-              "provider": "openai_chat",
-              "name": "gpt-4.1",
-              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
-              "api_key": "conformance-test-key",
-              "temperature": 0.7
-            },
             "max_cost_usd": 1,
             "cost_rate_provenance": {
               "source": "conformance",
@@ -13877,7 +13874,14 @@
               "expires_at_unix": 99999999999
             },
             "prompt_cost_per_million_tokens": 1,
-            "completion_cost_per_million_tokens": 1
+            "completion_cost_per_million_tokens": 1,
+            "model_config": {
+              "provider": "openai_chat",
+              "name": "gpt-4.1",
+              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+              "api_key": "conformance-test-key",
+              "temperature": 0.7
+            }
           },
           "expect_error": true
         },
@@ -13886,24 +13890,24 @@
           "operation": "agent.run",
           "payload": {
             "user_prompt": "[[dispatch]] tool_dispatch_error",
-            "model": {
+            "tools": [
+              {
+                "name": "t",
+                "description": "a Rust operation tool",
+                "operation": "statistics.percentiles",
+                "base_payload": {},
+                "schema": {
+                  "type": "object"
+                }
+              }
+            ],
+            "model_config": {
               "provider": "openai_chat",
               "name": "gpt-4.1",
               "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
               "api_key": "conformance-test-key",
               "temperature": 0.7
-            },
-            "tools": [
-              {
-                "name": "t",
-                "description": "a Rust operation tool",
-                "parameters": {
-                  "type": "object"
-                },
-                "operation": "statistics.percentiles",
-                "base_payload": {}
-              }
-            ]
+            }
           },
           "expect_error": true
         },
@@ -13912,28 +13916,28 @@
           "operation": "agent.run",
           "payload": {
             "user_prompt": "[[execution]] tool_execution",
-            "model": {
-              "provider": "openai_chat",
-              "name": "gpt-4.1",
-              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
-              "api_key": "conformance-test-key",
-              "temperature": 0.7
-            },
             "tools": [
               {
                 "name": "t",
                 "description": "a Rust operation tool",
-                "parameters": {
-                  "type": "object"
-                },
                 "operation": "skills.read_reference",
                 "base_payload": {
                   "skill_dir": "/nonexistent-skill-dir",
                   "skill_name": "skill",
                   "relative_path": "../../x"
+                },
+                "schema": {
+                  "type": "object"
                 }
               }
-            ]
+            ],
+            "model_config": {
+              "provider": "openai_chat",
+              "name": "gpt-4.1",
+              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+              "api_key": "conformance-test-key",
+              "temperature": 0.7
+            }
           },
           "expect_error": true
         },
@@ -13942,26 +13946,26 @@
           "operation": "agent.run",
           "payload": {
             "user_prompt": "[[source]] source_register_missing",
-            "model": {
+            "tools": [
+              {
+                "name": "t",
+                "description": "a Rust operation tool",
+                "operation": "statistics.percentiles",
+                "base_payload": {},
+                "schema": {
+                  "type": "object"
+                }
+              }
+            ],
+            "resolve_source_data_in_rust": true,
+            "skip_rust_deref": true,
+            "model_config": {
               "provider": "openai_chat",
               "name": "gpt-4.1",
               "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
               "api_key": "conformance-test-key",
               "temperature": 0.7
-            },
-            "tools": [
-              {
-                "name": "t",
-                "description": "a Rust operation tool",
-                "parameters": {
-                  "type": "object"
-                },
-                "operation": "statistics.percentiles",
-                "base_payload": {}
-              }
-            ],
-            "resolve_source_data_in_rust": true,
-            "skip_rust_deref": true
+            }
           },
           "expect_error": true
         },
@@ -13970,22 +13974,15 @@
           "operation": "agent.run",
           "payload": {
             "user_prompt": "[[source]] source_register_ambiguous_local",
-            "model": {
-              "provider": "openai_chat",
-              "name": "gpt-4.1",
-              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
-              "api_key": "conformance-test-key",
-              "temperature": 0.7
-            },
             "tools": [
               {
                 "name": "t",
                 "description": "a Rust operation tool",
-                "parameters": {
-                  "type": "object"
-                },
                 "operation": "statistics.percentiles",
-                "base_payload": {}
+                "base_payload": {},
+                "schema": {
+                  "type": "object"
+                }
               }
             ],
             "resolve_source_data_in_rust": true,
@@ -13993,6 +13990,13 @@
             "initial_source_data": {
               "zeta": "[1]",
               "alpha": "[2]"
+            },
+            "model_config": {
+              "provider": "openai_chat",
+              "name": "gpt-4.1",
+              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+              "api_key": "conformance-test-key",
+              "temperature": 0.7
             }
           },
           "expect_error": true
@@ -14002,22 +14006,15 @@
           "operation": "agent.run",
           "payload": {
             "user_prompt": "[[source]] source_register_ambiguous_inherited",
-            "model": {
-              "provider": "openai_chat",
-              "name": "gpt-4.1",
-              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
-              "api_key": "conformance-test-key",
-              "temperature": 0.7
-            },
             "tools": [
               {
                 "name": "t",
                 "description": "a Rust operation tool",
-                "parameters": {
-                  "type": "object"
-                },
                 "operation": "statistics.percentiles",
-                "base_payload": {}
+                "base_payload": {},
+                "schema": {
+                  "type": "object"
+                }
               }
             ],
             "resolve_source_data_in_rust": true,
@@ -14025,6 +14022,13 @@
             "inherited_source_data": {
               "zeta": "[1]",
               "alpha": "[2]"
+            },
+            "model_config": {
+              "provider": "openai_chat",
+              "name": "gpt-4.1",
+              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+              "api_key": "conformance-test-key",
+              "temperature": 0.7
             }
           },
           "expect_error": true
@@ -14034,22 +14038,15 @@
           "operation": "agent.run",
           "payload": {
             "user_prompt": "[[source]] host_handle_access_denied",
-            "model": {
-              "provider": "openai_chat",
-              "name": "gpt-4.1",
-              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
-              "api_key": "conformance-test-key",
-              "temperature": 0.7
-            },
             "tools": [
               {
                 "name": "t",
                 "description": "a Rust operation tool",
-                "parameters": {
-                  "type": "object"
-                },
                 "operation": "statistics.percentiles",
-                "base_payload": {}
+                "base_payload": {},
+                "schema": {
+                  "type": "object"
+                }
               }
             ],
             "resolve_source_data_in_rust": true,
@@ -14060,6 +14057,13 @@
             "data_plane_policy": {
               "rules": [],
               "default_mode": "deny"
+            },
+            "model_config": {
+              "provider": "openai_chat",
+              "name": "gpt-4.1",
+              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+              "api_key": "conformance-test-key",
+              "temperature": 0.7
             }
           },
           "expect_error": true
@@ -14069,22 +14073,15 @@
           "operation": "agent.run",
           "payload": {
             "user_prompt": "[[source]] data_plane_policy_violation",
-            "model": {
-              "provider": "openai_chat",
-              "name": "gpt-4.1",
-              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
-              "api_key": "conformance-test-key",
-              "temperature": 0.7
-            },
             "tools": [
               {
                 "name": "t",
                 "description": "a Rust operation tool",
-                "parameters": {
-                  "type": "object"
-                },
                 "operation": "statistics.percentiles",
-                "base_payload": {}
+                "base_payload": {},
+                "schema": {
+                  "type": "object"
+                }
               }
             ],
             "resolve_source_data_in_rust": true,
@@ -14094,6 +14091,13 @@
             "data_plane_policy": {
               "rules": [],
               "default_mode": "deny"
+            },
+            "model_config": {
+              "provider": "openai_chat",
+              "name": "gpt-4.1",
+              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+              "api_key": "conformance-test-key",
+              "temperature": 0.7
             }
           },
           "expect_error": true
@@ -14102,9 +14106,9 @@
           "key": "history_store",
           "operation": "persistence.create",
           "payload": {
-            "mode": "Tiered",
+            "mode": "tiered",
             "path": "$case:storage_path/history.db",
-            "overflow_policy": "Reject",
+            "overflow_policy": "reject",
             "capacity": 2
           },
           "record": false
@@ -14114,15 +14118,15 @@
           "operation": "agent.run",
           "payload": {
             "user_prompt": "[[session]] session_history",
-            "model": {
+            "session_id": "s",
+            "persistence_handle": "$ref:history_store.handle",
+            "model_config": {
               "provider": "openai_chat",
               "name": "gpt-4.1",
               "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
               "api_key": "conformance-test-key",
               "temperature": 0.7
-            },
-            "session_id": "s",
-            "persistence_handle": "$ref:history_store.handle"
+            }
           },
           "expect_error": "SessionHistoryError: SessionPersistenceError: Buffer overflow: ring buffer at capacity (2)"
         }
@@ -14237,15 +14241,15 @@
           "operation": "agent.run",
           "payload": {
             "user_prompt": "hi",
-            "model": {
+            "speculative_draft_model": {
+              "providers": []
+            },
+            "model_config": {
               "provider": "openai_chat",
               "name": "gpt-4.1",
               "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
               "api_key": "conformance-test-key",
               "temperature": 0.7
-            },
-            "speculative_draft_model": {
-              "providers": []
             }
           },
           "expect_error": true
@@ -15245,15 +15249,15 @@
           "key": "case_id_from_input",
           "operation": "eval.case_id",
           "payload": {
-            "input": "What is 2+2?"
+            "text": "What is 2+2?"
           }
         },
         {
           "key": "case_id_given",
           "operation": "eval.case_id",
           "payload": {
-            "input": "anything",
-            "id": "mine"
+            "id": "mine",
+            "text": "anything"
           }
         },
         {
@@ -15353,7 +15357,7 @@
           "key": "store",
           "operation": "persistence.create",
           "payload": {
-            "mode": "DiskSync",
+            "mode": "disk_sync",
             "path": "$case:storage_path/evals.db"
           },
           "record": false
@@ -15718,7 +15722,7 @@
         },
         {
           "key": "mailbox",
-          "operation": "events.durable_mailbox.open",
+          "operation": "events.mailbox.create",
           "payload": {
             "path": "$case:storage_path/mailbox.db"
           },
@@ -15726,7 +15730,7 @@
         },
         {
           "key": "send_first",
-          "operation": "events.durable_mailbox.send",
+          "operation": "events.mailbox.send",
           "payload": {
             "handle": "$ref:mailbox.handle",
             "topic": "t",
@@ -15737,7 +15741,7 @@
         },
         {
           "key": "send_second",
-          "operation": "events.durable_mailbox.send",
+          "operation": "events.mailbox.send",
           "payload": {
             "handle": "$ref:mailbox.handle",
             "topic": "t",
@@ -15779,7 +15783,7 @@
         },
         {
           "key": "pop",
-          "operation": "events.durable_mailbox.pop",
+          "operation": "events.mailbox.pop",
           "payload": {
             "handle": "$ref:mailbox.handle"
           },
@@ -15790,7 +15794,7 @@
         },
         {
           "key": "pop_empty",
-          "operation": "events.durable_mailbox.pop",
+          "operation": "events.mailbox.pop",
           "payload": {
             "handle": "$ref:mailbox.handle"
           }
@@ -16604,7 +16608,7 @@
           "key": "store",
           "operation": "persistence.create",
           "payload": {
-            "mode": "DiskSync",
+            "mode": "disk_sync",
             "path": "$case:storage_path/intents.db"
           },
           "record": false
@@ -16622,8 +16626,8 @@
               "arguments": {
                 "amount": 5
               },
-              "capability_tier": "StableIdempotency",
-              "status": "PendingIntent",
+              "capability_tier": "stable_idempotency",
+              "status": "pending_intent",
               "created_at": 1.0,
               "updated_at": 1.0
             }
@@ -16641,8 +16645,8 @@
               "idempotency_key": "key-0",
               "tool_name": "noop",
               "arguments": {},
-              "capability_tier": "StableIdempotency",
-              "status": "PendingIntent",
+              "capability_tier": "stable_idempotency",
+              "status": "pending_intent",
               "created_at": 1.0,
               "updated_at": 1.0
             }
@@ -16712,8 +16716,8 @@
               "arguments": {
                 "amount": 5
               },
-              "capability_tier": "StableIdempotency",
-              "status": "PendingIntent",
+              "capability_tier": "stable_idempotency",
+              "status": "pending_intent",
               "created_at": 1.0,
               "updated_at": 1.0
             }
@@ -16730,8 +16734,8 @@
               "idempotency_key": "key-2",
               "tool_name": "lookup",
               "arguments": {},
-              "capability_tier": "StatusLookup",
-              "status": "PendingIntent",
+              "capability_tier": "status_lookup",
+              "status": "pending_intent",
               "created_at": 1.0,
               "updated_at": 1.0
             }
@@ -16865,22 +16869,22 @@
           },
           "intent_committed": {
             "intent.intent_id": "intent-1",
-            "intent.status": "CommittedIntent",
+            "intent.status": "committed_intent",
             "intent.tool_name": "charge",
             "intent.arguments": {
               "amount": 5
             },
-            "intent.capability_tier": "StableIdempotency"
+            "intent.capability_tier": "stable_idempotency"
           },
           "intent_by_key": {
             "intent.intent_id": "intent-1",
-            "intent.status": "CommittedIntent"
+            "intent.status": "committed_intent"
           },
           "finish": {
             "finished": true
           },
           "intent_completed": {
-            "intent.status": "Completed",
+            "intent.status": "completed",
             "intent.result": {
               "ok": true
             }
@@ -17287,10 +17291,8 @@
           "operation": "workflow.graph.add_node",
           "payload": {
             "handle": "$ref:graph.handle",
-            "node": {
-              "id": "start",
-              "handler": "plan"
-            }
+            "handler": "plan",
+            "name": "start"
           }
         },
         {
@@ -17298,11 +17300,9 @@
           "operation": "workflow.graph.add_node",
           "payload": {
             "handle": "$ref:graph.handle",
-            "node": {
-              "id": "a",
-              "handler": "work_a",
-              "output_key": "a_out"
-            }
+            "handler": "work_a",
+            "output_key": "a_out",
+            "name": "a"
           }
         },
         {
@@ -17310,11 +17310,9 @@
           "operation": "workflow.graph.add_node",
           "payload": {
             "handle": "$ref:graph.handle",
-            "node": {
-              "id": "b",
-              "handler": "work_b",
-              "output_key": "b_out"
-            }
+            "handler": "work_b",
+            "output_key": "b_out",
+            "name": "b"
           }
         },
         {
@@ -17322,11 +17320,9 @@
           "operation": "workflow.graph.add_node",
           "payload": {
             "handle": "$ref:graph.handle",
-            "node": {
-              "id": "merge",
-              "handler": "merge",
-              "join": true
-            }
+            "handler": "merge",
+            "join": true,
+            "name": "merge"
           }
         },
         {
@@ -17334,10 +17330,8 @@
           "operation": "workflow.graph.add_node",
           "payload": {
             "handle": "$ref:graph.handle",
-            "node": {
-              "id": "done",
-              "handler": "finish"
-            }
+            "handler": "finish",
+            "name": "done"
           }
         },
         {
@@ -17363,14 +17357,14 @@
           "operation": "workflow.graph.add_conditional",
           "payload": {
             "handle": "$ref:graph.handle",
-            "from": "start",
             "branches": [
               {
                 "when": "$ref:condition.condition",
                 "to": "done"
               }
             ],
-            "default": "a"
+            "default": "a",
+            "source": "start"
           }
         },
         {
@@ -17378,10 +17372,10 @@
           "operation": "workflow.graph.add_parallel",
           "payload": {
             "handle": "$ref:graph.handle",
-            "from": "a",
             "targets": [
               "b"
-            ]
+            ],
+            "source": "a"
           }
         },
         {
@@ -17389,8 +17383,8 @@
           "operation": "workflow.graph.add_edge",
           "payload": {
             "handle": "$ref:graph.handle",
-            "from": "b",
-            "to": "merge"
+            "source": "b",
+            "target": "merge"
           }
         },
         {
@@ -17398,8 +17392,8 @@
           "operation": "workflow.graph.add_edge",
           "payload": {
             "handle": "$ref:graph.handle",
-            "from": "merge",
-            "to": "done"
+            "source": "merge",
+            "target": "done"
           }
         },
         {
@@ -17426,24 +17420,19 @@
         "operation_sequence_results": {
           "configure": {},
           "node_start": {
-            "handler": "plan",
-            "id": "start"
+            "index": 0
           },
           "node_a": {
-            "handler": "work_a",
-            "id": "a"
+            "index": 1
           },
           "node_b": {
-            "handler": "work_b",
-            "id": "b"
+            "index": 2
           },
           "node_merge": {
-            "handler": "merge",
-            "id": "merge"
+            "index": 3
           },
           "node_done": {
-            "handler": "finish",
-            "id": "done"
+            "index": 4
           },
           "condition": {
             "condition": {
@@ -17676,16 +17665,20 @@
           "key": "trace_format",
           "operation": "trace.context.format",
           "payload": {
-            "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
-            "parent_id": "00f067aa0ba902b7",
-            "trace_flags": "01"
+            "context": {
+              "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "parent_id": "00f067aa0ba902b7",
+              "trace_flags": "01"
+            }
           }
         },
         {
           "key": "trace_child",
           "operation": "trace.context.child",
           "payload": {
-            "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+            "parent": {
+              "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+            },
             "child_span_id": "b7ad6b7169203331"
           }
         },
@@ -17859,7 +17852,7 @@
               {
                 "description": "Echo",
                 "name": "echo",
-                "parameters": {}
+                "schema": {}
               }
             ]
           },
@@ -18239,7 +18232,7 @@
       "id": "explicit_cleanup_releases_native_tokens_in_every_sdk",
       "kind": "basic",
       "temperature": null,
-      "description": "Explicit cleanup is identical in every SDK (only an object that is never closed is left to the garbage collector): the end of an agent stream (its last event, its error, or result()) releases the native cancellation token it held, and close() releases the local handle and token even when Rust's close operation fails (here the client was closed first, so Rust answers client_closed) and still surfaces Rust's error; a second close is then a no-op. The runner compares ish_ffi_cancellation_token_live_count before and after.",
+      "description": "Explicit cleanup is identical in every SDK (only an object that is never closed is left to the garbage collector): the end of an agent stream (its last event, its error, or result()) releases the native cancellation token it held, and close() releases the local handle and token even when Rust's close operation fails (here the stream was released first, so Rust answers stream_closed) and still surfaces Rust's error; a second close is then a no-op. The runner compares ish_ffi_cancellation_token_live_count before and after.",
       "operation_sequence": [
         {
           "key": "last_event",
@@ -18296,7 +18289,7 @@
           },
           "close_error": {
             "released": true,
-            "close_code": "client_closed",
+            "close_code": "stream_closed",
             "second_close_ok": true
           }
         }
@@ -18334,7 +18327,7 @@
           "key": "approval_store",
           "operation": "persistence.create",
           "payload": {
-            "mode": "Memory"
+            "mode": "memory"
           },
           "record": false
         },
@@ -18471,7 +18464,7 @@
         },
         {
           "key": "cycle_first",
-          "operation": "cycle_detector.record_event",
+          "operation": "cycle_detector.record",
           "payload": {
             "handle": "$ref:cycle.handle",
             "tool_name": "search",
@@ -18486,7 +18479,7 @@
         },
         {
           "key": "cycle_second",
-          "operation": "cycle_detector.record_event",
+          "operation": "cycle_detector.record",
           "payload": {
             "handle": "$ref:cycle.handle",
             "tool_name": "search",
@@ -18542,7 +18535,7 @@
           "operation": "events.mailbox.create",
           "payload": {
             "max_queue_messages": 2,
-            "overflow_policy": "DropOldest"
+            "overflow_policy": "drop_oldest"
           },
           "record": false
         },
@@ -18621,7 +18614,7 @@
           "key": "store",
           "operation": "persistence.create",
           "payload": {
-            "mode": "Memory"
+            "mode": "memory"
           },
           "record": false
         },
@@ -18638,8 +18631,8 @@
                 "amount": 5
               },
               "idempotency_key": "k1",
-              "status": "PendingIntent",
-              "capability_tier": "StatusLookup",
+              "status": "pending_intent",
+              "capability_tier": "status_lookup",
               "created_at": 1.0,
               "updated_at": 1.0
             }
@@ -18654,7 +18647,7 @@
           "payload": {
             "handle": "$ref:store.handle",
             "intent_id": "i1",
-            "status": "Completed",
+            "status": "completed",
             "result": {
               "receipt": "RCPT-51"
             }
@@ -18897,6 +18890,1340 @@
           },
           "object_store": {
             "reference": "$DATA:613963865019d0b8477bad86fb518f3fd93dce830bcf5589532f180967962c82"
+          }
+        }
+      }
+    },
+    {
+      "id": "default_client_used_without_client",
+      "kind": "no_client",
+      "temperature": null,
+      "description": "There is no client: the first call of the process loads the native library itself (ISH_NATIVE_LIBRARY, else the packaged default) and works, with nothing opened, passed or closed before it. The scenario is run as the first calls of a fresh process, before the base run: Trace.parse(traceparent), Trace.format of the result, Security.sanitize(payload, mask_pii=true). No SDK exports a client type or a client options type, and `client_closed` is not an error code of any SDK.",
+      "scenario": [
+        {
+          "call": "Trace.parse",
+          "args": [
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+          ],
+          "as": "parsed"
+        },
+        {
+          "call": "Trace.format",
+          "args": [
+            "$ref:parsed"
+          ],
+          "as": "formatted"
+        },
+        {
+          "call": "Security.sanitize",
+          "args": [
+            "mail me at ann@example.com"
+          ],
+          "options": {
+            "mask_pii": true
+          },
+          "as": "sanitized"
+        },
+        {
+          "inspect": "public exports and the error code list of the SDK"
+        }
+      ],
+      "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "no_client_results": {
+          "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "parent_id": "00f067aa0ba902b7",
+          "formatted_equals_input": true,
+          "email_masked": true,
+          "client_names_exported": [],
+          "client_closed_in_error_codes": false
+        }
+      }
+    },
+    {
+      "id": "agent_run_sends_definition_and_prompt",
+      "kind": "single_response",
+      "temperature": null,
+      "description": "Agent.run(prompt) sends one agent.run request that carries the definition's members and the prompt, and nothing else the caller did not set: the provider sees the definition's instructions as the system message, the prompt as the user message and the definition's tool. The base run of the case is built from the case's `agent_definition` (the members of `Agent` with the names of the Python SDK; a tool entry is a `Tool` whose function returns its `result`), run as `Agent(**agent_definition).run(user_prompt)` in the SDK's own spelling, against the mock model; a case without `agent_definition` keeps the default definition.",
+      "agent_definition": {
+        "name": "assistant",
+        "instructions": "Answer in one word.",
+        "max_turns": 3,
+        "tools": [
+          {
+            "name": "get_weather",
+            "description": "Current weather for a city.",
+            "parameters": "city: string",
+            "result": "Sunny in x"
+          }
+        ]
+      },
+      "user_prompt": "hello",
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "system_prompt": "Answer in one word.",
+        "request_user_prompts": [
+          "hello"
+        ],
+        "request_tool_names": [
+          [
+            "get_weather"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "agent_run_override_layers",
+      "kind": "basic",
+      "temperature": null,
+      "description": "Agent.run(prompt, **options) layers [definition, per-run request, {prompt}] with agent.request.layer in Rust: a member present in a later layer wins whatever its value (an empty string, zero and false included), a member it omits keeps the lower layer's value, arrays replace as a whole, and the prompt is added last. The SDK never merges objects itself.",
+      "operation_sequence": [
+        {
+          "key": "layered",
+          "operation": "agent.request.layer",
+          "payload": {
+            "layers": [
+              {
+                "name": "assistant",
+                "instructions": "Answer in one word.",
+                "max_turns": 3,
+                "tools": [
+                  {
+                    "name": "a"
+                  },
+                  {
+                    "name": "b"
+                  }
+                ],
+                "web": true
+              },
+              {
+                "instructions": "",
+                "max_turns": 0,
+                "web": false,
+                "tools": [
+                  {
+                    "name": "c"
+                  }
+                ]
+              },
+              {
+                "user_prompt": "hello"
+              }
+            ]
+          },
+          "fields": [
+            "request.name",
+            "request.instructions",
+            "request.max_turns",
+            "request.web",
+            "request.tools",
+            "request.user_prompt"
+          ]
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "layered": {
+            "request.name": "assistant",
+            "request.instructions": "",
+            "request.max_turns": 0,
+            "request.web": false,
+            "request.tools": [
+              {
+                "name": "c"
+              }
+            ],
+            "request.user_prompt": "hello"
+          }
+        }
+      }
+    },
+    {
+      "id": "agent_run_equals_client_agent_run",
+      "kind": "agent_run_forms",
+      "temperature": null,
+      "description": "Agent.run(prompt, **options) is by construction the same Rust call as the request form of the low level: the agent.run request the SDK builds from the definition, the options and the prompt equals, byte for byte, the request built from the same members written out as one agent.run request object (the form the conformance runners use below the public surface). The two runs also end with the same content, and both reach the provider with the same messages.",
+      "agent_definition": {
+        "name": "assistant",
+        "instructions": "Answer in one word.",
+        "max_turns": 3,
+        "tools": [
+          {
+            "name": "get_weather",
+            "description": "Current weather for a city.",
+            "parameters": "city: string",
+            "result": "Sunny in x"
+          }
+        ]
+      },
+      "user_prompt": "hello",
+      "run_options": {
+        "max_turns": 2
+      },
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "agent_run_forms_results": {
+          "requests_equal_bytes": true,
+          "content_equal": true,
+          "provider_messages_equal": true
+        }
+      }
+    },
+    {
+      "id": "agent_stream_uses_definition",
+      "kind": "agent_stream_definition",
+      "temperature": null,
+      "description": "Agent.stream(prompt) opens the stream from the same definition: the provider sees the definition's instructions, the prompt and the definition's tool exactly as for run, the stream yields the events of the run in order and ends with `done`, and stream.result() returns the same response a run returns. The base run of the case is built from the case's `agent_definition` (the members of `Agent` with the names of the Python SDK; a tool entry is a `Tool` whose function returns its `result`), run as `Agent(**agent_definition).run(user_prompt)` in the SDK's own spelling, against the mock model; a case without `agent_definition` keeps the default definition.",
+      "agent_definition": {
+        "name": "assistant",
+        "instructions": "Answer in one word.",
+        "max_turns": 3,
+        "tools": [
+          {
+            "name": "get_weather",
+            "description": "Current weather for a city.",
+            "parameters": "city: string",
+            "result": "Sunny in x"
+          }
+        ]
+      },
+      "user_prompt": "hello",
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "system_prompt": "Answer in one word.",
+        "request_user_prompts": [
+          "hello"
+        ],
+        "request_tool_names": [
+          [
+            "get_weather"
+          ]
+        ],
+        "agent_stream_definition_results": {
+          "event_types": [
+            "token",
+            "done"
+          ],
+          "result_content": "ok",
+          "result_equals_run": true
+        }
+      }
+    },
+    {
+      "id": "agent_model_string_and_config_refused_together",
+      "kind": "basic",
+      "temperature": null,
+      "description": "Rust refuses an agent definition that sets both `model` (the string `provider:name`) and `model_config` (the full ModelConfig) with invalid_argument, whichever call receives it (agent.options.validate here, agent.run and agent.stream.open the same), and accepts each alone. The check is Rust's; no SDK repeats it.",
+      "operation_sequence": [
+        {
+          "key": "model_string",
+          "operation": "agent.options.validate",
+          "payload": {
+            "options": {
+              "model": "openai:gpt-4o"
+            }
+          },
+          "fields": [
+            "valid"
+          ]
+        },
+        {
+          "key": "model_config",
+          "operation": "agent.options.validate",
+          "payload": {
+            "options": {
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1"
+              }
+            }
+          },
+          "fields": [
+            "valid"
+          ]
+        },
+        {
+          "key": "both",
+          "operation": "agent.options.validate",
+          "payload": {
+            "options": {
+              "model": "openai:gpt-4o",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1"
+              }
+            }
+          },
+          "expect_error": "model_config"
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "model_string": {
+            "valid": true
+          },
+          "model_config": {
+            "valid": true
+          },
+          "both": {
+            "error_contains": "model_config",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          }
+        }
+      }
+    },
+    {
+      "id": "tool_parameter_short_form_expands",
+      "kind": "basic",
+      "temperature": null,
+      "description": "A tool's `parameters` string `city: string, days: integer?, tags: array` is expanded by Rust wherever a descriptor enters it (tool.from_descriptors here; agent.run and agent.stream.open the same) into a JSON Schema object with the properties in declaration order and `required` listing the members without `?`. A parameters value that already is a JSON Schema object (`type: object`) is kept unchanged. Every SDK sends the same bytes and gets the same schema.",
+      "operation_sequence": [
+        {
+          "key": "short_form",
+          "operation": "tool.from_descriptors",
+          "payload": {
+            "descriptors": [
+              {
+                "name": "plan_trip",
+                "description": "Plan a trip.",
+                "parameters": "city: string, days: integer?, tags: array"
+              }
+            ]
+          },
+          "fields": [
+            "tools.0.schema"
+          ]
+        },
+        {
+          "key": "full_schema",
+          "operation": "tool.from_descriptors",
+          "payload": {
+            "descriptors": [
+              {
+                "name": "plan_trip",
+                "description": "Plan a trip.",
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "city": {
+                      "type": "string",
+                      "enum": [
+                        "oslo",
+                        "rome"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "city"
+                  ]
+                }
+              }
+            ]
+          },
+          "fields": [
+            "tools.0.schema"
+          ]
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "short_form": {
+            "tools.0.schema": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                },
+                "days": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array"
+                }
+              },
+              "required": [
+                "city",
+                "tags"
+              ]
+            }
+          },
+          "full_schema": {
+            "tools.0.schema": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string",
+                  "enum": [
+                    "oslo",
+                    "rome"
+                  ]
+                }
+              },
+              "required": [
+                "city"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "tool_parameter_short_form_refuses_unknown_type",
+      "kind": "basic",
+      "temperature": null,
+      "description": "Rust refuses a short-form parameter whose type name is not one of string, integer, number, boolean, array, object, or the same with a trailing `?`, and a member without a type, with invalid_argument that names the offending member and type. The same refusal in every SDK, from every call that takes a descriptor.",
+      "operation_sequence": [
+        {
+          "key": "unknown_type",
+          "operation": "tool.from_descriptors",
+          "payload": {
+            "descriptors": [
+              {
+                "name": "t",
+                "description": "d",
+                "parameters": "city: strng"
+              }
+            ]
+          },
+          "expect_error": "strng"
+        },
+        {
+          "key": "no_type",
+          "operation": "tool.from_descriptors",
+          "payload": {
+            "descriptors": [
+              {
+                "name": "t",
+                "description": "d",
+                "parameters": "city"
+              }
+            ]
+          },
+          "expect_error": "city"
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "unknown_type": {
+            "error_contains": "strng",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "no_type": {
+            "error_contains": "city",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          }
+        }
+      }
+    },
+    {
+      "id": "async_tool_in_blocking_run_refused",
+      "kind": "async_tool_blocking_run",
+      "temperature": null,
+      "description": "An AsyncTool (Go: Tool{IsAsync: true}) in the definition of an agent whose blocking run() calls it is refused before the function is invoked: Rust ends the run with async_handler_in_sync_call, the same code and error type in every SDK. The same definition run through the async form (run_async / runAsync / RunAsync) calls the function and ends with the tool's result. Both runs use the mock model, which calls the tool once.",
+      "agent_definition": {
+        "name": "assistant",
+        "tools": [
+          {
+            "name": "get_weather",
+            "description": "Current weather for a city.",
+            "parameters": "city: string",
+            "result": "Sunny in x",
+            "is_async": true
+          }
+        ]
+      },
+      "user_prompt": "hello",
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "async_tool_blocking_run_results": {
+          "blocking": {
+            "code": "async_handler_in_sync_call",
+            "error_type": "AsyncHandlerInSyncCall",
+            "invoked": false
+          },
+          "asynchronous": {
+            "content": "ok",
+            "invoked": true
+          }
+        }
+      }
+    },
+    {
+      "id": "agent_borrows_context",
+      "kind": "agent_borrows_context",
+      "temperature": null,
+      "description": "Agent(context=Context()) sends the context's handle as context_handle and borrows it: the run reads and writes the same context the host holds (a value the host set before the run is visible to the agent's context tools, and a value the agent wrote is visible to the host after), and neither the run nor the end of the run closes it: the host can still use the context after the agent run and after the agent value is dropped. Only Context.close() (or its scope ending) releases it.",
+      "agent_definition": {
+        "name": "assistant",
+        "context": {
+          "set": {
+            "plan": {
+              "steps": 3
+            }
+          }
+        }
+      },
+      "user_prompt": "hello",
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "agent_borrows_context_results": {
+          "host_value_visible_to_run": true,
+          "context_tool_names_offered": true,
+          "context_usable_after_run": true,
+          "context_value_after_run": {
+            "steps": 3
+          },
+          "context_closed_by_run": false
+        }
+      }
+    },
+    {
+      "id": "agent_skill_paths_released",
+      "kind": "agent_skill_paths",
+      "temperature": null,
+      "description": "Agent(skill_paths=[dir]) makes Rust build a skill catalog from the directories for the run, offer the three skill tools (activate_skill, read_skill, search_skills) to the model, and release the catalog when the run ends: after the run the catalog handle Rust created no longer exists (handle count of kind skills is back to its value before the run), a second run builds a fresh catalog, and a Skills object the host passed separately is not released. The skill directory holds one skill `field-guide` (SKILL.md with name and description front matter). The number of live skill handles is not observable (no ABI operation counts handles), so the case asserts the observable consequences only.",
+      "agent_definition": {
+        "name": "assistant",
+        "skill_paths": [
+          "$case:storage_path/skills"
+        ]
+      },
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "skills": {
+        "field-guide": {
+          "description": "Read trace detail",
+          "body": "# Field Guide\nUse trace ids.\n"
+        }
+      },
+      "user_prompt": "hello",
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "request_tool_names": [
+          [
+            "activate_skill",
+            "read_skill",
+            "search_skills"
+          ]
+        ],
+        "agent_skill_paths_results": {
+          "second_run_builds_fresh_catalog": true,
+          "host_skills_object_released_by_run": false
+        }
+      }
+    },
+    {
+      "id": "facade_required_members_positional",
+      "kind": "facade_required_positional",
+      "temperature": null,
+      "description": "A required member of a request is a positional parameter of the generated method and of the generated constructor, in the order of the required list of the Rust schema, and the call needs no request type in any SDK: Sandbox.write_file(path, content), ObjectTable.store(text), SecretMasker.register(secret), Mailbox.send(topic, payload), Fleet.launch(subagent_name, prompt), DataPolicy.check(source_tool, target_tool), DocumentIndex(source), Workflow(workflow_id). Each call is made with the positional members only and the observation is the call's result.",
+      "scenario": [
+        {
+          "call": "Sandbox.write_file",
+          "args": [
+            "notes.txt",
+            "hello"
+          ]
+        },
+        {
+          "call": "Sandbox.read_file",
+          "args": [
+            "notes.txt"
+          ]
+        },
+        {
+          "call": "ObjectTable.store",
+          "args": [
+            "large tool output"
+          ]
+        },
+        {
+          "call": "SecretMasker.register",
+          "args": [
+            "sk-live-123"
+          ]
+        },
+        {
+          "call": "SecretMasker.mask",
+          "args": [
+            "key is sk-live-123"
+          ]
+        },
+        {
+          "call": "Mailbox.send",
+          "args": [
+            "jobs",
+            {
+              "id": 1
+            }
+          ]
+        },
+        {
+          "call": "DataPolicy.check",
+          "args": [
+            "fetch_page",
+            "send_email"
+          ]
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "facade_required_positional_results": {
+          "write_file_ok": true,
+          "read_file": "1: hello",
+          "stored_text_round_trips": true,
+          "mailbox_send_ok": true,
+          "mask_hides_secret": true,
+          "data_policy_check": {
+            "allowed": true
+          }
+        }
+      },
+      "temporary_directory": true
+    },
+    {
+      "id": "facade_single_member_result_bare",
+      "kind": "facade_bare_result",
+      "temperature": null,
+      "description": "A response with one member is returned as that member, not as a response object, in every SDK: Sandbox.read_file -> string, ObjectTable.get -> string, Mailbox.pop -> message or none, A2aRouter.clear -> boolean, SecretMasker.mask -> string, Memory.prompt_text -> string, Fleet.list -> list of jobs, Plan.markdown -> string. A response with several members stays a response (Trace.parse, Fleet.launch, ObjectTable.store -> the reference string is bare, BlobTable.store stays a response with `reference` and `metadata`). Observation: the runtime type name of each result.",
+      "scenario": [
+        {
+          "call": "Sandbox.write_file",
+          "args": [
+            "notes.txt",
+            "hello"
+          ]
+        },
+        {
+          "call": "Sandbox.read_file",
+          "args": [
+            "notes.txt"
+          ],
+          "observe": "type"
+        },
+        {
+          "call": "SecretMasker.mask",
+          "args": [
+            "abc"
+          ],
+          "observe": "type"
+        },
+        {
+          "call": "Mailbox.pop",
+          "args": [],
+          "observe": "type"
+        },
+        {
+          "call": "BlobTable.store",
+          "args": [
+            "report body"
+          ],
+          "observe": "member_names"
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "facade_bare_result_results": {
+          "read_file": "string",
+          "mask": "string",
+          "mailbox_pop_empty": "none",
+          "blob_store_members": [
+            "metadata",
+            "reference"
+          ]
+        }
+      },
+      "temporary_directory": true
+    },
+    {
+      "id": "required_member_missing_is_invalid_argument",
+      "kind": "basic",
+      "temperature": null,
+      "description": "A request that omits a member Rust's schema marks required is refused by Rust with invalid_argument that names the operation and the member (`<operation> requires <member>`), the same in every SDK, for the members the required-member audit made required: security.sanitize (payload), events.mailbox.send (topic), data_policy.sanitize (payload), eval.aggregate (results). Nothing is sanitized, sent or aggregated before the refusal.",
+      "operation_sequence": [
+        {
+          "key": "sanitize_without_payload",
+          "operation": "security.sanitize",
+          "payload": {},
+          "expect_error": "security.sanitize requires payload"
+        },
+        {
+          "key": "mailbox",
+          "operation": "events.mailbox.create",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "send_without_topic",
+          "operation": "events.mailbox.send",
+          "payload": {
+            "handle": "$ref:mailbox.handle",
+            "payload": {
+              "id": 1
+            }
+          },
+          "expect_error": "events.mailbox.send requires topic"
+        },
+        {
+          "key": "policy",
+          "operation": "data_policy.create",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "policy_sanitize_without_payload",
+          "operation": "data_policy.sanitize",
+          "payload": {
+            "handle": "$ref:policy.handle"
+          },
+          "expect_error": "data_policy.sanitize requires payload"
+        },
+        {
+          "key": "aggregate_without_results",
+          "operation": "eval.aggregate",
+          "payload": {},
+          "expect_error": "eval.aggregate requires results"
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "sanitize_without_payload": {
+            "error_contains": "security.sanitize requires payload",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "send_without_topic": {
+            "error_contains": "events.mailbox.send requires topic",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "policy_sanitize_without_payload": {
+            "error_contains": "data_policy.sanitize requires payload",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "aggregate_without_results": {
+            "error_contains": "eval.aggregate requires results",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          }
+        }
+      }
+    },
+    {
+      "id": "data_policy_check_requires_target_tool",
+      "kind": "basic",
+      "temperature": null,
+      "description": "DataPolicy.check without target_tool no longer answers `denied` (an empty target was always refused): Rust returns invalid_argument naming target_tool, for data_policy.check and data_policy.engine.check alike, and answers a complete check normally. The default policy allows a flow between two named tools.",
+      "operation_sequence": [
+        {
+          "key": "policy",
+          "operation": "data_policy.create",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "without_target",
+          "operation": "data_policy.check",
+          "payload": {
+            "handle": "$ref:policy.handle",
+            "source_tool": "fetch_page"
+          },
+          "expect_error": "target_tool"
+        },
+        {
+          "key": "without_source",
+          "operation": "data_policy.check",
+          "payload": {
+            "handle": "$ref:policy.handle",
+            "target_tool": "send_email"
+          },
+          "expect_error": "source_tool"
+        },
+        {
+          "key": "complete",
+          "operation": "data_policy.check",
+          "payload": {
+            "handle": "$ref:policy.handle",
+            "source_tool": "fetch_page",
+            "target_tool": "send_email"
+          },
+          "fields": [
+            "allowed"
+          ]
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "without_target": {
+            "error_contains": "target_tool",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "without_source": {
+            "error_contains": "source_tool",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "complete": {
+            "allowed": true
+          }
+        }
+      }
+    },
+    {
+      "id": "mailbox_path_makes_it_durable",
+      "kind": "mailbox_path",
+      "temperature": null,
+      "description": "There is one Mailbox class. Mailbox() is in memory: a message sent to it is gone with the value, and a second Mailbox() does not see it. Mailbox(path=file) is durable: a message sent to it is still there after the value is closed and a new Mailbox(path=file) is made over the same file, which pops it once, in order. Both forms call events.mailbox.*; `path` is an optional member of events.mailbox.create and the only thing that makes the mailbox durable. `temporary_directory` supplies the file path.",
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "scenario": [
+        {
+          "call": "Mailbox()",
+          "as": "memory"
+        },
+        {
+          "call": "memory.send",
+          "args": [
+            "jobs",
+            {
+              "id": 1
+            }
+          ]
+        },
+        {
+          "call": "memory.close"
+        },
+        {
+          "call": "Mailbox()",
+          "as": "memory_again"
+        },
+        {
+          "call": "memory_again.pop",
+          "observe": "message"
+        },
+        {
+          "call": "Mailbox(path=$case:storage_path/mailbox.db)",
+          "as": "durable"
+        },
+        {
+          "call": "durable.send",
+          "args": [
+            "jobs",
+            {
+              "id": 2
+            }
+          ]
+        },
+        {
+          "call": "durable.send",
+          "args": [
+            "jobs",
+            {
+              "id": 3
+            }
+          ]
+        },
+        {
+          "call": "durable.close"
+        },
+        {
+          "call": "Mailbox(path=$case:storage_path/mailbox.db)",
+          "as": "reopened"
+        },
+        {
+          "call": "reopened.pop",
+          "observe": "payload",
+          "as": "first"
+        },
+        {
+          "call": "reopened.pop",
+          "observe": "payload",
+          "as": "second"
+        },
+        {
+          "call": "reopened.pop",
+          "observe": "message",
+          "as": "third"
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "mailbox_path_results": {
+          "memory_survives_close": false,
+          "durable_first_payload": {
+            "id": 2
+          },
+          "durable_second_payload": {
+            "id": 3
+          },
+          "durable_third_is_empty": true,
+          "operations_without_path": "events.mailbox",
+          "operations_with_path": "events.mailbox"
+        }
+      }
+    },
+    {
+      "id": "side_effect_derives_idempotency_key",
+      "kind": "side_effect_idempotency",
+      "temperature": null,
+      "description": "SideEffect.execute(intent_id, step_id, tool_name, capability_tier, function) is called without an idempotency key (the member stays optional; an explicit key still wins, not tested here): the entry point ish_ffi_transactional_side_effect_run (idempotency_key optional) derives `<intent_id>:<step_id>` in Rust. The persistence.side_effect.prepare operation still takes a complete intent. Scenario over a memory Persistence: execute (intent-1, step-1, send_email, stable_idempotency) runs the function once and returns its result; executing the same intent_id and step_id again returns the stored result without calling the function (derived key stable); a different step_id of the same intent calls the function; an explicit idempotency_key still wins when given.",
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "side_effect_idempotency_results": {
+          "first": {
+            "sent": true
+          },
+          "again": {
+            "sent": true
+          },
+          "next_step": {
+            "sent": true
+          },
+          "function_calls": 2,
+          "derived_key": "intent-1:step-1"
+        }
+      },
+      "scenario": [
+        {
+          "call": "SideEffect(persistence).execute",
+          "args": [
+            "intent-1",
+            "step-1",
+            "send_email",
+            "stable_idempotency",
+            "$fn:counting_send"
+          ],
+          "as": "first"
+        },
+        {
+          "call": "SideEffect(persistence).execute",
+          "args": [
+            "intent-1",
+            "step-1",
+            "send_email",
+            "stable_idempotency",
+            "$fn:counting_send"
+          ],
+          "as": "again"
+        },
+        {
+          "call": "SideEffect(persistence).execute",
+          "args": [
+            "intent-1",
+            "step-2",
+            "send_email",
+            "stable_idempotency",
+            "$fn:counting_send"
+          ],
+          "as": "next_step"
+        }
+      ]
+    },
+    {
+      "id": "workflow_run_graph_takes_graph",
+      "kind": "workflow_run_graph",
+      "temperature": null,
+      "description": "Workflow.run_graph(graph, initial_state) takes the Graph object, not its built form: the SDK passes the graph's handle, Graph.build() is not public, and Workflow.validate_graph is gone (a graph is validated one way, Graph.validate()). The graph has nodes `plan` and `book` (plain functions that return {city, days: 3}) and the edge plan -> book; running it from {city: Oslo} calls both nodes in order and ends with the final state. A graph with an edge to an unknown node is refused by Graph.validate() with a report that lists the problem, and by run_graph with invalid_argument. A graph whose edge targets an unknown node is refused with invalid_argument and the message names the node: the runner builds it with add_edge then validate() and records the first error raised (Rust refuses at validation today; refusing at add_edge is allowed too), as `unknown_node_error: {code, names_node}`. This replaces `unknown_node_validation_valid` and `unknown_node_run_code`.",
+      "scenario": [
+        {
+          "call": "Graph()",
+          "as": "graph"
+        },
+        {
+          "call": "graph.add_node",
+          "args": [
+            "plan",
+            "$fn:plan_step"
+          ]
+        },
+        {
+          "call": "graph.add_node",
+          "args": [
+            "book",
+            "$fn:plan_step"
+          ]
+        },
+        {
+          "call": "graph.add_edge",
+          "args": [
+            "plan",
+            "book"
+          ]
+        },
+        {
+          "call": "graph.validate",
+          "observe": "valid"
+        },
+        {
+          "call": "Workflow('trip-1').run_graph",
+          "args": [
+            "$ref:graph",
+            {
+              "city": "Oslo"
+            }
+          ]
+        },
+        {
+          "call": "Graph() with edge plan -> missing",
+          "observe": "validate and run_graph refusals"
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "workflow_run_graph_results": {
+          "valid": true,
+          "nodes_called": [
+            "plan",
+            "book"
+          ],
+          "final_state": {
+            "city": "Oslo",
+            "days": 3
+          },
+          "run_graph_parameter_is_graph": true,
+          "validate_graph_on_workflow": false,
+          "build_is_public": false,
+          "unknown_node_error": {
+            "code": "invalid_argument",
+            "names_node": true
+          }
+        }
+      }
+    },
+    {
+      "id": "eval_run_object_records_and_finishes",
+      "kind": "basic",
+      "temperature": null,
+      "description": "A prepared evaluation run is an object: Evaluation.prepare_run(cases) returns an EvalRun that holds Rust's run handle, EvalRun.record_case(agent_result) records the next case of the run against its expectations, and EvalRun.finish() ends the run and returns the aggregate; the caller never names a run_handle. Operations in order: eval.run.prepare, eval.run.record_case, eval.run.finish, then the handle is released (close).",
+      "operation_sequence": [
+        {
+          "key": "run",
+          "operation": "eval.run.prepare",
+          "payload": {
+            "cases": [
+              {
+                "id": "sum",
+                "input": "2+2",
+                "expected_output_contains": "4"
+              }
+            ]
+          },
+          "fields": [
+            "claimed"
+          ]
+        },
+        {
+          "key": "record",
+          "operation": "eval.run.record_case",
+          "payload": {
+            "run_handle": "$ref:run.run_handle",
+            "case": {
+              "id": "sum",
+              "input": "2+2",
+              "expected_output_contains": "4"
+            },
+            "agent_result": {
+              "content": "4",
+              "history": [],
+              "total_tokens": 2,
+              "total_cost_usd": 0.0
+            },
+            "duration_ms": 1.0
+          },
+          "fields": [
+            "id",
+            "result.passed"
+          ]
+        },
+        {
+          "key": "finish",
+          "operation": "eval.run.finish",
+          "payload": {
+            "run_handle": "$ref:run.run_handle",
+            "cases": [
+              {
+                "id": "sum",
+                "input": "2+2",
+                "expected_output_contains": "4"
+              }
+            ],
+            "captures": [
+              {
+                "id": "sum",
+                "observed": {
+                  "content": "4",
+                  "history": [],
+                  "duration_ms": 1.0,
+                  "total_tokens": 2,
+                  "total_cost_usd": 0.0
+                }
+              }
+            ]
+          },
+          "fields": [
+            "finished",
+            "status",
+            "result.total",
+            "result.passed",
+            "result.failed"
+          ]
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "run": {
+            "claimed": false
+          },
+          "record": {
+            "id": "sum",
+            "result.passed": true
+          },
+          "finish": {
+            "finished": true,
+            "status": "completed",
+            "result.total": 1,
+            "result.passed": 1,
+            "result.failed": 0
+          }
+        }
+      },
+      "sdk_form": "In the SDKs the same sequence is run = Evaluation.prepare_run(cases); run.record_case(agent_result); run.finish(). `record_case` and `finish` carry no run_handle member in the SDK's signature, and `EvalRun` is the only type that holds it."
+    },
+    {
+      "id": "stream_result_before_end_fails",
+      "kind": "stream_result_early",
+      "temperature": null,
+      "description": "AgentStream.result() returns the AgentRunResponse of a finished stream and fails with stream_not_finished before the end: no event pulled yet, and after some events but before `done`. It never returns an empty value. After the last event (`done`) it returns the response, and a second call returns the same response. A stream that was closed early fails with stream_closed. Same code and error type in every SDK. The stream is opened from the case's `agent_definition`, whose mock model answers with a tool call and then text, so more than one event precedes `done`.",
+      "agent_definition": {
+        "name": "assistant",
+        "tools": [
+          {
+            "name": "get_weather",
+            "description": "Current weather for a city.",
+            "parameters": "city: string",
+            "result": "Sunny in x"
+          }
+        ]
+      },
+      "user_prompt": "hello",
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 2,
+        "stream_result_early_results": {
+          "before_first_pull": {
+            "code": "stream_not_finished",
+            "error_type": "StreamNotFinished"
+          },
+          "after_first_event": {
+            "code": "stream_not_finished",
+            "error_type": "StreamNotFinished"
+          },
+          "after_done": {
+            "content": "ok"
+          },
+          "second_call_equal": true,
+          "closed_early": {
+            "code": "stream_closed",
+            "error_type": "StreamClosed"
+          }
+        }
+      }
+    },
+    {
+      "id": "bytes_round_trip",
+      "kind": "basic",
+      "temperature": null,
+      "description": "Binary members are `bytes`, base64 on the wire: BlobTable.store(text, data=...) takes data as base64 and BlobTable.get returns it as base64 in `data` with `text` null for bytes that are not UTF-8. The SDKs show the member as their byte type (bytes, Uint8Array, []byte, byte[], Vec<u8>), so the bytes 0x00 0xff 0xfe round trip unchanged. A `data` string that is not valid base64 is refused with invalid_argument naming `data`.",
+      "operation_sequence": [
+        {
+          "key": "blobs",
+          "operation": "data.blob.create",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "stored",
+          "operation": "data.blob.store",
+          "payload": {
+            "handle": "$ref:blobs.handle",
+            "data": "AP/+"
+          },
+          "record": false
+        },
+        {
+          "key": "fetched",
+          "operation": "data.blob.get",
+          "payload": {
+            "handle": "$ref:blobs.handle",
+            "reference": "$ref:stored.reference"
+          },
+          "fields": [
+            "data",
+            "text"
+          ]
+        },
+        {
+          "key": "invalid",
+          "operation": "data.blob.store",
+          "payload": {
+            "handle": "$ref:blobs.handle",
+            "data": "not base64!"
+          },
+          "expect_error": "data"
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "fetched": {
+            "data": "AP/+"
+          },
+          "invalid": {
+            "error_contains": "data",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          }
+        }
+      }
+    },
+    {
+      "id": "optional_function_is_named_option",
+      "kind": "optional_function_option",
+      "temperature": null,
+      "description": "An optional function (`engine`, `fallback`, `status_lookup`) and `cancellation` are named options of the call, never a placeholder in a later position and never sent to Rust: a call that omits them works, a call that gives one uses it and Rust's request carries no trace of it. Observations: (1) Agent.run(prompt) with no options; (2) Agent.run(prompt, cancellation=c) with a Cancellation that is never cancelled; (3) the same call with a Cancellation cancelled before the call, which ends with stream_cancelled; (4) a call with an optional function option (the case's host function), which the host function receives; `host_members_sent_to_rust` lists the host-side members (`cancellation`, optional functions) found in the agent.run request Rust received, read from Rust's trace.",
+      "agent_definition": {
+        "name": "assistant"
+      },
+      "user_prompt": "hello",
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "optional_function_option_results": {
+          "without_options": {
+            "content": "ok"
+          },
+          "with_uncancelled": {
+            "content": "ok"
+          },
+          "with_cancelled": {
+            "code": "stream_cancelled"
+          },
+          "function_option_invoked": true,
+          "host_members_sent_to_rust": []
+        }
+      }
+    },
+    {
+      "id": "value_first_use_error_names_member",
+      "kind": "first_use_error",
+      "temperature": null,
+      "description": "An object is a value until its first use (rule 19): construction cannot fail, and a bad member is reported by the first call, as Rust's invalid_argument, with a message that names the member: DocumentIndex() without `source` fails on search() with a message that names `source`; Sandbox(root_dir=<a file, not a directory>) fails on the first write with one that names `root_dir`. The construction itself returns a value in all six SDKs (no exception, no error result), and Agent.validate() reports the same refusal early for an agent.",
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "scenario": [
+        {
+          "call": "DocumentIndex()",
+          "observe": "constructed"
+        },
+        {
+          "call": "index.search",
+          "args": [
+            "install"
+          ],
+          "observe": "error"
+        },
+        {
+          "call": "Sandbox(root_dir=$case:storage_path/not-a-directory)",
+          "observe": "constructed",
+          "setup": "a regular file at that path"
+        },
+        {
+          "call": "sandbox.write_file",
+          "args": [
+            "a.txt",
+            "x"
+          ],
+          "observe": "error"
+        },
+        {
+          "call": "Agent(model=\"openai:gpt-4o\", model_config=...).validate",
+          "observe": "error"
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "first_use_error_results": {
+          "document_index": {
+            "constructed": true,
+            "code": "invalid_argument",
+            "message_names": "source"
+          },
+          "sandbox": {
+            "constructed": true,
+            "code": "invalid_argument",
+            "message_names": "root_dir"
+          },
+          "agent_validate": {
+            "code": "invalid_argument",
+            "message_names": "model_config"
           }
         }
       }

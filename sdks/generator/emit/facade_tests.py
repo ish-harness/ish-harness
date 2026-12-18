@@ -73,69 +73,54 @@ def python(description: dict) -> str:
 
 
 def typescript(description: dict) -> str:
-    import typescript_util
-
-    entries, handled = [], []
-    for name, mode, options in plan(description):
-        extra = ", {}" if options else ""
-        call = {"attach": f"ish.{name}.attach(client, HANDLE{extra})", "borrow": f"ish.{name}.borrow(client, HANDLE{extra})", "new": f"new ish.{name}(client{extra})"}[mode]
-        entries.append(f"  {name}: (client) => {call},\n")
-        if mode != "new":
-            handled.append(f'"{name}"')
+    """Every public class that can be built without arguments constructs, lazily, without touching the native library."""
+    names = [n for n, c in description["classes"].items()
+             if c["constructible"] and not c["internal"] and c["top_level"] and c["kind"] in ("handle", "value")
+             and not any(m.get("positional") for m in c.get("members", []))]
     return (f"// {BANNER}\n"
-            "// Every facade class the SDK description defines constructs over an open client.\n"
-            'import assert from "node:assert/strict";\nimport { test } from "node:test";\n'
-            'import * as ish from "../dist/index.js";\nimport { open } from "./support.mjs";\n\n'
-            f'const HANDLE = "{HANDLE}";\n\n'
-            "const facades = {\n" + "".join(entries) + "};\n\n"
-            f"const handled = new Set([{', '.join(handled)}]);\n\n"
-            f"const properties = {json.dumps({n: [typescript_util.camel(p) for p in ps] for n, ps in properties(description).items()})};\n\n"
-            "for (const [name, build] of Object.entries(facades)) {\n"
-            "  test(`${name} constructs over an open client`, () => {\n"
-            "    const client = open();\n"
-            "    try {\n"
-            "      const facade = build(client);\n"
-            "      assert.ok(facade instanceof ish[name], `${name} is not an instance of its class`);\n"
-            "      if (handled.has(name)) assert.equal(facade.handleId(), HANDLE);\n"
-            "      for (const property of properties[name] ?? []) assert.equal(facade[property](), undefined, `${name}.${property} is not absent for a handle that was not created`);\n"
-            "    } finally {\n"
-            "      client.close();\n"
-            "    }\n"
+            "// Every public class built without arguments constructs: an object is a value with a lazy handle, so construction never fails.\n"
+            'import assert from "node:assert/strict";\nimport { test } from "node:test";\nimport * as ish from "../dist/index.js";\n\n'
+            f"const classes = {json.dumps(sorted(names))};\n\n"
+            "for (const name of classes) {\n"
+            "  test(`${name} constructs without the native library`, () => {\n"
+            "    const object = new ish[name]();\n"
+            "    assert.ok(object instanceof ish[name], `${name} is not an instance of its class`);\n"
             "  });\n"
             "}\n")
 
 
 def go(description: dict) -> str:
-    import go_util
-
+    """0.2.0 has no client to construct a class over: every public class is a value built from its members, and a handle class makes its handle
+    on first use. One case per public class: the zero value builds with no call into Rust, and a handle class that never made its handle closes
+    as a no-op, twice (the closest property to the old facade test's "absent for a handle that was not created")."""
     entries = []
-    for name, mode, options in plan(description):
-        extra = f", ish.{name}Options{{}}" if options else ""
-        call = {"attach": f"ish.{name}{{}}.Attach(client, handle{extra})", "borrow": f"ish.{name}{{}}.Borrow(client, handle{extra})", "new": f"ish.New{name}(client{extra})"}[mode]
-        entries.append(f'\t\t{{"{name}", {"true" if mode != "new" else "false"}, func(client ish.IshClient, handle string) any {{ return {call} }}}},\n')
+    for c in description["classes"].values():
+        n = c["name"]
+        if c.get("internal") or n in ("AsyncTool", "AsyncSubagent", "AgentStream"):
+            continue
+        if c["kind"] == "static":
+            subject = f"ish.{n}"
+        elif c["kind"] == "value" and (c.get("creator") or {}).get("kind") != "borrowed":
+            subject = f"ish.{n}{{}}"
+        else:
+            subject = f"&ish.{n}{{}}"
+        closes = "true" if c["kind"] == "handle" and c.get("close") else "false"
+        entries.append(f'\t\t{{"{n}", {closes}, func() any {{ return {subject} }}}},\n')
     return (f"// {BANNER}\n\n"
             "package tests\n\n"
-            'import (\n\t"reflect"\n\t"testing"\n\n\t"github.com/ish-harness/ish-harness/sdks/go/ish"\n)\n\n'
-            "// The properties of each facade class: every one is nil for a handle that was not created.\n"
-            "var properties = map[string][]string{\n" + "".join(f'\t"{n}": {{{", ".join(json.dumps(go_util.pascal_words(p)) for p in ps)}}},\n' for n, ps in properties(description).items()) + "}\n\n"
-            "// Every facade class the SDK description defines constructs over an open client.\n"
-            "func TestEveryFacadeClassConstructs(t *testing.T) {\n"
-            f'\tconst handle = "{HANDLE}"\n'
-            "\tcases := []struct {\n\t\tname    string\n\t\thandled bool\n\t\tbuild   func(ish.IshClient, string) any\n\t}{\n" + "".join(entries) + "\t}\n"
+            'import (\n\t"testing"\n\n\t"github.com/ish-harness/ish-harness/sdks/go/ish"\n)\n\n'
+            "// Every public class the SDK description defines builds as a value from its members alone, with no call into Rust; a handle class makes\n"
+            "// its handle on first use, so closing one that never made it does nothing, however often.\n"
+            "func TestEveryClassBuildsAsAValue(t *testing.T) {\n"
+            "\tcases := []struct {\n\t\tname   string\n\t\tcloses bool\n\t\tbuild  func() any\n\t}{\n" + "".join(entries) + "\t}\n"
             "\tfor _, c := range cases {\n"
             "\t\tt.Run(c.name, func(t *testing.T) {\n"
-            "\t\t\tclient, err := ish.NewIshClient(ish.ClientOptions{})\n"
-            "\t\t\tif err != nil {\n\t\t\t\tt.Fatal(err)\n\t\t\t}\n"
-            "\t\t\tdefer func() {\n\t\t\t\tif err := client.Close(); err != nil {\n\t\t\t\t\tt.Fatal(err)\n\t\t\t\t}\n\t\t\t}()\n"
-            "\t\t\tfacade := c.build(client, handle)\n"
-            "\t\t\tif facade == nil {\n\t\t\t\tt.Fatalf(\"%s did not construct\", c.name)\n\t\t\t}\n"
-            "\t\t\tfor _, property := range properties[c.name] {\n"
-            "\t\t\t\tif got := reflect.ValueOf(facade).MethodByName(property).Call(nil)[0]; !got.IsNil() {\n\t\t\t\t\tt.Fatalf(\"%s.%s = %v, want absent for a handle that was not created\", c.name, property, got)\n\t\t\t\t}\n\t\t\t}\n"
-            "\t\t\tif !c.handled {\n\t\t\t\treturn\n\t\t\t}\n"
-            "\t\t\tbound, ok := facade.(interface{ HandleID() (string, error) })\n"
-            "\t\t\tif !ok {\n\t\t\t\tt.Fatalf(\"%s has no HandleID\", c.name)\n\t\t\t}\n"
-            "\t\t\tgot, err := bound.HandleID()\n"
-            "\t\t\tif err != nil || got != handle {\n\t\t\t\tt.Fatalf(\"%s handle = %q, %v; want %q\", c.name, got, err, handle)\n\t\t\t}\n"
+            "\t\t\tobject := c.build()\n"
+            "\t\t\tif object == nil {\n\t\t\t\tt.Fatalf(\"%s did not build\", c.name)\n\t\t\t}\n"
+            "\t\t\tif !c.closes {\n\t\t\t\treturn\n\t\t\t}\n"
+            "\t\t\tcloser, ok := object.(interface{ Close() error })\n"
+            "\t\t\tif !ok {\n\t\t\t\tt.Fatalf(\"%s has no Close\", c.name)\n\t\t\t}\n"
+            "\t\t\tfor range 2 {\n\t\t\t\tif err := closer.Close(); err != nil {\n\t\t\t\t\tt.Fatalf(\"%s: closing a handle that was never made = %v, want nil\", c.name, err)\n\t\t\t\t}\n\t\t\t}\n"
             "\t\t})\n\t}\n}\n")
 
 
@@ -161,50 +146,53 @@ def csharp(description: dict) -> str:
             f'    private const string Handle = "{HANDLE}";\n\n' + "\n".join(tests) + "}\n")
 
 
-def java(description: dict) -> str:
-    import java_util
+def rust(emitter, description: dict) -> str:
+    """One test per public class: build it from placeholder arguments (no Rust call is made: rule 19), clone it and release it."""
+    from rust_util import FUNCTIONS
+
+    def placeholder(p: dict, depth: int = 0) -> str:
+        kind = p["kind"]
+        if kind in ("tools", "subagents"):
+            return f"Vec::<{p['item']}>::new()"
+        if kind == "function":
+            return {"tool": "|_: serde_json::Map<String, serde_json::Value>, _: Cancellation| Ok(serde_json::Value::Null)"}.get(p["signature"], "Default::default()")
+        handle = p.get("handle")
+        if handle:
+            sub = description["classes"][handle["class"]]
+            return f"{construct(sub, depth + 1)}" if not handle.get("list") else f"Vec::<{handle['class']}>::new()"
+        t = p["type"]
+        k = t["k"]
+        if k == "string":
+            return '"x"'
+        if k == "list":
+            return f"Vec::<{emitter.rty(t['of'])}>::new()"
+        if k == "map":
+            return f"std::collections::BTreeMap::<String, {emitter.rty(t['of'])}>::new()"
+        return f"{emitter.rty(t)}::default()"
+
+    def construct(c: dict, depth: int = 0) -> str:
+        if depth > 3:
+            raise SystemExit(f"{c['name']}: placeholder construction is too deep")
+        args = []
+        for m in c.get("members", []):
+            if not m.get("positional"):
+                continue
+            host = m.get("host") or {}
+            q = {"kind": host["kind"], "item": host.get("item"), **m} if host.get("kind") in ("tools", "subagents") else \
+                {"kind": "function", "signature": host["signature"], **m} if host.get("kind") == "function" else {"kind": "member", **m}
+            args.append(placeholder(q, depth))
+        return f"{c['name']}::new({', '.join(args)})"
 
     tests = []
-    for name, mode, options in plan(description):
-        extra = f", new {name}Options()" if options else ""
-        call = {"attach": f"{name}.attach(client, HANDLE{extra})", "borrow": f"{name}.borrow(client, HANDLE{extra})", "new": f"new {name}(client{extra})"}[mode]
-        check = "      assertEquals(HANDLE, facade.handleId());\n" if mode != "new" else ""
-        for prop in properties(description).get(name, []):
-            check += f"      assertNull(facade.{java_util.getter(java_util.ident(prop))}());\n"
-        tests.append(f"  @Test\n  void construct{name}() {{\n"
-                     "    IshClient client = IshClient.open(new ClientOptions());\n"
-                     "    try {\n"
-                     f"      {name} facade = {call};\n"
-                     f"      assertNotNull(facade);\n{check}"
-                     "    } finally {\n      client.close();\n    }\n  }\n")
+    for c in description["classes"].values():
+        if c.get("internal") or c["kind"] in ("static", "stream") or c["name"] in ("Agent",) or c.get("extends"):
+            continue
+        close = "    object.close().unwrap();\n" if c["kind"] == "handle" and c.get("close") else ""
+        tests.append(f"#[test]\nfn {snake(c['name'])}_constructs_without_calling_rust() {{\n"
+                     f"    let object = {construct(c)};\n    let copy = object.clone();\n    let _: &{c['name']} = &copy;\n{close}}}\n")
     return (f"// {BANNER}\n"
-            "package io.github.ishharness;\n\n"
-            "import static org.junit.jupiter.api.Assertions.assertEquals;\nimport static org.junit.jupiter.api.Assertions.assertNotNull;\nimport static org.junit.jupiter.api.Assertions.assertNull;\n\n"
-            "import org.junit.jupiter.api.Test;\n\n"
-            "/** Every facade class the SDK description defines constructs over an open client. */\n"
-            "class GeneratedFacadeTest {\n"
-            f'  private static final String HANDLE = "{HANDLE}";\n\n' + "\n".join(tests) + "}\n")
-
-
-def rust(description: dict) -> str:
-    import rust_util
-
-    tests = []
-    for name, mode, options in plan(description):
-        extra = f", {name}Options::default()" if options else ""
-        call = {"attach": f"{name}::attach(&client, HANDLE{extra})", "borrow": f"{name}::borrow(&client, HANDLE{extra})", "new": f"{name}::new(&client{extra})"}[mode]
-        check = "    assert_eq!(facade.handle_id().unwrap(), HANDLE);\n" if mode != "new" else ""
-        for prop in properties(description).get(name, []):
-            check += f"    assert!(facade.{rust_util.ident(prop)}().is_none());\n"
-        tests.append(f"#[test]\nfn {snake(name)}_constructs() {{\n"
-                     "    let client = IshClient::open(ClientOptions::default()).unwrap();\n"
-                     f"    let facade = {call};\n"
-                     f"    let _: &{name} = &facade;\n{check}"
-                     "    client.close().unwrap();\n}\n")
-    return (f"// {BANNER}\n"
-            "//! Every facade class the SDK description defines constructs over an open client.\n\n"
-            "use ish_harness::*;\n\n"
-            f'const HANDLE: &str = "{HANDLE}";\n\n' + "\n".join(tests))
+            "//! Every class the SDK description defines constructs from its positional members alone: no call crosses into Rust.\n\n"
+            "use ish_harness::*;\n\n" + "\n".join(tests))
 
 
 # ---- every variant of every union decodes to itself ----
@@ -273,9 +261,10 @@ def go_unions(description: dict) -> str:
     rows = "".join(f"\t\t{{{json.dumps(n)}, {json.dumps(v)}, {json.dumps(text)}, func(raw []byte) (any, error) {{ return decode{n}(raw) }}, func(value any) bool {{ _, ok := value.({v}); return ok }}}},\n"
                    for n, v, text in union_cases(description))
     return (f"// {BANNER}\n\n"
-            "package ish\n\nimport \"testing\"\n\n"
-            "// Every variant of every union decodes to its own variant, whatever order the variants are tried in.\n"
+            "package types\n\nimport (\n\t\"testing\"\n\n\t\"github.com/ish-harness/ish-harness/sdks/go/internal/core\"\n)\n\n"
+            "// Every variant of every union decodes to its own variant, whatever order the variants are tried in (Rust names the variant: the library is loaded).\n"
             "func TestEveryUnionVariantDecodesToItself(t *testing.T) {\n"
+            "\tif err := core.LoadNative(); err != nil {\n\t\tt.Fatal(err)\n\t}\n"
             "\tcases := []struct {\n\t\tunion, variant, text string\n\t\tdecode               func([]byte) (any, error)\n\t\tis                   func(any) bool\n\t}{\n" + rows + "\t}\n"
             "\tfor _, c := range cases {\n\t\tt.Run(c.union+\"/\"+c.variant, func(t *testing.T) {\n"
             "\t\t\tvalue, err := c.decode([]byte(c.text))\n\t\t\tif err != nil {\n\t\t\t\tt.Fatal(err)\n\t\t\t}\n"
@@ -294,18 +283,6 @@ def csharp_unions(description: dict) -> str:
             "public static class GeneratedUnionTests\n{\n" + tests.rstrip() + "\n}\n")
 
 
-def java_unions(description: dict) -> str:
-    import json
-    tests = "".join(f"  @Test\n  void {n}{v}DecodesToItself() {{\n"
-                    f"    assertInstanceOf({v}.class, Unions.decode{n}(Json.parse({json.dumps(text)})));\n  }}\n\n"
-                    for n, v, text in union_cases(description))
-    return (f"// {BANNER}\n"
-            "package io.github.ishharness;\n\n"
-            "import static org.junit.jupiter.api.Assertions.assertInstanceOf;\n\nimport org.junit.jupiter.api.Test;\n\n"
-            "/** Every variant of every union decodes to its own variant, whatever order the variants are tried in. */\n"
-            "class GeneratedUnionTest {\n" + tests.rstrip() + "\n}\n")
-
-
 def rust_unions(description: dict) -> str:
     import json
     tests = []
@@ -315,32 +292,35 @@ def rust_unions(description: dict) -> str:
                      f"    assert!(matches!(value, {n}::{v}(_)), \"{n} decoded as {{value:?}}\");\n}}\n")
     return (f"// {BANNER}\n"
             "//! Every variant of every union decodes to its own variant, whatever order the variants are tried in.\n\n"
-            "use ish_harness::*;\n\n" + "\n".join(tests))
+            "use ish_harness::types::*;\n\n" + "\n".join(tests))
 
 
 def go_numbers() -> str:
+    """The codec of the internal layer (internal/core: DecodeInto, Encode, DecodeAs), raising through the public errors package."""
     return (f"// {BANNER}\n\n"
-            "package ish\n\nimport (\n\t\"encoding/json\"\n\t\"errors\"\n\t\"testing\"\n)\n\n"
+            "package ish_test\n\nimport (\n\t\"encoding/json\"\n\t\"errors\"\n\t\"testing\"\n\n"
+            "\t\"github.com/ish-harness/ish-harness/sdks/go/internal/core\"\n\tisherrors \"github.com/ish-harness/ish-harness/sdks/go/ish/errors\"\n"
+            "\t\"github.com/ish-harness/ish-harness/sdks/go/ish/types\"\n)\n\n"
             "// A number an untyped value holds keeps its exact value (an integer is an int64, a fraction a float64); a typed member keeps its declared type.\n"
             "func TestHostValuesCarryPlainNumbers(t *testing.T) {\n"
             "\tvar arguments any\n"
-            "\tif err := decodeInto([]byte(`{\"n\":1,\"f\":1.5,\"list\":[2,{\"deep\":3}]}`), &arguments); err != nil {\n\t\tt.Fatal(err)\n\t}\n"
+            "\tif err := core.DecodeInto([]byte(`{\"n\":1,\"f\":1.5,\"list\":[2,{\"deep\":3}]}`), &arguments); err != nil {\n\t\tt.Fatal(err)\n\t}\n"
             "\tmembers := arguments.(map[string]any)\n"
             "\tlist := members[\"list\"].([]any)\n"
             "\tfor name, want := range map[string]any{\"n\": int64(1), \"f\": 1.5} {\n"
             "\t\tif got := members[name]; got != want {\n\t\t\tt.Fatalf(\"%s = %#v, want %#v\", name, got, want)\n\t\t}\n\t}\n"
             "\tif list[0] != int64(2) || list[1].(map[string]any)[\"deep\"] != int64(3) {\n\t\tt.Fatalf(\"nested numbers = %#v\", list)\n\t}\n"
             "\tvar typed struct {\n\t\tCount int64 `json:\"count\"`\n\t\tRatio float64 `json:\"ratio\"`\n\t}\n"
-            "\tif err := decodeInto([]byte(`{\"count\":7,\"ratio\":0.5}`), &typed); err != nil || typed.Count != 7 || typed.Ratio != 0.5 {\n\t\tt.Fatalf(\"typed members = %#v, %v\", typed, err)\n\t}\n}\n\n"
+            "\tif err := core.DecodeInto([]byte(`{\"count\":7,\"ratio\":0.5}`), &typed); err != nil || typed.Count != 7 || typed.Ratio != 0.5 {\n\t\tt.Fatalf(\"typed members = %#v, %v\", typed, err)\n\t}\n}\n\n"
             "// A whole float keeps its fraction part (150.0), so Rust reads a float; an integer stays an integer.\n"
             "func TestWholeFloatsKeepTheirFractionPart(t *testing.T) {\n"
-            "\ttext, err := encode(map[string]any{\"whole\": 150.0, \"fraction\": 1.5, \"integer\": int64(150), \"list\": []any{-2.0}, \"typed\": ptr(3.0), \"exact\": json.Number(\"8\")})\n"
+            "\ttext, err := core.Encode(map[string]any{\"whole\": 150.0, \"fraction\": 1.5, \"integer\": int64(150), \"list\": []any{-2.0}, \"typed\": core.Ptr(3.0), \"exact\": json.Number(\"8\")})\n"
             "\tif err != nil || text != `{\"exact\":8,\"fraction\":1.5,\"integer\":150,\"list\":[-2.0],\"typed\":3.0,\"whole\":150.0}` {\n\t\tt.Fatalf(\"encoded numbers = %s, %v\", text, err)\n\t}\n}\n\n"
             "// JSON null is not a closed struct response: Rust's decode_failed, as in every SDK; an empty object is.\n"
             "func TestANullAnswerIsNotAStructResponse(t *testing.T) {\n"
-            "\tvar raised *Error\n"
-            "\tif _, err := decodeAs[A2aClearResponse]([]byte(\"null\")); !errors.As(err, &raised) || raised.Code() == nil || *raised.Code() != \"decode_failed\" {\n\t\tt.Fatalf(\"null = %v\", err)\n\t}\n"
-            "\tif _, err := decodeAs[A2aClearResponse]([]byte(\"{}\")); err != nil {\n\t\tt.Fatalf(\"{} = %v\", err)\n\t}\n}\n")
+            "\tvar raised *isherrors.Error\n"
+            "\tif _, err := core.DecodeAs[types.A2aClearResponse]([]byte(\"null\")); !errors.As(err, &raised) || raised.Code() == nil || *raised.Code() != \"decode_failed\" {\n\t\tt.Fatalf(\"null = %v\", err)\n\t}\n"
+            "\tif _, err := core.DecodeAs[types.A2aClearResponse]([]byte(\"{}\")); err != nil {\n\t\tt.Fatalf(\"{} = %v\", err)\n\t}\n}\n")
 
 
 # ---- a value one call returns is the value another call takes, with no conversion ----
@@ -392,86 +372,55 @@ def python_values() -> str:
 def typescript_values() -> str:
     return (f"// {BANNER}\n"
             "// A value one call returns is a value another call takes, with no conversion.\n"
-            'import assert from "node:assert/strict";\nimport { test } from "node:test";\nimport * as ish from "../dist/index.js";\nimport { handlers, open } from "./support.mjs";\n\n'
-            'test("returned tool descriptors are request descriptors", () => {\n  const client = open();\n  try {\n'
-            '    const first = client.toolFromDescriptors({ descriptors: [{ name: "t", description: "d", parameters: {} }] });\n'
-            "    const again = client.toolFromDescriptors({ descriptors: first.tools });\n"
-            '    assert.deepEqual(again.tools.map((tool) => tool.name), ["t"]);\n  } finally {\n    client.close();\n  }\n});\n\n'
-            'test("a built graph is a request graph", () => {\n  const client = open();\n  try {\n'
-            '    const { handle } = client.workflowGraphCreate({ entry: "a" });\n'
-            '    client.workflowGraphAddNode({ handle, node: { id: "a", handler: "h" } });\n'
-            '    client.workflowGraphAddEdge({ handle, from: "a", to: "END" });\n'
-            "    const built = client.workflowGraphBuild({ handle });\n"
-            "    const checked = client.workflowGraphValidate({ graph: built.graph, registered_handlers: built.handlers });\n"
-            "    assert.equal(checked.valid, true);\n  } finally {\n    client.close();\n  }\n});\n\n"
-            'test("a handler returns typed values", () => {\n  const client = open();\n  try {\n'
-            "    const seen = [];\n"
-            '    const model = ish.ModelHandler.blocking((request) => {\n'
-            '      const results = (request.messages ?? []).filter((message) => message.role === "tool").map((message) => String(message.content));\n'
-            "      if (results.length === 0) {\n"
-            '        return { tool_calls: [{ id: "1", name: "event", arguments: {} }, { id: "2", name: "record", arguments: {} }] };\n'
-            "      }\n"
-            "      seen.push(...results);\n"
-            '      return { content: "done" };\n    });\n'
-            "    const tool = (name, value) => ({ descriptor: { name, description: name, parameters: {} }, handler: ish.ToolHandler.blocking(() => value) });\n"
-            '    /** @type {import("../dist/index.js").StreamEvent} */\n'
-            '    const event = { event_type: "token", data: { text: "hi" } };\n'
-            '    /** @type {import("../dist/index.js").StorageRecord} */\n'
-            "    const record = { revision: 3 };\n"
-            '    const response = client.agentRun({ user_prompt: "go" }, handlers({ model, tools: [tool("event", event), tool("record", record)] }));\n'
-            '    assert.equal(response.content, "done");\n'
-            '    assert.ok(seen.some((result) => result.includes("event_type") && result.includes("token")), String(seen));\n'
-            '    assert.ok(seen.some((result) => result.includes("revision")), String(seen));\n'
-            "  } finally {\n    client.close();\n  }\n});\n\n"
-            'test("a null member of a typed value is unset, and null inside untyped JSON is kept", async () => {\n'
-            '  const { unsetNulls } = await import("../dist/runtime.js");\n'
-            '  const wire = unsetNulls({ name: null, description: "d", parameters: { default: null }, extra_member: null }, ["s", "ToolDescriptor"]);\n'
-            '  assert.deepEqual(wire, { description: "d", parameters: { default: null }, extra_member: null });\n'
-            "});\n")
+            'import assert from "node:assert/strict";\nimport { test } from "node:test";\nimport * as ish from "../dist/index.js";\n\n'
+            'test("a Tool is a value: its fields are what it was built with", () => {\n'
+            '  const tool = new ish.Tool("t", "d", { type: "object" }, (args) => args);\n'
+            '  assert.deepEqual([tool.name, tool.description], ["t", "d"]);\n'
+            '  assert.deepEqual(new ish.AsyncTool("t", "d", {}, async (args) => args).parameters, {});\n});\n')
 
 
 def go_values() -> str:
+    """0.2.0 has no tool.from_descriptors or workflow.graph.build on its surface: the flows kept are the ones a user writes. The handlers
+    Graph.AddNode registers are the ones Graph.Validate checks (the class fills registered_handlers), and the history Agent.Run returns goes
+    into the next run's options; each is one type, so no JSON round trip stands between."""
     return (f"// {BANNER}\n\n"
-            "package tests\n\nimport (\n\t\"strings\"\n\t\"testing\"\n\n\t\"github.com/ish-harness/ish-harness/sdks/go/ish\"\n)\n\n"
-            "func ptr[T any](v T) *T { return &v }\n\n// A value one call returns is a value another call takes, with no conversion.\n"
+            "package tests\n\nimport (\n\t\"strings\"\n\t\"testing\"\n\n\t\"github.com/ish-harness/ish-harness/sdks/go/ish\"\n\t\"github.com/ish-harness/ish-harness/sdks/go/ish/types\"\n)\n\n"
+            "// A value one call returns is a value another call takes, with no conversion.\n"
             "func TestReturnedValuesAreRequestValues(t *testing.T) {\n"
-            "\tclient, err := ish.NewIshClient(ish.ClientOptions{})\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n\tdefer client.Close()\n"
-            "\tname, desc, entry, id, handler := \"t\", \"d\", \"a\", \"a\", \"h\"\n"
-            "\tfirst, err := client.ToolFromDescriptors(ish.ToolFromDescriptorsRequest{Descriptors: []ish.ToolDescriptor{{Name: &name, Description: &desc, Parameters: map[string]any{}}}})\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n"
-            "\tagain, err := client.ToolFromDescriptors(ish.ToolFromDescriptorsRequest{Descriptors: first.Tools})\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n"
-            "\tif len(again.Tools) != 1 || again.Tools[0].Name == nil || *again.Tools[0].Name != \"t\" {\n\t\tt.Fatalf(\"tools = %#v\", again.Tools)\n\t}\n"
-            "\tcreated, err := client.WorkflowGraphCreate(ish.WorkflowGraphCreateRequest{Entry: &entry})\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n"
-            "\tif _, err := client.WorkflowGraphAddNode(ish.WorkflowGraphAddNodeRequest{Handle: created.Handle, Node: &ish.GraphNode{Id: &id, Handler: &handler}}); err != nil {\n\t\tt.Fatal(err)\n\t}\n"
-            "\tto := \"END\"\n"
-            "\tif _, err := client.WorkflowGraphAddEdge(ish.WorkflowGraphAddEdgeRequest{Handle: created.Handle, From: &entry, To: &to}); err != nil {\n\t\tt.Fatal(err)\n\t}\n"
-            "\tbuilt, err := client.WorkflowGraphBuild(ish.WorkflowGraphBuildRequest{Handle: created.Handle})\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n"
-            "\tchecked, err := client.WorkflowGraphValidate(ish.WorkflowGraphValidateRequest{Graph: built.Graph, RegisteredHandlers: built.Handlers})\n\tif err != nil || checked.Valid == nil || !*checked.Valid {\n\t\tt.Fatalf(\"validate = %#v, %v\", checked, err)\n\t}\n}\n\n"
+            "\tgraph := &ish.Graph{Entry: \"a\"}\n\tdefer graph.Close()\n"
+            "\t_, err := graph.AddNode(\"a\", func(map[string]any, *ish.Cancellation) (any, error) { return map[string]any{}, nil })\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n"
+            "\tif _, err := graph.AddEdge(\"a\", \"END\"); err != nil {\n\t\tt.Fatal(err)\n\t}\n"
+            "\tchecked, err := graph.Validate()\n"
+            "\tif err != nil || !checked.Valid {\n\t\tt.Fatalf(\"validate = %#v, %v\", checked, err)\n\t}\n"
+            "\tvar seen []types.ChatMessage\n"
+            "\tagent := ish.Agent{ModelHandler: func(request types.HostModelRequest, _ *ish.ModelChunks) (types.ModelResponse, error) {\n"
+            "\t\tseen = request.Messages\n\t\treturn types.ModelResponse{Content: new(\"done\")}, nil\n\t}}\n"
+            "\tfirst, err := agent.Run(\"remember this\")\n\tif err != nil || len(first.History) == 0 {\n\t\tt.Fatalf(\"first run = %#v, %v\", first, err)\n\t}\n"
+            "\tsecond, err := agent.RunWith(\"and this\", types.AgentRunRequest{History: first.History})\n"
+            "\tif err != nil || second.Content != \"done\" {\n\t\tt.Fatalf(\"second run = %#v, %v\", second, err)\n\t}\n"
+            "\tvar contents []string\n\tfor _, message := range seen {\n\t\tif message.Content != nil {\n\t\t\tcontents = append(contents, *message.Content)\n\t\t}\n\t}\n"
+            "\tif joined := strings.Join(contents, \"\\n\"); !strings.Contains(joined, \"remember this\") || !strings.Contains(joined, \"and this\") {\n\t\tt.Fatalf(\"the second run's model saw %q\", joined)\n\t}\n}\n\n"
             "// A handler returns an SDK value (a StreamEvent, a StorageRecord) as it is.\n"
             "func TestAHandlerReturnsTypedValues(t *testing.T) {\n"
-            "\tclient, err := ish.NewIshClient(ish.ClientOptions{})\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n\tdefer client.Close()\n"
             "\tvar seen []string\n"
-            "\tmodel := ish.ModelHandler{}.Blocking(func(request ish.HostModelRequest, _ *ish.ModelChunks, _ *ish.Cancellation) (ish.ModelResponse, error) {\n"
+            "\tmodel := func(request types.HostModelRequest, _ *ish.ModelChunks) (types.ModelResponse, error) {\n"
             "\t\tvar results []string\n"
-            "\t\tfor _, message := range request.Messages {\n\t\t\tif message.Role != nil && *message.Role == \"tool\" && message.Content != nil {\n\t\t\t\tresults = append(results, *message.Content)\n\t\t\t}\n\t\t}\n"
+            "\t\tfor _, message := range request.Messages {\n\t\t\tif message.Role == \"tool\" && message.Content != nil {\n\t\t\t\tresults = append(results, *message.Content)\n\t\t\t}\n\t\t}\n"
             "\t\tif len(results) == 0 {\n"
-            "\t\t\treturn ish.ModelResponse{ToolCalls: []ish.ToolCall{{Id: ptr(\"1\"), Name: ptr(\"event\"), Arguments: map[string]any{}}, {Id: ptr(\"2\"), Name: ptr(\"record\"), Arguments: map[string]any{}}}}, nil\n\t\t}\n"
-            "\t\tseen = results\n\t\tcontent := \"done\"\n\t\treturn ish.ModelResponse{Content: &content}, nil\n\t})\n"
-            "\ttool := func(name string, value any) ish.HostTool {\n"
-            "\t\thandler := ish.ToolHandler{}.Blocking(func(string, any, *ish.Cancellation) (any, error) { return value, nil })\n\t\treturn ish.HostTool{\n\t\t\tDescriptor: &ish.ToolDescriptor{Name: &name, Description: &name, Parameters: map[string]any{}},\n"
-            "\t\t\tHandler: &handler,\n\t\t}\n\t}\n"
-            "\trevision := int64(3)\n"
-            "\thandlers := ish.AgentHandlers{Tools: []ish.HostTool{tool(\"event\", ish.StreamEvent{EventType: ptr(\"token\"), Data: map[string]any{\"text\": \"hi\"}}), tool(\"record\", ish.StorageRecord{Revision: &revision})}, Model: &model}\n"
-            "\tprompt := \"go\"\n"
-            "\tresponse, err := client.AgentRun(ish.AgentRunRequest{UserPrompt: &prompt}, handlers, nil)\n\tif err != nil || response.Content == nil || *response.Content != \"done\" {\n\t\tt.Fatalf(\"run = %#v, %v\", response, err)\n\t}\n"
+            "\t\t\treturn types.ModelResponse{ToolCalls: &[]types.ToolCall{{ID: \"1\", Name: \"event\", Arguments: map[string]any{}}, {ID: \"2\", Name: \"record\", Arguments: map[string]any{}}}}, nil\n\t\t}\n"
+            "\t\tseen = results\n\t\treturn types.ModelResponse{Content: new(\"done\")}, nil\n\t}\n"
+            "\ttool := func(name string, value any) ish.Tool {\n"
+            "\t\treturn ish.Tool{Name: &name, Description: &name, Run: func(map[string]any, *ish.Cancellation) (any, error) { return value, nil }}\n\t}\n"
+            "\tagent := ish.Agent{ModelHandler: model, Tools: []ish.Tool{tool(\"event\", ish.StreamEvent{EventType: \"token\", Data: map[string]any{\"text\": \"hi\"}}), tool(\"record\", types.StorageRecord{Revision: new(3)})}}\n"
+            "\tresponse, err := agent.Run(\"go\")\n\tif err != nil || response.Content != \"done\" {\n\t\tt.Fatalf(\"run = %#v, %v\", response, err)\n\t}\n"
             "\tjoined := strings.Join(seen, \"\\n\")\n"
             "\tif !strings.Contains(joined, \"event_type\") || !strings.Contains(joined, \"token\") || !strings.Contains(joined, \"revision\") {\n\t\tt.Fatalf(\"tool results = %q\", joined)\n\t}\n}\n\n"
             "// A whole float (150.0) is a float for Rust and comes back a float, not an integer.\n"
             "func TestAWholeFloatRoundTripsAsAFloat(t *testing.T) {\n"
-            "\tclient, err := ish.NewIshClient(ish.ClientOptions{})\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n\tdefer client.Close()\n"
-            "\tcreated, err := client.ContextCreate(ish.ContextCreateRequest{})\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n"
-            "\tif _, err := client.ContextSet(ish.ContextSetRequest{Handle: created.Handle, Key: ptr(\"k\"), Value: 150.0}); err != nil {\n\t\tt.Fatal(err)\n\t}\n"
-            "\tgot, err := client.ContextGet(ish.ContextGetRequest{Handle: created.Handle, Key: ptr(\"k\")})\n\tif err != nil || got.Entry == nil {\n\t\tt.Fatalf(\"get = %#v, %v\", got, err)\n\t}\n"
-            "\tif value, ok := got.Entry.Value.(float64); !ok || value != 150.0 {\n\t\tt.Fatalf(\"value = %#v, want float64 150\", got.Entry.Value)\n\t}\n}\n")
+            "\tcontext := &ish.Context{}\n\tdefer context.Close()\n"
+            "\tif _, err := context.Set(\"k\", 150.0); err != nil {\n\t\tt.Fatal(err)\n\t}\n"
+            "\tgot, err := context.Get(\"k\")\n\tif err != nil || got == nil {\n\t\tt.Fatalf(\"get = %#v, %v\", got, err)\n\t}\n"
+            "\tif value, ok := got.Value.(float64); !ok || value != 150.0 {\n\t\tt.Fatalf(\"value = %#v, want float64 150\", got.Value)\n\t}\n}\n")
 
 
 def csharp_values() -> str:
@@ -520,183 +469,19 @@ def csharp_values() -> str:
             "        Check.That(seen.Any(result => result.Contains(\"revision\")), string.Join(\"|\", seen));\n    }\n}\n")
 
 
-def java_values() -> str:
-    return f"// {BANNER}\n" + JAVA_VALUES
-
-
-JAVA_VALUES = r'''package io.github.ishharness;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
-import java.util.List;
-import java.util.Map;
-import org.junit.jupiter.api.Test;
-
-/** A value one call returns is a value another call takes, with no conversion. */
-class GeneratedValueTest {
-  @Test
-  void returnedToolDescriptorsAreRequestDescriptors() {
-    IshClient client = IshClient.open(new ClientOptions());
-    try {
-      ToolFromDescriptorsResponse first = client.toolFromDescriptors(new ToolFromDescriptorsRequest().withDescriptors(List.of(new ToolDescriptor().withName("t").withDescription("d").withParameters(com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode()))));
-      ToolFromDescriptorsResponse again = client.toolFromDescriptors(new ToolFromDescriptorsRequest().withDescriptors(first.getTools()));
-      assertEquals("t", again.getTools().get(0).getName());
-    } finally {
-      client.close();
-    }
-  }
-
-  @Test
-  void aBuiltGraphIsARequestGraph() {
-    IshClient client = IshClient.open(new ClientOptions());
-    try {
-      WorkflowGraphCreateResponse created = client.workflowGraphCreate(new WorkflowGraphCreateRequest().withEntry("a"));
-      client.workflowGraphAddNode(new WorkflowGraphAddNodeRequest().withHandle(created.getHandle()).withNode(new GraphNode().withId("a").withHandler("h")));
-      client.workflowGraphAddEdge(new WorkflowGraphAddEdgeRequest().withHandle(created.getHandle()).withFrom("a").withTo("END"));
-      WorkflowGraphBuildResponse built = client.workflowGraphBuild(new WorkflowGraphBuildRequest().withHandle(created.getHandle()));
-      WorkflowGraphValidateResponse checked = client.workflowGraphValidate(new WorkflowGraphValidateRequest().withGraph(built.getGraph()).withRegisteredHandlers(built.getHandlers()));
-      assertTrue(checked.getValid());
-    } finally {
-      client.close();
-    }
-  }
-
-  @Test
-  void aHandlerReturnsTypedValues() {
-    IshClient client = IshClient.open(new ClientOptions());
-    try {
-      List<String> seen = new java.util.concurrent.CopyOnWriteArrayList<>();
-      com.fasterxml.jackson.databind.node.JsonNodeFactory nodes = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance;
-      com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
-      ModelHandler model = ModelHandler.blocking((request, chunks, cancel) -> {
-        List<String> results = request.getMessages().stream().filter(m -> m.getRole().equals("tool")).map(m -> m.getContent()).toList();
-        if (results.isEmpty()) {
-          return new ModelResponse().withToolCalls(List.of(new ToolCall().withId("1").withName("event").withArguments(nodes.objectNode()), new ToolCall().withId("2").withName("record").withArguments(nodes.objectNode())));
-        }
-        seen.addAll(results);
-        return new ModelResponse().withContent("done");
-      });
-      HostTool eventTool = new HostTool().withDescriptor(new ToolDescriptor().withName("event").withDescription("event").withParameters(nodes.objectNode())).withHandler( ToolHandler.blocking((name, arguments, cancel) -> mapper.valueToTree(new StreamEvent().withEventType("token").withData(nodes.objectNode().put("text", "hi")))));
-      HostTool recordTool = new HostTool().withDescriptor(new ToolDescriptor().withName("record").withDescription("record").withParameters(nodes.objectNode())).withHandler( ToolHandler.blocking((name, arguments, cancel) -> mapper.valueToTree(new StorageRecord().withRevision(3L))));
-      AgentHandlers handlers = new AgentHandlers().withTools(List.of(eventTool, recordTool)).withModel(model);
-      assertEquals("done", client.agentRun(new AgentRunRequest().withUserPrompt("go"), handlers, null).getContent());
-      assertTrue(seen.stream().anyMatch(result -> result.contains("event_type") && result.contains("token")), seen.toString());
-      assertTrue(seen.stream().anyMatch(result -> result.contains("revision")), seen.toString());
-    } finally {
-      client.close();
-    }
-  }
-
-  @Test
-  void aWholeFloatRoundTripsAsAFloat() {
-    IshClient client = IshClient.open(new ClientOptions());
-    try {
-      String handle = client.contextCreate(new ContextCreateRequest()).getHandle();
-      client.contextSet(new ContextSetRequest().withHandle(handle).withKey("k").withValue(com.fasterxml.jackson.databind.node.DoubleNode.valueOf(150.0)));
-      com.fasterxml.jackson.databind.JsonNode value = client.contextGet(new ContextGetRequest().withHandle(handle).withKey("k")).getEntry().getValue();
-      assertTrue(value.isFloatingPointNumber() && value.doubleValue() == 150.0, value.toString());
-    } finally {
-      client.close();
-    }
-  }
-}
-'''
-
 def rust_values() -> str:
     return (f"// {BANNER}\n"
             "//! A value one call returns is a value another call takes, with no conversion.\n\n"
-            "use ish_harness::*;\n\n"
-            "#[test]\nfn returned_tool_descriptors_are_request_descriptors() {\n"
-            "    let client = IshClient::open(ClientOptions::default()).unwrap();\n"
-            "    let first = client\n        .tool_from_descriptors(ToolFromDescriptorsRequest {\n            descriptors: Some(vec![ToolDescriptor { name: Some(\"t\".into()), description: Some(\"d\".into()), ..Default::default() }]),\n        })\n        .unwrap();\n"
-            "    let again = client\n        .tool_from_descriptors(ToolFromDescriptorsRequest {\n            descriptors: first.tools,\n        })\n        .unwrap();\n"
-            "    assert_eq!(again.tools.unwrap()[0].name.as_deref(), Some(\"t\"));\n    client.close().unwrap();\n}\n\n"
-            "#[test]\nfn a_built_graph_is_a_request_graph() {\n"
-            "    let client = IshClient::open(ClientOptions::default()).unwrap();\n"
-            "    let created = client\n        .workflow_graph_create(WorkflowGraphCreateRequest {\n            entry: Some(\"a\".into()),\n            ..Default::default()\n        })\n        .unwrap();\n"
-            "    client\n        .workflow_graph_add_node(WorkflowGraphAddNodeRequest {\n            handle: created.handle.clone(),\n            node: Some(GraphNode { id: Some(\"a\".into()), handler: Some(\"h\".into()), ..Default::default() }),\n        })\n        .unwrap();\n"
-            "    client\n        .workflow_graph_add_edge(WorkflowGraphAddEdgeRequest {\n            handle: created.handle.clone(),\n            from: Some(\"a\".into()),\n            to: Some(\"END\".into()),\n        })\n        .unwrap();\n"
-            "    let built = client\n        .workflow_graph_build(WorkflowGraphBuildRequest {\n            handle: created.handle,\n        })\n        .unwrap();\n"
-            "    let checked = client\n        .workflow_graph_validate(WorkflowGraphValidateRequest {\n            graph: built.graph,\n            registered_handlers: built.handlers,\n            ..Default::default()\n        })\n        .unwrap();\n"
-            "    assert_eq!(checked.valid, Some(true));\n    client.close().unwrap();\n}\n\n"
-            "fn encode_event(event: &StreamEvent) -> Result<serde_json::Value, serde_json::Error> {\n    serde_json::to_value(event)\n}\n\n"
-            "#[test]\nfn a_handler_returns_typed_values() {\n"
-            "    let client = IshClient::open(ClientOptions::default()).unwrap();\n"
-            "    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));\n"
-            "    let seen_in_model = seen.clone();\n"
-            "    let model = ModelHandler::blocking(move |request, _chunks, _cancel| {\n"
-            "        let results: Vec<String> = request.messages.iter().flatten().filter(|m| m.role.as_deref() == Some(\"tool\")).filter_map(|m| m.content.clone()).collect();\n"
-            "        if results.is_empty() {\n"
-            "            let call = |id: &str, name: &str| ToolCall { id: Some(id.into()), name: Some(name.into()), arguments: Some(serde_json::json!({})) };\n"
-            "            return Ok(ModelResponse { tool_calls: Some(vec![call(\"1\", \"event\"), call(\"2\", \"record\")]), ..Default::default() });\n"
-            "        }\n"
-            "        seen_in_model.lock().unwrap().extend(results);\n"
-            "        Ok(ModelResponse { content: Some(\"done\".into()), ..Default::default() })\n    });\n"
-            "    let tool = |name: &str, value: serde_json::Value| HostTool {\n"
-            "        descriptor: Some(ToolDescriptor { name: Some(name.into()), description: Some(name.into()), ..Default::default() }),\n"
-            "        handler: Some(ToolHandler::blocking(move |_name, _arguments, _cancel| Ok(value.clone()))),\n    };\n"
-            "    let event = encode_event(&StreamEvent { event_type: Some(\"token\".into()), data: Some(serde_json::json!({\"text\": \"hi\"})), ..Default::default() }).unwrap();\n"
-            "    let record = serde_json::to_value(StorageRecord { revision: Some(3), ..Default::default() }).unwrap();\n"
-            "    let handlers = AgentHandlers { tools: vec![tool(\"event\", event), tool(\"record\", record)], model: Some(model), ..Default::default() };\n"
-            "    let request = AgentRunRequest { user_prompt: Some(\"go\".into()), ..Default::default() };\n"
-            "    assert_eq!(client.agent_run(request, handlers, None).unwrap().content.as_deref(), Some(\"done\"));\n"
-            "    let seen = seen.lock().unwrap();\n"
-            "    assert!(seen.iter().any(|r| r.contains(\"event_type\") && r.contains(\"token\")), \"{seen:?}\");\n"
-            "    assert!(seen.iter().any(|r| r.contains(\"revision\")), \"{seen:?}\");\n    client.close().unwrap();\n}\n\n"
-            "#[test]\nfn a_whole_float_round_trips_as_a_float() {\n"
-            "    let client = IshClient::open(ClientOptions::default()).unwrap();\n"
-            "    let handle = client.context_create(ContextCreateRequest::default()).unwrap().handle;\n"
-            "    client.context_set(ContextSetRequest { handle: handle.clone(), key: Some(\"k\".into()), value: Some(serde_json::json!(150.0)), ..Default::default() }).unwrap();\n"
-            "    let value = client.context_get(ContextGetRequest { handle, key: Some(\"k\".into()) }).unwrap().entry.unwrap().value.unwrap();\n"
-            "    assert!(value.is_f64() && value.as_f64() == Some(150.0), \"{value}\");\n    client.close().unwrap();\n}\n\n"
-            "fn decode_task(text: &str) -> Result<ToolDescriptor, Error> {\n    Ok(serde_json::from_str(text)?)\n}\n\n"
+            "use ish_harness::types::*;\n\n"
+            "#[test]\nfn a_value_is_taken_by_reference_as_well_as_by_value() {\n"
+            "    let descriptor = ChatMessage::new().role(\"user\").content(\"hi\");\n"
+            "    let again = ChatMessage::from(&descriptor);\n"
+            "    assert_eq!(again, descriptor);\n"
+            "    let request = AgentRunRequest::new().history([&descriptor, &again]);\n"
+            "    assert_eq!(request.history.len(), 2);\n}\n\n"
             "#[test]\nfn a_json_error_converts_to_the_error_with_question_mark() {\n"
-            "    let decoded = decode_task(\"{\\\"name\\\": \\\"t\\\"}\").unwrap();\n"
-            "    assert_eq!(decoded.name.as_deref(), Some(\"t\"));\n"
-            "    let wrong_shape = decode_task(\"{\\\"name\\\": 3}\").unwrap_err();\n"
-            "    assert_eq!(wrong_shape.code(), Some(\"decode_failed\"));\n"
-            "    let malformed = decode_task(\"{\").unwrap_err();\n"
-            "    assert_eq!(malformed.code(), Some(\"decode_failed\"));\n"
-            "    assert!(std::error::Error::source(&malformed).is_some());\n}\n")
+            "    fn decode_task(text: &str) -> Result<ChatMessage, ish_harness::errors::Error> {\n        Ok(serde_json::from_str(text)?)\n    }\n"
+            "    assert_eq!(decode_task(\"{\\\"role\\\": \\\"t\\\"}\").unwrap().role, \"t\");\n"
+            "    assert_eq!(decode_task(\"{\\\"role\\\": 3}\").unwrap_err().code(), Some(\"decode_failed\"));\n}\n")
 
 
-def java_native() -> str:
-    return (f"// {BANNER}\n"
-            "package io.github.ishharness;\n\n"
-            "import static org.junit.jupiter.api.Assertions.assertArrayEquals;\nimport static org.junit.jupiter.api.Assertions.assertEquals;\nimport static org.junit.jupiter.api.Assertions.assertTrue;\n\n"
-            "import java.io.IOException;\nimport java.nio.charset.StandardCharsets;\nimport java.nio.file.DirectoryStream;\nimport java.nio.file.Files;\nimport java.nio.file.Path;\n"
-            "import java.util.Comparator;\nimport java.util.UUID;\nimport java.util.stream.Stream;\nimport org.junit.jupiter.api.Test;\n\n"
-            "/** The bundled native library is extracted to one content-addressed file, never to a new file per process. */\n"
-            "class GeneratedNativeExtractionTest {\n"
-            "  private static byte[] library(String seed) {\n    return (\"ish native extraction probe \" + seed).getBytes(StandardCharsets.UTF_8);\n  }\n\n"
-            "  private static long perProcessEntries() throws IOException {\n"
-            "    try (DirectoryStream<Path> entries = Files.newDirectoryStream(Path.of(System.getProperty(\"java.io.tmpdir\")), \"ish-harness-native-*\")) {\n"
-            "      long count = 0;\n      for (Path ignored : entries) {\n        count++;\n      }\n      return count;\n    }\n  }\n\n"
-            "  private static void remove(Path directory) throws IOException {\n"
-            "    try (Stream<Path> paths = Files.walk(directory)) {\n      for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {\n        Files.delete(path);\n      }\n    }\n  }\n\n"
-            "  @Test\n  void extractingTwiceGivesTheSameFileAndCreatesNothingPerProcess() throws Exception {\n"
-            "    String seed = UUID.randomUUID().toString();\n    long before = perProcessEntries();\n"
-            "    Path first = Path.of(Kernel.extractBytes(\"libprobe.so\", library(seed)));\n"
-            "    try {\n"
-            "      assertEquals(first.toString(), Kernel.extractBytes(\"libprobe.so\", library(seed)));\n"
-            "      assertArrayEquals(library(seed), Files.readAllBytes(first));\n"
-            "      try (Stream<Path> siblings = Files.list(first.getParent())) {\n        assertEquals(1, siblings.count(), \"no part file is left beside the library\");\n      }\n"
-            "      Files.writeString(first, \"damaged\");\n"
-            "      assertEquals(first.toString(), Kernel.extractBytes(\"libprobe.so\", library(seed)));\n"
-            "      assertArrayEquals(library(seed), Files.readAllBytes(first), \"a damaged file is replaced by the right bytes\");\n"
-            "      assertEquals(before, perProcessEntries(), \"no ish-harness-native-* entry appears\");\n"
-            "    } finally {\n      remove(first.getParent());\n    }\n  }\n\n"
-            "  @Test\n  void anotherJvmGetsTheSameFile() throws Exception {\n"
-            "    String seed = UUID.randomUUID().toString();\n    long before = perProcessEntries();\n"
-            "    Path first = Path.of(Kernel.extractBytes(\"libprobe.so\", library(seed)));\n"
-            "    try {\n"
-            "      String java = Path.of(System.getProperty(\"java.home\"), \"bin\", \"java\").toString();\n"
-            "      Process process = new ProcessBuilder(java, \"-cp\", System.getProperty(\"java.class.path\"), GeneratedNativeExtractionTest.class.getName(), seed).redirectErrorStream(true).start();\n"
-            "      String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();\n"
-            "      assertEquals(0, process.waitFor(), output);\n"
-            "      assertEquals(first.toString(), output);\n"
-            "      assertEquals(before, perProcessEntries());\n"
-            "    } finally {\n      remove(first.getParent());\n    }\n  }\n\n"
-            "  /** The second JVM of anotherJvmGetsTheSameFile. */\n"
-            "  public static void main(String[] arguments) throws Exception {\n    System.out.print(Kernel.extractBytes(\"libprobe.so\", library(arguments[0])));\n  }\n}\n")

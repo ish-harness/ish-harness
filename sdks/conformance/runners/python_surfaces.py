@@ -6,6 +6,7 @@ observability/MCP facade and restored-surface cases.
 from __future__ import annotations
 
 import json
+import shlex
 import os
 import pathlib
 import tempfile
@@ -14,22 +15,11 @@ import urllib.request
 import uuid
 from typing import Any, Callable
 
-from ish import (
-    DataPlanePolicy,
-    DataPolicyEngineCheckRequest,
-    DataPolicyEngineSanitizeRequest,
-    DataPolicyEngineUnmaskRequest,
-    DurableWorkflow,
-    DurableWorkflowOptions,
-    IshError,
-    ToolHandler,
-    TransactionalSideEffect,
-    TransactionalSideEffectRunRequest,
-    WorkflowCallbackStepRunRequest,
-    WorkflowGraphRunRequest,
-)
+from ish import types as T
+from ish.errors import IshError
 
-from python_host import InvokeError, client, invoke, to_json, tool_handler, typed
+import python_host
+from python_host import InvokeError, ToolHandler, invoke, to_json, tool_handler, typed
 from python_agent_host import (  # noqa: F401  (re-exported utilities shared with the other pieces)
     TempDirGuard,
     canonical_json,
@@ -138,9 +128,9 @@ def workflow_graph_probe_step(state: WorkflowGraphProbeState) -> ToolHandler:
 
 def graph_run(request: Any, probe: WorkflowGraphProbeState) -> Any:
     """One DurableWorkflow.run_graph of `request` (its handle member names the store) with the probe's host steps."""
-    workflow = DurableWorkflow.borrow(client(), handle_text(request), DurableWorkflowOptions())
+    workflow = python_host.workflow_over(handle_text(request))
     try:
-        typed_request = typed(WorkflowGraphRunRequest, request)
+        typed_request = typed(T.WorkflowGraphRunRequest, request)
     except IshError as error:
         raise InvokeError.from_error(error) from error
     try:
@@ -176,10 +166,10 @@ def handle_text(request: Any) -> str:
 def facade_entry(graph: bool, request: Any, probe: FacadeStepProbe) -> Any:
     """Run a host-callback entry point (graph or callback step) through DurableWorkflow with `facade_step_probe`; the
     response data or the error."""
-    workflow = DurableWorkflow.borrow(client(), handle_text(request), DurableWorkflowOptions())
+    workflow = python_host.workflow_over(handle_text(request))
     handler = facade_step_probe(probe)
     try:
-        typed_request = typed(WorkflowGraphRunRequest if graph else WorkflowCallbackStepRunRequest, request)
+        typed_request = typed(T.WorkflowGraphRunRequest if graph else T.WorkflowCallbackStepRunRequest, request)
     except IshError as error:
         raise InvokeError.from_error(error) from error
     try:
@@ -330,7 +320,7 @@ class EngineProbe:
         self.answer = answer
 
 
-def invoke_with_engine(policy: DataPlanePolicy, op: str, payload: Any, engine: EngineProbe | None) -> Any:
+def invoke_with_engine(policy: str, op: str, payload: Any, engine: EngineProbe | None) -> Any:
     """Run a host-handler operation of the policy (check, sanitize, unmask) through DataPlanePolicy; `engine` (when
     given) serves "policy_engine"."""
     handler = None
@@ -344,11 +334,11 @@ def invoke_with_engine(policy: DataPlanePolicy, op: str, payload: Any, engine: E
         handler = tool_handler(serve)
     try:
         if op == "data_policy.engine.check":
-            return to_json(policy.check_with_engine(typed(DataPolicyEngineCheckRequest, payload), handler, None))
+            return to_json(python_host.policy_engine_call(policy, op, typed(T.DataPolicyEngineCheckRequest, payload), handler, None))
         if op == "data_policy.engine.sanitize":
-            return to_json(policy.sanitize_with_engine(typed(DataPolicyEngineSanitizeRequest, payload), handler, None))
+            return to_json(python_host.policy_engine_call(policy, op, typed(T.DataPolicyEngineSanitizeRequest, payload), handler, None))
         if op == "data_policy.engine.unmask":
-            return to_json(policy.unmask_with_engine(typed(DataPolicyEngineUnmaskRequest, payload), handler, None))
+            return to_json(python_host.policy_engine_call(policy, op, typed(T.DataPolicyEngineUnmaskRequest, payload), handler, None))
         raise IshError(f"not a policy engine operation: {op}", "host_callback_failed")
     except IshError as error:
         raise InvokeError.from_error(error) from error
@@ -369,7 +359,7 @@ def side_effect_entry(request: Any, probe: SideEffectProbe) -> Any:
     request = dict(request)
     registered = request.pop("registered_handlers", None)
     has_lookup = isinstance(registered, list) and "__ish_status_lookup" in registered
-    effect = TransactionalSideEffect.borrow(client(), handle_text(request))
+    effect = handle_text(request)
 
     def tool(name: str, input: Any) -> Any:
         with probe.lock:
@@ -383,7 +373,7 @@ def side_effect_entry(request: Any, probe: SideEffectProbe) -> Any:
 
     status_lookup = tool_handler(lookup) if has_lookup else None
     try:
-        return effect.execute(typed(TransactionalSideEffectRunRequest, request), tool_handler(tool), status_lookup, None)
+        return python_host.side_effect_execute(effect, typed(T.TransactionalSideEffectRunRequest, request), tool_handler(tool), status_lookup, None)
     except IshError as error:
         raise InvokeError.from_error(error) from error
 
@@ -419,13 +409,11 @@ def _facade_surface_case(kind: str, tmp: pathlib.Path, handle_of: Callable, clos
         recorded = []
         for _ in range(3):
             recorded.append(_at(invoke("cycle_detector.record",
-                                       {"handle": detector, "tool_name": "search", "payload_hash": "h1"}), "cycle"))
-        for _ in range(3):
-            invoke("cycle_detector.record_event", {"handle": detector, "tool_name": "search", "payload": {"a": 1}})
+                                       {"handle": detector, "tool_name": "search", "payload": {"a": 1}}), "cycle"))
         history = _at(invoke("cycle_detector.history", {"handle": detector}), "cycles")
         rows = _list(history)
         first = _at(invoke("guardrail.check", {"handle": guard, "payload": "please run rm -rf /"}), "violation")
-        both = _at(invoke("guardrail.check_all", {"handles": [guard], "stage": "tool_input", "payload": "a forbidden word"}),
+        both = _at(invoke("guardrail.check_all", {"handles": [guard], "stage": "tool_input", "command": "a forbidden word"}),
                    "violation")
         clean = _at(invoke("guardrail.check", {"handle": guard, "payload": "hello"}), "violation")
         close(guard)
@@ -527,14 +515,14 @@ def _facade_surface_case(kind: str, tmp: pathlib.Path, handle_of: Callable, clos
             "agent_tool_names": tool_names(tools),
         }
     if kind == "facade_surface_durable_mailbox":
-        mailbox = handle_of(invoke("events.durable_mailbox.open",
+        mailbox = handle_of(invoke("events.mailbox.create",
                                    {"path": str(tmp / "mailbox.sqlite"), "max_queue_messages": 5}))
 
         def stats(h: str) -> Any:
-            return invoke("events.durable_mailbox.stats", {"handle": h})
+            return invoke("events.mailbox.stats", {"handle": h})
 
         empty = _at(stats(mailbox), "is_empty")
-        invoke("events.durable_mailbox.send", {"handle": mailbox, "topic": "jobs", "payload": {"n": 1}})
+        invoke("events.mailbox.send", {"handle": mailbox, "topic": "jobs", "payload": {"n": 1}})
         after = stats(mailbox)
         close(mailbox)
         return {
@@ -651,17 +639,17 @@ def _facade_surface_case(kind: str, tmp: pathlib.Path, handle_of: Callable, clos
         def pending(intent_id: str, key: str) -> Any:
             return invoke("persistence.intent.save", {"handle": store, "intent": {
                 "intent_id": intent_id, "step_id": "s1", "idempotency_key": key,
-                "tool_name": "charge", "arguments": {"amount": 5}, "capability_tier": "StatusLookup",
-                "status": "PendingIntent", "created_at": 1, "updated_at": 1}})
+                "tool_name": "charge", "arguments": {"amount": 5}, "capability_tier": "status_lookup",
+                "status": "pending_intent", "created_at": 1, "updated_at": 1}})
 
-        first = run("i1", "k1", "StableIdempotency", None)
-        replay = run("i1", "k1", "StableIdempotency", None)
+        first = run("i1", "k1", "stable_idempotency", None)
+        replay = run("i1", "k1", "stable_idempotency", None)
         pending("i2", "k2")
-        found = run("i2-retry", "k2", "StatusLookup", ({"charged": "found"},))
+        found = run("i2-retry", "k2", "status_lookup", ({"charged": "found"},))
         pending("i3", "k3")
-        missed = run("i3-retry", "k3", "StatusLookup", (None,))
+        missed = run("i3-retry", "k3", "status_lookup", (None,))
         pending("i4", "k4")
-        unregistered = run("i4-retry", "k4", "StatusLookup", None)
+        unregistered = run("i4-retry", "k4", "status_lookup", None)
         close(store)
         return {"first": first, "replay": replay, "lookup_found": found, "lookup_missed": missed,
                 "lookup_unregistered": unregistered, "execute_inputs": executed, "lookup_inputs": looked_up}
@@ -674,7 +662,9 @@ def _facade_surface_case(kind: str, tmp: pathlib.Path, handle_of: Callable, clos
             ],
             "edges": {"fetch": ["summarize"], "summarize": ["END"]},
         }
-        validated = invoke("workflow.graph.validate", {"graph": graph, "registered_handlers": ["fetch", "summarize"]})
+        graph_handle = python_host.build_graph(graph)
+        validated = invoke("workflow.graph.validate", {"handle": graph_handle, "registered_handlers": ["fetch", "summarize"]})
+        invoke("handle.close", {"handle": graph_handle})
         return {"graph": graph, "valid": _at(validated, "valid"), "node_count": _at(validated, "node_count")}
     raise InvokeError(f"not a facade-surface case kind: {kind}")
 
@@ -694,8 +684,9 @@ def observability_mcp_facade_results(test_case: Any) -> Any:
     requests = _list(_at(test_case, "lifecycle_requests"))
 
     def mcp_command() -> Any:
+        """mcp.transport.start takes the server command line as one string (split into words as a shell would)."""
         try:
-            return json.loads(os.environ.get("ISH_CONFORMANCE_MCP_SERVER_COMMAND", ""))
+            return shlex.join(json.loads(os.environ.get("ISH_CONFORMANCE_MCP_SERVER_COMMAND", "")))
         except ValueError as error:
             raise InvokeError(str(error)) from error
 
@@ -843,9 +834,9 @@ def observability_mcp_facade_results(test_case: Any) -> Any:
         invoke("handle.close", {"handle": mcp_client})
         return {
             "owned_tool_names": names(owned_tools, "name"),
-            "owned_required": _at(owned_tools, 0, "parameters", "required"),
+            "owned_required": _at(owned_tools, 0, "schema", "required"),
             "borrowed_tool_names": names(borrowed_tools, "name"),
-            "client_open_after_borrowed_close": pong,
+            "owner_usable_after_borrowed_close": pong,
         }
     return None
 
@@ -911,7 +902,7 @@ def restored_surface_results(kind: str) -> Any:
             "empty_name_code": code_of(lambda: tool({"name": ""})),
         }
     if kind == "mailbox_stats_fields":
-        mailbox = handle_of(invoke("events.mailbox.create", {"max_queue_messages": 2, "overflow_policy": "DropOldest"}))
+        mailbox = handle_of(invoke("events.mailbox.create", {"max_queue_messages": 2, "overflow_policy": "drop_oldest"}))
 
         def stats() -> Any:
             return invoke("events.mailbox.stats", {"handle": mailbox})
@@ -969,7 +960,7 @@ def restored_surface_results(kind: str) -> Any:
             "default_mode": "allow", "mask_secrets": True}))
         masker = handle_of(invoke("security.masker.create", {}))
         probe = EngineProbe
-        policy_facade = DataPlanePolicy.attach(client(), policy)
+        policy_facade = policy
 
         def with_engine_call(op: str, payload: Any, engine: EngineProbe | None) -> Any:
             return invoke_with_engine(policy_facade, op, payload, engine)

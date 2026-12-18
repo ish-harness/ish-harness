@@ -2,23 +2,25 @@
 // facade_method_results, EngineProbe/invoke_with_engine and SideEffectProbe/side_effect_entry.
 using System.Text.Json.Nodes;
 using Ish.Harness;
+using Ish.Harness.Errors;
+using Ish.Harness.Types;
 
 namespace Ish.Harness.Conformance;
 
-public sealed class WorkflowGraphProbeState
+internal sealed class WorkflowGraphProbeState
 {
     public readonly object Gate = new();
     public Dictionary<string, ulong> Calls = new();
 }
 
-public sealed class WorkflowCallbackStepProbeState
+internal sealed class WorkflowCallbackStepProbeState
 {
     public readonly object Gate = new();
     public ulong Calls;
 }
 
 /// <summary>Host step of the facade-method cases: counts its calls and answers `Output`, or fails with "boom" when unset.</summary>
-public sealed class FacadeStepProbe
+internal sealed class FacadeStepProbe
 {
     public readonly object Gate = new();
     public ulong Calls;
@@ -26,7 +28,7 @@ public sealed class FacadeStepProbe
 }
 
 /// <summary>Host policy engine of the data_policy_engine case: records each request and answers with `Answer`.</summary>
-public sealed class EngineProbe
+internal sealed class EngineProbe
 {
     public readonly object Gate = new();
     public List<JsonNode?> Seen = new();
@@ -41,7 +43,7 @@ public sealed class EngineProbe
 
 /// <summary>Host callback of the facade_surface_side_effect case: records each (name, input) and answers the tool with
 /// `{"charged":"fresh"}` and the reserved status lookup with `Lookup` (JSON null: a confirmed miss).</summary>
-public sealed class SideEffectProbe
+internal sealed class SideEffectProbe
 {
     public readonly object Gate = new();
     public List<(string, JsonNode?)> Calls = new();
@@ -54,7 +56,7 @@ public sealed class SideEffectProbe
     }
 }
 
-public static partial class Runner
+internal static partial class Runner
 {
     /// <summary>Host step of the workflow_callback_step_lifecycle case: the first call fails, the second answers.</summary>
     public static ToolHandler WorkflowCallbackStepProbe(WorkflowCallbackStepProbeState state) =>
@@ -93,25 +95,12 @@ public static partial class Runner
             };
         });
 
-    /// <summary>One DurableWorkflow.run_graph of `request` (its handle member names the store) with the probe's host steps.</summary>
+    /// <summary>One run of the graph of `request` (its handle member names the store) with the probe's host steps.</summary>
     public static JsonNode? GraphRun(JsonNode? request, WorkflowGraphProbeState probe)
     {
-        var workflow = DurableWorkflow.Borrow(Host.SharedClient(), HandleText(request), new DurableWorkflowOptions());
-        WorkflowGraphRunRequest typedRequest;
         try
         {
-            typedRequest = Host.Typed<WorkflowGraphRunRequest>(Js.Clone(request));
-        }
-        catch (IshException error)
-        {
-            throw InvokeError.From(error);
-        }
-        try
-        {
-            return Host.ToJson(workflow.RunGraph(
-                typedRequest,
-                new SortedDictionary<string, ToolHandler>(StringComparer.Ordinal),
-                WorkflowGraphProbeStep(probe)));
+            return Bridge.RunGraph(request, new SortedDictionary<string, ToolHandler>(StringComparer.Ordinal), WorkflowGraphProbeStep(probe));
         }
         catch (IshException error)
         {
@@ -136,54 +125,19 @@ public static partial class Runner
 
     public static string HandleText(JsonNode? request) => Js.Str(Js.At(request, "handle")) ?? "";
 
-    /// <summary>Run a host-callback entry point (graph or callback step) through DurableWorkflow with `FacadeStepProbeHandler`; the
-    /// response data or the error.</summary>
+    /// <summary>Run a host-callback entry point (graph or callback step) with `FacadeStepProbeHandler`; the response data or the error.</summary>
     public static JsonNode? FacadeEntry(bool graph, JsonNode? request, FacadeStepProbe probe)
     {
-        var workflow = DurableWorkflow.Borrow(Host.SharedClient(), HandleText(request), new DurableWorkflowOptions());
         var handler = FacadeStepProbeHandler(probe);
-        if (graph)
+        try
         {
-            WorkflowGraphRunRequest typedRequest;
-            try
-            {
-                typedRequest = Host.Typed<WorkflowGraphRunRequest>(Js.Clone(request));
-            }
-            catch (IshException error)
-            {
-                throw InvokeError.From(error);
-            }
-            try
-            {
-                return Host.ToJson(workflow.RunGraph(
-                    typedRequest,
-                    new SortedDictionary<string, ToolHandler>(StringComparer.Ordinal),
-                    handler));
-            }
-            catch (IshException error)
-            {
-                throw new InvokeError(error.Message);
-            }
+            return graph
+                ? Bridge.RunGraph(request, new SortedDictionary<string, ToolHandler>(StringComparer.Ordinal), handler)
+                : Bridge.Entry("ish_ffi_workflow_callback_step_run_completion", request, null, handler);
         }
-        else
+        catch (IshException error)
         {
-            WorkflowCallbackStepRunRequest typedRequest;
-            try
-            {
-                typedRequest = Host.Typed<WorkflowCallbackStepRunRequest>(Js.Clone(request));
-            }
-            catch (IshException error)
-            {
-                throw InvokeError.From(error);
-            }
-            try
-            {
-                return Host.ToJson(workflow.RunHostStep(typedRequest, handler));
-            }
-            catch (IshException error)
-            {
-                throw new InvokeError(error.Message);
-            }
+            throw new InvokeError(error.Message);
         }
     }
 
@@ -412,12 +366,13 @@ public static partial class Runner
         return result;
     }
 
-    /// <summary>Run a host-handler operation of the policy (check, sanitize, unmask) through DataPlanePolicy; `engine` (when
-    /// given) serves "policy_engine".</summary>
-    public static JsonNode? InvokeWithEngine(DataPlanePolicy policy, string op, JsonNode? payload, EngineProbe? engine)
+    /// <summary>Run a host-handler operation of the policy (check, sanitize, unmask) with `engine` (when given) serving "policy_engine".</summary>
+    public static JsonNode? InvokeWithEngine(Owned policy, string op, JsonNode? payload, EngineProbe? engine)
     {
-        ToolHandler? handler = engine is { } probe
-            ? Host.ToolHandlerOf((_name, args) =>
+        var table = new SortedDictionary<string, ToolHandler>(StringComparer.Ordinal);
+        if (engine is { } probe)
+        {
+            table["policy_engine"] = Host.ToolHandlerOf((_name, args) =>
             {
                 var output = probe.Answer(args);
                 lock (probe.Gate)
@@ -425,30 +380,12 @@ public static partial class Runner
                     probe.Seen.Add(Js.Clone(args));
                 }
                 return output;
-            })
-            : null;
+            });
+        }
         try
         {
-            switch (op)
-            {
-                case "data_policy.engine.check":
-                {
-                    var request = Host.Typed<DataPolicyEngineCheckRequest>(payload);
-                    return Host.ToJson(policy.CheckWithEngine(request, handler));
-                }
-                case "data_policy.engine.sanitize":
-                {
-                    var request = Host.Typed<DataPolicyEngineSanitizeRequest>(payload);
-                    return Host.ToJson(policy.SanitizeWithEngine(request, handler));
-                }
-                case "data_policy.engine.unmask":
-                {
-                    var request = Host.Typed<DataPolicyEngineUnmaskRequest>(payload);
-                    return Host.ToJson(policy.UnmaskWithEngine(request, handler));
-                }
-                default:
-                    throw new IshException($"not a policy engine operation: {op}");
-            }
+            if (op is not ("data_policy.engine.check" or "data_policy.engine.sanitize" or "data_policy.engine.unmask")) throw new IshException($"not a policy engine operation: {op}");
+            return policy.Handlers(op, payload, table);
         }
         catch (IshException error)
         {
@@ -465,8 +402,7 @@ public static partial class Runner
         {
             registered = removed;
         }
-        var hasLookup = Js.AsArray(registered) is { } names && names.Any(name => Js.Str(name) == "__ish_status_lookup");
-        var effect = TransactionalSideEffect.Borrow(Host.SharedClient(), HandleText(requestCopy));
+        var hasLookup = Js.AsArray(registered) is { } listed && listed.Any(name => Js.Str(name) == "__ish_status_lookup");
         var tool = Host.ToolHandlerOf((name, input) =>
         {
             lock (probe.Gate)
@@ -476,20 +412,24 @@ public static partial class Runner
             return Js.Obj(("charged", "fresh"));
         });
         var lookup = Js.Clone(probe.Lookup);
-        ToolHandler? statusLookup = hasLookup
-            ? Host.ToolHandlerOf((name, input) =>
+        var table = new SortedDictionary<string, ToolHandler>(StringComparer.Ordinal);
+        var names = new List<object?> { Js.Str(Js.At(requestCopy, "tool_name")) };
+        if (hasLookup)
+        {
+            names.Add("__ish_status_lookup");
+            table["__ish_status_lookup"] = Host.ToolHandlerOf((name, input) =>
             {
                 lock (probe.Gate)
                 {
                     probe.Calls.Add((name, Js.Clone(input)));
                 }
                 return Js.Clone(lookup);
-            })
-            : null;
+            });
+        }
         try
         {
-            var typedRequest = Host.Typed<TransactionalSideEffectRunRequest>(requestCopy);
-            return Js.FromEl(effect.Execute(typedRequest, tool, statusLookup));
+            if (requestCopy is JsonObject copy) copy["registered_handlers"] = Js.ArrOf(names);
+            return Bridge.Entry("ish_ffi_transactional_side_effect_run_completion", requestCopy, table, tool);
         }
         catch (IshException error)
         {

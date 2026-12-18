@@ -111,7 +111,7 @@ fn openai_tool_is_built_in_rust() {
 fn mailbox_stats_carry_length_quota_and_policy() {
     let mailbox = handle(
         "events.mailbox.create",
-        json!({"max_queue_messages": 2, "overflow_policy": "DropOldest"}),
+        json!({"max_queue_messages": 2, "overflow_policy": "drop_oldest"}),
     );
     let empty = data("events.mailbox.stats", json!({"handle": mailbox}));
     assert_eq!(
@@ -129,7 +129,7 @@ fn mailbox_stats_carry_length_quota_and_policy() {
     assert_eq!(stats["is_empty"], false);
     assert_eq!(stats["current_bytes"], 14);
     assert_eq!(stats["quota"]["max_queue_messages"], 2);
-    assert_eq!(stats["overflow_policy"], "DropOldest");
+    assert_eq!(stats["overflow_policy"], "drop_oldest");
     data("handle.close", json!({"handle": mailbox}));
 }
 

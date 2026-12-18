@@ -47,7 +47,10 @@ fn create_store(args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, St
         settings,
     )?;
     let id = next_handle("wal");
-    let wal_mode = format!("{:?}", logger.wal_mode());
+    let wal_mode = serde_json::to_value(logger.wal_mode())
+        .ok()
+        .and_then(|mode| mode.as_str().map(str::to_owned))
+        .unwrap_or_default();
     let sqlite = db_path.as_ref().and(logger.sqlite_settings());
     reg.persistence.insert(id.clone(), logger);
     Ok(json!({
@@ -128,7 +131,7 @@ pub(super) fn dispatch(
                     "handle": handle,
                     "created": false,
                     "memory": mode == crate::persistence::WalMode::Memory,
-                    "wal_mode": format!("{mode:?}"),
+                    "wal_mode": mode,
                     "db_path": Value::Null,
                 }));
             }
@@ -137,7 +140,7 @@ pub(super) fn dispatch(
             super::persistence_path_is_memory(path)?;
             let mut created = create_store(args, reg)?;
             created["created"] = json!(true);
-            created["memory"] = json!(created["wal_mode"] == "Memory");
+            created["memory"] = json!(created["wal_mode"] == "memory");
             Ok(created)
         }
         "persistence.trace.start" => {
@@ -495,8 +498,8 @@ pub(super) fn dispatch(
             if let Some(intent) = intent_value.as_object_mut() {
                 let now = chrono::Utc::now().timestamp_millis() as f64 / 1000.0;
                 for (field, default) in [
-                    ("capability_tier", json!("StableIdempotency")),
-                    ("status", json!("PendingIntent")),
+                    ("capability_tier", json!("stable_idempotency")),
+                    ("status", json!("pending_intent")),
                     ("created_at", json!(now)),
                     ("updated_at", json!(now)),
                 ] {
@@ -546,13 +549,13 @@ pub(super) fn dispatch(
             let status = match args
                 .get("status")
                 .and_then(Value::as_str)
-                .unwrap_or("ManualReconciliationRequired")
+                .unwrap_or("manual_reconciliation_required")
             {
-                "PendingIntent" => SideEffectStatus::PendingIntent,
-                "CommittedIntent" => SideEffectStatus::CommittedIntent,
-                "Executed" => SideEffectStatus::Executed,
-                "Completed" => SideEffectStatus::Completed,
-                "Failed" => SideEffectStatus::Failed,
+                "pending_intent" => SideEffectStatus::PendingIntent,
+                "committed_intent" => SideEffectStatus::CommittedIntent,
+                "executed" => SideEffectStatus::Executed,
+                "completed" => SideEffectStatus::Completed,
+                "failed" => SideEffectStatus::Failed,
                 _ => SideEffectStatus::ManualReconciliationRequired,
             };
             let result = args.get("result").map(Value::to_string);
@@ -729,7 +732,7 @@ mod tests {
     fn persistence_dispatch_creates_and_uses_memory_logger() {
         let created: Value = serde_json::from_str(&ish_invoke_json(
             "persistence.create",
-            r#"{"mode":"Memory"}"#,
+            r#"{"mode":"memory"}"#,
         ))
         .unwrap();
         assert_eq!(created["ok"], true);
@@ -767,7 +770,7 @@ mod tests {
             serde_json::from_str(&ish_invoke_json(op, &payload.to_string())).unwrap()
         }
 
-        let default_create = invoke("persistence.create", json!({"mode":"Memory"}));
+        let default_create = invoke("persistence.create", json!({"mode":"memory"}));
         assert_eq!(default_create["ok"], true, "{default_create}");
         let default_handle = default_create["data"]["handle"].as_str().unwrap();
         let stats = invoke(
@@ -779,7 +782,7 @@ mod tests {
             .persistence
             .remove(default_handle);
 
-        let zero_create = invoke("persistence.create", json!({"mode":"Memory", "capacity":0}));
+        let zero_create = invoke("persistence.create", json!({"mode":"memory", "capacity":0}));
         assert_eq!(zero_create["ok"], true, "{zero_create}");
         let zero_handle = zero_create["data"]["handle"].as_str().unwrap();
         let stats = invoke(
@@ -794,7 +797,7 @@ mod tests {
         for capacity in [json!(-1), json!(true), json!(1.5), json!("invalid")] {
             let invalid = invoke(
                 "persistence.create",
-                json!({"mode":"Memory", "capacity":capacity}),
+                json!({"mode":"memory", "capacity":capacity}),
             );
             assert_eq!(invalid["ok"], false, "{invalid}");
             assert_eq!(
@@ -803,7 +806,7 @@ mod tests {
             );
         }
 
-        let logger = invoke("persistence.create", json!({"mode":"Memory", "capacity":8}));
+        let logger = invoke("persistence.create", json!({"mode":"memory", "capacity":8}));
         let handle = logger["data"]["handle"].as_str().unwrap();
         assert_eq!(
             invoke(
@@ -862,7 +865,7 @@ mod tests {
         let path = directory.path().join("durability.sqlite");
         let created: Value = serde_json::from_str(&ish_invoke_json(
             "persistence.create",
-            &json!({"path":path,"mode":"DiskSync"}).to_string(),
+            &json!({"path":path,"mode":"disk_sync"}).to_string(),
         ))
         .unwrap();
         let handle = created["data"]["handle"].as_str().unwrap();
@@ -928,7 +931,7 @@ mod tests {
             envelope["data"].clone()
         }
 
-        let handle = invoke("persistence.create", json!({"mode":"Memory"}))["handle"]
+        let handle = invoke("persistence.create", json!({"mode":"memory"}))["handle"]
             .as_str()
             .unwrap()
             .to_string();
@@ -940,13 +943,13 @@ mod tests {
                 "tool_name": "charge",
                 "arguments": {"amount": 3},
                 "capability_tier": tier,
-                "status": "PendingIntent",
+                "status": "pending_intent",
                 "created_at": 1.0,
                 "updated_at": 1.0
             })
         };
 
-        let status_intent = intent("status-intent", "status-key", "StatusLookup");
+        let status_intent = intent("status-intent", "status-key", "status_lookup");
         assert_eq!(
             invoke(
                 "persistence.side_effect.prepare",
@@ -961,7 +964,7 @@ mod tests {
         assert_eq!(
             invoke(
                 "persistence.side_effect.prepare",
-                json!({"handle":handle,"intent":intent("retry","status-key","StatusLookup")})
+                json!({"handle":handle,"intent":intent("retry","status-key","status_lookup")})
             )["action"],
             "lookup"
         );
@@ -974,12 +977,12 @@ mod tests {
         assert_eq!(
             invoke(
                 "persistence.side_effect.prepare",
-                json!({"handle":handle,"intent":intent("retry-again","status-key","StatusLookup")})
+                json!({"handle":handle,"intent":intent("retry-again","status-key","status_lookup")})
             )["action"],
             "completed"
         );
 
-        let stable_intent = intent("stable-intent", "stable-key", "StableIdempotency");
+        let stable_intent = intent("stable-intent", "stable-key", "stable_idempotency");
         assert_eq!(
             invoke(
                 "persistence.side_effect.prepare",
@@ -994,11 +997,11 @@ mod tests {
         assert_eq!(
             invoke(
                 "persistence.side_effect.prepare",
-                json!({"handle":handle,"intent":intent("stable-retry","stable-key","StableIdempotency")})
+                json!({"handle":handle,"intent":intent("stable-retry","stable-key","stable_idempotency")})
             )["action"],
             "execute"
         );
-        let conflicting_intent = intent("conflicting-retry", "stable-key", "StableIdempotency");
+        let conflicting_intent = intent("conflicting-retry", "stable-key", "stable_idempotency");
         let mut conflicting_intent = conflicting_intent;
         conflicting_intent["arguments"] = json!({"amount": 99});
         let conflict: Value = serde_json::from_str(&ish_invoke_json(

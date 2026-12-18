@@ -1,350 +1,54 @@
 """Rust emitter: the reference implementation of the one SDK description (sdks/generator/describe/api.json).
 
 Emits the crate `ish-harness` (crates/ish-harness/src): a typed public API over the ish-core operation dispatcher, in
-process, no C ABI. Everything is derived from the description; the runtime text in emit/rust/runtime.rs is the Rust form of
-the description's runtime section (codec, completion session, cancellation bridge). Python stdlib only.
+process, no C ABI and no client (rule 1). Everything is derived from the description; the runtime text in emit/rust/runtime.rs is
+the Rust form of the description's runtime section (codec, completion session, cancellation bridge). Python stdlib only.
+
+Layout: `types` (the public data types), `errors` (the error enum and its classes) and the top-level classes are the public
+namespaces (rule 15); `wire` (types only the internal layer names), `handlers` and `runtime` are crate-private.
 """
 
 from __future__ import annotations
 
+import copy
 import json
-import re
 from pathlib import Path
 
+from rust_agent import AgentMixin
 from rust_classes import ClassesMixin
-from rust_util import BANNER, doc, ident, pascal_words, snake_words
-from client_name import resolve, resolve_text
+from rust_types import TypesMixin
+from rust_util import BANNER, FUNCTIONS, doc, ident, pascal_words, snake_words
+from rust_values import ValuesMixin
 
 HERE = Path(__file__).resolve().parent
 
 
-class Emitter(ClassesMixin):
+class Emitter(TypesMixin, ClassesMixin, ValuesMixin, AgentMixin):
     def __init__(self, d: dict):
         self.d = d
-        self.T = d["types"]
+        self.T = copy.deepcopy(d["types"])
+        self.add_host_options()
         self.ops = d["operations"]
         self.recursive = self._recursive()
 
-    # ---- types ----
-    def _recursive(self) -> set[tuple[str, str]]:
-        """(struct, member key) pairs whose direct type reference closes a cycle and must be boxed."""
-        direct: dict[str, set[str]] = {}
-        for n, t in self.T.items():
-            if t["kind"] == "struct":
-                direct[n] = {f["type"]["name"] for f in t["fields"] if f["type"]["k"] == "type"}
-            elif t["kind"] == "union":
-                direct[n] = set(t["variants"])
-        reach: dict[str, set[str]] = {}
-
-        def walk(n: str, seen: set[str]) -> set[str]:
-            for m in direct.get(n, ()):
-                if m not in seen:
-                    seen.add(m)
-                    walk(m, seen)
-            return seen
-
-        out = set()
-        for n in direct:
-            reach[n] = walk(n, set())
-        for n, t in self.T.items():
-            if t["kind"] == "struct":
-                for f in t["fields"]:
-                    if f["type"]["k"] == "type" and (n in reach.get(f["type"]["name"], ()) or f["type"]["name"] == n):
-                        out.add((n, f["key"]))
-        for n, t in self.T.items():
-            if t["kind"] == "union":
-                for v in t["variants"]:
-                    if n in reach.get(v, ()):
-                        out.add((n, v))
-        return out
-
-    def rty(self, t: dict) -> str:
-        k = t["k"]
-        return {"string": "String", "integer": "i64", "number": "f64", "boolean": "bool", "json": "Json"}.get(k) or (
-            f"Vec<{self.rty(t['of'])}>" if k == "list" else f"BTreeMap<String, {self.rty(t['of'])}>" if k == "map" else t["name"])
-
-    def resp_ty(self, name: str | None) -> str:
-        return name if name else "Json"
-
-    def types_rs(self) -> str:
-        out = [BANNER, "#![allow(clippy::all, missing_docs)]\n\nuse crate::runtime::Json;\nuse serde::{Deserialize, Serialize};\nuse std::borrow::Cow;\nuse std::collections::BTreeMap;\n\n"]
-        for name in sorted(self.T):
-            t = self.T[name]
-            if t["kind"] == "enum":
-                out.append(self.enum_rs(t))
-            elif t["kind"] == "struct":
-                out.append(self.struct_rs(t))
-            else:
-                out.append(self.union_rs(t))
-        return "".join(out)
-
-    def enum_rs(self, t: dict) -> str:
-        n = t["name"]
-        consts = []
-        seen = set()
-        for v in t["values"]:
-            c = re.sub(r"[^0-9A-Za-z]+", "_", v["name"]).upper().strip("_") or "EMPTY"
-            if c[0].isdigit():
-                c = "V_" + c
-            while c in seen:
-                c += "_"
-            seen.add(c)
-            consts.append(f"    pub const {c}: {n} = {n}(Cow::Borrowed({json.dumps(v['value'])}));\n")
-        return (doc(t["doc"]) + f"#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Default, Serialize, Deserialize)]\n#[serde(transparent)]\npub struct {n}(pub Cow<'static, str>);\n\n"
-                f"impl {n} {{\n{''.join(consts)}    /// The value as text.\n    pub fn as_str(&self) -> &str {{\n        &self.0\n    }}\n}}\n\n"
-                f"impl From<&str> for {n} {{\n    fn from(value: &str) -> Self {{\n        {n}(Cow::Owned(value.to_string()))\n    }}\n}}\n\n"
-                f"impl From<String> for {n} {{\n    fn from(value: String) -> Self {{\n        {n}(Cow::Owned(value))\n    }}\n}}\n\n")
-
-    def field_ty(self, struct: dict, f: dict) -> tuple[str, bool]:
-        base = self.rty(f["type"])
-        if (struct["name"], f["key"]) in self.recursive:
-            base = f"Box<{base}>"
-        optional = True  # every member is optional: Rust refuses a missing required one at runtime, identically in every SDK
-        return (f"Option<{base}>" if optional else base), optional
-
-    def struct_rs(self, t: dict) -> str:
-        n = t["name"]
-        lines = [doc(t["doc"]), f"#[derive(Debug, Clone, PartialEq, Serialize, Deserialize{', Default' if self._can_default(t) else ''})]\n"]
-        if t.get("union_member"):
-            lines.append("#[serde(deny_unknown_fields)]\n")
-        lines.append(f"pub struct {n} {{\n")
-        for f in t["fields"]:
-            ty, optional = self.field_ty(t, f)
-            attrs = []
-            if f["name"] != f["key"] or True:
-                attrs.append(f'rename = {json.dumps(f["key"])}')
-            if optional:
-                attrs.append('default, skip_serializing_if = "Option::is_none"')
-            if f["type"]["k"] == "number":
-                attrs.append('with = "crate::runtime::serde_opt_f64"' if optional else 'with = "crate::runtime::serde_f64"')
-            elif f["type"]["k"] == "list" and f["type"]["of"]["k"] == "number":
-                attrs.append('with = "crate::runtime::serde_opt_vec_f64"' if optional else 'with = "crate::runtime::serde_vec_f64"')
-            lines.append(doc(f["doc"], "    ") + f"    #[serde({', '.join(a for a in attrs if a)})]\n    pub {ident(f['name'])}: {ty},\n")
-        if t["open"] and not t.get("union_member"):
-            lines.append("    /// Members this SDK version does not know, kept as given.\n    #[serde(flatten)]\n    pub extra: BTreeMap<String, Json>,\n")
-        lines.append("}\n\n")
-        if t.get("string_shorthand"):
-            key = t["string_shorthand"]
-            f = next(x for x in t["fields"] if x["key"] == key)
-            lines.append(f"impl {n} {{\n    /// The value naming only its `{key}` (the schema's string shorthand): Rust resolves the rest.\n"
-                         f"    pub fn from_{f['name']}(value: impl Into<String>) -> Self {{\n        {n} {{ {ident(f['name'])}: Some(value.into()), ..{n}::default() }}\n    }}\n}}\n\n")
-        return "".join(lines)
-
-    def _can_default(self, t: dict, seen: frozenset = frozenset()) -> bool:
-        """A struct derives Default when each of its members does: an optional one is None, a required one is empty text, zero,
-        false, an empty list or map, null, an enum's empty value, or a struct that itself defaults."""
-        return t["name"] not in seen and all(self.field_ty(t, f)[1] or self._type_defaults(f["type"], seen | {t["name"]}) for f in t["fields"])
-
-    def _type_defaults(self, ty: dict, seen: frozenset) -> bool:
-        named = self.T.get(ty.get("name", "")) if ty["k"] == "type" else None
-        return ty["k"] != "type" or (named is not None and (named["kind"] == "enum" or (named["kind"] == "struct" and self._can_default(named, seen))))
-
-    def union_rs(self, t: dict) -> str:
-        n = t["name"]
-        rows, table, picks = [], [], []
-        for v in t["variants"]:
-            boxed = (n, v) in self.recursive
-            rows.append(f"    {v}({f'Box<{v}>' if boxed else v}),\n")
-            wrap = f"|value| Self::{v}(Box::new(value))" if boxed else f"Self::{v}"
-            picks.append(f"            |union| match union {{ Self::{v}(value) => Some(serde_json::to_value(value)), _ => None }},\n")
-            table.append(f"            ({json.dumps(v)}, |json| serde_json::from_value::<{v}>(json).map({wrap})),\n")
-        decode = (f"impl<'de> Deserialize<'de> for {n} {{\n    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {{\n"
-                  f"        crate::runtime::decode_union({json.dumps(n)}, Json::deserialize(deserializer)?, &[\n" + "".join(table) + "        ])\n    }\n}\n\n")
-        encoded = (f"impl Serialize for {n} {{\n    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {{\n"
-                   "        crate::runtime::serialize_union(serializer, self, &[\n" + "".join(picks) + "        ])\n    }\n}\n\n")
-        return (doc(t["doc"]) + f"#[derive(Debug, Clone, PartialEq)]\npub enum {n} {{\n{''.join(rows)}}}\n\n" + encoded + decode)
-
-    # ---- errors ----
-    def error_rs(self) -> str:
-        e = self.d["errors"]
-        classes = e["classes"]
-        code_rows = "".join(f'    ({json.dumps(code)}, {json.dumps(cls)}),\n' for code, cls in e["codes"].items())
-        host_rows = "".join(f'    ({json.dumps(code)}, {json.dumps(spec["message"])}),\n' for code, spec in e["host"].items())
-        kinds = {"string": "String", "integer": "i64", "number": "f64", "boolean": "bool", "object": "BTreeMap<String, Json>", "array": "Vec<Json>"}
-        class_blocks = []
-        for c, v in classes.items():
-            code = v["codes"][0]
-            name = f"{c}Error"
-            block = [doc(v["doc"])]
-            block.append(f"#[derive(Debug, Clone)]\npub struct {name}(pub Error);\n\n")
-            block.append(f"impl std::ops::Deref for {name} {{\n    type Target = Error;\n\n    fn deref(&self) -> &Error {{\n        &self.0\n    }}\n}}\n\n")
-            block.append(f"impl fmt::Display for {name} {{\n    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {{\n        self.0.fmt(f)\n    }}\n}}\n\n")
-            block.append(f"impl std::error::Error for {name} {{\n    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {{\n        std::error::Error::source(&self.0)\n    }}\n}}\n\n")
-            block.append(f"impl From<{name}> for Error {{\n    fn from(error: {name}) -> Error {{\n        error.0\n    }}\n}}\n\n")
-            if v["details"]:
-                fields = []
-                decodes = []
-                inits = []
-                for member, spec in v["details"].items():
-                    ts = spec["type"] if isinstance(spec["type"], list) else [spec["type"]]
-                    ts = [x for x in ts if x != "null"]
-                    ty = spec.get("x-ish-type") or (kinds[ts[0]] if len(ts) == 1 else "Json")
-                    fname = ident(snake_words(member))
-                    # every member is optional: unset is absent, Rust refuses what it needs
-                    serde_parts = ['default', 'skip_serializing_if = "Option::is_none"']
-                    if ty == "f64":
-                        serde_parts.append('with = "crate::runtime::serde_opt_f64"')
-                    fields.append(f"    #[serde({', '.join(serde_parts)})]\n    pub {fname}: Option<{ty}>,\n")
-                    decodes.append(f"        let {fname} = self.0.details.get({json.dumps(member)}).and_then(|v| serde_json::from_value(v.clone()).ok());\n")
-                    inits.append(f"{fname}")
-                block.append(f"#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]\n/// The details members of an {c} error.\n"
-                             f"pub struct {c}Details {{\n{''.join(fields)}}}\n\n")
-                new_ctor = (f"    /// An {c} error (code {code}) with typed details.\n    pub fn new(message: impl Into<String>, details: Option<{c}Details>) -> {name} {{\n"
-                            f"        {name}(Error::build(message, Self::CODE, details.and_then(|d| serde_json::to_value(d).ok())))\n    }}\n\n")
-                typed = (f"    /// The typed details: Rust decides which members the code has; None when it has none.\n    pub fn typed_details(&self) -> Result<Option<{c}Details>, Error> {{\n"
-                         f"        crate::runtime::typed_details(self.0.code(), self.0.details())\n    }}\n\n")
-            else:
-                new_ctor = (f"    /// An {c} error (code {code}).\n    pub fn new(message: impl Into<String>) -> {name} {{\n"
-                            f"        {name}(Error::build(message, Self::CODE, None))\n    }}\n\n")
-                typed = ""
-            block.append(f"impl TryFrom<Error> for {name} {{\n    type Error = Error;\n\n    /// The error as this class; the error itself when its code belongs to another class.\n    fn try_from(e: Error) -> Result<{name}, Error> {{\n"
-                         f"        if e.r#type() == {json.dumps(c)} {{\n            Ok({name}(e))\n        }} else {{\n            Err(e)\n        }}\n    }}\n}}\n\n")
-            block.append(f"impl {name} {{\n    const CODE: &'static str = {json.dumps(code)};\n\n{new_ctor}{typed}}}\n\n")
-            class_blocks.append("".join(block))
-        named = sorted({spec["x-ish-type"] for v in classes.values() for spec in v["details"].values() if spec.get("x-ish-type")})
-        named_use = f"use crate::types::{{{', '.join(named)}}};\n" if named else ""
-        return BANNER + f'''#![allow(clippy::all, missing_docs)]
-
-use crate::runtime::{{Json, Session}};
-{named_use}use serde::{{Deserialize, Serialize}};
-use std::collections::BTreeMap;
-use std::fmt;
-use std::sync::Arc;
-
-/// Every stable error code and the name of its class (error-codes.json).
-const CLASSES: &[(&str, &str)] = &[
-{code_rows}];
-
-/// The class name of a code (`ApprovalRequired`, ...); the base error's own name for an unknown or absent code.
-fn class_of(sent: Option<&str>) -> &'static str {{
-    match sent.and_then(|name| CLASSES.iter().find(|row| row.0 == name)) {{
-        Some(row) => row.1,
-        None => {json.dumps(e["base"].removesuffix("Error"))},
-    }}
-}}
-
-/// Host-generated error templates keyed by their stable error code.
-const HOST_MESSAGES: &[(&str, &str)] = &[
-{host_rows}];
-
-pub(crate) fn host_error(code: &str, details: Option<serde_json::Map<String, Json>>, cause: Option<Cause>) -> Error {{
-    let template = match HOST_MESSAGES.iter().find(|row| row.0 == code) {{
-        Some(row) => row.1,
-        None => code,
-    }};
-    let message = details.iter().flatten().fold(template.to_string(), |text, (name, value)| {{
-        let replacement = match value {{
-            Json::String(s) => s.clone(),
-            other => other.to_string(),
-        }};
-        text.replace(&format!("{{{{{{name}}}}}}"), &replacement)
-    }});
-    Error::new(message, Some(code), details, cause)
-}}
-
-/// What caused an SDK-raised error: the native or codec error as it came.
-pub(crate) type Cause = Box<dyn std::error::Error + Send + Sync>;
-
-/// A value that could not be encoded as JSON: the catalogue's `encode_failed`.
-pub(crate) fn encode_failed(cause: impl Into<Cause>) -> Error {{
-    host_error("encode_failed", None, Some(cause.into()))
-}}
-
-/// A JSON value that does not have the expected type: the catalogue's `decode_failed`.
-pub(crate) fn decode_failed(cause: impl Into<Cause>) -> Error {{
-    host_error("decode_failed", None, Some(cause.into()))
-}}
-
-/// The one error of the SDK: Rust's message verbatim, its stable code, and its details (a JSON object).
-#[derive(Debug, Clone)]
-pub struct Error {{
-    code: Option<String>,
-    message: String,
-    details: serde_json::Map<String, Json>,
-    cause: Option<Arc<dyn std::error::Error + Send + Sync>>,
-}}
-
-impl fmt::Display for Error {{
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {{
-        f.write_str(&self.message)
-    }}
-}}
-
-impl std::error::Error for Error {{
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {{
-        self.cause.as_deref().map(|e| e as &(dyn std::error::Error + 'static))
-    }}
-}}
-
-/// A JSON error becomes the SDK error, so `?` works on `serde_json` results: a failed write is `encode_failed`, any other
-/// (a value of the wrong shape, malformed text) is `decode_failed`, with the JSON error as its cause.
-impl From<serde_json::Error> for Error {{
-    fn from(error: serde_json::Error) -> Error {{
-        if error.classify() == serde_json::error::Category::Io {{
-            encode_failed(error)
-        }} else {{
-            decode_failed(error)
-        }}
-    }}
-}}
-
-{''.join(class_blocks)}impl Error {{
-    /// An error: Rust's message, its stable code, the details object and the error that caused it.
-    pub fn new(message: impl Into<String>, code: Option<&str>, details: Option<serde_json::Map<String, Json>>, cause: Option<Cause>) -> Error {{
-        let details = match details {{
-            Some(map) => map,
-            None => serde_json::Map::new(),
-        }};
-        Error {{ code: code.map(str::to_string), message: message.into(), details, cause: cause.map(Arc::from) }}
-    }}
-
-    /// An error with details; details that are not an object are carried as {{"value": <it>}}.
-    pub(crate) fn build(message: impl Into<String>, code: &str, details: Option<Json>) -> Error {{
-        let details = details.map(|value| match value {{
-            Json::Object(map) => map,
-            other => serde_json::Map::from_iter([("value".to_string(), other)]),
-        }});
-        Error::new(message, Some(code), details, None)
-    }}
-
-    /// The stable machine code Rust sent; None when it sent none.
-    pub fn code(&self) -> Option<&str> {{
-        self.code.as_deref()
-    }}
-
-    /// Rust's message, verbatim.
-    pub fn message(&self) -> &str {{
-        &self.message
-    }}
-
-    /// The details object ({{}} when Rust sent none).
-    pub fn details(&self) -> &serde_json::Map<String, Json> {{
-        &self.details
-    }}
-
-    /// The host error that caused this one, when a host callback failed.
-    pub fn cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)> {{
-        self.cause.as_deref()
-    }}
-
-    /// The class name of the error's code (`ApprovalRequired`, ...); `Ish` for an unknown or absent code.
-    pub fn r#type(&self) -> &'static str {{
-        class_of(self.code.as_deref())
-    }}
-
-    pub(crate) fn with_cause(mut self, session: &Session) -> Error {{
-        if let Some(id) = self.details.get("callback_id").and_then(Json::as_u64) {{
-            self.cause = session.failure(id).map(|failure| Arc::new(failure) as Arc<dyn std::error::Error + Send + Sync>);
-        }}
-        self
-    }}
-}}
-'''
+    def add_host_options(self) -> None:
+        """A request type carries the host options of the methods that take it (cancellation, optional functions): the `_with` forms read them there."""
+        for c in self.d["classes"].values():
+            for m in c.get("methods", []) + c.get("internal_methods", []):
+                t = self.T.get(m["request"] or "")
+                if t is None:
+                    continue
+                for o in m["options"]["host"]:
+                    if any(f["name"] == o["name"] for f in t["fields"]):
+                        continue
+                    host = {"kind": o["kind"], **{k: v for k, v in o.items() if k in ("signature", "handler", "reserved")}}
+                    t["fields"].append({"key": o["name"], "name": o["name"], "type": {"k": "json"}, "required": False, "nullable": False,
+                                        "doc": "", "plain": True, "host": host, "hidden": True})
 
     # ---- handlers ----
     def handlers_rs(self) -> str:
         kinds = self.d["runtime"]["handlers"]["kinds"]
-        out = [BANNER, "#![allow(clippy::all, missing_docs)]\n\nuse crate::error::{encode_failed, Error};\nuse crate::runtime::{read_member, require, Cancellation, Json, ModelChunks, Route, Work};\nuse crate::types::*;\nuse std::collections::BTreeMap;\nuse std::sync::Arc;\n\n"]
+        out = [BANNER, "#![allow(clippy::all, missing_docs, dead_code, unused_imports)]\n\nuse crate::errors::{decode_failed, encode_failed, Error};\nuse crate::runtime::{decode, encode_value, read_member, require, Cancellation, Json, ModelChunks, Route, Work};\nuse crate::types::*;\nuse crate::wire::*;\nuse serde::Serialize;\nuse serde_json::Map;\nuse std::collections::BTreeMap;\nuse std::future::Future;\nuse std::sync::Arc;\n\n"]
 
         def pty(t):
             if t is None:
@@ -361,7 +65,8 @@ impl From<serde_json::Error> for Error {{
             fut_ty = f"dyn Fn({sig_owned}) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<{ret}, Error>> + Send>> + Send + Sync"
             to_json = "Ok(Json::Null)" if ret == "()" else "serde_json::to_value(value).map_err(encode_failed)"
             out.append(doc(h["doc"]))
-            out.append(f"#[derive(Clone)]\npub enum {n} {{\n    Blocking(Arc<{fn_ty}>),\n    Async(Arc<{fut_ty}>),\n}}\n\n")
+            out.append(f"#[derive(Clone)]\npub enum {n} {{\n    Blocking(Arc<{fn_ty}>),\n    Async(Arc<{fut_ty}>),\n}}\n\n"
+                       f"impl std::fmt::Debug for {n} {{\n    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{\n        f.write_str(match self {{\n            {n}::Blocking(_) => \"{n}::Blocking\",\n            {n}::Async(_) => \"{n}::Async\",\n        }})\n    }}\n}}\n\n")
             out.append(f"impl {n} {{\n    /// A handler that runs to completion on the calling worker.\n    pub fn blocking<F>(run: F) -> Self\n    where\n        F: Fn({sig_owned}) -> Result<{ret}, Error> + Send + Sync + 'static,\n    {{\n        {n}::Blocking(Arc::new(run))\n    }}\n\n"
                        f"    /// An asynchronous handler (usable with the async forms of the calls).\n    pub fn asynchronous<F, Fut>(run: F) -> Self\n    where\n        F: Fn({sig_owned}) -> Fut + Send + Sync + 'static,\n        Fut: std::future::Future<Output = Result<{ret}, Error>> + Send + 'static,\n    {{\n        {n}::Async(Arc::new(move |{', '.join(f'{p}' for p, _ in params + [('cancel', '')])}| Box::pin(run({', '.join(p for p, _ in params + [('cancel', '')])}))))\n    }}\n\n")
             call_args = ", ".join([p for p, _ in params] + ["cancel"])
@@ -402,135 +107,228 @@ impl From<serde_json::Error> for Error {{
 }
 
 """)
-        out.append(self.agent_handlers_rs())
+
+        out.append(self.function_wrappers())
         return "".join(out)
 
-    def agent_handlers_rs(self) -> str:
-        ah = self.d["runtime"]["agent_handlers"]
-        fields = []
-        out = [doc(ah["description"])]
-        out.append("/// A host tool: its descriptor and the handler that runs it.\n#[derive(Clone)]\npub struct HostTool {\n    pub descriptor: Option<ToolDescriptor>,\n    pub handler: Option<ToolHandler>,\n}\n\n")
-        out.append("/// A host workflow: its descriptor and the handler that runs it.\n#[derive(Clone)]\npub struct HostWorkflow {\n    pub descriptor: Option<ToolDescriptor>,\n    pub handler: Option<ToolHandler>,\n}\n\n")
-        out.append("/// A host subagent: its descriptor and the handler that runs it.\n#[derive(Clone)]\npub struct HostSubagent {\n    pub descriptor: Option<HostSubagentDescriptor>,\n    pub handler: Option<ToolHandler>,\n}\n\n")
-        for f in ah["fields"]:
-            kn = pascal_words(f["kind"]) + "Handler"
-            if f.get("list"):
-                ty = f"Vec<{f['list']}>"
-            elif f.get("map"):
-                ty = f"BTreeMap<String, {kn}>"
+    def function_wrappers(self) -> str:
+        """The public functions (runtime.functions) wrapped into the internal handlers Rust's callbacks run."""
+        return """/// The arguments of a tool call: a JSON object (Rust refuses anything else before it reaches a host function).
+fn arguments(value: Json) -> Result<Map<String, Json>, Error> {
+    match value {
+        Json::Object(members) => Ok(members),
+        other => Err(decode_failed(format!("tool arguments are not an object: {other}"))),
+    }
+}
+
+fn given(cancel: Option<&Cancellation>) -> Cancellation {
+    cancel.cloned().unwrap_or_default()
+}
+
+pub(crate) fn tool_function<R: Serialize + 'static>(function: impl Fn(Map<String, Json>, Cancellation) -> Result<R, Error> + Send + Sync + 'static) -> ToolHandler {
+    ToolHandler::blocking(move |_name, args, cancel| encode_value(&function(arguments(args)?, given(cancel))?))
+}
+
+pub(crate) fn tool_function_async<R: Serialize + 'static, Fut: Future<Output = Result<R, Error>> + Send + 'static>(function: impl Fn(Map<String, Json>, Cancellation) -> Fut + Send + Sync + 'static) -> ToolHandler {
+    ToolHandler::asynchronous(move |_name, args, cancel| {
+        let future = arguments(args).map(|args| function(args, given(cancel)));
+        async move { encode_value(&future?.await?) }
+    })
+}
+
+pub(crate) fn event_function(function: impl Fn(StreamEvent) -> Result<(), Error> + Send + Sync + 'static) -> StreamHandler {
+    StreamHandler::blocking(move |event, _cancel| function(decode(Json::Object(event.into_iter().collect()))?))
+}
+
+pub(crate) fn lifecycle_function<R: Serialize + 'static>(function: impl Fn(LifecycleRequest) -> Result<R, Error> + Send + Sync + 'static) -> LifecycleHandler {
+    LifecycleHandler::blocking(move |request, _cancel| encode_value(&function(request)?))
+}
+
+pub(crate) fn model_function(function: impl Fn(HostModelRequest, ModelChunks) -> Result<ModelResponse, Error> + Send + Sync + 'static) -> ModelHandler {
+    ModelHandler::blocking(move |request, chunks, _cancel| function(request, chunks))
+}
+
+pub(crate) fn model_function_async<Fut: Future<Output = Result<ModelResponse, Error>> + Send + 'static>(function: impl Fn(HostModelRequest, ModelChunks) -> Fut + Send + Sync + 'static) -> ModelHandler {
+    ModelHandler::asynchronous(move |request, chunks, _cancel| function(request, chunks))
+}
+
+pub(crate) fn policy_function<R: Serialize + 'static>(function: impl Fn(Json) -> Result<R, Error> + Send + Sync + 'static) -> PolicyDecisionHandler {
+    PolicyDecisionHandler::blocking(move |request, _cancel| encode_value(&function(request)?))
+}
+
+pub(crate) fn storage_function<R: Serialize + 'static>(function: impl Fn(StorageRequest) -> Result<R, Error> + Send + Sync + 'static) -> StorageHandler {
+    StorageHandler::blocking(move |request, _cancel| encode_value(&function(request)?))
+}
+
+pub(crate) fn storage_close_function(function: impl Fn() -> Result<(), Error> + Send + Sync + 'static) -> StorageCloseHandler {
+    StorageCloseHandler::blocking(move |_cancel| function())
+}
+"""
+
+    # ---- files ----
+    def ops_rs(self) -> str:
+        """The operation names the runtime asks Rust for, spelled outside the runtime (the runtime itself is operation-agnostic)."""
+        used = {"HOST_STATE_REQUIRE": "host.state.require", "HANDLE_CLOSE": "handle.close"}
+        missing = [v for v in used.values() if v not in self.ops]
+        if missing:
+            raise SystemExit(f"rust emitter: the runtime uses operations the ABI does not have: {missing}")
+        rows = "".join(f"pub(crate) const {k}: &str = {json.dumps(v)};\n" for k, v in used.items())
+        return BANNER + "//! The operation names the runtime asks Rust for.\n\n" + rows
+
+    def conformance_rs(self) -> str:
+        """The typed call of every operation, for the conformance runner: the payload becomes the SDK's request type and the typed answer comes back as JSON."""
+        arms = []
+        for m in self.d["operation_methods"]:
+            if m["op"] == "agent.run":
+                continue
+            rq = self.ref(m["request"]) if m["request"] else "Json"
+            rs = self.ref(m["response"]) if m["response"] else "Json"
+            arms.append(f"        {json.dumps(m['op'])} => Some(typed::<{rq}, {rs}>(operation, payload)),\n")
+        fields, applies = [], []
+        old = {"subagents": "host_subagents", "persistence_hooks": "persistence", "on_event": "stream", "on_lifecycle": "lifecycle", "model_handler": "model",
+               "async_model_handler": "async_model", "draft_model_handler": "draft_model", "policy_handler": "policy_decision", "on_tool_stage": "tool_stage"}
+        for m in self.d["runtime"]["agent"]["members"]:
+            n, runner = ident(m["name"]), old.get(m["name"], m["name"])
+            if m["kind"] in ("tools", "subagents"):
+                item = "Tool" if m["kind"] == "tools" else "Subagent"
+                fields.append(f"    pub {runner}: Vec<HostTool>,\n")
+                applies.append(f"        for host in handlers.{runner} {{\n            let mut value: {item} = if host.descriptor.is_null() {{ {item}::default() }} else {{ serde_json::from_value(host.descriptor).map_err(|error| Error::new(error.to_string(), Some(UNREPRESENTABLE), None, None))? }};\n"
+                               f"            value.function = Some(host.handler);\n            request.{n}.push(value);\n        }}\n")
+            elif m["kind"] == "functions_by_name":
+                fields.append(f"    pub {runner}: std::collections::BTreeMap<String, ToolHandler>,\n")
+                applies.append(f"        request.{n} = handlers.{runner};\n")
             else:
-                ty = f"Option<{kn}>"
-            fields.append(doc(f["doc"], "    ") + f"    pub {f['name']}: {ty},\n")
-        out.append("#[derive(Clone, Default)]\npub struct AgentHandlers {\n" + "".join(fields) + "}\n\n")
-        return "".join(out)
+                h = pascal_words(m["handler_kind"]) + "Handler"
+                fields.append(f"    pub {runner}: Option<{h}>,\n")
+                applies.append(f"        request.{n} = handlers.{runner};\n")
+        attach = "".join(f"/// The {c['name']} over a handle the runner holds.\npub fn attach_{snake_words(c['name'])}(handle: impl Into<String>) -> {c['name']} {{\n    {c['name']}::opened(handle.into())\n}}\n\n"
+                         f"/// The native handle of a {c['name']} (created now when it is not yet).\npub fn handle_of_{snake_words(c['name'])}(object: &{c['name']}) -> Result<String, Error> {{\n    object.handle_id()\n}}\n\n"
+                         for c in self.class_list() if c["kind"] == "handle" and c["name"] not in ("Agent", "AgentStream") and c.get("handle_kind"))
+        return (BANNER + """#![allow(clippy::all, missing_docs, dead_code, unused_imports)]
+//! The typed call of every operation, for the conformance runner (not part of the public API): every request and response passes through the
+//! SDK's own types.
 
-    # ---- client ----
-    def call_method(self, name: str, op: str, req: str | None, resp: str | None, docs: str = "", cancellable: bool = False) -> str:
-        rq, rs = req or "Json", self.resp_ty(resp)
-        if cancellable:
-            return (doc(docs, "    ") + f"    pub fn {ident(name)}(&self, request: {rq}, cancel: Option<&Cancellation>) -> Result<{rs}, Error> {{\n        self.call_cancellable({json.dumps(op)}, &request, cancel, false)\n    }}\n\n"
-                    + f"    /// The asynchronous variant of `{name}`.\n    pub async fn {ident(name)}_async(&self, request: {rq}, cancel: Option<&Cancellation>) -> Result<{rs}, Error> {{\n        let client = self.clone();\n        cancellable(cancel, move |cancel| client.call_cancellable({json.dumps(op)}, &request, cancel, true)).await\n    }}\n\n")
-        return (doc(docs, "    ") + f"    pub fn {ident(name)}(&self, request: {rq}) -> Result<{rs}, Error> {{\n        self.call({json.dumps(op)}, &request)\n    }}\n\n"
-                + f"    /// The asynchronous variant of `{name}`.\n    pub async fn {ident(name)}_async(&self, request: {rq}) -> Result<{rs}, Error> {{\n        let client = self.clone();\n        blocking(move || client.{ident(name)}(request)).await\n    }}\n\n")
-
-    def client_rs(self) -> str:
-        methods = "".join(self.call_method(m["name"], m["op"], m["request"], m["response"], m["doc"], m["cancellable"]) for m in self.d["client_methods"])
-        return BANNER + f'''#![allow(clippy::all, missing_docs)]
-
-use crate::error::Error;
-use crate::runtime::{{blocking, cancellable, decode, encode, encode_value, native_call, Cancellation, Core, Json}};
-use std::collections::HashMap;
+use crate::agent::{Agent, AgentStream};
+use crate::errors::Error;
+use crate::handlers::*;
+use crate::runtime::{decode, encode, encode_value, native_call, Cancellation, Json};
 use crate::types::*;
-use serde::de::DeserializeOwned;
-use serde::Serialize;
-use std::sync::Arc;
+use crate::classes::*;
+use crate::values::*;
+use crate::wire::*;
 
-/// Options of `%%CLIENT%%::open`.
-#[derive(Debug, Clone, Default)]
-pub struct ClientOptions {{
-    /// Path of the native library: refused by the Rust SDK, which links the core in-process (`open` fails with Rust's `invalid_argument`).
-    pub native_library: Option<String>,
-}}
+/// A host tool, workflow or subagent of a run: its descriptor as the runner holds it and the function that serves it.
+pub struct HostTool {
+    pub descriptor: Json,
+    pub handler: ToolHandler,
+}
 
-/// The explicit client every class and call belongs to.
-#[derive(Clone)]
-pub struct %%CLIENT%% {{
-    pub(crate) core: Arc<Core>,
-}}
+/// What the runner's host gives one agent run.
+#[derive(Default)]
+pub struct AgentHandlers {
+""" + "".join(fields) + """}
 
-impl %%CLIENT%% {{
-    /// Opens a client.
-    pub fn open(options: ClientOptions) -> Result<%%CLIENT%%, Error> {{
-        // The Rust SDK links the core in process: Rust decides (host.options.validate, kind linked_client) that it takes no native_library (a blank one is none).
-        if let Some(path) = &options.native_library {{
-            let request = HostOptionsValidateRequest {{ kind: Some(HostOptionKind::LINKED_CLIENT), options: Some(vec!["native_library".to_string()]), values: Some(std::collections::BTreeMap::from([("native_library".to_string(), path.clone())])) }};
-            native_call("host.options.validate", &encode(&request)?)?;
-        }}
-        Ok(%%CLIENT%% {{ core: Arc::new(Core::open()) }})
-    }}
+fn load(request: &mut AgentRunRequest, handlers: AgentHandlers) -> Result<(), Error> {
+""" + "".join(applies) + """    Ok(())
+}
 
-    /// The asynchronous variant of `open`.
-    pub async fn open_async(options: ClientOptions) -> Result<%%CLIENT%%, Error> {{
-        blocking(move || %%CLIENT%%::open(options)).await
-    }}
+""" + attach + "pub use crate::handlers::{" + ", ".join(sorted(pascal_words(k) + "Handler" for k in self.d["runtime"]["handlers"]["kinds"])) + "};\n" + """
+/// One agent run with the handlers given.
+pub fn agent_run(mut request: AgentRunRequest, handlers: AgentHandlers, cancel: Option<&Cancellation>, allow_async: bool) -> Result<AgentRunResponse, Error> {
+    load(&mut request, handlers)?;
+    Agent::new().run_impl(None, request, cancel, allow_async)
+}
 
-    /// Closes the client; every later call fails with Rust's `client_closed` error. Idempotent.
-    pub fn close(&self) -> Result<(), Error> {{
-        self.core.close()
-    }}
+/// One agent run through the asynchronous form of the call.
+pub async fn agent_run_async(mut request: AgentRunRequest, handlers: AgentHandlers) -> Result<AgentRunResponse, Error> {
+    load(&mut request, handlers)?;
+    crate::runtime::cancellable(None, move |cancel| Agent::new().run_impl(None, request, cancel, true)).await
+}
 
-    /// The asynchronous variant of `close`.
-    pub async fn close_async(&self) -> Result<(), Error> {{
-        let client = self.clone();
-        blocking(move || client.close()).await
-    }}
+/// A tool served by `handler`.
+pub fn tool(name: &str, handler: ToolHandler) -> Tool {
+    let mut tool = Tool::default().name(name);
+    tool.function = Some(handler);
+    tool
+}
 
-    /// Whether `close` was called.
-    pub fn is_closed(&self) -> bool {{
-        self.core.is_closed()
-    }}
+/// A subagent served by `handler`.
+pub fn subagent(name: &str, handler: ToolHandler) -> Subagent {
+    let mut subagent = Subagent::default().name(name);
+    subagent.function = Some(handler);
+    subagent
+}
 
-    /// The ABI version of the native core.
-    pub fn abi_version(&self) -> Result<AbiVersion, Error> {{
-        self.require_open()?;
-        let encoded = ish_core::ffi::ish_ffi_abi_version();
-        Ok(AbiVersion {{ major: Some(i64::from(encoded >> 16)), minor: Some(i64::from(encoded & 0xffff)) }})
-    }}
+/// The native handle of a stream.
+pub fn stream_handle(stream: &AgentStream) -> Result<String, Error> {
+    stream.native_handle()
+}
 
-    /// The asynchronous variant of `abi_version`.
-    pub async fn abi_version_async(&self) -> Result<AbiVersion, Error> {{
-        let client = self.clone();
-        blocking(move || client.abi_version()).await
-    }}
+/// One agent stream with the handlers given.
+pub fn agent_stream(mut request: AgentRunRequest, handlers: AgentHandlers, cancel: Option<&Cancellation>, allow_async: bool) -> Result<AgentStream, Error> {
+    load(&mut request, handlers)?;
+    Agent::new().stream_impl(None, request, cancel, allow_async)
+}
+""" + CONFORMANCE_SHIM + """
+/// The code of the error a payload gets when the SDK's typed request cannot hold it (a value of another JSON type than the member declares):
+/// the runner then sends the payload to Rust unchanged, so that Rust's own refusal is observed.
+pub const UNREPRESENTABLE: &str = "runner_unrepresentable";
 
-    pub(crate) fn require_open(&self) -> Result<(), Error> {{
-        self.core.require_open()
-    }}
+fn typed<Q: serde::Serialize + serde::de::DeserializeOwned, R: serde::Serialize + serde::de::DeserializeOwned>(operation: &str, payload: Json) -> Result<Json, Error> {
+    let request: Q = serde_json::from_value(payload).map_err(|error| Error::new(error.to_string(), Some(UNREPRESENTABLE), None, None))?;
+    let answer = native_call(operation, &encode(&encode_value(&request)?)?)?;
+    let response: R = decode(answer)?;
+    encode_value(&response)
+}
 
-    pub(crate) fn call<T: Serialize + ?Sized, R: DeserializeOwned>(&self, operation: &str, request: &T) -> Result<R, Error> {{
-        self.require_open()?;
-        let payload = encode(request)?;
-        decode(native_call(operation, &payload)?)
-    }}
+/// The answer of the typed call of `operation`; None when the SDK has no typed call for it.
+pub fn call(operation: &str, payload: Json) -> Option<Result<Json, Error>> {
+    match operation {
+""" + "".join(arms) + """        _ => None,
+    }
+}
+""")
 
-    pub(crate) fn call_cancellable<T: Serialize + ?Sized, R: DeserializeOwned>(&self, operation: &str, request: &T, cancel: Option<&Cancellation>, allow_async: bool) -> Result<R, Error> {{
-        decode(self.run_entry_call("ish_ffi_call", serde_json::json!({{"operation": operation, "payload": encode_value(request)?}}), None, HashMap::new(), cancel, allow_async, 0)?)
-    }}
+    def ref(self, name: str) -> str:
+        return name
 
-    /// The request Rust makes of the facade's option values, the caller's request and the members the call fixes
-    /// (`agent.request.layer`: later layers win, an absent member leaves the lower layer's).
-    pub(crate) fn layered<R: Serialize + DeserializeOwned>(&self, request: &R, base: Json, fixed: Json) -> Result<R, Error> {{
-        let layers = serde_json::json!({{"layers": [base, encode_value(request)?, fixed]}});
-        decode(self.call_value("agent.request.layer", &layers)?["request"].clone())
-    }}
+    def dispatch_rs(self) -> str:
+        return (BANNER + """#![allow(clippy::all)]
+//! Typed dispatch of the conformance runner: an operation name and a JSON payload become one typed call of the SDK and its typed response again as
+//! JSON. The dispatch lives in the SDK crate (the request and response types are not all public); this file only names it.
 
-    pub(crate) fn call_value(&self, operation: &str, request: &Json) -> Result<Json, Error> {{
-        self.require_open()?;
-        native_call(operation, &encode(request)?)
-    }}
-{chr(10)}{methods.rstrip()}
-}}
-'''
+pub use ish_harness::conformance::{call, UNREPRESENTABLE};
+""")
+
+    def lib_rs(self) -> str:
+        top = [n for n in self.d["namespaces"]["top"]]
+        value_names = [n for n in top if n in self.value_class_names() and n != "Agent"]
+        class_names = [n for n in top if n in self.d["classes"] and n not in value_names and n not in ("Agent", "AgentStream")]
+        type_names = [n for n in top if n in self.T]
+        return BANNER + f"""//! The ISH Harness Rust SDK: the typed public API over the Rust core, generated from the one SDK description
+//! (sdks/generator/describe/api.json). It calls the core's operation dispatcher in-process; there is no C ABI layer and no client.
+#![allow(clippy::all)]
+
+mod agent;
+mod classes;
+#[doc(hidden)]
+pub mod conformance;
+mod handlers;
+mod ops;
+mod runtime;
+mod values;
+mod wire;
+#[cfg(test)]
+mod envelope_tests;
+pub mod errors;
+pub mod types;
+
+pub use agent::{{Agent, AgentStream}};
+pub use classes::{{{', '.join(sorted(class_names))}}};
+pub use runtime::{{Cancellation, ModelChunks}};
+pub use types::{{{', '.join(sorted(type_names))}}};
+pub use values::{{{', '.join(sorted(value_names))}}};
+"""
 
 
 def _render_files(description: dict) -> dict[str, str]:
@@ -540,71 +338,96 @@ def _render_files(description: dict) -> dict[str, str]:
         "lib.rs": e.lib_rs(),
         "runtime.rs": BANNER + runtime.replace("%%BLOCKING_CALL_MASK%%", str(description["runtime"]["session"]["blocking_call_mask"])),
         "ops.rs": e.ops_rs(),
-        "error.rs": e.error_rs(),
+        "errors.rs": e.error_rs(),
         "types.rs": e.types_rs(),
+        "wire.rs": e.wire_rs(),
         "handlers.rs": e.handlers_rs(),
-        "client.rs": e.client_rs(),
-        "facades.rs": e.facades_rs(),
+        "classes.rs": e.classes_rs(),
+        "conformance.rs": e.conformance_rs(),
+        "values.rs": e.values_rs(),
         "agent.rs": e.agent_rs(),
     }
 
 
 def render_files(description: dict) -> dict[str, str]:
-    result = _render_files(description)
-    return resolve(description, result)
+    return _render_files(description)
 
 
-def _dispatch_rs(description: dict) -> str:
-    """Conformance support: the typed client method of an operation, called from an operation name and a JSON payload."""
-    arms = []
-    for m in description["client_methods"]:
-        rq = m["request"] or "Json"
-        arms.append(f"        {json.dumps(m['op'])} => Some(from_value::<{rq}>(payload).and_then(|request| client.{ident(m['name'])}(request{', None' if m['cancellable'] else ''})).and_then(into_value)),\n")
-    for f in description["facades"].values():
-        for m in f["dynamic_handler_methods"]:
-            arms.append(f"        {json.dumps(m['op'])} => Some(from_value::<Held>(payload.clone()).and_then(|held| from_value::<{m['request']}>(without_handle(payload)).map(|request| (held, request))).and_then(|(held, request)| {{ let facade = {f['name']}::attach(client, held.handle); let answer = facade.{ident(m['name'])}(request, BTreeMap::new(), None); std::mem::forget(facade); answer }}).and_then(into_value)),\n")
-    return (BANNER + """#![allow(clippy::all)]
-//! Typed dispatch of the conformance runner: an operation name and a JSON payload become one call of the SDK's typed
-//! client method and its typed response again as JSON. Every request and response passes through the SDK's types.
-
-use ish_harness::*;
-use serde_json::Value;
-use std::collections::BTreeMap;
-
-/// The code of the error a payload gets when the SDK's typed request cannot hold it (a value of another JSON type than
-/// the member declares): the runner then sends the payload to Rust unchanged, so that Rust's own refusal is observed.
-pub const UNREPRESENTABLE: &str = "runner_unrepresentable";
-
-#[derive(serde::Deserialize)]
-struct Held {
+CONFORMANCE_SHIM = r'''
+/// A durable workflow the runner drives over a persistence handle it holds: the graph it is given as JSON is made through the operations, then run.
+pub struct DurableWorkflow {
     handle: String,
 }
 
-/// The payload of an entry-only operation without its `handle`: the facade that serves it pins the handle itself.
-fn without_handle(mut payload: Value) -> Value {
-    if let Some(members) = payload.as_object_mut() {
-        members.remove("handle");
+fn routes_of(handlers: std::collections::BTreeMap<String, ToolHandler>) -> std::collections::HashMap<String, crate::runtime::Route> {
+    handlers.into_iter().map(|(name, handler)| (name, handler.route())).collect()
+}
+
+impl DurableWorkflow {
+    pub fn borrow(handle: impl Into<String>) -> DurableWorkflow {
+        DurableWorkflow { handle: handle.into() }
     }
-    payload
-}
 
-fn from_value<T: serde::de::DeserializeOwned>(payload: Value) -> Result<T, Error> {
-    serde_json::from_value(payload).map_err(|e| Error::new(e.to_string(), Some(UNREPRESENTABLE), None, None))
-}
+    fn make_graph(&self, graph: &Json) -> Result<String, Error> {
+        let call = |operation: &str, payload: Json| native_call(operation, &encode(&payload)?);
+        let mut created = serde_json::Map::new();
+        for key in ["entry", "max_steps", "compensate_on_failure"] {
+            if let Some(value) = graph.get(key) {
+                created.insert(key.to_string(), value.clone());
+            }
+        }
+        let id = crate::runtime::handle_in(&call("workflow.graph.create", Json::Object(created))?)?;
+        let nodes = graph.get("nodes").and_then(Json::as_array).cloned().unwrap_or_default();
+        for node in nodes {
+            let mut payload = node.as_object().cloned().unwrap_or_default();
+            if let Some(name) = payload.remove("id") {
+                payload.insert("name".to_string(), name);
+            }
+            payload.insert("handle".to_string(), Json::String(id.clone()));
+            call("workflow.graph.add_node", Json::Object(payload))?;
+        }
+        if let Some(edges) = graph.get("edges").and_then(Json::as_object) {
+            for (source, targets) in edges {
+                for target in targets.as_array().cloned().unwrap_or_default() {
+                    call("workflow.graph.add_edge", serde_json::json!({"handle": id, "source": source, "target": target}))?;
+                }
+            }
+        }
+        Ok(id)
+    }
 
-fn into_value<T: serde::Serialize>(response: T) -> Result<Value, Error> {
-    serde_json::to_value(response).map_err(|e| Error::new(e.to_string(), None, None, None))
-}
+    fn graph_run(&self, mut request: Json, handlers: std::collections::BTreeMap<String, ToolHandler>, fallback: Option<ToolHandler>, cancel: Option<&Cancellation>, allow_async: bool) -> Result<Json, Error> {
+        let graph = request.as_object_mut().and_then(|members| members.remove("graph"));
+        let made = match &graph {
+            Some(graph) => Some(self.make_graph(graph)?),
+            None => None,
+        };
+        if let Some(id) = &made {
+            request["graph_handle"] = Json::String(id.clone());
+        }
+        request["handle"] = Json::String(self.handle.clone());
+        request["registered_handlers"] = serde_json::json!(handlers.keys().collect::<Vec<_>>());
+        let answer = crate::runtime::run_entry_call("ish_ffi_workflow_graph_run_completion", request, fallback.map(|handler| handler.route()), routes_of(handlers), cancel, allow_async, 0);
+        if let Some(id) = made {
+            let _ = native_call(crate::ops::HANDLE_CLOSE, &encode(&serde_json::json!({"handle": id}))?);
+        }
+        answer
+    }
 
-/// The answer of the typed client method of `operation`; None when the SDK has no client method for it.
-pub fn call(client: &%%CLIENT%%, operation: &str, payload: Value) -> Option<Result<Value, Error>> {
-    match operation {
-""" + "".join(arms) + """        _ => None,
+    pub fn run_graph(&self, request: Json, handlers: std::collections::BTreeMap<String, ToolHandler>, fallback: Option<ToolHandler>, cancel: Option<&Cancellation>) -> Result<Json, Error> {
+        self.graph_run(request, handlers, fallback, cancel, false)
+    }
+
+    pub async fn run_graph_async(&self, request: Json, handlers: std::collections::BTreeMap<String, ToolHandler>, fallback: Option<ToolHandler>, cancel: Option<&Cancellation>) -> Result<Json, Error> {
+        let this = DurableWorkflow { handle: self.handle.clone() };
+        crate::runtime::cancellable(cancel, move |cancel| this.graph_run(request, handlers, fallback, cancel, true)).await
+    }
+
+    pub fn run_host_step(&self, mut request: Json, handler: ToolHandler, cancel: Option<&Cancellation>) -> Result<Json, Error> {
+        request["handle"] = Json::String(self.handle.clone());
+        let step = request.get("step_name").cloned().unwrap_or(Json::Null);
+        request["registered_handlers"] = serde_json::json!([step]);
+        crate::runtime::run_entry_call("ish_ffi_workflow_callback_step_run_completion", request, Some(handler.route()), std::collections::HashMap::new(), cancel, false, 0)
     }
 }
-""")
-
-
-def dispatch_rs(description: dict) -> str:
-    result = _dispatch_rs(description)
-    return resolve_text(description, result)
+'''

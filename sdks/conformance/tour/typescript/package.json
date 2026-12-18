@@ -1,0 +1,9 @@
+{
+  "name": "ish-tour",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "dependencies": {
+    "ish-harness": "file:@ROOT@/sdks/typescript"
+  }
+}

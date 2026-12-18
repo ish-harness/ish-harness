@@ -4,7 +4,7 @@ This directory contains the user-facing language SDKs for the Isolated State Har
 
 ## At a glance
 
-- **C ABI:** version 4.0, with 491 operation names and 491 published request schemas.
+- **C ABI:** version 5.0, with 484 operation names and 484 published request schemas.
 - **Division of work:** the Rust workspace provides shared execution and state operations. SDKs expose typed APIs plus callback, runtime, and native transport adapters.
 - **Conformance:** the declared six-SDK catalog contains 172 cases, or 1019 case-and-SDK pairs (five cases run on a subset of the SDKs). See the [conformance guide](https://github.com/ish-harness/ish-harness/blob/main/sdks/conformance/README.md) for its coverage and platform-specific limits.
 - **SDK API inventory:** 2,396 Python and TypeScript declarations (1,372 Python, 1,024 TypeScript) with zero unmapped items. Go, C#, and Java are generated and checked by [`generator/check_generated.py`](https://github.com/ish-harness/ish-harness/blob/main/sdks/generator/check_generated.py).
@@ -37,8 +37,8 @@ Every default lives in Rust, and every SDK exposes the same setting to override 
 - **HTTP server handler deadline.** Every SDK's agent HTTP server gets its default handler deadline from Rust
   (`server.validate_bind`): the request timeout, 15 s by default. A `run`, approval lookup or resume handler that fails
   after it is answered 500 `{"error":"context deadline exceeded"}`. Override it with the request timeout, or replace it
-  with a hard handler timeout (answered 504). Both are members of `HttpServerOptions`, which `HttpServerOpenRequest.options` carries
-  into `IshClient.open_http_server` (`request_timeout_seconds` / `handler_timeout_ms` in Python, TypeScript and Rust,
+  with a hard handler timeout (answered 504). Both are members of `HttpServerOptions`, which `HttpServerOpenRequest.options` carries into `HttpServer`
+  (`request_timeout_seconds` / `handler_timeout_ms` in Python, TypeScript and Rust,
   `RequestTimeoutSeconds` / `HandlerTimeoutMs` in Go and C#, `withRequestTimeoutSeconds` / `withHandlerTimeoutMs` in Java).
 
 ## Native platform builds
@@ -75,23 +75,19 @@ Large reads are progressive by default, and explicit full reads are counted in p
 
 ### Storage directories
 
-Context stores can accept an optional storage directory. Rust creates and canonicalizes the root, validates relative filenames against it, and performs file reads and writes through `context.file.read` and `context.file.write`.
+A `Context` can accept an optional storage directory. Rust creates and canonicalizes the root, validates relative filenames against it, and performs file reads and writes through `context.file.read` and `context.file.write`.
 
-- `ContextStore.read_file(request)` and `write_file(request)` call those operations on the store's storage directory (`readFile` / `writeFile` in TypeScript and Java, `ReadFile` / `WriteFile` in Go and C#); each has an async twin.
+- `Context.read_file(filename)` and `write_file(filename, content)` call those operations on the context's storage directory (`readFile` / `writeFile` in TypeScript and Java, `ReadFile` / `WriteFile` in Go and C#); each has an async twin.
 
 ### Context agent tools
 
-All SDKs obtain the Rust-generated Context tool catalog through `ContextStore.agent_tools(request)` (`agentTools` in TypeScript and Java, `AgentTools` in Go and C#). The catalog includes:
+An agent gets the Rust-generated Context tool catalog by being given the context: `Agent(context=context)` (`context` in every SDK, a member of `Agent`). There is no method to call and no tool list to pass. The catalog includes:
 
 - the progressive `blackboard` tool;
 - the shared write/read/list/grep/slice tools;
 - rooted artifact read/write/list tools, when storage is configured.
 
-An optional default key can be attached to the blackboard descriptor, so the same tool works over a selected document without repeating its key on every call.
-
-- The answer is a `ContextAgentToolsResponse` whose `tools` are the Rust-generated tool descriptors, the same in every SDK.
-- The `ProgressiveContext` facade (every SDK) returns only the progressive Blackboard tool.
-- `ContextAgentToolsRequest.blackboard_only` asks `ContextStore.agent_tools` for the same descriptor (`BlackboardOnly` in Go and C#, `withBlackboardOnly` in Java).
+The same holds for `Memory`, `Sandbox`, `EventBus`, `Plan`, `Skills`, web access and MCP servers: each is a member of `Agent`, and Rust builds its tools. The tool descriptors are the same in every SDK.
 
 ## Durable agent state
 
@@ -100,36 +96,37 @@ Conversation history, working context, and long-term memory are separate state s
 | Surface | What it holds | Default |
 | --- | --- | --- |
 | Conversation history | Messages of an agent run | Stored in the persistence backend when a run supplies both a persistence handle and a stable session ID; otherwise each run is independent |
-| `ContextStore` | Working state for the current task or agent collaboration | In-memory |
-| `MemoryStore` | Searchable information retained across sessions | In-memory |
+| `Context` | Working state for the current task or agent collaboration | In-memory |
+| `Memory` | Searchable information retained across sessions | In-memory |
 
 ### Persisting a store
 
-1. Pass the handle of an existing `PersistenceStore` (`PersistenceStore.create`, or `IshClient.open_persistence_connector` for a host backend) and a non-empty namespace.
+1. Pass an existing `Persistence` (`Persistence(path=...)`, or `Persistence.connect` for a host backend) and a non-empty namespace.
 2. Reopen the store with the same backend and namespace to load its saved state.
 3. Choose separate namespaces for users, tenants, or projects.
 
-Only portable JSON entries are durable. The `ish-server memories` CLI inspects its own memory table and does not enumerate SDK `MemoryStore` namespaces.
+Only portable JSON entries are durable. The `ish-server memories` CLI inspects its own memory table and does not enumerate SDK `Memory` namespaces.
 
 ### Durable stores
 
-Every SDK makes a store durable the same way: the create request names the `PersistenceStore` and the namespace.
+Every SDK makes a store durable the same way: the `Persistence` object and the namespace are members of the store.
 
 | Language | Durable form |
 | --- | --- |
-| Python | `ContextStore.create(client, ContextCreateRequest(persistence_handle=store.handle_id(), namespace="user-42"))`, and the same for `MemoryStore` with `MemoryCreateRequest` |
-| TypeScript | `ContextStore.create(client, { persistence_handle: store.handleId(), namespace: "user-42" })`, and the same for `MemoryStore` |
-| Go | `ish.ContextStore{}.Create(client, ish.ContextCreateRequest{PersistenceHandle: &handle, Namespace: &namespace})`, and the same for `MemoryStore` |
-| C# | `ContextStore.Create(client, new ContextCreateRequest { PersistenceHandle = store.HandleId(), Namespace = "user-42" })`, and the same for `MemoryStore` |
-| Java | `ContextStore.create(client, new ContextCreateRequest().withPersistenceHandle(store.handleId()).withNamespace("user-42"))`, and the same for `MemoryStore` |
-| Rust | `ContextStore::create(&client, ContextCreateRequest { persistence_handle: Some(store.handle_id()?.into()), namespace: Some("user-42".into()), ..Default::default() })`, and the same for `MemoryStore` |
+| Python | `Context(persistence=persistence, namespace="user-42")`, and the same for `Memory` |
+| TypeScript | `new Context({ persistence, namespace: "user-42" })`, and the same for `Memory` |
+| Go | `&ish.Context{Persistence: persistence, Namespace: "user-42"}`, and the same for `Memory` |
+| C# | `new Context(persistence: persistence, @namespace: "user-42")`, and the same for `Memory` |
+| Java | `new Context(new ContextCreateRequest().withPersistence(persistence).withNamespace("user-42"))`, and the same for `Memory` |
+| Rust | `Context::new().persistence(&persistence).namespace("user-42")`, and the same for `Memory` |
 
 ## Agent HTTP server
 
-Every SDK exposes the same `AgentHttpServer`: a handle over the Rust agent HTTP server, opened with
-`IshClient.open_http_server(request, handlers)` (`openHttpServer` in TypeScript and Java, `OpenHttpServer` in Go and C#)
-and driven with `start`, `address` and `stop`. The request carries one `HttpServerOptions` whose every default (host
-`127.0.0.1`, port 8000, limits and timeouts) is Rust's; the handlers are the host callbacks, keyed by name.
+Every SDK exposes the same `HttpServer`: a value over the Rust agent HTTP server, built from the tools it serves
+(`HttpServer([weather])`, `new HttpServer([weather])`, `&ish.HttpServer{Tools: []ish.Tool{weather}}`,
+`new HttpServer([weather])`, `new HttpServer(List.of(weather))`, `HttpServer::new([&weather])`) and driven with `start`,
+`address` and `stop`. Its options are one `HttpServerOptions` whose every default (host `127.0.0.1`, port 8000, limits and
+timeouts) is Rust's. There is no client to open first.
 
 Rust owns the socket: it binds, accepts, reads, admits, routes, keeps connections alive, times requests out, detects
 clients that leave, frames responses and event streams, and delivers the approval webhook. The SDK only runs the
@@ -139,14 +136,7 @@ The optional `ish-server` binary is a separate Control Plane service rather than
 
 ## Shared output helpers
 
-| Helper | Facade (every SDK) | Client operation | Rust operation |
-| --- | --- | --- | --- |
-| Output offload | `ContextOffloader.offload(request)` | `context_offload_output` | `context.offload_output` |
-| Prompt-cache text block | `PromptCache.mark_cacheable_text(request)` | `model_cacheable_text` | `model.cacheable_text` |
-
-The method names follow each language's spelling (`offload` / `Offload`, `markCacheableText` / `MarkCacheableText`, `contextOffloadOutput` / `ContextOffloadOutput`).
-
-Output offload returns small outputs as absent. Oversized outputs are written to the configured directory and replaced with a bounded preview.
+Output offload and the prompt-cache text block are internal to the Rust agent loop in 0.2.0: neither is a public class or method in any SDK.
 
 ## Host-ergonomics layer (the only allowed differences)
 
@@ -163,9 +153,10 @@ same in all six SDKs, and the shared conformance suite checks them in every SDK.
 | Value types | `int`, `None` | `number` up to 2^53 and exact `bigint` beyond, `undefined` | `int64` / `*big.Int`, `nil` pointer | `long` / `Number`, `null` | `Long` / `BigInteger`, `null` | `i64` / `Number`, `None` | The same value and wire JSON; Rust's `JsonNumber` decides each number's kind |
 | Name spelling | `snake_case` | `camelCase` methods, wire-name members | `PascalCase` | `PascalCase` | `camelCase` methods | `snake_case` | One name per operation, member and constant; only the case convention differs |
 | Member access | attributes | properties | struct fields | properties | `getX()` accessors and `withX(...)` setters (Java has no property syntax) | `pub` fields | The same members with the same values; an unset member reads as the language's absent value and is absent on the wire |
-| Optional and default parameters | default arguments | optional parameters | pass `nil` for an optional pointer | default arguments | overloads (for example `DurableWorkflow.runGraph(request, handlers)` up to `runGraph(request, handlers, fallback, cancel)`) | pass `None` for an optional `Option` | The same parameters in the same order; every overload set covers each combination of the optional ones, and an omitted one means what `None` means |
+| Optional and default parameters | required members are positional and optional members are keyword (named) arguments, typed `**options: Unpack[XRequest]` (for example `agent.run("And tomorrow?", history=result.history)`) | required members are positional and optional members are a trailing object literal, typed `Partial<XRequest>` (`agent.run("And tomorrow?", { history: result.history })`) | the `With` form takes the request as a struct literal (`agent.RunWith("And tomorrow?", types.AgentRunRequest{History: result.History})`) | generated optional named parameters, one per member (`agent.Run("And tomorrow?", history: result.History)`) | the request as the last argument, built with `with` setters (`agent.run("And tomorrow?", new AgentRunRequest().withHistory(result.getHistory()))`) | the `_with` form takes the request, built with chained setters (`agent.run_with("And tomorrow?", AgentRunRequest::new().history(&result.history))`) | The same parameters in the same order; the request type stays in `types` and is what is sent. Rust receives the same request however it was written, and an omitted member means what absent means on the wire |
 | Keyword and clash escaping | trailing `_` (`from_`) | trailing `_` on locals and parameters; members keep the wire name | trailing `_` on a parameter named like a Go keyword; members are `PascalCase` | `@` prefix on a keyword parameter; a member named like its type or an `object` member gets a trailing `_` | trailing `_` on a reserved word, kept by the accessors (`withDefault_`, `getDefault_`) | raw identifier (`r#type`); `self`, `Self`, `crate` and `super` get a trailing `_` | The wire key is never changed; only the host name is escaped |
-| Construction syntax | keyword arguments | object literals with optional fields | pointer fields with `omitzero` | object initializers | `new T().withX(...)` | `Option<T>` with `..Default::default()` | An unset member is absent on the wire; Rust refuses a missing required member |
+| Construction syntax | keyword arguments (`Sandbox(root_dir="./work")`) | an object literal with optional fields (`new Sandbox({ root_dir: "./work" })`) | struct literals of plain values with `omitzero`; only a number whose default is not zero is a pointer, written `new(12)` (`&ish.Sandbox{RootDir: "./work"}`) | object initializers and named arguments (`new Sandbox(rootDir: "./work")`) | `new T().withX(...)` (`new Sandbox().withRootDir("./work")`) | generated chained setters that take `impl Into<T>`, with no `.into()`, `Some(...)` or `..Default::default()` (`Sandbox::new().root_dir("./work")`) | An unset member is absent on the wire; Rust refuses a missing required member; a required member is positional in every SDK |
+| Tool kinds | `class AsyncTool(Tool)` | `class AsyncTool extends Tool` | `ish.Tool{..., IsAsync: true}` | `sealed class AsyncTool : Tool` | `final class AsyncTool extends Tool` | `AsyncTool::new(...)` returns `Tool` | One `Tool` value whose function is blocking or asynchronous; `tool.is_async` tells them apart in every SDK; the same wire bytes and the same refusal |
 | Nullability annotations | `T \| None` | `T?` | `*T` | `T?` | nullable getters, `Optional<T>` | `Option<T>` | Identical wire behaviour |
 | Stream iteration | `for` / `async for` | `for...of` / `for await` | `Iter()` / `AIter()` | `foreach` / `await foreach` | `Iterable` / `Flow.Publisher` | `Iterator` / `Stream` | The same pulls, events and errors |
 | Time and durations | `float` seconds | `number` seconds | `*float64` seconds | `double?` seconds | `Double` seconds | `Option<f64>` seconds | Rust validates the value and converts it to milliseconds (`WaitTimeout`) |
@@ -175,8 +166,6 @@ same in all six SDKs, and the shared conformance suite checks them in every SDK.
 | Cleanup without `close` | finalizer | `FinalizationRegistry` | `runtime.AddCleanup` | finalizer | `Cleaner` | `Drop` | Calling `close` gives identical behaviour; only the timing of garbage-collected cleanup differs |
 | Blocking call inside a running event loop | blocks the loop (a handler awaiting that loop deadlocks) | blocks the event loop | blocks one goroutine | blocks one thread | blocks one thread | blocks the runtime thread (single-thread Tokio can deadlock) | Avoid it: use the async form. The Rust operation, result and errors are the same |
 | Process exit with async work in flight | exits when `main` returns | stays alive until in-flight async work finishes | exits when `main` returns | exits when `main` returns | exits when `main` returns | exits when `main` returns | Await or close your work before exiting; Rust behaviour is the same |
-| Null client options | not applicable (types forbid it) | not applicable (types forbid it) | not applicable (value type) | not applicable (types forbid it) | `IshClient.open(null)` means default options | not applicable (types forbid it) | Opening with default options is the same everywhere |
-| "Library already loaded" check | file identity | file identity | file identity | OS module handle | file identity | not applicable (linked in) | The same outcome and catalogue error |
 | Invalid characters in C-string arguments (operation name, error code, library path) | raises Python's `UnicodeEncodeError` | escaped, then refused by Rust | refused by Rust | refused by Rust | refused by Rust | not representable | Invalid characters in JSON text are refused by Rust in all six |
 | Async results from blocking handlers | awaitables | real `Promise`s only | cannot compile | cannot compile | cannot compile | cannot compile | Refused through Rust's `async_handler_in_sync_call` error |
 | Cleanup syntax | `with` / `async with` | `using` / `Symbol.dispose` | `defer Close()` | `using` / `IDisposable` | try-with-resources / `AutoCloseable` | `Drop` | `close` is the same Rust call: closing twice does nothing, and using a closed object raises the same catalogue error |
@@ -191,16 +180,16 @@ Python, TypeScript, Go, C#, Java, and Rust use the shared Rust agent loop and Ru
 
 Agent tools may be implemented as Rust operations or host-language callbacks. Rust owns schema handling, approval gates, dispatch order, and run lifecycle.
 
-- Every SDK builds a handler with `Handler.blocking(f)` or `Handler.asynchronous(f)` (`Blocking` / `Asynchronous` in Go and C#).
-- An asynchronous handler returns an awaitable in Python, a `Promise` in TypeScript, a `Task` in C#, a `CompletionStage` in Java and a future in Rust; in Go it starts the work and returns the function that awaits the result.
+- A tool, a subagent, a graph node or a side effect is a plain function. `Tool` takes a blocking function and `AsyncTool` an asynchronous one (in Go, `ish.Tool{..., IsAsync: true}`, the "Tool kinds" row); `Subagent` and `AsyncSubagent` follow the same pattern. The handler types are internal.
+- An asynchronous function returns an awaitable in Python, a `Promise` in TypeScript, a `Task` in C#, a `CompletionStage` in Java and a future in Rust; in Go it starts the work and returns the function that awaits the result.
 - Cancellation stops later dispatches, but does not forcibly interrupt a host callback already running.
 
 ### Typed bindings
 
 | Facility | Bindings |
 | --- | --- |
-| Evaluation primitives | `EvaluationClient` |
-| Event delivery and mailboxes | `EventBus`, `BoundedMailbox`, `DurableMailbox` |
+| Evaluation primitives | `Evaluation`, `EvalRun` |
+| Event delivery and mailboxes | `EventBus`, `Mailbox` (durable when given a `path`) |
 | Filesystem and WASI | `Sandbox` |
 | Security | portable security controls |
 
@@ -228,33 +217,31 @@ Security limits:
 
 The same control plane runs inside the application through `libish_core` (the default-on `server` feature):
 
-- Operations: `control_plane.start`, `control_plane.status`, and `control_plane.stop`, wrapped by `ControlPlaneServer` in every SDK.
-- Admin key: at least 32 characters. Pass `admin_api_key` or set `ISH_ADMIN_API_KEY`. With neither, Rust generates a random 64-character key for this server and returns it (`admin_api_key` in the start response; the facade's `admin_api_key()` / `adminApiKey()` / `AdminApiKey()` accessor, `getAdminApiKey()` in Java).
-- Port 0 binds a free port; the facade reports the bound `url()` and `address()` (`Url()` / `Address()` in Go and C#, `getUrl()` / `getAddress()` in Java).
+- Operations: `control_plane.start`, `control_plane.status`, and `control_plane.stop`, wrapped by `ControlPlaneServer` in every SDK, which is built from its members like every other class.
+- Admin key: at least 32 characters. Pass `admin_api_key` or set `ISH_ADMIN_API_KEY`. With neither, Rust generates a random 64-character key for this server and returns it (`admin_api_key` in the start response).
+- Port 0 binds a free port; `status()` reports the bound address.
 - A library built without the feature fails these operations with code `feature_disabled`.
 
 ```python
-import ish
+from ish import ControlPlaneServer
 
-client = ish.IshClient.open(ish.ClientOptions())
-server = ish.ControlPlaneServer.create(client, ish.ControlPlaneStartRequest(port=0, database_path="control.sqlite3"))
-print(server.url(), server.status(ish.ControlPlaneStatusRequest()).running)
+server = ControlPlaneServer(port=0, database_path="control.sqlite3")
+print(server.status().running)
 server.close()
-client.close()
 ```
 
-Every SDK has the same `ControlPlaneServer` facade:
+Every SDK has the same `ControlPlaneServer`, with no client to open and an async twin of each method:
 
-| Language | Constructor (each has an async twin) |
+| Language | Construction |
 | --- | --- |
-| Python | `ish.ControlPlaneServer.create(client, request)`, `create_async` |
-| TypeScript | `ControlPlaneServer.create(client, request)`, `createAsync` |
-| Go | `ish.ControlPlaneServer{}.Create(client, request)`, `CreateAsync` |
-| C# | `ControlPlaneServer.Create(client, request)`, `CreateAsync` |
-| Java | `ControlPlaneServer.create(client, request)`, `createAsync` |
-| Rust | `ControlPlaneServer::create(&client, request)`, `create_async` |
+| Python | `ControlPlaneServer(port=8787)` |
+| TypeScript | `new ControlPlaneServer({ port: 8787 })` |
+| Go | `&ish.ControlPlaneServer{Port: new(8787)}` |
+| C# | `new ControlPlaneServer { Port = 8787 }` |
+| Java | `new ControlPlaneServer().withPort(8787)` |
+| Rust | `ControlPlaneServer::new().port(8787)` |
 
-`attach(client, handle)` takes ownership of a handle you hold, and `close()` releases it, in every SDK.
+`close()` releases the server in every SDK.
 
 ## Durable workflows with storage connectors
 
@@ -262,21 +249,10 @@ One engine runs durable workflows in every SDK:
 
 | Language | Workflow API |
 | --- | --- |
-| All six | `DurableWorkflow`, created with `DurableWorkflow.create(client, request, options)`: `run_step` (durable steps), `run_host_step` (host steps) and `run_graph(request, handlers, fallback, cancellation)`, which runs a built graph with one `ToolHandler` per graph handler name. The graph builder is `WorkflowGraphBuilder`. |
+| All six | `Workflow`, built from its `workflow_id` (`Workflow("trip-1")`): `run_step` (durable steps), `run_host_step` (host steps) and `run_graph(graph, initial_state, fallback=..., cancellation=...)`, which runs a built `Graph` whose nodes are plain functions. |
 
 The methods are spelled `runStep` / `runGraph` in TypeScript and Java, `RunStep` / `RunGraph` in Go and C#.
 
 The engine runs ordinary persisted steps and declarative fan-out/join, bounded map work, Rust-evaluated JSON conditions and loops, approval gates, and compensation. Rust owns routing, reducers, bounds, and WAL replay.
 
-To store WAL records in an existing backend, a host supplies a storage connector:
-
-| Language | Storage connector |
-| --- | --- |
-| Python | `client.open_persistence_connector(request, storage, storage_close)` |
-| TypeScript | `client.openPersistenceConnector(request, storage, storageClose)` |
-| Go | `client.OpenPersistenceConnector(request, storage, storageClose)` |
-| C# | `client.OpenPersistenceConnector(request, storage, storageClose)` |
-| Java | `client.openPersistenceConnector(request, storage, storageClose)` |
-| Rust | `client.open_persistence_connector(request, storage, storage_close)` |
-
-Each returns a `PersistenceStore`; `storage` is a `StorageHandler` and `storage_close` an optional `StorageCloseHandler`. Each has an async twin.
+To store WAL records in an existing backend, a host supplies a storage connector: `Persistence.connect(storage, storage_close)`, where `storage` is a plain function and `storage_close` is optional. It returns a `Persistence`, and each call has an async twin.

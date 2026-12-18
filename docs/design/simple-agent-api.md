@@ -525,7 +525,7 @@ default parameters" row for Go and Rust.
 
 The top-level module exports only what people write: `Agent`, `Tool`, `AsyncTool`, `Subagent`, `AsyncSubagent`, `Model`,
 `Trace`, the 41 public classes after rule 24 and 6.10 (`AgentStream` and `EvalRun` among them), `Cancellation`, `AgentRunResponse`, `StreamEvent`,
-`ModelConfig` and `ProviderKind`: 53 names. Request, response and data types go to `types`, and error classes to `errors`:
+`ModelConfig`, `ProviderKind` and `ModelChunks` (the chunk sink the model functions receive): 54 names. Request, response and data types go to `types`, and error classes to `errors`:
 
 | Python | TypeScript | Go | C# | Java | Rust |
 |---|---|---|---|---|---|
@@ -620,6 +620,8 @@ edits the "Optional and default parameters" row; it adds no behaviour, since Rus
 methods become static, and they lose their constructor and `close`: `Security.sanitize(payload="...", mask_pii=True)`,
 `ish.Security.Sanitize(...)` in Go (a package-level value of an empty struct type, so the call has the same shape),
 `Security::sanitize(...)` in Rust. 27 methods become static and 5 constructors go (`HttpServerPolicy` is internal under rule 24).
+
+`HttpServer` is the one class that is not stateless here: its tools are its named handlers (`HttpServer([serve])`), and the tool named `run` serves an agent (`run {prompt}` returns the agent's result).
 
 #### Rule 18: plain values join directly, and Rust fills what it can
 

@@ -23,10 +23,10 @@
 //!   still outstanding as `pending`; close discards it.
 //! * `agent.stream.event` `{stream}` -> `{"event": <event>}`: the current event (an error before the
 //!   first event, and after `agent.stream.advance` reported the end).
-//! * `agent.stream.result` `{stream}` -> `{"result": <run result> | null}`: `null` while the stream
-//!   runs; once it ended (or was closed) it waits for the run's outcome, which the run's entry point
-//!   records on the stream: the run's result, or its failure as this operation's error. An early
-//!   stop's cancellation (close without a failure) is `null`, not an error.
+//! * `agent.stream.result` `{stream}` -> the run's response itself (the `agent.run` response type): fails with `stream_not_finished`
+//!   while the stream runs (or when it was closed before a run took it); once it ended (or was closed) it
+//!   waits for the run's outcome, which the run's entry point records on the stream: the run's result, or
+//!   its failure as this operation's error (an early stop is the run's `stream_cancelled`).
 //!
 //! `handle.close` releases a stream handle (closing the stream first).
 
@@ -266,24 +266,20 @@ fn current_event(args: &Value) -> Result<Value, String> {
 fn result(args: &Value) -> Result<Value, String> {
     let stream = lookup(stream_field(args)?)?;
     let mut state = stream.state.lock();
-    if !state.ended && !state.closed && state.outcome.is_none() {
-        return Ok(json!({ "result": null }));
-    }
-    if state.closed && !state.attached {
-        return Ok(json!({ "result": null }));
+    // The result is the run's response: asked for before the stream's end, or of a stream no run ever took, there is none.
+    if (!state.ended && !state.closed && state.outcome.is_none())
+        || (state.closed && !state.attached)
+    {
+        return Err(super::coded_error(
+            "stream_not_finished",
+            "the stream has not finished: its result is available after the last event",
+        ));
     }
     while state.outcome.is_none() {
         stream.changed.wait(&mut state);
     }
-    match state.outcome.clone().expect("outcome recorded") {
-        Ok(result) => Ok(json!({ "result": result })),
-        Err(error)
-            if state.closed && super::stable_error_code(&error) == Some("stream_cancelled") =>
-        {
-            Ok(json!({ "result": null }))
-        }
-        Err(error) => Err(error),
-    }
+    // The run's response itself: the stream's result is the `agent.run` response type, not a wrapper around it.
+    state.outcome.clone().expect("outcome recorded")
 }
 
 /// The entry point of a run that names an agent stream in its request records the run's outcome on
@@ -519,11 +515,9 @@ mod tests {
     fn advance_takes_one_current_event_and_result_waits_for_the_recorded_outcome() {
         let handle = open()["stream"].as_str().unwrap().to_string();
         let (stream, _run) = attach(&handle, None).unwrap();
-        // Before the end the result is null; there is no current event yet.
-        assert_eq!(
-            call("agent.stream.result", json!({"stream": handle})).unwrap()["result"],
-            Value::Null
-        );
+        // Before the end there is no result (stream_not_finished) and no current event yet.
+        let unfinished = call("agent.stream.result", json!({"stream": handle})).unwrap_err();
+        assert!(unfinished.contains("stream_not_finished"), "{unfinished}");
         assert!(call("agent.stream.event", json!({"stream": handle})).is_err());
         let producer = {
             let stream = stream.clone();
@@ -547,7 +541,7 @@ mod tests {
         );
         assert!(call("agent.stream.event", json!({"stream": handle})).is_err());
         let result = call("agent.stream.result", json!({"stream": handle})).unwrap();
-        assert_eq!(result["result"]["text"], "done");
+        assert_eq!(result["text"], "done");
         producer.join().unwrap();
     }
 
@@ -574,18 +568,18 @@ mod tests {
             &Err(super::super::completion::CANCELLED.into()),
         );
         stream.finish();
+        // An early stop is the run's own cancellation.
+        let cancelled = call("agent.stream.result", json!({"stream": stopped})).unwrap_err();
         assert_eq!(
-            call("agent.stream.result", json!({"stream": stopped})).unwrap()["result"],
-            Value::Null
+            super::super::stable_error_code(&cancelled),
+            Some("stream_cancelled")
         );
 
-        // Closed before a run took it: nothing to wait for.
+        // Closed before a run took it: the run never finished.
         let idle = open()["stream"].as_str().unwrap().to_string();
         call("agent.stream.close", json!({"stream": idle})).unwrap();
-        assert_eq!(
-            call("agent.stream.result", json!({"stream": idle})).unwrap()["result"],
-            Value::Null
-        );
+        let never = call("agent.stream.result", json!({"stream": idle})).unwrap_err();
+        assert!(never.contains("stream_not_finished"), "{never}");
     }
 
     #[test]
@@ -593,10 +587,8 @@ mod tests {
         let asked = open()["stream"].as_str().unwrap().to_string();
         let (stream, _run) = attach(&asked, None).unwrap();
         assert!(!stream.state.lock().started);
-        assert_eq!(
-            call("agent.stream.result", json!({"stream": asked})).unwrap()["result"],
-            Value::Null
-        );
+        let asked_early = call("agent.stream.result", json!({"stream": asked})).unwrap_err();
+        assert!(asked_early.contains("stream_not_finished"), "{asked_early}");
         assert!(!stream.state.lock().started);
 
         let closed = open()["stream"].as_str().unwrap().to_string();

@@ -1,0 +1,1247 @@
+package core
+
+import (
+	"context"
+	stderrors "errors"
+	"fmt"
+	"runtime"
+	"runtime/cgo"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+	"encoding/json"
+
+	"github.com/ish-harness/ish-harness/sdks/go/internal/native"
+	"github.com/ish-harness/ish-harness/sdks/go/internal/wire"
+)
+
+// Raise builds the typed error of a failure: Rust's message, its code, its details and the host error that caused it. The errors package sets it; the runtime
+// raises every failure through it.
+var Raise = func(message string, code *string, details map[string]any, cause error) error {
+	return fmt.Errorf("%s", message)
+}
+
+func init() { native.CompletionDispatch = Dispatch }
+
+// ---- the cancellation primitive ----------------------------------------------------------------------------------
+
+// Cancellation is the SDK cancellation primitive passed to cancelable calls and host handlers. The state lives in Rust: a Cancellation owns one
+// Rust token (made when it is first needed, released when it is collected), Cancel cancels it and IsCancelled reads it with
+// ish_ffi_cancellation_token_is_cancelled_id. A call given a Cancellation runs under that token; the Cancellation a handler receives owns the token of
+// its request (Rust's __ish_cancel notice cancels it) and also reads the token of its call.
+type Cancellation struct {
+	once      sync.Once
+	done      chan struct{}
+	mu        sync.Mutex
+	next      int
+	callbacks map[int]func()
+	token     *TokenState
+	parents   []uint64
+	local     atomic.Bool
+}
+
+// tokenState is one Rust token a Cancellation owns.
+type TokenState struct {
+	id   uint64
+	once sync.Once
+}
+
+// identity is the id of the Rust token; 0 for none.
+func (t *TokenState) identity() uint64 {
+	if t == nil {
+		return 0
+	}
+	return t.id
+}
+
+func (t *TokenState) release() {
+	t.once.Do(func() {
+		if lib := native.Loaded(); lib != nil {
+			lib.TokenRelease(t.id)
+		}
+	})
+}
+
+func ReleaseTokenState(t *TokenState) { t.release() }
+
+// NewCancellation returns a new, uncancelled Cancellation.
+func NewCancellation() *Cancellation {
+	return &Cancellation{done: make(chan struct{})}
+}
+
+// nativeID is the id of the Rust token of the Cancellation, made on first use; 0 for none (no Cancellation, or no native library).
+func (c *Cancellation) nativeID() uint64 {
+	if c == nil {
+		return 0
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.token == nil {
+		c.token = c.mint()
+	}
+	return c.token.identity()
+}
+
+// mint makes the Rust token of the Cancellation; nil when there is no native library.
+func (c *Cancellation) mint() *TokenState {
+	lib, err := LoadedLibrary()
+	if err != nil || lib == nil {
+		return nil
+	}
+	token := &TokenState{id: lib.TokenCreate()}
+	runtime.AddCleanup(c, ReleaseTokenState, token)
+	return token
+}
+
+// releaseToken releases the Rust token now (a handler's request ended).
+func (c *Cancellation) releaseToken() {
+	c.mu.Lock()
+	token := c.token
+	c.mu.Unlock()
+	if token != nil {
+		token.release()
+	}
+}
+
+// Cancel cancels the Rust token of the Cancellation and invokes any registered callbacks. Idempotent.
+func (c *Cancellation) Cancel() {
+	if c == nil {
+		return
+	}
+	c.once.Do(func() {
+		if id := c.nativeID(); id != 0 {
+			native.Loaded().TokenCancelID(id)
+		} else {
+			c.local.Store(true)
+		}
+		close(c.signal())
+		c.mu.Lock()
+		callbacks := c.callbacks
+		c.callbacks = nil
+		c.mu.Unlock()
+		for _, fn := range callbacks {
+			fn()
+		}
+	})
+}
+
+// IsCancelled reports whether Rust's token of this Cancellation (or of the call it belongs to) is cancelled.
+func (c *Cancellation) IsCancelled() bool {
+	if c == nil {
+		return false
+	}
+	return CancelledAny(c.tokenIDs()) || c.local.Load()
+}
+
+// tokenIDs are the ids of the Rust tokens this Cancellation reads: its call's and its own.
+func (c *Cancellation) tokenIDs() []uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ids := slices.Clone(c.parents)
+	if c.token != nil {
+		ids = append(ids, c.token.id)
+	}
+	return ids
+}
+
+// cancelledAny reports whether Rust holds any of the tokens as cancelled (an id of no token reads as not cancelled).
+func CancelledAny(ids []uint64) bool {
+	for _, id := range ids {
+		if native.Loaded().TokenIsCancelledID(id) != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// Wait blocks until cancelled or until timeout seconds elapse (nil: the longest wait); reports whether cancelled. Rust decides how long the
+// wait lasts (`ish_ffi_union_variant("WaitTimeout", ..)`): a negative or non-finite timeout is its invalid_argument error and a timeout beyond
+// the longest delay a host timer accepts waits that long.
+func (c *Cancellation) Wait(timeout *float64) (bool, error) {
+	limit, err := WaitLimit(timeout)
+	if err != nil {
+		return false, err
+	}
+	return c.waitFor(limit), nil
+}
+
+// waitFor blocks until cancelled or the limit passes; reports whether cancelled.
+func (c *Cancellation) waitFor(limit time.Duration) bool {
+	if c == nil {
+		return false
+	}
+	deadline, release := context.WithTimeout(context.Background(), limit)
+	defer release()
+	select {
+	case <-c.signal():
+	case <-deadline.Done():
+	}
+	return c.IsCancelled()
+}
+
+// waitLimit is how long Wait lasts: the milliseconds Rust answers for the caller's timeout.
+func WaitLimit(timeout *float64) (time.Duration, error) {
+	raw, err := Encode(timeout)
+	if err != nil {
+		return 0, err
+	}
+	data, err := UnionAnswer("WaitTimeout", []byte(raw))
+	if err != nil {
+		return 0, err
+	}
+	limit, err := DecodeAs[struct {
+		Milliseconds int64 `json:"milliseconds"`
+	}](data)
+	return time.Duration(limit.Milliseconds) * time.Millisecond, err
+}
+
+// OnCancel registers fn to be called when cancelled (at once if already cancelled) and returns the function that unregisters it.
+func (c *Cancellation) OnCancel(fn func()) func() {
+	if c == nil || fn == nil {
+		return func() {}
+	}
+	return c.registerCancel(fn)
+}
+
+func (c *Cancellation) registerCancel(fn func()) func() {
+	key := c.hold(fn)
+	// A cancel that took the callbacks before this one was added would miss it: look after adding.
+	if c.IsCancelled() && c.drop(key) {
+		fn()
+		return func() {}
+	}
+	return func() { c.drop(key) }
+}
+
+// hold stores fn among the callbacks and answers its key.
+func (c *Cancellation) hold(fn func()) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	key := c.next
+	c.next++
+	if c.callbacks == nil {
+		c.callbacks = map[int]func(){}
+	}
+	c.callbacks[key] = fn
+	return key
+}
+
+// drop removes the callback of key; reports whether it was still held.
+func (c *Cancellation) drop(key int) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, held := c.callbacks[key]
+	delete(c.callbacks, key)
+	return held
+}
+
+func (c *Cancellation) signal() chan struct{} {
+	c.mu.Lock()
+	if c.done == nil {
+		c.done = make(chan struct{})
+	}
+	ch := c.done
+	c.mu.Unlock()
+	return ch
+}
+
+func (c *Cancellation) doneChan() <-chan struct{} {
+	if c == nil {
+		return nil
+	}
+	return c.signal()
+}
+
+// ---- the native call -----------------------------------------------------------------------------------------------
+
+
+
+// envelope is the shape of a normalised native answer (Rust's ish_ffi_envelope_normalize guarantees it: a failure has a non-empty
+// string code and an object details).
+type Envelope struct {
+	Ok      bool            `json:"ok"`
+	Data    json.RawMessage `json:"data"`
+	Error   string          `json:"error"`
+	Code    string          `json:"code"`
+	Details map[string]any  `json:"details"`
+}
+
+// openEnvelope opens one native answer (text; answered is false for a NULL answer) of the loaded library.
+func OpenEnvelope(text string, answered bool) ([]byte, error) {
+	return OpenEnvelopeOn(native.Loaded(), text, answered)
+}
+
+// openEnvelopeOn opens one native answer of a library: its data, or the typed error of its failure.
+// Rust normalises the raw answer (a NULL one included) and its answer is raised as it is: native_null only when normalize itself
+// answers no text, envelope_malformed when its answer does not parse.
+func OpenEnvelopeOn(library *native.Lib, text string, answered bool) ([]byte, error) {
+	return openEnvelopeCause(library, text, answered, nil)
+}
+
+// openEnvelopeCause is OpenEnvelopeOn with the host error that caused a failure: the session's record of the request the failure names (details.callback_id).
+func openEnvelopeCause(library *native.Lib, text string, answered bool, s *Session) ([]byte, error) {
+	normalised, ok := library.EnvelopeNormalize(text, answered)
+	if !ok {
+		return nil, HostError("native_null", nil, nil)
+	}
+	return readEnvelope(normalised, s)
+}
+
+// readEnvelope reads a normalised envelope: its data, the typed error of its failure, or envelope_malformed when it does not parse.
+func readEnvelope(text string, s *Session) ([]byte, error) {
+	var answer Envelope
+	// The envelope is read without loading the library: it is read while a library is being adopted (its ABI check), when none is published yet.
+	if err := wire.DecodeInto([]byte(text), &answer); err != nil {
+		return nil, HostError("envelope_malformed", nil, err)
+	}
+	if answer.Ok {
+		return OrNull(answer.Data), nil
+	}
+	return nil, Raise(answer.Error, &answer.Code, answer.Details, s.cause(answer.Details))
+}
+
+func OrNull(raw json.RawMessage) []byte {
+	if raw == nil {
+		return []byte("null")
+	}
+	return raw
+}
+
+// refuseNul is the catalogue's nul_byte when a string given to the native library holds a NUL, which the C string ABI cannot carry.
+func RefuseNul(texts ...string) error {
+	for _, text := range texts {
+		if strings.ContainsRune(text, 0) {
+			return HostError("nul_byte", nil, nil)
+		}
+	}
+	return nil
+}
+
+func NativeCall(operation, payload string) ([]byte, error) {
+	if err := RefuseNul(operation, payload); err != nil {
+		return nil, err
+	}
+	lib, err := LoadedLibrary()
+	if err != nil {
+		return nil, err
+	}
+	return OpenEnvelope(lib.Call(operation, payload))
+}
+
+// LoadNative loads the native library (once per process) and checks its ABI: the first call that needs it does, with no client to open.
+func LoadNative() error {
+	err := native.Load(CheckAbi)
+	var failure *native.Failure
+	if stderrors.As(err, &failure) {
+		return LoaderHostError(failure)
+	}
+	return err
+}
+
+// checkAbi asks the opened library whether it serves this SDK's ABI: Rust's answer to ish_ffi_abi_check, opened like every native answer.
+func CheckAbi(library *native.Lib) error {
+	answer, answered := library.AbiCheck(native.AbiMajor, native.AbiMinor)
+	_, err := OpenEnvelopeOn(library, answer, answered)
+	return err
+}
+
+// loaderHostError is the catalogue's error of a loader failure: its code, its details and the operating system's own text as the cause.
+func LoaderHostError(failure *native.Failure) error {
+	return HostError(failure.Code, failure.Details, failure.Cause)
+}
+
+func CallNative[R any](operation string, request any) (R, error) {
+	var zero R
+	payload, err := Encode(request)
+	if err != nil {
+		return zero, err
+	}
+	data, err := NativeCall(operation, payload)
+	if err != nil {
+		return zero, err
+	}
+	return DecodeAs[R](data)
+}
+
+// require is Rust's own error for a state the host found (host.state.require).
+func Require(subject, state string, name *string) error {
+	_, err := CallNative[any]("host.state.require", RequireRequest(subject, state, name))
+	if err == nil {
+		details := map[string]any{"subject": subject, "state": state}
+		return HostError("state_unexpected", details, nil)
+	}
+	return err
+}
+
+func RequireRequest(subject, state string, name *string) map[string]any {
+	req := map[string]any{"subject": subject, "state": state}
+	if name != nil {
+		req["name"] = *name
+	}
+	return req
+}
+
+// ---- the handle of a class ---------------------------------------------------------------------------------------
+
+type HandleState struct {
+	id     string
+	owned  bool
+	closed atomic.Bool
+}
+
+type HandleCell struct {
+	state   *HandleState
+	label   *string
+	subject string
+}
+
+// newHandleCell holds a handle; the cleanup releases an owned handle that was never closed.
+func NewHandleCell(id string, owned bool, label string) *HandleCell {
+	return NewSubjectCell(id, owned, &label, "handle")
+}
+
+// newSubjectCell holds a handle whose closed state Rust words by the subject (handle, stream).
+func NewSubjectCell(id string, owned bool, label *string, subject string) *HandleCell {
+	cell := &HandleCell{state: &HandleState{id: id, owned: owned}, label: label, subject: subject}
+	runtime.AddCleanup(cell, ReleaseHandle, cell.state)
+	return cell
+}
+
+func ReleaseHandle(state *HandleState) { _ = state.close() }
+
+func (s *HandleState) close() error {
+	if s.closed.Swap(true) || !s.owned {
+		return nil
+	}
+	_, err := CallNative[any]("handle.close", map[string]any{"handle": s.id})
+	return err
+}
+
+// bound is whether the cell holds a handle: the zero value of a class (or of a stream) holds none, and reads as closed.
+func (c *HandleCell) bound() bool { return c != nil && c.state != nil }
+
+func (c *HandleCell) ID() (string, error) {
+	if !c.bound() {
+		name := "handle"
+		return "", Require("handle", "closed", &name)
+	}
+	if c.state.closed.Load() {
+		return "", Require(c.subject, "closed", c.label)
+	}
+	return c.state.id, nil
+}
+
+// IsClosed is whether the cell holds no open handle: the zero value, or a handle already released.
+func (c *HandleCell) IsClosed() bool { return !c.bound() || c.state.closed.Load() }
+
+// Close releases the handle; a zero value holds none, so closing it does nothing.
+func (c *HandleCell) Close() error {
+	if !c.bound() {
+		return nil
+	}
+	return c.state.close()
+}
+
+// ---- the completion session ------------------------------------------------------------------------------------
+
+// work is what a route does with one request: a value or error now, or a future still pending.
+type Work struct {
+	value   any
+	err     error
+	pending func() (any, error)
+}
+
+func (w Work) await() (any, error) {
+	if w.pending != nil {
+		return w.pending()
+	}
+	return w.value, w.err
+}
+
+type Route func(name string, args []byte, id uint64, cancellation *Cancellation) Work
+
+func MissingRoute(name string, _ []byte, _ uint64, _ *Cancellation) Work {
+return Work{err: Require("handler", "not_registered", &name)}
+}
+
+// session holds the handlers of one call (or of a retained object) by callback name.
+type Session struct {
+	routes     map[string]Route
+	fallback   Route
+	allowAsync bool
+	closed     []string
+	done       chan string
+	handle     cgo.Handle
+	mu         sync.Mutex
+	pending    map[uint64]*Cancellation
+	failures   map[uint64]error
+	onClosed   func()
+	callToken  uint64
+}
+
+func NewSession(cancellation *Cancellation, routes map[string]Route, fallback Route, allowAsync bool, closed []string) *Session {
+	s := &Session{routes: routes, fallback: fallback, allowAsync: allowAsync, closed: closed,
+		done: make(chan string, 1), pending: map[uint64]*Cancellation{}, failures: map[uint64]error{}, callToken: cancellation.nativeID()}
+	s.handle = cgo.NewHandle(s)
+	return s
+}
+
+func (s *Session) release() {
+	s.handle.Delete()
+}
+
+func (s *Session) routeOf(name string) Route {
+	if found, ok := s.routes[name]; ok {
+		return found
+	}
+	if s.fallback != nil {
+		return s.fallback
+	}
+	return MissingRoute
+}
+
+func Dispatch(user uintptr, id uint64, name, args string) {
+	s := cgo.Handle(user).Value().(*Session)
+	if id != 0 {
+		go s.serve(id, name, args)
+		return
+	}
+	s.notice(name, args)
+}
+
+var Notices = map[string]func(*Session, string){"__ish_cancel": (*Session).onCancel, "__ish_done": (*Session).onDone}
+
+func (s *Session) notice(name, args string) {
+	if action, ok := Notices[name]; ok {
+		action(s, args)
+		return
+	}
+	if slices.Contains(s.closed, name) {
+		s.onClosedNotice()
+	}
+}
+
+func (s *Session) onCancel(args string) {
+	var notice struct {
+		ID uint64 `json:"id"`
+	}
+	_ = DecodeInto([]byte(args), &notice)
+	s.mu.Lock()
+	cancel := s.pending[notice.ID]
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel.Cancel()
+	}
+}
+
+func (s *Session) onDone(args string) {
+	s.done <- args
+	s.release()
+}
+
+func (s *Session) onClosedNotice() {
+	go s.runClosed()
+	s.release()
+}
+
+func (s *Session) runClosed() {
+	s.mu.Lock()
+	action := s.onClosed
+	s.mu.Unlock()
+	if action != nil {
+		action()
+	}
+}
+
+func (s *Session) setOnClosed(action func()) {
+	s.mu.Lock()
+	s.onClosed = action
+	s.mu.Unlock()
+}
+
+func (s *Session) track(id uint64, cancel *Cancellation) {
+	s.mu.Lock()
+	s.pending[id] = cancel
+	s.mu.Unlock()
+}
+
+func (s *Session) untrack(id uint64, cancel *Cancellation) {
+	cancel.Cancel()
+	cancel.releaseToken()
+	s.mu.Lock()
+	delete(s.pending, id)
+	s.mu.Unlock()
+}
+
+func (s *Session) remember(id uint64, err error) {
+	s.mu.Lock()
+	s.failures[id] = err
+	s.mu.Unlock()
+}
+
+func (s *Session) failure(id uint64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.failures[id]
+}
+
+type PanicError struct{ text string }
+
+func (e PanicError) Error() string { return e.text }
+
+// serve answers one request of Rust on its own goroutine.
+func (s *Session) serve(id uint64, name, args string) {
+	reqCancel := &Cancellation{done: make(chan struct{}), parents: []uint64{s.callToken}}
+	reqCancel.nativeID()
+	s.track(id, reqCancel)
+	defer s.untrack(id, reqCancel)
+	defer func() {
+		if r := recover(); r != nil {
+			var err error
+			if e, ok := r.(error); ok {
+				err = e
+			} else {
+				err = PanicError{text: fmt.Sprint(r)}
+			}
+			s.remember(id, err)
+			native.Loaded().CallbackFail(id, FailureReport(err))
+		}
+	}()
+	s.finish(id, s.routeOf(name)(name, []byte(args), id, reqCancel))
+}
+
+// awaitable is what a blocking handler may not return: an unfinished Future.
+type Awaitable interface{ doneChan() <-chan struct{} }
+
+// finish answers a request. A blocking call (no async allowed) refuses a handler registered as asynchronous before it is invoked (its work is
+// only started by await) and a blocking handler's result that is an awaitable, both through ish_ffi_callback_reject_async.
+func (s *Session) finish(id uint64, outcome Work) {
+	if s.refuseAsync(id, outcome.pending != nil) {
+		return
+	}
+	value, err := outcome.await()
+	if s.refuseAsync(id, IsAwaitable(value)) {
+		return
+	}
+	s.answer(id, value, err)
+}
+
+// refuseAsync refuses the request of a blocking call whose handler is (or answered) asynchronous; reports whether it did.
+func (s *Session) refuseAsync(id uint64, asynchronous bool) bool {
+	refused := asynchronous && !s.allowAsync
+	if refused {
+		native.Loaded().CallbackRejectAsync(id)
+	}
+	return refused
+}
+
+func IsAwaitable(value any) bool {
+	_, later := value.(Awaitable)
+	return later
+}
+
+func (s *Session) answer(id uint64, value any, err error) {
+	text, encodeErr := Encode(value)
+	if err == nil {
+		err = encodeErr
+	}
+	if err == nil {
+		native.Loaded().CallbackComplete(id, text)
+		return
+	}
+	s.remember(id, err)
+	native.Loaded().CallbackFail(id, FailureReport(err))
+}
+
+// ---- the cancellation bridge --------------------------------------------------------------------------------------
+
+// ---- running an entry point -----------------------------------------------------------------------------------
+
+// blockingCallMask is or-ed into the handlers argument of a blocking call: Rust then serves the call's handlers one at a time.
+const BlockingCallMask uint32 = %%BLOCKING_MASK%%
+
+func SpawnEntry(entry, payload string, s *Session, cancellation *Cancellation, mask uint32) error {
+	if !s.allowAsync {
+		mask |= BlockingCallMask
+	}
+	if err := RefuseNul(entry, payload); err != nil {
+		s.release()
+		return err
+	}
+	status := native.Loaded().SpawnCompletion(entry, payload, uintptr(s.handle), cancellation.nativeID(), 0, mask)
+	if status != 0 {
+		s.release()
+		return HostError("spawn_failed", map[string]any{"status": int64(status)}, nil)
+	}
+	return nil
+}
+
+func (s *Session) outcome(text string) ([]byte, error) {
+	return openEnvelopeCause(native.Loaded(), text, true, s)
+}
+
+// cause is the host error of the request a failure names (details.callback_id); nil for none.
+func (s *Session) cause(details map[string]any) error {
+	if s == nil {
+		return nil
+	}
+	id, ok := details["callback_id"].(int64)
+	if !ok {
+		return nil
+	}
+	return s.failure(uint64(id))
+}
+
+// runEntry runs a completion entry point to its end under the handlers of s.
+func RunEntry(cancellation *Cancellation, entry, payload string, s *Session, mask uint32) ([]byte, error) {
+	if err := SpawnEntry(entry, payload, s, cancellation, mask); err != nil {
+		return nil, err
+	}
+	return s.outcome(<-s.done)
+}
+
+// openRetained opens an object whose handlers live until its closed notice.
+func OpenRetained(open func(string, uintptr, uint32) (string, bool), payload string, s *Session) ([]byte, error) {
+	data, err := OpenEnvelope(open(payload, uintptr(s.handle), 0))
+	if err != nil {
+		s.release()
+	}
+	return data, err
+}
+
+// ModelChunks streams the partial answers of a host model.
+type ModelChunks struct{ id uint64 }
+
+// Send sends one partial text of the answer; the handler's result is the final value.
+func (m *ModelChunks) Send(text string) error {
+	native.Loaded().CallbackChunk(m.id, text)
+	return nil
+}
+
+// FailureReport is the text of a failed host callback: its message, plus the type, code and details of a typed ISH error (the error's own JSON); Rust derives everything else.
+func FailureReport(err error) string {
+	report := []byte(nil)
+	var typed interface {
+		Type() string
+		MarshalJSON() ([]byte, error)
+	}
+	if stderrors.As(err, &typed) {
+		report, _ = typed.MarshalJSON()
+	}
+	if report == nil {
+		report, _ = EncodeMarked(map[string]any{"type": "HostError", "message": err.Error()})
+	}
+	return string(report)
+}
+
+// ---- helpers of the generated classes -----------------------------------------------------------------------------
+
+func Required[T any](value *T) (T, error) {
+	if value == nil {
+		var zero T
+		return zero, HostError("no_handle", nil, nil)
+	}
+	return *value, nil
+}
+
+// RunEntryAs runs a completion entry point to its end under the routes (and the fallback route) and decodes its answer.
+func RunEntryAs[R any](cancellation *Cancellation, entry string, payload any, fallback Route, routes map[string]Route, allowAsync bool, mask uint32) (R, error) {
+	var zero R
+	text, err := Encode(payload)
+	if err != nil {
+		return zero, err
+	}
+	if _, err = LoadedLibrary(); err != nil {
+		return zero, err
+	}
+	data, err := RunEntry(cancellation, entry, text, NewSession(cancellation, routes, fallback, allowAsync, nil), mask)
+	if err != nil {
+		return zero, err
+	}
+	return DecodeAs[R](data)
+}
+
+// RunOperationAs runs an operation that names no host handler through the plain call entry point, under the cancellation.
+func RunOperationAs[R any](cancellation *Cancellation, operation string, request any, allowAsync bool) (R, error) {
+	return RunEntryAs[R](cancellation, "ish_ffi_call", map[string]any{"operation": operation, "payload": request}, nil, nil, allowAsync, 0)
+}
+
+// OpenOn opens an object whose host session lives until its closed notice.
+func OpenOn[R any](open func(string, uintptr, uint32) (string, bool), request any, s *Session) (R, error) {
+	var zero R
+	text, err := Encode(request)
+	if err == nil {
+		_, err = LoadedLibrary()
+	}
+	if err != nil {
+		s.release()
+		return zero, err
+	}
+	data, err := OpenRetained(open, text, s)
+	if err != nil {
+		return zero, err
+	}
+	return DecodeAs[R](data)
+}
+
+func DecodeWith[A any](raw []byte, decoder func([]byte) (A, error), then func(A) Work) Work {
+	value, err := decoder(raw)
+	if err != nil {
+return Work{err: err}
+	}
+	return then(value)
+}
+
+// ---- unions --------------------------------------------------------------------------------------------------------
+
+func UnionVariant(unionName string, raw []byte) (string, error) {
+	data, err := UnionAnswer(unionName, raw)
+	if err != nil {
+		return "", err
+	}
+	reply, err := DecodeAs[struct {
+		Variant string `json:"variant"`
+	}](data)
+	return reply.Variant, err
+}
+
+// unionAnswer is Rust's answer to which variant of the union the JSON value is.
+func UnionAnswer(unionName string, raw []byte) ([]byte, error) {
+	if err := RefuseNul(unionName, string(raw)); err != nil {
+		return nil, err
+	}
+	lib, err := LoadedLibrary()
+	if err != nil {
+		return nil, err
+	}
+	return OpenEnvelope(lib.UnionVariant(unionName, string(raw)))
+}
+
+// loadedLibrary is the process's native library, loaded on first use.
+func LoadedLibrary() (*native.Lib, error) {
+	if lib := native.Loaded(); lib != nil {
+		return lib, nil
+	}
+	err := LoadNative()
+	return native.Loaded(), err
+}
+
+// decodeRustVariant decodes the JSON value as the variant Rust names for it (ish_ffi_union_variant); a variant the SDK has no type for is the catalogue's decode_failed.
+func DecodeRustVariant[U any](unionName string, raw []byte, variants map[string]func([]byte) (U, error)) (U, error) {
+	var zero U
+	variant, err := UnionVariant(unionName, raw)
+	if err != nil {
+		return zero, err
+	}
+	decode, known := variants[variant]
+	if !known {
+		return zero, HostError("decode_failed", nil, nil)
+	}
+	return decode(raw)
+}
+
+func DecodeOptional[T any](raw json.RawMessage, decoder func([]byte) (T, error)) (T, error) {
+	var zero T
+	if len(raw) == 0 || string(raw) == "null" {
+		return zero, nil
+	}
+	return decoder(raw)
+}
+
+func DecodeEach[T any](raws []json.RawMessage, decoder func([]byte) (T, error)) ([]T, error) {
+	var out []T
+	for _, raw := range raws {
+		value, err := decoder(raw)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, value)
+	}
+	return out, nil
+}
+
+// ---- the JSON codec: the wire codec with its failures raised as the catalogue's typed errors ---------------------------
+
+// lift is the typed error of a wire failure.
+func lift(err error) error {
+	var failure *wire.Failure
+	if stderrors.As(err, &failure) {
+		return HostError(failure.Code, nil, failure.Cause)
+	}
+	return err
+}
+
+// ensureLoaded loads the native library when it is not loaded yet: decoding classifies untyped numbers through Rust.
+func ensureLoaded() error {
+	_, err := LoadedLibrary()
+	return err
+}
+
+// Encode writes value as compact JSON; a non-finite float held in an untyped value is written as the bare token NaN, Infinity or -Infinity so that
+// Rust refuses it with its own error.
+func Encode(value any) (string, error) {
+	text, err := wire.Encode(value)
+	return text, lift(err)
+}
+
+// EncodeMarked writes value as JSON in which a non-finite float is a mark (restored by Encode).
+func EncodeMarked(value any) ([]byte, error) {
+	return wire.EncodeMarked(value)
+}
+
+// DecodeInto decodes JSON keeping every number of an untyped member exactly (Rust names the kind of each).
+func DecodeInto(raw []byte, target any) error {
+	if err := ensureLoaded(); err != nil {
+		return err
+	}
+	return lift(wire.DecodeInto(raw, target))
+}
+
+// DecodeAs decodes JSON as a value of R.
+func DecodeAs[R any](raw []byte) (R, error) {
+	var zero R
+	if err := ensureLoaded(); err != nil {
+		return zero, err
+	}
+	value, err := wire.DecodeAs[R](raw)
+	return value, lift(err)
+}
+
+// MarshalOpen writes the typed members of an open record and its open members as one JSON object.
+func MarshalOpen(plain any, extra map[string]any) ([]byte, error) {
+	out, err := wire.MarshalOpen(plain, extra)
+	return out, lift(err)
+}
+
+// UnmarshalOpen decodes an open record: its typed members and the members it does not know.
+func UnmarshalOpen(raw []byte, plain any, known []string) (map[string]any, error) {
+	if err := ensureLoaded(); err != nil {
+		return nil, err
+	}
+	members, err := wire.UnmarshalOpen(raw, plain, known)
+	return members, lift(err)
+}
+
+// Ptr is a pointer to a copy of the value.
+func Ptr[T any](value T) *T { return wire.Ptr(value) }
+
+// DecodeThen decodes the request of a host callback and hands it to then.
+func DecodeThen[A any](raw []byte, then func(A) Work) Work {
+	value, err := DecodeAs[A](raw)
+	if err != nil {
+		return Work{err: err}
+	}
+	return then(value)
+}
+
+
+// ---- the asynchronous primitive ------------------------------------------------------------------------------
+
+// Future is the result of an asynchronous form (every `...Async` method returns one): it completes once, with a value or an error; `Wait` blocks until it has and returns both.
+type Future[T any] struct {
+	once  sync.Once
+	done  chan struct{}
+	value T
+	err   error
+}
+
+// newFuture returns a pending future; complete settles it.
+func newFuture[T any]() *Future[T] { return &Future[T]{done: make(chan struct{})} }
+
+// complete settles the future with a value or an error; the first call wins.
+func (f *Future[T]) complete(value T, err error) {
+	f.once.Do(func() { f.value, f.err = value, err; close(f.done) })
+}
+
+// doneChan is closed once the future is settled.
+func (f *Future[T]) doneChan() <-chan struct{} { return f.done }
+
+// Wait blocks until the future is settled and returns its value and error.
+func (f *Future[T]) Wait() (T, error) {
+	<-f.done
+	return f.value, f.err
+}
+
+func (f *Future[T]) run(work func() (T, error)) { f.complete(work()) }
+
+// spawn runs work on its own goroutine and returns the future of its result.
+func Spawn[T any](work func() (T, error)) *Future[T] {
+	f := newFuture[T]()
+	go f.run(work)
+	return f
+}
+
+// Widen is the await function of an untyped result of a typed await function.
+func Widen[T any](await func() (T, error)) func() (any, error) {
+	return func() (any, error) { value, err := await(); return value, err }
+}
+
+// ---- routes of host functions ------------------------------------------------------------------------------------------
+
+// Done is the work of a request whose function already ran.
+func Done(value any, err error) Work { return Work{value: value, err: err} }
+
+// Later is the work of a request whose function starts when awaited (an asynchronous function: it does not hold the run thread).
+func Later(run func() (any, error)) Work { return Work{pending: run} }
+
+// FunctionRoute serves a callback with a host function: the request is decoded as A, and an asynchronous function is refused by a blocking call.
+func FunctionRoute[A any](function func(A, *Cancellation) (any, error), isAsync bool) Route {
+	return func(_ string, raw []byte, _ uint64, cancellation *Cancellation) Work {
+		return DecodeThen(raw, func(request A) Work {
+			if isAsync {
+				return Later(func() (any, error) { return function(request, cancellation) })
+			}
+			return Done(function(request, cancellation))
+		})
+	}
+}
+
+// SelectedRoute serves a reserved callback whose requests name the function to run by the member `field` of their arguments.
+func SelectedRoute(table map[string]Route, field, subject string) Route {
+	return func(name string, raw []byte, id uint64, cancellation *Cancellation) Work {
+		var members map[string]json.RawMessage
+		var key *string
+		if err := DecodeInto(raw, &members); err == nil {
+			if value, ok := members[field]; ok {
+				_ = DecodeInto(value, &key)
+			}
+		}
+		if key == nil || table[*key] == nil {
+			return Done(nil, Require(subject, "not_registered", key))
+		}
+		return table[*key](*key, raw, id, cancellation)
+	}
+}
+
+// ---- the handle of a value class: created on first use ---------------------------------------------------------------------
+
+// Lazy is the handle of a class built as a value: Rust creates it on the first call that needs it (rule 19), and every later call reuses it.
+// A Lazy is never copied after first use.
+type Lazy struct {
+	mu   sync.Mutex
+	cell *HandleCell
+}
+
+// ID is the handle id, created by `create` the first time (under the lock, so concurrent first calls create it once). A class that was closed
+// answers Rust's closed-handle error.
+func (l *Lazy) ID(label string, owned bool, create func() (string, error)) (string, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.cell == nil {
+		id, err := create()
+		if err != nil {
+			return "", err
+		}
+		l.cell = NewHandleCell(id, owned, label)
+	}
+	return l.cell.ID()
+}
+
+// Adopt sets the handle of a class built over a handle Rust already made (EvalRun over `run_handle`); the class owns and releases it.
+func (l *Lazy) Adopt(label, id string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.cell = NewHandleCell(id, true, label)
+}
+
+// Created reports whether the handle exists (a close of a class that never made one does nothing).
+func (l *Lazy) Created() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.cell != nil
+}
+
+// Close releases the handle when the class created it. Idempotent; the zero value holds none.
+func (l *Lazy) Close() error {
+	l.mu.Lock()
+	cell := l.cell
+	l.mu.Unlock()
+	return cell.Close()
+}
+
+// ---- operations and layers -------------------------------------------------------------------------------------------
+
+// Call runs one operation and decodes its answer.
+func Call[R any](operation string, request any) (R, error) {
+	return CallNative[R](operation, request)
+}
+
+// CallCancellable runs one operation under the cancellation (nil for none); allowAsync is whether the call runs inside an `...Async` form.
+func CallCancellable[R any](cancellation *Cancellation, operation string, request any, allowAsync bool) (R, error) {
+	return RunOperationAs[R](cancellation, operation, request, allowAsync)
+}
+
+// WithMembers is the request as a JSON object with the members of extra added (handle ids of object members, the names a call registers).
+func WithMembers(request any, extra map[string]any) (map[string]json.RawMessage, error) {
+	raw, err := EncodeMarked(request)
+	if err != nil {
+		return nil, HostError("encode_failed", nil, err)
+	}
+	members := map[string]json.RawMessage{}
+	if string(raw) != "null" {
+		if err := json.Unmarshal(raw, &members); err != nil {
+			return nil, HostError("encode_failed", nil, err)
+		}
+	}
+	for key, value := range extra {
+		if members[key], err = EncodeMarked(value); err != nil {
+			return nil, HostError("encode_failed", nil, err)
+		}
+	}
+	return members, nil
+}
+
+// Layer asks Rust to lay the layers over each other, the last winning (`agent.request.layer`): what a call then sends. A layer may be nil.
+func Layer(layers ...any) (any, error) {
+	answer, err := Call[struct {
+		Request json.RawMessage `json:"request"`
+	}]("agent.request.layer", map[string]any{"layers": layers})
+	return answer.Request, err
+}
+
+// Members are the members of value that are set (an unset member is absent), restricted to keys.
+func Members(value any, keys ...string) (map[string]any, error) {
+	members, err := WithMembers(value, nil)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{}
+	for _, key := range keys {
+		if raw, ok := members[key]; ok {
+			out[key] = raw
+		}
+	}
+	return out, nil
+}
+
+// CallHandlers runs an operation with host functions registered under their names: the payload names them in its `field` member.
+func CallHandlers[R any](cancellation *Cancellation, operation, field string, payload any, routes map[string]Route, allowAsync bool) (R, error) {
+	var zero R
+	names := make([]string, 0, len(routes))
+	for name := range routes {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	extra := map[string]any{}
+	if field != "" { // a call whose request has no member listing the registered names registers none
+		extra[field] = names
+	}
+	members, err := WithMembers(payload, extra)
+	if err != nil {
+		return zero, err
+	}
+	return RunEntryAs[R](cancellation, "ish_ffi_call_with_completion_handlers", map[string]any{"operation": operation, "payload": members}, nil, routes, allowAsync, 0)
+}
+
+// NewChunks is the sink of the partial answers of the model request `id`.
+func NewChunks(id uint64) *ModelChunks { return &ModelChunks{id: id} }
+
+// Named is the one name a request carries (none when it carries none).
+func StringPointer(text string) *string { return &text }
+
+// Dispose is the host-side end of a retained session closed by a notice: it releases the session's handle.
+func (s *Session) Dispose() { s.release() }
+
+// SetOnClosed sets what runs when Rust's closed notice of the session arrives.
+func (s *Session) SetOnClosed(action func()) { s.setOnClosed(action) }
+
+// Cause is the host error of the request a failure names (details.callback_id).
+func (s *Session) Cause(details map[string]any) error { return s.cause(details) }
+
+// CallCause is Call with the host error that caused a failure: the failure of a stream's call names the request of the session that failed it.
+func CallCause[R any](s *Session, operation string, request any) (R, error) {
+	var zero R
+	payload, err := Encode(request)
+	if err != nil {
+		return zero, err
+	}
+	if err = RefuseNul(operation, payload); err != nil {
+		return zero, err
+	}
+	library, err := LoadedLibrary()
+	if err != nil {
+		return zero, err
+	}
+	text, answered := library.Call(operation, payload)
+	data, err := openEnvelopeCause(library, text, answered, s)
+	if err != nil {
+		return zero, err
+	}
+	return DecodeAs[R](data)
+}
+
+// Launch starts a completion entry point on the session without waiting for it: the run is read through the stream's own calls.
+func Launch(entry, payload string, s *Session, cancellation *Cancellation, mask uint32) error {
+	return SpawnEntry(entry, payload, s, cancellation, mask)
+}
+
+// Deref is the value a pointer holds (the zero value for nil).
+func Deref[T any](value *T) T {
+	var zero T
+	if value == nil {
+		return zero
+	}
+	return *value
+}
+
+// Routes are the functions a class stored under their names (Graph.add_node): a later call that runs them registers them.
+type Routes struct {
+	mu     sync.Mutex
+	routes map[string]Route
+}
+
+// Add stores the route under the name.
+func (r *Routes) Add(name string, route Route) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.routes == nil {
+		r.routes = map[string]Route{}
+	}
+	r.routes[name] = route
+}
+
+// Map is a copy of the stored routes.
+func (r *Routes) Map() map[string]Route {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make(map[string]Route, len(r.routes))
+	for name, route := range r.routes {
+		out[name] = route
+	}
+	return out
+}
+
+// Names are the stored names, sorted.
+func (r *Routes) Names() []string {
+	names := []string{}
+	for name := range r.Map() {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
+}
+
+// Raw is Rust's answer as it came: a call whose answer holds a member the SDK alone uses (the handle id) reads that member with HandleField
+// and the rest, if it needs it, with DecodeAs.
+type Raw []byte
+
+// UnmarshalJSON keeps the answer.
+func (r *Raw) UnmarshalJSON(raw []byte) error {
+	*r = append((*r)[:0], raw...)
+	return nil
+}
+
+// HandleField is the handle id the answer holds under field.
+func HandleField(raw Raw, field string) (string, error) {
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &members); err != nil {
+		return "", HostError("decode_failed", nil, err)
+	}
+	var id string
+	if err := json.Unmarshal(members[field], &id); err != nil || id == "" {
+		return "", HostError("no_handle", nil, nil)
+	}
+	return id, nil
+}

@@ -1,6 +1,6 @@
 # Rust SDK for `ish`
 
-The Rust SDK of the Isolated State Harness. It calls the `ish-core` runtime in process, with no C ABI layer between them: agents, tools, workflows, storage and policy all run in Rust, and the SDK carries typed requests in and typed responses out. Every SDK of the project has the same public surface: one typed request in and one typed response out per operation, a blocking form `name` and an async form `name_async`, an explicit client, and Rust's error message verbatim.
+The Rust SDK of the Isolated State Harness. It calls the `ish-core` runtime in process, with no C ABI layer between them: agents, tools, workflows, storage and policy all run in Rust, and the SDK carries typed requests in and typed responses out. Every SDK of the project has the same public surface: one typed request in and one typed response out per operation, a blocking form `name` and an async form `name_async`, no client to open, and Rust's error message verbatim.
 
 ## Install
 
@@ -14,80 +14,135 @@ cargo add ish-harness serde_json
 
 ## Quick start
 
-Call any Rust operation through its typed method. This needs no model provider:
+There is no client to open, pass or close. A tool is a plain function, an agent is a value built with chained setters, and Rust creates the handle on first use, so construction cannot fail. Tool functions return any `Serialize` value. This needs a configured model provider (here OpenAI, with `OPENAI_API_KEY` set):
 
 ```rust
-use ish_harness::{ClientOptions, CryptoSha256Request, Error, IshClient};
+use ish_harness::errors::Error;
+use ish_harness::{Agent, Cancellation, Tool};
+use serde_json::{Map, Value};
+
+type Args = Map<String, Value>;
+
+fn get_weather(args: Args, _: Cancellation) -> Result<String, Error> {
+    Ok(format!("Sunny in {}", args["city"]))
+}
 
 fn main() -> Result<(), Error> {
-    let client = IshClient::open(ClientOptions::default())?;
-    let digest = client.crypto_sha256(CryptoSha256Request {
-        text: Some("hello".into()),
-        ..Default::default()
-    })?;
-    println!("{}", digest.sha256.unwrap_or_default());
-    client.close()
+    let weather = Tool::new("get_weather", "Current weather for a city.", "city: string", get_weather);
+    let agent = Agent::new()
+        .name("assistant")
+        .model("openai:gpt-4o")
+        .instructions("You are a helpful assistant.")
+        .tools([&weather]);
+
+    let result = agent.run("What's the weather in Oslo?")?;
+    println!("{}", result.content);
+    Ok(())
 }
 ```
 
-Run an agent with a host tool and a host model. The model handler answers with Rust's model response; the tool handler receives the arguments the model chose:
+The model is a `provider:model` string. An agent does not remember the conversation between runs: pass `history` through a per-run request, or a session id with persistence. A tool that must not hold a run thread is an `AsyncTool`, which returns a `Tool`, and `run_async` awaits the run:
 
 ```rust
-use ish_harness::{
-    AgentHandlers, AgentRunRequest, ClientOptions, Error, HostTool, IshClient, ModelHandler,
-    ModelResponse, ToolDescriptor, ToolHandler,
-};
+use ish_harness::errors::Error;
+use ish_harness::types::AgentRunRequest;
+use ish_harness::{Agent, AsyncTool, Cancellation};
+use serde_json::{json, Map, Value};
 
-fn main() -> Result<(), Error> {
-    let client = IshClient::open(ClientOptions::default())?;
-    let handlers = AgentHandlers {
-        tools: vec![HostTool {
-            descriptor: Some(ToolDescriptor { name: Some("echo".into()), description: Some("Echo the input.".into()), parameters: Some(serde_json::json!({"type": "object"})), ..Default::default() }),
-            handler: Some(ToolHandler::blocking(|_name, _arguments, _cancel| {
-                Ok(serde_json::Value::String("echoed".into()))
-            })),
-        }],
-        model: Some(ModelHandler::blocking(|_request, _chunks, _cancel| {
-            Ok(ModelResponse {
-                content: Some("done".into()),
-                ..Default::default()
-            })
-        })),
-        ..Default::default()
-    };
-    let request = AgentRunRequest {
-        user_prompt: Some("say hi".into()),
-        ..Default::default()
-    };
-    let response = client.agent_run(request, handlers, None)?;
-    println!("{}", response.content.unwrap_or_default());
-    client.close()
+type Args = Map<String, Value>;
+
+async fn lookup_price(args: Args, _: Cancellation) -> Result<Value, Error> {
+    Ok(json!({"item": args["item"], "price": 240.0}))
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Error> {
+    let price = AsyncTool::new("lookup_price", "Look up an item's list price.", "item: string", lookup_price).read_only(true);
+    let agent = Agent::new().model("openai:gpt-4o").tools([&price]);
+
+    let result = agent.run_async("What is 15% off the lamp?").await?;
+    println!("{}", result.content);
+    println!("{}", agent.run_with("And tomorrow?", AgentRunRequest::new().history(&result.history))?.content);
+    Ok(())
 }
 ```
 
 ## Calls, async forms and cancellation
 
-- Every operation is one method on `IshClient` taking one request value and returning one response value; every method has an `_async` twin that returns a future.
-- A call that takes host handlers or can be cancelled ends with the handlers and an optional `Cancellation` as the last parameter (a reference in both forms); cancelling it cancels the Rust call. Only the operations the description declares cancellable take one.
-- Optional request members are `Option` values. Enums are open string-backed types (`ModelProviderKind::OPENAI_CHAT`, or `"openai_chat".into()`): Rust validates the value. Open objects carry their unknown members in an `extra` map that is empty when absent.
-
-## Classes
-
-Host classes (stores, workflows, policies, servers) are generated from the SDK description: `X::create(&client, request)` (and `X::create_async`) creates and owns a handle, `X::attach(&client, handle)` takes ownership of a handle you hold. `handle_id()` returns the handle and `close()` releases it (idempotent; later calls fail with Rust's `handle_closed` error).
+- Every class is a value built from its members with chained setters that take `impl Into<T>`: `Sandbox::new().root_dir("./work")`. Required members are positional (`Tool::new(name, description, parameters, function)`), and there is no `.into()`, `Some(...)` or `..Default::default()` in user code. Objects are cheap shared handles, taken by reference.
+- Every method has a blocking form and an `_async` twin that returns a future. A call with optional members has a `_with` form that takes the request, built with the same setters (`agent.run_with(prompt, AgentRunRequest::new().cancellation(&cancellation))`).
+- Enums are open string-backed types (`ProviderKind::OPENAI_RESPONSES`): Rust validates the value. Request and response types live in `ish_harness::types` and errors in `ish_harness::errors`.
+- Stateless classes are called statically (`Security::sanitize`, `CodeEvaluator::eval`, `Evaluation::evaluate_case`, `Decisions::decide`, `Web::fetch_page`, `Trace::parse`).
+- Tools, subagents, graph nodes and side effects are plain functions. Models, skills and MCP servers are strings on `Agent`; `Context`, `Memory`, `Sandbox`, `Plan`, `EventBus` and `Persistence` are objects passed as members.
 
 ## Streams
 
-`client.agent_stream(request, handlers, None)` returns an `AgentStream`: it is an `Iterator` (synchronous iteration over `next`), a `futures::Stream` (asynchronous iteration over `next_async`), `result()` waits for the run and `close()` stops it early. Rust holds the demand state (`request(n)`, `agent.stream.demand`).
+`agent.stream(prompt)` returns an `AgentStream`: it is an `Iterator` (synchronous iteration over `next`), a `futures::Stream` (asynchronous iteration over `next_async`), `result()` waits for the run and `close()` stops it early. Rust holds the demand state.
 
-## Host handlers
+```rust
+use ish_harness::errors::Error;
+use ish_harness::types::AgentRunRequest;
+use ish_harness::{Agent, AgentStream, Cancellation};
 
-One handler type exists per callback kind (`ToolHandler`, `ModelHandler`, `LifecycleHandler`, `PolicyDecisionHandler`, `StorageHandler`, ...). Build one with `Handler::blocking(f)` or `Handler::asynchronous(f)`; a blocking call refuses an asynchronous handler with Rust's own error.
+fn main() -> Result<(), Error> {
+    let agent = Agent::new().model("openai:gpt-4o");
+    let cancellation = Cancellation::new();
+    let mut stream: AgentStream = agent.stream_with("Plan a trip to Oslo.", AgentRunRequest::new().cancellation(&cancellation))?;
+    while let Some(event) = stream.next()? {
+        println!("{:?}", event.event_type);
+    }
+    println!("{}", stream.result()?.content);
+    Ok(())
+}
+```
+
+## State, policy and servers
+
+```rust
+use ish_harness::errors::Error;
+use ish_harness::{Agent, Context, ControlPlaneServer, HttpServer, Memory, Persistence, Sandbox, Tool};
+use serde_json::json;
+
+fn main() -> Result<(), Error> {
+    let (context, memory) = (Context::new(), Memory::new());
+    let sandbox = Sandbox::new().root_dir("./work");
+    let persistence = Persistence::new().path("ish.db");
+    let _agent = Agent::new().model("openai:gpt-4o").context(&context).memory(&memory).sandbox(&sandbox).persistence(&persistence);
+
+    context.set("plan", json!({"steps": 3}))?;
+    println!("{:?}", context.get("plan")?);
+    memory.store("policy", "All changes need a review.")?;
+    sandbox.write_file("notes.txt", "hello")?;
+    println!("{}", sandbox.read_file("notes.txt")?);
+
+    let weather = Tool::new("get_weather", "Current weather for a city.", "city: string",
+        |_: serde_json::Map<String, serde_json::Value>, _: ish_harness::Cancellation| Ok("Sunny"));
+    println!("{:?}", HttpServer::new([&weather]).start()?);
+    println!("{:?}", ControlPlaneServer::new().port(8787).status()?);
+    Ok(())
+}
+```
 
 ## Errors
 
-Every failure is an `Error`: `message()` is Rust's message verbatim, `code()` the stable code (`None` when Rust sent none), `details()` the details object (an empty map when none), `cause()` the host error that caused a failed callback (an `Option`) and `r#type()` the class name of the code. `Error::new(message, code, details, cause)` builds one (code, details and cause are optional). A `serde_json::Error` converts into `Error` (`From<serde_json::Error>`), so `?` works on JSON results: malformed or mistyped JSON is `decode_failed`, a failed write `encode_failed`, with the JSON error as the cause.
+Every failure is an `Error` variant of the catalogue (`Error::ApprovalRequired`, `Error::BudgetExceeded`, ...). `message()` is Rust's message verbatim, `code()` the stable code (`None` when Rust sent none), `details()` the details object (an empty map when none) and `cause()` the host error that caused a failed callback (an `Option`). `Error::new(message, code, details, cause)` builds one. A `serde_json::Error` converts into `Error` (`From<serde_json::Error>`), so `?` works on JSON results: malformed or mistyped JSON is `decode_failed`, a failed write `encode_failed`, with the JSON error as the cause.
 
-Each error class of the catalogue is a type (`ClientClosedError`, `InvalidArgumentError`, `BudgetExceededError`, ...). `BudgetExceededError::try_from(error)` returns it when the code belongs to the class, `Error::from(class)` goes back, and the classes that carry details have a `typed_details()` returning `Result<Option<_>, Error>` of their `*Details` type (`BudgetExceededDetails` carries `reason`, `total_tokens` and `total_cost_usd`; Rust decides which members a code has, and `None` means it has none).
+```rust
+use ish_harness::errors::Error;
+use ish_harness::{Agent, Cancellation, Tool};
+use serde_json::{Map, Value};
+
+fn main() {
+    let delete_files = Tool::new("delete_files", "Delete files.", "path: string", |_: Map<String, Value>, _: Cancellation| Ok("deleted"))
+        .requires_approval(true);
+    let outcome = Agent::new().model("openai:gpt-4o").tools([&delete_files]).run("Delete the files in /tmp/demo.");
+    if let Err(Error::ApprovalRequired(error)) = outcome {
+        println!("needs approval: {}", error.details.reason);
+    }
+}
+```
+
+The error classes that carry details have a typed `details` member of their `*Details` type; Rust decides which members a code has.
 
 ## Generated code
 

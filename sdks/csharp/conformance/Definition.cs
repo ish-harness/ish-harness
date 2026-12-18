@@ -1,0 +1,384 @@
+// The case kinds that start from the case's `agent_definition`: the base run builds the public `Agent` from it (as the Python and
+// TypeScript runners do) and each kind observes one more behaviour of that definition through the public surface.
+using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Ish.Harness;
+using Ish.Harness.Errors;
+using Ish.Harness.Types;
+
+namespace Ish.Harness.Conformance;
+
+internal static class Definition
+{
+    public sealed class Counter { public int Count; }
+
+    /// <summary>A host model function: the first call answers a call of `tool` (when given), every later one the text `ok`; it records
+    /// each request's messages and offered tool names.</summary>
+    public sealed class Scripted
+    {
+        private readonly string? _tool;
+        public readonly List<JsonNode?> Messages = [];
+        public readonly List<List<string?>> Tools = [];
+
+        public Scripted(string? tool = null) => _tool = tool;
+
+        public ModelResponse Call(HostModelRequest request, ModelChunks chunks)
+        {
+            Messages.Add(Host.ToJson(request.Messages));
+            Tools.Add((request.Tools ?? []).Select(ToolName).ToList());
+            if (_tool is not null && Messages.Count == 1)
+            {
+                return new ModelResponse { ToolCalls = [new ToolCall { Id = "call_1", Name = _tool, Arguments = new JsonObject { ["city"] = "x" } }] };
+            }
+            return new ModelResponse { Content = "ok" };
+        }
+
+        private static string? ToolName(object item)
+        {
+            var json = Host.ToJson(item);
+            return Js.Str(Js.At(Js.At(json, "function"), "name")) ?? Js.Str(Js.At(json, "name"));
+        }
+    }
+
+    /// <summary>The base run's response (the stream probe compares its own result with it).</summary>
+    public static AgentRunResponse? BaseResponse;
+
+    private static string StorageDir() => Environment.GetEnvironmentVariable("ISH_CONFORMANCE_STORAGE_DIR") ?? "";
+
+    private static string PromptOf(JsonNode? testCase) => Js.Str(Js.At(testCase, "user_prompt")) ?? "Return the expected response.";
+
+    private static JsonObject DefinitionOf(JsonNode? testCase)
+    {
+        var raw = (Js.At(testCase, "agent_definition") as JsonObject)?.ToJsonString() ?? "{}";
+        var directory = JsonSerializer.Serialize(StorageDir())[1..^1];
+        return (JsonObject)JsonNode.Parse(raw.Replace("$case:storage_path", directory))!;
+    }
+
+    private static object ResultOf(JsonNode? result) =>
+        result is JsonValue value && value.TryGetValue<string>(out var text) ? text : (object?)Js.Clone(result) ?? "";
+
+    private static Tool ToolOf(JsonNode entry, Counter calls)
+    {
+        var name = Js.Str(Js.At(entry, "name")) ?? "";
+        var description = Js.Str(Js.At(entry, "description")) ?? "";
+        var parameters = Js.Str(Js.At(entry, "parameters")) ?? "";
+        var result = Js.At(entry, "result");
+        if (Js.Bool(Js.At(entry, "is_async")) == true)
+        {
+            return new AsyncTool(name, description, parameters, async (arguments, cancellation) =>
+            {
+                Interlocked.Increment(ref calls.Count);
+                await Task.Yield();
+                return ResultOf(result);
+            });
+        }
+        return new Tool(name, description, parameters, (arguments, cancellation) =>
+        {
+            Interlocked.Increment(ref calls.Count);
+            return ResultOf(result);
+        });
+    }
+
+    /// <summary>The `Agent` of the case's `agent_definition`, built through the public constructor.</summary>
+    public static Agent AgentOf(
+        JsonNode? testCase, object? modelConfig, Counter calls, List<Context> held,
+        Func<HostModelRequest, ModelChunks, ModelResponse>? model = null)
+    {
+        var definition = DefinitionOf(testCase);
+        string? name = null, instructions = null;
+        long? maxTurns = null;
+        List<Tool>? tools = null;
+        Context? context = null;
+        List<string>? skillPaths = null;
+        foreach (var (key, value) in definition)
+        {
+            switch (key)
+            {
+                case "name": name = Js.Str(value); break;
+                case "instructions": instructions = Js.Str(value); break;
+                case "max_turns": maxTurns = value!.GetValue<long>(); break;
+                case "tools": tools = ((JsonArray)value!).Select(entry => ToolOf(entry!, calls)).ToList(); break;
+                case "skill_paths": skillPaths = ((JsonArray)value!).Select(path => Js.Str(path)!).ToList(); break;
+                case "context":
+                    context = new Context();
+                    foreach (var (entryKey, entryValue) in (Js.At(value, "set") as JsonObject) ?? new JsonObject())
+                    {
+                        context.Set(entryKey, entryValue!.DeepClone());
+                    }
+                    held.Add(context);
+                    break;
+                default:
+                    throw new InvokeError($"the runner does not build the agent_definition member '{key}'");
+            }
+        }
+        return new Agent(
+            name: name, modelConfig: model is null ? modelConfig : null, instructions: instructions, tools: tools, maxTurns: maxTurns,
+            context: context, skillPaths: skillPaths, modelHandler: model);
+    }
+
+    private static void WriteSkills(JsonNode? testCase)
+    {
+        if (Js.At(testCase, "skills") is not JsonObject skills) return;
+        foreach (var (name, skill) in skills)
+        {
+            var directory = Path.Combine(StorageDir(), "skills", name);
+            Directory.CreateDirectory(directory);
+            File.WriteAllText(
+                Path.Combine(directory, "SKILL.md"),
+                $"---\nname: {name}\ndescription: {Js.Str(Js.At(skill, "description")) ?? ""}\n---\n{Js.Str(Js.At(skill, "body")) ?? ""}");
+        }
+    }
+
+    /// <summary>`Agent(...definition).Run(user_prompt)` against the mock model; the response as JSON.</summary>
+    public static JsonNode? BaseRun(JsonNode? testCase, JsonNode? modelConfig)
+    {
+        WriteSkills(testCase);
+        try
+        {
+            var agent = AgentOf(testCase, Js.Clone(modelConfig), new Counter(), []);
+            var response = agent.Run(PromptOf(testCase));
+            BaseResponse = response;
+            return Host.ToJson(response);
+        }
+        catch (IshException error)
+        {
+            throw InvokeError.From(error);
+        }
+    }
+
+    private static string ErrorType(IshException error) =>
+        error.GetType().Name.EndsWith("Error", StringComparison.Ordinal) ? error.GetType().Name[..^5] : error.GetType().Name;
+
+    private static JsonObject Code(Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (IshException error)
+        {
+            return Js.Obj(("code", error.Code), ("error_type", ErrorType(error)));
+        }
+        return Js.Obj(("code", null), ("error_type", null));
+    }
+
+    private static string? ToolNameOf(JsonNode? testCase) => Js.Str(Js.At(Js.At(Js.At(Js.At(testCase, "agent_definition"), "tools"), 0), "name"));
+
+    public static JsonNode? Run(string kind, JsonNode? testCase)
+    {
+        try
+        {
+            return kind switch
+            {
+                "agent_run_forms" => RunForms(testCase),
+                "agent_stream_definition" => StreamDefinition(testCase),
+                "async_tool_blocking_run" => AsyncToolBlockingRun(testCase),
+                "agent_borrows_context" => BorrowsContext(testCase),
+                "agent_skill_paths" => SkillPaths(testCase),
+                "stream_result_early" => StreamResultEarly(testCase),
+                "optional_function_option" => OptionalFunctionOption(testCase),
+                _ => null,
+            };
+        }
+        catch (IshException error)
+        {
+            return Js.Obj(("error", error.Message), ("code", error.Code));
+        }
+    }
+
+    private static (string Request, object Routes, uint Mask) PublicCompose(Agent agent, string prompt, Agent over, Dictionary<string, object?> extra, Cancellation? cancellation)
+    {
+        var method = typeof(Agent).GetMethod("Compose", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var tuple = method.Invoke(agent, [prompt, over, extra, cancellation])!;
+        var type = tuple.GetType();
+        return ((string)type.GetField("Item1")!.GetValue(tuple)!, type.GetField("Item2")!.GetValue(tuple)!, (uint)type.GetField("Item3")!.GetValue(tuple)!);
+    }
+
+    private static JsonNode RunForms(JsonNode? testCase)
+    {
+        var runOptions = Js.At(testCase, "run_options") as JsonObject ?? new JsonObject();
+        var prompt = PromptOf(testCase);
+        var publicModel = new Scripted();
+        var formModel = new Scripted();
+        var agent = AgentOf(testCase, null, new Counter(), [], publicModel.Call);
+        long? maxTurns = runOptions["max_turns"]?.GetValue<long>();
+        var over = new Agent(maxTurns: maxTurns);
+        var composed = PublicCompose(agent, prompt, over, new Dictionary<string, object?>(), null).Request;
+
+        var definition = DefinitionOf(testCase);
+        var request = new JsonObject();
+        var handlers = new AgentHandlers();
+        var tools = new List<HostTool>();
+        var calls = new Counter();
+        foreach (var (key, value) in definition)
+        {
+            if (key != "tools") request[key] = value!.DeepClone();
+        }
+        foreach (var (key, value) in runOptions) request[key] = value!.DeepClone();
+        request["user_prompt"] = prompt;
+        foreach (var entry in (Js.At(definition, "tools") as JsonArray) ?? [])
+        {
+            var result = Js.Clone(Js.At(entry, "result"));
+            tools.Add(new HostTool
+            {
+                Descriptor = Js.Obj(
+                    ("name", Js.Str(Js.At(entry, "name"))), ("description", Js.Str(Js.At(entry, "description")) ?? ""),
+                    ("parameters", Js.Str(Js.At(entry, "parameters")) ?? "")),
+                Handler = Host.ToolHandlerOf((_, _) => { calls.Count++; return Js.Clone(result); }),
+            });
+        }
+        handlers = handlers with
+        {
+            Tools = tools,
+            Model = ModelHandler.Blocking((modelRequest, chunks, _) => formModel.Call(modelRequest, chunks)),
+        };
+        var formComposed = Bridge.Compose(request, handlers, null).Request;
+        var publicResponse = agent.Run(prompt, maxTurns: maxTurns);
+        var form = Js.FromEl(Js.El(Bridge.Run(request, handlers, null)));
+        return Js.Obj(
+            ("requests_equal_bytes", composed == formComposed),
+            ("content_equal", publicResponse.Content == Js.Str(Js.At(form, "content"))),
+            ("provider_messages_equal", Js.Eq(Js.ArrOf(publicModel.Messages), Js.ArrOf(formModel.Messages))));
+    }
+
+    private static JsonNode StreamDefinition(JsonNode? testCase)
+    {
+        var agent = AgentOf(testCase, null, new Counter(), [], new Scripted().Call);
+        using var stream = agent.Stream(PromptOf(testCase));
+        var events = new List<object?>();
+        foreach (var item in stream) events.Add(item.EventType);
+        var response = stream.Result();
+        var ran = BaseResponse;
+        return Js.Obj(
+            ("event_types", Js.ArrOf(events)), ("result_content", response.Content),
+            ("result_equals_run", ran is not null && response.Content == ran.Content && response.ToolCallsCount == ran.ToolCallsCount));
+    }
+
+    private static JsonNode AsyncToolBlockingRun(JsonNode? testCase)
+    {
+        var tool = ToolNameOf(testCase);
+        var blockingCalls = new Counter();
+        var asyncCalls = new Counter();
+        var blocking = AgentOf(testCase, null, blockingCalls, [], new Scripted(tool).Call);
+        JsonObject refused;
+        try
+        {
+            blocking.Run(PromptOf(testCase));
+            refused = Js.Obj(("code", null), ("error_type", null));
+        }
+        catch (IshException error)
+        {
+            refused = Js.Obj(("code", error.Code), ("error_type", ErrorType(error)));
+        }
+        var asynchronous = AgentOf(testCase, null, asyncCalls, [], new Scripted(tool).Call);
+        var response = asynchronous.RunAsync(PromptOf(testCase)).GetAwaiter().GetResult();
+        refused["invoked"] = blockingCalls.Count > 0;
+        return Js.Obj(
+            ("blocking", refused),
+            ("asynchronous", Js.Obj(("content", response.Content), ("invoked", asyncCalls.Count > 0))));
+    }
+
+    private static JsonNode BorrowsContext(JsonNode? testCase)
+    {
+        var held = new List<Context>();
+        var model = new Scripted();
+        var agent = AgentOf(testCase, null, new Counter(), held, model.Call);
+        var context = held[0];
+        agent.Run(PromptOf(testCase));
+        var offered = model.Tools.Count > 0 ? model.Tools[0] : [];
+        var system = model.Messages.Count > 0
+            ? (Js.AsArray(model.Messages[0])?.Select(message => message).FirstOrDefault(message => Js.Str(Js.At(message, "role")) == "system"))
+            : null;
+        var systemText = Js.Str(Js.At(system, "content")) ?? "";
+        var usable = true;
+        JsonNode? value = null;
+        try
+        {
+            var entry = context.Get("plan");
+            value = entry is null ? null : Js.Clone(Js.At(Host.ToJson(entry), "value"));
+        }
+        catch (IshException)
+        {
+            usable = false;
+        }
+        return Js.Obj(
+            ("host_value_visible_to_run", systemText.Contains("plan", StringComparison.Ordinal)),
+            ("context_tool_names_offered", offered.Count > 0), ("context_usable_after_run", usable),
+            ("context_value_after_run", value), ("context_closed_by_run", !usable));
+    }
+
+    private static JsonNode SkillPaths(JsonNode? testCase)
+    {
+        WriteSkills(testCase);
+        var skills = new Skills();
+        skills.Register("host-skill", "---\nname: host-skill\ndescription: host\n---\nbody");
+        var first = new Scripted();
+        var second = new Scripted();
+        AgentOf(testCase, null, new Counter(), [], first.Call).Run(PromptOf(testCase));
+        AgentOf(testCase, null, new Counter(), [], second.Call).Run(PromptOf(testCase));
+        bool released;
+        try
+        {
+            skills.List();
+            released = false;
+        }
+        catch (IshException)
+        {
+            released = true;
+        }
+        var offered = new[] { "activate_skill", "read_skill", "search_skills" };
+        return Js.Obj(
+            ("second_run_builds_fresh_catalog", second.Tools.Count > 0 && offered.All(name => second.Tools[0].Contains(name))),
+            ("host_skills_object_released_by_run", released));
+    }
+
+    private static JsonNode StreamResultEarly(JsonNode? testCase)
+    {
+        var tool = ToolNameOf(testCase);
+        var prompt = PromptOf(testCase);
+        using var stream = AgentOf(testCase, null, new Counter(), [], new Scripted(tool).Call).Stream(prompt);
+        var before = Code(() => stream.Result());
+        stream.Next();
+        var afterFirst = Code(() => stream.Result());
+        foreach (var _ in stream) { }
+        var done = stream.Result();
+        var second = stream.Result();
+        stream.Close();
+        using var closing = AgentOf(testCase, null, new Counter(), [], new Scripted(tool).Call).Stream(prompt);
+        closing.Next();
+        closing.Close();
+        return Js.Obj(
+            ("before_first_pull", before), ("after_first_event", afterFirst),
+            ("after_done", Js.Obj(("content", done.Content))),
+            ("second_call_equal", Js.Eq(Host.ToJson(done), Host.ToJson(second))),
+            ("closed_early", Code(() => closing.Result())));
+    }
+
+    private static readonly string[] HostMembers =
+    [
+        "cancellation", "engine", "fallback", "status_lookup", "model_handler", "async_model_handler", "draft_model_handler",
+        "on_event", "on_lifecycle", "on_tool_stage", "policy_handler", "persistence_hooks",
+    ];
+
+    private static JsonNode OptionalFunctionOption(JsonNode? testCase)
+    {
+        var prompt = PromptOf(testCase);
+        var agent = AgentOf(testCase, null, new Counter(), [], new Scripted().Call);
+        var without = agent.Run(prompt).Content;
+        var cancellation = new Cancellation();
+        var uncancelled = agent.Run(prompt, cancellation: cancellation).Content;
+        var cancelled = new Cancellation();
+        cancelled.Cancel();
+        var withCancelled = Code(() => agent.Run(prompt, cancellation: cancelled));
+        var invoked = false;
+        using var policy = new DataPolicy();
+        policy.Check("fetch_page", "send_email", engine: (request, _) => { invoked = true; return new { allowed = true }; });
+        var composed = PublicCompose(agent, prompt, new Agent(), new Dictionary<string, object?>(), new Cancellation()).Request;
+        var sent = (JsonNode.Parse(composed) as JsonObject)?.Select(member => member.Key).Where(key => HostMembers.Contains(key)).OrderBy(key => key, StringComparer.Ordinal).ToList() ?? [];
+        return Js.Obj(
+            ("without_options", Js.Obj(("content", without))), ("with_uncancelled", Js.Obj(("content", uncancelled))),
+            ("with_cancelled", Js.Obj(("code", Js.At(withCancelled, "code")?.DeepClone()))),
+            ("function_option_invoked", invoked), ("host_members_sent_to_rust", Js.ArrOf(sent.Select(key => (object?)key))));
+    }
+}

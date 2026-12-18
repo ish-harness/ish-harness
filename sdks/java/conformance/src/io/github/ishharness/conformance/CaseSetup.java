@@ -1,14 +1,12 @@
 package io.github.ishharness.conformance;
 
+import io.github.ishharness.*;
+import io.github.ishharness.errors.*;
+import io.github.ishharness.types.*;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import io.github.ishharness.IshException;
-import io.github.ishharness.McpServer;
-import io.github.ishharness.McpServerCreateRequest;
-import io.github.ishharness.McpServerHandleRequest;
-import io.github.ishharness.PersistenceOpenConnectorRequest;
-import io.github.ishharness.PersistenceStore;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -63,6 +61,7 @@ public final class CaseSetup {
     c.mockUrl = Probes.envStr("ISH_CONFORMANCE_MOCK_URL");
     c.ownedHandles = new ArrayList<>();
     c.tempGuards = new ArrayList<>();
+    SimpleApi.beforeBaseRun(c.testCase);
     return c;
   }
 
@@ -135,16 +134,15 @@ public final class CaseSetup {
           obj("user_prompt", "x", "tools", arr(obj("name", "lookup")), "registered_tools", arr()));
       ObjectNode mcpInfo;
       try {
-        McpServer mcpServer = McpServer.create(Host.client(),
-            Host.typed(McpServerCreateRequest.class, obj("server_name", "", "server_version", "")));
-        JsonNode response = mcpServer.handle(
-            Host.typed(McpServerHandleRequest.class, obj("request", obj("jsonrpc", "2.0", "id", 1, "method", "initialize",
-                "params", obj("protocolVersion", "2024-11-05")))),
-            new TreeMap<>(),
-            null).getResponse();
+        String mcpServer = Host.call("mcp.server.create", obj("server_name", "", "server_version", "")).path("handle").asText();
+        JsonNode response = Host.entryCall("mcp.server.handle",
+            obj("handle", mcpServer, "request", obj("jsonrpc", "2.0", "id", 1, "method", "initialize",
+                "params", obj("protocolVersion", "2024-11-05"))),
+            Map.of(),
+            null).get("response");
         mcpInfo = obj("response", response);
-        mcpServer.close();
-      } catch (IshException error) {
+        Host.call("handle.close", obj("handle", mcpServer));
+      } catch (IshError error) {
         throw Host.InvokeError.from(error);
       }
       ObjectNode results = obj(
@@ -269,17 +267,14 @@ public final class CaseSetup {
       String h;
       if (c.agentTraceConnector != null) {
         try {
-          PersistenceStore store = Host.client().openPersistenceConnector(
-              Host.typed(PersistenceOpenConnectorRequest.class, obj("mode", "Memory", "capacity", 128, "overflow_policy", "Reject")),
-              c.agentTraceConnector.handler(),
-              null);
+          Persistence store = Host.connector(c.agentTraceConnector.storage(), obj("mode", "memory", "capacity", 128, "overflow_policy", "reject"));
           h = store.handleId();
           c.connectorStores.add(store);
-        } catch (IshException error) {
+        } catch (IshError error) {
           throw Host.InvokeError.from(error);
         }
       } else {
-        h = handleOf(Host.invoke("persistence.create", obj("mode", "Memory")));
+        h = handleOf(Host.invoke("persistence.create", obj("mode", "memory")));
       }
       c.ownedHandles.add(h);
       c.agentTraceHandle = h;
@@ -293,7 +288,7 @@ public final class CaseSetup {
       Path cpDir = Probes.uniqueTempDir("ish-conformance-checkpoint-store-");
       Path dbPath = cpDir.resolve("runner-checkpoint.sqlite");
       c.tempGuards.add(new Probes.TempDirGuard(cpDir));
-      String h = handleOf(Host.invoke("persistence.create", obj("path", dbPath.toString(), "mode", "DiskSync")));
+      String h = handleOf(Host.invoke("persistence.create", obj("path", dbPath.toString(), "mode", "disk_sync")));
       c.ownedHandles.add(h);
       c.checkpointHandle = h;
     } else {
@@ -318,7 +313,7 @@ public final class CaseSetup {
       }
       c.tempGuards.add(new Probes.TempDirGuard(directory));
       String handle = handleOf(Host.invoke("persistence.create",
-          obj("path", directory.resolve("memory.sqlite3").toString(), "mode", "DiskSync")));
+          obj("path", directory.resolve("memory.sqlite3").toString(), "mode", "disk_sync")));
       c.ownedHandles.add(handle);
       c.durableMemoryPersistenceHandle = handle;
     } else {
@@ -392,7 +387,7 @@ public final class CaseSetup {
       ObjectNode storePayload = obj("handle", h);
       JsonNode bytes = present(testCase.get("object_table_payload_bytes"));
       if (bytes != null) {
-        storePayload.set("bytes", bytes.deepCopy());
+        storePayload.put("data", Host.base64(bytes));
       } else {
         storePayload.set("text", idx(testCase, "object_table_payload").deepCopy());
       }
@@ -414,7 +409,7 @@ public final class CaseSetup {
       ObjectNode storePayload = obj("handle", h);
       JsonNode bytes = present(testCase.get("blob_payload_bytes"));
       if (bytes != null) {
-        storePayload.set("bytes", bytes.deepCopy());
+        storePayload.put("data", Host.base64(bytes));
       } else {
         storePayload.set("text", idx(testCase, "blob_payload").deepCopy());
       }
@@ -786,12 +781,12 @@ public final class CaseSetup {
         mc.put("base_url", mockUrl);
       }
       try {
-        JsonNode res = Host.invoke("agent.run", obj(
+        JsonNode res = Host.invoke("agent.run", Host.definition(obj(
             "agent_name", "provider-default-probe",
             "model", mc,
             "system_prompt", "Follow the user instruction exactly.",
             "user_prompt", "Return the expected response.",
-            "max_turns", 1));
+            "max_turns", 1)));
         c.streamedContent = textOrNull(res.get("content"));
         c.result = res;
       } catch (Host.InvokeError err) {
@@ -810,7 +805,7 @@ public final class CaseSetup {
           "model", idx(testCase, "model"),
           "base_url", mockUrl,
           "api_key", "conformance-test-key",
-          "input", idx(testCase, "input"),
+          "text", idx(testCase, "input"),
           "questions", idx(testCase, "questions"));
       JsonNode t = present(testCase.get("timeout"));
       if (t != null) {
@@ -875,9 +870,16 @@ public final class CaseSetup {
       JsonNode res = null;
       Host.InvokeError runError = null;
       try {
-        res = callAgent(runReq, false, c.hasPolicy, c.hasLifecycle, c.isHostModel, c.state);
+        if (SimpleApi.hasDefinition(testCase)) {
+          // The simple API: Agent(agent_definition).run(user_prompt) through the public surface, against the mock.
+          res = SimpleApi.baseRun(testCase, c.modelValue);
+        } else {
+          res = callAgent(runReq, false, c.hasPolicy, c.hasLifecycle, c.isHostModel, c.state);
+        }
       } catch (Host.InvokeError err) {
         runError = err;
+      } catch (IshError err) {
+        runError = Host.InvokeError.from(err);
       }
       if (runError == null) {
         if (kind.equals("agent_trace_context")) {
@@ -927,7 +929,7 @@ public final class CaseSetup {
             "system_prompt", "Follow the user instruction exactly.",
             "user_prompt", "Return the expected response.");
         try {
-          Host.invoke("agent.run", probeReq);
+          Host.invoke("agent.run", Host.definition(probeReq));
           errs.add(Host.F.nullNode());
         } catch (Host.InvokeError err) {
           errs.add(Host.F.textNode(err.message));
@@ -1195,7 +1197,7 @@ public final class CaseSetup {
       boolean hasHostModel, Probes.AgentCallbackState state) {
     try {
       return Probes.callAgent(request, stream, hasPolicy, hasLifecycle, hasHostModel, state);
-    } catch (IshException error) {
+    } catch (IshError error) {
       throw Host.InvokeError.from(error);
     }
   }

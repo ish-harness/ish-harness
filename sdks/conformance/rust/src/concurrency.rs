@@ -3,11 +3,10 @@
 //! `host_task_cancel`, `token_release`). Every step goes through the typed public SDK; each answers the value its
 //! `fields` pick from.
 
-use crate::host::{self, client, tool_handler, typed, InvokeError};
-use ish_harness::{
-    AgentHandlers, Cancellation, ClientOptions, DurableWorkflow, DurableWorkflowOptions, Error,
-    IshClient, ToolHandler,
-};
+use crate::host::{self, tool_handler, typed, InvokeError};
+use ish_harness::conformance::{AgentHandlers, DurableWorkflow, ToolHandler};
+use ish_harness::errors::Error;
+use ish_harness::Cancellation;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -51,7 +50,7 @@ fn workflow() -> Result<(DurableWorkflow, String), InvokeError> {
     let created = host::call("persistence.create", json!({"mode": "Memory"})).map_err(failed)?;
     let handle = created["handle"].as_str().unwrap_or_default().to_string();
     Ok((
-        DurableWorkflow::borrow(client(), handle.clone(), DurableWorkflowOptions::default()),
+        DurableWorkflow::borrow(handle.clone()),
         handle,
     ))
 }
@@ -110,7 +109,7 @@ fn handler_overlap(spec: &Value) -> Result<Value, InvokeError> {
         mode @ ("blocking" | "async") => {
             let (workflow, handle) = workflow()?;
             let request =
-                typed(graph_request(&format!("overlap_{mode}"), "probe", items)).map_err(failed)?;
+                graph_request(&format!("overlap_{mode}"), "probe", items);
             let handlers = BTreeMap::from([(
                 "probe".to_string(),
                 overlap_handler(overlap.clone(), json!({"ok": 1})),
@@ -128,19 +127,17 @@ fn handler_overlap(spec: &Value) -> Result<Value, InvokeError> {
                 "worker".to_string(),
                 overlap_handler(overlap.clone(), json!("done")),
             )]);
-            let options = json!({"max_concurrency": spec["max_concurrency"]});
-            let fleet = client()
-                .open_async_fleet(typed(options).map_err(failed)?, handlers)
-                .map_err(failed)?;
-            reported_bound = json!(fleet.opened().max_concurrency);
+            let worker = ish_harness::conformance::subagent("worker", handlers["worker"].clone());
+            let mut fleet = ish_harness::Fleet::new([worker]);
+            if let Some(bound) = spec["max_concurrency"].as_i64() {
+                fleet = fleet.max_concurrency(bound);
+            }
+            reported_bound = json!(fleet.max_concurrency);
             for index in 0..items {
-                let launch =
-                    typed(json!({"subagent_name": "worker", "prompt": format!("p{index}")}))
-                        .map_err(failed)?;
-                fleet.launch(launch).map_err(failed)?;
+                fleet.launch("worker", format!("p{index}")).map_err(failed)?;
             }
             fleet
-                .drain(typed(json!({"timeout_seconds": 30})).map_err(failed)?)
+                .drain_with(typed(json!({"timeout_seconds": 30})).map_err(failed)?)
                 .map_err(failed)?;
             let _ = fleet.close();
         }
@@ -173,7 +170,7 @@ fn poll_until_cancelled(cancel: Option<&Cancellation>) -> bool {
 fn handler_cancel_poll(spec: &Value) -> Result<Value, InvokeError> {
     let asynchronous = spec["call"].as_str() == Some("async");
     let (workflow, handle) = workflow()?;
-    let request = typed(two_step_request("cancel_poll", "poll", "after")).map_err(failed)?;
+    let request = two_step_request("cancel_poll", "poll", "after");
     let outer = Cancellation::new();
     let observed = Arc::new(AtomicBool::new(false));
     let (call_cancel, seen) = (outer.clone(), observed.clone());
@@ -203,7 +200,7 @@ fn async_handler_refusal(spec: &Value) -> Result<Value, InvokeError> {
         )));
     }
     let (workflow, handle) = workflow()?;
-    let request = typed(graph_request("async_refusal", "later", 0)).map_err(failed)?;
+    let request = graph_request("async_refusal", "later", 0);
     let invoked = Arc::new(AtomicBool::new(false));
     let seen = invoked.clone();
     let handler = ToolHandler::asynchronous(move |_name, _args, _cancel| {
@@ -224,7 +221,7 @@ fn async_handler_refusal(spec: &Value) -> Result<Value, InvokeError> {
 /// handler sees Rust's cancel.
 fn host_task_cancel() -> Result<Value, InvokeError> {
     let (workflow, handle) = workflow()?;
-    let request = typed(graph_request("host_task", "wait", 0)).map_err(failed)?;
+    let request = graph_request("host_task", "wait", 0);
     let started = Arc::new(AtomicBool::new(false));
     let saw = Arc::new(AtomicBool::new(false));
     let (began, seen) = (started.clone(), saw.clone());
@@ -273,7 +270,7 @@ fn released(baseline: u64) -> bool {
 }
 
 /// A stream of one model answer (or of a failing model) on `client`.
-fn open_stream(client: &IshClient, failing: bool) -> Result<ish_harness::AgentStream, Error> {
+fn open_stream(failing: bool) -> Result<ish_harness::AgentStream, Error> {
     let mut handlers = AgentHandlers::default();
     handlers.model = Some(host::model_handler(move |_request| {
         if failing {
@@ -282,10 +279,11 @@ fn open_stream(client: &IshClient, failing: bool) -> Result<ish_harness::AgentSt
             Ok(json!({"content": "done"}))
         }
     }));
-    client.agent_stream(
+    ish_harness::conformance::agent_stream(
         host::agent_request(json!({"user_prompt": "go"}))?,
         handlers,
         None,
+        false,
     )
 }
 
@@ -294,23 +292,24 @@ fn token_release(scenario: &str) -> Result<Value, InvokeError> {
     let baseline = live_tokens();
     match scenario {
         "last_event" | "error" => {
-            let stream = open_stream(client(), scenario == "error").map_err(failed)?;
+            let stream = open_stream(scenario == "error").map_err(failed)?;
             while let Ok(Some(_)) = stream.next() {}
             let released = released(baseline); // read at the end of the stream, before any close
             let _ = stream.close();
             return Ok(json!({"released": released}));
         }
         "result" => {
-            let stream = open_stream(client(), false).map_err(failed)?;
+            let stream = open_stream(false).map_err(failed)?;
             let _ = stream.result();
             let released = released(baseline);
             let _ = stream.close();
             return Ok(json!({"released": released}));
         }
         "close_error" => {
-            let own = IshClient::open(ClientOptions::default()).map_err(failed)?;
-            let stream = open_stream(&own, false).map_err(failed)?;
-            own.close().map_err(failed)?;
+            // There is no client to close first: closing the stream's native handle makes the stream's own close fail.
+            let stream = open_stream(false).map_err(failed)?;
+            let id = ish_harness::conformance::stream_handle(&stream).map_err(failed)?;
+            let _ = host::call("handle.close", json!({"handle": id}));
             let first = stream.close();
             let second = stream.close();
             return Ok(
@@ -324,5 +323,4 @@ fn token_release(scenario: &str) -> Result<Value, InvokeError> {
             )))
         }
     }
-    Ok(json!({"released": released(baseline)}))
 }

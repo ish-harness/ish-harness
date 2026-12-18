@@ -20,4 +20,4 @@ HAND_WRITTEN: tuple[str, ...] = ()
 
 
 def render(spec):
-    return {"dispatch.rs": rustfmt(emitter.dispatch_rs(build.build()))}
+    return {"dispatch.rs": rustfmt(emitter.Emitter(build.build()).dispatch_rs())}
