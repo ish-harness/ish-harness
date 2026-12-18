@@ -277,7 +277,7 @@ jobs:
           from pathlib import Path
           from zipfile import ZipFile
 
-          jars = list(Path("sdks/java/target").glob("ish-harness-0.1.7.jar"))
+          jars = list(Path("sdks/java/target").glob("ish-harness-0.1.8.jar"))
           if len(jars) != 1:
               raise SystemExit(f"Expected one Java SDK jar, found {jars}")
           expected = {
@@ -293,10 +293,10 @@ jobs:
           print(f"Verified all {len(expected)} Rust runtime assets in {jars[0]}")
           PY
           mkdir -p dist/prepared/java
-          cp sdks/java/target/ish-harness-0.1.7.jar dist/prepared/java/
-          cp sdks/java/target/ish-harness-0.1.7-sources.jar dist/prepared/java/
-          cp sdks/java/target/ish-harness-0.1.7-javadoc.jar dist/prepared/java/
-          cp sdks/java/pom.xml dist/prepared/java/ish-harness-0.1.7.pom
+          cp sdks/java/target/ish-harness-0.1.8.jar dist/prepared/java/
+          cp sdks/java/target/ish-harness-0.1.8-sources.jar dist/prepared/java/
+          cp sdks/java/target/ish-harness-0.1.8-javadoc.jar dist/prepared/java/
+          cp sdks/java/pom.xml dist/prepared/java/ish-harness-0.1.8.pom
 
       - name: Stage the Go platform module libraries from CI native libraries
         shell: bash

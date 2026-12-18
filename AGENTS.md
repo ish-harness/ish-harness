@@ -51,6 +51,20 @@ Benchmark runners and methodology are maintained at
 <https://github.com/ish-harness/ish-benchmarks>. Follow that repository's
 parity rules and the user's authorized workload and budget.
 
+## Release step: verify the sibling repositories
+
+Before a release is published, the examples, the docs site and `ish-code` must pass against packages built from the release
+commit. Check out `ish-examples`, `ish-harness.github.io` and `ish-code` at the commits that will ship with the release (synced to
+the new version) and run
+
+```bash
+python3 sdks/conformance/verify_siblings.py --examples ../ish-examples --site ../ish-harness.github.io --code ../ish-code
+```
+
+It builds local packages of this tree for all six SDKs in private caches, type-checks and runs every example (stdout identical to
+Python's) and every docs snippet, builds the site and tests `ish-code`. Publish only when it prints `RESULT: PASS`. See
+[the conformance guide](sdks/conformance/README.md#pre-release-gate-for-the-sibling-repositories). It stays out of CI.
+
 ## Subsystem map
 
 - `crates/ish-core/`: Rust runtime and C ABI operations.

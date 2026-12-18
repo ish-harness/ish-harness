@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "emit"))
 
 import build  # noqa: E402
 import facade_tests  # noqa: E402
+import typing_tests  # noqa: E402
 import envelope_tests  # noqa: E402
 from targets import native_library  # noqa: E402
 import native_tests  # noqa: E402
@@ -52,4 +53,5 @@ def render(spec):
     files["ish/library_lookup_generated_test.go"] = native_tests.go(description)
     files["ish/envelope_generated_test.go"] = envelope_tests.go(description)
     files["tests/generated_native_extraction_test.go"] = native_tests.go_extraction()
+    files["tests/generated_typing_test.go"] = typing_tests.go(emitter.Emitter(description, spec.header_text), description)
     return {name: gofmt(text, name) for name, text in files.items()}

@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "emit"))
 
 import build  # noqa: E402
 import facade_tests  # noqa: E402
+import typing_tests  # noqa: E402
 import envelope_tests  # noqa: E402
 import native_tests  # noqa: E402
 import java as emitter  # noqa: E402
@@ -173,4 +174,5 @@ def render(spec):
     files["src/test/java/io/github/ishharness/GeneratedNativeExtractionTest.java"] = facade_tests.java_native()
     files["src/test/java/io/github/ishharness/GeneratedLibraryLookupTest.java"] = native_tests.java(description)
     files["src/test/java/io/github/ishharness/GeneratedEnvelopeTest.java"] = envelope_tests.java(description)
+    files["src/test/java/io/github/ishharness/GeneratedTypingTest.java"] = typing_tests.java(description)
     return files

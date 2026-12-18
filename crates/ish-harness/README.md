@@ -5,11 +5,12 @@ The Rust SDK of the Isolated State Harness. It calls the `ish-core` runtime in p
 ## Install
 
 ```sh
-cargo add ish-harness
+cargo add ish-harness serde_json
 ```
 
 - The crate links `ish-core` directly, so no shared library has to be installed or located.
 - The async forms run on a Tokio runtime; the blocking forms need none.
+- JSON values (tool parameters, handler results) are `serde_json::Value`, so a program that builds one depends on `serde_json` too.
 
 ## Quick start
 
@@ -24,7 +25,7 @@ fn main() -> Result<(), Error> {
         text: Some("hello".into()),
         ..Default::default()
     })?;
-    println!("{}", digest.sha256);
+    println!("{}", digest.sha256.unwrap_or_default());
     client.close()
 }
 ```
@@ -59,7 +60,7 @@ fn main() -> Result<(), Error> {
         ..Default::default()
     };
     let response = client.agent_run(request, handlers, None)?;
-    println!("{}", response.content);
+    println!("{}", response.content.unwrap_or_default());
     client.close()
 }
 ```
@@ -68,7 +69,7 @@ fn main() -> Result<(), Error> {
 
 - Every operation is one method on `IshClient` taking one request value and returning one response value; every method has an `_async` twin that returns a future.
 - A call that takes host handlers or can be cancelled ends with the handlers and an optional `Cancellation` as the last parameter (a reference in both forms); cancelling it cancels the Rust call. Only the operations the description declares cancellable take one.
-- Optional request members are `Option` values. Enums are open string-backed types (`ProviderKind::OPENAI_CHAT`, or `"openai_chat".into()`): Rust validates the value. Open objects carry their unknown members in an `extra` map that is empty when absent.
+- Optional request members are `Option` values. Enums are open string-backed types (`ModelProviderKind::OPENAI_CHAT`, or `"openai_chat".into()`): Rust validates the value. Open objects carry their unknown members in an `extra` map that is empty when absent.
 
 ## Classes
 
@@ -84,9 +85,9 @@ One handler type exists per callback kind (`ToolHandler`, `ModelHandler`, `Lifec
 
 ## Errors
 
-Every failure is an `Error`: `message()` is Rust's message verbatim, `code()` the stable code (empty when Rust sent none), `details()` the details object (empty when none), `cause()` the host error that caused a failed callback and `r#type()` the class name of the code. `Error::new(message, code, details, cause)` builds one (code, details and cause are optional).
+Every failure is an `Error`: `message()` is Rust's message verbatim, `code()` the stable code (`None` when Rust sent none), `details()` the details object (an empty map when none), `cause()` the host error that caused a failed callback (an `Option`) and `r#type()` the class name of the code. `Error::new(message, code, details, cause)` builds one (code, details and cause are optional). A `serde_json::Error` converts into `Error` (`From<serde_json::Error>`), so `?` works on JSON results: malformed or mistyped JSON is `decode_failed`, a failed write `encode_failed`, with the JSON error as the cause.
 
-Each error class of the catalogue is a type (`ClientClosedError`, `InvalidArgumentError`, `BudgetExceededError`, ...). `BudgetExceededError::try_from(error)` returns it when the code belongs to the class, `Error::from(class)` goes back, and the classes that carry details have a `typed_details()` returning their `*Details` type (an `Option` of it for a class with required members, `None` when one is absent: `BudgetExceededDetails` requires `reason`, `total_tokens` and `total_cost_usd`).
+Each error class of the catalogue is a type (`ClientClosedError`, `InvalidArgumentError`, `BudgetExceededError`, ...). `BudgetExceededError::try_from(error)` returns it when the code belongs to the class, `Error::from(class)` goes back, and the classes that carry details have a `typed_details()` returning `Result<Option<_>, Error>` of their `*Details` type (`BudgetExceededDetails` carries `reason`, `total_tokens` and `total_cost_usd`; Rust decides which members a code has, and `None` means it has none).
 
 ## Generated code
 

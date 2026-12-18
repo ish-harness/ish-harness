@@ -512,7 +512,7 @@ class Model:
                     owner.constants.append(key(d.name))
                 continue
             if d.kind == "field" and (
-                    (sdk == "python" and not d.ret and owner.decl is not None
+                    (sdk == "python" and d.ret in ("", f"ClassVar[{d.owner}]") and owner.decl is not None
                      and (owner.decl.type_kind == "enum" or any(b.split(".")[-1] == "str" for b in owner.decl.bases)))
                     or (sdk == "typescript" and re.match(r'^"[^"]*"$', d.ret.strip()) and "readonly" in d.raw)
                     or (sdk in ("java", "csharp") and d.static and d.ret.strip() == d.owner)):

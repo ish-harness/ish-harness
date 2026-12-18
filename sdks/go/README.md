@@ -84,7 +84,7 @@ func main() {
 
 ## Calls, async forms and cancellation
 
-- Every operation is one method on `IshClient` taking one request value and returning one response value; every method has an `Async` twin returning a future whose `Wait()` returns `(T, error)` (the future type is unexported: use it through `Wait()`).
+- Every operation is one method on `IshClient` taking one request value and returning one response value; every method has an `Async` twin returning an `*ish.Future[T]` (an exported generic type) whose `Wait()` returns `(T, error)`.
 - An operation Rust declares cancellable (`AgentRun`, `AgentStream`, `EventsPoll`, the MCP transport calls, `Sandbox.Execute`, ...) takes an optional last `*ish.Cancellation` (`nil` for none). `ish.NewCancellation()` makes one; `Cancel()`, `IsCancelled()`, `Wait(timeout)` and `OnCancel(fn)` (returns the unsubscribe function) are its whole surface. No public signature takes a `context.Context`.
 - Optional request members are pointers. Enums are open string-backed types: Rust validates the value.
 
