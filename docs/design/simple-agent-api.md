@@ -552,7 +552,7 @@ print(agent.run("What's the weather in Atlanta?").content)
 agent := ish.Agent{
     Model:        "openai:gpt-4o",
     Instructions: "You are a helpful assistant.",
-    Tools:        []ish.Tool{ish.NewTool("get_weather", "Get the current weather for a given city.", "city: string", getWeather)},
+    Tools:        []ish.Tool{{Name: "get_weather", Description: "Get the current weather for a given city.", Parameters: "city: string", Run: getWeather}},
 }
 result, err := agent.Run("What's the weather in Atlanta?")
 ```
@@ -903,7 +903,7 @@ every call passes as required members (rule 20); `Graph.build()` is internal, be
 `validate()` build the graph in Rust (rule 18); the Rust tour imports `EvalCase` and prints `generate`'s response with
 `{:?}` like every other response.
 
-### 6.13 Review rounds 5 to 7: GO
+### 6.13 Review rounds 5 to 9: GO, twice in a row
 
 A fresh full pass confirmed every round-4 suggestion and found one blocking item: `Evaluation.case_id` still took a
 parameter named `input`, the Python builtin 6.9 had removed from `Decisions.decide`. It is `case_id(text, …)` now, and
@@ -916,6 +916,9 @@ longer describe the request API as public (D7).
 
 Round 7, a third fresh full pass, gave a GO with no blocking items. Its two wording suggestions are applied: section 10
 says the client and the request API are not public, and section 11 no longer links the superseded Q3.
+
+Rounds 8 and 9 reviewed the same unchanged version (`8600a958`) and both gave a GO with no blocking items: the GO held
+twice in a row. The one suggestion, applied afterwards: the Go snippet in 6.5 writes `ish.Tool{...}`, not `ish.NewTool(...)`.
 
 ## 7. What the Rust core adds or changes
 
@@ -1036,7 +1039,7 @@ stable after it as 0.1.0 was.
 | D15 | Optional members as named arguments (rule 16)? | **Yes.** |
 | D16 | Static stateless classes (rule 17), plain values joining directly (rule 18)? | **Yes to both.** |
 | D17 | Rules 19–26? | **All**, including Go 1.26 as the Go SDK's minimum version. |
-| D18 | Required-member audit (6.8), review rounds (6.9–6.13), rule 27 | Applied; reviewed by an independent reviewer model until it gave a GO (6.12, confirmed in 6.13). |
+| D18 | Required-member audit (6.8), review rounds (6.9–6.13), rule 27 | Applied; reviewed by an independent reviewer model until it gave a GO on the same version twice in a row (6.13). |
 
 The earlier Q2 (how far renames go) is replaced by D10, and Q7 (detecting the object short form of tool parameters) by
 D12, which removes the object short form.
