@@ -15,11 +15,10 @@ section 1 with a resolution.
 
 | # | Finding | Consequence |
 |---|---|---|
-| F1 | crates.io accepts a crate only if every dependency is published. `ish-harness` depends on `ish-core`, which depends on ten internal crates (`ish-caps`, `ish-context`, `ish-data-plane`, `ish-engine`, `ish-eval`, `ish-models`, `ish-server`, `ish-storage`, `ish-testkit`, `ish-workflows`). `publish = false` on them alone would make `ish-harness` unpublishable. | Phase 4 makes `ish-harness` the one published crate by moving the runtime into it as private modules; rule 22 records this. |
-| F2 | Operations do not take a client. The kernels call `ish_ffi_client_open` once and `ish_ffi_client_require_open` before each call (`crates/ish-core/src/ffi/c_api.rs`); a client owns no handles. | Removing the client is a kernel change plus deleting three C ABI entry points; the ABI version moves from `0x0004_0000` to `0x0005_0000`. Both land in one slice (S1), so no SDK ever calls a deleted entry point. |
-| F3 | The SDKs, kernels included, are generated (`HAND_WRITTEN_CAP = 0` in `sdks/generator/check_generated.py`); library loading lives in the emitters (`emit/*_native*.py`, `targets/native_library.py`). | Every SDK change is a generator change. No SDK source is edited by hand. |
-| F4 | Generated SDK code is not committed; CI regenerates first. A change in Rust, the description or an emitter changes all six SDKs at once, and the conformance cases, SDK tests, API locks and README quick starts must move with it. | The surface work is cut into vertical slices (section 3, phase 1): each slice changes Rust, the description, all six emitters and every test and lock it affects in one pull request, so CI is green after every slice. |
-| F5 | The tour has never been compiled. | Phase 0 turns the six tour programs into compile-and-run tests in report mode; they become the end-to-end acceptance gate. |
+| F1 | Operations do not take a client. The kernels call `ish_ffi_client_open` once and `ish_ffi_client_require_open` before each call (`crates/ish-core/src/ffi/c_api.rs`); a client owns no handles. | Removing the client is a kernel change plus deleting three C ABI entry points; the ABI version moves from `0x0004_0000` to `0x0005_0000`. Both land in one slice (S1), so no SDK ever calls a deleted entry point. |
+| F2 | The SDKs, kernels included, are generated (`HAND_WRITTEN_CAP = 0` in `sdks/generator/check_generated.py`); library loading lives in the emitters (`emit/*_native*.py`, `targets/native_library.py`). | Every SDK change is a generator change. No SDK source is edited by hand. |
+| F3 | Generated SDK code is not committed; CI regenerates first. A change in Rust, the description or an emitter changes all six SDKs at once, and the conformance cases, SDK tests, API locks and README quick starts must move with it. | The surface work is cut into vertical slices (section 3, phase 1): each slice changes Rust, the description, all six emitters and every test and lock it affects in one pull request, so CI is green after every slice. |
+| F4 | The tour has never been compiled. | Phase 0 turns the six tour programs into compile-and-run tests in report mode; they become the end-to-end acceptance gate. |
 
 ## 2. How the work is organised
 
@@ -86,22 +85,7 @@ of dependency: a later slice uses what an earlier one introduced.
 conformance guide; a `MIGRATING-0.2.md` generated from the before/after list. README quick starts already moved with
 their slices.
 
-### Phase 4: one published crate (rule 22)
-
-`ish-core` depends on the eight runtime crates and on `ish-server`, and `ish-harness` depends on `ish-core`, so the move
-cannot be split crate by crate without a dependency cycle or private items crossing crates. Afterwards the dependency
-runs the other way: the thin `ish-core` crate that builds the native library depends on `ish-harness`. It is one pull request:
-
-| Step | Work |
-|---|---|
-| 4.1 | **The move, in one pull request.** The runtime library crates (`ish-caps`, `ish-context`, `ish-data-plane`, `ish-engine`, `ish-eval`, `ish-models`, `ish-storage`, `ish-workflows`) and the `ish-server` library become private modules under `crates/ish-harness/src/runtime/`, keeping their module boundaries, with `pub` items becoming `pub(crate)`; the `ish-server` library code sits behind the `server` feature, as it does in `ish-core` today. The C ABI code moves to `crates/ish-harness/src/ffi/` as a `#[doc(hidden)]` module, always compiled, because the generated Rust SDK calls the C ABI functions directly (today `ish_core::ffi::...`, which the Rust emitter changes to `crate::ffi::...`). **The native library keeps its name.** `crates/ish-core` stays in the workspace as a thin crate with `[lib] name = "ish_core"` and `crate-type = ["cdylib"]`, whose only source re-exports `ish_harness::ffi`; it builds `libish_core.so`, `libish_core.dylib` and `ish_core.dll` exactly as today, so the loaders, `build_wheel.py`, the C# project template, the workflows, `scripts/build-native.mjs` and every `cargo build -p ish-core` stay as they are. A symbol check added in this pull request (the exported symbols of the built library against the entry points in `sdks/c/include/ish.h`) proves every `ish_ffi_` function is still exported. `ish-server` and `ish-cli` become binaries of `ish-harness` behind the `server` and `cli` features (`cargo install ish-harness --features cli`). The generated SDK stays in its own module tree (for example `src/api/`), the only generated, git-ignored part, and the crate's `include` list (today `src/*.rs`) becomes `src/**/*.rs`, so `cargo publish` packages the generated tree despite `.gitignore`, as it does for `src/*.rs` today; `check_generated.py`, `check_wrapper_only.py`, `check_sdk_size_budget.py` and `generate.py` scope their Rust checks to that tree and treat `src/runtime/`, `src/ffi/` and `src/bin/` as Rust core, as `crates/ish-core` is treated today; every script that reads Rust sources or schemas under `crates/ish-core/` (75 references in 29 scripts today, among them the C ABI scanner of `generate.py`, `describe/build.py`, `check_abi_manifest.py`, `check_facades.py` and `sync_data_plane_schemas.py`) reads them from `crates/ish-harness/` instead, and `git grep 'crates/ish-core/'` must find only the thin crate's own files; `rust_public_api_inventory.py` excludes the hidden `ffi` module. **No crate is deleted or renamed; the other twelve are deprecated and no longer used.** The ten folded crates (`ish-caps`, `ish-context`, `ish-data-plane`, `ish-engine`, `ish-eval`, `ish-models`, `ish-storage`, `ish-workflows`, `ish-server`, `ish-cli`) and `ish-testkit` keep their names and their directories: each directory becomes a deprecation stub (its `Cargo.toml` with the same name, `description` and README saying it is deprecated and replaced by `ish-harness`, `[badges] maintenance = { status = "deprecated" }`, and a `lib.rs` (or, for `ish-cli`, a `main.rs`) holding only that notice), stays a workspace member so it keeps building, and is never a dependency of `ish-harness` again. `ish-testkit`'s 31 lines of mock model and mock tool helpers, used in the workspace only by `ish-core`'s re-export (`pub use ish_testkit as testkit`, which goes) and its own tests and example, are copied into `ish-harness` as a `#[cfg(test)]` module; its tests, and its `mock_demo` example rewritten as a test, move with them. The thin `ish-core` crate keeps its name too, so it is a thirteenth crate in the same position: it is published once more with its deprecation notice like the others. In the same pull request, `publish_crates.py` and `check_rust_packages.py` publish and check `ish-harness`, plus the twelve deprecation stubs for the 0.2.0 release only (a list in the script, so no `Cargo.toml` changes after the release), and the workspace `cargo test` and `cargo clippy` commands (CI and `AGENTS.md`) add `--all-features` so the server and CLI code is still built, tested and linted; CI is green when it lands. |
-
-Done when `cargo publish --dry-run -p ish-harness` succeeds with no dependency on any of the twelve deprecated crates, each deprecated crate builds as its stub, every gate passes,
-and `rust-public-api-surface.json` lists only the generated public API. This phase touches crate layout, not the
-surface, so it can run beside phase 1 as long as each of its pull requests rebases on the slices already merged; it must
-land before the release.
-
-### Phase 5: sibling repositories
+### Phase 4: sibling repositories
 
 | Repository | Work | Size |
 |---|---|---|
@@ -110,28 +94,27 @@ land before the release.
 | `ish-code` | Agent loop moves from `client.agent_run` to `Agent`; facade calls updated. | 3 files |
 | `ish-benchmarks` | Adapters move to `Agent` and `Tool`, with byte-identical tool schemas so parity holds. Only after the 0.1.8 runs finish. | 18 files |
 
-The release-candidate commit on `release/0.2.0` already carries version 0.2.0 (phase 6, step 6.1), so the gate tests what ships. Gate: `python3 sdks/conformance/verify_siblings.py --examples ../ish-examples --site ../ish-harness.github.io --code ../ish-code`
+The release-candidate commit on `release/0.2.0` already carries version 0.2.0 (phase 5, step 5.1), so the gate tests what ships. Gate: `python3 sdks/conformance/verify_siblings.py --examples ../ish-examples --site ../ish-harness.github.io --code ../ish-code`
 prints `RESULT: PASS` against packages built from that commit.
 
-### Phase 6: release
+### Phase 5: release
 
 | Step | Work |
 |---|---|
-| 6.1 | Before phase 5: version 0.2.0 across the workspace and the six packages, the Go module requiring Go 1.26, on `release/0.2.0`. That commit is the release candidate. |
-| 6.2 | After phase 5 passes on the release candidate: merge `release/0.2.0` into `main` without further changes, tag that commit, and publish it with `release-all.yml` (crates.io: `ish-harness`, plus one final 0.2.0 release of each of the twelve deprecated crates carrying only its deprecation notice, after which they are not published again; nothing is yanked, so code pinned to 0.1.x keeps building; PyPI, npm, Go module, NuGet, Maven). The baseline from step 0.1 is kept for the release notes. |
+| 5.1 | Before phase 4: version 0.2.0 across the workspace and the six packages, the Go module requiring Go 1.26, on `release/0.2.0`. That commit is the release candidate. |
+| 5.2 | After phase 4 passes on the release candidate: merge `release/0.2.0` into `main` without further changes, tag that commit, and publish it with `release-all.yml` (crates.io: all thirteen crates, as today; PyPI, npm, Go module, NuGet, Maven). The baseline from step 0.1 is kept for the release notes. |
 
 ## 4. Order and parallelism
 
 ```
-0 ─► S1 ─► S2 ─► S3 ─► S4 ─► S5 ─► S6 ─► S7 ─► S8 ─► S9 ─► S10 ─► 2 ─► 3 ─► 6.1 ─► 5 ─► 6.2
-      └──────────────── 4.1 (crate layout, rebased on merged slices) ─────────┘
+0 ─► S1 ─► S2 ─► S3 ─► S4 ─► S5 ─► S6 ─► S7 ─► S8 ─► S9 ─► S10 ─► 2 ─► 3 ─► 5.1 ─► 4 ─► 5.2
 ```
 
 S1 comes first because every later slice generates constructors without a client; `IshClient` survives S1 only as the path to what has no class yet, and S7, S8 and S10 empty it before S10 deletes it. S3 introduces values and handle
 members that S4 (call shapes) and S7 (agent members) rely on. S6 introduces `Tool` before S7 gives the agent its
 `tools`. S8 renames last among the shape slices so the earlier slices are reviewed against stable 0.1.8 names. S10 hides
-operations only after every public path to them is in place. Phase 5 starts once phase 2 is green, from packages built
-from the release candidate (6.1); 6.2 publishes exactly that commit.
+operations only after every public path to them is in place. Phase 4 starts once phase 2 is green, from packages built
+from the release candidate (5.1); 5.2 publishes exactly that commit.
 
 ## 5. Risks
 
@@ -142,15 +125,13 @@ from the release candidate (6.1); 6.2 publishes exactly that commit.
 | A slice is too large to review | Every slice is one pull request, because CI regenerates all six SDKs from the Rust schemas and a Rust-only half would break them. Large slices (S4, S7, S8) are reviewed commit by commit inside the pull request (Rust, description, each emitter, cases and locks), and only the whole pull request has to be green |
 | Go 1.26 not yet on a CI runner image | `actions/setup-go` with `go-version: '1.26'` in S9 |
 | Synchronous iteration of `AgentStream` in TypeScript over the native binding | Built on the existing pull operations (`agent.stream.advance`, `agent.stream.event`); covered by the tour and a conformance case |
-| The thin `ish-core` cdylib might not export the `ish_ffi_` functions it re-exports from `ish-harness` | The symbol check in 4.1 fails the pull request if any entry point of `ish.h` is missing; the fallback is to generate the `ish-core` source as one forwarding `#[no_mangle] extern "C"` function per entry point from `operations.json`, so nothing is written by hand and the library name still does not change |
-| Crate move (phase 4) disturbs build times, features and the generated-code checks | Module boundaries kept; checks scoped in the same pull request as the move; CI time measured before and after |
-| Sibling repositories drift during the long branch | Phase 5 starts only after phase 2, from one release-candidate build |
+| Sibling repositories drift during the long branch | Phase 4 starts only after phase 2, from one release-candidate build |
 | Benchmark parity | `ish-benchmarks` changes only after the 0.1.8 runs; tool schemas byte-identical (`AGENTS.md` invariant 2) |
 
 ## 6. Definition of done
 
 - `check_design_surface.py`: zero outstanding rows; the six tour programs pass with identical output.
 - All `AGENTS.md` build and test commands pass, including the conformance, fault-injection and mutation gates.
-- `cargo publish --dry-run` succeeds for `ish-harness` alone.
+- `cargo publish --dry-run` succeeds for every crate, with the crate layout unchanged.
 - `verify_siblings.py` prints `RESULT: PASS`.
 - 0.2.0 is published in all six package registries, and `main` carries the release.

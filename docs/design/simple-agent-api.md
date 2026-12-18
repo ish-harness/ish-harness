@@ -688,18 +688,13 @@ is non-zero (`max_turns`, `timeout`, `port`) stay optional, written `new(12)` in
 where `Async` means the function does not hold a run thread. That is the Go cell of the "Tool kinds" row; the other five
 languages keep the two named types.
 
-#### Rule 22: one public crate
+#### Rule 22: crates unchanged
 
-Users depend on one Rust crate, `ish-harness`, which is generated like the other five SDKs. crates.io publishes a crate
-only if every dependency is published, and `ish-harness` depends on `ish-core`, which depends on ten implementation
-crates, so `publish = false` alone cannot work. Instead the implementation crates (`ish-engine`, `ish-models`,
-`ish-context`, `ish-data-plane`, `ish-storage`, `ish-workflows`, `ish-eval`, `ish-caps`) and the C ABI code of `ish-core`
-move into `ish-harness` as private modules; `ish-server` and `ish-cli` become `ish-harness` binaries behind features;
-`ish-testkit`'s test helpers become a test-only module of `ish-harness`. No crate is deleted or renamed: the twelve other
-crates keep their names and directories, become deprecation stubs that point to `ish-harness`, get one final release that
-carries only that notice, and are no longer used. The native library the other five SDKs load keeps its name
-(`libish_core.so`, `libish_core.dylib`, `ish_core.dll`): the `ish-core` stub also builds it from `ish-harness`. About 1,300 `pub` items become `pub(crate)`. The steps are phase 4 of
-[the implementation path](simple-api-implementation.md).
+The Rust SDK stays the generated crate `ish-harness`, which is what every guide, example and quick start uses. The crate
+layout does not change: all thirteen crates keep their names, code and publishing, and no crate is merged, moved,
+renamed or deleted. The native library keeps its name (`libish_core.so`, `libish_core.dylib`, `ish_core.dll`). An
+earlier draft of this rule folded the implementation crates into `ish-harness`; that was never requested and is
+withdrawn.
 
 #### Rule 23: no placeholders
 
@@ -773,7 +768,7 @@ A symbol is in its simplest form when every answer is "no". The generator's API 
 | Values | Is a value wrapped where zero means "not set" (`ish.Ptr("x")`, `Some(x)`, `JsonNode` for a literal)? | 13, 21 |
 | Names | Does a name carry a role suffix, a `get_`, an acronym in capitals, or a word the class already says? | 11 |
 | Namespaces | Does the top level export a request, response or error type? | 15 |
-| Crates | Can a user depend on, or see documented, anything but `ish-harness`? | 22 |
+| Crates | Does any guide, example or quick start depend on a crate other than `ish-harness`? | 22 |
 | Internal | Is a plumbing operation, normaliser or diagnostic public? | 9 |
 | Values | Is binary data anything but the language's byte type? | 27 |
 | Names | Does one action have two verbs across classes (`has`/`contains`, `delete`/`remove`, `save_`/`log_`/`record_`), a `list_` before a noun, a keyword or builtin as a name (`from`, `input`, `export`), or a noun that reads as a verb (`Evaluation.run` for a lookup)? | 6.9 |
@@ -1043,7 +1038,7 @@ stable after it as 0.1.0 was.
 | D14 | Rename `AgentRunResponse`? | **No.** It keeps its name, matching `agent.run`. |
 | D15 | Optional members as named arguments (rule 16)? | **Yes.** |
 | D16 | Static stateless classes (rule 17), plain values joining directly (rule 18)? | **Yes to both.** |
-| D17 | Rules 19–26? | **All**, including Go 1.26 as the Go SDK's minimum version. |
+| D17 | Rules 19–26? | **All**, including Go 1.26 as the Go SDK's minimum version. Rule 22 leaves the crate layout as it is: no crate is merged, moved, renamed or deleted. |
 | D18 | Required-member audit (6.8), review rounds (6.9–6.13), rule 27 | Applied; reviewed by an independent reviewer model until it gave a GO on the same version twice in a row (6.13). |
 
 The earlier Q2 (how far renames go) is replaced by D10, and Q7 (detecting the object short form of tool parameters) by
@@ -1054,6 +1049,4 @@ D12, which removes the object short form.
 The ordered plan is in [simple-api-implementation.md](simple-api-implementation.md): an acceptance harness built from
 the before/after list and the tour (phase 0); ten vertical slices, each taking one rule group through Rust, the
 language-neutral description and all six emitters with its tests, cases and locks in the same pull request (phase 1);
-conformance and acceptance (2); in-repository documentation (3); one published crate (4); the sibling repositories (5)
-and the release (6). It also records one finding the design did not account for: crates.io requires every dependency of
-`ish-harness` to be published, so rule 22 is met by moving the runtime crates into `ish-harness` as private modules.
+conformance and acceptance (2); in-repository documentation (3); the sibling repositories (4) and the release (5).
