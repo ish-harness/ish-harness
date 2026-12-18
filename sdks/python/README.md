@@ -42,14 +42,14 @@ The whole SDK is generated from one description of the Rust core, so it has the 
 ```python
 import asyncio
 
-from ish import AgentHandlers, AgentRunRequest, ClientOptions, IshClient, ModelConfig
+from ish import AgentHandlers, AgentRunRequest, ClientOptions, IshClient, ModelConfig, ProviderKind
 
 
 async def main():
     client = await IshClient.open_async(ClientOptions())
     request = AgentRunRequest(
         agent_name="assistant",
-        model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+        model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
         system_prompt="Answer clearly and briefly.",
         user_prompt="Explain a Rust ownership rule in one sentence.",
     )
@@ -79,10 +79,12 @@ client.close()
 A host tool pairs a `ToolDescriptor` with the `ToolHandler` that runs it. Workflows (`HostWorkflow`) and host subagents (`HostSubagent`) are registered the same way, and a model, lifecycle, policy or storage handler is one field of `AgentHandlers`. Rust validates the names, orders the handler table and dispatches the calls; the SDK only serves the names it was given.
 
 ```python
-from ish import AgentHandlers, AgentRunRequest, ClientOptions, HostTool, IshClient, ToolDescriptor, ToolHandler
+from typing import Any
+
+from ish import AgentHandlers, AgentRunRequest, Cancellation, ClientOptions, HostTool, IshClient, ToolDescriptor, ToolHandler
 
 
-def lookup_price(name, arguments, cancellation):
+def lookup_price(name: str, arguments: Any, cancellation: Cancellation) -> Any:
     return {"item": arguments.get("item"), "price": 240.0}
 
 
@@ -109,7 +111,8 @@ client = IshClient.open(ClientOptions())
 stream = client.agent_stream(AgentRunRequest(user_prompt="Explain event loops"), AgentHandlers())
 for event in stream:
     print(event.event_type)
-print(stream.result().content)
+result = stream.result()
+print(result.content if result else None)
 stream.close()
 client.close()
 ```
@@ -132,14 +135,14 @@ except IshError as error:
 A `Cancellation` token ends a call from any thread; Rust ends the call with `stream_cancelled`. Cancelling the task awaiting an `_async` call cancels the call the same way.
 
 ```python
-from ish import AgentHandlers, AgentRunRequest, Cancellation, ClientOptions, IshClient
+from ish import AgentHandlers, AgentRunRequest, Cancellation, ClientOptions, IshClient, IshError
 
 client = IshClient.open(ClientOptions())
 token = Cancellation()
 token.cancel()
 try:
     client.agent_run(AgentRunRequest(user_prompt="never runs"), AgentHandlers(), token)
-except Exception as error:
+except IshError as error:
     print(type(error).__name__, error.code)
 client.close()
 ```
@@ -234,7 +237,7 @@ cargo build -p ish-core --release                                     # 2
 export ISH_NATIVE_LIBRARY=$PWD/target/release/libish_core.dylib       # 3
 cd sdks/python
 uv sync --python 3.12 --all-extras                                    # 4
-uv run python -c "import ish; print(ish.crypto_info())"               # 5
+uv run python -c "import ish; c = ish.IshClient.open(ish.ClientOptions()); print(c.crypto_info(ish.CryptoInfoRequest())); c.close()"   # 5
 ```
 
 To build a wheel that bundles the library, run `python3 build_wheel.py` from the repository root.

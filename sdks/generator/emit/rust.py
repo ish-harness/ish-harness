@@ -276,6 +276,18 @@ impl std::error::Error for Error {{
     }}
 }}
 
+/// A JSON error becomes the SDK error, so `?` works on `serde_json` results: a failed write is `encode_failed`, any other
+/// (a value of the wrong shape, malformed text) is `decode_failed`, with the JSON error as its cause.
+impl From<serde_json::Error> for Error {{
+    fn from(error: serde_json::Error) -> Error {{
+        if error.classify() == serde_json::error::Category::Io {{
+            encode_failed(error)
+        }} else {{
+            decode_failed(error)
+        }}
+    }}
+}}
+
 {''.join(class_blocks)}impl Error {{
     /// An error: Rust's message, its stable code, the details object and the error that caused it.
     pub fn new(message: impl Into<String>, code: Option<&str>, details: Option<serde_json::Map<String, Json>>, cause: Option<Cause>) -> Error {{

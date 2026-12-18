@@ -116,6 +116,7 @@ generated/conformance/results*.json
 /crates/ish-harness/tests/generated_unions.rs
 /crates/ish-harness/tests/generated_values.rs
 /crates/ish-harness/tests/generated_native_library.rs
+/crates/ish-harness/tests/generated_typing.rs
 /sdks/csharp/Ish.Harness.csproj
 /sdks/csharp/ish/*.cs
 /sdks/csharp/native/*.cs
@@ -125,6 +126,7 @@ generated/conformance/results*.json
 /sdks/csharp/tests/GeneratedValueTests.g.cs
 /sdks/csharp/tests/GeneratedEnvelopeTests.g.cs
 /sdks/csharp/tests/GeneratedLibraryLookupTests.g.cs
+/sdks/csharp/tests/GeneratedTypingTests.g.cs
 /sdks/go/go.mod
 /sdks/go/ish/*.go
 /sdks/go/native/
@@ -134,6 +136,7 @@ generated/conformance/results*.json
 /sdks/go/tests/generated_facades_test.go
 /sdks/go/tests/generated_values_test.go
 /sdks/go/tests/generated_native_extraction_test.go
+/sdks/go/tests/generated_typing_test.go
 /sdks/java/pom.xml
 /sdks/java/src/main/java/io/github/ishharness/*.java
 /sdks/java/src/test/java/io/github/ishharness/GeneratedFacadeTest.java
@@ -142,14 +145,18 @@ generated/conformance/results*.json
 /sdks/java/src/test/java/io/github/ishharness/GeneratedNativeExtractionTest.java
 /sdks/java/src/test/java/io/github/ishharness/GeneratedEnvelopeTest.java
 /sdks/java/src/test/java/io/github/ishharness/GeneratedLibraryLookupTest.java
+/sdks/java/src/test/java/io/github/ishharness/GeneratedTypingTest.java
 /sdks/java/conformance/src/io/github/ishharness/Dispatch.java
 /sdks/python/hatch_build.py
 /sdks/python/src/ish/*.py
+/sdks/python/src/ish/py.typed
 /sdks/python/tests/test_generated_facades.py
 /sdks/python/tests/test_generated_unions.py
 /sdks/python/tests/test_generated_values.py
 /sdks/python/tests/test_generated_envelope.py
 /sdks/python/tests/test_generated_library_lookup.py
+/sdks/python/tests/test_generated_typing.py
+/sdks/python/tests/typing_cases.py
 /sdks/typescript/package.json
 /sdks/typescript/tsconfig.json
 /sdks/typescript/scripts/build-native.mjs
@@ -159,3 +166,5 @@ generated/conformance/results*.json
 /sdks/typescript/test/generated-values.test.mjs
 /sdks/typescript/test/generated-envelope.test.mjs
 /sdks/typescript/test/generated-library-lookup.test.mjs
+/sdks/typescript/test/generated-typing.ts
+/sdks/typescript/test/tsconfig.json

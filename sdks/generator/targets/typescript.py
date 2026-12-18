@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "emit"))
 import build  # noqa: E402
 from targets import native_library  # noqa: E402
 import facade_tests  # noqa: E402
+import typing_tests  # noqa: E402
 import envelope_tests  # noqa: E402
 import native_tests  # noqa: E402
 import typescript as emitter  # noqa: E402
@@ -39,4 +40,6 @@ def render(spec):
     files["test/generated-values.test.mjs"] = facade_tests.typescript_values()
     files["test/generated-library-lookup.test.mjs"] = native_tests.typescript(description)
     files["test/generated-envelope.test.mjs"] = envelope_tests.typescript(description)
+    # The typing test is TypeScript, type-checked under the SDK's strict settings by `npm test` (typecheck:tests).
+    files["test/generated-typing.ts"], files["test/tsconfig.json"] = typing_tests.typescript(emitter.Emitter(description), description)
     return files

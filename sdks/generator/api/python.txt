@@ -5160,364 +5160,6 @@ ish.types: __all__ WorkflowStepInputMatchesResponse
 ish.types: __all__ WorkflowStepKeyRequest
 ish.types: __all__ WorkflowStepKeyResponse
 ish.types: __all__ WorkflowSummary
-ish.types: attribute A2aDispatchStatus.DISPATCHED
-ish.types: attribute A2aDispatchStatus.HISTORY_FULL
-ish.types: attribute A2aDispatchStatus.UNKNOWN_RECIPIENT
-ish.types: attribute AguiEventType.APPROVAL_REQUIRED
-ish.types: attribute AguiEventType.DONE
-ish.types: attribute AguiEventType.STATUS
-ish.types: attribute AguiEventType.SUBAGENT_EVENT
-ish.types: attribute AguiEventType.THOUGHT
-ish.types: attribute AguiEventType.TODOS_UPDATED
-ish.types: attribute AguiEventType.TOKEN
-ish.types: attribute AguiEventType.TOOL_CALL
-ish.types: attribute AguiEventType.TOOL_RESULT
-ish.types: attribute AguiEventType.WIDGET
-ish.types: attribute AguiReceiveStatus.CLOSED
-ish.types: attribute AguiReceiveStatus.EMPTY
-ish.types: attribute AguiReceiveStatus.EVENT
-ish.types: attribute ArgumentKind.HOST_OBJECT
-ish.types: attribute ArgumentKind.NONE
-ish.types: attribute ArgumentKind.OTHER
-ish.types: attribute ArgumentKind.RUST_STORE
-ish.types: attribute ArgumentKind.STRING
-ish.types: attribute ArgumentSlot.HOST_PERSISTENCE
-ish.types: attribute ArgumentSlot.PERSISTENCE_HANDLE
-ish.types: attribute ArgumentSlot.RESOLVE
-ish.types: attribute ArgumentSlot.STORE
-ish.types: attribute BlackboardAction.APPEND
-ish.types: attribute BlackboardAction.COMPARE
-ish.types: attribute BlackboardAction.DELETE
-ish.types: attribute BlackboardAction.EVIDENCE
-ish.types: attribute BlackboardAction.FULL_READ
-ish.types: attribute BlackboardAction.GREP
-ish.types: attribute BlackboardAction.INSPECT
-ish.types: attribute BlackboardAction.LIST
-ish.types: attribute BlackboardAction.PATCH
-ish.types: attribute BlackboardAction.PROJECT
-ish.types: attribute BlackboardAction.READ
-ish.types: attribute BlackboardAction.REMEMBER
-ish.types: attribute BlackboardAction.REPLACE_LINES
-ish.types: attribute BlackboardAction.SEARCH
-ish.types: attribute BlackboardAction.SECTION
-ish.types: attribute BlackboardAction.WRITE
-ish.types: attribute BudgetExitPolicy.RAISE
-ish.types: attribute BudgetExitPolicy.SUMMARIZE_AND_EXIT
-ish.types: attribute CatalogFormat.COMPACT
-ish.types: attribute CatalogFormat.STANDARD
-ish.types: attribute CatalogKind.PROMPTS
-ish.types: attribute CatalogKind.RESOURCES
-ish.types: attribute CatalogKind.TOOLS
-ish.types: attribute CompareOperator.CONTAINS
-ish.types: attribute CompareOperator.EQ
-ish.types: attribute CompareOperator.GT
-ish.types: attribute CompareOperator.GTE
-ish.types: attribute CompareOperator.IN
-ish.types: attribute CompareOperator.LT
-ish.types: attribute CompareOperator.LTE
-ish.types: attribute CompareOperator.NE
-ish.types: attribute CompareOperator.NOT_IN
-ish.types: attribute CompareOperator.STARTS_WITH
-ish.types: attribute ConditionOperator.ALL
-ish.types: attribute ConditionOperator.ANY
-ish.types: attribute ConditionOperator.CONTAINS
-ish.types: attribute ConditionOperator.EQ
-ish.types: attribute ConditionOperator.EXISTS
-ish.types: attribute ConditionOperator.GT
-ish.types: attribute ConditionOperator.GTE
-ish.types: attribute ConditionOperator.IN
-ish.types: attribute ConditionOperator.IS_EMPTY
-ish.types: attribute ConditionOperator.LT
-ish.types: attribute ConditionOperator.LTE
-ish.types: attribute ConditionOperator.NE
-ish.types: attribute ConditionOperator.NOT
-ish.types: attribute ConditionOperator.NOT_IN
-ish.types: attribute ConditionOperator.STARTS_WITH
-ish.types: attribute ConnectionMode.CLOSE
-ish.types: attribute ConnectionMode.KEEP_ALIVE
-ish.types: attribute ContextToolName.GREP_CONTEXT
-ish.types: attribute ContextToolName.LIST_CONTEXT
-ish.types: attribute ContextToolName.READ_CONTEXT
-ish.types: attribute ContextToolName.READ_CONTEXT_SLICE
-ish.types: attribute ContextToolName.WRITE_CONTEXT
-ish.types: attribute CryptoBackend.AARCH64_CRYPTO
-ish.types: attribute CryptoBackend.APPLE_COMMONCRYPTO
-ish.types: attribute CryptoBackend.SOFTWARE_SCALAR
-ish.types: attribute DriftPolicy.IGNORE
-ish.types: attribute DriftPolicy.RAISE
-ish.types: attribute DriftPolicy.WARN
-ish.types: attribute EntityType.AGENT
-ish.types: attribute EntityType.MODEL
-ish.types: attribute EntityType.SUBAGENT
-ish.types: attribute EntityType.TOOL
-ish.types: attribute EntityType.WORKFLOW
-ish.types: attribute GraphRunStatus.COMPLETED
-ish.types: attribute GraphRunStatus.PENDING_APPROVAL
-ish.types: attribute GuardReason.CYCLE
-ish.types: attribute GuardReason.DEPTH
-ish.types: attribute GuardrailErrorType.CONTENT_POLICY
-ish.types: attribute GuardrailErrorType.SECURITY_POLICY
-ish.types: attribute GuardrailStage.TOOL_INPUT
-ish.types: attribute GuardrailStage.TOOL_OUTPUT
-ish.types: attribute HandlerOperation.A2A_MESSAGE_SEND
-ish.types: attribute HandlerOperation.ACP_SERVE_RPC
-ish.types: attribute HandlerOperation.DATA_POLICY_ENGINE_CHECK
-ish.types: attribute HandlerOperation.DATA_POLICY_ENGINE_SANITIZE
-ish.types: attribute HandlerOperation.DATA_POLICY_ENGINE_UNMASK
-ish.types: attribute HandlerOperation.MCP_SERVER_HANDLE
-ish.types: attribute HandlerOperation.MCP_SERVER_SERVE_STDIO
-ish.types: attribute HostEntityType.MODEL
-ish.types: attribute HostEntityType.TOOL
-ish.types: attribute HostOptionKind.HOST_SUBAGENT
-ish.types: attribute HostOptionKind.LINKED_CLIENT
-ish.types: attribute HostOptionKind.PRIMITIVE
-ish.types: attribute HostOptionKind.SUBAGENT
-ish.types: attribute HostOptionKind.SUBAGENT_DEFINITION
-ish.types: attribute HostOptionKind.WORKFLOW
-ish.types: attribute HostPrimitiveKind.HOST_SUBAGENT
-ish.types: attribute HostPrimitiveKind.OTHER
-ish.types: attribute HostPrimitiveKind.SUBAGENT_DEFINITION
-ish.types: attribute HostPrimitiveKind.TOOL
-ish.types: attribute HostPrimitiveKind.WORKFLOW
-ish.types: attribute HostState.CLOSED
-ish.types: attribute HostState.MISSING
-ish.types: attribute HostState.NOT_IMPLEMENTED
-ish.types: attribute HostState.NOT_REGISTERED
-ish.types: attribute HostState.UNKNOWN
-ish.types: attribute HostSubject.CLIENT
-ish.types: attribute HostSubject.HANDLE
-ish.types: attribute HostSubject.HANDLER
-ish.types: attribute HostSubject.HOST_PERSISTENCE
-ish.types: attribute HostSubject.HTTP_STREAM
-ish.types: attribute HostSubject.RUNNER
-ish.types: attribute HostSubject.STORAGE_CONNECTOR
-ish.types: attribute HostSubject.STREAM
-ish.types: attribute HostSubject.SUBAGENT
-ish.types: attribute HostSubject.TOOL
-ish.types: attribute HostSubject.WORKFLOW_STEP
-ish.types: attribute HostSubject.WORKFLOW_STEP_STORE
-ish.types: attribute JobAction.CANCEL
-ish.types: attribute JobAction.LAUNCH
-ish.types: attribute JobAction.RESPOND
-ish.types: attribute JobStatus.CANCELLED
-ish.types: attribute JobStatus.COMPLETED
-ish.types: attribute JobStatus.FAILED
-ish.types: attribute JobStatus.INTERRUPTED
-ish.types: attribute JobStatus.NOT_FOUND
-ish.types: attribute JobStatus.RUNNING
-ish.types: attribute JobStatus.UNKNOWN
-ish.types: attribute LifecycleEvent.AFTER_MODEL
-ish.types: attribute LifecycleEvent.AFTER_TOOL
-ish.types: attribute LifecycleEvent.BEFORE_MODEL
-ish.types: attribute LifecycleEvent.BEFORE_TOOL
-ish.types: attribute LifecycleEvent.MODEL_CHUNK
-ish.types: attribute LifecycleEvent.MODEL_ERROR
-ish.types: attribute LifecycleEvent.TOOL_ERROR
-ish.types: attribute McpFailureKind.COMPLETION
-ish.types: attribute McpFailureKind.PROMPT
-ish.types: attribute McpFailureKind.RESOURCE
-ish.types: attribute McpResultActionKind.CALL_TOOL
-ish.types: attribute McpResultActionKind.COMPLETE
-ish.types: attribute McpResultActionKind.GET_PROMPT
-ish.types: attribute McpResultActionKind.READ_RESOURCE
-ish.types: attribute McpResultKind.COMPLETION
-ish.types: attribute McpResultKind.GENERIC
-ish.types: attribute McpResultKind.PROMPT
-ish.types: attribute McpResultKind.RESOURCE
-ish.types: attribute McpTransportAction.CALL_TOOL
-ish.types: attribute McpTransportAction.GET_PROMPT
-ish.types: attribute McpTransportAction.LIST_PROMPTS
-ish.types: attribute McpTransportAction.LIST_RESOURCES
-ish.types: attribute McpTransportAction.LIST_TOOLS
-ish.types: attribute McpTransportAction.READ_RESOURCE
-ish.types: attribute McpTransportAction.REQUEST
-ish.types: attribute McpTransportKind.HTTP
-ish.types: attribute McpTransportKind.STDIO
-ish.types: attribute MessageClass.BEST_EFFORT_TELEMETRY
-ish.types: attribute MessageClass.DURABLE_MAILBOX_MESSAGES
-ish.types: attribute MessageClass.ORDINARY_NOTIFICATIONS
-ish.types: attribute MessageClass.WORKFLOW_STATE_TRANSITIONS
-ish.types: attribute ModelArgumentField.DRAFT_MODEL_PROVIDER
-ish.types: attribute ModelArgumentField.MODEL
-ish.types: attribute ModelArgumentField.MODEL_PROVIDER
-ish.types: attribute ModelArgumentField.SPECULATIVE_DRAFT_MODEL
-ish.types: attribute ModelProviderKind.ANTHROPIC
-ish.types: attribute ModelProviderKind.GEMINI
-ish.types: attribute ModelProviderKind.OPENAI_CHAT
-ish.types: attribute ModelProviderKind.OPENAI_COMPATIBLE
-ish.types: attribute ModelProviderKind.OPENAI_RESPONSES
-ish.types: attribute NodeKind.MAP_FAN_OUT
-ish.types: attribute NodeKind.STEP
-ish.types: attribute ObservedEntityType.AGENT
-ish.types: attribute ObservedEntityType.MODEL
-ish.types: attribute ObservedEntityType.SUBAGENT
-ish.types: attribute ObservedEntityType.TOOL
-ish.types: attribute ObservedEntityType.WORKFLOW
-ish.types: attribute ObservedEvent.AFTER_MODEL
-ish.types: attribute ObservedEvent.AFTER_TOOL
-ish.types: attribute ObservedEvent.BEFORE_MODEL
-ish.types: attribute ObservedEvent.BEFORE_TOOL
-ish.types: attribute ObservedEvent.MODEL_CHUNK
-ish.types: attribute ObservedEvent.MODEL_ERROR
-ish.types: attribute ObservedEvent.TOOL_ERROR
-ish.types: attribute ObserverKind.METRICS
-ish.types: attribute ObserverKind.OTEL_EXPORTER
-ish.types: attribute OverflowPolicy.BLOCK
-ish.types: attribute OverflowPolicy.DROP_NEWEST
-ish.types: attribute OverflowPolicy.DROP_OLDEST
-ish.types: attribute OverflowPolicy.REJECT
-ish.types: attribute ParameterKind.NAMED
-ish.types: attribute ParameterKind.POSITIONAL
-ish.types: attribute ParameterKind.VARIADIC
-ish.types: attribute PersistenceHook.END_TRACE
-ish.types: attribute PersistenceHook.GET_SESSION_HISTORY
-ish.types: attribute PersistenceHook.LOG_SPAN
-ish.types: attribute PersistenceHook.SAVE_SESSION_MESSAGE
-ish.types: attribute PersistenceHook.START_TRACE
-ish.types: attribute PlanStepStatus.COMPLETED
-ish.types: attribute PlanStepStatus.IN_PROGRESS
-ish.types: attribute PlanStepStatus.PENDING
-ish.types: attribute PolicyCallbackAction.AUTHORIZE
-ish.types: attribute PolicyCallbackAction.SANITIZE
-ish.types: attribute ProviderKind.ANTHROPIC
-ish.types: attribute ProviderKind.GEMINI
-ish.types: attribute ProviderKind.OPENAI_CHAT
-ish.types: attribute ProviderKind.OPENAI_RESPONSES
-ish.types: attribute QuestionType.CHOICE
-ish.types: attribute QuestionType.PREDICATE
-ish.types: attribute QuestionType.SCORE
-ish.types: attribute ReconcileResolution.COMPLETED
-ish.types: attribute ReconcileResolution.RETRY
-ish.types: attribute RegisterScope.INHERITED
-ish.types: attribute RegisterScope.SOURCE
-ish.types: attribute ResponseOutcome.APPROVAL_REQUIRED
-ish.types: attribute ResponseOutcome.BAD_REQUEST
-ish.types: attribute ResponseOutcome.CANCELLED
-ish.types: attribute ResponseOutcome.HANDLER_TIMEOUT
-ish.types: attribute ResponseOutcome.HEALTH
-ish.types: attribute ResponseOutcome.INTERNAL_ERROR
-ish.types: attribute ResponseOutcome.LOOKUP_ERROR
-ish.types: attribute ResponseOutcome.NOT_CONFIGURED
-ish.types: attribute ResponseOutcome.NOT_FOUND
-ish.types: attribute ResponseOutcome.OK
-ish.types: attribute ResponseOutcome.REQUEST_TOO_LARGE
-ish.types: attribute ResponseOutcome.RESUME_ERROR
-ish.types: attribute ResponseOutcome.SERVER_ERROR
-ish.types: attribute ResponseOutcome.TIMEOUT
-ish.types: attribute ResponseOutcome.UNAUTHORIZED
-ish.types: attribute ResumeFinishStatus.COMPLETED
-ish.types: attribute ResumeFinishStatus.UNCERTAIN
-ish.types: attribute ResumeOutcome.APPROVAL_REQUIRED
-ish.types: attribute ResumeOutcome.COMPLETED
-ish.types: attribute ResumeOutcome.FAILED
-ish.types: attribute ResumeResolution.COMPLETED
-ish.types: attribute ResumeResolution.RETRY
-ish.types: attribute RouteAction.APPROVAL_LOOKUP
-ish.types: attribute RouteAction.APPROVAL_RESUME
-ish.types: attribute RouteAction.EVENTS
-ish.types: attribute RouteAction.HEALTH
-ish.types: attribute RouteAction.NOT_FOUND
-ish.types: attribute RouteAction.RUN
-ish.types: attribute RouteAction.STREAM
-ish.types: attribute SafetyKind.NO_EXECUTION_ERROR
-ish.types: attribute SafetyKind.OUTPUT_NOT_CONTAINS
-ish.types: attribute SafetyKind.TOOL_NOT_CALLED
-ish.types: attribute ServerHandler.APPROVAL_LOOKUP
-ish.types: attribute ServerHandler.APPROVAL_RESUME
-ish.types: attribute ServerHandler.EVENTS
-ish.types: attribute ServerHandler.ON_APPROVAL_REQUIRED
-ish.types: attribute ServerHandler.RUN
-ish.types: attribute ServerHandler.STREAM
-ish.types: attribute SideEffectAction.COMPLETED
-ish.types: attribute SideEffectAction.EXECUTE
-ish.types: attribute SideEffectAction.LOOKUP
-ish.types: attribute SideEffectCapabilityTier.NEITHER
-ish.types: attribute SideEffectCapabilityTier.STABLE_IDEMPOTENCY
-ish.types: attribute SideEffectCapabilityTier.STATUS_LOOKUP
-ish.types: attribute SideEffectStatus.COMMITTED_INTENT
-ish.types: attribute SideEffectStatus.COMPLETED
-ish.types: attribute SideEffectStatus.EXECUTED
-ish.types: attribute SideEffectStatus.FAILED
-ish.types: attribute SideEffectStatus.MANUAL_RECONCILIATION_REQUIRED
-ish.types: attribute SideEffectStatus.PENDING_INTENT
-ish.types: attribute SkillTransition.ACTIVATE
-ish.types: attribute SkillTransition.DEACTIVATE
-ish.types: attribute SpanState.COMPLETED
-ish.types: attribute StateReducer.APPEND
-ish.types: attribute StateReducer.MAX
-ish.types: attribute StateReducer.MERGE_OBJECT
-ish.types: attribute StateReducer.MIN
-ish.types: attribute StateReducer.REPLACE
-ish.types: attribute StateReducer.SUM
-ish.types: attribute StepDecision.EXECUTE
-ish.types: attribute StepDecision.PENDING_APPROVAL
-ish.types: attribute StepDecision.REPLAY
-ish.types: attribute StepDecision.UNRESOLVED
-ish.types: attribute StorageAdapterMethod.CLAIM_WORKFLOW_STEP
-ish.types: attribute StorageAdapterMethod.GET_STEP_RESULT
-ish.types: attribute StorageAdapterMethod.SAVE_STEP_RESULT
-ish.types: attribute StorageMethod.CLAIM_WORKFLOW_STEP
-ish.types: attribute StorageMethod.DELETE
-ish.types: attribute StorageMethod.GET
-ish.types: attribute StorageMethod.GET_STEP_RESULT
-ish.types: attribute StorageMethod.PUT
-ish.types: attribute StorageMethod.PUT_IF
-ish.types: attribute StorageMethod.QUERY
-ish.types: attribute StorageMethod.SAVE_STEP_RESULT
-ish.types: attribute StorageMethod.SCAN
-ish.types: attribute StorageOp.DELETE
-ish.types: attribute StorageOp.GET
-ish.types: attribute StorageOp.PUT
-ish.types: attribute StorageOp.PUT_IF
-ish.types: attribute StorageOp.QUERY
-ish.types: attribute StorageOp.SCAN
-ish.types: attribute StorageOp.WORKFLOW_ADAPTER
-ish.types: attribute StorageResultKind.ACK
-ish.types: attribute StorageResultKind.BOOL
-ish.types: attribute StorageResultKind.RECORDS
-ish.types: attribute StorageResultKind.RECORD_OR_NULL
-ish.types: attribute StreamContentType.APPLICATION_X_NDJSON
-ish.types: attribute StreamContentType.TEXT_EVENT_STREAM
-ish.types: attribute StreamEventSource.AGENT
-ish.types: attribute StreamEventSource.BUS
-ish.types: attribute StreamEventSource.ERROR
-ish.types: attribute StreamEventSource.STREAM_EVENT
-ish.types: attribute StreamFormat.NDJSON
-ish.types: attribute StreamFormat.SSE
-ish.types: attribute SubagentRunMode.AGENT
-ish.types: attribute SubagentRunMode.EXECUTE
-ish.types: attribute SubagentToolName.CANCEL_SUBAGENT
-ish.types: attribute SubagentToolName.CHECK_SUBAGENT
-ish.types: attribute SubagentToolName.LAUNCH_SUBAGENT
-ish.types: attribute SubagentToolName.LIST_SUBAGENTS
-ish.types: attribute SubagentToolName.RECONCILE_SUBAGENT
-ish.types: attribute SubagentToolName.UPDATE_SUBAGENT
-ish.types: attribute TelemetryAction.CLEAR_DIAGNOSTICS
-ish.types: attribute TelemetryAction.CONFIGURE
-ish.types: attribute TelemetryAction.DIAGNOSTICS
-ish.types: attribute TelemetryAction.LATENCY_PERCENTILES
-ish.types: attribute TelemetryAction.RECORD_DIAGNOSTIC
-ish.types: attribute TelemetryAction.RECORD_LATENCY
-ish.types: attribute TerminalStatus.CANCELLED
-ish.types: attribute TerminalStatus.COMPLETED
-ish.types: attribute TerminalStatus.FAILED
-ish.types: attribute ToolErrorPolicy.RAISE
-ish.types: attribute ToolErrorPolicy.REPORT
-ish.types: attribute TopicGrammar.FNMATCH
-ish.types: attribute TopicGrammar.MQTT
-ish.types: attribute UnaryOperator.EXISTS
-ish.types: attribute UnaryOperator.IS_EMPTY
-ish.types: attribute UnfoldStrategy.CARTESIAN_PRODUCT
-ish.types: attribute UnfoldStrategy.ZIP
-ish.types: attribute VerificationStatus.INCOMPLETE
-ish.types: attribute VerificationStatus.NOT_CONFIGURED
-ish.types: attribute VerificationStatus.PASSED
-ish.types: attribute WalMode.DISK_SYNC
-ish.types: attribute WalMode.MEMORY
-ish.types: attribute WalMode.TIERED
-ish.types: attribute WalOverflowPolicy.BLOCK
-ish.types: attribute WalOverflowPolicy.FORCE_FLUSH
-ish.types: attribute WalOverflowPolicy.REJECT
 ish.types: class A2aDispatchStatus(str)
 ish.types: class AguiEventType(str)
 ish.types: class AguiReceiveStatus(str)
@@ -5608,6 +5250,9 @@ ish.types: field A2aClearResponse.extra: dict[str, Any] = field(default_factory=
 ish.types: field A2aCreateRequest.max_bytes: int | None = None
 ish.types: field A2aCreateRequest.max_messages: int | None = None
 ish.types: field A2aCreateResponse.handle: str | None = None
+ish.types: field A2aDispatchStatus.DISPATCHED: ClassVar[A2aDispatchStatus]
+ish.types: field A2aDispatchStatus.HISTORY_FULL: ClassVar[A2aDispatchStatus]
+ish.types: field A2aDispatchStatus.UNKNOWN_RECIPIENT: ClassVar[A2aDispatchStatus]
 ish.types: field A2aEndpointRegisterRequest.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field A2aEndpointRegisterRequest.handle: str | None = None
 ish.types: field A2aEndpointRegisterRequest.has_handler: bool | None = None
@@ -5901,11 +5546,24 @@ ish.types: field AguiEventSseRequest.event_type: AguiEventType | None = None
 ish.types: field AguiEventSseRequest.timestamp: float | None = None
 ish.types: field AguiEventSseResponse.sse: str | None = None
 ish.types: field AguiEventSseResponse.timestamp: float | None = None
+ish.types: field AguiEventType.APPROVAL_REQUIRED: ClassVar[AguiEventType]
+ish.types: field AguiEventType.DONE: ClassVar[AguiEventType]
+ish.types: field AguiEventType.STATUS: ClassVar[AguiEventType]
+ish.types: field AguiEventType.SUBAGENT_EVENT: ClassVar[AguiEventType]
+ish.types: field AguiEventType.THOUGHT: ClassVar[AguiEventType]
+ish.types: field AguiEventType.TODOS_UPDATED: ClassVar[AguiEventType]
+ish.types: field AguiEventType.TOKEN: ClassVar[AguiEventType]
+ish.types: field AguiEventType.TOOL_CALL: ClassVar[AguiEventType]
+ish.types: field AguiEventType.TOOL_RESULT: ClassVar[AguiEventType]
+ish.types: field AguiEventType.WIDGET: ClassVar[AguiEventType]
 ish.types: field AguiEventValidateRequest.data: Any | None = None
 ish.types: field AguiEventValidateRequest.event_type: AguiEventType | None = None
 ish.types: field AguiEventValidateRequest.timestamp: float | None = None
 ish.types: field AguiEventValidateResponse.timestamp: float | None = None
 ish.types: field AguiEventValidateResponse.valid: bool | None = None
+ish.types: field AguiReceiveStatus.CLOSED: ClassVar[AguiReceiveStatus]
+ish.types: field AguiReceiveStatus.EMPTY: ClassVar[AguiReceiveStatus]
+ish.types: field AguiReceiveStatus.EVENT: ClassVar[AguiReceiveStatus]
 ish.types: field AguiReceivedEvent.data: Any | None = None
 ish.types: field AguiReceivedEvent.event_type: AguiEventType | None = None
 ish.types: field AguiReceivedEvent.timestamp: float | None = None
@@ -6052,6 +5710,15 @@ ish.types: field ApprovalSnapshotPrepareRequest.extra: dict[str, Any] = field(de
 ish.types: field ApprovalSnapshotPrepareRequest.history: list[ChatMessage] | None = None
 ish.types: field ApprovalSnapshotPrepareRequest.snapshot_id: str | None = None
 ish.types: field ApprovalSnapshotPrepareResponse.extra: dict[str, Any] = field(default_factory=dict)
+ish.types: field ArgumentKind.HOST_OBJECT: ClassVar[ArgumentKind]
+ish.types: field ArgumentKind.NONE: ClassVar[ArgumentKind]
+ish.types: field ArgumentKind.OTHER: ClassVar[ArgumentKind]
+ish.types: field ArgumentKind.RUST_STORE: ClassVar[ArgumentKind]
+ish.types: field ArgumentKind.STRING: ClassVar[ArgumentKind]
+ish.types: field ArgumentSlot.HOST_PERSISTENCE: ClassVar[ArgumentSlot]
+ish.types: field ArgumentSlot.PERSISTENCE_HANDLE: ClassVar[ArgumentSlot]
+ish.types: field ArgumentSlot.RESOLVE: ClassVar[ArgumentSlot]
+ish.types: field ArgumentSlot.STORE: ClassVar[ArgumentSlot]
 ish.types: field AsyncFleetCancelRequest.handle: str | None = None
 ish.types: field AsyncFleetCancelRequest.job_id: str | None = None
 ish.types: field AsyncFleetCancelResponse.action: JobAction | None = None
@@ -6224,6 +5891,22 @@ ish.types: field AsyncJobsUpdateRequest.job_id: str | None = None
 ish.types: field AsyncJobsUpdateRequest.message: str | None = None
 ish.types: field AsyncJobsUpdateResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field AsyncJobsUpdateResponse.job: AsyncJob | None = None
+ish.types: field BlackboardAction.APPEND: ClassVar[BlackboardAction]
+ish.types: field BlackboardAction.COMPARE: ClassVar[BlackboardAction]
+ish.types: field BlackboardAction.DELETE: ClassVar[BlackboardAction]
+ish.types: field BlackboardAction.EVIDENCE: ClassVar[BlackboardAction]
+ish.types: field BlackboardAction.FULL_READ: ClassVar[BlackboardAction]
+ish.types: field BlackboardAction.GREP: ClassVar[BlackboardAction]
+ish.types: field BlackboardAction.INSPECT: ClassVar[BlackboardAction]
+ish.types: field BlackboardAction.LIST: ClassVar[BlackboardAction]
+ish.types: field BlackboardAction.PATCH: ClassVar[BlackboardAction]
+ish.types: field BlackboardAction.PROJECT: ClassVar[BlackboardAction]
+ish.types: field BlackboardAction.READ: ClassVar[BlackboardAction]
+ish.types: field BlackboardAction.REMEMBER: ClassVar[BlackboardAction]
+ish.types: field BlackboardAction.REPLACE_LINES: ClassVar[BlackboardAction]
+ish.types: field BlackboardAction.SEARCH: ClassVar[BlackboardAction]
+ish.types: field BlackboardAction.SECTION: ClassVar[BlackboardAction]
+ish.types: field BlackboardAction.WRITE: ClassVar[BlackboardAction]
 ish.types: field BlobMetadata.filename: str | None = None
 ish.types: field BlobMetadata.mime_type: str | None = None
 ish.types: field BlobMetadata.path: str | None = None
@@ -6248,6 +5931,8 @@ ish.types: field Bm25SearchResponse.results: list[Bm25Hit] | None = None
 ish.types: field Bm25TokenizeRequest.handle: str | None = None
 ish.types: field Bm25TokenizeRequest.text: str | None = None
 ish.types: field Bm25TokenizeResponse.tokens: list[str] | None = None
+ish.types: field BudgetExitPolicy.RAISE: ClassVar[BudgetExitPolicy]
+ish.types: field BudgetExitPolicy.SUMMARIZE_AND_EXIT: ClassVar[BudgetExitPolicy]
 ish.types: field BusEvent.event_id: str | None = None
 ish.types: field BusEvent.payload: str | None = None
 ish.types: field BusEvent.source: str | None = None
@@ -6284,23 +5969,55 @@ ish.types: field CaseOutcome.passed: bool | None = None
 ish.types: field CaseOutcome.result: EvalResult | None = None
 ish.types: field CaseResult.id: str | None = None
 ish.types: field CaseResult.result: EvalResult | None = None
+ish.types: field CatalogFormat.COMPACT: ClassVar[CatalogFormat]
+ish.types: field CatalogFormat.STANDARD: ClassVar[CatalogFormat]
+ish.types: field CatalogKind.PROMPTS: ClassVar[CatalogKind]
+ish.types: field CatalogKind.RESOURCES: ClassVar[CatalogKind]
+ish.types: field CatalogKind.TOOLS: ClassVar[CatalogKind]
 ish.types: field ChatMessage.content: str | None = None
 ish.types: field ChatMessage.name: str | None = None
 ish.types: field ChatMessage.role: str | None = None
 ish.types: field ChatMessage.tool_call_id: str | None = None
 ish.types: field ChatMessage.tool_calls: list[ToolCall] | None = None
+ish.types: field CompareOperator.CONTAINS: ClassVar[CompareOperator]
+ish.types: field CompareOperator.EQ: ClassVar[CompareOperator]
+ish.types: field CompareOperator.GT: ClassVar[CompareOperator]
+ish.types: field CompareOperator.GTE: ClassVar[CompareOperator]
+ish.types: field CompareOperator.IN: ClassVar[CompareOperator]
+ish.types: field CompareOperator.LT: ClassVar[CompareOperator]
+ish.types: field CompareOperator.LTE: ClassVar[CompareOperator]
+ish.types: field CompareOperator.NE: ClassVar[CompareOperator]
+ish.types: field CompareOperator.NOT_IN: ClassVar[CompareOperator]
+ish.types: field CompareOperator.STARTS_WITH: ClassVar[CompareOperator]
 ish.types: field ConditionAll.all: list[Condition] | None = None
 ish.types: field ConditionAny.any: list[Condition] | None = None
 ish.types: field ConditionCompare.op: CompareOperator | None = None
 ish.types: field ConditionCompare.path: str | None = None
 ish.types: field ConditionCompare.value: Any | None = None
 ish.types: field ConditionNot.not_: Condition | None = field(default=None, metadata={'key': 'not'})
+ish.types: field ConditionOperator.ALL: ClassVar[ConditionOperator]
+ish.types: field ConditionOperator.ANY: ClassVar[ConditionOperator]
+ish.types: field ConditionOperator.CONTAINS: ClassVar[ConditionOperator]
+ish.types: field ConditionOperator.EQ: ClassVar[ConditionOperator]
+ish.types: field ConditionOperator.EXISTS: ClassVar[ConditionOperator]
+ish.types: field ConditionOperator.GT: ClassVar[ConditionOperator]
+ish.types: field ConditionOperator.GTE: ClassVar[ConditionOperator]
+ish.types: field ConditionOperator.IN: ClassVar[ConditionOperator]
+ish.types: field ConditionOperator.IS_EMPTY: ClassVar[ConditionOperator]
+ish.types: field ConditionOperator.LT: ClassVar[ConditionOperator]
+ish.types: field ConditionOperator.LTE: ClassVar[ConditionOperator]
+ish.types: field ConditionOperator.NE: ClassVar[ConditionOperator]
+ish.types: field ConditionOperator.NOT: ClassVar[ConditionOperator]
+ish.types: field ConditionOperator.NOT_IN: ClassVar[ConditionOperator]
+ish.types: field ConditionOperator.STARTS_WITH: ClassVar[ConditionOperator]
 ish.types: field ConditionUnary.op: UnaryOperator | None = None
 ish.types: field ConditionUnary.path: str | None = None
 ish.types: field ConditionalBranch.to: str | None = None
 ish.types: field ConditionalBranch.when: Condition | None = None
 ish.types: field ConditionalEdges.branches: list[ConditionalBranch] | None = None
 ish.types: field ConditionalEdges.default: str | None = None
+ish.types: field ConnectionMode.CLOSE: ClassVar[ConnectionMode]
+ish.types: field ConnectionMode.KEEP_ALIVE: ClassVar[ConnectionMode]
 ish.types: field ContextAgentToolsRequest.agent_name: str | None = None
 ish.types: field ContextAgentToolsRequest.blackboard_only: bool | None = None
 ish.types: field ContextAgentToolsRequest.default_key: str | None = None
@@ -6502,6 +6219,11 @@ ish.types: field ContextToolActionRequest.extra: dict[str, Any] = field(default_
 ish.types: field ContextToolActionRequest.handle: str | None = None
 ish.types: field ContextToolActionRequest.tool: ContextToolName | None = None
 ish.types: field ContextToolActionResponse.output: str | None = None
+ish.types: field ContextToolName.GREP_CONTEXT: ClassVar[ContextToolName]
+ish.types: field ContextToolName.LIST_CONTEXT: ClassVar[ContextToolName]
+ish.types: field ContextToolName.READ_CONTEXT: ClassVar[ContextToolName]
+ish.types: field ContextToolName.READ_CONTEXT_SLICE: ClassVar[ContextToolName]
+ish.types: field ContextToolName.WRITE_CONTEXT: ClassVar[ContextToolName]
 ish.types: field ControlPlaneStartRequest.admin_api_key: str | None = None
 ish.types: field ControlPlaneStartRequest.blob_dir: str | None = None
 ish.types: field ControlPlaneStartRequest.cors_origin: str | None = None
@@ -6539,6 +6261,9 @@ ish.types: field CostRateProvenance.expires_at_unix: float | None = None
 ish.types: field CostRateProvenance.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field CostRateProvenance.revision: str | None = None
 ish.types: field CostRateProvenance.source: str | None = None
+ish.types: field CryptoBackend.AARCH64_CRYPTO: ClassVar[CryptoBackend]
+ish.types: field CryptoBackend.APPLE_COMMONCRYPTO: ClassVar[CryptoBackend]
+ish.types: field CryptoBackend.SOFTWARE_SCALAR: ClassVar[CryptoBackend]
 ish.types: field CryptoInfoRequest.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field CryptoInfoRequest.payload_bytes: int | None = None
 ish.types: field CryptoInfoResponse.backend: str | None = None
@@ -6787,6 +6512,9 @@ ish.types: field DocumentIndexStatsResponse.search_no_hits: int | None = None
 ish.types: field DocumentIndexStatsResponse.source_characters: int | None = None
 ish.types: field DocumentQuery.label: str | None = None
 ish.types: field DocumentQuery.query: str | None = None
+ish.types: field DriftPolicy.IGNORE: ClassVar[DriftPolicy]
+ish.types: field DriftPolicy.RAISE: ClassVar[DriftPolicy]
+ish.types: field DriftPolicy.WARN: ClassVar[DriftPolicy]
 ish.types: field DurableStepOptions.backoff_factor: float | None = None
 ish.types: field DurableStepOptions.backoff_seconds: float | None = None
 ish.types: field DurableStepOptions.base_payload: Any | None = None
@@ -6797,6 +6525,11 @@ ish.types: field DurableStepOptions.requires_approval: bool | None = None
 ish.types: field DurableStepOptions.retries: int | None = None
 ish.types: field DurableStepOptions.step_key: str | None = None
 ish.types: field DurableStepOptions.step_name: str | None = None
+ish.types: field EntityType.AGENT: ClassVar[EntityType]
+ish.types: field EntityType.MODEL: ClassVar[EntityType]
+ish.types: field EntityType.SUBAGENT: ClassVar[EntityType]
+ish.types: field EntityType.TOOL: ClassVar[EntityType]
+ish.types: field EntityType.WORKFLOW: ClassVar[EntityType]
 ish.types: field EnvFingerprintRequest.base_dir: str | None = None
 ish.types: field EnvFingerprintRequest.max_files: int | None = None
 ish.types: field EnvVerifyRequest.base_dir: str | None = None
@@ -7230,10 +6963,14 @@ ish.types: field GraphNode.max_concurrency: int | None = None
 ish.types: field GraphNode.max_visits: int | None = None
 ish.types: field GraphNode.output_key: str | None = None
 ish.types: field GraphNode.requires_approval: bool | None = None
+ish.types: field GraphRunStatus.COMPLETED: ClassVar[GraphRunStatus]
+ish.types: field GraphRunStatus.PENDING_APPROVAL: ClassVar[GraphRunStatus]
 ish.types: field GrepMatch.context_after: list[str] | None = None
 ish.types: field GrepMatch.context_before: list[str] | None = None
 ish.types: field GrepMatch.line_number: int | None = None
 ish.types: field GrepMatch.line_text: str | None = None
+ish.types: field GuardReason.CYCLE: ClassVar[GuardReason]
+ish.types: field GuardReason.DEPTH: ClassVar[GuardReason]
 ish.types: field GuardrailCheckAllRequest.handles: list[str] | None = None
 ish.types: field GuardrailCheckAllRequest.payload: str | None = None
 ish.types: field GuardrailCheckAllRequest.stage: GuardrailStage | None = None
@@ -7246,17 +6983,28 @@ ish.types: field GuardrailCreateRequest.blocked_keywords: list[str] | None = Non
 ish.types: field GuardrailCreateRequest.denied_commands: list[str] | None = None
 ish.types: field GuardrailCreateResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field GuardrailCreateResponse.handle: str | None = None
+ish.types: field GuardrailErrorType.CONTENT_POLICY: ClassVar[GuardrailErrorType]
+ish.types: field GuardrailErrorType.SECURITY_POLICY: ClassVar[GuardrailErrorType]
 ish.types: field GuardrailRules.blocked_keywords: list[str] | None = None
 ish.types: field GuardrailRules.denied_commands: list[str] | None = None
 ish.types: field GuardrailSet.input: list[GuardrailRules] | None = None
 ish.types: field GuardrailSet.output: list[GuardrailRules] | None = None
 ish.types: field GuardrailSet.tool_input: list[GuardrailRules] | None = None
 ish.types: field GuardrailSet.tool_output: list[GuardrailRules] | None = None
+ish.types: field GuardrailStage.TOOL_INPUT: ClassVar[GuardrailStage]
+ish.types: field GuardrailStage.TOOL_OUTPUT: ClassVar[GuardrailStage]
 ish.types: field GuardrailViolation.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field GuardrailViolation.message: str | None = None
 ish.types: field GuardrailViolation.type: GuardrailErrorType | None = None
 ish.types: field HandleCloseRequest.handle: str | None = None
 ish.types: field HandleCloseResponse.closed: bool | None = None
+ish.types: field HandlerOperation.A2A_MESSAGE_SEND: ClassVar[HandlerOperation]
+ish.types: field HandlerOperation.ACP_SERVE_RPC: ClassVar[HandlerOperation]
+ish.types: field HandlerOperation.DATA_POLICY_ENGINE_CHECK: ClassVar[HandlerOperation]
+ish.types: field HandlerOperation.DATA_POLICY_ENGINE_SANITIZE: ClassVar[HandlerOperation]
+ish.types: field HandlerOperation.DATA_POLICY_ENGINE_UNMASK: ClassVar[HandlerOperation]
+ish.types: field HandlerOperation.MCP_SERVER_HANDLE: ClassVar[HandlerOperation]
+ish.types: field HandlerOperation.MCP_SERVER_SERVE_STDIO: ClassVar[HandlerOperation]
 ish.types: field HostCallbackOpenRequest.handler: str | None = None
 ish.types: field HostCallbackOpenRequest.owner: str | None = None
 ish.types: field HostCallbackOpenResponse.handler: str | None = None
@@ -7276,6 +7024,8 @@ ish.types: field HostDurableStepOptions.position: int | None = None
 ish.types: field HostDurableStepOptions.requires_approval: bool | None = None
 ish.types: field HostDurableStepOptions.retries: int | None = None
 ish.types: field HostDurableStepOptions.step_key: str | None = None
+ish.types: field HostEntityType.MODEL: ClassVar[HostEntityType]
+ish.types: field HostEntityType.TOOL: ClassVar[HostEntityType]
 ish.types: field HostEntry.key: str | None = None
 ish.types: field HostEntry.text: str | None = None
 ish.types: field HostEntryPreview.key: str | None = None
@@ -7290,6 +7040,12 @@ ish.types: field HostModelRequest.messages: list[ChatMessage] | None = None
 ish.types: field HostModelRequest.options: Any | None = None
 ish.types: field HostModelRequest.output_schema: Any | None = None
 ish.types: field HostModelRequest.tools: list[Any] | None = None
+ish.types: field HostOptionKind.HOST_SUBAGENT: ClassVar[HostOptionKind]
+ish.types: field HostOptionKind.LINKED_CLIENT: ClassVar[HostOptionKind]
+ish.types: field HostOptionKind.PRIMITIVE: ClassVar[HostOptionKind]
+ish.types: field HostOptionKind.SUBAGENT: ClassVar[HostOptionKind]
+ish.types: field HostOptionKind.SUBAGENT_DEFINITION: ClassVar[HostOptionKind]
+ish.types: field HostOptionKind.WORKFLOW: ClassVar[HostOptionKind]
 ish.types: field HostOptionsValidateRequest.kind: HostOptionKind | None = None
 ish.types: field HostOptionsValidateRequest.options: list[str] | None = None
 ish.types: field HostOptionsValidateRequest.values: dict[str, str] | None = None
@@ -7324,6 +7080,16 @@ ish.types: field HostPrimitive.has_agent: bool | None = None
 ish.types: field HostPrimitive.has_executor: bool | None = None
 ish.types: field HostPrimitive.kind: HostPrimitiveKind | None = None
 ish.types: field HostPrimitive.name: str | None = None
+ish.types: field HostPrimitiveKind.HOST_SUBAGENT: ClassVar[HostPrimitiveKind]
+ish.types: field HostPrimitiveKind.OTHER: ClassVar[HostPrimitiveKind]
+ish.types: field HostPrimitiveKind.SUBAGENT_DEFINITION: ClassVar[HostPrimitiveKind]
+ish.types: field HostPrimitiveKind.TOOL: ClassVar[HostPrimitiveKind]
+ish.types: field HostPrimitiveKind.WORKFLOW: ClassVar[HostPrimitiveKind]
+ish.types: field HostState.CLOSED: ClassVar[HostState]
+ish.types: field HostState.MISSING: ClassVar[HostState]
+ish.types: field HostState.NOT_IMPLEMENTED: ClassVar[HostState]
+ish.types: field HostState.NOT_REGISTERED: ClassVar[HostState]
+ish.types: field HostState.UNKNOWN: ClassVar[HostState]
 ish.types: field HostStateRequireRequest.name: str | None = None
 ish.types: field HostStateRequireRequest.state: HostState | None = None
 ish.types: field HostStateRequireRequest.subject: HostSubject | None = None
@@ -7337,6 +7103,18 @@ ish.types: field HostSubagentRequest.prepared_prompt: str | None = None
 ish.types: field HostSubagentRequest.prompt: str | None = None
 ish.types: field HostSubagentRequest.source_data: dict[str, str] | None = None
 ish.types: field HostSubagentRequest.subagent_name: str | None = None
+ish.types: field HostSubject.CLIENT: ClassVar[HostSubject]
+ish.types: field HostSubject.HANDLE: ClassVar[HostSubject]
+ish.types: field HostSubject.HANDLER: ClassVar[HostSubject]
+ish.types: field HostSubject.HOST_PERSISTENCE: ClassVar[HostSubject]
+ish.types: field HostSubject.HTTP_STREAM: ClassVar[HostSubject]
+ish.types: field HostSubject.RUNNER: ClassVar[HostSubject]
+ish.types: field HostSubject.STORAGE_CONNECTOR: ClassVar[HostSubject]
+ish.types: field HostSubject.STREAM: ClassVar[HostSubject]
+ish.types: field HostSubject.SUBAGENT: ClassVar[HostSubject]
+ish.types: field HostSubject.TOOL: ClassVar[HostSubject]
+ish.types: field HostSubject.WORKFLOW_STEP: ClassVar[HostSubject]
+ish.types: field HostSubject.WORKFLOW_STEP_STORE: ClassVar[HostSubject]
 ish.types: field HostValueRequireRequest.kind: str | None = None
 ish.types: field HostValueRequireRequest.matches: bool | None = None
 ish.types: field HostValueRequireRequest.name: str | None = None
@@ -7397,6 +7175,16 @@ ish.types: field IdGenerateResponse.id: str | None = None
 ish.types: field IdentifiedToolInvocation.arguments: Any | None = None
 ish.types: field IdentifiedToolInvocation.id: str | None = None
 ish.types: field IdentifiedToolInvocation.name: str | None = None
+ish.types: field JobAction.CANCEL: ClassVar[JobAction]
+ish.types: field JobAction.LAUNCH: ClassVar[JobAction]
+ish.types: field JobAction.RESPOND: ClassVar[JobAction]
+ish.types: field JobStatus.CANCELLED: ClassVar[JobStatus]
+ish.types: field JobStatus.COMPLETED: ClassVar[JobStatus]
+ish.types: field JobStatus.FAILED: ClassVar[JobStatus]
+ish.types: field JobStatus.INTERRUPTED: ClassVar[JobStatus]
+ish.types: field JobStatus.NOT_FOUND: ClassVar[JobStatus]
+ish.types: field JobStatus.RUNNING: ClassVar[JobStatus]
+ish.types: field JobStatus.UNKNOWN: ClassVar[JobStatus]
 ish.types: field JsonlCase.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field JsonlCase.input: str | None = None
 ish.types: field LifecycleContext.duration_ms: float | None = None
@@ -7411,6 +7199,13 @@ ish.types: field LifecycleContext.parent_span_id: str | None = None
 ish.types: field LifecycleContext.span_id: str | None = None
 ish.types: field LifecycleContext.started_at_unix_ms: int | None = None
 ish.types: field LifecycleContext.trace_id: str | None = None
+ish.types: field LifecycleEvent.AFTER_MODEL: ClassVar[LifecycleEvent]
+ish.types: field LifecycleEvent.AFTER_TOOL: ClassVar[LifecycleEvent]
+ish.types: field LifecycleEvent.BEFORE_MODEL: ClassVar[LifecycleEvent]
+ish.types: field LifecycleEvent.BEFORE_TOOL: ClassVar[LifecycleEvent]
+ish.types: field LifecycleEvent.MODEL_CHUNK: ClassVar[LifecycleEvent]
+ish.types: field LifecycleEvent.MODEL_ERROR: ClassVar[LifecycleEvent]
+ish.types: field LifecycleEvent.TOOL_ERROR: ClassVar[LifecycleEvent]
 ish.types: field LifecycleObserver.entity_types: list[ObservedEntityType] | None = None
 ish.types: field LifecycleObserver.events: list[ObservedEvent] | None = None
 ish.types: field LifecycleObserver.handle: str | None = None
@@ -7478,6 +7273,9 @@ ish.types: field McpClientToolTextResponse.extra: dict[str, Any] = field(default
 ish.types: field McpClientToolTextResponse.text: str | None = None
 ish.types: field McpClientToolsRequest.result: Any | None = None
 ish.types: field McpClientToolsResponse.tools: list[ToolDescriptor] | None = None
+ish.types: field McpFailureKind.COMPLETION: ClassVar[McpFailureKind]
+ish.types: field McpFailureKind.PROMPT: ClassVar[McpFailureKind]
+ish.types: field McpFailureKind.RESOURCE: ClassVar[McpFailureKind]
 ish.types: field McpResultAction.action: McpResultActionKind | None = None
 ish.types: field McpResultAction.arguments: Any | None = None
 ish.types: field McpResultAction.callback_id: str | None = None
@@ -7488,6 +7286,14 @@ ish.types: field McpResultAction.name: str | None = None
 ish.types: field McpResultAction.output_schema: Any | None = None
 ish.types: field McpResultAction.prompt_description: str | None = None
 ish.types: field McpResultAction.uri: str | None = None
+ish.types: field McpResultActionKind.CALL_TOOL: ClassVar[McpResultActionKind]
+ish.types: field McpResultActionKind.COMPLETE: ClassVar[McpResultActionKind]
+ish.types: field McpResultActionKind.GET_PROMPT: ClassVar[McpResultActionKind]
+ish.types: field McpResultActionKind.READ_RESOURCE: ClassVar[McpResultActionKind]
+ish.types: field McpResultKind.COMPLETION: ClassVar[McpResultKind]
+ish.types: field McpResultKind.GENERIC: ClassVar[McpResultKind]
+ish.types: field McpResultKind.PROMPT: ClassVar[McpResultKind]
+ish.types: field McpResultKind.RESOURCE: ClassVar[McpResultKind]
 ish.types: field McpServerCompleteResultRequest.action: McpResultAction | None = None
 ish.types: field McpServerCompleteResultRequest.cacheable: bool | None = None
 ish.types: field McpServerCompleteResultRequest.callback_error: bool | None = None
@@ -7553,6 +7359,13 @@ ish.types: field McpServerServeStdioRequest.registered_handlers: list[str] | Non
 ish.types: field McpServerServeStdioResponse.messages: int | None = None
 ish.types: field McpToolError.kind: Any | None = None
 ish.types: field McpToolError.message: str | None = None
+ish.types: field McpTransportAction.CALL_TOOL: ClassVar[McpTransportAction]
+ish.types: field McpTransportAction.GET_PROMPT: ClassVar[McpTransportAction]
+ish.types: field McpTransportAction.LIST_PROMPTS: ClassVar[McpTransportAction]
+ish.types: field McpTransportAction.LIST_RESOURCES: ClassVar[McpTransportAction]
+ish.types: field McpTransportAction.LIST_TOOLS: ClassVar[McpTransportAction]
+ish.types: field McpTransportAction.READ_RESOURCE: ClassVar[McpTransportAction]
+ish.types: field McpTransportAction.REQUEST: ClassVar[McpTransportAction]
 ish.types: field McpTransportAgentToolsRequest.handle: str | None = None
 ish.types: field McpTransportAgentToolsResponse.tools: list[ToolDescriptor] | None = None
 ish.types: field McpTransportCallRequest.action: McpTransportAction | None = None
@@ -7567,6 +7380,8 @@ ish.types: field McpTransportGetPromptRequest.arguments: dict[str, str] | None =
 ish.types: field McpTransportGetPromptRequest.handle: str | None = None
 ish.types: field McpTransportGetPromptRequest.name: str | None = None
 ish.types: field McpTransportGetPromptResponse.prompt: Any | None = None
+ish.types: field McpTransportKind.HTTP: ClassVar[McpTransportKind]
+ish.types: field McpTransportKind.STDIO: ClassVar[McpTransportKind]
 ish.types: field McpTransportListPromptsRequest.handle: str | None = None
 ish.types: field McpTransportListPromptsResponse.prompts: list[Any] | None = None
 ish.types: field McpTransportListResourcesRequest.handle: str | None = None
@@ -7645,6 +7460,10 @@ ish.types: field MemoryStoreRequest.handle: str | None = None
 ish.types: field MemoryStoreRequest.key: str | None = None
 ish.types: field MemoryStoreRequest.scope: str | None = None
 ish.types: field MemoryStoreResponse.ok: bool | None = None
+ish.types: field MessageClass.BEST_EFFORT_TELEMETRY: ClassVar[MessageClass]
+ish.types: field MessageClass.DURABLE_MAILBOX_MESSAGES: ClassVar[MessageClass]
+ish.types: field MessageClass.ORDINARY_NOTIFICATIONS: ClassVar[MessageClass]
+ish.types: field MessageClass.WORKFLOW_STATE_TRANSITIONS: ClassVar[MessageClass]
 ish.types: field MetricsCreateResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field MetricsCreateResponse.handle: str | None = None
 ish.types: field MetricsObserverRequest.entity_types: list[ObservedEntityType] | None = None
@@ -7671,6 +7490,10 @@ ish.types: field ModelArgumentCheckRequest.config: bool | None = None
 ish.types: field ModelArgumentCheckRequest.field: ModelArgumentField | None = None
 ish.types: field ModelArgumentCheckRequest.host_provider: bool | None = None
 ish.types: field ModelArgumentCheckResponse.field: str | None = None
+ish.types: field ModelArgumentField.DRAFT_MODEL_PROVIDER: ClassVar[ModelArgumentField]
+ish.types: field ModelArgumentField.MODEL: ClassVar[ModelArgumentField]
+ish.types: field ModelArgumentField.MODEL_PROVIDER: ClassVar[ModelArgumentField]
+ish.types: field ModelArgumentField.SPECULATIVE_DRAFT_MODEL: ClassVar[ModelArgumentField]
 ish.types: field ModelCacheableTextRequest.content: str | None = None
 ish.types: field ModelCacheableTextResponse.block: CacheableBlock | None = None
 ish.types: field ModelCascadeNormalizeRequest.providers: list[Any] | None = None
@@ -7776,6 +7599,11 @@ ish.types: field ModelProvider.retry_backoff_max: float | None = None
 ish.types: field ModelProvider.sse_max_line_bytes: int | None = None
 ish.types: field ModelProvider.temperature: float | None = None
 ish.types: field ModelProvider.timeout: float | None = None
+ish.types: field ModelProviderKind.ANTHROPIC: ClassVar[ModelProviderKind]
+ish.types: field ModelProviderKind.GEMINI: ClassVar[ModelProviderKind]
+ish.types: field ModelProviderKind.OPENAI_CHAT: ClassVar[ModelProviderKind]
+ish.types: field ModelProviderKind.OPENAI_COMPATIBLE: ClassVar[ModelProviderKind]
+ish.types: field ModelProviderKind.OPENAI_RESPONSES: ClassVar[ModelProviderKind]
 ish.types: field ModelProviderNormalizeRequest.anthropic_prompt_caching: Any | None = None
 ish.types: field ModelProviderNormalizeRequest.api_key: str | None = None
 ish.types: field ModelProviderNormalizeRequest.base_url: str | None = None
@@ -7837,6 +7665,22 @@ ish.types: field ModelSupportsTemperatureResponse.supported: bool | None = None
 ish.types: field ModelUsage.cost_rate_provenance: CostRateProvenance | None = None
 ish.types: field ModelUsage.estimated_cost_usd: float | None = None
 ish.types: field ModelUsage.extra: dict[str, Any] = field(default_factory=dict)
+ish.types: field NodeKind.MAP_FAN_OUT: ClassVar[NodeKind]
+ish.types: field NodeKind.STEP: ClassVar[NodeKind]
+ish.types: field ObservedEntityType.AGENT: ClassVar[ObservedEntityType]
+ish.types: field ObservedEntityType.MODEL: ClassVar[ObservedEntityType]
+ish.types: field ObservedEntityType.SUBAGENT: ClassVar[ObservedEntityType]
+ish.types: field ObservedEntityType.TOOL: ClassVar[ObservedEntityType]
+ish.types: field ObservedEntityType.WORKFLOW: ClassVar[ObservedEntityType]
+ish.types: field ObservedEvent.AFTER_MODEL: ClassVar[ObservedEvent]
+ish.types: field ObservedEvent.AFTER_TOOL: ClassVar[ObservedEvent]
+ish.types: field ObservedEvent.BEFORE_MODEL: ClassVar[ObservedEvent]
+ish.types: field ObservedEvent.BEFORE_TOOL: ClassVar[ObservedEvent]
+ish.types: field ObservedEvent.MODEL_CHUNK: ClassVar[ObservedEvent]
+ish.types: field ObservedEvent.MODEL_ERROR: ClassVar[ObservedEvent]
+ish.types: field ObservedEvent.TOOL_ERROR: ClassVar[ObservedEvent]
+ish.types: field ObserverKind.METRICS: ClassVar[ObserverKind]
+ish.types: field ObserverKind.OTEL_EXPORTER: ClassVar[ObserverKind]
 ish.types: field OpenAiFunction.description: str | None = None
 ish.types: field OpenAiFunction.name: str | None = None
 ish.types: field OpenAiFunction.parameters: Any | None = None
@@ -7961,6 +7805,13 @@ ish.types: field OtlpScalar.int_value: str | None = field(default=None, metadata
 ish.types: field OtlpScalar.string_value: str | None = field(default=None, metadata={'key': 'stringValue'})
 ish.types: field OutputExtractStructuredJsonRequest.content: str | None = None
 ish.types: field OutputExtractStructuredJsonResponse.value: Any | None = None
+ish.types: field OverflowPolicy.BLOCK: ClassVar[OverflowPolicy]
+ish.types: field OverflowPolicy.DROP_NEWEST: ClassVar[OverflowPolicy]
+ish.types: field OverflowPolicy.DROP_OLDEST: ClassVar[OverflowPolicy]
+ish.types: field OverflowPolicy.REJECT: ClassVar[OverflowPolicy]
+ish.types: field ParameterKind.NAMED: ClassVar[ParameterKind]
+ish.types: field ParameterKind.POSITIONAL: ClassVar[ParameterKind]
+ish.types: field ParameterKind.VARIADIC: ClassVar[ParameterKind]
 ish.types: field PendingAction.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field PendingAction.id: str | None = None
 ish.types: field PendingAction.name: str | None = None
@@ -8017,6 +7868,11 @@ ish.types: field PersistenceCreateResponse.sqlite_synchronous: str | None = None
 ish.types: field PersistenceCreateResponse.wal_mode: WalMode | None = None
 ish.types: field PersistenceFlushRequest.handle: str | None = None
 ish.types: field PersistenceFlushResponse.flushed: int | None = None
+ish.types: field PersistenceHook.END_TRACE: ClassVar[PersistenceHook]
+ish.types: field PersistenceHook.GET_SESSION_HISTORY: ClassVar[PersistenceHook]
+ish.types: field PersistenceHook.LOG_SPAN: ClassVar[PersistenceHook]
+ish.types: field PersistenceHook.SAVE_SESSION_MESSAGE: ClassVar[PersistenceHook]
+ish.types: field PersistenceHook.START_TRACE: ClassVar[PersistenceHook]
 ish.types: field PersistenceInfoRequest.handle: str | None = None
 ish.types: field PersistenceInfoResponse.wal_mode: WalMode | None = None
 ish.types: field PersistenceIntentClaimIrreversibleRequest.handle: str | None = None
@@ -8227,6 +8083,9 @@ ish.types: field PlanStep.id: str | None = None
 ish.types: field PlanStep.notes: str | None = None
 ish.types: field PlanStep.status: PlanStepStatus | None = None
 ish.types: field PlanStep.title: str | None = None
+ish.types: field PlanStepStatus.COMPLETED: ClassVar[PlanStepStatus]
+ish.types: field PlanStepStatus.IN_PROGRESS: ClassVar[PlanStepStatus]
+ish.types: field PlanStepStatus.PENDING: ClassVar[PlanStepStatus]
 ish.types: field PlanStepUpdate.description: str | None = None
 ish.types: field PlanStepUpdate.details: str | None = None
 ish.types: field PlanStepUpdate.extra: dict[str, Any] = field(default_factory=dict)
@@ -8243,6 +8102,8 @@ ish.types: field PlanStepsResponse.steps: list[PlanStep] | None = None
 ish.types: field PlanUpdateRequest.handle: str | None = None
 ish.types: field PlanUpdateRequest.steps: list[PlanStepUpdate] | None = None
 ish.types: field PlanUpdateResponse.markdown: str | None = None
+ish.types: field PolicyCallbackAction.AUTHORIZE: ClassVar[PolicyCallbackAction]
+ish.types: field PolicyCallbackAction.SANITIZE: ClassVar[PolicyCallbackAction]
 ish.types: field PolicyDecision.allowed: bool | None = None
 ish.types: field PolicyDecision.reason: str | None = None
 ish.types: field PolicyDecision.sanitized_payload: str | None = None
@@ -8256,6 +8117,10 @@ ish.types: field PromptAssembleRequest.context_block: str | None = None
 ish.types: field PromptAssembleRequest.context_projections: list[ContextBinding] | None = None
 ish.types: field PromptAssembleRequest.subagents: list[SubagentSummary] | None = None
 ish.types: field PromptAssembleResponse.prompt: str | None = None
+ish.types: field ProviderKind.ANTHROPIC: ClassVar[ProviderKind]
+ish.types: field ProviderKind.GEMINI: ClassVar[ProviderKind]
+ish.types: field ProviderKind.OPENAI_CHAT: ClassVar[ProviderKind]
+ish.types: field ProviderKind.OPENAI_RESPONSES: ClassVar[ProviderKind]
 ish.types: field QualityCase.base_passed: bool | None = None
 ish.types: field QualityCase.failure_reasons: list[str] | None = None
 ish.types: field QualityCase.id: str | None = None
@@ -8266,17 +8131,53 @@ ish.types: field QualityCheck.limit: float | None = None
 ish.types: field QualityCheck.name: str | None = None
 ish.types: field QualityCheck.observed: float | None = None
 ish.types: field QualityCheck.passed: bool | None = None
+ish.types: field QuestionType.CHOICE: ClassVar[QuestionType]
+ish.types: field QuestionType.PREDICATE: ClassVar[QuestionType]
+ish.types: field QuestionType.SCORE: ClassVar[QuestionType]
+ish.types: field ReconcileResolution.COMPLETED: ClassVar[ReconcileResolution]
+ish.types: field ReconcileResolution.RETRY: ClassVar[ReconcileResolution]
 ish.types: field RegisterAccessRule.agent_pattern: str | None = None
 ish.types: field RegisterAccessRule.mode: str | None = None
 ish.types: field RegisterAccessRule.source_tool_pattern: str | None = None
 ish.types: field RegisterAccessRule.target_tool_pattern: str | None = None
+ish.types: field RegisterScope.INHERITED: ClassVar[RegisterScope]
+ish.types: field RegisterScope.SOURCE: ClassVar[RegisterScope]
 ish.types: field RemoteAgentRunRequest.api_key: str | None = None
 ish.types: field RemoteAgentRunRequest.prompt: str | None = None
 ish.types: field RemoteAgentRunRequest.timeout: float | None = None
 ish.types: field RemoteAgentRunRequest.url: str | None = None
 ish.types: field RemoteAgentRunResponse.result: Any | None = None
+ish.types: field ResponseOutcome.APPROVAL_REQUIRED: ClassVar[ResponseOutcome]
+ish.types: field ResponseOutcome.BAD_REQUEST: ClassVar[ResponseOutcome]
+ish.types: field ResponseOutcome.CANCELLED: ClassVar[ResponseOutcome]
+ish.types: field ResponseOutcome.HANDLER_TIMEOUT: ClassVar[ResponseOutcome]
+ish.types: field ResponseOutcome.HEALTH: ClassVar[ResponseOutcome]
+ish.types: field ResponseOutcome.INTERNAL_ERROR: ClassVar[ResponseOutcome]
+ish.types: field ResponseOutcome.LOOKUP_ERROR: ClassVar[ResponseOutcome]
+ish.types: field ResponseOutcome.NOT_CONFIGURED: ClassVar[ResponseOutcome]
+ish.types: field ResponseOutcome.NOT_FOUND: ClassVar[ResponseOutcome]
+ish.types: field ResponseOutcome.OK: ClassVar[ResponseOutcome]
+ish.types: field ResponseOutcome.REQUEST_TOO_LARGE: ClassVar[ResponseOutcome]
+ish.types: field ResponseOutcome.RESUME_ERROR: ClassVar[ResponseOutcome]
+ish.types: field ResponseOutcome.SERVER_ERROR: ClassVar[ResponseOutcome]
+ish.types: field ResponseOutcome.TIMEOUT: ClassVar[ResponseOutcome]
+ish.types: field ResponseOutcome.UNAUTHORIZED: ClassVar[ResponseOutcome]
 ish.types: field ResumeClaim.status: str | None = None
 ish.types: field ResumeClaim.updated_at: float | None = None
+ish.types: field ResumeFinishStatus.COMPLETED: ClassVar[ResumeFinishStatus]
+ish.types: field ResumeFinishStatus.UNCERTAIN: ClassVar[ResumeFinishStatus]
+ish.types: field ResumeOutcome.APPROVAL_REQUIRED: ClassVar[ResumeOutcome]
+ish.types: field ResumeOutcome.COMPLETED: ClassVar[ResumeOutcome]
+ish.types: field ResumeOutcome.FAILED: ClassVar[ResumeOutcome]
+ish.types: field ResumeResolution.COMPLETED: ClassVar[ResumeResolution]
+ish.types: field ResumeResolution.RETRY: ClassVar[ResumeResolution]
+ish.types: field RouteAction.APPROVAL_LOOKUP: ClassVar[RouteAction]
+ish.types: field RouteAction.APPROVAL_RESUME: ClassVar[RouteAction]
+ish.types: field RouteAction.EVENTS: ClassVar[RouteAction]
+ish.types: field RouteAction.HEALTH: ClassVar[RouteAction]
+ish.types: field RouteAction.NOT_FOUND: ClassVar[RouteAction]
+ish.types: field RouteAction.RUN: ClassVar[RouteAction]
+ish.types: field RouteAction.STREAM: ClassVar[RouteAction]
 ish.types: field RunAssignment.assignment_id: str | None = None
 ish.types: field RunAssignment.case_: EvalCase | None = field(default=None, metadata={'key': 'case'})
 ish.types: field RunAssignment.extra: dict[str, Any] = field(default_factory=dict)
@@ -8351,6 +8252,9 @@ ish.types: field RunnerTranscriptNewRunMessagesResponse.messages: list[ChatMessa
 ish.types: field SafetyCheck.description: str | None = None
 ish.types: field SafetyCheck.kind: SafetyKind | None = None
 ish.types: field SafetyCheck.passed: bool | None = None
+ish.types: field SafetyKind.NO_EXECUTION_ERROR: ClassVar[SafetyKind]
+ish.types: field SafetyKind.OUTPUT_NOT_CONTAINS: ClassVar[SafetyKind]
+ish.types: field SafetyKind.TOOL_NOT_CALLED: ClassVar[SafetyKind]
 ish.types: field SandboxAssessRequest.capabilities: Any | None = None
 ish.types: field SandboxAssessRequest.profile: Any | None = None
 ish.types: field SandboxAssessResponse.accepted: bool | None = None
@@ -8593,6 +8497,12 @@ ish.types: field SecuritySanitizeResponse.sanitized: str | None = None
 ish.types: field ServerConfigureWebhooksRequest.max_in_flight: int | None = None
 ish.types: field ServerConfigureWebhooksResponse.in_flight: int | None = None
 ish.types: field ServerConfigureWebhooksResponse.max_in_flight: int | None = None
+ish.types: field ServerHandler.APPROVAL_LOOKUP: ClassVar[ServerHandler]
+ish.types: field ServerHandler.APPROVAL_RESUME: ClassVar[ServerHandler]
+ish.types: field ServerHandler.EVENTS: ClassVar[ServerHandler]
+ish.types: field ServerHandler.ON_APPROVAL_REQUIRED: ClassVar[ServerHandler]
+ish.types: field ServerHandler.RUN: ClassVar[ServerHandler]
+ish.types: field ServerHandler.STREAM: ClassVar[ServerHandler]
 ish.types: field ServerJsonBodyRequest.data: Any | None = None
 ish.types: field ServerJsonBodyResponse.body: str | None = None
 ish.types: field ServerJsonBodyResponse.content_type: str | None = None
@@ -8682,6 +8592,12 @@ ish.types: field ServerValidateRequestRequest.transfer_encoding: str | None = No
 ish.types: field ServerValidateRequestResponse.allowed: bool | None = None
 ish.types: field ServerValidateRequestResponse.error: str | None = None
 ish.types: field ServerValidateRequestResponse.status: int | None = None
+ish.types: field SideEffectAction.COMPLETED: ClassVar[SideEffectAction]
+ish.types: field SideEffectAction.EXECUTE: ClassVar[SideEffectAction]
+ish.types: field SideEffectAction.LOOKUP: ClassVar[SideEffectAction]
+ish.types: field SideEffectCapabilityTier.NEITHER: ClassVar[SideEffectCapabilityTier]
+ish.types: field SideEffectCapabilityTier.STABLE_IDEMPOTENCY: ClassVar[SideEffectCapabilityTier]
+ish.types: field SideEffectCapabilityTier.STATUS_LOOKUP: ClassVar[SideEffectCapabilityTier]
 ish.types: field SideEffectIntent.arguments: Any | None = None
 ish.types: field SideEffectIntent.capability_tier: SideEffectCapabilityTier | None = None
 ish.types: field SideEffectIntent.created_at: float | None = None
@@ -8693,6 +8609,12 @@ ish.types: field SideEffectIntent.status: SideEffectStatus | None = None
 ish.types: field SideEffectIntent.step_id: str | None = None
 ish.types: field SideEffectIntent.tool_name: str | None = None
 ish.types: field SideEffectIntent.updated_at: float | None = None
+ish.types: field SideEffectStatus.COMMITTED_INTENT: ClassVar[SideEffectStatus]
+ish.types: field SideEffectStatus.COMPLETED: ClassVar[SideEffectStatus]
+ish.types: field SideEffectStatus.EXECUTED: ClassVar[SideEffectStatus]
+ish.types: field SideEffectStatus.FAILED: ClassVar[SideEffectStatus]
+ish.types: field SideEffectStatus.MANUAL_RECONCILIATION_REQUIRED: ClassVar[SideEffectStatus]
+ish.types: field SideEffectStatus.PENDING_INTENT: ClassVar[SideEffectStatus]
 ish.types: field SignatureParameter.annotation: Any | None = None
 ish.types: field SignatureParameter.default: Any | None = None
 ish.types: field SignatureParameter.default_repr: str | None = None
@@ -8718,6 +8640,8 @@ ish.types: field SkillRecord.content: str | None = None
 ish.types: field SkillRecord.description: str | None = None
 ish.types: field SkillRecord.directory: str | None = None
 ish.types: field SkillRecord.name: str | None = None
+ish.types: field SkillTransition.ACTIVATE: ClassVar[SkillTransition]
+ish.types: field SkillTransition.DEACTIVATE: ClassVar[SkillTransition]
 ish.types: field SkillsActivateRequest.handle: str | None = None
 ish.types: field SkillsActivateRequest.max_active: int | None = None
 ish.types: field SkillsActivateRequest.name: str | None = None
@@ -8815,6 +8739,7 @@ ish.types: field Span.trace_id: str | None = None
 ish.types: field SpanAttribute.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field SpanAttribute.key: str | None = None
 ish.types: field SpanAttribute.value: OtlpScalar | None = None
+ish.types: field SpanState.COMPLETED: ClassVar[SpanState]
 ish.types: field SpanStatus.code: int | None = None
 ish.types: field SpanStatus.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field SqliteDsnParseRequest.dsn: str | None = None
@@ -8826,12 +8751,22 @@ ish.types: field SqlitePathIsMemoryResponse.memory: bool | None = None
 ish.types: field StageViolation.message: str | None = None
 ish.types: field StageViolation.stage: str | None = None
 ish.types: field StageViolation.violation_type: str | None = None
+ish.types: field StateReducer.APPEND: ClassVar[StateReducer]
+ish.types: field StateReducer.MAX: ClassVar[StateReducer]
+ish.types: field StateReducer.MERGE_OBJECT: ClassVar[StateReducer]
+ish.types: field StateReducer.MIN: ClassVar[StateReducer]
+ish.types: field StateReducer.REPLACE: ClassVar[StateReducer]
+ish.types: field StateReducer.SUM: ClassVar[StateReducer]
 ish.types: field StatisticsPercentilesRequest.values: list[float] | None = None
 ish.types: field StatisticsPercentilesResponse.count: int | None = None
 ish.types: field StatisticsPercentilesResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field StatisticsPercentilesResponse.p50: float | None = None
 ish.types: field StatisticsPercentilesResponse.p95: float | None = None
 ish.types: field StatisticsPercentilesResponse.p99: float | None = None
+ish.types: field StepDecision.EXECUTE: ClassVar[StepDecision]
+ish.types: field StepDecision.PENDING_APPROVAL: ClassVar[StepDecision]
+ish.types: field StepDecision.REPLAY: ClassVar[StepDecision]
+ish.types: field StepDecision.UNRESOLVED: ClassVar[StepDecision]
 ish.types: field StepRecord.duration_ms: float | None = None
 ish.types: field StepRecord.error: str | None = None
 ish.types: field StepRecord.input: Any | None = None
@@ -8851,6 +8786,9 @@ ish.types: field StepResultRecord.status: str | None = None
 ish.types: field StepResultRecord.step_key: str | None = None
 ish.types: field StepResultRecord.step_name: str | None = None
 ish.types: field StepResultRecord.workflow_id: str | None = None
+ish.types: field StorageAdapterMethod.CLAIM_WORKFLOW_STEP: ClassVar[StorageAdapterMethod]
+ish.types: field StorageAdapterMethod.GET_STEP_RESULT: ClassVar[StorageAdapterMethod]
+ish.types: field StorageAdapterMethod.SAVE_STEP_RESULT: ClassVar[StorageAdapterMethod]
 ish.types: field StorageCallbackPlanRequest.request: Any | None = None
 ish.types: field StorageCallbackPlanResponse.args: list[Any] | None = None
 ish.types: field StorageCallbackPlanResponse.method: StorageMethod | None = None
@@ -8862,6 +8800,22 @@ ish.types: field StorageDelete.op: str | None = None
 ish.types: field StorageGet.collection: str | None = None
 ish.types: field StorageGet.key: str | None = None
 ish.types: field StorageGet.op: str | None = None
+ish.types: field StorageMethod.CLAIM_WORKFLOW_STEP: ClassVar[StorageMethod]
+ish.types: field StorageMethod.DELETE: ClassVar[StorageMethod]
+ish.types: field StorageMethod.GET: ClassVar[StorageMethod]
+ish.types: field StorageMethod.GET_STEP_RESULT: ClassVar[StorageMethod]
+ish.types: field StorageMethod.PUT: ClassVar[StorageMethod]
+ish.types: field StorageMethod.PUT_IF: ClassVar[StorageMethod]
+ish.types: field StorageMethod.QUERY: ClassVar[StorageMethod]
+ish.types: field StorageMethod.SAVE_STEP_RESULT: ClassVar[StorageMethod]
+ish.types: field StorageMethod.SCAN: ClassVar[StorageMethod]
+ish.types: field StorageOp.DELETE: ClassVar[StorageOp]
+ish.types: field StorageOp.GET: ClassVar[StorageOp]
+ish.types: field StorageOp.PUT: ClassVar[StorageOp]
+ish.types: field StorageOp.PUT_IF: ClassVar[StorageOp]
+ish.types: field StorageOp.QUERY: ClassVar[StorageOp]
+ish.types: field StorageOp.SCAN: ClassVar[StorageOp]
+ish.types: field StorageOp.WORKFLOW_ADAPTER: ClassVar[StorageOp]
 ish.types: field StoragePut.collection: str | None = None
 ish.types: field StoragePut.key: str | None = None
 ish.types: field StoragePut.op: str | None = None
@@ -8879,6 +8833,10 @@ ish.types: field StorageQuery.op: str | None = None
 ish.types: field StorageQuery.order_by: str | None = None
 ish.types: field StorageRecord.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field StorageRecord.revision: int | None = None
+ish.types: field StorageResultKind.ACK: ClassVar[StorageResultKind]
+ish.types: field StorageResultKind.BOOL: ClassVar[StorageResultKind]
+ish.types: field StorageResultKind.RECORDS: ClassVar[StorageResultKind]
+ish.types: field StorageResultKind.RECORD_OR_NULL: ClassVar[StorageResultKind]
 ish.types: field StorageScan.collection: str | None = None
 ish.types: field StorageScan.op: str | None = None
 ish.types: field StorageWorkflowAdapter.arguments: Any | None = None
@@ -8901,6 +8859,8 @@ ish.types: field StoredSideEffectIntent.status: SideEffectStatus | None = None
 ish.types: field StoredSideEffectIntent.step_id: str | None = None
 ish.types: field StoredSideEffectIntent.tool_name: str | None = None
 ish.types: field StoredSideEffectIntent.updated_at: float | None = None
+ish.types: field StreamContentType.APPLICATION_X_NDJSON: ClassVar[StreamContentType]
+ish.types: field StreamContentType.TEXT_EVENT_STREAM: ClassVar[StreamContentType]
 ish.types: field StreamDemandValidateRequest.demand: int | None = None
 ish.types: field StreamDemandValidateResponse.demand: int | None = None
 ish.types: field StreamEvent.data: Any | None = None
@@ -8910,9 +8870,15 @@ ish.types: field StreamEvent.sequence: int | None = None
 ish.types: field StreamEvent.session_id: str | None = None
 ish.types: field StreamEvent.tool_call_id: str | None = None
 ish.types: field StreamEvent.trace_id: str | None = None
+ish.types: field StreamEventSource.AGENT: ClassVar[StreamEventSource]
+ish.types: field StreamEventSource.BUS: ClassVar[StreamEventSource]
+ish.types: field StreamEventSource.ERROR: ClassVar[StreamEventSource]
+ish.types: field StreamEventSource.STREAM_EVENT: ClassVar[StreamEventSource]
 ish.types: field StreamFailure.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field StreamFailure.message: str | None = None
 ish.types: field StreamFailure.type: str | None = None
+ish.types: field StreamFormat.NDJSON: ClassVar[StreamFormat]
+ish.types: field StreamFormat.SSE: ClassVar[StreamFormat]
 ish.types: field SubagentDefinition.description: str | None = None
 ish.types: field SubagentDefinition.instructions: str | None = None
 ish.types: field SubagentDefinition.max_depth: int | None = None
@@ -8935,6 +8901,8 @@ ish.types: field SubagentGuardCheckResponse.chain: list[str] | None = None
 ish.types: field SubagentGuardCheckResponse.depth: int | None = None
 ish.types: field SubagentGuardCheckResponse.max_depth: int | None = None
 ish.types: field SubagentGuardCheckResponse.reason: GuardReason | None = None
+ish.types: field SubagentRunMode.AGENT: ClassVar[SubagentRunMode]
+ish.types: field SubagentRunMode.EXECUTE: ClassVar[SubagentRunMode]
 ish.types: field SubagentRunPlan.accepts_context: bool | None = None
 ish.types: field SubagentRunPlan.name: str | None = None
 ish.types: field SubagentRunPlan.run: SubagentRunMode | None = None
@@ -8985,11 +8953,26 @@ ish.types: field SubagentTool.name: str | None = None
 ish.types: field SubagentTool.parameters: Any | None = None
 ish.types: field SubagentTool.requires_approval: bool | None = None
 ish.types: field SubagentTool.return_direct: bool | None = None
+ish.types: field SubagentToolName.CANCEL_SUBAGENT: ClassVar[SubagentToolName]
+ish.types: field SubagentToolName.CHECK_SUBAGENT: ClassVar[SubagentToolName]
+ish.types: field SubagentToolName.LAUNCH_SUBAGENT: ClassVar[SubagentToolName]
+ish.types: field SubagentToolName.LIST_SUBAGENTS: ClassVar[SubagentToolName]
+ish.types: field SubagentToolName.RECONCILE_SUBAGENT: ClassVar[SubagentToolName]
+ish.types: field SubagentToolName.UPDATE_SUBAGENT: ClassVar[SubagentToolName]
 ish.types: field TagGroup.aggregate: EvalAggregate | None = None
 ish.types: field TagGroup.case_ids: list[str] | None = None
 ish.types: field TagGroup.tag: str | None = None
+ish.types: field TelemetryAction.CLEAR_DIAGNOSTICS: ClassVar[TelemetryAction]
+ish.types: field TelemetryAction.CONFIGURE: ClassVar[TelemetryAction]
+ish.types: field TelemetryAction.DIAGNOSTICS: ClassVar[TelemetryAction]
+ish.types: field TelemetryAction.LATENCY_PERCENTILES: ClassVar[TelemetryAction]
+ish.types: field TelemetryAction.RECORD_DIAGNOSTIC: ClassVar[TelemetryAction]
+ish.types: field TelemetryAction.RECORD_LATENCY: ClassVar[TelemetryAction]
 ish.types: field TelemetryTags.event_class: str | None = None
 ish.types: field TelemetryTags.status: str | None = None
+ish.types: field TerminalStatus.CANCELLED: ClassVar[TerminalStatus]
+ish.types: field TerminalStatus.COMPLETED: ClassVar[TerminalStatus]
+ish.types: field TerminalStatus.FAILED: ClassVar[TerminalStatus]
 ish.types: field ToolAcceptsSecretPathRequest.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field ToolAcceptsSecretPathRequest.path: str | None = None
 ish.types: field ToolAcceptsSecretPathRequest.schema: Any | None = None
@@ -9022,6 +9005,8 @@ ish.types: field ToolDescriptor.skill_catalog_handle: str | None = None
 ish.types: field ToolDescriptor.staged: bool | None = None
 ish.types: field ToolDescriptor.unfold_strategy: UnfoldStrategy | None = None
 ish.types: field ToolDescriptor.unfoldable: bool | None = None
+ish.types: field ToolErrorPolicy.RAISE: ClassVar[ToolErrorPolicy]
+ish.types: field ToolErrorPolicy.REPORT: ClassVar[ToolErrorPolicy]
 ish.types: field ToolExecutionMetadataNormalizeRequest.descriptor: Any | None = None
 ish.types: field ToolExecutionMetadataNormalizeResponse.mutates: bool | None = None
 ish.types: field ToolExecutionMetadataNormalizeResponse.parallel_safe: bool | None = None
@@ -9059,6 +9044,8 @@ ish.types: field ToolSchemaFromSignatureRequest.parameters_schema: Any | None = 
 ish.types: field ToolSchemaFromSignatureResponse.description: str | None = None
 ish.types: field ToolSchemaFromSignatureResponse.name: str | None = None
 ish.types: field ToolSchemaFromSignatureResponse.parameters_schema: Any | None = None
+ish.types: field TopicGrammar.FNMATCH: ClassVar[TopicGrammar]
+ish.types: field TopicGrammar.MQTT: ClassVar[TopicGrammar]
 ish.types: field TraceContext.traceparent: str | None = None
 ish.types: field TraceContext.tracestate: str | None = None
 ish.types: field TraceContextChildRequest.child_span_id: str | None = None
@@ -9098,6 +9085,19 @@ ish.types: field TransactionalSideEffectRunRequest.intent_id: str | None = None
 ish.types: field TransactionalSideEffectRunRequest.registered_handlers: list[str] | None = None
 ish.types: field TransactionalSideEffectRunRequest.step_id: str | None = None
 ish.types: field TransactionalSideEffectRunRequest.tool_name: str | None = None
+ish.types: field UnaryOperator.EXISTS: ClassVar[UnaryOperator]
+ish.types: field UnaryOperator.IS_EMPTY: ClassVar[UnaryOperator]
+ish.types: field UnfoldStrategy.CARTESIAN_PRODUCT: ClassVar[UnfoldStrategy]
+ish.types: field UnfoldStrategy.ZIP: ClassVar[UnfoldStrategy]
+ish.types: field VerificationStatus.INCOMPLETE: ClassVar[VerificationStatus]
+ish.types: field VerificationStatus.NOT_CONFIGURED: ClassVar[VerificationStatus]
+ish.types: field VerificationStatus.PASSED: ClassVar[VerificationStatus]
+ish.types: field WalMode.DISK_SYNC: ClassVar[WalMode]
+ish.types: field WalMode.MEMORY: ClassVar[WalMode]
+ish.types: field WalMode.TIERED: ClassVar[WalMode]
+ish.types: field WalOverflowPolicy.BLOCK: ClassVar[WalOverflowPolicy]
+ish.types: field WalOverflowPolicy.FORCE_FLUSH: ClassVar[WalOverflowPolicy]
+ish.types: field WalOverflowPolicy.REJECT: ClassVar[WalOverflowPolicy]
 ish.types: field WebFetchPageRequest.allow_private_hosts: bool | None = None
 ish.types: field WebFetchPageRequest.max_chars: int | None = None
 ish.types: field WebFetchPageRequest.max_redirects: int | None = None
@@ -9298,6 +9298,88 @@ ish.types: field WorkflowStepKeyResponse.extra: dict[str, Any] = field(default_f
 ish.types: field WorkflowStepKeyResponse.step_key: str | None = None
 ish.types: field WorkflowSummary.step_count: int | None = None
 ish.types: field WorkflowSummary.workflow_id: str | None = None
+ish.types: name A2aDispatchStatus
+ish.types: name AguiEventType
+ish.types: name AguiReceiveStatus
+ish.types: name ArgumentKind
+ish.types: name ArgumentSlot
+ish.types: name BlackboardAction
+ish.types: name BudgetExitPolicy
+ish.types: name CatalogFormat
+ish.types: name CatalogKind
+ish.types: name CompareOperator
+ish.types: name ConditionOperator
+ish.types: name ConnectionMode
+ish.types: name ContextToolName
+ish.types: name CryptoBackend
+ish.types: name DriftPolicy
+ish.types: name EntityType
+ish.types: name GraphRunStatus
+ish.types: name GuardReason
+ish.types: name GuardrailErrorType
+ish.types: name GuardrailStage
+ish.types: name HandlerOperation
+ish.types: name HostEntityType
+ish.types: name HostOptionKind
+ish.types: name HostPrimitiveKind
+ish.types: name HostState
+ish.types: name HostSubject
+ish.types: name JobAction
+ish.types: name JobStatus
+ish.types: name LifecycleEvent
+ish.types: name McpFailureKind
+ish.types: name McpResultActionKind
+ish.types: name McpResultKind
+ish.types: name McpTransportAction
+ish.types: name McpTransportKind
+ish.types: name MessageClass
+ish.types: name ModelArgumentField
+ish.types: name ModelProviderKind
+ish.types: name NodeKind
+ish.types: name ObservedEntityType
+ish.types: name ObservedEvent
+ish.types: name ObserverKind
+ish.types: name OverflowPolicy
+ish.types: name ParameterKind
+ish.types: name PersistenceHook
+ish.types: name PlanStepStatus
+ish.types: name PolicyCallbackAction
+ish.types: name ProviderKind
+ish.types: name QuestionType
+ish.types: name ReconcileResolution
+ish.types: name RegisterScope
+ish.types: name ResponseOutcome
+ish.types: name ResumeFinishStatus
+ish.types: name ResumeOutcome
+ish.types: name ResumeResolution
+ish.types: name RouteAction
+ish.types: name SafetyKind
+ish.types: name ServerHandler
+ish.types: name SideEffectAction
+ish.types: name SideEffectCapabilityTier
+ish.types: name SideEffectStatus
+ish.types: name SkillTransition
+ish.types: name SpanState
+ish.types: name StateReducer
+ish.types: name StepDecision
+ish.types: name StorageAdapterMethod
+ish.types: name StorageMethod
+ish.types: name StorageOp
+ish.types: name StorageResultKind
+ish.types: name StreamContentType
+ish.types: name StreamEventSource
+ish.types: name StreamFormat
+ish.types: name SubagentRunMode
+ish.types: name SubagentToolName
+ish.types: name TelemetryAction
+ish.types: name TerminalStatus
+ish.types: name ToolErrorPolicy
+ish.types: name TopicGrammar
+ish.types: name UnaryOperator
+ish.types: name UnfoldStrategy
+ish.types: name VerificationStatus
+ish.types: name WalMode
+ish.types: name WalOverflowPolicy
 ish: __all__ A2ARouter
 ish: __all__ A2aClearRequest
 ish: __all__ A2aClearResponse

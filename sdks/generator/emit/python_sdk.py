@@ -55,7 +55,7 @@ class Emitter(ClassesMixin):
 
     # ---- types ----
     def types_py(self) -> str:
-        out = [BANNER, "# ruff: noqa\nfrom __future__ import annotations\n\nfrom dataclasses import dataclass, field\nfrom typing import Any\n\n\n"
+        out = [BANNER, "# ruff: noqa\nfrom __future__ import annotations\n\nfrom dataclasses import dataclass, field\nfrom typing import Any, ClassVar\n\n\n"
                "\n"]
         kinds = {"enum": [], "union": [], "struct": []}
         for name in sorted(self.T):
@@ -69,8 +69,13 @@ class Emitter(ClassesMixin):
 
     def enum_py(self, t: dict) -> str:
         seen: set[str] = set()
-        rows = "".join(f"    {constant_name(v['name'], seen)} = {json.dumps(v['value'])}\n" for v in t["values"])
-        return f"\n\nclass {t['name']}(str):\n{docstring(t['doc'] or 'An open string-backed value: any string is carried to Rust, which validates it.', '    ')}\n{rows}"
+        names = [(constant_name(v["name"], seen), v["value"]) for v in t["values"]]
+        n = t["name"]
+        # Each constant is typed as its own class, so `GraphNode(kind=NodeKind.STEP)` type-checks against the `NodeKind | None` member;
+        # it is a `NodeKind` (a `str`), so it serialises to the same JSON string as the plain value.
+        rows = "".join(f"    {name}: ClassVar[{n}]\n" for name, _ in names)
+        values = "".join(f"{n}.{name} = {n}({json.dumps(value)})\n" for name, value in names)
+        return f"\n\nclass {n}(str):\n{docstring(t['doc'] or 'An open string-backed value: any string is carried to Rust, which validates it.', '    ')}\n{rows}\n\n{values}"
 
     def union_py(self, t: dict) -> str:
         return f"\n\nclass {t['name']}:\n{docstring(t['doc'] or 'One of its variants.', '    ')}"

@@ -533,7 +533,7 @@ jobs:
           find . -maxdepth 4 \( -name 'hs_err_pid*.log' -o -name '*.dump*' \) -print -exec head -n 80 {} +
       - name: Export Java package and POM for clean-consumer smoke test
         run: |
-          python -c "import pathlib, shutil; src=pathlib.Path.home()/'.m2/repository/io/github/ish-harness/ish-harness/0.1.7'; dst=pathlib.Path('dist/java-package'); dst.mkdir(parents=True, exist_ok=True); [shutil.copy2(src/name, dst/name) for name in ('ish-harness-0.1.7.jar', 'ish-harness-0.1.7.pom')]"
+          python -c "import pathlib, shutil; src=pathlib.Path.home()/'.m2/repository/io/github/ish-harness/ish-harness/0.1.8'; dst=pathlib.Path('dist/java-package'); dst.mkdir(parents=True, exist_ok=True); [shutil.copy2(src/name, dst/name) for name in ('ish-harness-0.1.8.jar', 'ish-harness-0.1.8.pom')]"
       - uses: actions/upload-artifact@v6
         with:
           name: ish-java-package-${{ matrix.platform }}
@@ -648,6 +648,6 @@ jobs:
           name: ish-managed-sdk-packages-${{ matrix.platform }}
           path: |
             dist/nuget/*.nupkg
-            dist/java-package/ish-harness-0.1.7.jar
+            dist/java-package/ish-harness-0.1.8.jar
           if-no-files-found: error
           retention-days: 7

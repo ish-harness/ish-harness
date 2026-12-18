@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "emit"))
 
 import build  # noqa: E402
 import facade_tests  # noqa: E402
+import typing_tests  # noqa: E402
 import envelope_tests  # noqa: E402
 import native_tests  # noqa: E402
 import csharp as emitter  # noqa: E402
@@ -32,4 +33,5 @@ def render(spec):
     files["tests/GeneratedValueTests.g.cs"] = facade_tests.csharp_values()
     files["tests/GeneratedLibraryLookupTests.g.cs"] = native_tests.csharp(description)
     files["tests/GeneratedEnvelopeTests.g.cs"] = envelope_tests.csharp(description)
+    files["tests/GeneratedTypingTests.g.cs"] = typing_tests.csharp(description)
     return files

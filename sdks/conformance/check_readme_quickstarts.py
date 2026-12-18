@@ -1,24 +1,33 @@
 #!/usr/bin/env python3
-"""Catch README quickstart drift against the published SDK entry points.
+"""Catch README drift against the SDKs: every code block of every published README is checked against the current
+generated SDKs, and so is every SDK name the prose mentions.
 
-Two layers:
+Documents: the root README, ``sdks/README.md``, every ``sdks/*/README.md`` and ``crates/ish-harness/README.md``.
 
-1. Symbol check (no toolchain needed; ``--symbols-only`` runs only this): every Go, C#, Java, Python and TypeScript
-   code block in the root README, ``sdks/README.md`` and the per-SDK READMEs may only name SDK symbols that exist in
-   the API lock of its language (``sdks/generator/api/<lang>.txt``). A snippet that still uses a removed type, method,
-   field, keyword argument or import fails. Names from the language's standard library are listed in ``STDLIB``;
-   names the snippet declares itself are accepted.
-2. Compile check: the six root-README quickstarts are compiled against the current SDKs.
-3. Block check (every block of every document above, in every language): a TypeScript, Go, C# and Java block is
-   compiled against the current SDK, so a wrong constructor form or keyword argument fails; a Python block is run
-   against a scripted OpenAI-compatible endpoint (``OPENAI_BASE_URL``), so it constructs and runs offline. A block is a
-   whole program or a fragment; a fragment defines the context it needs, except the names the checker supplies: Go
-   ``client`` (an ``ish.IshClient``), C# ``ish`` (a ``IshClient``) and ``request`` (an ``AgentRunRequest``).
-   ``--blocks-only`` runs layer 3 alone, ``--lang python`` (or ts, go, csharp, java) narrows it.
+1. Symbol check (no toolchain needed; ``--symbols-only`` runs only this): every Go, C#, Java, Python and TypeScript code
+   block may only name SDK symbols that exist in the API lock of its language (``sdks/generator/api/<lang>.txt``). A
+   snippet that still uses a removed type, method, field, keyword argument or import fails. Names from the language's
+   standard library are listed in ``STDLIB``; names the snippet declares itself are accepted. The same holds for the prose:
+   a name in backticks that looks like an SDK name (``open_storage_connector``, ``HttpAgentAdapter``) must be a name some SDK
+   lock, the C ABI, the error catalogue or the repository itself declares.
+2. README quickstarts: the six root-README quickstarts keep the entry points the SDK sources declare.
+3. Block check (every block of every document, in every language), strict:
+     Python      pyright, then run against a scripted OpenAI-compatible endpoint (``OPENAI_BASE_URL``)
+     TypeScript  ``tsc`` under the SDK's strict tsconfig
+     Go          ``go build`` and ``go vet``
+     C#          ``dotnet build -warnaserror``
+     Java        ``javac -Xlint:all -Werror``
+     Rust        ``cargo clippy -D warnings`` (each block is an example of the ``ish-harness`` crate)
+     C           ``cc -Wall -Wextra -Werror``
+   A block is a whole program or a fragment; a fragment defines the context it needs, except the names the checker
+   supplies: Go ``client`` (an ``ish.IshClient``), C# ``ish`` (a ``IshClient``) and ``request`` (an ``AgentRunRequest``).
+   A shell block that runs SDK code (``python -c "..."``) is checked as a Python block.
+   ``--blocks-only`` runs layer 3 alone, ``--lang python`` (or ts, go, csharp, java, rust, c) narrows it.
 """
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import atexit
 import json
 import os
 import re
@@ -30,20 +39,25 @@ import threading
 
 ROOT = Path(__file__).resolve().parents[2]
 README = ROOT / "README.md"
+DOC_ROOT = ROOT  # where the documents are read from (--docs-root reads another tree, to check an older revision of them)
 API_LOCKS = ROOT / "sdks/generator/api"
-SNIPPET_DOCS = (
-    "README.md",
-    "sdks/README.md",
-    "sdks/go/README.md",
-    "sdks/csharp/README.md",
-    "sdks/java/README.md",
-    "sdks/python/README.md",
-    "sdks/typescript/README.md",
-)
+
+
+def snippet_docs() -> tuple[str, ...]:
+    """The published READMEs whose code is checked: the root, the SDK overview, every SDK directory's and the Rust crate's."""
+    sdks = sorted(path.relative_to(ROOT).as_posix() for path in (ROOT / "sdks").glob("*/README.md"))
+    return ("README.md", "sdks/README.md", *sdks, "crates/ish-harness/README.md")
+
+
+SNIPPET_DOCS = snippet_docs()
 FENCE_LANGUAGE = {
     "go": "go", "csharp": "csharp", "cs": "csharp", "c#": "csharp", "java": "java",
     "python": "python", "py": "python", "typescript": "typescript", "ts": "typescript",
+    "rust": "rust", "rs": "rust", "c": "c",
 }
+# The languages whose blocks the toolchain-free symbol layer reads (Rust and C blocks are only compiled).
+SYMBOL_LANGUAGES = ("go", "csharp", "java", "python", "typescript")
+SHELL_FENCES = {"bash", "sh", "shell", "console", "zsh"}
 # Standard-library and language names a snippet may use without an SDK declaration. Members reached through one of
 # these (``fmt.Println``, ``Console.WriteLine``, ``asyncio.run``) are not checked.
 STDLIB = {
@@ -230,15 +244,164 @@ def code_blocks(text: str) -> list[tuple[str, int, str]]:
         language = FENCE_LANGUAGE.get(match.group(1).strip().lower())
         if language:
             blocks.append((language, text.count("\n", 0, match.start()) + 1, match.group(2)))
-    return blocks
+    blocks += [("python", line, program) for line, program in shell_python_blocks(text)]
+    return sorted(blocks, key=lambda block: block[1])
+
+
+def shell_python_blocks(text: str) -> list[tuple[int, str]]:
+    """(line, program) of every ``python -c "..."`` (also ``python3``, ``uv run python``) inside a shell block: SDK code that
+    a README runs from the shell is checked like a Python block."""
+    found = []
+    for match in re.finditer(r"^```([^\n`]*)\n([\s\S]*?)^```", text, re.MULTILINE):
+        if match.group(1).strip().lower() not in SHELL_FENCES:
+            continue
+        body_line = text.count("\n", 0, match.start(2)) + 1
+        for command in re.finditer(r"\bpython3?\s+-c\s+(?:\"((?:\\.|[^\"\\])*)\"|'([^']*)')", match.group(2)):
+            program = command.group(1) if command.group(1) is not None else command.group(2)
+            program = re.sub(r'\\(["$`\\])', r"\1", program) if command.group(1) is not None else program
+            line = body_line + match.group(2).count("\n", 0, command.start())
+            found.append((line, program))
+    return found
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Prose: the SDK names a README mentions in backticks, and every table that sets the SDKs side by side.
+# ---------------------------------------------------------------------------------------------------------------
+
+TABLE_LANGUAGES = {"python": "python", "typescript": "typescript", "go": "go", "c#": "csharp", "csharp": "csharp",
+                   "java": "java", "rust": "rust"}
+
+# Names a README may use that no SDK declares: another language's or the platform's own names, the spelling patterns
+# the host-ergonomics table describes, and the placeholders of the documentation.
+PROSE_ALLOWED = {
+    # patterns and placeholders
+    "snake_case", "camelCase", "PascalCase", "getX", "withX", "XRequest", "name_async", "NameAsync", "nameAsync",
+    "AttachAsync", "CreateAsync", "x86_64", "ish_core", "libish_core", "try_from", "TryFrom",
+    # standard-library and platform names of the SDK languages
+    "Harness", "Some", "None", "Number", "Self", "Optional", "Cleaner", "Drop", "Promise", "Option", "Result", "Future",
+    "CompletableFuture", "CompletionStage", "ValueTask", "BigInteger", "FinalizationRegistry", "AddCleanup",
+    "UnicodeEncodeError", "InnerException", "getCause", "AutoCloseable", "IAsyncDisposable", "IDisposable",
+    "AsyncDisposable", "ExecutionException", "ThreadPool", "JsonElement", "JsonNode", "RuntimeException",
+    "StackOverflowError", "NativeLibrary", "OpenAI", "OpenAPI", "JSONRPC", "MacOS", "WebAssembly", "PyPI",
+    "GitHub", "OpenTelemetry", "SQLite", "WebSocket", "TypeScript", "JavaScript", "PostgreSQL", "DataFrame",
+    # the C ABI history lists operations and options that no longer exist, by design, and the table of the callback payloads
+    # names JSON value kinds rather than members
+    "blocking_call_in_async_context", "connector_query", "connector_scan", "normalized_arguments", "string_or_null",
+}
+
+
+def table_rows(text: str) -> list[tuple[int, int, list[str]]]:
+    """(table, line, cells) of every row of every Markdown table outside code blocks, separator rows left out."""
+    rows = []
+    in_code = False
+    table = 0
+    for number, line in enumerate(text.splitlines(), 1):
+        if line.startswith("```"):
+            in_code = not in_code
+        if in_code or not line.startswith("|"):
+            table += 1
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if all(re.fullmatch(r":?-{2,}:?", cell) for cell in cells):
+            continue
+        rows.append((table, number, cells))
+    return rows
+
+
+def named_languages(cell: str) -> set[str]:
+    """The SDK languages a table cell names: "Python", "C# and Java", "Python, TypeScript, Go"."""
+    words = re.split(r"\s*(?:,|\band\b|/)\s*", cell.strip().strip("`*").lower())
+    found = {TABLE_LANGUAGES[word] for word in words if word in TABLE_LANGUAGES}
+    return found if found and len(found) == len([word for word in words if word]) else set()
+
+
+def name_tokens(span: str, single_words: bool = False) -> list[str]:
+    """The identifiers of an inline code span that read as SDK names: snake_case, camelCase and PascalCase of two words or more."""
+    found = []
+    for token in re.findall(r"[A-Za-z_][A-Za-z0-9_]*", span):
+        bare = token.strip("_")
+        if len(bare) < 4 or re.fullmatch(r"[A-Z0-9_]+", token) or token in PROSE_ALLOWED:
+            continue
+        if ("_" in bare and re.search(r"[a-z]", bare)) or re.search(r"[a-z][A-Z]", bare) or re.fullmatch(r"(?:[A-Z][a-z0-9]+){2,}", bare):
+            found.append(token)
+        elif single_words and re.fullmatch(r"[A-Z][a-z]{3,}", token):
+            found.append(token)
+    return found
+
+
+def words(text: str) -> set[str]:
+    return set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", text))
+
+
+def prose_vocabularies() -> tuple[dict[str, set[str]], set[str]]:
+    """(the names of each SDK's API lock, the names any SDK, the C ABI, the error catalogue or the repository's tooling declares)."""
+    per_language = {name: words((API_LOCKS / f"{name}.txt").read_text(encoding="utf-8"))
+                    for name in ("python", "typescript", "go", "csharp", "java", "rust")}
+    everything: set[str] = set().union(*per_language.values())
+    everything |= words((ROOT / "sdks/c/abi/operations.json").read_text(encoding="utf-8"))
+    everything |= words((ROOT / "sdks/c/include/ish.h").read_text(encoding="utf-8"))
+    everything |= words((ROOT / "sdks/generator/describe/api.json").read_text(encoding="utf-8"))
+    tracked = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard"], cwd=ROOT, text=True, capture_output=True).stdout.splitlines()
+    for name in tracked:
+        everything |= words(name.replace("-", "_"))
+        if name.endswith(".toml"):
+            everything |= words((ROOT / name).read_text(encoding="utf-8", errors="replace").replace("-", "_"))
+        if name.endswith((".py", ".json", ".txt", ".toml", ".cs", ".rs", ".go", ".java", ".ts", ".h", ".c")) and not name.startswith(
+                ("sdks/generator/api/", "sdks/generator/describe/", "sdks/conformance/tests/test_readme_quickstarts_gate.py",
+                 "sdks/conformance/check_readme_quickstarts.py")) and (ROOT / name).stat().st_size < 4_000_000:
+            everything |= words((ROOT / name).read_text(encoding="utf-8", errors="replace"))
+    return per_language, everything
+
+
+def declared(token: str, everything: set[str]) -> bool:
+    """A name is declared when some source spells it; a name with a leading underscore is a suffix (`_with_tools`)."""
+    if token in everything:
+        return True
+    return token.startswith("_") and any(word.endswith(token) for word in everything)
+
+
+def check_prose(docs: tuple[str, ...] = SNIPPET_DOCS, doc_root: Path | None = None) -> list[str]:
+    """Every SDK name in backticks must exist in some SDK, the ABI, the error catalogue or the repository's tooling; every name
+    in a table row or column that belongs to one language must exist in that language's API lock."""
+    per_language, everything = prose_vocabularies()
+    errors = []
+    for relative in docs:
+        text = ((doc_root or DOC_ROOT) / relative).read_text(encoding="utf-8")
+        prose = re.sub(r"^```[^\n]*\n[\s\S]*?^```", lambda m: "\n" * m.group(0).count("\n"), text, flags=re.MULTILINE)
+        for number, line in enumerate(prose.splitlines(), 1):
+            if line.startswith("|"):
+                continue
+            for span in re.findall(r"`([^`\n]+)`", line):
+                for token in name_tokens(span):
+                    if not declared(token, everything):
+                        errors.append(f"{relative}:{number}: `{token}` is not declared by any SDK, the C ABI or the repository")
+        rows = table_rows(prose)
+        header_languages: dict[int, set[str]] = {}
+        current = -1
+        for table, number, cells in rows:
+            if table != current:
+                current = table
+                header_languages = {index: named_languages(cell) for index, cell in enumerate(cells) if index and named_languages(cell)}
+            row_languages = named_languages(cells[0]) if cells else set()
+            for index, cell in enumerate(cells):
+                languages = row_languages if (index and row_languages) else header_languages.get(index, set())
+                for span in re.findall(r"`([^`\n]+)`", cell):
+                    for token in name_tokens(span, single_words=bool(languages)):
+                        if languages and not any(token in per_language[language] for language in languages):
+                            errors.append(f"{relative}:{number}: `{token}` is not in the API lock of {', '.join(sorted(languages))}")
+                        elif not languages and not declared(token, everything):
+                            errors.append(f"{relative}:{number}: `{token}` is not declared by any SDK, the C ABI or the repository")
+    return errors
 
 
 def check_readme_symbols(docs: tuple[str, ...] = SNIPPET_DOCS) -> list[str]:
-    vocabularies = {language: lock_vocabulary(language) for language in set(FENCE_LANGUAGE.values())}
+    vocabularies = {language: lock_vocabulary(language) for language in SYMBOL_LANGUAGES}
     python_exports = python_module_exports((API_LOCKS / "python.txt").read_text(encoding="utf-8"))
     errors = []
     for relative in docs:
-        for language, line, code in code_blocks((ROOT / relative).read_text(encoding="utf-8")):
+        for language, line, code in code_blocks((DOC_ROOT / relative).read_text(encoding="utf-8")):
+            if language not in vocabularies:
+                continue
             for problem in check_snippet(code, language, vocabularies[language], python_exports):
                 errors.append(f"{relative}:{line} ({language}): {problem}")
     return errors
@@ -376,15 +539,15 @@ def compile_java_quickstart(snippet: str) -> None:
 # Layer 3: every block of every document, compiled (TypeScript, Go, C#, Java) or run offline (Python).
 # ---------------------------------------------------------------------------------------------------------------
 
-BLOCK_LANGUAGES = ("python", "typescript", "go", "csharp", "java")
-BLOCK_LANGUAGE_ALIASES = {"ts": "typescript", "cs": "csharp"}
+BLOCK_LANGUAGES = ("python", "typescript", "go", "csharp", "java", "rust", "c")
+BLOCK_LANGUAGE_ALIASES = {"ts": "typescript", "cs": "csharp", "rs": "rust"}
 BLOCK_TIMEOUT_SECONDS = 90
 
 
 def all_blocks(language: str) -> list[tuple[str, int, str]]:
     """(document, starting line, code) of every block of `language` in the checked documents."""
     return [(relative, line, code) for relative in SNIPPET_DOCS
-            for block_language, line, code in code_blocks((ROOT / relative).read_text(encoding="utf-8"))
+            for block_language, line, code in code_blocks((DOC_ROOT / relative).read_text(encoding="utf-8"))
             if block_language == language]
 
 
@@ -462,7 +625,62 @@ exec(compile(open(sys.argv[1], encoding="utf-8").read(), sys.argv[1], "exec"), {
 """
 
 
+PYRIGHT_VERSION = "1.1.414"
+
+
+def pyright_command() -> list[str]:
+    """A pyright to type-check the Python blocks with: the one on the path or importable, else one installed into a
+    throwaway virtual environment (the CI job that runs this check has Python, Node and network)."""
+    if shutil.which("pyright"):
+        return ["pyright"]
+    probe = subprocess.run([sys.executable, "-m", "pyright", "--version"], capture_output=True, text=True)
+    if probe.returncode == 0:
+        return [sys.executable, "-m", "pyright"]
+    environment = Path(tempfile.mkdtemp(prefix="ish-readme-pyright-"))
+    atexit.register(shutil.rmtree, environment, ignore_errors=True)
+    subprocess.run([sys.executable, "-m", "venv", str(environment)], check=True, capture_output=True)
+    binary = environment / ("Scripts" if os.name == "nt" else "bin")
+    subprocess.run([str(binary / "python"), "-m", "pip", "install", "--quiet", f"pyright=={PYRIGHT_VERSION}"],
+                   check=True, capture_output=True)
+    return [str(binary / "python"), "-m", "pyright"]
+
+
+def pyright_blocks(blocks: list[tuple[str, int, str]]) -> list[str]:
+    """Type-check every Python block as a consumer of the SDK would (the SDK ships ``py.typed``)."""
+    if not blocks:
+        return []
+    errors = []
+    with tempfile.TemporaryDirectory() as scratch:
+        directory = Path(scratch)
+        names = {}
+        for index, (relative, line, code) in enumerate(blocks):
+            (directory / f"block{index}.py").write_text(code, encoding="utf-8")
+            names[f"block{index}.py"] = f"{relative}:{line}"
+        (directory / "pyrightconfig.json").write_text(json.dumps({
+            "include": ["."], "extraPaths": [str(ROOT / "sdks/python/src")], "typeCheckingMode": "standard",
+            "reportMissingModuleSource": False, "pythonVersion": "3.11",
+            "reportUnusedCallResult": False, "reportUnusedVariable": False, "reportUnusedImport": False,
+        }), encoding="utf-8")
+        done = subprocess.run([*pyright_command(), "--outputjson"], cwd=directory, text=True, capture_output=True)
+        try:
+            report = json.loads(done.stdout)
+        except json.JSONDecodeError:
+            return [f"pyright did not run: {(done.stdout + done.stderr)[-600:]}"]
+        for diagnostic in report.get("generalDiagnostics", []):
+            if diagnostic.get("severity") != "error":
+                continue
+            where = names.get(Path(diagnostic["file"]).name, diagnostic["file"])
+            row = diagnostic["range"]["start"]["line"]
+            errors.append(f"{where} (python, pyright, block line {row + 1}): {diagnostic['message'].splitlines()[0]}")
+    return errors
+
+
 def run_python_blocks(blocks: list[tuple[str, int, str]]) -> list[str]:
+    errors = pyright_blocks(blocks)
+    return errors + run_python_programs(blocks)
+
+
+def run_python_programs(blocks: list[tuple[str, int, str]]) -> list[str]:
     server, base_url = scripted_model_server()
     library = native_library()
     errors = []
@@ -552,6 +770,9 @@ def compile_go_blocks(blocks: list[tuple[str, int, str]]) -> None:
             (directory / "block.go").write_text(source, encoding="utf-8")
             done = run_tool(["go", "build", "-o", os.devnull, f"./tests/readme_blocks/block{index}"],
                             cwd=ROOT / "sdks/go", text=True, capture_output=True)
+            if done.returncode == 0:
+                done = run_tool(["go", "vet", f"./tests/readme_blocks/block{index}"],
+                                cwd=ROOT / "sdks/go", text=True, capture_output=True)
             if done.returncode != 0:
                 errors.append(f"{relative}:{line} (go): " + "\n    ".join((done.stdout + done.stderr).strip().splitlines()[:6]))
     finally:
@@ -572,7 +793,10 @@ def csharp_source(index: int, code: str) -> str:
         context += "        var request = new AgentRunRequest { UserPrompt = \"go\" };\n"
     header = ["using System;", "using System.Threading;", "using System.Threading.Tasks;", "using Ish.Harness;"]
     header += [use for use in usings if use not in header]
-    return ("#pragma warning disable\n" + "\n".join(header)
+    # A fragment is wrapped in a method, which makes a few warnings that the fragment's reader never sees: an unused
+    # local (CS0219, CS0168), a method without `await` (CS1998) and an unused local function (CS8321). Every other warning is
+    # an error of the block.
+    return ("#pragma warning disable CS0219, CS0168, CS1998, CS8321\n" + "\n".join(header)
             + f"\n\ninternal static class ReadmeBlock{index}\n{{\n    internal static async Task CompileOnly()\n    {{\n"
             + context + "\n".join("        " + line for line in body.splitlines()) + "\n    }\n}\n")
 
@@ -584,7 +808,7 @@ def compile_csharp_blocks(blocks: list[tuple[str, int, str]]) -> None:
             source = ROOT / f"sdks/csharp/tests/ReadmeBlock{index}.cs"
             source.write_text(csharp_source(index, code), encoding="utf-8")
             written.append(source)
-        done = run_tool(["dotnet", "build", "tests/Ish.Harness.Tests.csproj", "--nologo", "-v", "q"],
+        done = run_tool(["dotnet", "build", "tests/Ish.Harness.Tests.csproj", "--nologo", "-v", "q", "-warnaserror"],
                         cwd=ROOT / "sdks/csharp", text=True, capture_output=True)
     finally:
         for source in written:
@@ -608,22 +832,99 @@ def java_source(index: int, code: str) -> str:
 
 
 def compile_java_blocks(blocks: list[tuple[str, int, str]]) -> None:
-    directory = ROOT / "sdks/java/src/test/java/io/github/ishharness"
+    """Build the SDK with Maven, then compile every block with ``javac -Xlint:all -Werror`` against its classes."""
+    java = ROOT / "sdks/java"
+    done = run_tool(["mvn", "-q", "-U", "compile"], cwd=java, text=True, capture_output=True)
+    if done.returncode != 0:
+        _fail([(done.stdout + done.stderr)[-2000:]], "java")
+    classpath_file = Path(tempfile.mkdtemp(prefix="ish-readme-java-")) / "classpath.txt"
+    atexit.register(shutil.rmtree, classpath_file.parent, ignore_errors=True)
+    done = run_tool(["mvn", "-q", "dependency:build-classpath", f"-Dmdep.outputFile={classpath_file}"],
+                    cwd=java, text=True, capture_output=True)
+    if done.returncode != 0:
+        _fail([(done.stdout + done.stderr)[-2000:]], "java")
+    classpath = os.pathsep.join([str(java / "target/classes"), classpath_file.read_text(encoding="utf-8").strip()])
+    sources = classpath_file.parent / "src"
+    sources.mkdir()
+    files = []
+    for index, (_relative, _line, code) in enumerate(blocks):
+        source = sources / f"ReadmeBlock{index}.java"
+        source.write_text(java_source(index, code), encoding="utf-8")
+        files.append(str(source))
+    errors = []
+    if files:
+        done = run_tool(["javac", "-Xlint:all", "-Werror", "-proc:none", "-cp", classpath, "-d", str(classpath_file.parent / "out"), *files],
+                        text=True, capture_output=True)
+        if done.returncode != 0:
+            where = {f"ReadmeBlock{index}.java": f"{relative}:{line}" for index, (relative, line, _) in enumerate(blocks)}
+            errors = sorted({re.sub(r".*?(ReadmeBlock\d+\.java):(\d+):", lambda m: where[m.group(1)] + f" (generated line {m.group(2)}):", row)
+                             for row in done.stderr.splitlines() if re.search(r"ReadmeBlock\d+\.java:\d+: (error|warning)", row)})
+            errors = errors or [done.stderr[-2000:]]
+    _fail(errors, "java")
+
+
+RUST_CRATE = "crates/ish-harness"
+
+
+def rust_source(code: str) -> str:
+    """A Rust block is a program (it has ``fn main``) or a fragment of statements, which runs in a ``main`` of its own."""
+    if re.search(r"\bfn\s+main\s*\(", code):
+        return code
+    return ("#![allow(unused_variables)]\nuse ish_harness::*;\n\nfn main() -> Result<(), Box<dyn std::error::Error>> {\n"
+            + "\n".join("    " + line for line in code.splitlines()) + "\n    Ok(())\n}\n")
+
+
+def compile_rust_blocks(blocks: list[tuple[str, int, str]]) -> None:
+    """Every block is an example of the ``ish-harness`` crate, built by clippy with warnings denied."""
+    if not blocks:
+        return
+    examples = ROOT / RUST_CRATE / "examples"
+    created = not examples.exists()
+    examples.mkdir(exist_ok=True)
     written = []
     try:
         for index, (_relative, _line, code) in enumerate(blocks):
-            source = directory / f"ReadmeBlock{index}.java"
-            source.write_text(java_source(index, code), encoding="utf-8")
+            source = examples / f"__readme_block_{index}.rs"
+            if source.exists():
+                raise ValueError(f"refusing to overwrite existing Rust example: {source}")
+            source.write_text(rust_source(code), encoding="utf-8")
             written.append(source)
-        done = run_tool(["mvn", "-q", "-U", "test-compile"], cwd=ROOT / "sdks/java", text=True, capture_output=True)
+        done = run_tool(["cargo", "clippy", "-p", "ish-harness", "--examples", "--locked", "--message-format", "short",
+                         "--", "-D", "warnings"], cwd=ROOT, text=True, capture_output=True)
     finally:
         for source in written:
             source.unlink(missing_ok=True)
+        if created:
+            try:
+                examples.rmdir()
+            except OSError:
+                pass
     if done.returncode != 0:
-        where = {f"ReadmeBlock{index}.java": f"{relative}:{line}" for index, (relative, line, _) in enumerate(blocks)}
-        errors = sorted({re.sub(r".*?(ReadmeBlock\d+\.java):\[(\d+),\d+\]", lambda m: where[m.group(1)] + f" (generated line {m.group(2)})", row)
-                         for row in (done.stdout + done.stderr).splitlines() if "ERROR" in row and "ReadmeBlock" in row})
-        _fail(errors or [(done.stdout + done.stderr)[-2000:]], "java")
+        where = {f"__readme_block_{index}.rs": f"{relative}:{line}" for index, (relative, line, _) in enumerate(blocks)}
+        rows = [re.sub(r"^.*?(__readme_block_\d+\.rs):(\d+):\d+:", lambda m: where[m.group(1)] + f" (generated line {m.group(2)}):", row)
+                for row in done.stderr.splitlines() if "__readme_block_" in row]
+        _fail(sorted(set(rows)) or [done.stderr[-2000:]], "rust")
+
+
+def c_source(code: str) -> str:
+    if re.search(r"\bint\s+main\s*\(", code):
+        return code
+    return ('#include "ish.h"\n#include <stdio.h>\n\nint main(void) {\n' + "\n".join("    " + line for line in code.splitlines())
+            + "\n    return 0;\n}\n")
+
+
+def compile_c_blocks(blocks: list[tuple[str, int, str]]) -> None:
+    """Every C block compiles against ``sdks/c/include/ish.h`` with ``-Wall -Wextra -Werror``."""
+    errors = []
+    with tempfile.TemporaryDirectory() as scratch:
+        for index, (relative, line, code) in enumerate(blocks):
+            source = Path(scratch) / f"block{index}.c"
+            source.write_text(c_source(code), encoding="utf-8")
+            done = run_tool(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only", "-I", str(ROOT / "sdks/c/include"), str(source)],
+                            text=True, capture_output=True)
+            if done.returncode != 0:
+                errors.append(f"{relative}:{line} (c): " + "\n    ".join(done.stderr.strip().splitlines()[:6]))
+    _fail(errors, "c")
 
 
 BLOCK_CHECKS = {
@@ -632,6 +933,8 @@ BLOCK_CHECKS = {
     "go": compile_go_blocks,
     "csharp": compile_csharp_blocks,
     "java": compile_java_blocks,
+    "rust": compile_rust_blocks,
+    "c": compile_c_blocks,
 }
 
 
@@ -647,11 +950,18 @@ def check_blocks(languages: tuple[str, ...]) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    global DOC_ROOT
+    if "--docs-root" in argv:
+        DOC_ROOT = Path(argv[argv.index("--docs-root") + 1]).resolve()
     symbol_errors = check_readme_symbols()
     if symbol_errors:
         raise ValueError("README snippets use symbols absent from the API locks (sdks/generator/api/*.txt):\n  "
                          + "\n  ".join(symbol_errors))
     print(f"PASS: README code blocks use only symbols in the API locks ({len(SNIPPET_DOCS)} documents)")
+    prose_errors = check_prose()
+    if prose_errors:
+        raise ValueError("README prose names things no SDK declares:\n  " + "\n  ".join(prose_errors))
+    print(f"PASS: every SDK name in the README prose, and every name in a per-language table cell, is declared ({len(SNIPPET_DOCS)} documents)")
     if "--symbols-only" in argv:
         return 0
     languages = BLOCK_LANGUAGES

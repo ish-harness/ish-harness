@@ -649,7 +649,16 @@ def rust_values() -> str:
             "    let handle = client.context_create(ContextCreateRequest::default()).unwrap().handle;\n"
             "    client.context_set(ContextSetRequest { handle: handle.clone(), key: Some(\"k\".into()), value: Some(serde_json::json!(150.0)), ..Default::default() }).unwrap();\n"
             "    let value = client.context_get(ContextGetRequest { handle, key: Some(\"k\".into()) }).unwrap().entry.unwrap().value.unwrap();\n"
-            "    assert!(value.is_f64() && value.as_f64() == Some(150.0), \"{value}\");\n    client.close().unwrap();\n}\n")
+            "    assert!(value.is_f64() && value.as_f64() == Some(150.0), \"{value}\");\n    client.close().unwrap();\n}\n\n"
+            "fn decode_task(text: &str) -> Result<ToolDescriptor, Error> {\n    Ok(serde_json::from_str(text)?)\n}\n\n"
+            "#[test]\nfn a_json_error_converts_to_the_error_with_question_mark() {\n"
+            "    let decoded = decode_task(\"{\\\"name\\\": \\\"t\\\"}\").unwrap();\n"
+            "    assert_eq!(decoded.name.as_deref(), Some(\"t\"));\n"
+            "    let wrong_shape = decode_task(\"{\\\"name\\\": 3}\").unwrap_err();\n"
+            "    assert_eq!(wrong_shape.code(), Some(\"decode_failed\"));\n"
+            "    let malformed = decode_task(\"{\").unwrap_err();\n"
+            "    assert_eq!(malformed.code(), Some(\"decode_failed\"));\n"
+            "    assert!(std::error::Error::source(&malformed).is_some());\n}\n")
 
 
 def java_native() -> str:

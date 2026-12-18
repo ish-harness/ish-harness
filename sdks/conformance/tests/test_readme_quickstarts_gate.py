@@ -75,3 +75,40 @@ def test_strings_comments_and_declarations_are_ignored() -> None:
 def test_code_blocks_only_take_checked_languages() -> None:
     text = "```sh\nish.Gone()\n```\n\n```go\nish.NewClient(\"\")\n```\n"
     assert [(language, line) for language, line, _ in load().code_blocks(text)] == [("go", 5)]
+
+
+def test_repository_prose_passes() -> None:
+    assert load().check_prose() == []
+
+
+def prose(tmp_path: Path, text: str) -> list[str]:
+    (tmp_path / "doc.md").write_text(text, encoding="utf-8")
+    return load().check_prose(("doc.md",), tmp_path)
+
+
+def test_a_removed_name_in_prose_fails(tmp_path: Path) -> None:
+    assert any("open_storage_connector" in p for p in prose(tmp_path, "Use `open_storage_connector` to open one.\n"))
+    assert prose(tmp_path, "Use `open_persistence_connector` to open one.\n") == []
+
+
+def test_a_name_in_another_languages_table_cell_fails(tmp_path: Path) -> None:
+    table = "| Concern | Python | Go | Rust |\n| --- | --- | --- | --- |\n| Errors | `IshError` | `Error` | `{rust}` |\n"
+    assert any("`IshError` is not in the API lock of rust" in p for p in prose(tmp_path, table.format(rust="IshError")))
+    assert prose(tmp_path, table.format(rust="Error")) == []
+    rows = "| Language | Constructor |\n| --- | --- |\n| Go | `{go}` |\n| Rust | `{rust}` |\n"
+    assert any("CreateControlPlaneServer" in p for p in prose(tmp_path, rows.format(go="ish.CreateControlPlaneServer(client, request)", rust="ControlPlaneServer")))
+    assert any("`Workflow` is not in the API lock of rust" in p for p in prose(tmp_path, rows.format(go="ControlPlaneServer", rust="Workflow")))
+    assert prose(tmp_path, rows.format(go="ControlPlaneServer", rust="DurableWorkflow")) == []
+
+
+def test_shell_blocks_that_run_sdk_code_are_python_blocks() -> None:
+    text = 'Run:\n\n```bash\nuv run python -c "import ish; ish.crypto_info()"\npip install ish-harness\n```\n'
+    assert [(language, code) for language, _line, code in load().code_blocks(text)] == [("python", "import ish; ish.crypto_info()")]
+
+
+def test_rust_and_c_fragments_are_wrapped_to_compile() -> None:
+    gate = load()
+    assert "fn main()" in gate.rust_source('let client = IshClient::open(ClientOptions::default())?;')
+    assert gate.rust_source("fn main() {}\n") == "fn main() {}\n"
+    assert "int main(void)" in gate.c_source('char *out = ish_ffi_call("x", "{}");\nish_ffi_free(out);')
+    assert [language for language, _line, _code in gate.code_blocks("```rust\nfn main() {}\n```\n\n```c\nint main(void) { return 0; }\n```\n")] == ["rust", "c"]
