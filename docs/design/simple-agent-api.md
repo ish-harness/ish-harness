@@ -903,12 +903,16 @@ every call passes as required members (rule 20); `Graph.build()` is internal, be
 `validate()` build the graph in Rust (rule 18); the Rust tour imports `EvalCase` and prints `generate`'s response with
 `{:?}` like every other response.
 
-### 6.13 Review round 5
+### 6.13 Review rounds 5 and 6: GO
 
 A fresh full pass confirmed every round-4 suggestion and found one blocking item: `Evaluation.case_id` still took a
 parameter named `input`, the Python builtin 6.9 had removed from `Decisions.decide`. It is `case_id(text, …)` now, and
 a scan of every public parameter found no other builtin name. Both suggestions are applied: the before/after list says
 `Fleet` takes `subagents`, and the Go tour elides the element type in the `Subagents` literal (rule 25).
+
+Round 6, a further fresh full pass, confirmed all three and gave a GO with no blocking items. Its two prose
+suggestions are applied: section 8 states the Go 1.26 minimum instead of a `Ptr[T]` helper, and sections 9 and 10 no
+longer describe the request API as public (D7).
 
 ## 7. What the Rust core adds or changes
 
@@ -944,7 +948,7 @@ that every SDK runs. `glue.json` stays empty.
 | Handle-typed members (`x-ish-handle`) | `Agent.context`, `Agent.skills`, and every request member carrying a handle | `constructor_handle_fields` already maps `persistence_handle` to `persistence` |
 | `Tool`, `AsyncTool`, `Subagent`, `AsyncSubagent` value types (rule 6) | `describe/runtime.json` `agent_handlers` | `ToolHandler.blocking` / `asynchronous`, `HostTool` |
 | Facade names (6.3) | `facades.json` keys | |
-| Go `Ptr[T]` | Go runtime template | |
+| Go 1.26 minimum (`new(x)`, `errors.AsType`; rule 26) | `go.mod` template | `ish.Ptr` is not generated |
 
 Gates and tests:
 
@@ -974,7 +978,7 @@ Gates and tests:
 | per-run override | `AgentRunRequest` (unchanged name, aliases removed) |
 | stream | `AgentStream` (unchanged) |
 | client | none (rule 1) |
-| low-level | `AgentHandlers`, `HostTool`, `ToolDescriptor`, `ToolHandler` (unchanged, documented as advanced) |
+| low-level | none public: `AgentHandlers`, `HostTool`, `ToolDescriptor`, `ToolHandler` and `client.agent_run` are internal (D7, rule 8); the kernels and conformance runners use them |
 
 ## 10. Migration and versioning
 
@@ -986,9 +990,9 @@ low-level client methods keep their shape. The full list of what changes is in
 
 | Repository | Impact | Size today |
 |---|---|---|
-| `ish-examples` | Every example moves to the new surface; the six languages keep producing identical output. A few examples keep showing the request API as the advanced form. | 61 of 65 source files at `origin/main` use the request API, and most use facades |
-| `ish-harness.github.io` | Quick starts, agents, tools, context, memory, skills and sandbox guides change; a new "Request API" page keeps the current material; the API reference regenerates. | 36 docs pages mention the request API |
-| `ish-code` | Its agent loop can keep `client.agent_run`; its facade calls and docs examples move to the new forms. | 3 files use the agent request API |
+| `ish-examples` | Every example moves to the new surface; the six languages keep producing identical output. No example keeps the request API: it is not public (D7). | 61 of 65 source files at `origin/main` use the request API, and most use facades |
+| `ish-harness.github.io` | Quick starts, agents, tools, context, memory, skills and sandbox guides change; the request-API material is removed (D7); the API reference regenerates. | 36 docs pages mention the request API |
+| `ish-code` | Its agent loop moves from `client.agent_run` to `Agent` (D7: the request API is not public); its facade calls and docs examples move to the new forms. | 3 files use the agent request API |
 | `ish-benchmarks` | Adapters return to roughly the 0.1.0 length: `Agent(...)`, `Tool(fn.__name__, doc, {p: "string" for p in params}, ...)`, `context=Context()`. Tool schemas stay byte-identical, so parity is unaffected. The change happens only after the 0.1.8 runs finish. | 18 files in the 0.1.8 port |
 
 The release gate is unchanged: `verify_siblings.py` with `ish-examples`, the docs site and `ish-code` synced to 0.2.0 must
