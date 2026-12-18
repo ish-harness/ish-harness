@@ -39,12 +39,12 @@ What happens to the 600 methods and constructors of the 55 classes (section 5):
 |---|---|
 | Classes | 41 public after rule 24 and 6.10 (`EvalRun` added; `BoundedMailbox` and `DurableMailbox` merge into `Mailbox`, `McpToolSet` into `McpClient`; `AsyncJobStore`, `HttpServerPolicy` and `BM25Index` become internal), plus the 10 internal helper classes of rule 9 |
 | Constructors | 29 from 0.1.8 plus `SideEffect`, `Fleet`, `HttpServer`, `Model` (rows added at their classes): every one is a value built from its members (rule 19), required members positional (rule 4); `attach`/`borrow` (32) and the 5 of stateless classes go |
-| Operation methods that stay public | 279: 75 with no required member, 120 with 1, 36 with 2, 4 with 3, plus 44 merged or reshaped in the review rounds (6.10, 6.11); 53 made required by the audit (rule 20); optional members are keyword arguments (rule 16) and `cancellation` is keyword-only (rule 23) |
+| Operation methods that stay public | 278: 73 with no required member, 119 with 1, 38 with 2, 4 with 3, plus 44 merged or reshaped in the review rounds (6.10–6.12); 55 made required by the audit and the review (rule 20); optional members are keyword arguments (rule 16) and `cancellation` is keyword-only (rule 23) |
 | … of which return a single-member result bare | 132 |
 | … of which are static (rule 17) | 21 |
 | … of which are renamed (`get_`, `_text`, `to_`, merged `_with_engine`, rule 24, rename review 6.9) | 49 |
 | Methods without a request (`close`, properties, stream pulls) | 51 |
-| Internal (helper classes, claim protocols, diagnostics, normalisers, rule 24 plumbing, second places of one operation, agent-tool dispatch, review rounds 2 and 3) | 163 |
+| Internal (helper classes, claim protocols, diagnostics, normalisers, rule 24 plumbing, second places of one operation, agent-tool dispatch, review rounds 2–4) | 164 |
 | `agent_tools`, replaced by an `Agent` member | 8 (and `CodeEvaluator.agent_tools`, removed) |
 | Removed (`attach`, `borrow`, `handle_id`, `opened`, `with_engine`, `close` of stateless classes) | 81 |
 
@@ -553,13 +553,13 @@ holds no state and the method is called on the class (rule 17);
 | `EventBus.inbox(request: EventsInboxRequest) -> EventsInboxResponse` | `EventBus.inbox(agent: str, **options: Unpack[types.EventsInboxRequest]) -> list[types.BusEvent]` | required by audit, 1 positional, bare result |
 | `EventBus.matches_topic(request: EventsMatchesTopicRequest) -> EventsMatchesTopicResponse` | `EventBus.matches_topic(topic: str, pattern: str) -> bool` | required by audit, 2 positional, bare result |
 | `EventBus.poll(request: EventsPollRequest, cancellation: Cancellation \| None=None) -> EventsPollResponse` | `EventBus.poll(subscription: str, *, cancellation: Cancellation \| None = None, **options: Unpack[types.EventsPollRequest]) -> types.EventsPollResponse` | required by audit, 1 positional |
-| `EventBus.publish(request: EventsPublishRequest) -> EventsPublishResponse` | `EventBus.publish(topic: str, **options: Unpack[types.EventsPublishRequest]) -> types.EventsPublishResponse` | required by audit, 1 positional |
+| `EventBus.publish(request: EventsPublishRequest) -> EventsPublishResponse` | `EventBus.publish(topic: str, payload: Any, **options: Unpack[types.EventsPublishRequest]) -> types.EventsPublishResponse` | required by audit, 2 positional |
 | `EventBus.publish_batch(request: EventsPublishBatchRequest) -> EventsPublishBatchResponse` | `EventBus.publish_batch(events: list[types.EventDraft], **options: Unpack[types.EventsPublishBatchRequest]) -> types.EventsPublishBatchResponse` | 1 positional |
 | `EventBus.record_callback_failure(request: EventsCallbackFailureRequest) -> None` | — | internal |
 | `EventBus.record_failure(request: EventsRecordFailureRequest) -> None` | — | internal |
 | `EventBus.register_callback(request: EventsCallbackRegisterRequest) -> EventsCallbackRegisterResponse` | `EventBus.register_callback(callback_id: str, **options: Unpack[types.EventsCallbackRegisterRequest]) -> str` | 1 positional, bare result |
 | `EventBus.run_tool(request: EventsToolActionRequest) -> EventsToolActionResponse` | — | internal |
-| `EventBus.subscribe(request: EventsSubscribeRequest) -> EventsSubscribeResponse` | `EventBus.subscribe(**options: Unpack[types.EventsSubscribeRequest]) -> str \| None` | no request object, bare result |
+| `EventBus.subscribe(request: EventsSubscribeRequest) -> EventsSubscribeResponse` | `EventBus.subscribe(pattern: str) -> str \| None` | required by audit, 1 positional, bare result |
 | `EventBus.topic_grammar() -> TopicGrammar \| None` | `EventBus.topic_grammar() -> types.TopicGrammar \| None` | unchanged |
 | `EventBus.unregister_callback(request: EventsCallbackUnregisterRequest) -> EventsCallbackUnregisterResponse` | `EventBus.unregister_callback(registration_id: str) -> bool` | 1 positional, bare result |
 | `EventBus.unsubscribe(request: EventsUnsubscribeRequest) -> EventsUnsubscribeResponse` | `EventBus.unsubscribe(subscription: str) -> bool` | required by audit, 1 positional, bare result |
@@ -879,7 +879,7 @@ holds no state and the method is called on the class (rule 17);
 | `Sandbox.resolve(request: SandboxResolveRequest) -> SandboxResolveResponse` | `Sandbox.resolve(path: str) -> str` | 1 positional, bare result |
 | `Sandbox.root_dir() -> str \| None` | `Sandbox.root_dir() -> str \| None` | unchanged |
 | `Sandbox.run_wasi_module(request: SandboxWasmExecuteRequest) -> SandboxWasmExecuteResponse` | `Sandbox.run_wasi_module(module: bytes, **options: Unpack[types.SandboxWasmExecuteRequest]) -> types.SandboxWasmExecuteResponse` | 1 positional |
-| `Sandbox.write_file(request: SandboxWriteFileRequest) -> SandboxWriteFileResponse` | `Sandbox.write_file(path: str, **options: Unpack[types.SandboxWriteFileRequest]) -> str` | 1 positional, bare result |
+| `Sandbox.write_file(request: SandboxWriteFileRequest) -> SandboxWriteFileResponse` | `Sandbox.write_file(path: str, content: str) -> str` | required by audit, 2 positional, bare result |
 
 ### `Scratchpad`
 
@@ -1009,7 +1009,7 @@ holds no state and the method is called on the class (rule 17);
 | `WorkflowGraphBuilder.add_edge(request: WorkflowGraphAddEdgeRequest) -> WorkflowGraphAddEdgeResponse` | `Graph.add_edge(source: str, target: str) -> int` | 2 positional, bare result |
 | `WorkflowGraphBuilder.add_node(request: WorkflowGraphAddNodeRequest) -> WorkflowGraphAddNodeResponse` | `Graph.add_node(name: str, function: Callable, **options: Unpack[types.GraphNode]) -> int` | functions, no wrappers (rule 12) |
 | `WorkflowGraphBuilder.add_parallel(request: WorkflowGraphAddParallelRequest) -> None` | `Graph.add_parallel(source: str, targets: list[str]) -> None` | 2 positional |
-| `WorkflowGraphBuilder.build(request: WorkflowGraphBuildRequest) -> WorkflowGraphBuildResponse` | `Graph.build() -> types.WorkflowGraphBuildResponse` | no request object |
+| `WorkflowGraphBuilder.build(request: WorkflowGraphBuildRequest) -> WorkflowGraphBuildResponse` | — | internal: `run_graph(graph)` and `validate()` build it (rule 18) |
 | `WorkflowGraphBuilder.close() -> None` | `Graph.close() -> None` | renamed class |
 | `WorkflowGraphBuilder.configure(request: WorkflowGraphConfigureRequest) -> None` | `Graph.configure(**options: Unpack[types.WorkflowGraphConfigureRequest]) -> None` | no request object |
 | `WorkflowGraphBuilder.handle_id() -> str` | — | removed: plumbing |

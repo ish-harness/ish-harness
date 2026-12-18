@@ -895,6 +895,14 @@ Suggestions accepted: `Skills.activate_stateless`, `activation_transition`, `att
 alike (a cheap shared handle, which an async function must own). The generated list now also has the constructors that
 had no 0.1.8 creator (`SideEffect`, `Fleet`, `HttpServer`) and the new classes `EvalRun`, `Model` and `Trace`.
 
+### 6.12 Review round 4: GO
+
+Every round-3 item was resolved, and the reviewer gave a GO with no blocking items. Its suggestions are applied:
+`Sandbox.write_file(path, content)`, `EventBus.publish(topic, payload)` and `EventBus.subscribe(pattern)` take what
+every call passes as required members (rule 20); `Graph.build()` is internal, because `run_graph(graph)` and
+`validate()` build the graph in Rust (rule 18); the Rust tour imports `EvalCase` and prints `generate`'s response with
+`{:?}` like every other response.
+
 ## 7. What the Rust core adds or changes
 
 All of it is in `crates/ish-core` and its published schemas; the generator only reads it.
@@ -1014,7 +1022,7 @@ stable after it as 0.1.0 was.
 | D15 | Optional members as named arguments (rule 16)? | **Yes.** |
 | D16 | Static stateless classes (rule 17), plain values joining directly (rule 18)? | **Yes to both.** |
 | D17 | Rules 19–26? | **All**, including Go 1.26 as the Go SDK's minimum version. |
-| D18 | Required-member audit (6.8), review rounds (6.9–6.11), rule 27 | Applied; reviewed with Gemini 4 Hydrogen until it gave a GO (6.9–6.11). |
+| D18 | Required-member audit (6.8), review rounds (6.9–6.12), rule 27 | Applied; reviewed by an independent reviewer model, four rounds, until it gave a GO (6.12). |
 
 The earlier Q2 (how far renames go) is replaced by D10, and Q7 (detecting the object short form of tool parameters) by
 D12, which removes the object short form.

@@ -823,7 +823,7 @@ public final class Tour {
 ```rust
 //! Every public symbol of the proposed ish API in one program (Rust).
 use ish_harness::errors::Error;
-use ish_harness::types::{A2aMessage, AgentRunRequest, AguiEventType, DecisionQuestion, PlanStepUpdate, SecuritySanitizeRequest,
+use ish_harness::types::{A2aMessage, AgentRunRequest, AguiEventType, DecisionQuestion, EvalCase, PlanStepUpdate, SecuritySanitizeRequest,
                          SideEffectCapabilityTier};
 use ish_harness::{
     A2aRouter, AcpServer, Agent, AgentRunResponse, AgentStream, AgentsMd, AguiEvent, AguiStream, ApprovalSession,
@@ -880,7 +880,7 @@ async fn main() -> Result<(), Error> {
     println!("{}", agent.run_async("Fetch https://example.com and summarise it.").await?.content);
 
     let _precise = Agent::new().model_config(ModelConfig::new().provider(ProviderKind::OPENAI_RESPONSES).name("gpt-5").timeout(180.0));
-    println!("{}", Model::new("openai:gpt-4o").generate("Say hello.")?);
+    println!("{:?}", Model::new("openai:gpt-4o").generate("Say hello.")?);
     println!("{:?}", RemoteAgent::new().url("https://agents.example.com/a2a").run("Summarise today's tickets.")?);
 
     // ---- 3. State the agent reads and writes --------------------------------------------
