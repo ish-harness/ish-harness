@@ -14,11 +14,11 @@ internal list (rule 9) is the first cut from section 6.5 and is the owner's to c
 
 | Area | 0.1.8 | Proposed |
 |---|---|---|
-| Top-level names | 1,375 exports (506 requests, 486 responses, 52 errors, the rest classes and enums) | about 60: `Agent`, `Tool`, `AsyncTool`, `Subagent`, `AsyncSubagent`, `Model`, `Trace`, the public facades, `Cancellation`, `AgentStream`, `AgentRunResponse`, `StreamEvent`, `ModelConfig`, `ProviderKind`; no `IshClient`, no `ClientOptions` |
+| Top-level names | 1,375 exports (506 requests, 486 responses, 52 errors, the rest classes and enums) | 52: `Agent`, `Tool`, `AsyncTool`, `Subagent`, `AsyncSubagent`, `Model`, `Trace`, the public facades, `Cancellation`, `AgentStream`, `AgentRunResponse`, `StreamEvent`, `ModelConfig`, `ProviderKind`; no `IshClient`, no `ClientOptions` |
 | Request, response and data types | 1,220 types, exported at the top level | the same 1,220 in `ish.types` (shown as `types.X` below) |
 | Errors | 52 at the top level | the same in `ish.errors` |
 | `IshClient`, `ClientOptions` | `open`, `close`, `is_closed`, `abi_version`, 5 entry points (`agent_run`, `open_http_server`, …) and 477 operation methods; `ClientOptions.native_library` | removed: there is no client (rule 1) |
-| Facades and runtime classes | 55 classes (52 facades, `AgentStream`, `AgentHttpServer`, `AsyncDelegationFleet`) | 45 public classes, plus `Agent`, `Tool`, `AsyncTool`, `Subagent`, `AsyncSubagent`, `Model`, `Trace`; 7 classes are static-only (rule 17) |
+| Facades and runtime classes | 55 classes (52 facades, `AgentStream`, `AgentHttpServer`, `AsyncDelegationFleet`) | 40 public classes, plus `Agent`, `Tool`, `AsyncTool`, `Subagent`, `AsyncSubagent`, `Model`, `Trace`; 6 classes are static-only (rule 17) |
 | Low-level agent API | `AgentRunRequest`, `AgentHandlers`, `HostTool`, `HostWorkflow`, `HostSubagent`, `ToolDescriptor`, `client.agent_run` | `AgentRunRequest` stays as the per-run override, in `types`; the rest is internal |
 | Handler types | `ToolHandler`, `ModelHandler`, `StreamHandler`, `LifecycleHandler`, `PolicyCheckHandler`, `PolicyDecisionHandler`, `StorageHandler`, `StorageCloseHandler`, each with `blocking` / `asynchronous` | internal: plain functions everywhere |
 
@@ -26,24 +26,26 @@ Where the 485 `IshClient` methods go (section 6):
 
 | Destination | Count |
 |---|---|
-| Moved to an existing facade method | 317 |
+| Moved to a method of a public class | 291 |
 | Moved to a new or renamed home (`Agent`, `Fleet`, `HttpServer`, `Trace`, `McpClient.call`, `Model.generate`) | 17 |
 | Entry points that become constructors (`agent_run`, `agent_stream`, `open_async_fleet`, `open_http_server`, `open_persistence_connector`) | 5 |
-| Internal | 144 |
+| Internal | 170 |
 | Removed with the client (`close`, `is_closed`; `open` is a class method, listed in section 3) | 2 |
 
 What happens to the 600 methods and constructors of the 55 classes (section 5):
 
 | Change | Count |
 |---|---|
-| Constructors | 69 (the 6 of stateless classes go: rule 17) |
-| Operation methods that stay public (optional members as keyword arguments, rule 16; 37 static, rule 17) | 312: 161 with no required member, 109 with 1, 35 with 2, 5 with 3, 2 with 4 |
-| … of which return a single-member result bare | 164 |
-| … of which are renamed (`get_`, `_text`, `to_`, merged `_with_engine`) | 26 |
-| Methods without a request (`close`, properties, stream pulls) | 64 |
-| Internal (helper facades, claim protocols, diagnostics, normalisers) | 87 |
+| Classes | 40 public after rule 24 (`BoundedMailbox` and `DurableMailbox` merge into `Mailbox`, `McpToolSet` into `McpClient`; `AsyncJobStore`, `HttpServerPolicy` and `BM25Index` become internal), plus the 10 internal helper classes of rule 9 |
+| Constructors | 65: every one is a value built from its members (rule 19); the 5 of stateless classes go (rule 17) |
+| Operation methods that stay public | 288: 148 with no required member, 103 with 1, 31 with 2, 5 with 3, 1 with 4; optional members are keyword arguments (rule 16) and `cancellation` is keyword-only (rule 23) |
+| … of which return a single-member result bare | 150 |
+| … of which are static (rule 17) | 27 |
+| … of which are renamed (`get_`, `_text`, `to_`, merged `_with_engine`, rule 24) | 28 |
+| Methods without a request (`close`, properties, stream pulls) | 62 |
+| Internal (helper classes, claim protocols, diagnostics, normalisers, rule 24 plumbing) | 122 |
 | `agent_tools`, replaced by an `Agent` member | 9 |
-| Removed (`handle_id`, `opened`, `with_engine`: objects are passed, not ids; `close` of stateless classes) | 53 |
+| Removed (`handle_id`, `opened`, `with_engine`, `close` of stateless classes) | 49 |
 
 ## 1. Agent
 
@@ -122,7 +124,7 @@ owns no handles and no state, and isolates nothing, because every handle is proc
 
 Renames (rule 11): `ContextStore` → `Context`, `MemoryStore` → `Memory`, `SkillCatalog` → `Skills`, `PersistenceStore` →
 `Persistence`, `PermissionsManager` → `Permissions`, `GuardrailChecker` → `Guardrail`, `A2ARouter` → `A2aRouter`,
-`ACPServer` → `AcpServer`, `AGUIEvent` → `AguiEvent`, `AGUIStream` → `AguiStream`, `BM25Index` → `Bm25Index`,
+`ACPServer` → `AcpServer`, `AGUIEvent` → `AguiEvent`, `AGUIStream` → `AguiStream`, `BoundedMailbox` and `DurableMailbox` → `Mailbox`, `McpToolSet` → `McpClient` (rule 24),
 `OTelInterceptor` → `Otel`, `DataPlanePolicy` → `DataPolicy`, `DurableWorkflow` → `Workflow`, `WorkflowGraphBuilder` →
 `Graph`, `MetricsInterceptor` → `Metrics`, `AgentsMdMemory` → `AgentsMd`, `ApprovalResumeSession` → `ApprovalSession`,
 `TransactionalSideEffect` → `SideEffect`, `EvaluationClient` → `Evaluation`, `SecurityClient` → `Security`,
@@ -132,7 +134,7 @@ Internal (rule 9): `SubagentSupport`, `PromptAssembler`, `PromptCache`, `ToolDef
 `ContextCompactor`, `RunnerRegisters`, `RunnerCheckpointStore`, `ModelProviders`, `ProgressiveContext`.
 
 How to read a row: "N positional" means N required request members became parameters; "no request object" means none did;
-`**options: Unpack[types.X]` means the optional members of `X` are keyword arguments (rule 16); "static" means the class
+`**options: Unpack[types.X]` means the optional members of `X` are keyword arguments (rule 16), and `*` marks the keyword-only `cancellation` (rule 23); `from_` is the escaped keyword `from`; "static" means the class
 holds no state and the method is called on the class (rule 17);
 "bare result" means the response had one member and the method returns it; "—" means the method is not public any more.
 `Callable` is a plain function: `(arguments, cancellation) -> result` for tools and engines.
@@ -152,7 +154,7 @@ holds no state and the method is called on the class (rule 17);
 | `A2ARouter.limits(request: A2aLimitsRequest) -> A2aLimitsResponse` | `A2aRouter.limits() -> types.A2aLimitsResponse` | no request object |
 | `A2ARouter.register_endpoint(request: A2aEndpointRegisterRequest) -> A2aEndpointRegisterResponse` | `A2aRouter.register_endpoint(name: str, **options: Unpack[types.A2aEndpointRegisterRequest]) -> bool` | 1 positional, bare result |
 | `A2ARouter.route_message(request: A2aMessageRouteRequest) -> A2aMessageRouteResponse` | `A2aRouter.route_message(message: types.A2aMessage) -> types.A2aMessageRouteResponse` | 1 positional |
-| `A2ARouter.send(request: A2aMessageSendRequest, handlers: dict[str, ToolHandler], cancellation: Cancellation \| None=None) -> A2aMessageSendResponse` | `A2aRouter.send(message: types.A2aMessage, tools: list[Tool], cancellation: Cancellation \| None=None, **options: Unpack[types.A2aMessageSendRequest]) -> types.A2aMessageSendResponse` | functions, no wrappers, 1 positional |
+| `A2ARouter.send(request: A2aMessageSendRequest, handlers: dict[str, ToolHandler], cancellation: Cancellation \| None=None) -> A2aMessageSendResponse` | `A2aRouter.send(message: types.A2aMessage, tools: list[Tool], *, cancellation: Cancellation \| None = None, **options: Unpack[types.A2aMessageSendRequest]) -> types.A2aMessageSendResponse` | functions, no wrappers, 1 positional |
 | `A2ARouter.stats(request: A2aStatsRequest) -> A2aStatsResponse` | `A2aRouter.stats() -> types.A2aStatsResponse` | no request object |
 | `A2ARouter.unregister_endpoint(request: A2aEndpointUnregisterRequest) -> A2aEndpointUnregisterResponse` | `A2aRouter.unregister_endpoint(name: str) -> bool` | 1 positional, bare result |
 
@@ -166,7 +168,7 @@ holds no state and the method is called on the class (rule 17);
 | `ACPServer.complete_turn(request: AcpCompleteTurnRequest) -> AcpCompleteTurnResponse` | `AcpServer.complete_turn(response: Any, **options: Unpack[types.AcpCompleteTurnRequest]) -> types.AcpCompleteTurnResponse` | 1 positional |
 | `ACPServer.handle_id() -> str` | — | removed: plumbing |
 | `ACPServer.handle_rpc(request: AcpHandleRpcRequest) -> AcpHandleRpcResponse` | `AcpServer.handle_rpc(**options: Unpack[types.AcpHandleRpcRequest]) -> types.AcpHandleRpcResponse` | no request object |
-| `ACPServer.serve_rpc(request: AcpServeRpcRequest, handlers: dict[str, ToolHandler], cancellation: Cancellation \| None=None) -> AcpServeRpcResponse` | `AcpServer.serve_rpc(request: str, tools: list[Tool], cancellation: Cancellation \| None=None, **options: Unpack[types.AcpServeRpcRequest]) -> Any` | functions, no wrappers, 1 positional, bare result |
+| `ACPServer.serve_rpc(request: AcpServeRpcRequest, handlers: dict[str, ToolHandler], cancellation: Cancellation \| None=None) -> AcpServeRpcResponse` | `AcpServer.serve_rpc(request: str, tools: list[Tool], *, cancellation: Cancellation \| None = None, **options: Unpack[types.AcpServeRpcRequest]) -> Any` | functions, no wrappers, 1 positional, bare result |
 | `ACPServer.session_status(request: AcpSessionStatusRequest) -> AcpSessionStatusResponse` | `AcpServer.session_status(**options: Unpack[types.AcpSessionStatusRequest]) -> str \| None` | no request object, bare result |
 
 ### `AGUIEvent` → `AguiEvent`
@@ -255,44 +257,44 @@ holds no state and the method is called on the class (rule 17);
 | `AsyncDelegationFleet.tool_action(request: AsyncFleetToolActionRequest) -> AsyncFleetToolActionResponse` | — | internal |
 | `AsyncDelegationFleet.tool_definitions(request: AsyncFleetToolDefinitionsRequest) -> AsyncFleetToolDefinitionsResponse` | — | internal |
 
-### `AsyncJobStore`
+### `AsyncJobStore` (internal)
 
 | Before (0.1.8) | After (proposed) | Change |
 |---|---|---|
-| `AsyncJobStore.create(client: IshClient, request: AsyncJobsCreateRequest) -> AsyncJobStore` | `AsyncJobStore(**options: Unpack[types.AsyncJobsCreateRequest])` | constructor |
-| `AsyncJobStore.attach(client: IshClient, handle: str) -> AsyncJobStore` | `AsyncJobStore.attach(handle: str) -> AsyncJobStore` | constructor |
-| `AsyncJobStore.callback_result(request: AsyncJobsCallbackResultRequest) -> AsyncJobsCallbackResultResponse` | `AsyncJobStore.callback_result(job_id: str, **options: Unpack[types.AsyncJobsCallbackResultRequest]) -> types.AsyncJobsCallbackResultResponse` | 1 positional |
-| `AsyncJobStore.cancel(request: AsyncJobsCancelRequest) -> AsyncJobsCancelResponse` | `AsyncJobStore.cancel(**options: Unpack[types.AsyncJobsCancelRequest]) -> types.AsyncJob \| None` | no request object, bare result |
-| `AsyncJobStore.cancel_claimed(request: AsyncJobsCancelClaimedRequest) -> AsyncJobsCancelClaimedResponse` | — | internal |
-| `AsyncJobStore.claim(request: AsyncJobsClaimRequest) -> AsyncJobsClaimResponse` | `AsyncJobStore.claim(worker_id: str, lease_seconds: float) -> Any \| None` | 2 positional, bare result |
-| `AsyncJobStore.close() -> None` | `AsyncJobStore.close() -> None` | unchanged |
-| `AsyncJobStore.complete(request: AsyncJobsCompleteRequest) -> AsyncJobsCompleteResponse` | `AsyncJobStore.complete(**options: Unpack[types.AsyncJobsCompleteRequest]) -> types.AsyncJob \| None` | no request object, bare result |
-| `AsyncJobStore.complete_claimed(request: AsyncJobsCompleteClaimedRequest) -> AsyncJobsCompleteClaimedResponse` | — | internal |
-| `AsyncJobStore.fail(request: AsyncJobsFailRequest) -> AsyncJobsFailResponse` | `AsyncJobStore.fail(**options: Unpack[types.AsyncJobsFailRequest]) -> types.AsyncJob \| None` | no request object, bare result |
-| `AsyncJobStore.fail_claimed(request: AsyncJobsFailClaimedRequest) -> AsyncJobsFailClaimedResponse` | — | internal |
-| `AsyncJobStore.get(request: AsyncJobsGetRequest) -> AsyncJobsGetResponse` | `AsyncJobStore.get(**options: Unpack[types.AsyncJobsGetRequest]) -> types.AsyncJob \| None` | no request object, bare result |
-| `AsyncJobStore.handle_id() -> str` | — | removed: plumbing |
-| `AsyncJobStore.launch(request: AsyncJobsLaunchRequest) -> AsyncJobsLaunchResponse` | `AsyncJobStore.launch(**options: Unpack[types.AsyncJobsLaunchRequest]) -> types.AsyncJob \| None` | no request object, bare result |
-| `AsyncJobStore.list(request: AsyncJobsListRequest) -> AsyncJobsListResponse` | `AsyncJobStore.list() -> list[types.AsyncJob]` | no request object, bare result |
-| `AsyncJobStore.reconcile(request: AsyncJobsReconcileRequest) -> AsyncJobsReconcileResponse` | — | internal |
-| `AsyncJobStore.release_claim(request: AsyncJobsReleaseRequest) -> AsyncJobsReleaseResponse` | — | internal |
-| `AsyncJobStore.renew(request: AsyncJobsRenewRequest) -> AsyncJobsRenewResponse` | — | internal |
-| `AsyncJobStore.tool_action(request: AsyncJobsToolActionRequest) -> AsyncJobsToolActionResponse` | `AsyncJobStore.tool_action(tool_name: types.SubagentToolName, arguments: Any, **options: Unpack[types.AsyncJobsToolActionRequest]) -> types.AsyncJobsToolActionResponse` | 2 positional |
-| `AsyncJobStore.update(request: AsyncJobsUpdateRequest) -> AsyncJobsUpdateResponse` | `AsyncJobStore.update(**options: Unpack[types.AsyncJobsUpdateRequest]) -> types.AsyncJob \| None` | no request object, bare result |
-| `AsyncJobStore.update_claimed(request: AsyncJobsUpdateClaimedRequest) -> AsyncJobsUpdateClaimedResponse` | — | internal |
+| `AsyncJobStore.create(client: IshClient, request: AsyncJobsCreateRequest) -> AsyncJobStore` | — | internal (helper facade) |
+| `AsyncJobStore.attach(client: IshClient, handle: str) -> AsyncJobStore` | — | internal (helper facade) |
+| `AsyncJobStore.callback_result(request: AsyncJobsCallbackResultRequest) -> AsyncJobsCallbackResultResponse` | — | internal (helper facade) |
+| `AsyncJobStore.cancel(request: AsyncJobsCancelRequest) -> AsyncJobsCancelResponse` | — | internal (helper facade) |
+| `AsyncJobStore.cancel_claimed(request: AsyncJobsCancelClaimedRequest) -> AsyncJobsCancelClaimedResponse` | — | internal (helper facade) |
+| `AsyncJobStore.claim(request: AsyncJobsClaimRequest) -> AsyncJobsClaimResponse` | — | internal (helper facade) |
+| `AsyncJobStore.close() -> None` | — | internal (helper facade) |
+| `AsyncJobStore.complete(request: AsyncJobsCompleteRequest) -> AsyncJobsCompleteResponse` | — | internal (helper facade) |
+| `AsyncJobStore.complete_claimed(request: AsyncJobsCompleteClaimedRequest) -> AsyncJobsCompleteClaimedResponse` | — | internal (helper facade) |
+| `AsyncJobStore.fail(request: AsyncJobsFailRequest) -> AsyncJobsFailResponse` | — | internal (helper facade) |
+| `AsyncJobStore.fail_claimed(request: AsyncJobsFailClaimedRequest) -> AsyncJobsFailClaimedResponse` | — | internal (helper facade) |
+| `AsyncJobStore.get(request: AsyncJobsGetRequest) -> AsyncJobsGetResponse` | — | internal (helper facade) |
+| `AsyncJobStore.handle_id() -> str` | — | internal (helper facade) |
+| `AsyncJobStore.launch(request: AsyncJobsLaunchRequest) -> AsyncJobsLaunchResponse` | — | internal (helper facade) |
+| `AsyncJobStore.list(request: AsyncJobsListRequest) -> AsyncJobsListResponse` | — | internal (helper facade) |
+| `AsyncJobStore.reconcile(request: AsyncJobsReconcileRequest) -> AsyncJobsReconcileResponse` | — | internal (helper facade) |
+| `AsyncJobStore.release_claim(request: AsyncJobsReleaseRequest) -> AsyncJobsReleaseResponse` | — | internal (helper facade) |
+| `AsyncJobStore.renew(request: AsyncJobsRenewRequest) -> AsyncJobsRenewResponse` | — | internal (helper facade) |
+| `AsyncJobStore.tool_action(request: AsyncJobsToolActionRequest) -> AsyncJobsToolActionResponse` | — | internal (helper facade) |
+| `AsyncJobStore.update(request: AsyncJobsUpdateRequest) -> AsyncJobsUpdateResponse` | — | internal (helper facade) |
+| `AsyncJobStore.update_claimed(request: AsyncJobsUpdateClaimedRequest) -> AsyncJobsUpdateClaimedResponse` | — | internal (helper facade) |
 
-### `BM25Index` → `Bm25Index`
+### `BM25Index` (internal)
 
 | Before (0.1.8) | After (proposed) | Change |
 |---|---|---|
-| `BM25Index.create(client: IshClient, request: Bm25CreateRequest) -> BM25Index` | `Bm25Index(**options: Unpack[types.Bm25CreateRequest])` | constructor |
-| `BM25Index.attach(client: IshClient, handle: str) -> BM25Index` | `Bm25Index.attach(handle: str) -> Bm25Index` | constructor |
-| `BM25Index.add_document(request: Bm25AddRequest) -> Bm25AddResponse` | `Bm25Index.add_document(text: str, **options: Unpack[types.Bm25AddRequest]) -> int` | 1 positional, bare result |
-| `BM25Index.close() -> None` | `Bm25Index.close() -> None` | renamed class |
-| `BM25Index.handle_id() -> str` | — | removed: plumbing |
-| `BM25Index.num_docs(request: Bm25NumDocsRequest) -> Bm25NumDocsResponse` | `Bm25Index.num_docs() -> int` | no request object, bare result |
-| `BM25Index.search(request: Bm25SearchRequest) -> Bm25SearchResponse` | `Bm25Index.search(query: str, **options: Unpack[types.Bm25SearchRequest]) -> list[types.Bm25Hit]` | 1 positional, bare result |
-| `BM25Index.tokenize(request: Bm25TokenizeRequest) -> Bm25TokenizeResponse` | `Bm25Index.tokenize(text: str) -> list[str]` | 1 positional, bare result |
+| `BM25Index.create(client: IshClient, request: Bm25CreateRequest) -> BM25Index` | — | internal (helper facade) |
+| `BM25Index.attach(client: IshClient, handle: str) -> BM25Index` | — | internal (helper facade) |
+| `BM25Index.add_document(request: Bm25AddRequest) -> Bm25AddResponse` | — | internal (helper facade) |
+| `BM25Index.close() -> None` | — | internal (helper facade) |
+| `BM25Index.handle_id() -> str` | — | internal (helper facade) |
+| `BM25Index.num_docs(request: Bm25NumDocsRequest) -> Bm25NumDocsResponse` | — | internal (helper facade) |
+| `BM25Index.search(request: Bm25SearchRequest) -> Bm25SearchResponse` | — | internal (helper facade) |
+| `BM25Index.tokenize(request: Bm25TokenizeRequest) -> Bm25TokenizeResponse` | — | internal (helper facade) |
 
 ### `BlobTable`
 
@@ -314,19 +316,19 @@ holds no state and the method is called on the class (rule 17);
 | `BlobTable.purge(request: DataBlobPurgeRequest) -> None` | `BlobTable.purge() -> None` | no request object |
 | `BlobTable.store(request: DataBlobStoreRequest) -> DataBlobStoreResponse` | `BlobTable.store(**options: Unpack[types.DataBlobStoreRequest]) -> types.DataBlobStoreResponse` | no request object |
 
-### `BoundedMailbox`
+### `BoundedMailbox` → `Mailbox`
 
 | Before (0.1.8) | After (proposed) | Change |
 |---|---|---|
-| `BoundedMailbox.create(client: IshClient, request: EventsMailboxCreateRequest) -> BoundedMailbox` | `BoundedMailbox(**options: Unpack[types.EventsMailboxCreateRequest])` | constructor |
-| `BoundedMailbox.attach(client: IshClient, handle: str) -> BoundedMailbox` | `BoundedMailbox.attach(handle: str) -> BoundedMailbox` | constructor |
-| `BoundedMailbox.close() -> None` | `BoundedMailbox.close() -> None` | unchanged |
-| `BoundedMailbox.drain_delivery_gaps(request: EventsMailboxDeliveryGapsRequest) -> EventsMailboxDeliveryGapsResponse` | `BoundedMailbox.drain_delivery_gaps() -> list[types.DeliveryGap]` | no request object, bare result |
+| `BoundedMailbox.create(client: IshClient, request: EventsMailboxCreateRequest) -> BoundedMailbox` | `Mailbox(**options: Unpack[types.EventsMailboxCreateRequest])` | constructor |
+| `BoundedMailbox.attach(client: IshClient, handle: str) -> BoundedMailbox` | `Mailbox.attach(handle: str) -> Mailbox` | constructor |
+| `BoundedMailbox.close() -> None` | `Mailbox.close() -> None` | renamed class |
+| `BoundedMailbox.drain_delivery_gaps(request: EventsMailboxDeliveryGapsRequest) -> EventsMailboxDeliveryGapsResponse` | `Mailbox.drain_delivery_gaps() -> list[types.DeliveryGap]` | no request object, bare result |
 | `BoundedMailbox.handle_id() -> str` | — | removed: plumbing |
-| `BoundedMailbox.pop(request: EventsMailboxPopRequest) -> EventsMailboxPopResponse` | `BoundedMailbox.pop() -> types.MailboxMessage \| None` | no request object, bare result |
-| `BoundedMailbox.send(request: EventsMailboxSendRequest) -> EventsMailboxSendResponse` | `BoundedMailbox.send(**options: Unpack[types.EventsMailboxSendRequest]) -> int` | no request object, bare result |
+| `BoundedMailbox.pop(request: EventsMailboxPopRequest) -> EventsMailboxPopResponse` | `Mailbox.pop() -> types.MailboxMessage \| None` | no request object, bare result |
+| `BoundedMailbox.send(request: EventsMailboxSendRequest) -> EventsMailboxSendResponse` | `Mailbox.send(**options: Unpack[types.EventsMailboxSendRequest]) -> int` | no request object, bare result |
 | `BoundedMailbox.static_telemetry_tags(request: EventsMailboxTelemetryTagsRequest) -> EventsMailboxTelemetryTagsResponse` | — | internal |
-| `BoundedMailbox.stats(request: EventsMailboxStatsRequest) -> EventsMailboxStatsResponse` | `BoundedMailbox.stats() -> types.EventsMailboxStatsResponse` | no request object |
+| `BoundedMailbox.stats(request: EventsMailboxStatsRequest) -> EventsMailboxStatsResponse` | `Mailbox.stats() -> types.EventsMailboxStatsResponse` | no request object |
 
 ### `CodeEvaluator`
 
@@ -335,7 +337,7 @@ holds no state and the method is called on the class (rule 17);
 | `CodeEvaluator.__init__(client: IshClient) -> None` | — | removed: no state, so its methods are static (rule 17) |
 | `CodeEvaluator.agent_tools(request: SandboxToolsRequest) -> SandboxToolsResponse` | `Agent(sandbox=)` | internal: pass the object to `Agent` |
 | `CodeEvaluator.close() -> None` | — | removed: a static class holds nothing to close |
-| `CodeEvaluator.eval_code(request: SandboxEvalExpressionRequest) -> SandboxEvalExpressionResponse` | `CodeEvaluator.eval_code(code: str) -> str` | 1 positional, static, bare result |
+| `CodeEvaluator.eval_code(request: SandboxEvalExpressionRequest) -> SandboxEvalExpressionResponse` | `CodeEvaluator.eval(code: str) -> str` | renamed (rule 24), 1 positional, static, bare result |
 | `CodeEvaluator.handle_id() -> str` | — | removed: plumbing |
 
 ### `ContextCompactor` (internal)
@@ -434,7 +436,7 @@ holds no state and the method is called on the class (rule 17);
 | `DataPlanePolicy.create(client: IshClient, request: DataPolicyCreateRequest) -> DataPlanePolicy` | `DataPolicy(**options: Unpack[types.DataPolicyCreateRequest])` | constructor |
 | `DataPlanePolicy.attach(client: IshClient, handle: str) -> DataPlanePolicy` | `DataPolicy.attach(handle: str) -> DataPolicy` | constructor |
 | `DataPlanePolicy.check(request: DataPolicyCheckRequest) -> DataPolicyCheckResponse` | `DataPolicy.check(**options: Unpack[types.DataPolicyCheckRequest]) -> bool` | no request object, bare result |
-| `DataPlanePolicy.check_with_engine(request: DataPolicyEngineCheckRequest, policy_engine: ToolHandler \| None=None, cancellation: Cancellation \| None=None) -> DataPolicyEngineCheckResponse` | `DataPolicy.check(engine: Callable \| None = None, cancellation: Cancellation \| None=None, **options: Unpack[types.DataPolicyEngineCheckRequest]) -> types.DataPolicyEngineCheckResponse` | merged, functions, no wrappers, no request object |
+| `DataPlanePolicy.check_with_engine(request: DataPolicyEngineCheckRequest, policy_engine: ToolHandler \| None=None, cancellation: Cancellation \| None=None) -> DataPolicyEngineCheckResponse` | `DataPolicy.check(engine: Callable \| None = None, *, cancellation: Cancellation \| None = None, **options: Unpack[types.DataPolicyEngineCheckRequest]) -> types.DataPolicyEngineCheckResponse` | merged, functions, no wrappers, no request object |
 | `DataPlanePolicy.close() -> None` | `DataPolicy.close() -> None` | renamed class |
 | `DataPlanePolicy.describe(request: DataPolicyDescribeRequest) -> DataPolicyDescribeResponse` | `DataPolicy.describe() -> types.DataPolicyDescribeResponse` | no request object |
 | `DataPlanePolicy.handle_id() -> str` | — | removed: plumbing |
@@ -442,8 +444,8 @@ holds no state and the method is called on the class (rule 17);
 | `DataPlanePolicy.payload_length(request: DataPolicyPayloadLengthRequest) -> DataPolicyPayloadLengthResponse` | `DataPolicy.payload_length(**options: Unpack[types.DataPolicyPayloadLengthRequest]) -> int` | no request object, bare result |
 | `DataPlanePolicy.sanitize(request: DataPolicySanitizeRequest) -> DataPolicySanitizeResponse` | `DataPolicy.sanitize(**options: Unpack[types.DataPolicySanitizeRequest]) -> str` | no request object, bare result |
 | `DataPlanePolicy.sanitize_nested(request: DataPolicySanitizeNestedRequest) -> DataPolicySanitizeNestedResponse` | `DataPolicy.sanitize_nested(**options: Unpack[types.DataPolicySanitizeNestedRequest]) -> Any` | no request object, bare result |
-| `DataPlanePolicy.sanitize_with_engine(request: DataPolicyEngineSanitizeRequest, policy_engine: ToolHandler \| None=None, cancellation: Cancellation \| None=None) -> DataPolicyEngineSanitizeResponse` | `DataPolicy.sanitize(engine: Callable \| None = None, cancellation: Cancellation \| None=None, **options: Unpack[types.DataPolicyEngineSanitizeRequest]) -> str` | merged, functions, no wrappers, no request object, bare result |
-| `DataPlanePolicy.unmask_with_engine(request: DataPolicyEngineUnmaskRequest, policy_engine: ToolHandler \| None=None, cancellation: Cancellation \| None=None) -> DataPolicyEngineUnmaskResponse` | `DataPolicy.unmask(masker: Masker, engine: Callable \| None = None, cancellation: Cancellation \| None=None, **options: Unpack[types.DataPolicyEngineUnmaskRequest]) -> Any` | merged, functions, no wrappers, 1 positional, bare result |
+| `DataPlanePolicy.sanitize_with_engine(request: DataPolicyEngineSanitizeRequest, policy_engine: ToolHandler \| None=None, cancellation: Cancellation \| None=None) -> DataPolicyEngineSanitizeResponse` | `DataPolicy.sanitize(engine: Callable \| None = None, *, cancellation: Cancellation \| None = None, **options: Unpack[types.DataPolicyEngineSanitizeRequest]) -> str` | merged, functions, no wrappers, no request object, bare result |
+| `DataPlanePolicy.unmask_with_engine(request: DataPolicyEngineUnmaskRequest, policy_engine: ToolHandler \| None=None, cancellation: Cancellation \| None=None) -> DataPolicyEngineUnmaskResponse` | `DataPolicy.unmask(masker: Masker, engine: Callable \| None = None, *, cancellation: Cancellation \| None = None, **options: Unpack[types.DataPolicyEngineUnmaskRequest]) -> Any` | merged, functions, no wrappers, 1 positional, bare result |
 | `DataPlanePolicy.with_engine(engine: ToolHandler) -> DataPlanePolicy` | — | removed: pass `engine=` to the method |
 
 ### `DecisionsClient` → `Decisions`
@@ -469,19 +471,19 @@ holds no state and the method is called on the class (rule 17);
 | `DocumentIndex.search(request: DocumentIndexSearchRequest) -> DocumentIndexSearchResponse` | `DocumentIndex.search(query: str, **options: Unpack[types.DocumentIndexSearchRequest]) -> str` | 1 positional, bare result |
 | `DocumentIndex.stats(request: DocumentIndexStatsRequest) -> DocumentIndexStatsResponse` | `DocumentIndex.stats() -> types.DocumentIndexStatsResponse` | no request object |
 
-### `DurableMailbox`
+### `DurableMailbox` → `Mailbox`
 
 | Before (0.1.8) | After (proposed) | Change |
 |---|---|---|
-| `DurableMailbox.create(client: IshClient, request: EventsDurableMailboxOpenRequest) -> DurableMailbox` | `DurableMailbox(path: str, **options: Unpack[types.EventsDurableMailboxOpenRequest])` | constructor |
-| `DurableMailbox.attach(client: IshClient, handle: str) -> DurableMailbox` | `DurableMailbox.attach(handle: str) -> DurableMailbox` | constructor |
-| `DurableMailbox.ack(request: EventsDurableMailboxAckRequest) -> EventsDurableMailboxAckResponse` | `DurableMailbox.ack(seq: int, lease_token: str) -> bool` | 2 positional, bare result |
-| `DurableMailbox.claim(request: EventsDurableMailboxClaimRequest) -> EventsDurableMailboxClaimResponse` | `DurableMailbox.claim(**options: Unpack[types.EventsDurableMailboxClaimRequest]) -> types.MailboxClaim \| None` | no request object, bare result |
-| `DurableMailbox.close() -> None` | `DurableMailbox.close() -> None` | unchanged |
+| `DurableMailbox.create(client: IshClient, request: EventsDurableMailboxOpenRequest) -> DurableMailbox` | `Mailbox(path: str, **options: Unpack[types.EventsDurableMailboxOpenRequest])` | constructor |
+| `DurableMailbox.attach(client: IshClient, handle: str) -> DurableMailbox` | `Mailbox.attach(handle: str) -> Mailbox` | constructor |
+| `DurableMailbox.ack(request: EventsDurableMailboxAckRequest) -> EventsDurableMailboxAckResponse` | `Mailbox.ack(seq: int, lease_token: str) -> bool` | 2 positional, bare result |
+| `DurableMailbox.claim(request: EventsDurableMailboxClaimRequest) -> EventsDurableMailboxClaimResponse` | `Mailbox.claim(**options: Unpack[types.EventsDurableMailboxClaimRequest]) -> types.MailboxClaim \| None` | no request object, bare result |
+| `DurableMailbox.close() -> None` | `Mailbox.close() -> None` | renamed class |
 | `DurableMailbox.handle_id() -> str` | — | removed: plumbing |
-| `DurableMailbox.pop(request: EventsDurableMailboxPopRequest) -> EventsDurableMailboxPopResponse` | `DurableMailbox.pop() -> types.MailboxMessage \| None` | no request object, bare result |
-| `DurableMailbox.send(request: EventsDurableMailboxSendRequest) -> EventsDurableMailboxSendResponse` | `DurableMailbox.send(topic: str, payload: Any) -> int` | 2 positional, bare result |
-| `DurableMailbox.stats(request: EventsDurableMailboxStatsRequest) -> EventsDurableMailboxStatsResponse` | `DurableMailbox.stats() -> types.EventsDurableMailboxStatsResponse` | no request object |
+| `DurableMailbox.pop(request: EventsDurableMailboxPopRequest) -> EventsDurableMailboxPopResponse` | `Mailbox.pop() -> types.MailboxMessage \| None` | no request object, bare result |
+| `DurableMailbox.send(request: EventsDurableMailboxSendRequest) -> EventsDurableMailboxSendResponse` | `Mailbox.send(topic: str, payload: Any) -> int` | 2 positional, bare result |
+| `DurableMailbox.stats(request: EventsDurableMailboxStatsRequest) -> EventsDurableMailboxStatsResponse` | `Mailbox.stats() -> types.EventsDurableMailboxStatsResponse` | no request object |
 
 ### `DurableWorkflow` → `Workflow`
 
@@ -496,9 +498,9 @@ holds no state and the method is called on the class (rule 17);
 | `DurableWorkflow.reconcile_claim(request: WorkflowReconcileClaimRequest) -> WorkflowReconcileClaimResponse` | — | internal |
 | `DurableWorkflow.reject(request: WorkflowRejectRequest) -> None` | `Workflow.reject(snapshot_id: str, **options: Unpack[types.WorkflowRejectRequest]) -> None` | 1 positional |
 | `DurableWorkflow.retry_policy(request: WorkflowRetryPolicyRequest) -> WorkflowRetryPolicyResponse` | `Workflow.retry_policy(**options: Unpack[types.WorkflowRetryPolicyRequest]) -> types.WorkflowRetryPolicyResponse` | no request object |
-| `DurableWorkflow.run_graph(request: WorkflowGraphRunRequest, handlers: dict[str, ToolHandler], fallback: ToolHandler \| None=None, cancellation: Cancellation \| None=None) -> WorkflowGraphRunResponse` | `Workflow.run_graph(graph: types.WorkflowGraph, initial_state: Any, fallback: Callable \| None = None, cancellation: Cancellation \| None=None, **options: Unpack[types.WorkflowGraphRunRequest]) -> types.WorkflowGraphRunResponse` | node functions come from the graph, functions, no wrappers, 2 positional |
-| `DurableWorkflow.run_host_step(request: WorkflowCallbackStepRunRequest, handler: ToolHandler, cancellation: Cancellation \| None=None) -> WorkflowCallbackStepRunResponse` | `Workflow.run_host_step(step_name: str, step_key: str, function: Callable, cancellation: Cancellation \| None=None, **options: Unpack[types.WorkflowCallbackStepRunRequest]) -> types.WorkflowCallbackStepRunResponse` | functions, no wrappers, 2 positional |
-| `DurableWorkflow.run_step(request: WorkflowRunStepRequest, cancellation: Cancellation \| None=None) -> WorkflowRunStepResponse` | `Workflow.run_step(operation: str, cancellation: Cancellation \| None=None, **options: Unpack[types.WorkflowRunStepRequest]) -> types.WorkflowRunStepResponse` | 1 positional |
+| `DurableWorkflow.run_graph(request: WorkflowGraphRunRequest, handlers: dict[str, ToolHandler], fallback: ToolHandler \| None=None, cancellation: Cancellation \| None=None) -> WorkflowGraphRunResponse` | `Workflow.run_graph(graph: types.WorkflowGraph, initial_state: Any, fallback: Callable \| None = None, *, cancellation: Cancellation \| None = None, **options: Unpack[types.WorkflowGraphRunRequest]) -> types.WorkflowGraphRunResponse` | node functions come from the graph, functions, no wrappers, 2 positional |
+| `DurableWorkflow.run_host_step(request: WorkflowCallbackStepRunRequest, handler: ToolHandler, cancellation: Cancellation \| None=None) -> WorkflowCallbackStepRunResponse` | `Workflow.run_host_step(step_name: str, step_key: str, function: Callable, *, cancellation: Cancellation \| None = None, **options: Unpack[types.WorkflowCallbackStepRunRequest]) -> types.WorkflowCallbackStepRunResponse` | functions, no wrappers, 2 positional |
+| `DurableWorkflow.run_step(request: WorkflowRunStepRequest, cancellation: Cancellation \| None=None) -> WorkflowRunStepResponse` | `Workflow.run_step(operation: str, *, cancellation: Cancellation \| None = None, **options: Unpack[types.WorkflowRunStepRequest]) -> types.WorkflowRunStepResponse` | 1 positional |
 | `DurableWorkflow.step_key(request: WorkflowStepKeyRequest) -> WorkflowStepKeyResponse` | `Workflow.step_key(step_name: str, **options: Unpack[types.WorkflowStepKeyRequest]) -> str` | 1 positional, bare result |
 | `DurableWorkflow.steps(request: PersistenceWorkflowStepsRequest) -> PersistenceWorkflowStepsResponse` | `Workflow.steps() -> types.PersistenceWorkflowStepsResponse` | no request object |
 | `DurableWorkflow.validate_graph(request: WorkflowGraphValidateRequest) -> WorkflowGraphValidateResponse` | `Workflow.validate_graph(**options: Unpack[types.WorkflowGraphValidateRequest]) -> types.WorkflowGraphValidateResponse` | no request object |
@@ -549,7 +551,7 @@ holds no state and the method is called on the class (rule 17);
 | `EventBus.history(request: EventsHistoryRequest) -> EventsHistoryResponse` | `EventBus.history() -> list[types.BusEvent]` | no request object, bare result |
 | `EventBus.inbox(request: EventsInboxRequest) -> EventsInboxResponse` | `EventBus.inbox(**options: Unpack[types.EventsInboxRequest]) -> list[types.BusEvent]` | no request object, bare result |
 | `EventBus.matches_topic(request: EventsMatchesTopicRequest) -> EventsMatchesTopicResponse` | `EventBus.matches_topic(**options: Unpack[types.EventsMatchesTopicRequest]) -> bool` | no request object, bare result |
-| `EventBus.poll(request: EventsPollRequest, cancellation: Cancellation \| None=None) -> EventsPollResponse` | `EventBus.poll(cancellation: Cancellation \| None=None, **options: Unpack[types.EventsPollRequest]) -> types.EventsPollResponse` | no request object |
+| `EventBus.poll(request: EventsPollRequest, cancellation: Cancellation \| None=None) -> EventsPollResponse` | `EventBus.poll(*, cancellation: Cancellation \| None = None, **options: Unpack[types.EventsPollRequest]) -> types.EventsPollResponse` | no request object |
 | `EventBus.publish(request: EventsPublishRequest) -> EventsPublishResponse` | `EventBus.publish(**options: Unpack[types.EventsPublishRequest]) -> types.EventsPublishResponse` | no request object |
 | `EventBus.publish_batch(request: EventsPublishBatchRequest) -> EventsPublishBatchResponse` | `EventBus.publish_batch(events: list[types.EventDraft], **options: Unpack[types.EventsPublishBatchRequest]) -> types.EventsPublishBatchResponse` | 1 positional |
 | `EventBus.record_callback_failure(request: EventsCallbackFailureRequest) -> None` | — | internal |
@@ -572,23 +574,23 @@ holds no state and the method is called on the class (rule 17);
 | `GuardrailChecker.close() -> None` | `Guardrail.close() -> None` | renamed class |
 | `GuardrailChecker.handle_id() -> str` | — | removed: plumbing |
 
-### `HttpServerPolicy`
+### `HttpServerPolicy` (internal)
 
 | Before (0.1.8) | After (proposed) | Change |
 |---|---|---|
-| `HttpServerPolicy.__init__(client: IshClient) -> None` | — | removed: no state, so its methods are static (rule 17) |
-| `HttpServerPolicy.close() -> None` | — | removed: a static class holds nothing to close |
-| `HttpServerPolicy.configure_webhooks(request: ServerConfigureWebhooksRequest) -> ServerConfigureWebhooksResponse` | `HttpServerPolicy.configure_webhooks(**options: Unpack[types.ServerConfigureWebhooksRequest]) -> types.ServerConfigureWebhooksResponse` | no request object, static |
-| `HttpServerPolicy.handle_id() -> str` | — | removed: plumbing |
-| `HttpServerPolicy.json_body(request: ServerJsonBodyRequest) -> ServerJsonBodyResponse` | `HttpServerPolicy.json_body(data: Any) -> types.ServerJsonBodyResponse` | 1 positional, static |
-| `HttpServerPolicy.notify_webhook(request: ServerNotifyWebhookRequest) -> ServerNotifyWebhookResponse` | `HttpServerPolicy.notify_webhook(url: str, snapshot_id: str, reason: str, action: Any, **options: Unpack[types.ServerNotifyWebhookRequest]) -> types.ServerNotifyWebhookResponse` | 4 positional, static |
-| `HttpServerPolicy.plan_route(request: ServerRouteRequest) -> HttpRoutePlan` | `HttpServerPolicy.plan_route(method: str, target: str, **options: Unpack[types.ServerRouteRequest]) -> types.HttpRoutePlan` | 2 positional, static |
-| `HttpServerPolicy.response_plan(request: ServerResponsePlanRequest) -> ServerResponsePlanResponse` | `HttpServerPolicy.response_plan(**options: Unpack[types.ServerResponsePlanRequest]) -> types.ServerResponsePlanResponse` | no request object, static |
-| `HttpServerPolicy.sse_frame(request: ServerSseFrameRequest) -> ServerSseFrameResponse` | `HttpServerPolicy.sse_frame(**options: Unpack[types.ServerSseFrameRequest]) -> str` | no request object, static, bare result |
-| `HttpServerPolicy.stream_plan(request: ServerStreamPlanRequest) -> ServerStreamPlanResponse` | `HttpServerPolicy.stream_plan(format: types.StreamFormat) -> types.ServerStreamPlanResponse` | 1 positional, static |
-| `HttpServerPolicy.stream_record(request: ServerStreamRecordRequest) -> ServerStreamRecordResponse` | `HttpServerPolicy.stream_record(format: types.StreamFormat, data: Any, **options: Unpack[types.ServerStreamRecordRequest]) -> str` | 2 positional, static, bare result |
-| `HttpServerPolicy.validate_bind(request: ServerValidateBindRequest) -> ServerValidateBindResponse` | `HttpServerPolicy.validate_bind(**options: Unpack[types.ServerValidateBindRequest]) -> types.ServerValidateBindResponse` | no request object, static |
-| `HttpServerPolicy.validate_request(request: ServerValidateRequestRequest) -> ServerValidateRequestResponse` | `HttpServerPolicy.validate_request(**options: Unpack[types.ServerValidateRequestRequest]) -> types.ServerValidateRequestResponse` | no request object, static |
+| `HttpServerPolicy.__init__(client: IshClient) -> None` | — | internal (helper facade) |
+| `HttpServerPolicy.close() -> None` | — | internal (helper facade) |
+| `HttpServerPolicy.configure_webhooks(request: ServerConfigureWebhooksRequest) -> ServerConfigureWebhooksResponse` | — | internal (helper facade) |
+| `HttpServerPolicy.handle_id() -> str` | — | internal (helper facade) |
+| `HttpServerPolicy.json_body(request: ServerJsonBodyRequest) -> ServerJsonBodyResponse` | — | internal (helper facade) |
+| `HttpServerPolicy.notify_webhook(request: ServerNotifyWebhookRequest) -> ServerNotifyWebhookResponse` | — | internal (helper facade) |
+| `HttpServerPolicy.plan_route(request: ServerRouteRequest) -> HttpRoutePlan` | — | internal (helper facade) |
+| `HttpServerPolicy.response_plan(request: ServerResponsePlanRequest) -> ServerResponsePlanResponse` | — | internal (helper facade) |
+| `HttpServerPolicy.sse_frame(request: ServerSseFrameRequest) -> ServerSseFrameResponse` | — | internal (helper facade) |
+| `HttpServerPolicy.stream_plan(request: ServerStreamPlanRequest) -> ServerStreamPlanResponse` | — | internal (helper facade) |
+| `HttpServerPolicy.stream_record(request: ServerStreamRecordRequest) -> ServerStreamRecordResponse` | — | internal (helper facade) |
+| `HttpServerPolicy.validate_bind(request: ServerValidateBindRequest) -> ServerValidateBindResponse` | — | internal (helper facade) |
+| `HttpServerPolicy.validate_request(request: ServerValidateRequestRequest) -> ServerValidateRequestResponse` | — | internal (helper facade) |
 
 ### `McpClient`
 
@@ -603,8 +605,8 @@ holds no state and the method is called on the class (rule 17);
 | `McpClient.handle_id() -> str` | — | removed: plumbing |
 | `McpClient.list_prompts(request: McpTransportListPromptsRequest) -> McpTransportListPromptsResponse` | `McpClient.list_prompts() -> list[Any]` | no request object, bare result |
 | `McpClient.list_resources(request: McpTransportListResourcesRequest) -> McpTransportListResourcesResponse` | `McpClient.list_resources() -> list[Any]` | no request object, bare result |
-| `McpClient.list_tools(request: McpTransportListToolsRequest) -> McpTransportListToolsResponse` | `McpClient.list_tools() -> list[Any]` | no request object, bare result |
-| `McpClient.notify(request: McpTransportNotifyRequest, cancellation: Cancellation \| None=None) -> None` | `McpClient.notify(method: str, cancellation: Cancellation \| None=None, **options: Unpack[types.McpTransportNotifyRequest]) -> None` | 1 positional |
+| `McpClient.list_tools(request: McpTransportListToolsRequest) -> McpTransportListToolsResponse` | `McpClient.tools() -> list[Any]` | renamed (rule 24), no request object, bare result |
+| `McpClient.notify(request: McpTransportNotifyRequest, cancellation: Cancellation \| None=None) -> None` | `McpClient.notify(method: str, *, cancellation: Cancellation \| None = None, **options: Unpack[types.McpTransportNotifyRequest]) -> None` | 1 positional |
 | `McpClient.read_resource(request: McpTransportReadResourceRequest) -> McpTransportReadResourceResponse` | `McpClient.read_resource(uri: str) -> Any` | 1 positional, bare result |
 | `McpClient.request(request: McpTransportRequestRequest) -> McpTransportRequestResponse` | `McpClient.request(method: str, **options: Unpack[types.McpTransportRequestRequest]) -> Any` | 1 positional, bare result |
 | `McpClient.transport() -> McpTransportKind \| None` | `McpClient.transport() -> types.McpTransportKind \| None` | unchanged |
@@ -617,20 +619,20 @@ holds no state and the method is called on the class (rule 17);
 | `McpServer.attach(client: IshClient, handle: str) -> McpServer` | `McpServer.attach(handle: str) -> McpServer` | constructor |
 | `McpServer.close() -> None` | `McpServer.close() -> None` | unchanged |
 | `McpServer.configure(request: McpServerConfigureRequest) -> None` | `McpServer.configure(**options: Unpack[types.McpServerConfigureRequest]) -> None` | no request object |
-| `McpServer.handle(request: McpServerHandleRequest, handlers: dict[str, ToolHandler], cancellation: Cancellation \| None=None) -> McpServerHandleResponse` | `McpServer.handle(request: Any, tools: list[Tool], cancellation: Cancellation \| None=None, **options: Unpack[types.McpServerHandleRequest]) -> Any \| None` | functions, no wrappers, 1 positional, bare result |
+| `McpServer.handle(request: McpServerHandleRequest, handlers: dict[str, ToolHandler], cancellation: Cancellation \| None=None) -> McpServerHandleResponse` | `McpServer.handle(request: Any, tools: list[Tool], *, cancellation: Cancellation \| None = None, **options: Unpack[types.McpServerHandleRequest]) -> Any \| None` | functions, no wrappers, 1 positional, bare result |
 | `McpServer.handle_id() -> str` | — | removed: plumbing |
 | `McpServer.register(request: McpServerRegisterRequest) -> McpServerRegisterResponse` | `McpServer.register(kind: str, descriptor: Any, has_handler: bool) -> types.McpServerRegisterResponse` | 3 positional |
-| `McpServer.serve_stdio(request: McpServerServeStdioRequest, handlers: dict[str, ToolHandler], cancellation: Cancellation \| None=None) -> McpServerServeStdioResponse` | `McpServer.serve_stdio(tools: list[Tool], cancellation: Cancellation \| None=None, **options: Unpack[types.McpServerServeStdioRequest]) -> int` | functions, no wrappers, no request object, bare result |
+| `McpServer.serve_stdio(request: McpServerServeStdioRequest, handlers: dict[str, ToolHandler], cancellation: Cancellation \| None=None) -> McpServerServeStdioResponse` | `McpServer.serve_stdio(tools: list[Tool], *, cancellation: Cancellation \| None = None, **options: Unpack[types.McpServerServeStdioRequest]) -> int` | functions, no wrappers, no request object, bare result |
 
-### `McpToolSet`
+### `McpToolSet` → `McpClient`
 
 | Before (0.1.8) | After (proposed) | Change |
 |---|---|---|
-| `McpToolSet.create(client: IshClient, request: McpTransportStartRequest) -> McpToolSet` | `McpToolSet(**options: Unpack[types.McpTransportStartRequest])` | constructor |
-| `McpToolSet.borrow(client: IshClient, handle: str) -> McpToolSet` | `McpToolSet.borrow(handle: str) -> McpToolSet` | constructor |
-| `McpToolSet.close() -> None` | `McpToolSet.close() -> None` | unchanged |
+| `McpToolSet.create(client: IshClient, request: McpTransportStartRequest) -> McpToolSet` | `McpClient(**options: Unpack[types.McpTransportStartRequest])` | constructor |
+| `McpToolSet.borrow(client: IshClient, handle: str) -> McpToolSet` | `McpClient.borrow(handle: str) -> McpClient` | constructor |
+| `McpToolSet.close() -> None` | `McpClient.close() -> None` | renamed class |
 | `McpToolSet.handle_id() -> str` | — | removed: plumbing |
-| `McpToolSet.tools(request: McpTransportAgentToolsRequest, cancellation: Cancellation \| None=None) -> McpTransportAgentToolsResponse` | `McpToolSet.tools(cancellation: Cancellation \| None=None) -> list[types.ToolDescriptor]` | no request object, bare result |
+| `McpToolSet.tools(request: McpTransportAgentToolsRequest, cancellation: Cancellation \| None=None) -> McpTransportAgentToolsResponse` | `McpClient.tools(*, cancellation: Cancellation \| None = None) -> list[types.ToolDescriptor]` | no request object, bare result |
 
 ### `MemoryStore` → `Memory`
 
@@ -822,7 +824,7 @@ holds no state and the method is called on the class (rule 17);
 | `RemoteAgent.__init__(client: IshClient, options: RemoteAgentOptions) -> None` | `RemoteAgent(url: str \| None = None, api_key: str \| None = None, timeout: float \| None = None)` | constructor |
 | `RemoteAgent.close() -> None` | `RemoteAgent.close() -> None` | unchanged |
 | `RemoteAgent.handle_id() -> str` | — | removed: plumbing |
-| `RemoteAgent.run(request: RemoteAgentRunRequest, cancellation: Cancellation \| None=None) -> RemoteAgentRunResponse` | `RemoteAgent.run(prompt: str, cancellation: Cancellation \| None=None) -> Any` | 1 positional, bare result |
+| `RemoteAgent.run(request: RemoteAgentRunRequest, cancellation: Cancellation \| None=None) -> RemoteAgentRunResponse` | `RemoteAgent.run(prompt: str, *, cancellation: Cancellation \| None = None) -> Any` | 1 positional, bare result |
 
 ### `RunnerCheckpointStore` (internal)
 
@@ -863,7 +865,7 @@ holds no state and the method is called on the class (rule 17);
 | `Sandbox.delete(request: SandboxDeleteRequest) -> SandboxDeleteResponse` | `Sandbox.delete(path: str, **options: Unpack[types.SandboxDeleteRequest]) -> str` | 1 positional, bare result |
 | `Sandbox.edit_file(request: SandboxEditFileRequest) -> SandboxEditFileResponse` | `Sandbox.edit_file(path: str, target: str, **options: Unpack[types.SandboxEditFileRequest]) -> str` | 2 positional, bare result |
 | `Sandbox.evaluate_expression(request: SandboxEvalExpressionRequest) -> SandboxEvalExpressionResponse` | `Sandbox.evaluate_expression(code: str) -> str` | 1 positional, bare result |
-| `Sandbox.execute(request: SandboxExecuteRequest, cancellation: Cancellation \| None=None) -> SandboxExecuteResponse` | `Sandbox.execute(command: str, cancellation: Cancellation \| None=None, **options: Unpack[types.SandboxExecuteRequest]) -> str` | 1 positional, bare result |
+| `Sandbox.execute(request: SandboxExecuteRequest, cancellation: Cancellation \| None=None) -> SandboxExecuteResponse` | `Sandbox.execute(command: str, *, cancellation: Cancellation \| None = None, **options: Unpack[types.SandboxExecuteRequest]) -> str` | 1 positional, bare result |
 | `Sandbox.execute_process(request: SandboxProcessExecuteRequest) -> ProcessExecution` | `Sandbox.execute_process(command: str, **options: Unpack[types.SandboxProcessExecuteRequest]) -> types.ProcessExecution` | 1 positional |
 | `Sandbox.format_process_output(request: SandboxProcessFormatRequest) -> SandboxProcessFormatResponse` | `Sandbox.process_output_text(**options: Unpack[types.SandboxProcessFormatRequest]) -> types.SandboxProcessFormatResponse` | renamed (`_text` / no `to_`), no request object |
 | `Sandbox.glob(request: SandboxGlobRequest) -> SandboxGlobResponse` | `Sandbox.glob(**options: Unpack[types.SandboxGlobRequest]) -> str` | no request object, bare result |
@@ -982,7 +984,7 @@ holds no state and the method is called on the class (rule 17);
 |---|---|---|
 | `TransactionalSideEffect.borrow(client: IshClient, handle: str) -> TransactionalSideEffect` | `SideEffect.borrow(handle: str) -> SideEffect` | constructor |
 | `TransactionalSideEffect.close() -> None` | `SideEffect.close() -> None` | renamed class |
-| `TransactionalSideEffect.execute(request: TransactionalSideEffectRunRequest, handler: ToolHandler, status_lookup: ToolHandler \| None=None, cancellation: Cancellation \| None=None) -> Any` | `SideEffect.execute(intent_id: str, step_id: str, idempotency_key: str, tool_name: str, capability_tier: types.SideEffectCapabilityTier, function: Callable, status_lookup: Callable \| None = None, cancellation: Cancellation \| None=None, **options: Unpack[types.TransactionalSideEffectRunRequest]) -> Any` | functions, no wrappers, 5 positional |
+| `TransactionalSideEffect.execute(request: TransactionalSideEffectRunRequest, handler: ToolHandler, status_lookup: ToolHandler \| None=None, cancellation: Cancellation \| None=None) -> Any` | `SideEffect.execute(intent_id: str, step_id: str, idempotency_key: str, tool_name: str, capability_tier: types.SideEffectCapabilityTier, function: Callable, status_lookup: Callable \| None = None, *, cancellation: Cancellation \| None = None, **options: Unpack[types.TransactionalSideEffectRunRequest]) -> Any` | functions, no wrappers, 5 positional |
 | `TransactionalSideEffect.handle_id() -> str` | — | removed: plumbing |
 
 ### `WebTools`
@@ -1001,10 +1003,10 @@ holds no state and the method is called on the class (rule 17);
 |---|---|---|
 | `WorkflowGraphBuilder.create(client: IshClient, request: WorkflowGraphCreateRequest) -> WorkflowGraphBuilder` | `Graph(**options: Unpack[types.WorkflowGraphCreateRequest])` | constructor |
 | `WorkflowGraphBuilder.attach(client: IshClient, handle: str) -> WorkflowGraphBuilder` | `Graph.attach(handle: str) -> Graph` | constructor |
-| `WorkflowGraphBuilder.add_conditional(request: WorkflowGraphAddConditionalRequest) -> WorkflowGraphAddConditionalResponse` | `Graph.add_conditional(from: str, branches: list[types.ConditionalBranch], default: str) -> int` | 3 positional, bare result |
-| `WorkflowGraphBuilder.add_edge(request: WorkflowGraphAddEdgeRequest) -> WorkflowGraphAddEdgeResponse` | `Graph.add_edge(from: str, to: str) -> int` | 2 positional, bare result |
+| `WorkflowGraphBuilder.add_conditional(request: WorkflowGraphAddConditionalRequest) -> WorkflowGraphAddConditionalResponse` | `Graph.add_conditional(from_: str, branches: list[types.ConditionalBranch], default: str) -> int` | 3 positional, bare result |
+| `WorkflowGraphBuilder.add_edge(request: WorkflowGraphAddEdgeRequest) -> WorkflowGraphAddEdgeResponse` | `Graph.add_edge(from_: str, to: str) -> int` | 2 positional, bare result |
 | `WorkflowGraphBuilder.add_node(request: WorkflowGraphAddNodeRequest) -> WorkflowGraphAddNodeResponse` | `Graph.add_node(node: types.GraphNode) -> types.WorkflowGraphAddNodeResponse` | 1 positional |
-| `WorkflowGraphBuilder.add_parallel(request: WorkflowGraphAddParallelRequest) -> None` | `Graph.add_parallel(from: str, targets: list[str]) -> None` | 2 positional |
+| `WorkflowGraphBuilder.add_parallel(request: WorkflowGraphAddParallelRequest) -> None` | `Graph.add_parallel(from_: str, targets: list[str]) -> None` | 2 positional |
 | `WorkflowGraphBuilder.build(request: WorkflowGraphBuildRequest) -> WorkflowGraphBuildResponse` | `Graph.build() -> types.WorkflowGraphBuildResponse` | no request object |
 | `WorkflowGraphBuilder.close() -> None` | `Graph.close() -> None` | renamed class |
 | `WorkflowGraphBuilder.configure(request: WorkflowGraphConfigureRequest) -> None` | `Graph.configure(**options: Unpack[types.WorkflowGraphConfigureRequest]) -> None` | no request object |
@@ -1085,29 +1087,29 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `async_fleet_tool_definitions` | internal |
 | `async_job_format` | internal |
 | `async_job_tool_definitions` | internal |
-| `async_jobs_callback_result` | `AsyncJobStore.callback_result` |
-| `async_jobs_cancel` | `AsyncJobStore.cancel` |
+| `async_jobs_callback_result` | internal |
+| `async_jobs_cancel` | internal |
 | `async_jobs_cancel_claimed` | internal |
-| `async_jobs_claim` | `AsyncJobStore.claim` |
-| `async_jobs_complete` | `AsyncJobStore.complete` |
+| `async_jobs_claim` | internal |
+| `async_jobs_complete` | internal |
 | `async_jobs_complete_claimed` | internal |
-| `async_jobs_create` | `AsyncJobStore(…)` |
-| `async_jobs_fail` | `AsyncJobStore.fail` |
+| `async_jobs_create` | internal |
+| `async_jobs_fail` | internal |
 | `async_jobs_fail_claimed` | internal |
-| `async_jobs_get` | `AsyncJobStore.get` |
-| `async_jobs_launch` | `AsyncJobStore.launch` |
-| `async_jobs_list` | `AsyncJobStore.list` |
+| `async_jobs_get` | internal |
+| `async_jobs_launch` | internal |
+| `async_jobs_list` | internal |
 | `async_jobs_reconcile` | internal |
 | `async_jobs_release` | internal |
 | `async_jobs_renew` | internal |
-| `async_jobs_tool_action` | `AsyncJobStore.tool_action` |
-| `async_jobs_update` | `AsyncJobStore.update` |
+| `async_jobs_tool_action` | internal |
+| `async_jobs_update` | internal |
 | `async_jobs_update_claimed` | internal |
-| `bm25_add` | `Bm25Index.add_document` |
-| `bm25_create` | `Bm25Index(…)` |
-| `bm25_num_docs` | `Bm25Index.num_docs` |
-| `bm25_search` | `Bm25Index.search` |
-| `bm25_tokenize` | `Bm25Index.tokenize` |
+| `bm25_add` | internal |
+| `bm25_create` | internal |
+| `bm25_num_docs` | internal |
+| `bm25_search` | internal |
+| `bm25_tokenize` | internal |
 | `close` | removed: there is no client |
 | `context_agent_tools` | internal |
 | `context_append` | `Context.append` |
@@ -1219,20 +1221,20 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `events_clear_failures` | internal |
 | `events_clear_history` | `EventBus.clear_history` |
 | `events_create` | `EventBus(…)` |
-| `events_durable_mailbox_ack` | `DurableMailbox.ack` |
-| `events_durable_mailbox_claim` | `DurableMailbox.claim` |
-| `events_durable_mailbox_open` | `DurableMailbox(…)` |
-| `events_durable_mailbox_pop` | `DurableMailbox.pop` |
-| `events_durable_mailbox_send` | `DurableMailbox.send` |
-| `events_durable_mailbox_stats` | `DurableMailbox.stats` |
+| `events_durable_mailbox_ack` | `Mailbox.ack` |
+| `events_durable_mailbox_claim` | `Mailbox.claim` |
+| `events_durable_mailbox_open` | `Mailbox(…)` |
+| `events_durable_mailbox_pop` | `Mailbox.pop` |
+| `events_durable_mailbox_send` | `Mailbox.send` |
+| `events_durable_mailbox_stats` | `Mailbox.stats` |
 | `events_failures` | `EventBus.delivery_failures` |
 | `events_history` | `EventBus.history` |
 | `events_inbox` | `EventBus.inbox` |
-| `events_mailbox_create` | `BoundedMailbox(…)` |
-| `events_mailbox_delivery_gaps` | `BoundedMailbox.drain_delivery_gaps` |
-| `events_mailbox_pop` | `BoundedMailbox.pop` |
-| `events_mailbox_send` | `BoundedMailbox.send` |
-| `events_mailbox_stats` | `BoundedMailbox.stats` |
+| `events_mailbox_create` | `Mailbox(…)` |
+| `events_mailbox_delivery_gaps` | `Mailbox.drain_delivery_gaps` |
+| `events_mailbox_pop` | `Mailbox.pop` |
+| `events_mailbox_send` | `Mailbox.send` |
+| `events_mailbox_stats` | `Mailbox.stats` |
 | `events_mailbox_telemetry_tags` | internal |
 | `events_matches_topic` | `EventBus.matches_topic` |
 | `events_poll` | `EventBus.poll` |
@@ -1271,13 +1273,13 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `mcp_server_dispatch` | internal |
 | `mcp_server_error` | internal |
 | `mcp_server_register` | `McpServer.register` |
-| `mcp_transport_agent_tools` | `McpToolSet.tools` |
+| `mcp_transport_agent_tools` | `McpClient.tools` |
 | `mcp_transport_call` | `McpClient.call` |
 | `mcp_transport_call_tool` | `McpClient.call_tool` |
 | `mcp_transport_get_prompt` | `McpClient.prompt` |
 | `mcp_transport_list_prompts` | `McpClient.list_prompts` |
 | `mcp_transport_list_resources` | `McpClient.list_resources` |
-| `mcp_transport_list_tools` | `McpClient.list_tools` |
+| `mcp_transport_list_tools` | `McpClient.tools` |
 | `mcp_transport_notify` | `McpClient.notify` |
 | `mcp_transport_read_resource` | `McpClient.read_resource` |
 | `mcp_transport_request` | `McpClient.request` |
@@ -1388,7 +1390,7 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `sandbox_create` | `Sandbox(…)` |
 | `sandbox_delete` | `Sandbox.delete` |
 | `sandbox_edit_file` | `Sandbox.edit_file` |
-| `sandbox_eval_expression` | `CodeEvaluator.eval_code` |
+| `sandbox_eval_expression` | `CodeEvaluator.eval` |
 | `sandbox_execute` | `Sandbox.execute` |
 | `sandbox_glob` | `Sandbox.glob` |
 | `sandbox_grep` | `Sandbox.grep` |
@@ -1424,16 +1426,16 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `security_masker_unmask_nested_host` | `SecretMasker.unmask_nested_host` |
 | `security_masker_valid` | `SecretMasker.is_valid_token` |
 | `security_sanitize` | `Security.sanitize` |
-| `server_configure_webhooks` | `HttpServerPolicy.configure_webhooks` |
-| `server_json_body` | `HttpServerPolicy.json_body` |
-| `server_notify_webhook` | `HttpServerPolicy.notify_webhook` |
-| `server_response_plan` | `HttpServerPolicy.response_plan` |
-| `server_route` | `HttpServerPolicy.plan_route` |
-| `server_sse_frame` | `HttpServerPolicy.sse_frame` |
-| `server_stream_plan` | `HttpServerPolicy.stream_plan` |
-| `server_stream_record` | `HttpServerPolicy.stream_record` |
-| `server_validate_bind` | `HttpServerPolicy.validate_bind` |
-| `server_validate_request` | `HttpServerPolicy.validate_request` |
+| `server_configure_webhooks` | internal |
+| `server_json_body` | internal |
+| `server_notify_webhook` | internal |
+| `server_response_plan` | internal |
+| `server_route` | internal |
+| `server_sse_frame` | internal |
+| `server_stream_plan` | internal |
+| `server_stream_record` | internal |
+| `server_validate_bind` | internal |
+| `server_validate_request` | internal |
 | `skills_activate` | `Skills.activate` |
 | `skills_activate_stateless` | `Skills.activate_stateless` |
 | `skills_activation_format` | `Skills.activation_text` |

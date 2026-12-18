@@ -1,9 +1,9 @@
 # Tour: every public symbol in one script per language
 
 This companion to [the simple API proposal](simple-agent-api.md) writes one program per SDK that uses every public symbol
-of the proposed surface after rules 1–22: the 57 top-level names (`Agent`, `Tool`, `AsyncTool`, `Subagent`,
-`AsyncSubagent`, `Model`, `Trace`, the 45 public classes, `Cancellation`, `AgentStream`, `AgentRunResponse`, `StreamEvent`,
-`ModelConfig`, `ProviderKind`) and the two namespaces, `types` and `errors`. Every class appears at least once, built and
+of the proposed surface after rules 1–26: the 52 top-level names (`Agent`, `Tool`, `AsyncTool`, `Subagent`,
+`AsyncSubagent`, `Model`, `Trace`, the 40 public classes, `AgentStream` among them, `Cancellation`,
+`AgentRunResponse`, `StreamEvent`, `ModelConfig`, `ProviderKind`) and the two namespaces, `types` and `errors`. Every class appears at least once, built and
 called the simplest way the rules allow. Coverage is per symbol, not per method: the [before/after list](simple-api-before-after.md)
 has every method.
 
@@ -17,8 +17,14 @@ What to look for, in every language:
   construction cannot fail (rule 19).
 - **Calls take what they need.** Required members are positional (rules 4, 20); optional ones are named arguments in
   Python, TypeScript and C#, and a request literal in Go, Java and Rust only when one is actually set (rule 16).
-- **No empty objects.** Stateless classes are called statically: `Security.sanitize`, `CodeEvaluator.eval_code`,
-  `Evaluation.evaluate_case`, `Decisions.decide`, `WebTools.fetch_page`, `HttpServerPolicy.json_body`, `Trace.parse` (rule 17).
+- **No empty objects.** Stateless classes are called statically: `Security.sanitize`, `CodeEvaluator.eval`,
+  `Evaluation.evaluate_case`, `Decisions.decide`, `WebTools.fetch_page`, `Trace.parse` (rule 17).
+- **No placeholders.** No call passes `None`, `nil`, `undefined` or a default to reach a later parameter; cancellation is
+  a named option (rule 23).
+- **One class per concept.** `Mailbox` (durable with a `path`), `McpClient.tools()`, `Fleet.list()` (rule 24).
+- **Literals for nested data** in Python, TypeScript, C# and Go slices; Java and Rust name the type (rule 25).
+- **No conversions.** Go uses `new(12)` and `errors.AsType`; Rust uses chained setters with no `.into()`, `Some` or
+  `..Default::default()` (rule 26).
 - **Plain functions and strings.** Tools, subagents, graph nodes and side effects are functions; models, skills and MCP
   servers are strings on `Agent` (rules 6, 7, 12, 18).
 
@@ -34,11 +40,11 @@ import asyncio
 
 from ish import (
     A2aRouter, AcpServer, Agent, AgentRunResponse, AgentStream, AgentsMd, AguiEvent, AguiStream, ApprovalSession,
-    AsyncJobStore, AsyncSubagent, AsyncTool, BlobTable, Bm25Index, BoundedMailbox, Cancellation, CodeEvaluator, Context,
-    ControlPlaneServer, CycleDetector, DataPolicy, Decisions, DocumentIndex, DurableMailbox, Evaluation, EventBus, Fleet,
-    Graph, Guardrail, HttpServer, HttpServerPolicy, McpClient, McpServer, McpToolSet, Memory, Metrics, Model, ModelConfig,
-    ObjectTable, Otel, Permissions, Persistence, Plan, ProviderKind, RemoteAgent, Sandbox, Scratchpad, SecretMasker,
-    Security, SideEffect, Skills, StreamEvent, Subagent, Tool, Trace, WebTools, Workflow, errors, types,
+    AsyncSubagent, AsyncTool, BlobTable, Cancellation, CodeEvaluator, Context, ControlPlaneServer, CycleDetector,
+    DataPolicy, Decisions, DocumentIndex, Evaluation, EventBus, Fleet, Graph, Guardrail, HttpServer, Mailbox,
+    McpClient, McpServer, Memory, Metrics, Model, ModelConfig, ObjectTable, Otel, Permissions, Persistence, Plan,
+    ProviderKind, RemoteAgent, Sandbox, Scratchpad, SecretMasker, Security, SideEffect, Skills, StreamEvent, Subagent,
+    Tool, Trace, WebTools, Workflow, errors, types,
 )
 
 # ---- 1. Tools and subagents: plain functions --------------------------------------------
@@ -78,7 +84,7 @@ print(result.content)
 print(agent.run("And tomorrow?", history=result.history).content)
 
 cancellation = Cancellation()
-stream: AgentStream = agent.stream("Plan a trip to Oslo.", cancellation)
+stream: AgentStream = agent.stream("Plan a trip to Oslo.", cancellation=cancellation)
 for event in stream:
     event: StreamEvent
     print(event.event_type)
@@ -90,7 +96,7 @@ async def main():
 asyncio.run(main())
 
 precise = Agent(model_config=ModelConfig(provider=ProviderKind.OPENAI_RESPONSES, name="gpt-5", timeout=180.0))
-print(Model(model="openai:gpt-4o").generate([{"role": "user", "content": "Say hello."}]))
+print(Model("openai:gpt-4o").generate("Say hello."))
 print(RemoteAgent(url="https://agents.example.com/a2a").run("Summarise today's tickets."))
 
 # ---- 3. State the agent reads and writes ------------------------------------------------
@@ -100,7 +106,7 @@ memory.store("policy", "All changes need a review.")
 print(memory.prompt_text())
 sandbox.write_file("notes.txt", "hello")
 print(sandbox.read_file("notes.txt"), sandbox.execute("ls"))
-plan.update_steps([types.PlanStepUpdate(title="Research", status="done")])
+plan.update_steps([{"title": "Research", "status": "done"}])
 print(plan.markdown())
 events.subscribe("orders.*")
 events.publish("orders.created", {"id": 1})
@@ -110,9 +116,6 @@ print(skills.activate("data-analyst").content)
 
 # ---- 4. Documents and notes -------------------------------------------------------------
 print(DocumentIndex("./docs/guide.md").search("install"))
-bm25 = Bm25Index()
-bm25.add_document("Rust owns the agent loop.")
-print(bm25.num_docs())
 pad = Scratchpad()
 pad.set("draft", "v1")
 print(pad.get("draft"))
@@ -131,7 +134,7 @@ print(DataPolicy().check("fetch_page", "send_email"))
 print(Permissions().explain("write", "/etc/hosts"))
 print(Guardrail(denied_commands=["rm -rf"]).check("rm -rf /"))
 print(CycleDetector().record("get_weather"))
-print(CodeEvaluator.eval_code("2 + 2"))
+print(CodeEvaluator.eval("2 + 2"))
 
 # ---- 6. Workflows, jobs and durable state -----------------------------------------------
 def plan_step(arguments, cancellation):
@@ -147,35 +150,34 @@ workflow.approve("snapshot-1")
 print(ApprovalSession(persistence, "snapshot-1").inspect())
 SideEffect(persistence).execute("intent-1", "step-1", "send_email", "stable_idempotency",
                                 lambda arguments, cancellation: {"sent": True})
-fleet = Fleet([Tool("researcher", "Researches a topic.", "prompt: string", research)])
+fleet = Fleet([Subagent("researcher", "Researches a topic.", research)])
 print(fleet.launch("researcher", "Rust FFI"))
-print(AsyncJobStore().list())
+print(fleet.list())
 
 # ---- 7. Messaging and protocols ---------------------------------------------------------
-mailbox = BoundedMailbox()
+mailbox = Mailbox()
 mailbox.send("jobs", {"id": 1})
 print(mailbox.pop())
-durable = DurableMailbox("./mailbox.db")
+durable = Mailbox(path="./mailbox.db")
 durable.send("jobs", {"id": 2})
 print(durable.pop())
 router = A2aRouter()
 router.register_endpoint("planner")
-print(router.send(types.A2aMessage(sender="me", recipient="planner", action="plan", payload={}), [weather]))
+print(router.send({"sender": "me", "recipient": "planner", "action": "plan", "payload": {}}, [weather]))
 print(AcpServer().serve_rpc('{"jsonrpc": "2.0", "id": 1, "method": "initialize"}', [weather]))
 print(McpServer(server_name="weather").serve_stdio([weather]))
-print(McpClient(command="npx -y mcp-server-time").list_tools())
-print(McpToolSet(command="npx -y mcp-server-time").tools())
+print(McpClient(command="npx -y mcp-server-time").tools())
 print(AguiEvent(event_type="token", data={"text": "Hi"}).sse())
 print(AguiStream().emit("token"))
 print(Trace.parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"))
 
 # ---- 8. Servers, evaluation and observability -------------------------------------------
 print(HttpServer([weather]).start())
-print(HttpServerPolicy.json_body({"ok": True}))
 print(ControlPlaneServer(port=8787).status())
 print(Evaluation.evaluate_case({"input": "2+2", "expected": "4"}, "4"))
-print(Decisions.decide("I want a refund.", [types.DecisionQuestion(
-    type="choice", name="intent", instructions="Pick the intent.", choices=["refund", "question"])]))
+question: types.DecisionQuestion = {"type": "choice", "name": "intent", "instructions": "Pick the intent.",
+                                    "choices": ["refund", "question"]}
+print(Decisions.decide("I want a refund.", [question]))
 print(Metrics().snapshot())
 print(Otel(service_name="demo", export_to_memory=True).exported_spans())
 
@@ -196,11 +198,11 @@ finally:
 // Every public symbol of the proposed ish API in one script (TypeScript).
 import {
   A2aRouter, AcpServer, Agent, AgentRunResponse, AgentStream, AgentsMd, AguiEvent, AguiStream, ApprovalSession,
-  AsyncJobStore, AsyncSubagent, AsyncTool, BlobTable, Bm25Index, BoundedMailbox, Cancellation, CodeEvaluator, Context,
-  ControlPlaneServer, CycleDetector, DataPolicy, Decisions, DocumentIndex, DurableMailbox, Evaluation, EventBus, Fleet,
-  Graph, Guardrail, HttpServer, HttpServerPolicy, McpClient, McpServer, McpToolSet, Memory, Metrics, Model, ModelConfig,
-  ObjectTable, Otel, Permissions, Persistence, Plan, ProviderKind, RemoteAgent, Sandbox, Scratchpad, SecretMasker,
-  Security, SideEffect, Skills, StreamEvent, Subagent, Tool, Trace, WebTools, Workflow, errors, types,
+  AsyncSubagent, AsyncTool, BlobTable, Cancellation, CodeEvaluator, Context, ControlPlaneServer, CycleDetector,
+  DataPolicy, Decisions, DocumentIndex, Evaluation, EventBus, Fleet, Graph, Guardrail, HttpServer, Mailbox, McpClient,
+  McpServer, Memory, Metrics, Model, ModelConfig, ObjectTable, Otel, Permissions, Persistence, Plan, ProviderKind,
+  RemoteAgent, Sandbox, Scratchpad, SecretMasker, Security, SideEffect, Skills, StreamEvent, Subagent, Tool, Trace,
+  WebTools, Workflow, errors, types,
 } from "ish-harness";
 
 // ---- 1. Tools and subagents: plain functions --------------------------------------------
@@ -230,10 +232,10 @@ const agent = new Agent({
 
 const result: AgentRunResponse = agent.run("What's the weather in Oslo?");
 console.log(result.content);
-console.log(agent.run("And tomorrow?", undefined, { history: result.history }).content);
+console.log(agent.run("And tomorrow?", { history: result.history }).content);
 
 const cancellation = new Cancellation();
-const stream: AgentStream = agent.stream("Plan a trip to Oslo.", cancellation);
+const stream: AgentStream = agent.stream("Plan a trip to Oslo.", { cancellation });
 for (const event of stream as Iterable<StreamEvent>) console.log(event.event_type);
 console.log(stream.result()?.content);
 
@@ -241,7 +243,7 @@ console.log((await agent.runAsync("Fetch https://example.com and summarise it.")
 
 const config: ModelConfig = { provider: ProviderKind.OPENAI_RESPONSES, name: "gpt-5", timeout: 180 };
 const precise = new Agent({ model_config: config });
-console.log(new Model({ model: "openai:gpt-4o" }).generate([{ role: "user", content: "Say hello." }]));
+console.log(new Model({ name: "openai:gpt-4o" }).generate("Say hello."));
 console.log(new RemoteAgent({ url: "https://agents.example.com/a2a" }).run("Summarise today's tickets."));
 
 // ---- 3. State the agent reads and writes ------------------------------------------------
@@ -261,9 +263,6 @@ console.log(skills.activate("data-analyst").content);
 
 // ---- 4. Documents and notes -------------------------------------------------------------
 console.log(new DocumentIndex({ source: "./docs/guide.md" }).search("install"));
-const bm25 = new Bm25Index();
-bm25.addDocument("Rust owns the agent loop.");
-console.log(bm25.numDocs());
 const pad = new Scratchpad();
 pad.set("draft", "v1");
 console.log(pad.get("draft"));
@@ -282,7 +281,7 @@ console.log(new DataPolicy().check("fetch_page", "send_email"));
 console.log(new Permissions().explain("write", "/etc/hosts"));
 console.log(new Guardrail({ denied_commands: ["rm -rf"] }).check("rm -rf /"));
 console.log(new CycleDetector().record("get_weather"));
-console.log(CodeEvaluator.evalCode("2 + 2"));
+console.log(CodeEvaluator.eval("2 + 2"));
 
 // ---- 6. Workflows, jobs and durable state -----------------------------------------------
 const planStep = (args: Record<string, unknown>) => ({ city: args.city, days: 3 });
@@ -295,15 +294,15 @@ console.log(workflow.runGraph(graph, { city: "Oslo" }));
 workflow.approve("snapshot-1");
 console.log(new ApprovalSession({ persistence, snapshot_id: "snapshot-1" }).inspect());
 new SideEffect({ persistence }).execute("intent-1", "step-1", "send_email", "stable_idempotency", () => ({ sent: true }));
-const fleet = new Fleet({ tools: [new Tool("researcher", "Researches a topic.", "prompt: string", research)] });
+const fleet = new Fleet({ subagents: [new Subagent("researcher", "Researches a topic.", research)] });
 console.log(fleet.launch("researcher", "Rust FFI"));
-console.log(new AsyncJobStore().list());
+console.log(fleet.list());
 
 // ---- 7. Messaging and protocols ---------------------------------------------------------
-const mailbox = new BoundedMailbox();
+const mailbox = new Mailbox();
 mailbox.send("jobs", { id: 1 });
 console.log(mailbox.pop());
-const durable = new DurableMailbox({ path: "./mailbox.db" });
+const durable = new Mailbox({ path: "./mailbox.db" });
 durable.send("jobs", { id: 2 });
 console.log(durable.pop());
 const router = new A2aRouter();
@@ -311,19 +310,17 @@ router.registerEndpoint("planner");
 console.log(router.send({ sender: "me", recipient: "planner", action: "plan", payload: {} }, [weather]));
 console.log(new AcpServer().serveRpc('{"jsonrpc": "2.0", "id": 1, "method": "initialize"}', [weather]));
 console.log(new McpServer({ server_name: "weather" }).serveStdio([weather]));
-console.log(new McpClient({ command: "npx -y mcp-server-time" }).listTools());
-console.log(new McpToolSet({ command: "npx -y mcp-server-time" }).tools());
+console.log(new McpClient({ command: "npx -y mcp-server-time" }).tools());
 console.log(new AguiEvent({ event_type: "token", data: { text: "Hi" } }).sse());
 console.log(new AguiStream().emit("token"));
 console.log(Trace.parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"));
 
 // ---- 8. Servers, evaluation and observability -------------------------------------------
 console.log(new HttpServer({ tools: [weather] }).start());
-console.log(HttpServerPolicy.jsonBody({ ok: true }));
 console.log(new ControlPlaneServer({ port: 8787 }).status());
 console.log(Evaluation.evaluateCase({ input: "2+2", expected: "4" }, "4"));
-console.log(Decisions.decide("I want a refund.",
-  [{ type: "choice", name: "intent", instructions: "Pick the intent.", choices: ["refund", "question"] }]));
+const question: types.DecisionQuestion = { type: "choice", name: "intent", instructions: "Pick the intent.", choices: ["refund", "question"] };
+console.log(Decisions.decide("I want a refund.", [question]));
 console.log(new Metrics().snapshot());
 console.log(new Otel({ service_name: "demo", export_to_memory: true }).exportedSpans());
 
@@ -398,15 +395,15 @@ func main() {
 			ish.Subagent{Name: "editor", Description: "Edits a draft.", Run: edit, Async: true},
 		},
 		Context: context, Memory: memory, Sandbox: sandbox, Plan: plan, Events: events, Persistence: persistence,
-		SkillPaths: []string{"./skills"}, McpServers: []string{"npx -y mcp-server-time"}, Web: true, MaxTurns: ish.Ptr(12),
+		SkillPaths: []string{"./skills"}, McpServers: []string{"npx -y mcp-server-time"}, Web: true, MaxTurns: new(12),
 	}
 
 	var result ish.AgentRunResponse = must(agent.Run("What's the weather in Oslo?"))
 	fmt.Println(result.Content)
-	fmt.Println(must(agent.RunWith("And tomorrow?", nil, types.AgentRunRequest{History: result.History})).Content)
+	fmt.Println(must(agent.RunWith("And tomorrow?", types.AgentRunRequest{History: result.History})).Content)
 
 	cancellation := ish.NewCancellation()
-	var stream *ish.AgentStream = must(agent.StreamWith("Plan a trip to Oslo.", cancellation, types.AgentRunRequest{}))
+	var stream *ish.AgentStream = must(agent.StreamWith("Plan a trip to Oslo.", types.AgentRunRequest{Cancellation: cancellation}))
 	for event := range stream.Events() {
 		var e ish.StreamEvent = event
 		fmt.Println(e.EventType)
@@ -415,9 +412,9 @@ func main() {
 
 	fmt.Println(must(agent.RunAsync("Fetch https://example.com and summarise it.").Wait()).Content)
 
-	precise := ish.Agent{ModelConfig: &ish.ModelConfig{Provider: ish.ProviderKindOpenaiResponses, Name: "gpt-5", Timeout: ish.Ptr(180.0)}}
+	precise := ish.Agent{ModelConfig: &ish.ModelConfig{Provider: ish.ProviderKindOpenaiResponses, Name: "gpt-5", Timeout: new(180.0)}}
 	_ = precise
-	fmt.Println(must(ish.Model{Model: "openai:gpt-4o"}.Generate([]any{map[string]any{"role": "user", "content": "Say hello."}})))
+	fmt.Println(must(ish.Model{Name: "openai:gpt-4o"}.Generate("Say hello.")))
 	fmt.Println(must(ish.RemoteAgent{URL: "https://agents.example.com/a2a"}.Run("Summarise today's tickets.")))
 
 	// ---- 3. State the agent reads and writes --------------------------------------------
@@ -437,9 +434,6 @@ func main() {
 
 	// ---- 4. Documents and notes ---------------------------------------------------------
 	fmt.Println(must((&ish.DocumentIndex{Source: "./docs/guide.md"}).Search("install")))
-	bm25 := &ish.Bm25Index{}
-	must(bm25.AddDocument("Rust owns the agent loop."))
-	fmt.Println(must(bm25.NumDocs()))
 	pad := &ish.Scratchpad{}
 	must(pad.Set("draft", "v1"))
 	fmt.Println(must(pad.Get("draft")))
@@ -458,7 +452,7 @@ func main() {
 	fmt.Println(must((&ish.Permissions{}).Explain("write", "/etc/hosts")))
 	fmt.Println(must((&ish.Guardrail{DeniedCommands: []string{"rm -rf"}}).Check("rm -rf /")))
 	fmt.Println(must((&ish.CycleDetector{}).Record("get_weather")))
-	fmt.Println(must(ish.CodeEvaluator.EvalCode("2 + 2")))
+	fmt.Println(must(ish.CodeEvaluator.Eval("2 + 2")))
 
 	// ---- 6. Workflows, jobs and durable state --------------------------------------------
 	graph := &ish.Graph{}
@@ -471,15 +465,15 @@ func main() {
 	fmt.Println(must((&ish.ApprovalSession{Persistence: persistence, SnapshotID: "snapshot-1"}).Inspect()))
 	must((&ish.SideEffect{Persistence: persistence}).Execute("intent-1", "step-1", "send_email", "stable_idempotency",
 		func(map[string]any, *ish.Cancellation) (any, error) { return map[string]any{"sent": true}, nil }))
-	fleet := &ish.Fleet{Tools: []ish.Tool{ish.Tool{Name: "researcher", Description: "Researches a topic.", Parameters: "prompt: string", Run: research}}}
+	fleet := &ish.Fleet{Subagents: []ish.Subagent{{Name: "researcher", Description: "Researches a topic.", Run: research}}}
 	fmt.Println(must(fleet.Launch("researcher", "Rust FFI")))
-	fmt.Println(must((&ish.AsyncJobStore{}).List()))
+	fmt.Println(must(fleet.List()))
 
 	// ---- 7. Messaging and protocols ------------------------------------------------------
-	mailbox := &ish.BoundedMailbox{}
+	mailbox := &ish.Mailbox{}
 	must(mailbox.Send("jobs", map[string]any{"id": 1}))
 	fmt.Println(must(mailbox.Pop()))
-	durable := &ish.DurableMailbox{Path: "./mailbox.db"}
+	durable := &ish.Mailbox{Path: "./mailbox.db"}
 	must(durable.Send("jobs", map[string]any{"id": 2}))
 	fmt.Println(must(durable.Pop()))
 	router := &ish.A2aRouter{}
@@ -488,16 +482,14 @@ func main() {
 		[]ish.Tool{weather})))
 	fmt.Println(must((&ish.AcpServer{}).ServeRpc(`{"jsonrpc": "2.0", "id": 1, "method": "initialize"}`, []ish.Tool{weather})))
 	fmt.Println(must((&ish.McpServer{ServerName: "weather"}).ServeStdio([]ish.Tool{weather})))
-	fmt.Println(must((&ish.McpClient{Command: "npx -y mcp-server-time"}).ListTools()))
-	fmt.Println(must((&ish.McpToolSet{Command: "npx -y mcp-server-time"}).Tools()))
+	fmt.Println(must((&ish.McpClient{Command: "npx -y mcp-server-time"}).Tools()))
 	fmt.Println(must(ish.AguiEvent{EventType: "token", Data: map[string]any{"text": "Hi"}}.Sse()))
 	fmt.Println(must((&ish.AguiStream{}).Emit("token")))
 	fmt.Println(must(ish.Trace.Parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")))
 
 	// ---- 8. Servers, evaluation and observability ----------------------------------------
 	fmt.Println(must((&ish.HttpServer{Tools: []ish.Tool{weather}}).Start()))
-	fmt.Println(must(ish.HttpServerPolicy.JsonBody(map[string]any{"ok": true})))
-	fmt.Println(must((&ish.ControlPlaneServer{Port: ish.Ptr(8787)}).Status()))
+	fmt.Println(must((&ish.ControlPlaneServer{Port: new(8787)}).Status()))
 	fmt.Println(must(ish.Evaluation.EvaluateCase(map[string]any{"input": "2+2", "expected": "4"}, "4")))
 	fmt.Println(must(ish.Decisions.Decide("I want a refund.", []types.DecisionQuestion{{Type: "choice", Name: "intent",
 		Instructions: "Pick the intent.", Choices: []string{"refund", "question"}}})))
@@ -508,8 +500,7 @@ func main() {
 	deleteFiles := ish.Tool{Name: "delete_files", Description: "Delete files.", Parameters: "path: string", RequiresApproval: true,
 		Run: func(map[string]any, *ish.Cancellation) (any, error) { return "deleted", nil }}
 	_, err := ish.Agent{Model: "openai:gpt-4o", Tools: []ish.Tool{deleteFiles}}.Run("Delete the files in /tmp/demo.")
-	var approval *isherrors.ApprovalRequiredError
-	if errors.As(err, &approval) {
+	if approval, ok := errors.AsType[*isherrors.ApprovalRequiredError](err); ok {
 		fmt.Println("needs approval:", approval.Details.Reason)
 	}
 	cancellation.Cancel()
@@ -557,14 +548,14 @@ Console.WriteLine(result.Content);
 Console.WriteLine(agent.Run("And tomorrow?", history: result.History).Content);
 
 var cancellation = new Cancellation();
-AgentStream stream = agent.Stream("Plan a trip to Oslo.", cancellation);
+AgentStream stream = agent.Stream("Plan a trip to Oslo.", cancellation: cancellation);
 foreach (StreamEvent e in stream) Console.WriteLine(e.EventType);
 Console.WriteLine(stream.Result()?.Content);
 
 Console.WriteLine((await agent.RunAsync("Fetch https://example.com and summarise it.")).Content);
 
 var precise = new Agent { ModelConfig = new ModelConfig { Provider = ProviderKind.OpenaiResponses, Name = "gpt-5", Timeout = 180 } };
-Console.WriteLine(new Model { Model = "openai:gpt-4o" }.Generate([new { role = "user", content = "Say hello." }]));
+Console.WriteLine(new Model { Name = "openai:gpt-4o" }.Generate("Say hello."));
 Console.WriteLine(new RemoteAgent { Url = "https://agents.example.com/a2a" }.Run("Summarise today's tickets."));
 
 // ---- 3. State the agent reads and writes ------------------------------------------------
@@ -574,7 +565,7 @@ memory.Store("policy", "All changes need a review.");
 Console.WriteLine(memory.PromptText());
 sandbox.WriteFile("notes.txt", "hello");
 Console.WriteLine($"{sandbox.ReadFile("notes.txt")} {sandbox.Execute("ls")}");
-plan.UpdateSteps([new PlanStepUpdate { Title = "Research", Status = "done" }]);
+plan.UpdateSteps([new() { Title = "Research", Status = "done" }]);
 Console.WriteLine(plan.Markdown());
 events.Subscribe("orders.*");
 events.Publish("orders.created", new { id = 1 });
@@ -584,9 +575,6 @@ Console.WriteLine(skills.Activate("data-analyst").Content);
 
 // ---- 4. Documents and notes -------------------------------------------------------------
 Console.WriteLine(new DocumentIndex { Source = "./docs/guide.md" }.Search("install"));
-var bm25 = new Bm25Index();
-bm25.AddDocument("Rust owns the agent loop.");
-Console.WriteLine(bm25.NumDocs());
 var pad = new Scratchpad();
 pad.Set("draft", "v1");
 Console.WriteLine(pad.Get("draft"));
@@ -605,7 +593,7 @@ Console.WriteLine(new DataPolicy().Check("fetch_page", "send_email"));
 Console.WriteLine(new Permissions().Explain("write", "/etc/hosts"));
 Console.WriteLine(new Guardrail { DeniedCommands = ["rm -rf"] }.Check("rm -rf /"));
 Console.WriteLine(new CycleDetector().Record("get_weather"));
-Console.WriteLine(CodeEvaluator.EvalCode("2 + 2"));
+Console.WriteLine(CodeEvaluator.Eval("2 + 2"));
 
 // ---- 6. Workflows, jobs and durable state -----------------------------------------------
 var graph = new Graph();
@@ -617,35 +605,33 @@ Console.WriteLine(workflow.RunGraph(graph, new { city = "Oslo" }));
 workflow.Approve("snapshot-1");
 Console.WriteLine(new ApprovalSession { Persistence = persistence, SnapshotId = "snapshot-1" }.Inspect());
 new SideEffect { Persistence = persistence }.Execute("intent-1", "step-1", "send_email", "stable_idempotency", (args, c) => new { sent = true });
-var fleet = new Fleet { Tools = [new Tool("researcher", "Researches a topic.", "prompt: string", Research)] };
+var fleet = new Fleet { Subagents = [new Subagent("researcher", "Researches a topic.", Research)] };
 Console.WriteLine(fleet.Launch("researcher", "Rust FFI"));
-Console.WriteLine(new AsyncJobStore().List());
+Console.WriteLine(fleet.List());
 
 // ---- 7. Messaging and protocols ---------------------------------------------------------
-var mailbox = new BoundedMailbox();
+var mailbox = new Mailbox();
 mailbox.Send("jobs", new { id = 1 });
 Console.WriteLine(mailbox.Pop());
-var durable = new DurableMailbox { Path = "./mailbox.db" };
+var durable = new Mailbox { Path = "./mailbox.db" };
 durable.Send("jobs", new { id = 2 });
 Console.WriteLine(durable.Pop());
 var router = new A2aRouter();
 router.RegisterEndpoint("planner");
-Console.WriteLine(router.Send(new A2aMessage { Sender = "me", Recipient = "planner", Action = "plan", Payload = new { } }, [weather]));
+Console.WriteLine(router.Send(new() { Sender = "me", Recipient = "planner", Action = "plan", Payload = new { } }, [weather]));
 Console.WriteLine(new AcpServer().ServeRpc("""{"jsonrpc": "2.0", "id": 1, "method": "initialize"}""", [weather]));
 Console.WriteLine(new McpServer { ServerName = "weather" }.ServeStdio([weather]));
-Console.WriteLine(new McpClient { Command = "npx -y mcp-server-time" }.ListTools());
-Console.WriteLine(new McpToolSet { Command = "npx -y mcp-server-time" }.Tools());
+Console.WriteLine(new McpClient { Command = "npx -y mcp-server-time" }.Tools());
 Console.WriteLine(new AguiEvent { EventType = "token", Data = new { text = "Hi" } }.Sse());
 Console.WriteLine(new AguiStream().Emit("token"));
 Console.WriteLine(Trace.Parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"));
 
 // ---- 8. Servers, evaluation and observability -------------------------------------------
 Console.WriteLine(new HttpServer { Tools = [weather] }.Start());
-Console.WriteLine(HttpServerPolicy.JsonBody(new { ok = true }));
 Console.WriteLine(new ControlPlaneServer { Port = 8787 }.Status());
 Console.WriteLine(Evaluation.EvaluateCase(new { input = "2+2", expected = "4" }, "4"));
 Console.WriteLine(Decisions.Decide("I want a refund.",
-    [new DecisionQuestion { Type = "choice", Name = "intent", Instructions = "Pick the intent.", Choices = ["refund", "question"] }]));
+    [new() { Type = "choice", Name = "intent", Instructions = "Pick the intent.", Choices = ["refund", "question"] }]));
 Console.WriteLine(new Metrics().Snapshot());
 Console.WriteLine(new Otel { ServiceName = "demo", ExportToMemory = true }.ExportedSpans());
 
@@ -713,7 +699,7 @@ public final class Tour {
         System.out.println(agent.run("And tomorrow?", new AgentRunRequest().withHistory(result.getHistory())).getContent());
 
         var cancellation = new Cancellation();
-        AgentStream stream = agent.stream("Plan a trip to Oslo.", cancellation);
+        AgentStream stream = agent.stream("Plan a trip to Oslo.", new AgentRunRequest().withCancellation(cancellation));
         for (StreamEvent e : stream) System.out.println(e.getEventType());
         System.out.println(stream.result().getContent());
 
@@ -721,7 +707,7 @@ public final class Tour {
 
         var precise = new Agent().withModelConfig(new ModelConfig().withProvider(ProviderKind.OPENAI_RESPONSES)
             .withName("gpt-5").withTimeout(180.0));
-        System.out.println(new Model().withModel("openai:gpt-4o").generate(List.of(Map.of("role", "user", "content", "Say hello."))));
+        System.out.println(new Model().withName("openai:gpt-4o").generate("Say hello."));
         System.out.println(new RemoteAgent().withUrl("https://agents.example.com/a2a").run("Summarise today's tickets."));
 
         // ---- 3. State the agent reads and writes ----------------------------------------
@@ -741,9 +727,6 @@ public final class Tour {
 
         // ---- 4. Documents and notes -----------------------------------------------------
         System.out.println(new DocumentIndex().withSource("./docs/guide.md").search("install"));
-        var bm25 = new Bm25Index();
-        bm25.addDocument("Rust owns the agent loop.");
-        System.out.println(bm25.numDocs());
         var pad = new Scratchpad();
         pad.set("draft", "v1");
         System.out.println(pad.get("draft"));
@@ -762,7 +745,7 @@ public final class Tour {
         System.out.println(new Permissions().explain("write", "/etc/hosts"));
         System.out.println(new Guardrail().withDeniedCommands(List.of("rm -rf")).check("rm -rf /"));
         System.out.println(new CycleDetector().record("get_weather"));
-        System.out.println(CodeEvaluator.evalCode("2 + 2"));
+        System.out.println(CodeEvaluator.eval("2 + 2"));
 
         // ---- 6. Workflows, jobs and durable state ---------------------------------------
         var graph = new Graph();
@@ -775,15 +758,15 @@ public final class Tour {
         System.out.println(new ApprovalSession().withPersistence(persistence).withSnapshotId("snapshot-1").inspect());
         new SideEffect().withPersistence(persistence).execute("intent-1", "step-1", "send_email", SideEffectCapabilityTier.STABLE_IDEMPOTENCY,
             (args, c) -> Map.of("sent", true));
-        var fleet = new Fleet().withTools(List.of(new Tool("researcher", "Researches a topic.", "prompt: string", Tour::research)));
+        var fleet = new Fleet().withSubagents(List.of(new Subagent("researcher", "Researches a topic.", Tour::research)));
         System.out.println(fleet.launch("researcher", "Rust FFI"));
-        System.out.println(new AsyncJobStore().list());
+        System.out.println(fleet.list());
 
         // ---- 7. Messaging and protocols -------------------------------------------------
-        var mailbox = new BoundedMailbox();
+        var mailbox = new Mailbox();
         mailbox.send("jobs", Map.of("id", 1));
         System.out.println(mailbox.pop());
-        var durable = new DurableMailbox().withPath("./mailbox.db");
+        var durable = new Mailbox().withPath("./mailbox.db");
         durable.send("jobs", Map.of("id", 2));
         System.out.println(durable.pop());
         var router = new A2aRouter();
@@ -792,15 +775,13 @@ public final class Tour {
             .withPayload(Map.of()), List.of(weather)));
         System.out.println(new AcpServer().serveRpc("{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"initialize\"}", List.of(weather)));
         System.out.println(new McpServer().withServerName("weather").serveStdio(List.of(weather)));
-        System.out.println(new McpClient().withCommand("npx -y mcp-server-time").listTools());
-        System.out.println(new McpToolSet().withCommand("npx -y mcp-server-time").tools());
+        System.out.println(new McpClient().withCommand("npx -y mcp-server-time").tools());
         System.out.println(new AguiEvent().withEventType(AguiEventType.TOKEN).withData(Map.of("text", "Hi")).sse());
         System.out.println(new AguiStream().emit(AguiEventType.TOKEN));
         System.out.println(Trace.parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"));
 
         // ---- 8. Servers, evaluation and observability -----------------------------------
         System.out.println(new HttpServer().withTools(List.of(weather)).start());
-        System.out.println(HttpServerPolicy.jsonBody(Map.of("ok", true)));
         System.out.println(new ControlPlaneServer().withPort(8787).status());
         System.out.println(Evaluation.evaluateCase(Map.of("input", "2+2", "expected", "4"), "4"));
         System.out.println(Decisions.decide("I want a refund.", List.of(new DecisionQuestion().withType("choice").withName("intent")
@@ -830,23 +811,23 @@ use ish_harness::types::{A2aMessage, AgentRunRequest, AguiEventType, DecisionQue
                          SideEffectCapabilityTier};
 use ish_harness::{
     A2aRouter, AcpServer, Agent, AgentRunResponse, AgentStream, AgentsMd, AguiEvent, AguiStream, ApprovalSession,
-    AsyncJobStore, AsyncSubagent, AsyncTool, BlobTable, Bm25Index, BoundedMailbox, Cancellation, CodeEvaluator, Context,
-    ControlPlaneServer, CycleDetector, DataPolicy, Decisions, DocumentIndex, DurableMailbox, Evaluation, EventBus, Fleet,
-    Graph, Guardrail, HttpServer, HttpServerPolicy, McpClient, McpServer, McpToolSet, Memory, Metrics, Model, ModelConfig,
-    ObjectTable, Otel, Permissions, Persistence, Plan, ProviderKind, RemoteAgent, Sandbox, Scratchpad, SecretMasker,
-    Security, SideEffect, Skills, StreamEvent, Subagent, Tool, Trace, WebTools, Workflow,
+    AsyncSubagent, AsyncTool, BlobTable, Cancellation, CodeEvaluator, Context, ControlPlaneServer, CycleDetector,
+    DataPolicy, Decisions, DocumentIndex, Evaluation, EventBus, Fleet, Graph, Guardrail, HttpServer, Mailbox,
+    McpClient, McpServer, Memory, Metrics, Model, ModelConfig, ObjectTable, Otel, Permissions, Persistence, Plan,
+    ProviderKind, RemoteAgent, Sandbox, Scratchpad, SecretMasker, Security, SideEffect, Skills, StreamEvent, Subagent,
+    Tool, Trace, WebTools, Workflow,
 };
 use serde_json::{json, Map, Value};
 
 type Args = Map<String, Value>;
 
 // ---- 1. Tools and subagents: plain functions --------------------------------------------
-fn get_weather(args: Args, _: &Cancellation) -> Result<Value, Error> { Ok(json!(format!("Sunny in {}", args["city"]))) }
-async fn fetch_page(args: Args, _: Cancellation) -> Result<Value, Error> {
-    Ok(json!(WebTools::fetch_page_async(args["url"].as_str().unwrap_or_default()).await?))
+fn get_weather(args: Args, _: &Cancellation) -> Result<String, Error> { Ok(format!("Sunny in {}", args["city"])) }
+async fn fetch_page(args: Args, _: Cancellation) -> Result<String, Error> {
+    WebTools::fetch_page_async(args["url"].as_str().unwrap_or_default()).await
 }
-fn research(args: Args, _: &Cancellation) -> Result<Value, Error> { Ok(json!(format!("Notes on {}", args["prompt"]))) }
-async fn edit(_: Args, _: Cancellation) -> Result<Value, Error> { Ok(json!("Looks good.")) }
+fn research(args: Args, _: &Cancellation) -> Result<String, Error> { Ok(format!("Notes on {}", args["prompt"])) }
+async fn edit(_: Args, _: Cancellation) -> Result<&'static str, Error> { Ok("Looks good.") }
 fn plan_step(args: Args, _: &Cancellation) -> Result<Value, Error> { Ok(json!({"city": args["city"], "days": 3})) }
 
 #[tokio::main]
@@ -855,29 +836,25 @@ async fn main() -> Result<(), Error> {
     let page = AsyncTool::new("fetch_page", "Fetch a web page.", "url: string", fetch_page).read_only(true);
 
     // ---- 2. The agent: one value; objects and strings are members -----------------------
-    let (context, memory, plan, events) = (Context::default(), Memory::default(), Plan::default(), EventBus::default());
-    let sandbox = Sandbox { root_dir: "./work".into(), ..Default::default() };
-    let persistence = Persistence { path: "ish.db".into(), ..Default::default() };
+    let (context, memory, plan, events) = (Context::new(), Memory::new(), Plan::new(), EventBus::new());
+    let sandbox = Sandbox::new().root_dir("./work");
+    let persistence = Persistence::new().path("ish.db");
 
-    let agent = Agent {
-        name: "assistant".into(),
-        model: "openai:gpt-4o".into(),
-        instructions: "You are a helpful assistant.".into(),
-        tools: vec![weather.clone(), page],
-        subagents: vec![Subagent::new("researcher", "Researches a topic.", research),
-                        AsyncSubagent::new("editor", "Edits a draft.", edit)],
-        context: Some(context.clone()), memory: Some(memory.clone()), sandbox: Some(sandbox.clone()), plan: Some(plan.clone()),
-        events: Some(events.clone()), persistence: Some(persistence.clone()),
-        skill_paths: vec!["./skills".into()], mcp_servers: vec!["npx -y mcp-server-time".into()], web: true, max_turns: Some(12),
-        ..Default::default()
-    };
+    let agent = Agent::new()
+        .name("assistant")
+        .model("openai:gpt-4o")
+        .instructions("You are a helpful assistant.")
+        .tools([&weather, &page])
+        .subagents([Subagent::new("researcher", "Researches a topic.", research), AsyncSubagent::new("editor", "Edits a draft.", edit)])
+        .context(&context).memory(&memory).sandbox(&sandbox).plan(&plan).events(&events).persistence(&persistence)
+        .skill_paths(["./skills"]).mcp_servers(["npx -y mcp-server-time"]).web(true).max_turns(12);
 
     let result: AgentRunResponse = agent.run("What's the weather in Oslo?")?;
     println!("{}", result.content);
-    println!("{}", agent.run_with("And tomorrow?", None, AgentRunRequest { history: result.history.clone(), ..Default::default() })?.content);
+    println!("{}", agent.run_with("And tomorrow?", AgentRunRequest::new().history(&result.history))?.content);
 
     let cancellation = Cancellation::new();
-    let mut stream: AgentStream = agent.stream_with("Plan a trip to Oslo.", Some(&cancellation), AgentRunRequest::default())?;
+    let mut stream: AgentStream = agent.stream_with("Plan a trip to Oslo.", AgentRunRequest::new().cancellation(&cancellation))?;
     while let Some(event) = stream.next()? {
         let event: StreamEvent = event;
         println!("{:?}", event.event_type);
@@ -886,12 +863,9 @@ async fn main() -> Result<(), Error> {
 
     println!("{}", agent.run_async("Fetch https://example.com and summarise it.").await?.content);
 
-    let _precise = Agent {
-        model_config: Some(ModelConfig { provider: Some(ProviderKind::OPENAI_RESPONSES), name: "gpt-5".into(), timeout: Some(180.0), ..Default::default() }),
-        ..Default::default()
-    };
-    println!("{:?}", Model { model: "openai:gpt-4o".into(), ..Default::default() }.generate(vec![json!({"role": "user", "content": "Say hello."})])?);
-    println!("{:?}", RemoteAgent { url: "https://agents.example.com/a2a".into(), ..Default::default() }.run("Summarise today's tickets.")?);
+    let _precise = Agent::new().model_config(ModelConfig::new().provider(ProviderKind::OPENAI_RESPONSES).name("gpt-5").timeout(180.0));
+    println!("{}", Model::new().name("openai:gpt-4o").generate("Say hello.")?);
+    println!("{:?}", RemoteAgent::new().url("https://agents.example.com/a2a").run("Summarise today's tickets.")?);
 
     // ---- 3. State the agent reads and writes --------------------------------------------
     context.set("plan", json!({"steps": 3}))?;
@@ -900,88 +874,81 @@ async fn main() -> Result<(), Error> {
     println!("{}", memory.prompt_text()?);
     sandbox.write_file("notes.txt", "hello")?;
     println!("{} {}", sandbox.read_file("notes.txt")?, sandbox.execute("ls")?);
-    plan.update_steps(vec![PlanStepUpdate { title: "Research".into(), status: "done".into(), ..Default::default() }])?;
+    plan.update_steps([PlanStepUpdate::new().title("Research").status("done")])?;
     println!("{:?}", plan.markdown()?);
     events.subscribe("orders.*")?;
     events.publish("orders.created", json!({"id": 1}))?;
-    let skills = Skills::default();
+    let skills = Skills::new();
     skills.add_search_path("./skills")?;
     println!("{}", skills.activate("data-analyst")?.content);
 
     // ---- 4. Documents and notes ---------------------------------------------------------
-    println!("{}", DocumentIndex { source: "./docs/guide.md".into(), ..Default::default() }.search("install")?);
-    let bm25 = Bm25Index::default();
-    bm25.add_document("Rust owns the agent loop.")?;
-    println!("{}", bm25.num_docs()?);
-    let pad = Scratchpad::default();
-    pad.set("draft", json!("v1"))?;
+    println!("{}", DocumentIndex::new().source("./docs/guide.md").search("install")?);
+    let pad = Scratchpad::new();
+    pad.set("draft", "v1")?;
     println!("{:?}", pad.get("draft")?);
-    println!("{}", AgentsMd { path: "AGENTS.md".into(), ..Default::default() }.load()?);
+    println!("{}", AgentsMd::new().path("AGENTS.md").load()?);
 
     // ---- 5. Data, security and policy ----------------------------------------------------
-    let objects = ObjectTable::default();
+    let objects = ObjectTable::new();
     println!("{:?}", objects.get(&objects.store("large tool output")?)?);
-    let blobs = BlobTable::default();
+    let blobs = BlobTable::new();
     println!("{:?}", blobs.get(&blobs.store("report body")?.reference)?);
-    let masker = SecretMasker::default();
+    let masker = SecretMasker::new();
     masker.register("sk-live-123")?;
     println!("{}", masker.mask("key is sk-live-123")?);
-    println!("{}", Security::sanitize_with("mail me at a@b.c", SecuritySanitizeRequest { mask_pii: true, ..Default::default() })?);
-    println!("{}", DataPolicy::default().check("fetch_page", "send_email")?);
-    println!("{:?}", Permissions::default().explain("write", "/etc/hosts")?);
-    println!("{:?}", Guardrail { denied_commands: vec!["rm -rf".into()], ..Default::default() }.check("rm -rf /")?);
-    println!("{:?}", CycleDetector::default().record("get_weather")?);
-    println!("{}", CodeEvaluator::eval_code("2 + 2")?);
+    println!("{}", Security::sanitize_with("mail me at a@b.c", SecuritySanitizeRequest::new().mask_pii(true))?);
+    println!("{}", DataPolicy::new().check("fetch_page", "send_email")?);
+    println!("{:?}", Permissions::new().explain("write", "/etc/hosts")?);
+    println!("{:?}", Guardrail::new().denied_commands(["rm -rf"]).check("rm -rf /")?);
+    println!("{:?}", CycleDetector::new().record("get_weather")?);
+    println!("{}", CodeEvaluator::eval("2 + 2")?);
 
     // ---- 6. Workflows, jobs and durable state --------------------------------------------
-    let graph = Graph::default();
+    let graph = Graph::new();
     graph.add_node("plan", plan_step)?;
     graph.add_node("book", plan_step)?;
     graph.add_edge("plan", "book")?;
-    let workflow = Workflow { workflow_id: "trip-1".into(), ..Default::default() };
+    let workflow = Workflow::new().workflow_id("trip-1");
     println!("{:?}", workflow.run_graph(&graph, json!({"city": "Oslo"}))?);
     workflow.approve("snapshot-1")?;
-    println!("{:?}", ApprovalSession { persistence: persistence.clone(), snapshot_id: "snapshot-1".into(), ..Default::default() }.inspect()?);
-    SideEffect { persistence: persistence.clone(), ..Default::default() }.execute(
-        "intent-1", "step-1", "send_email", SideEffectCapabilityTier::STABLE_IDEMPOTENCY, |_: Args, _: &Cancellation| Ok(json!({"sent": true})))?;
-    let fleet = Fleet { tools: vec![Tool::new("researcher", "Researches a topic.", "prompt: string", research)], ..Default::default() };
+    println!("{:?}", ApprovalSession::new().persistence(&persistence).snapshot_id("snapshot-1").inspect()?);
+    SideEffect::new().persistence(&persistence).execute("intent-1", "step-1", "send_email",
+        SideEffectCapabilityTier::STABLE_IDEMPOTENCY, |_: Args, _: &Cancellation| Ok(json!({"sent": true})))?;
+    let fleet = Fleet::new().subagents([Subagent::new("researcher", "Researches a topic.", research)]);
     println!("{:?}", fleet.launch("researcher", "Rust FFI")?);
-    println!("{:?}", AsyncJobStore::default().list()?);
+    println!("{:?}", fleet.list()?);
 
     // ---- 7. Messaging and protocols ------------------------------------------------------
-    let mailbox = BoundedMailbox::default();
+    let mailbox = Mailbox::new();
     mailbox.send("jobs", json!({"id": 1}))?;
     println!("{:?}", mailbox.pop()?);
-    let durable = DurableMailbox { path: "./mailbox.db".into(), ..Default::default() };
+    let durable = Mailbox::new().path("./mailbox.db");
     durable.send("jobs", json!({"id": 2}))?;
     println!("{:?}", durable.pop()?);
-    let router = A2aRouter::default();
+    let router = A2aRouter::new();
     router.register_endpoint("planner")?;
-    let message = A2aMessage { sender: "me".into(), recipient: "planner".into(), action: "plan".into(), payload: json!({}), ..Default::default() };
-    println!("{:?}", router.send(message, vec![weather.clone()])?);
-    println!("{:?}", AcpServer::default().serve_rpc(r#"{"jsonrpc": "2.0", "id": 1, "method": "initialize"}"#, vec![weather.clone()])?);
-    println!("{:?}", McpServer { server_name: "weather".into(), ..Default::default() }.serve_stdio(vec![weather.clone()])?);
-    println!("{:?}", McpClient { command: "npx -y mcp-server-time".into(), ..Default::default() }.list_tools()?);
-    println!("{:?}", McpToolSet { command: "npx -y mcp-server-time".into(), ..Default::default() }.tools()?);
-    println!("{:?}", AguiEvent { event_type: Some(AguiEventType::TOKEN), data: json!({"text": "Hi"}), ..Default::default() }.sse()?);
-    println!("{:?}", AguiStream::default().emit(AguiEventType::TOKEN)?);
+    println!("{:?}", router.send(A2aMessage::new().sender("me").recipient("planner").action("plan").payload(json!({})), [&weather])?);
+    println!("{:?}", AcpServer::new().serve_rpc(r#"{"jsonrpc": "2.0", "id": 1, "method": "initialize"}"#, [&weather])?);
+    println!("{:?}", McpServer::new().server_name("weather").serve_stdio([&weather])?);
+    println!("{:?}", McpClient::new().command("npx -y mcp-server-time").tools()?);
+    println!("{:?}", AguiEvent::new().event_type(AguiEventType::TOKEN).data(json!({"text": "Hi"})).sse()?);
+    println!("{:?}", AguiStream::new().emit(AguiEventType::TOKEN)?);
     println!("{:?}", Trace::parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")?);
 
     // ---- 8. Servers, evaluation and observability ----------------------------------------
-    println!("{:?}", HttpServer { tools: vec![weather.clone()], ..Default::default() }.start()?);
-    println!("{:?}", HttpServerPolicy::json_body(json!({"ok": true}))?);
-    println!("{:?}", ControlPlaneServer { port: Some(8787), ..Default::default() }.status()?);
+    println!("{:?}", HttpServer::new().tools([&weather]).start()?);
+    println!("{:?}", ControlPlaneServer::new().port(8787).status()?);
     println!("{:?}", Evaluation::evaluate_case(json!({"input": "2+2", "expected": "4"}), "4")?);
-    let question = DecisionQuestion { r#type: "choice".into(), name: "intent".into(), instructions: "Pick the intent.".into(),
-                                      choices: vec!["refund".into(), "question".into()], ..Default::default() };
-    println!("{:?}", Decisions::decide("I want a refund.", vec![question])?);
-    println!("{:?}", Metrics::default().snapshot()?);
-    println!("{:?}", Otel { service_name: "demo".into(), export_to_memory: true, ..Default::default() }.exported_spans()?);
+    let question = DecisionQuestion::new().r#type("choice").name("intent").instructions("Pick the intent.").choices(["refund", "question"]);
+    println!("{:?}", Decisions::decide("I want a refund.", [question])?);
+    println!("{:?}", Metrics::new().snapshot()?);
+    println!("{:?}", Otel::new().service_name("demo").export_to_memory(true).exported_spans()?);
 
     // ---- 9. Errors -------------------------------------------------------------------------
-    let delete_files = Tool::new("delete_files", "Delete files.", "path: string", |_: Args, _: &Cancellation| Ok(json!("deleted")))
+    let delete_files = Tool::new("delete_files", "Delete files.", "path: string", |_: Args, _: &Cancellation| Ok("deleted"))
         .requires_approval(true);
-    let outcome = Agent { model: "openai:gpt-4o".into(), tools: vec![delete_files], ..Default::default() }.run("Delete the files in /tmp/demo.");
+    let outcome = Agent::new().model("openai:gpt-4o").tools([&delete_files]).run("Delete the files in /tmp/demo.");
     if let Err(Error::ApprovalRequired(error)) = outcome {
         println!("needs approval: {}", error.details.reason);
     }

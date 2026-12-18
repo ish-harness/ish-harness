@@ -55,7 +55,7 @@ def get_weather(arguments, cancellation):
 agent = Agent(
     model="openai:gpt-4o",
     instructions="You are a helpful assistant.",
-    tools=[Tool("get_weather", "Get the current weather for a given city.", {"city": "string"}, get_weather)],
+    tools=[Tool("get_weather", "Get the current weather for a given city.", "city: string", get_weather)],
 )
 print(agent.run("What's the weather in Atlanta?").content)
 ```
@@ -74,7 +74,10 @@ skills = Skills()
 skills.add_search_path("./skills")
 ```
 
-No client, no request or options objects, no handler wrappers, and the same structure in all six languages.
+No client, no request or options objects, no handler wrappers, and the same structure in all six languages. Sections 3
+to 6.6 record how the design got here; where an early section differs from a later rule, the later rule wins. Section 6.7
+states the rule and its checklist, and [the tour](simple-api-tour.md) is the normative example: one program per language
+that uses every public symbol.
 
 ## 3. The rules
 
@@ -123,25 +126,28 @@ class Agent:
     model_config: ModelConfig | None = None   # the full form; Rust refuses an agent that sets both
     instructions: str | None = None
     tools: list[Tool] = []                    # Tool and AsyncTool values
-    subagents: list[Subagent] = []
+    subagents: list[Subagent] = []            # Subagent and AsyncSubagent values
     workflows: list[Tool] = []
-    model_handler: ModelHandler | None = None # a host-served model (tests, local models)
-    context: Context | None = None            # the object; sent as its handle
-    skills: Skills | str | list[str] | None   # see rule 7 and 4.5
+    model_handler: Callable | None = None     # a host-served model (tests, local models); a plain function (rule 12)
+    context: Context | None = None            # objects are members (rule 10)
+    memory: Memory | None = None
+    sandbox: Sandbox | None = None
+    skills: Skills | None = None
+    skill_paths: list[str] = []               # strings for one-setting objects (rules 7, 18)
+    mcp_servers: list[str] = []
+    web: bool = False
     max_turns: int | None = None
     ...                                       # every other definition member of today's AgentRunRequest
 
-    def run(self, prompt: str, cancellation: Cancellation | None = None,
-            **overrides: Unpack[AgentRunRequest]) -> AgentRunResponse    # rule 16
-    def stream(self, prompt: str, cancellation: Cancellation | None = None,
-               **overrides: Unpack[AgentRunRequest]) -> AgentStream
+    def run(self, prompt: str, **options: Unpack[AgentRunRequest]) -> AgentRunResponse     # rules 16, 23
+    def stream(self, prompt: str, **options: Unpack[AgentRunRequest]) -> AgentStream       # options include cancellation
     async def run_async(...) -> AgentRunResponse
     async def stream_async(...) -> AgentStream
     def validate(self) -> None                # optional early check (agent.options.validate)
 ```
 
-`skills: Skills | str | list[str]` is written here as a union for brevity. In the schema it is two members, `skills`
-(the object) and `skill_paths` (strings), following rule 7, because Go, Java and Rust cannot express the union.
+`skills` (the object) and `skill_paths` (strings) are two members, not a union, because Go, Java and Rust cannot express
+the union (rule 7).
 
 ### 4.2 In all six languages
 
@@ -151,7 +157,7 @@ class Agent:
 agent = Agent(
     model="openai:gpt-4o",
     instructions="You are a helpful assistant.",
-    tools=[Tool("get_weather", "Get the current weather for a given city.", {"city": "string"}, get_weather)],
+    tools=[Tool("get_weather", "Get the current weather for a given city.", "city: string", get_weather)],
 )
 print(agent.run("What's the weather in Atlanta?").content)
 ```
@@ -162,7 +168,7 @@ print(agent.run("What's the weather in Atlanta?").content)
 const agent = new Agent({
   model: "openai:gpt-4o",
   instructions: "You are a helpful assistant.",
-  tools: [new Tool("get_weather", "Get the current weather for a given city.", { city: "string" }, getWeather)],
+  tools: [new Tool("get_weather", "Get the current weather for a given city.", "city: string", getWeather)],
 });
 console.log(agent.run("What's the weather in Atlanta?").content);
 ```
@@ -171,11 +177,11 @@ console.log(agent.run("What's the weather in Atlanta?").content);
 
 ```go
 agent := ish.Agent{
-    Model:        ish.Ptr("openai:gpt-4o"),
-    Instructions: ish.Ptr("You are a helpful assistant."),
-    Tools:        []ish.Tool{ish.NewTool("get_weather", "Get the current weather for a given city.", map[string]any{"city": "string"}, getWeather)},
+    Model:        "openai:gpt-4o",
+    Instructions: "You are a helpful assistant.",
+    Tools:        []ish.Tool{{Name: "get_weather", Description: "Get the current weather for a given city.", Parameters: "city: string", Run: getWeather}},
 }
-result, err := agent.Run("What's the weather in Atlanta?", nil, nil)
+result, err := agent.Run("What's the weather in Atlanta?")
 ```
 
 **C#**
@@ -184,7 +190,7 @@ result, err := agent.Run("What's the weather in Atlanta?", nil, nil)
 var agent = new Agent {
     Model = "openai:gpt-4o",
     Instructions = "You are a helpful assistant.",
-    Tools = [new Tool("get_weather", "Get the current weather for a given city.", Json.Of(new { city = "string" }), GetWeather)],
+    Tools = [new Tool("get_weather", "Get the current weather for a given city.", "city: string", GetWeather)],
 };
 Console.WriteLine(agent.Run("What's the weather in Atlanta?").Content);
 ```
@@ -195,26 +201,22 @@ Console.WriteLine(agent.Run("What's the weather in Atlanta?").Content);
 var agent = new Agent()
     .withModel("openai:gpt-4o")
     .withInstructions("You are a helpful assistant.")
-    .withTools(List.of(new Tool("get_weather", "Get the current weather for a given city.", Json.of(Map.of("city", "string")), Weather::getWeather)));
+    .withTools(List.of(new Tool("get_weather", "Get the current weather for a given city.", "city: string", Weather::getWeather)));
 System.out.println(agent.run("What's the weather in Atlanta?").getContent());
 ```
 
 **Rust** (`crates/ish-harness`)
 
 ```rust
-let agent = Agent {
-    model: Some("openai:gpt-4o".into()),
-    instructions: Some("You are a helpful assistant.".into()),
-    tools: vec![Tool::new("get_weather", "Get the current weather for a given city.", json!({"city": "string"}), get_weather)],
-    ..Default::default()
-};
-println!("{}", agent.run("What's the weather in Atlanta?", None, None)?.content);
+let agent = Agent::new()
+    .model("openai:gpt-4o")
+    .instructions("You are a helpful assistant.")
+    .tools([Tool::new("get_weather", "Get the current weather for a given city.", "city: string", get_weather)]);
+println!("{}", agent.run("What's the weather in Atlanta?")?.content);
 ```
 
-The structure is the same in every language. The differences are existing host-ergonomics rows: name spelling, member
-access, construction syntax and optional parameters. `Json.Of` / `Json.of` stand for the JSON constructor the C# and Java
-SDKs already expose for an untyped member; `ish.Ptr` is a new generated generic in the Go SDK (every Go example defines its
-own `ptr` today).
+The structure is the same in every language. The differences are host-ergonomics rows: name spelling, member access,
+construction syntax (struct literals in Go, setters in Java and Rust) and error handling.
 
 ### 4.3 Run, async and stream
 
@@ -285,7 +287,7 @@ sets members of a generated type:
 
 | Python | TypeScript | Go | C# | Java | Rust |
 |---|---|---|---|---|---|
-| `Tool(n, d, p, f, read_only=True)` | `new Tool(n, d, p, f, { read_only: true })` | `t := ish.NewTool(n, d, p, f); t.ReadOnly = ish.Ptr(true)` | `new Tool(n, d, p, f) { ReadOnly = true }` | `new Tool(n, d, p, f).withReadOnly(true)` | `Tool { read_only: Some(true), ..Tool::new(n, d, p, f) }` |
+| `Tool(n, d, p, f, read_only=True)` | `new Tool(n, d, p, f, { read_only: true })` | `ish.Tool{Name: n, Description: d, Parameters: p, Run: f, ReadOnly: true}` | `new Tool(n, d, p, f) { ReadOnly = true }` | `new Tool(n, d, p, f).withReadOnly(true)` | `Tool::new(n, d, p, f).read_only(true)` |
 
 `Tool` is the blocking form and the default: it works under both `run` and `run_async`. `AsyncTool` works under `run_async`;
 a blocking `run` with an `AsyncTool` fails with Rust's existing `async_handler_in_sync_call` error.
@@ -522,9 +524,9 @@ default parameters" row for Go and Rust.
 
 #### Rule 15: two namespaces
 
-The top-level module exports only what people write: `Agent`, `Tool`, `AsyncTool`, `Subagent`, `AsyncSubagent`, the 42
-facades, `Cancellation`, `AgentStream`, `AgentRunResponse`, `ModelConfig` and the enums they
-take: about 60 names. Request, response and data types go to `types`, and error classes to `errors`:
+The top-level module exports only what people write: `Agent`, `Tool`, `AsyncTool`, `Subagent`, `AsyncSubagent`, `Model`,
+`Trace`, the 40 public classes after rule 24 (`AgentStream` among them), `Cancellation`, `AgentRunResponse`, `StreamEvent`,
+`ModelConfig` and `ProviderKind`: 52 names. Request, response and data types go to `types`, and error classes to `errors`:
 
 | Python | TypeScript | Go | C# | Java | Rust |
 |---|---|---|---|---|---|
@@ -615,10 +617,10 @@ edits the "Optional and default parameters" row; it adds no behaviour, since Rus
 
 #### Rule 17: no state, static methods
 
-`Security`, `CodeEvaluator`, `Evaluation`, `Decisions`, `WebTools`, `HttpServerPolicy` and `Trace` hold no handle. Their
+`Security`, `CodeEvaluator`, `Evaluation`, `Decisions`, `WebTools` and `Trace` hold no handle. Their
 methods become static, and they lose their constructor and `close`: `Security.sanitize(payload="...", mask_pii=True)`,
 `ish.Security.Sanitize(...)` in Go (a package-level value of an empty struct type, so the call has the same shape),
-`Security::sanitize(...)` in Rust. 37 methods become static and 6 constructors go.
+`Security::sanitize(...)` in Rust. 27 methods become static and 5 constructors go (`HttpServerPolicy` is internal under rule 24).
 
 #### Rule 18: plain values join directly, and Rust fills what it can
 
@@ -650,7 +652,7 @@ print(Security.sanitize(payload="mail me at a@b.c", mask_pii=True))
 ### 6.7 Final pass: the simplicity rule, applied to every symbol
 
 The owner rule, verbatim in intent: **the simplest code across all symbols, all crates and all definitions, in all six
-languages.** Rules 1–18 applied it piece by piece. These last four close the categories that were still open, and the
+languages.** Rules 1–18 applied it piece by piece. Rules 19–26 close the categories that were still open, and the
 checklist after them is the test every symbol must pass, so the rule never has to be restated.
 
 #### Rule 19: every object is a value until first use
@@ -682,7 +684,7 @@ Request types are then written only for genuinely optional settings, and only in
 Rule 13 kept numbers and booleans as pointers in Go and `Option` in Rust because zero can be a real value. Where Rust's
 schema default for the member is itself zero or `false` (most flags: `mask_pii`, `web`, `read_only`,
 `requires_approval`, …), the member is a plain value with `omitzero` / `skip_serializing_if`. Only members whose default
-is non-zero (`max_turns`, `timeout`, `port`) keep `ish.Ptr` / `Some`. In Go, which has no async functions, `AsyncTool` and
+is non-zero (`max_turns`, `timeout`, `port`) stay optional, written `new(12)` in Go and set with a setter in Rust (rule 26). In Go, which has no async functions, `AsyncTool` and
 `AsyncSubagent` are `ish.Tool{..., Async: true}` and `ish.Subagent{..., Async: true}`: the same struct and function type,
 where `Async` means the function does not hold a run thread. That is the Go cell of the "Tool kinds" row; the other five
 languages keep the two named types.
@@ -694,6 +696,49 @@ Users depend on one Rust crate, `ish-harness`, which is generated like the other
 `ish-caps`, `ish-server`, `ish-testkit`, `ish-cli`) get `publish = false` (none has it today), and their items are
 `pub(crate)` unless another workspace crate uses them; those stay `pub` and `#[doc(hidden)]`. About 1,300 `pub` items
 leave the documented surface. `ish-server` and `ish-cli` ship as binaries, not libraries.
+
+#### Rule 23: no placeholders
+
+No call ever passes `None`, `nil`, `undefined`, `null` or a default value to reach a later parameter. `cancellation`
+becomes a host-side named option of every call that takes one (marked `x-ish-host`, never sent), next to the request's
+optional members: `agent.run("And tomorrow?", history=result.history)`, `agent.stream("Plan a trip.",
+cancellation=c)`; `agent.run("…", { history, cancellation })` in TypeScript; `agent.RunWith("…", types.AgentRunRequest{History: h,
+Cancellation: c})` in Go; `agent.run_with("…", AgentRunRequest::new().history(h).cancellation(&c))` in Rust: the
+request type gains a host-side `cancellation` member, so no new options type appears. The parameter order of
+rule 4 becomes: required members, required functions or tools, then the options.
+
+#### Rule 24: one class per concept
+
+Two public classes may not answer the same need. The audit of the tour found five pairs:
+
+| Before | After | Why |
+|---|---|---|
+| `McpClient` and `McpToolSet` (same start request; `list_tools` and `tools`) | `McpClient`, with `tools()` | one MCP connection |
+| `BoundedMailbox` and `DurableMailbox` | `Mailbox`, durable when `path` is set | one mailbox, two storage modes |
+| `AsyncJobStore` and `Fleet` (both list and launch jobs) | `Fleet`; the store is internal | the store is Fleet's storage |
+| `Bm25Index` next to `DocumentIndex` | internal | the ranking primitive behind `DocumentIndex.search` |
+| `HttpServerPolicy` next to `HttpServer` | internal | the framing rules `HttpServer` applies |
+
+That leaves 40 public classes. `Fleet` takes `subagents` (a fleet launches subagents, not tools), and `Model` takes its
+model string as its one required member, `Model("openai:gpt-4o")`, with `generate(prompt)` taking a string and `messages`
+as an option (rule 20). Names drop a noun the class already says: `CodeEvaluator.eval_code` → `CodeEvaluator.eval`.
+
+#### Rule 25: nested data is a literal
+
+A value inside a call (a plan step, an A2A message, a decision question) is written as a literal wherever the language
+types one without a name: Python `dict` (the generated types are `TypedDict`s), TypeScript object literals, C#
+target-typed `new() { ... }`, Go composite literals with the element type elided. Java and Rust name the type, as they do
+for every literal. `plan.update_steps([{"title": "Research", "status": "done"}])`.
+
+#### Rule 26: the shortest construction each typed language has
+
+- **Go** (1.26 and later, which the SDK then requires): `new(12)` replaces `ish.Ptr(12)` for the few non-zero-default
+  scalars, and `errors.AsType[*errors.ApprovalRequiredError](err)` replaces the `var x; errors.As(err, &x)` pair. `ish.Ptr`
+  is not generated.
+- **Rust**: every value is built with generated chained setters that take `impl Into<T>`, as Java's `with` setters do:
+  `Agent::new().model("openai:gpt-4o").tools([weather])`, `Sandbox::new().root_dir("./work")`. No `.into()`, `Some(...)`,
+  `..Default::default()` or `.clone()` in user code (objects are cheap shared handles, taken by reference). Tool functions
+  return any `Serialize` value. This edits the Rust cell of the "Construction syntax" row.
 
 #### The checklist: every symbol, every language
 
@@ -708,6 +753,10 @@ A symbol is in its simplest form when every answer is "no". The generator's API 
 | Calls | Does a common call name a request type, or pass a member the callee could fill or derive? | 4, 16, 18, 20 |
 | Calls | Does a call take another object's handle, id or build result instead of the object? | 10, 18 |
 | Calls | Is the same operation reachable two ways? | 8 |
+| Calls | Does a call pass `None`, `nil`, `undefined` or a default to reach a later parameter? | 23 |
+| Classes | Do two public classes answer the same need, or is a class the plumbing of another? | 9, 24 |
+| Values | Does a call name a nested data type the language could write as a literal? | 25 |
+| Values | Does typed-language code need a helper or conversion (`ish.Ptr`, `.into()`, `Some`, `..Default::default()`)? | 21, 26 |
 | Results | Is a one-member response wrapped? | 5 |
 | Functions | Is a function wrapped (`ToolHandler.blocking(fn)`), or does it take more than `(arguments, cancellation)`? | 6, 12 |
 | Values | Is a value wrapped where zero means "not set" (`ish.Ptr("x")`, `Some(x)`, `JsonNode` for a literal)? | 13, 21 |
@@ -908,7 +957,7 @@ Python, TypeScript and C# stop naming request types; Go, Java and Rust keep them
 
 **Recommendation:** yes. Both remove objects that exist only to be constructed.
 
-### Q19. Lazy objects, required-member audit, plain scalars, one public crate (rules 19–22)?
+### Q19. Lazy objects, required-member audit, plain scalars, one public crate, no placeholders, one class per concept, literals, shortest construction (rules 19–26)?
 
 **Recommendation:** yes. Rule 19 changes when a bad setting fails (first use instead of construction), the same trade as
 `Agent` as a value; `validate()` stays available on every object for an early check.
