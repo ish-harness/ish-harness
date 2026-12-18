@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Pre-release gate: type-check and run the sibling repositories against local packages of THIS tree.
 
-usage: verify_siblings.py --examples PATH --site PATH --code PATH [--work DIR] [--keep] [--only examples,site,code]
+usage: verify_siblings.py [--examples PATH] [--site PATH] [--code PATH] [--work DIR] [--keep]
                           [--langs python,typescript,go,csharp,java,rust] [--tools DIR]
 
-PATH is a checkout of ish-examples, ish-harness.github.io and ish-code. The checkouts are only read: each is copied to a
+PATH is a checkout of ish-examples, ish-harness.github.io and ish-code; only the repositories given are checked (a release
+passes all three). The checkouts are only read: each is copied to a
 scratch directory and every dependency on ish-harness in the copy is pointed at the packages built from this tree.
 
 Steps:
