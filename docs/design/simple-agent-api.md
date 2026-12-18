@@ -87,7 +87,7 @@ by every language emitter. Every language difference they rely on is already a r
 | 1 | **Default client.** Rust creates one process-wide client on first use. Every constructor that takes a client takes it as an optional last parameter; without it, the default client is used. `IshClient` remains for isolation (tests, a separate native library, separate storage). | `IshClient.open(ClientOptions())` in every program |
 | 2 | **Stateless things are values.** A thing that holds no Rust state is a generated value type with methods, built like any other generated type. `Agent` is one. It has no handle and no `close`. | `AgentRunRequest` + `client.agent_run(...)` |
 | 3 | **Stateful things are objects with short names.** A thing that holds Rust state (a handle) is a facade object named by its noun: `Context`, `Memory`, `Skills`, `Sandbox`. | `ContextStore.create(client, ContextCreateRequest())` |
-| 4 | **Required members are parameters.** A method's parameters are its request's required members, in Rust's `required_order` (the handle and constructor-filled members excluded), followed by one optional parameter: the request type itself, for the optional members. The SDK sends `[request, {required members}]` and Rust merges them with the existing `agent.request.layer` rules. | `context.set(ContextSetRequest(key=..., value=...))` |
+| 4 | **Required members are parameters.** A method's parameters are its request's required members, in Rust's `required_order` (the handle and constructor-filled members excluded), followed by one optional parameter: the request type itself, for the optional members. The SDK sends `[request, {required members}]` and Rust merges them with the existing `agent.request.layer` rules. Order: required members, the method's other required parameters (`handlers`), the optional request, the other optional parameters (`cancellation`). A required member named `request` is escaped as `request_` (4 methods), as the existing escaping row does for keywords. | `context.set(ContextSetRequest(key=..., value=...))` |
 | 5 | **Single-member results are returned bare.** When a response has exactly one member, the method returns that member. Otherwise it returns the whole response. An acknowledgement returns nothing (unchanged). | `context.get(...).entry` |
 | 6 | **Tools are values.** `Tool(name, description, parameters, function)` and `AsyncTool(...)`. The function receives `(arguments, cancellation)`. `parameters` may use a short form that Rust expands into JSON Schema. | `HostTool(descriptor=ToolDescriptor(...), handler=ToolHandler.blocking(...))` |
 | 7 | **Common strings are members.** A setting that is usually one string is a string member (`model="openai:gpt-4o"`, `skills="./skills"`). The full form is a separate member (`model_config`). Rust parses and validates the string. | `ModelConfig.from_name(...)`, a separate `SkillCatalog` |
@@ -329,6 +329,9 @@ Code should read `tool.asynchronous`, not test the type, because a type test has
 
 ### 6.1 Before and after
 
+The complete list, every facade method and constructor of 0.1.8 with what it becomes, is generated in
+[simple-api-before-after.md](simple-api-before-after.md). The most common calls:
+
 | Today (0.1.8) | Proposed |
 |---|---|
 | `client = IshClient.open(ClientOptions())` | nothing (rule 1), or `IshClient.open()` when isolation is wanted |
@@ -414,8 +417,8 @@ All of it is in `crates/ish-core` and its published schemas; the generator only 
 | Parameter short form | Normalised wherever a tool descriptor enters Rust (`agent.run`, `agent.stream.open`, `tool.from_descriptors`). |
 | `x-ish-handle` annotation | On `context_handle`, `skill_catalog_handle`, `persistence_handle` and every other handle-carrying member, naming its handle kind, so the generator types the member as the facade. |
 | `x-ish-host` annotation | Marks host-side members that are never sent (`client`, `tools`' functions). |
-| Required-member audit | Rule 4 makes `required_order` part of the public API. Members that are needed in practice but optional in the schema get fixed (for example `skills.add_search_path` `path`, `sandbox.write_file` `content`). After that, reordering required members is a breaking change, which the API locks report. |
-| Single-member results | Rule 5 reads the response schema; no Rust change beyond the audit, but adding a second member to a single-member response becomes a breaking change, which the API locks report. |
+| Required-member audit | Rule 4 makes `required_order` part of the public API. Members that are needed in practice but optional in the schema get fixed (for example `skills.add_search_path` `path`, `sandbox.write_file` `content`). After that, reordering required members changes the parameter order in all six SDKs, which the API locks show. |
+| Single-member results | Rule 5 reads the response schema; no Rust change beyond the audit, but adding a second member to a single-member response changes that method's return type in all six SDKs, which the API locks show. |
 
 No new operation is needed for `Agent`: it uses `agent.run`, `agent.stream.*` and `agent.options.validate`, which exist.
 
@@ -438,7 +441,7 @@ that every SDK runs. `glue.json` stays empty.
 
 Gates and tests:
 
-- **API locks**: all six move together (`api_lock.py --update`); this release is breaking, and the classification says so.
+- **API locks**: all six move together (`api_lock.py --update`), which classifies the change as breaking; that is expected.
   `check_sdk_signature_parity.py` keeps comparing them.
 - **Conformance** (`sdks/conformance/cases.json`), one case per behaviour, in all six SDKs:
   `default_client_used_without_client`, `agent_run_sends_definition_and_prompt`, `agent_run_override_layers`,
@@ -468,9 +471,11 @@ Gates and tests:
 
 ## 10. Migration and versioning
 
-**Version: 0.2.0.** This release is breaking: facades are renamed, facade methods take parameters and return bare results,
-and `AgentRunRequest` loses its aliases. Per the no-shims rule, no old names are kept. The low-level client methods keep
-their shape.
+**Version: 0.2.0.** Backward compatibility is not a goal of this release. Facades are renamed, facade methods take
+parameters and return bare results, `AgentRunRequest` loses its aliases and the facade options types go, with no old names
+kept. Code written against 0.1.8 has to be updated; the four sibling repositories are updated in the same release. The
+low-level client methods keep their shape. The full list of what changes is in
+[simple-api-before-after.md](simple-api-before-after.md).
 
 | Repository | Impact | Size today |
 |---|---|---|
@@ -520,8 +525,8 @@ cancelled run.
 
 ### Q5. Should single-member results be returned bare (rule 5)?
 
-It shortens 199 methods, but adding a member to one of those responses later becomes a breaking change.
-**Recommendation:** yes. The API locks report the break, and pre-1.0 is the time to fix response shapes.
+It shortens 199 methods, but adding a member to one of those responses later changes the method's return type.
+**Recommendation:** yes. The API locks show such a change when it happens.
 
 ### Q6. Should `required_order` become public API (rule 4)?
 
@@ -537,7 +542,8 @@ unambiguous but adds a member to every tool.
 
 ### Q8. Version number
 
-**Recommendation:** 0.2.0, released as one breaking change with all four sibling repositories synced.
+**Recommendation:** 0.2.0. Nothing needs to stay compatible, so 0.1.9 would work too; the minor bump marks that the whole
+surface changed. All four sibling repositories are synced in the same release.
 
 ## 13. Implementation order (after approval)
 
