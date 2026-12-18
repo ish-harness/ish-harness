@@ -692,11 +692,12 @@ languages keep the two named types.
 
 Users depend on one Rust crate, `ish-harness`, which is generated like the other five SDKs. crates.io publishes a crate
 only if every dependency is published, and `ish-harness` depends on `ish-core`, which depends on ten implementation
-crates, so `publish = false` alone cannot work. Instead the implementation crates (`ish-core`, `ish-engine`,
-`ish-models`, `ish-context`, `ish-data-plane`, `ish-storage`, `ish-workflows`, `ish-eval`, `ish-caps`) move into
-`ish-harness` as private modules, with the C ABI behind a `c-abi` feature that builds the native library the other five
-SDKs load; `ish-server` and `ish-cli` become `ish-harness` binaries behind features; `ish-testkit` stays a test-only crate
-with `publish = false`. About 1,300 `pub` items become `pub(crate)`. The steps are phase 4 of
+crates, so `publish = false` alone cannot work. Instead the implementation crates (`ish-engine`, `ish-models`,
+`ish-context`, `ish-data-plane`, `ish-storage`, `ish-workflows`, `ish-eval`, `ish-caps`) and the C ABI code of `ish-core`
+move into `ish-harness` as private modules; `ish-server` and `ish-cli` become `ish-harness` binaries behind features;
+`ish-testkit` stays a test-only crate with `publish = false`. The native library the other five SDKs load keeps its name
+(`libish_core.so`, `libish_core.dylib`, `ish_core.dll`): `ish-core` stays as a thin, unpublished workspace crate that
+builds it from `ish-harness`. About 1,300 `pub` items become `pub(crate)`. The steps are phase 4 of
 [the implementation path](simple-api-implementation.md).
 
 #### Rule 23: no placeholders
