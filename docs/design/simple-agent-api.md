@@ -403,6 +403,186 @@ them under "Advanced: the request API" instead of in the quick start.
 `client.agent_run(AgentRunRequest(...agent members..., user_prompt=prompt), AgentHandlers(tools=[...]), cancellation)`.
 A conformance case checks that the two send the same bytes.
 
+### 6.5 Second pass: what is still complex
+
+Rules 1 to 7 fix the shape of calls. An audit of the surface they produce (the generated list in
+[simple-api-before-after.md](simple-api-before-after.md)) finds eight kinds of complexity left. Each has a fix below,
+numbered as rules 8 to 15. They are proposals: each is listed again as an open question (Q9 to Q15) and nothing in sections
+3 to 6.4 depends on them.
+
+| # | Still complex | How much | Fix |
+|---|---|---|---|
+| 8 | Every operation is reachable twice: as an `IshClient` method and as a facade method | 370 of the 477 client methods duplicate a facade method | One place per operation |
+| 9 | Machinery is public: claim protocols, diagnostics, normalisers and helper facades meant for the runtime itself | 10 facades (28 methods) and 25 more methods | An internal tier |
+| 10 | Tools of a store are wired by hand: `agent_tools()` on each facade, then passed to the agent | 10 facades have `agent_tools` | Objects join the agent directly |
+| 11 | Inconsistent names: acronyms (`A2ARouter` beside `A2aMessage`), role suffixes, `get_` prefixes, `_formatted` / `_with_engine` variants | 52 facade names, about 30 method names | Naming rules |
+| 12 | Function wrappers: `ToolHandler.blocking(f)`, eight handler types, maps of handlers | every method or member that takes a function | Functions without wrappers |
+| 13 | Typed-language noise: Go `ish.Ptr(...)`, Rust `Some(...into())`, C#/Java JSON constructors for tool parameters, untyped tool arguments | every agent and tool definition in Go, Rust, C#, Java | Plain values |
+| 14 | `agent.Run(prompt, nil, nil)` in Go and `run(prompt, None, None)` in Rust | every method with optional parameters, in two SDKs | Short call forms |
+| 15 | One flat namespace: the top-level module exports 1,375 names (506 requests, 486 responses, 52 errors) | Python, and the same in the other five | Two namespaces |
+
+#### Rule 8: one place per operation
+
+`IshClient` becomes a connection only: `open`, `close`, nothing else. Every operation is a method of exactly one thing: a
+facade, `Agent`, or a new facade for the 107 operations that have none today (grouped by prefix: `mcp` 16, `agent` 12,
+`async_fleet` 9, `approval` 8, `tool` 7, `workflow` 7, `model` 6, …). Operations that exist only for the SDKs' own
+plumbing (`abi.*`, `host.*`, `handle.*`, `env.*`, `schema.*`, `stream.*`, `id.*`, `output.*`) become internal (rule 9).
+
+With `Agent` carrying every handler as a member (rule 12), `AgentHandlers`, `HostTool`, `HostWorkflow`, `HostSubagent`,
+`ToolDescriptor` and `client.agent_run` leave the public surface too. Conformance cases call the facades, which run the same
+operations.
+
+#### Rule 9: an internal tier
+
+Rust already has an `internal` flag on operations (6 of 491 set today). An internal operation is not emitted into the
+public SDK surface; the kernels and the conformance runners still reach it. Candidates, for the owner to confirm:
+
+| Kind | Candidates |
+|---|---|
+| Helper facades | `SubagentSupport`, `PromptAssembler`, `PromptCache`, `ToolDefinitions`, `ContextOffloader`, `ContextCompactor`, `RunnerRegisters`, `RunnerCheckpointStore`, `ModelProviders` (replaced by `model="provider:name"`), `ProgressiveContext` (replaced by `Agent.context`) |
+| Claim protocols | `AsyncJobStore`: `renew`, `release_claim`, `complete_claimed`, `fail_claimed`, `cancel_claimed`, `update_claimed`, `reconcile`. `PersistenceStore`: `claim_irreversible_intent`, `save_snapshot_claimed`, `claim_resume`, `finish_resume`, `reconcile_resume`, `resolve_side_effect_status`. `DurableWorkflow.reconcile_claim` |
+| Diagnostics | `PersistenceStore`: `get_ring_buffer_stats`, `set_diagnostic_capacity`, `record_commit_latency`, `get_commit_latency_percentiles`, `commit_latency_samples`. `BoundedMailbox.static_telemetry_tags`. `EventBus`: `clear_delivery_failures`, `record_callback_failure` |
+| Normalisers | `EvaluationClient.normalize_concurrency`, `DataPlanePolicy.normalize_callback_result`, `Scratchpad.normalize_entries` |
+
+Result: 42 public facades instead of 52, and about 295 public facade methods instead of 357. It also removes 16 of the 21
+methods that rule 4 would give three or more positional parameters. The five left read naturally in order:
+`context.patch(key, path, content)`, `persistence.log_span(span_id, trace_id, name)`,
+`guardrail.check_all(handles, stage, payload)`, `graph.add_conditional(from, branches, default)` and
+`http_server_policy.notify_webhook(url, snapshot_id, reason, action)`. `McpServer.register(kind, descriptor, has_handler)`
+is replaced by passing `Tool` values (rule 12).
+
+#### Rule 10: objects join the agent directly
+
+Rust already adds the context tools and prompt when a run gets a `context_handle`. The same holds for every object that has
+`agent_tools` today: the agent takes the object, and Rust adds its tools and prompt block.
+
+```python
+agent = Agent(model="openai:gpt-4o", context=Context(), memory=Memory(), sandbox=Sandbox(), skills="./skills", web=True)
+```
+
+Rust adds `memory`, `sandbox`, `plan`, `events`, `mcp` (a list) and `web` (a flag) to the agent definition, next to the
+existing `context`, `skills`, `persistence`, `data_policy`, `secret_masker`, `object_table` and `blob_table` handles. The 10
+`agent_tools` methods become internal.
+
+#### Rule 11: naming
+
+| Rule | Before | After |
+|---|---|---|
+| Acronyms are written as words, as the types already are (`A2aMessage`, `AguiEventType`) | `A2ARouter`, `ACPServer`, `AGUIEvent`, `AGUIStream`, `BM25Index`, `OTelInterceptor` | `A2aRouter`, `AcpServer`, `AguiEvent`, `AguiStream`, `Bm25Index`, `Otel` |
+| A facade is its noun, without a role suffix | `DataPlanePolicy`, `DurableWorkflow`, `WorkflowGraphBuilder`, `MetricsInterceptor`, `AgentsMdMemory`, `ApprovalResumeSession`, `TransactionalSideEffect`, `EvaluationClient`, `SecurityClient`, `DecisionsClient` | `DataPolicy`, `Workflow`, `Graph`, `Metrics`, `AgentsMd`, `ApprovalSession`, `SideEffect`, `Evaluation`, `Security`, `Decisions` |
+| No `get_` prefix | `get_snapshot`, `get_step`, `get_run`, `get_prompt`, `get_path`, `get_string`, … (16) | `snapshot`, `step`, `run`, `prompt`, `path`, `string`, … |
+| Model-facing text ends in `_text` | `list_formatted`, `search_formatted`, `read_formatted_slice`, `recall_formatted`, `format_scoreboard`, `format_process_output`, `format_activation`, `format_report`, `get_system_prompt_block`, `get_catalog_prompt` | `list_text`, `search_text`, `read_text`, `recall_text`, `scoreboard_text`, `process_output_text`, `activation_text`, `report_text`, `prompt_text` (memory), `prompt_text` (skills) |
+| No conversion prefix | `to_sse`, `to_markdown` | `sse`, `markdown` |
+| No `_with_engine` variants: the engine is an optional parameter | `check` + `check_with_engine`, `sanitize` + `sanitize_with_engine`, `unmask_with_engine`, `with_engine` | `check(..., engine=None)`, `sanitize(..., engine=None)`, `unmask(..., engine=None)` |
+
+Names stay decided in one place (`facades.json` keys and method names), so all six SDKs follow.
+
+#### Rule 12: functions without wrappers
+
+Today every function is wrapped: `ToolHandler.blocking(f)`, `ToolHandler.asynchronous(f)`, and the same pair on
+`ModelHandler`, `StreamHandler`, `LifecycleHandler`, `PolicyCheckHandler`, `PolicyDecisionHandler`, `StorageHandler` and
+`StorageCloseHandler`.
+
+- **A parameter that takes one function takes the function itself**, typed as the language's function type (a Python
+  callable, a TypeScript function, a Go `func`, a C# `Func`, a Java functional interface, a Rust `impl Fn`). A blocking
+  method takes a blocking function; its `_async` form takes an async function. `policy.check(payload, engine=my_engine)`.
+- **Named functions are `Tool` / `AsyncTool` values** wherever they appear, not only in `Agent`: MCP server tools, A2A
+  and ACP handlers. The name is in the value, so there are no `dict[str, ToolHandler]` maps.
+- **Graph nodes** are added with their function: `graph.add_node("plan", plan_step)`.
+- **Agent callbacks are members** holding blocking functions: `on_event`, `on_lifecycle`, `policy`, `model_handler`. A
+  callback that is often async (the host model) gets a second member, `async_model_handler`; Rust refuses both.
+
+The eight handler types and their `blocking` / `asynchronous` constructors leave the public surface.
+
+#### Rule 13: plain values in typed languages
+
+- **Go and Rust**: in value types people build (`Agent`, `Tool`), string and list members are plain values, and an empty
+  value means "not set" (`omitzero` in Go, `skip_serializing_if` in Rust). Only numbers and booleans, where zero is a real
+  value, stay pointers or `Option`. This edits the "Construction syntax" row for those two SDKs.
+- **Tool parameters as a string**: the short form becomes a string Rust parses, the same literal in all six:
+  `"city: string, days: integer?"`. A full JSON Schema goes in a separate `schema` member. This removes the JSON
+  constructors from C#, Java, Go and Rust, and replaces the object short form of 5.2.
+- **Tool arguments are a JSON object type**: Python `dict[str, Any]`, TypeScript `Record<string, unknown>`, Go
+  `map[string]any`, C# `JsonObject`, Java `ObjectNode`, Rust `serde_json::Map`. Rust already refuses non-object
+  arguments, so the schema can say so (`x-ish-type: json_object`), and no SDK needs a type assertion.
+
+#### Rule 14: short call forms in Go and Rust
+
+Go and Rust have no default parameters, so every optional parameter is written as `nil` / `None`. Each method with optional
+parameters gets two forms in those two SDKs: the short one with the required parameters only, and a `With` form with all of
+them.
+
+| | Go | Rust |
+|---|---|---|
+| short | `agent.Run("Weather in Oslo?")` | `agent.run("Weather in Oslo?")?` |
+| full | `agent.RunWith("Weather in Oslo?", request, cancellation)` | `agent.run_with("Weather in Oslo?", request, cancel)?` |
+
+Java already has overloads for this, and Python, TypeScript and C# have default parameters. This edits the "Optional and
+default parameters" row for Go and Rust.
+
+#### Rule 15: two namespaces
+
+The top-level module exports only what people write: `Agent`, `Tool`, `AsyncTool`, `Subagent`, `AsyncSubagent`, the 42
+facades, `IshClient`, `ClientOptions`, `Cancellation`, `AgentStream`, `AgentRunResponse`, `ModelConfig` and the enums they
+take: about 60 names. Request, response and data types go to `types`, and error classes to `errors`:
+
+| Python | TypeScript | Go | C# | Java | Rust |
+|---|---|---|---|---|---|
+| `ish.types`, `ish.errors` | `ish-harness/types`, `ish-harness/errors` | packages `ish/types`, `ish/errors` | namespaces `Ish.Harness.Types`, `Ish.Harness.Errors` | packages `…types`, `…errors` | modules `ish::types`, `ish::errors` |
+
+#### All of it together
+
+```python
+from ish import Agent, Context, Memory, Sandbox, Tool
+
+def get_weather(arguments, cancellation):
+    return f"It is 72°F and sunny in {arguments['city']}."
+
+agent = Agent(
+    model="openai:gpt-4o",
+    instructions="You are a helpful assistant.",
+    tools=[Tool("get_weather", "Get the current weather for a given city.", "city: string", get_weather)],
+    context=Context(), memory=Memory(), sandbox=Sandbox(), skills="./skills",
+)
+print(agent.run("What's the weather in Atlanta?").content)
+```
+
+```go
+agent := ish.Agent{
+    Model:        "openai:gpt-4o",
+    Instructions: "You are a helpful assistant.",
+    Tools:        []ish.Tool{ish.NewTool("get_weather", "Get the current weather for a given city.", "city: string", getWeather)},
+}
+result, err := agent.Run("What's the weather in Atlanta?")
+```
+
+```csharp
+var agent = new Agent {
+    Model = "openai:gpt-4o",
+    Instructions = "You are a helpful assistant.",
+    Tools = [new Tool("get_weather", "Get the current weather for a given city.", "city: string", GetWeather)],
+};
+Console.WriteLine(agent.Run("What's the weather in Atlanta?").Content);
+```
+
+```rust
+let agent = Agent {
+    model: "openai:gpt-4o".into(),
+    instructions: "You are a helpful assistant.".into(),
+    tools: vec![Tool::new("get_weather", "Get the current weather for a given city.", "city: string", get_weather)],
+    ..Default::default()
+};
+println!("{}", agent.run("What's the weather in Atlanta?")?.content);
+```
+
+TypeScript and Java follow the same pattern (`new Tool("get_weather", "…", "city: string", getWeather)`).
+
+What would still not be simple after rules 8 to 15, and is left as it is on purpose:
+
+- **`cancellation` in every tool function** (Q4): kept so long tools can stop.
+- **Multi-member results** (118 methods): they return a named type because they return several things.
+- **`AgentRunResponse`**: a long name for the most-used result. Renaming it (`RunResult`) is Q16.
+
 ## 7. What the Rust core adds or changes
 
 All of it is in `crates/ish-core` and its published schemas; the generator only reads it.
@@ -544,6 +724,45 @@ unambiguous but adds a member to every tool.
 
 **Recommendation:** 0.2.0. Nothing needs to stay compatible, so 0.1.9 would work too; the minor bump marks that the whole
 surface changed. All four sibling repositories are synced in the same release.
+
+### Q9. One place per operation (rule 8)?
+
+`IshClient` keeps only `open` and `close`; every operation is a method of one facade or of `Agent`, and the low-level
+request API (`client.agent_run`, `AgentHandlers`, `HostTool`, …) leaves the public surface.
+**Recommendation:** yes. It removes 370 duplicate methods and the second way of writing every call.
+
+### Q10. Which operations are internal (rule 9)?
+
+The candidate list in 6.5 is a first cut from names and docs.
+**Recommendation:** accept the four groups, then review the list operation by operation in the Rust change.
+
+### Q11. Objects join the agent directly (rule 10)?
+
+**Recommendation:** yes. It replaces ten `agent_tools` calls with one member each, and Rust already does it for `context`.
+
+### Q12. Naming rules (rule 11)?
+
+The renames include `DurableWorkflow` → `Workflow` and the three `*Client` facades → `Evaluation`, `Security`,
+`Decisions`, which section 6.3 had kept.
+**Recommendation:** apply all of rule 11; the nouns read clearly next to their methods (`evaluation.run(...)`).
+
+### Q13. Functions without wrappers (rule 12)?
+
+**Recommendation:** yes. Single functions are passed bare in every language, named ones are `Tool` values everywhere, and
+the eight handler types leave the public surface.
+
+### Q14. Plain values and string tool parameters (rule 13)?
+
+It edits the "Construction syntax" row for Go and Rust, and replaces the object short form of 5.2 with a string.
+**Recommendation:** yes. It removes `ish.Ptr`, `Some(...)` and every JSON constructor from agent and tool definitions.
+
+### Q15. Short call forms in Go and Rust (rule 14), and two namespaces (rule 15)?
+
+**Recommendation:** yes to both. Rule 14 edits one row for two SDKs; rule 15 is the same layout in all six.
+
+### Q16. Rename `AgentRunResponse`?
+
+**Recommendation:** `RunResult`. It is the most-read type in the SDK, and backward compatibility is not a constraint.
 
 ## 13. Implementation order (after approval)
 
