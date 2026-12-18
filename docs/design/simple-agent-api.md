@@ -1050,7 +1050,6 @@ D12, which removes the object short form.
 
 ## 13. Implementation path
 
-The ordered plan is in [simple-api-implementation.md](simple-api-implementation.md): an acceptance harness built from
-the before/after list and the tour (phase 0); ten vertical slices, each taking one rule group through Rust, the
-language-neutral description and all six emitters with its tests, cases and locks in the same pull request (phase 1);
-conformance and acceptance (2); in-repository documentation (3); the sibling repositories (4) and the release (5).
+The plan is in [simple-api-implementation.md](simple-api-implementation.md). 0.2.0 is one change with no phases: all of
+Rust, the language-neutral description, the six emitters, the tests and conformance cases, the documentation and the
+sibling repositories land together on one branch, pass one set of gates on one commit, and are released together.
