@@ -692,9 +692,13 @@ languages keep the two named types.
 
 The Rust SDK stays the generated crate `ish-harness`, which is what every guide, example and quick start uses. The crate
 layout does not change: all thirteen crates keep their names, code and publishing, and no crate is merged, moved,
-renamed or deleted. The native library keeps its name (`libish_core.so`, `libish_core.dylib`, `ish_core.dll`). An
-earlier draft of this rule folded the implementation crates into `ish-harness`; that was never requested and is
-withdrawn.
+renamed or deleted. The native library keeps its name (`libish_core.so`, `libish_core.dylib`, `ish_core.dll`).
+
+The crates exist for modularity: one implementation can be replaced by another, for example a community-contributed
+crate in place of `ish-models`. Exposing that modularity on the SDK surface (choosing crates from an SDK) is a possible
+later direction and out of scope for 0.2.0; this release neither adds it nor makes it harder. An earlier draft of this
+rule folded the implementation crates into `ish-harness`, which would have removed that modularity; it was never
+requested and is withdrawn.
 
 #### Rule 23: no placeholders
 
