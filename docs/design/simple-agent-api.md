@@ -405,8 +405,8 @@ A conformance case checks that the two send the same bytes.
 
 ### 6.5 Second pass: what is still complex
 
-Rules 1 to 7 fix the shape of calls. An audit of the surface they produce (the generated list in
-[simple-api-before-after.md](simple-api-before-after.md)) finds eight kinds of complexity left. Each has a fix below,
+Rules 1 to 7 fix the shape of calls. An audit of the surface they produce finds eight kinds of complexity left.
+[simple-api-before-after.md](simple-api-before-after.md) lists every symbol with all fifteen rules applied. Each has a fix below,
 numbered as rules 8 to 15. They are proposals: each is listed again as an open question (Q9 to Q15) and nothing in sections
 3 to 6.4 depends on them.
 
@@ -444,7 +444,7 @@ public SDK surface; the kernels and the conformance runners still reach it. Cand
 | Diagnostics | `PersistenceStore`: `get_ring_buffer_stats`, `set_diagnostic_capacity`, `record_commit_latency`, `get_commit_latency_percentiles`, `commit_latency_samples`. `BoundedMailbox.static_telemetry_tags`. `EventBus`: `clear_delivery_failures`, `record_callback_failure` |
 | Normalisers | `EvaluationClient.normalize_concurrency`, `DataPlanePolicy.normalize_callback_result`, `Scratchpad.normalize_entries` |
 
-Result: 42 public facades instead of 52, and about 295 public facade methods instead of 357. It also removes 16 of the 21
+Result: 42 public facades instead of 52, and about 295 public facade methods instead of 357 (312 in the generated list, which also counts `Fleet` and `HttpServer`). It also removes 16 of the 21
 methods that rule 4 would give three or more positional parameters. The five left read naturally in order:
 `context.patch(key, path, content)`, `persistence.log_span(span_id, trace_id, name)`,
 `guardrail.check_all(handles, stage, payload)`, `graph.add_conditional(from, branches, default)` and
