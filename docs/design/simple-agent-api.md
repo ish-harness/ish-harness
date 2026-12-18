@@ -698,8 +698,8 @@ leave the documented surface. `ish-server` and `ish-cli` ship as binaries, not l
 
 #### Rule 23: no placeholders
 
-No call ever passes `None`, `nil`, `undefined`, `null` or a default value to reach a later parameter. `cancellation`
-becomes a host-side named option of every call that takes one (marked `x-ish-host`, never sent), next to the request's
+No call ever passes `None`, `nil`, `undefined`, `null` or a default value to reach a later parameter. `cancellation`,
+and every optional function (`engine`, `fallback`, `status_lookup`; 6.11), becomes a host-side named option of every call that takes one (marked `x-ish-host`, never sent), next to the request's
 optional members: `agent.run("And tomorrow?", history=result.history)`, `agent.stream("Plan a trip.",
 cancellation=c)`; `agent.run("…", { history, cancellation })` in TypeScript; `agent.RunWith("…", types.AgentRunRequest{History: h,
 Cancellation: c})` in Go; `agent.run_with("…", AgentRunRequest::new().history(h).cancellation(&c))` in Rust: the
@@ -787,8 +787,8 @@ full table, with the file and line of each check, is [simple-api-required-audit.
 Three answers are wrong today, not only verbose: `DataPolicy.check` (both forms) with no `target_tool`, and
 `Security.check_domain` with no `allowed_domains`, always answer "denied". Making the members required turns a silent
 denial into an `invalid_argument` error. The audit also found that `workflow.graph.validate` accepts a `graph` member
-that is an error together with the handle; `Graph.validate()` drops it, and the graph value form stays on
-`Workflow.validate_graph(graph)`.
+that is an error together with the handle; `Graph.validate()` drops it, and `Workflow.validate_graph` goes (6.11):
+a graph is validated one way.
 
 ### 6.9 The rename review
 
@@ -875,6 +875,25 @@ diagnostics, `EventBus` delivery-failure records, `BlobTable` cache controls (`c
 
 Not a finding: the tour writes `"stable_idempotency"` in C# because the C# SDK already converts strings to its enums
 (rule 18); Java and Rust write the constant.
+
+### 6.11 Review round 3
+
+Every round-2 item was resolved. The third round found six more inconsistencies, all fixed:
+
+| Finding | Resolution |
+|---|---|
+| The TypeScript and C# tours read `stream.result()?.content` after `result()` became non-nullable | `stream.result().content` |
+| TypeScript iterated `stream as Iterable<StreamEvent>` | `AgentStream` implements `Iterable<StreamEvent>` in TypeScript, as it is iterable in the other five |
+| Optional functions (`engine`, `fallback`, `status_lookup`) came before `cancellation`, so reaching `cancellation` meant passing `None` | Rule 23 extended: every optional function is a named option, like `cancellation` (keyword-only in Python, in the options object in TypeScript, a request member in Go, Java and Rust) |
+| `Workflow(workflow_id)` positional in the tour, optional in the list | `workflow_id` is required: a workflow without an id cannot be resumed |
+| `Workflow.run_graph` took `types.WorkflowGraph`; `Workflow.validate_graph` duplicated `Graph.validate` | `run_graph(graph: Graph, initial_state, …)`; `validate_graph` removed |
+| Before/after sections 1–2 still showed positional `cancellation`, `Agent.mcp`, `Agent.policy`, `Tool.asynchronous` | Updated to `*, cancellation`, `mcp_clients`, `policy_handler`, `is_async` |
+
+Suggestions accepted: `Skills.activate_stateless`, `activation_transition`, `attach_prompt` and `bind_tool` are internal
+(prompt-assembly plumbing); `CodeEvaluator.agent_tools` is removed (`Agent(sandbox=…)` covers it); the C# tour writes
+`new() { … }` for list elements (rule 25); in Rust every tool function takes `Cancellation` by value, sync and async
+alike (a cheap shared handle, which an async function must own). The generated list now also has the constructors that
+had no 0.1.8 creator (`SideEffect`, `Fleet`, `HttpServer`) and the new classes `EvalRun`, `Model` and `Trace`.
 
 ## 7. What the Rust core adds or changes
 
@@ -995,7 +1014,7 @@ stable after it as 0.1.0 was.
 | D15 | Optional members as named arguments (rule 16)? | **Yes.** |
 | D16 | Static stateless classes (rule 17), plain values joining directly (rule 18)? | **Yes to both.** |
 | D17 | Rules 19–26? | **All**, including Go 1.26 as the Go SDK's minimum version. |
-| D18 | Required-member audit (6.8), rename review (6.9 and 6.10), rule 27 | Applied; reviewed with Gemini 4 Hydrogen until it gave a GO (6.10). |
+| D18 | Required-member audit (6.8), review rounds (6.9–6.11), rule 27 | Applied; reviewed with Gemini 4 Hydrogen until it gave a GO (6.9–6.11). |
 
 The earlier Q2 (how far renames go) is replaced by D10, and Q7 (detecting the object short form of tool parameters) by
 D12, which removes the object short form.

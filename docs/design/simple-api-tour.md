@@ -239,8 +239,9 @@ console.log(agent.run("And tomorrow?", { history: result.history }).content);
 
 const cancellation = new Cancellation();
 const stream: AgentStream = agent.stream("Plan a trip to Oslo.", { cancellation });
-for (const event of stream as Iterable<StreamEvent>) console.log(event.event_type);
-console.log(stream.result()?.content);
+const show = (event: StreamEvent) => console.log(event.event_type);
+for (const event of stream) show(event);
+console.log(stream.result().content);
 
 console.log((await agent.runAsync("Fetch https://example.com and summarise it.")).content);
 
@@ -559,7 +560,7 @@ Console.WriteLine(agent.Run("And tomorrow?", history: result.History).Content);
 var cancellation = new Cancellation();
 AgentStream stream = agent.Stream("Plan a trip to Oslo.", cancellation: cancellation);
 foreach (StreamEvent e in stream) Console.WriteLine(e.EventType);
-Console.WriteLine(stream.Result()?.Content);
+Console.WriteLine(stream.Result().Content);
 
 Console.WriteLine((await agent.RunAsync("Fetch https://example.com and summarise it.")).Content);
 
@@ -639,7 +640,7 @@ Console.WriteLine(Trace.Parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba90
 Console.WriteLine(new HttpServer([weather]).Start());
 Console.WriteLine(new ControlPlaneServer { Port = 8787 }.Status());
 Console.WriteLine(Evaluation.EvaluateCase(new { input = "2+2", expected = "4" }, "4"));
-EvalRun run = Evaluation.PrepareRun([new EvalCase { Input = "2+2", Expected = "4" }]);
+EvalRun run = Evaluation.PrepareRun([new() { Input = "2+2", Expected = "4" }]);
 run.RecordCase("4");
 Console.WriteLine(run.Finish());
 Console.WriteLine(Decisions.Decide("I want a refund.",
@@ -837,13 +838,13 @@ use serde_json::{json, Map, Value};
 type Args = Map<String, Value>;
 
 // ---- 1. Tools and subagents: plain functions --------------------------------------------
-fn get_weather(args: Args, _: &Cancellation) -> Result<String, Error> { Ok(format!("Sunny in {}", args["city"])) }
+fn get_weather(args: Args, _: Cancellation) -> Result<String, Error> { Ok(format!("Sunny in {}", args["city"])) }
 async fn fetch_page(args: Args, _: Cancellation) -> Result<String, Error> {
     Web::fetch_page_async(args["url"].as_str().unwrap_or_default()).await
 }
-fn research(args: Args, _: &Cancellation) -> Result<String, Error> { Ok(format!("Notes on {}", args["prompt"])) }
+fn research(args: Args, _: Cancellation) -> Result<String, Error> { Ok(format!("Notes on {}", args["prompt"])) }
 async fn edit(_: Args, _: Cancellation) -> Result<&'static str, Error> { Ok("Looks good.") }
-fn plan_step(args: Args, _: &Cancellation) -> Result<Value, Error> { Ok(json!({"city": args["city"], "days": 3})) }
+fn plan_step(args: Args, _: Cancellation) -> Result<Value, Error> { Ok(json!({"city": args["city"], "days": 3})) }
 
 #[tokio::main]
 async fn main() -> Result<(), Error> {
@@ -929,7 +930,7 @@ async fn main() -> Result<(), Error> {
     workflow.approve("snapshot-1")?;
     println!("{:?}", ApprovalSession::new(&persistence, "snapshot-1").inspect()?);
     SideEffect::new(&persistence).execute("intent-1", "step-1", "send_email",
-        SideEffectCapabilityTier::STABLE_IDEMPOTENCY, |_: Args, _: &Cancellation| Ok(json!({"sent": true})))?;
+        SideEffectCapabilityTier::STABLE_IDEMPOTENCY, |_: Args, _: Cancellation| Ok(json!({"sent": true})))?;
     let fleet = Fleet::new([Subagent::new("researcher", "Researches a topic.", research)]);
     println!("{:?}", fleet.launch("researcher", "Rust FFI")?);
     println!("{:?}", fleet.list()?);
@@ -964,7 +965,7 @@ async fn main() -> Result<(), Error> {
     println!("{:?}", OtelExporter::new().service_name("demo").export_to_memory(true).exported_spans()?);
 
     // ---- 9. Errors -------------------------------------------------------------------------
-    let delete_files = Tool::new("delete_files", "Delete files.", "path: string", |_: Args, _: &Cancellation| Ok("deleted"))
+    let delete_files = Tool::new("delete_files", "Delete files.", "path: string", |_: Args, _: Cancellation| Ok("deleted"))
         .requires_approval(true);
     let outcome = Agent::new().model("openai:gpt-4o").tools([&delete_files]).run("Delete the files in /tmp/demo.");
     if let Err(Error::ApprovalRequired(error)) = outcome {

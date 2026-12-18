@@ -38,22 +38,22 @@ What happens to the 600 methods and constructors of the 55 classes (section 5):
 | Change | Count |
 |---|---|
 | Classes | 41 public after rule 24 and 6.10 (`EvalRun` added; `BoundedMailbox` and `DurableMailbox` merge into `Mailbox`, `McpToolSet` into `McpClient`; `AsyncJobStore`, `HttpServerPolicy` and `BM25Index` become internal), plus the 10 internal helper classes of rule 9 |
-| Constructors | 30: every one is a value built from its members (rule 19), required members positional (rule 4); `attach`/`borrow` (32) and the 5 of stateless classes go |
-| Operation methods that stay public | 284: 76 with no required member, 120 with 1, 41 with 2, 4 with 3, plus 28 merged or reshaped in review round 2 (6.10); 54 made required by the audit (rule 20); optional members are keyword arguments (rule 16) and `cancellation` is keyword-only (rule 23) |
-| … of which return a single-member result bare | 134 |
+| Constructors | 29 from 0.1.8 plus `SideEffect`, `Fleet`, `HttpServer`, `Model` (rows added at their classes): every one is a value built from its members (rule 19), required members positional (rule 4); `attach`/`borrow` (32) and the 5 of stateless classes go |
+| Operation methods that stay public | 279: 75 with no required member, 120 with 1, 36 with 2, 4 with 3, plus 44 merged or reshaped in the review rounds (6.10, 6.11); 53 made required by the audit (rule 20); optional members are keyword arguments (rule 16) and `cancellation` is keyword-only (rule 23) |
+| … of which return a single-member result bare | 132 |
 | … of which are static (rule 17) | 21 |
 | … of which are renamed (`get_`, `_text`, `to_`, merged `_with_engine`, rule 24, rename review 6.9) | 49 |
 | Methods without a request (`close`, properties, stream pulls) | 51 |
-| Internal (helper classes, claim protocols, diagnostics, normalisers, rule 24 plumbing, second places of one operation, agent-tool dispatch, review round 2) | 159 |
-| `agent_tools`, replaced by an `Agent` member | 9 |
+| Internal (helper classes, claim protocols, diagnostics, normalisers, rule 24 plumbing, second places of one operation, agent-tool dispatch, review rounds 2 and 3) | 163 |
+| `agent_tools`, replaced by an `Agent` member | 8 (and `CodeEvaluator.agent_tools`, removed) |
 | Removed (`attach`, `borrow`, `handle_id`, `opened`, `with_engine`, `close` of stateless classes) | 81 |
 
 ## 1. Agent
 
 | Before (0.1.8) | After (proposed) |
 |---|---|
-| `IshClient.agent_run(request: AgentRunRequest, handlers: AgentHandlers, cancellation=None) -> AgentRunResponse` | `Agent.run(prompt: str, cancellation: Cancellation \| None = None, **overrides: Unpack[types.AgentRunRequest]) -> AgentRunResponse` |
-| `IshClient.agent_stream(request, handlers, cancellation=None) -> AgentStream` | `Agent.stream(prompt: str, cancellation=None, **overrides) -> AgentStream` |
+| `IshClient.agent_run(request: AgentRunRequest, handlers: AgentHandlers, cancellation=None) -> AgentRunResponse` | `Agent.run(prompt: str, *, cancellation: Cancellation \| None = None, **overrides: Unpack[types.AgentRunRequest]) -> AgentRunResponse` |
+| `IshClient.agent_stream(request, handlers, cancellation=None) -> AgentStream` | `Agent.stream(prompt: str, *, cancellation=None, **overrides) -> AgentStream` |
 | `IshClient.agent_options_validate(request) -> AgentOptionsValidateResponse` | `Agent.validate() -> None` |
 | `AgentRunRequest(agent_name=..., system_prompt=..., ...)` | `Agent(name=..., model=..., instructions=..., tools=[...], ...)` |
 | `AgentRunRequest.agent_name` | `Agent.name` |
@@ -62,7 +62,7 @@ What happens to the 600 methods and constructors of the 55 classes (section 5):
 | `AgentRunRequest.context_handle: str` | `Agent.context: Context` |
 | `AgentRunRequest.skill_catalog_handle: str` | `Agent.skills: Skills`, `Agent.skill_paths: list[str]` |
 | `AgentRunRequest.persistence_handle`, `data_policy_handle`, `secret_masker_handle`, `object_table_handle`, `blob_table_handle` | `Agent.persistence: Persistence`, `Agent.data_policy: DataPolicy`, `Agent.secret_masker: SecretMasker`, `Agent.object_table: ObjectTable`, `Agent.blob_table: BlobTable` |
-| `McpClient.create(client, McpTransportStartRequest(command=c)).agent_tools()` passed as tools | `Agent.mcp_servers: list[str]` (rule 18), or `Agent.mcp: list[McpClient]` |
+| `McpClient.create(client, McpTransportStartRequest(command=c)).agent_tools()` passed as tools | `Agent.mcp_servers: list[str]` (rule 18), or `Agent.mcp_clients: list[McpClient]` |
 | `ContextStore.agent_tools()`, `MemoryStore.agent_tools()`, `Sandbox.agent_tools()`, `EventBus.agent_tools()`, `Plan.agent_tools()`, `WebTools.agent_tools()`, `McpClient.agent_tools()`, … passed as tools | `Agent.memory: Memory`, `Agent.sandbox: Sandbox`, `Agent.event_bus: EventBus`, `Agent.plan: Plan`, `Agent.web: bool`, `Agent.mcp_clients: list[McpClient]` |
 | `AgentHandlers.tools: list[HostTool]` | `Agent.tools: list[Tool]` |
 | `AgentHandlers.workflows: list[HostWorkflow]` | `Agent.workflows: list[Tool]` |
@@ -70,9 +70,9 @@ What happens to the 600 methods and constructors of the 55 classes (section 5):
 | `AgentHandlers.model: ModelHandler` | `Agent.model_handler: Callable`, `Agent.async_model_handler: Callable` |
 | `AgentHandlers.stream: StreamHandler` | `Agent.on_event: Callable` |
 | `AgentHandlers.lifecycle: LifecycleHandler` | `Agent.on_lifecycle: Callable` |
-| `AgentHandlers.policy_decision: PolicyDecisionHandler` | `Agent.policy: Callable` |
+| `AgentHandlers.policy_decision: PolicyDecisionHandler` | `Agent.policy_handler: Callable` |
 | `AgentHandlers.tool_stages`, `host_persistence`, `draft_model` | `Agent.on_tool_stage: Callable`, `Agent.persistence_hooks: dict[str, Callable]`, `Agent.draft_model_handler: Callable` |
-| `AgentRunResponse`, `AgentStream`, `StreamEvent` | unchanged, top level (decision D14) |
+| `AgentRunResponse`, `AgentStream`, `StreamEvent` | unchanged, top level (decision D14); `AgentStream.result()` returns `AgentRunResponse` and fails with `stream_not_finished` before the end (6.10) |
 | `RemoteAgent(client, RemoteAgentOptions(url=..., ...)).run(...)` | `RemoteAgent(url=None, api_key=None, timeout=None).run(...)` |
 | `IshClient.model_generate(ModelGenerateRequest(...))` | `Model("openai:gpt-4o").generate(...)`: a value like `Agent` |
 
@@ -85,7 +85,7 @@ What happens to the 600 methods and constructors of the 55 classes (section 5):
 | `ToolDescriptor.parameters` (JSON Schema) | `Tool.parameters: str` (short form, parsed by Rust) or `Tool.schema` (JSON Schema) |
 | tool function `f(name: str, arguments: Any, cancellation: Cancellation)` | `f(arguments: dict[str, Any], cancellation: Cancellation)` |
 | `ToolDescriptor(read_only=..., requires_approval=..., ...)` | `Tool(n, d, p, f, read_only=..., requires_approval=..., ...)` |
-| — | `Tool.asynchronous: bool` |
+| — | `Tool.is_async: bool` (read-only) |
 | `HostSubagent(descriptor=HostSubagentDescriptor(...), handler=ToolHandler.blocking(f))` | `Subagent(name, description, f)` |
 | `HostSubagent(..., handler=ToolHandler.asynchronous(f))` | `AsyncSubagent(name, description, f)` |
 | `handlers: dict[str, ToolHandler]` on `A2ARouter.send`, `ACPServer.serve_rpc`, `McpServer.handle`, `McpServer.serve_stdio`, `open_http_server`, `open_async_fleet` | `tools: list[Tool]` |
@@ -94,8 +94,6 @@ What happens to the 600 methods and constructors of the 55 classes (section 5):
 
 ## 3. Client
 
-| Before (0.1.8) | After (proposed) |
-|---|---|
 In Rust a client is only an id with an open/closed flag (`ish_ffi_client_open` in `crates/ish-core/src/ffi/c_api.rs`): it
 owns no handles and no state, and isolates nothing, because every handle is process-wide. `ClientOptions` has one member,
 `native_library`, which the `ISH_NATIVE_LIBRARY` environment variable already sets. So the client goes (rule 1).
@@ -119,7 +117,7 @@ owns no handles and no state, and isolates nothing, because every handle is proc
 | `AgentRunRequest` (85 members, aliases) | `types.AgentRunRequest`: `name`, `instructions` (no aliases), `model` + `model_config`, `skill_paths`, the new handle members of section 1 |
 | `AGUIEventOptions`, `DecisionsClientOptions`, `DurableWorkflowOptions`, `ProgressiveContextOptions`, `RemoteAgentOptions` | removed: their members are constructor parameters |
 | `HostTool`, `HostWorkflow`, `HostSubagent`, `HostSubagentDescriptor`, `ToolDescriptor`, `AgentHandlers` and the eight handler types | internal |
-| — | new: `Agent`, `Tool`, `AsyncTool`, `Subagent`, `AsyncSubagent`, `Model`, `Trace` |
+| — | new: `Agent`, `Tool`, `AsyncTool`, `Subagent`, `AsyncSubagent`, `Model`, `Trace`, `EvalRun` (section 5 lists `EvalRun`, `Model` and `Trace` at the end) |
 
 ## 5. Facades and runtime classes (generated)
 
@@ -198,6 +196,7 @@ holds no state and the method is called on the class (rule 17);
 
 | Before (0.1.8) | After (proposed) | Change |
 |---|---|---|
+| `IshClient.open_http_server(...)` | `HttpServer(tools: list[Tool], **options: Unpack[types.HttpServerOpenRequest])` | constructor |
 | `AgentHttpServer.address(request: HttpServerAddressRequest) -> HttpServerAddressResponse` | `HttpServer.address() -> types.HttpServerAddressResponse` | no request object |
 | `AgentHttpServer.close() -> None` | `HttpServer.close() -> None` | renamed class |
 | `AgentHttpServer.handle_id() -> str` | — | removed: plumbing |
@@ -246,6 +245,7 @@ holds no state and the method is called on the class (rule 17);
 
 | Before (0.1.8) | After (proposed) | Change |
 |---|---|---|
+| `IshClient.open_async_fleet(...)` | `Fleet(subagents: list[Subagent], **options: Unpack[types.AsyncJobsOpenFleetRequest])` | constructor |
 | `AsyncDelegationFleet.cancel(request: AsyncFleetCancelRequest) -> AsyncFleetCancelResponse` | `Fleet.cancel(job_id: str) -> types.AsyncFleetCancelResponse` | 1 positional |
 | `AsyncDelegationFleet.close() -> None` | `Fleet.close() -> None` | renamed class |
 | `AsyncDelegationFleet.drain(request: AsyncFleetDrainRequest) -> AsyncFleetDrainResponse` | `Fleet.drain(**options: Unpack[types.AsyncFleetDrainRequest]) -> types.AsyncFleetDrainResponse` | no request object |
@@ -336,7 +336,7 @@ holds no state and the method is called on the class (rule 17);
 | Before (0.1.8) | After (proposed) | Change |
 |---|---|---|
 | `CodeEvaluator.__init__(client: IshClient) -> None` | — | removed: no state, so its methods are static (rule 17) |
-| `CodeEvaluator.agent_tools(request: SandboxToolsRequest) -> SandboxToolsResponse` | `Agent(sandbox=)` | internal: pass the object to `Agent` |
+| `CodeEvaluator.agent_tools(request: SandboxToolsRequest) -> SandboxToolsResponse` | — | removed: `Agent(sandbox=…)` gives the agent code evaluation |
 | `CodeEvaluator.close() -> None` | — | removed: a static class holds nothing to close |
 | `CodeEvaluator.eval_code(request: SandboxEvalExpressionRequest) -> SandboxEvalExpressionResponse` | `CodeEvaluator.eval(code: str) -> str` | renamed (rule 24), 1 positional, static, bare result |
 | `CodeEvaluator.handle_id() -> str` | — | removed: plumbing |
@@ -381,7 +381,7 @@ holds no state and the method is called on the class (rule 17);
 | `ContextStore.inspect_document(request: ContextDocumentInspectRequest) -> ContextDocumentInspectResponse` | `Context.inspect_document(key: str) -> str` | 1 positional, bare result |
 | `ContextStore.list(request: ContextListRequest) -> ContextListResponse` | `Context.list() -> list[types.ContextEntry]` | no request object, bare result |
 | `ContextStore.list_formatted(request: ContextListFormattedRequest) -> ContextListFormattedResponse` | `Context.list_text() -> str` | renamed (`_text` / no `to_`), no request object, bare result |
-| `ContextStore.list_sections(request: ContextSectionsRequest) -> ContextSectionsResponse` | `Context.sections(**options: Unpack[types.ContextListSectionsRequest]) -> Any` | no `list_` before a noun |
+| `ContextStore.list_sections(request: ContextSectionsRequest) -> ContextSectionsResponse` | `Context.sections(**options: Unpack[types.ContextSectionsRequest]) -> Any` | no `list_` before a noun |
 | `ContextStore.patch(request: ContextPatchRequest) -> ContextPatchResponse` | `Context.patch(key: str, path: str, content: Any, **options: Unpack[types.ContextPatchRequest]) -> int` | 3 positional, bare result |
 | `ContextStore.project(request: ContextProjectRequest) -> ContextProjectResponse` | `Context.project(key: str, path: str) -> str` | 2 positional, bare result |
 | `ContextStore.prompt(request: ContextPromptRequest) -> ContextPromptResponse` | `Context.prompt_text(**options: Unpack[types.ContextPromptRequest]) -> str` | renamed (review, 6.9), no request object, bare result |
@@ -437,7 +437,7 @@ holds no state and the method is called on the class (rule 17);
 | `DataPlanePolicy.create(client: IshClient, request: DataPolicyCreateRequest) -> DataPlanePolicy` | `DataPolicy(**options: Unpack[types.DataPolicyCreateRequest])` | constructor |
 | `DataPlanePolicy.attach(client: IshClient, handle: str) -> DataPlanePolicy` | — | removed: objects are passed, never handles (rule 19) |
 | `DataPlanePolicy.check(request: DataPolicyCheckRequest) -> DataPolicyCheckResponse` | — | merged: `DataPolicy.check(source_tool, target_tool, engine=None, …)` |
-| `DataPlanePolicy.check_with_engine(request: DataPolicyEngineCheckRequest, policy_engine: ToolHandler \| None=None, cancellation: Cancellation \| None=None) -> DataPolicyEngineCheckResponse` | `DataPolicy.check(source_tool: str, target_tool: str, engine: Callable \| None = None, *, cancellation: Cancellation \| None = None, **options: Unpack[types.DataPolicyEngineCheckRequest]) -> types.DataPolicyEngineCheckResponse` | merged, functions, no wrappers, required by audit, 2 positional |
+| `DataPlanePolicy.check_with_engine(request: DataPolicyEngineCheckRequest, policy_engine: ToolHandler \| None=None, cancellation: Cancellation \| None=None) -> DataPolicyEngineCheckResponse` | `DataPolicy.check(source_tool: str, target_tool: str, *, engine: Callable \| None = None, cancellation: Cancellation \| None = None, **options: Unpack[types.DataPolicyEngineCheckRequest]) -> types.DataPolicyEngineCheckResponse` | merged, functions, no wrappers, required by audit, 2 positional |
 | `DataPlanePolicy.close() -> None` | `DataPolicy.close() -> None` | renamed class |
 | `DataPlanePolicy.describe(request: DataPolicyDescribeRequest) -> DataPolicyDescribeResponse` | `DataPolicy.describe() -> types.DataPolicyDescribeResponse` | no request object |
 | `DataPlanePolicy.handle_id() -> str` | — | removed: plumbing |
@@ -445,8 +445,8 @@ holds no state and the method is called on the class (rule 17);
 | `DataPlanePolicy.payload_length(request: DataPolicyPayloadLengthRequest) -> DataPolicyPayloadLengthResponse` | `DataPolicy.payload_length(payload: str) -> int` | required by audit, 1 positional, bare result |
 | `DataPlanePolicy.sanitize(request: DataPolicySanitizeRequest) -> DataPolicySanitizeResponse` | — | merged: `DataPolicy.sanitize(payload, engine=None, …)` |
 | `DataPlanePolicy.sanitize_nested(request: DataPolicySanitizeNestedRequest) -> DataPolicySanitizeNestedResponse` | `DataPolicy.sanitize_nested(value: Any, **options: Unpack[types.DataPolicySanitizeNestedRequest]) -> Any` | required by audit, 1 positional, bare result |
-| `DataPlanePolicy.sanitize_with_engine(request: DataPolicyEngineSanitizeRequest, policy_engine: ToolHandler \| None=None, cancellation: Cancellation \| None=None) -> DataPolicyEngineSanitizeResponse` | `DataPolicy.sanitize(payload: str, engine: Callable \| None = None, *, cancellation: Cancellation \| None = None, **options: Unpack[types.DataPolicyEngineSanitizeRequest]) -> str` | merged, functions, no wrappers, required by audit, 1 positional, bare result |
-| `DataPlanePolicy.unmask_with_engine(request: DataPolicyEngineUnmaskRequest, policy_engine: ToolHandler \| None=None, cancellation: Cancellation \| None=None) -> DataPolicyEngineUnmaskResponse` | `DataPolicy.unmask(masker: SecretMasker, engine: Callable \| None = None, *, cancellation: Cancellation \| None = None, **options: Unpack[types.DataPolicyEngineUnmaskRequest]) -> Any` | merged, functions, no wrappers, 1 positional, bare result |
+| `DataPlanePolicy.sanitize_with_engine(request: DataPolicyEngineSanitizeRequest, policy_engine: ToolHandler \| None=None, cancellation: Cancellation \| None=None) -> DataPolicyEngineSanitizeResponse` | `DataPolicy.sanitize(payload: str, *, engine: Callable \| None = None, cancellation: Cancellation \| None = None, **options: Unpack[types.DataPolicyEngineSanitizeRequest]) -> str` | merged, functions, no wrappers, required by audit, 1 positional, bare result |
+| `DataPlanePolicy.unmask_with_engine(request: DataPolicyEngineUnmaskRequest, policy_engine: ToolHandler \| None=None, cancellation: Cancellation \| None=None) -> DataPolicyEngineUnmaskResponse` | `DataPolicy.unmask(masker: SecretMasker, *, engine: Callable \| None = None, cancellation: Cancellation \| None = None, **options: Unpack[types.DataPolicyEngineUnmaskRequest]) -> Any` | merged, functions, no wrappers, 1 positional, bare result |
 | `DataPlanePolicy.with_engine(engine: ToolHandler) -> DataPlanePolicy` | — | removed: pass `engine=` to the method |
 
 ### `DecisionsClient` → `Decisions`
@@ -490,7 +490,7 @@ holds no state and the method is called on the class (rule 17);
 
 | Before (0.1.8) | After (proposed) | Change |
 |---|---|---|
-| `DurableWorkflow.create(client: IshClient, request: PersistenceCreateRequest, options: DurableWorkflowOptions) -> DurableWorkflow` | `Workflow(workflow_id: str \| None = None, **options: Unpack[types.PersistenceCreateRequest])` | constructor |
+| `DurableWorkflow.create(client: IshClient, request: PersistenceCreateRequest, options: DurableWorkflowOptions) -> DurableWorkflow` | `Workflow(workflow_id: str, **options: Unpack[types.PersistenceCreateRequest])` | constructor; `workflow_id` required (rule 4) |
 | `DurableWorkflow.borrow(client: IshClient, handle: str, options: DurableWorkflowOptions) -> DurableWorkflow` | — | removed: objects are passed, never handles (rule 19) |
 | `DurableWorkflow.approve(request: WorkflowApproveRequest) -> None` | `Workflow.approve(snapshot_id: str) -> None` | 1 positional |
 | `DurableWorkflow.close() -> None` | `Workflow.close() -> None` | renamed class |
@@ -499,12 +499,12 @@ holds no state and the method is called on the class (rule 17);
 | `DurableWorkflow.reconcile_claim(request: WorkflowReconcileClaimRequest) -> WorkflowReconcileClaimResponse` | — | internal |
 | `DurableWorkflow.reject(request: WorkflowRejectRequest) -> None` | `Workflow.reject(snapshot_id: str, **options: Unpack[types.WorkflowRejectRequest]) -> None` | 1 positional |
 | `DurableWorkflow.retry_policy(request: WorkflowRetryPolicyRequest) -> WorkflowRetryPolicyResponse` | `Workflow.retry_policy(**options: Unpack[types.WorkflowRetryPolicyRequest]) -> types.WorkflowRetryPolicyResponse` | no request object |
-| `DurableWorkflow.run_graph(request: WorkflowGraphRunRequest, handlers: dict[str, ToolHandler], fallback: ToolHandler \| None=None, cancellation: Cancellation \| None=None) -> WorkflowGraphRunResponse` | `Workflow.run_graph(graph: types.WorkflowGraph, initial_state: Any, fallback: Callable \| None = None, *, cancellation: Cancellation \| None = None, **options: Unpack[types.WorkflowGraphRunRequest]) -> types.WorkflowGraphRunResponse` | node functions come from the graph, functions, no wrappers, 2 positional |
+| `DurableWorkflow.run_graph(request: WorkflowGraphRunRequest, handlers: dict[str, ToolHandler], fallback: ToolHandler \| None=None, cancellation: Cancellation \| None=None) -> WorkflowGraphRunResponse` | `Workflow.run_graph(graph: Graph, initial_state: Any, *, fallback: Callable \| None = None, cancellation: Cancellation \| None = None, **options: Unpack[types.WorkflowGraphRunRequest]) -> types.WorkflowGraphRunResponse` | takes the `Graph` (rule 18); node functions come from the graph |
 | `DurableWorkflow.run_host_step(request: WorkflowCallbackStepRunRequest, handler: ToolHandler, cancellation: Cancellation \| None=None) -> WorkflowCallbackStepRunResponse` | `Workflow.run_step(step_name: str, step_key: str, function: Callable, *, cancellation: Cancellation \| None = None, **options: Unpack[types.WorkflowCallbackStepRunRequest]) -> types.WorkflowCallbackStepRunResponse` | renamed (review, 6.9), functions, no wrappers, 2 positional |
 | `DurableWorkflow.run_step(request: WorkflowRunStepRequest, cancellation: Cancellation \| None=None) -> WorkflowRunStepResponse` | — | internal |
 | `DurableWorkflow.step_key(request: WorkflowStepKeyRequest) -> WorkflowStepKeyResponse` | `Workflow.step_key(step_name: str, **options: Unpack[types.WorkflowStepKeyRequest]) -> str` | 1 positional, bare result |
 | `DurableWorkflow.steps(request: PersistenceWorkflowStepsRequest) -> PersistenceWorkflowStepsResponse` | `Workflow.steps() -> types.PersistenceWorkflowStepsResponse` | no request object |
-| `DurableWorkflow.validate_graph(request: WorkflowGraphValidateRequest) -> WorkflowGraphValidateResponse` | `Workflow.validate_graph(**options: Unpack[types.WorkflowGraphValidateRequest]) -> types.WorkflowGraphValidateResponse` | no request object |
+| `DurableWorkflow.validate_graph(request: WorkflowGraphValidateRequest) -> WorkflowGraphValidateResponse` | — | removed: `Graph.validate()` (one way) |
 
 ### `EvaluationClient` → `Evaluation`
 
@@ -726,7 +726,7 @@ holds no state and the method is called on the class (rule 17);
 | `PermissionsManager.close() -> None` | `Permissions.close() -> None` | renamed class |
 | `PermissionsManager.describe(request: PermissionsDescribeRequest) -> PermissionsDescribeResponse` | `Permissions.describe() -> types.PermissionsDescribeResponse` | no request object |
 | `PermissionsManager.explain(request: PermissionsCheckRequest) -> PermissionsCheckResponse` | `Permissions.check(path: str, **options: Unpack[types.PermissionsCheckRequest]) -> types.PermissionsCheckResponse` | renamed (review, 6.9), required by audit, 1 positional |
-| `PermissionsManager.explain_file_tool(request: PermissionsExplainFileToolRequest) -> PermissionsExplainFileToolResponse` | `Permissions.check_file_tool(tool_name: str, path: str) -> types.PermissionDecision` | renamed: one check per subject, each returns the decision |
+| `PermissionsManager.explain_file_tool(request: PermissionsExplainFileToolRequest) -> PermissionsExplainFileToolResponse` | `Permissions.check_file_tool(tool_name: str, path: str) -> Any` | renamed: one check per subject, each returns the decision |
 | `PermissionsManager.handle_id() -> str` | — | removed: plumbing |
 
 ### `PersistenceStore` → `Persistence`
@@ -934,13 +934,13 @@ holds no state and the method is called on the class (rule 17);
 | `SkillCatalog.create(client: IshClient, request: SkillsCreateRequest) -> SkillCatalog` | `Skills()` | constructor |
 | `SkillCatalog.attach(client: IshClient, handle: str) -> SkillCatalog` | — | removed: objects are passed, never handles (rule 19) |
 | `SkillCatalog.activate(request: SkillsActivateRequest) -> SkillActivation` | `Skills.activate(name: str, **options: Unpack[types.SkillsActivateRequest]) -> types.SkillActivation` | 1 positional |
-| `SkillCatalog.activate_stateless(request: SkillsActivateStatelessRequest) -> SkillsActivateStatelessResponse` | `Skills.activate_stateless(name: str, active_skills: list[str], **options: Unpack[types.SkillsActivateStatelessRequest]) -> types.SkillsActivateStatelessResponse` | 2 positional |
-| `SkillCatalog.activation_transition(request: SkillsActivationTransitionRequest) -> SkillsActivationTransitionResponse` | `Skills.activation_transition(active_skills: list[str], skill_name: str, **options: Unpack[types.SkillsActivationTransitionRequest]) -> types.SkillsActivationTransitionResponse` | 2 positional |
+| `SkillCatalog.activate_stateless(request: SkillsActivateStatelessRequest) -> SkillsActivateStatelessResponse` | — | internal: prompt-assembly plumbing |
+| `SkillCatalog.activation_transition(request: SkillsActivationTransitionRequest) -> SkillsActivationTransitionResponse` | — | internal: prompt-assembly plumbing |
 | `SkillCatalog.active_skills(request: SkillsActiveRequest) -> SkillsActiveResponse` | `Skills.active_skills() -> list[str]` | no request object, bare result |
 | `SkillCatalog.add_search_path(request: SkillsAddSearchPathRequest) -> SkillLoadResult` | `Skills.add_search_path(path: str) -> types.SkillLoadResult` | required by audit, 1 positional |
 | `SkillCatalog.agent_tools(request: SkillsAgentToolsRequest) -> SkillsAgentToolsResponse` | `Agent(skills=)` | internal: pass the object to `Agent` |
-| `SkillCatalog.attach_prompt(request: SkillsAttachPromptRequest) -> SkillsAttachPromptResponse` | `Skills.attach_prompt(prompt: str, catalog_prompt: str) -> str` | required by audit, 2 positional, bare result |
-| `SkillCatalog.bind_tool(request: SkillsBindToolRequest) -> SkillsBindToolResponse` | `Skills.bind_tool(tool: Any, skill_name: str) -> types.SkillBinding` | 2 positional, bare result |
+| `SkillCatalog.attach_prompt(request: SkillsAttachPromptRequest) -> SkillsAttachPromptResponse` | — | internal: prompt-assembly plumbing |
+| `SkillCatalog.bind_tool(request: SkillsBindToolRequest) -> SkillsBindToolResponse` | — | internal: prompt-assembly plumbing |
 | `SkillCatalog.close() -> None` | `Skills.close() -> None` | renamed class |
 | `SkillCatalog.deactivate(request: SkillsDeactivateRequest) -> SkillsDeactivateResponse` | `Skills.deactivate(name: str) -> list[str]` | 1 positional, bare result |
 | `SkillCatalog.format_activation(request: SkillsActivationFormatRequest) -> SkillsActivationFormatResponse` | `Skills.activation_text(name: str, content: str, **options: Unpack[types.SkillsActivationFormatRequest]) -> types.SkillsActivationFormatResponse` | renamed (`_text` / no `to_`), required by audit, 2 positional |
@@ -983,9 +983,10 @@ holds no state and the method is called on the class (rule 17);
 
 | Before (0.1.8) | After (proposed) | Change |
 |---|---|---|
+| (none: 0.1.8 wraps a handle) | `SideEffect(persistence: Persistence)` | constructor |
 | `TransactionalSideEffect.borrow(client: IshClient, handle: str) -> TransactionalSideEffect` | — | removed: objects are passed, never handles (rule 19) |
 | `TransactionalSideEffect.close() -> None` | `SideEffect.close() -> None` | renamed class |
-| `TransactionalSideEffect.execute(request: TransactionalSideEffectRunRequest, handler: ToolHandler, status_lookup: ToolHandler \| None=None, cancellation: Cancellation \| None=None) -> Any` | `SideEffect.execute(intent_id: str, step_id: str, tool_name: str, capability_tier: types.SideEffectCapabilityTier, function: Callable, status_lookup: Callable \| None = None, *, cancellation: Cancellation \| None = None, **options: Unpack[types.TransactionalSideEffectRunRequest]) -> Any` | 4 positional; Rust derives `idempotency_key` (rule 18) |
+| `TransactionalSideEffect.execute(request: TransactionalSideEffectRunRequest, handler: ToolHandler, status_lookup: ToolHandler \| None=None, cancellation: Cancellation \| None=None) -> Any` | `SideEffect.execute(intent_id: str, step_id: str, tool_name: str, capability_tier: types.SideEffectCapabilityTier, function: Callable, *, status_lookup: Callable \| None = None, cancellation: Cancellation \| None = None, **options: Unpack[types.TransactionalSideEffectRunRequest]) -> Any` | 4 positional; Rust derives `idempotency_key` (rule 18) |
 | `TransactionalSideEffect.handle_id() -> str` | — | removed: plumbing |
 
 ### `WebTools` → `Web`
@@ -1014,6 +1015,31 @@ holds no state and the method is called on the class (rule 17);
 | `WorkflowGraphBuilder.handle_id() -> str` | — | removed: plumbing |
 | `WorkflowGraphBuilder.set_reducer(request: WorkflowGraphSetReducerRequest) -> None` | `Graph.set_reducer(field: str, reducer: types.StateReducer) -> None` | 2 positional |
 | `WorkflowGraphBuilder.validate(request: WorkflowGraphValidateRequest) -> WorkflowGraphValidateResponse` | `Graph.validate(**options: Unpack[types.WorkflowGraphValidateRequest]) -> types.WorkflowGraphValidateResponse` | no request object |
+
+### `EvalRun` (new)
+
+| Before (0.1.8) | After (proposed) | Change |
+|---|---|---|
+| `EvaluationClient.prepare_run` returned `run_handle` | `Evaluation.prepare_run(cases, **options) -> EvalRun` | a prepared run is an object (6.10) |
+| `EvaluationClient.record_run_case(run_handle=...)` | `EvalRun.record_case(agent_result: Any, **options: Unpack[types.EvalRunRecordCaseRequest]) -> types.EvalRunRecordCaseResponse` | moved |
+| `EvaluationClient.finish_run(run_handle=...)` | `EvalRun.finish(**options: Unpack[types.EvalRunFinishRequest]) -> types.EvalRunFinishResponse` | moved |
+| — | `EvalRun.close() -> None` | releases the run |
+
+### `Model` (new)
+
+| Before (0.1.8) | After (proposed) | Change |
+|---|---|---|
+| `IshClient.model_generate(ModelGenerateRequest(...))` | `Model(model: str, **options: Unpack[types.ModelGenerateRequest])` | constructor; a value like `Agent` |
+| `IshClient.model_generate` | `Model.generate(prompt: str, *, cancellation: Cancellation \| None = None, **options: Unpack[types.ModelGenerateRequest]) -> types.ModelGenerateResponse` | 1 positional |
+
+### `Trace` (new)
+
+| Before (0.1.8) | After (proposed) | Change |
+|---|---|---|
+| `IshClient.trace_context_parse` | `Trace.parse(traceparent: str) -> types.TraceContext` | static |
+| `IshClient.trace_context_parse_headers` | `Trace.parse_headers(headers: dict[str, str]) -> types.TraceContext \| None` | static |
+| `IshClient.trace_context_child` | `Trace.child(parent: types.TraceContext) -> types.TraceContext` | static |
+| `IshClient.trace_context_format` | `Trace.format(context: types.TraceContext) -> str` | static |
 
 ## 6. IshClient methods (generated)
 
