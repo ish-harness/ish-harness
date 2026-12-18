@@ -903,7 +903,7 @@ every call passes as required members (rule 20); `Graph.build()` is internal, be
 `validate()` build the graph in Rust (rule 18); the Rust tour imports `EvalCase` and prints `generate`'s response with
 `{:?}` like every other response.
 
-### 6.13 Review rounds 5 and 6: GO
+### 6.13 Review rounds 5 to 7: GO
 
 A fresh full pass confirmed every round-4 suggestion and found one blocking item: `Evaluation.case_id` still took a
 parameter named `input`, the Python builtin 6.9 had removed from `Decisions.decide`. It is `case_id(text, …)` now, and
@@ -913,6 +913,9 @@ a scan of every public parameter found no other builtin name. Both suggestions a
 Round 6, a further fresh full pass, confirmed all three and gave a GO with no blocking items. Its two prose
 suggestions are applied: section 8 states the Go 1.26 minimum instead of a `Ptr[T]` helper, and sections 9 and 10 no
 longer describe the request API as public (D7).
+
+Round 7, a third fresh full pass, gave a GO with no blocking items. Its two wording suggestions are applied: section 10
+says the client and the request API are not public, and section 11 no longer links the superseded Q3.
 
 ## 7. What the Rust core adds or changes
 
@@ -985,7 +988,7 @@ Gates and tests:
 **Version: 0.2.0.** Backward compatibility is not a goal of this release. Facades are renamed, facade methods take
 parameters and return bare results, `AgentRunRequest` loses its aliases and the facade options types go, with no old names
 kept. Code written against 0.1.8 has to be updated; the four sibling repositories are updated in the same release. The
-low-level client methods keep their shape. The full list of what changes is in
+client and the request API are not public any more (D1, D7); the kernel operations behind them keep their shape. The full list of what changes is in
 [simple-api-before-after.md](simple-api-before-after.md).
 
 | Repository | Impact | Size today |
@@ -1006,7 +1009,7 @@ print `RESULT: PASS`.
 | `Agent` as a handle object: `Agent(client, AgentOptions(...))`, created in Rust with `agent.create`, closed with `close` | Adds `AgentOptions`, a handle kind, a `close` and three generator rules, to save sending a few kilobytes of JSON per run. Its one benefit, failing at construction, is covered by `agent.validate()`. |
 | Python-only shortcuts: tools from function signatures (`@tool`, type hints, docstrings), `async def` detection, keyword arguments in place of the agent value, positional `model` | Each would be a feature of one language. TypeScript and Go cannot read a function's parameter types or names at run time, and the languages that can would derive different schemas from the same function. The goal is one surface. |
 | `Tool(..., async=True)` flag | `async` is a reserved word in Python, C# and Rust. With any name, the function's type is lost in C#, Java, Go and Rust, so a wrong pairing is caught at run time instead of by the compiler. |
-| `Tool.blocking(...)` / `Tool.asynchronous(...)` | Works with no new row, but reads as mechanics rather than intent. Rejected (D2) if the "Tool kinds" row is not accepted ([Q3](#q3-tool-and-asynctool-or-tool-and-toolasynchronous)). |
+| `Tool.blocking(...)` / `Tool.asynchronous(...)` | Works with no new row, but reads as mechanics rather than intent. Rejected (D2): `Tool` and `AsyncTool` were chosen, with the "Tool kinds" row. |
 | `model` as a string-or-`ModelConfig` union | Go and Java cannot express the union without a new row; two members (`model`, `model_config`) are identical everywhere. |
 
 ## 12. Decisions
