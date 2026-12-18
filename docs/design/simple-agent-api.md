@@ -317,11 +317,11 @@ same bytes and get the same schema. The 0.1.8 benchmark adapters' schemas ("stri
 ### 5.3 `Tool` and `AsyncTool`
 
 Python, TypeScript, C# and Java express `AsyncTool` as a subclass of `Tool`. Go and Rust have no subclasses: there,
-`NewAsyncTool(...)` / `AsyncTool::new(...)` return a `Tool`. This needs one new row:
+an async tool is `ish.Tool{..., IsAsync: true}` (Go, rule 21) and `AsyncTool::new(...)` returns a `Tool` (Rust). This needs one new row:
 
 | Area | Python | TypeScript | Go | C# | Java | Rust | Identical underneath |
 |---|---|---|---|---|---|---|---|
-| Tool kinds | `class AsyncTool(Tool)` | `class AsyncTool extends Tool` | `NewAsyncTool(...)` returns `Tool` | `sealed class AsyncTool : Tool` | `final class AsyncTool extends Tool` | `AsyncTool::new(...)` returns `Tool` | One `Tool` value whose function is blocking or asynchronous; `tool.asynchronous` tells them apart in every SDK; the same wire bytes and the same refusal |
+| Tool kinds | `class AsyncTool(Tool)` | `class AsyncTool extends Tool` | `ish.Tool{..., IsAsync: true}` | `sealed class AsyncTool : Tool` | `final class AsyncTool extends Tool` | `AsyncTool::new(...)` returns `Tool` | One `Tool` value whose function is blocking or asynchronous; `tool.is_async` tells them apart in every SDK; the same wire bytes and the same refusal |
 
 Code should read `tool.is_async` (Go `IsAsync`, the same member in all six), not test the type, because a type test has no Go or Rust equivalent. `Subagent` and
 `AsyncSubagent` follow the same pattern over `HostSubagentDescriptor`.
@@ -524,8 +524,8 @@ default parameters" row for Go and Rust.
 #### Rule 15: two namespaces
 
 The top-level module exports only what people write: `Agent`, `Tool`, `AsyncTool`, `Subagent`, `AsyncSubagent`, `Model`,
-`Trace`, the 40 public classes after rule 24 (`AgentStream` among them), `Cancellation`, `AgentRunResponse`, `StreamEvent`,
-`ModelConfig` and `ProviderKind`: 52 names. Request, response and data types go to `types`, and error classes to `errors`:
+`Trace`, the 41 public classes after rule 24 and 6.10 (`AgentStream` and `EvalRun` among them), `Cancellation`, `AgentRunResponse`, `StreamEvent`,
+`ModelConfig` and `ProviderKind`: 53 names. Request, response and data types go to `types`, and error classes to `errors`:
 
 | Python | TypeScript | Go | C# | Java | Rust |
 |---|---|---|---|---|---|
@@ -718,7 +718,7 @@ Two public classes may not answer the same need. The audit of the tour found fiv
 | `Bm25Index` next to `DocumentIndex` | internal | the ranking primitive behind `DocumentIndex.search` |
 | `HttpServerPolicy` next to `HttpServer` | internal | the framing rules `HttpServer` applies |
 
-That leaves 40 public classes. `Fleet` takes `subagents` (a fleet launches subagents, not tools), and `Model` takes its
+That leaves 40 public classes (41 with `EvalRun`, 6.10). `Fleet` takes `subagents` (a fleet launches subagents, not tools), and `Model` takes its
 model string as its one required member, `Model("openai:gpt-4o")`, with `generate(prompt)` taking a string and `messages`
 as an option (rule 20). Names drop a noun the class already says: `CodeEvaluator.eval_code` → `CodeEvaluator.eval`.
 
@@ -781,7 +781,7 @@ full table, with the file and line of each check, is [simple-api-required-audit.
 | Result | Count | Meaning |
 |---|---|---|
 | REQUIRE | 59 | The handler fails without the members, or fills them with `""`/null so the call does nothing useful. They become required in the Rust schema and positional in every SDK: `Security.sanitize(payload)`, `EventBus.publish(topic)`, `Mailbox.send(topic, payload)`, `Persistence.save_step(workflow_id, step_name)`. |
-| EITHER-OF | 6 | One of two forms must be given. The common form is positional and the other a named option: `ObjectTable.store(text, data=…)`, `BlobTable.store(text, data=…)`, `Evaluation.case_id(input, id=…)`, `Evaluation.diff(before_cases, after_cases, …)`, `Evaluation.evaluate_case(case, agent_result)`, `Evaluation.finish_run(run)`. |
+| EITHER-OF | 6 | One of two forms must be given. The common form is positional and the other a named option: `ObjectTable.store(text, data=…)`, `BlobTable.store(text, data=…)` (text is what agents store; the audit table lists `bytes` first, this design chooses `text`), `Evaluation.case_id(input, id=…)`, `Evaluation.diff(before_cases, after_cases, …)`, `Evaluation.evaluate_case(case, agent_result)`, and `finish_run` as `EvalRun.finish()` or `Evaluation.finish_run(cases, captures)` (6.10). |
 | NONE | 28 | Every member has a real default (limits, filters, flags, partial configuration). |
 
 Three answers are wrong today, not only verbose: `DataPolicy.check` (both forms) with no `target_tool`, and
@@ -840,11 +840,41 @@ Kept, with the reason:
 
 | Suggestion | Kept | Why |
 |---|---|---|
-| `Model.model` → `Model.name` | `model` | the same string is `Agent.model`; one name per concept |
+| `Model.model` → `Model.name` | `model` | the value is a `provider:name` string, the same as `Agent.model`; `ModelConfig.name` is only the provider's model name (`gpt-5`). It is positional in five languages (`Model("openai:gpt-4o")`); only Go writes the member |
 | Restore `get_` on `Persistence` lookups | `snapshot(id)`, `intent(id)` | rule 11: a noun names a lookup; `get` alone is the key-value verb (`Context.get(key)`) |
 | `AguiEvent.sse` → `to_sse`, `Plan.markdown` → `to_markdown` | `sse`, `markdown` | rule 11: no `to_`; a noun names the representation |
 | `Sandbox.delete` → `delete_file` | `delete` | it also deletes directories (`recursive`) |
 | `Context.read_text` → `read_slice_text` | `read_text` | the slice bounds are its options |
+
+### 6.10 Review round 2
+
+The second round checked the generated surface, the tour and 6.9 together. Each blocking finding, checked against the
+rules and the code:
+
+| Finding | Resolution |
+|---|---|
+| `attach` / `borrow` still on every stateful class | Removed from the generated list, as rule 19 already says |
+| `DataPolicy.check` and `sanitize` twice (plain and engine forms) | One method each with an optional `engine` |
+| `Mailbox` and `McpClient` still two classes each in the list | Merged: `Mailbox(path=None, …)` with one `send`, `pop`, `stats`; `McpClient.tools()` |
+| `SideEffect.execute` takes `idempotency_key` | Rust derives it from `intent_id` and `step_id` (rule 18); four positional members |
+| `Fleet.launch` without `prompt` | `launch(subagent_name, prompt, …)` |
+| `Graph.add_node(node: GraphNode)` | `add_node(name, function, …)` (rule 12) |
+| `McpServer.register(kind, descriptor, has_handler)` public | Internal: tools are passed to `serve_stdio(tools)` |
+| Required constructor members positional in Python only | Positional in Python, TypeScript, C#, Java and Rust, as `Tool` already is (rule 4); Go writes struct members. The tour is fixed for `Model`, `DocumentIndex`, `Workflow`, `ApprovalSession`, `SideEffect`, `Fleet`, `HttpServer` |
+| `Model.model` vs `Model.name` | Kept `model`, with the reason in 6.9 |
+| `store` positional `bytes` in the audit vs `text` in the list | `text`, stated in 6.8 |
+| `Evaluation.finish_run(run: Run)` names a type that does not exist | A prepared run is an object: `Evaluation.prepare_run(cases) -> EvalRun`, with `EvalRun.record_case(agent_result)` and `EvalRun.finish()`; `Evaluation.finish_run(cases, captures)` stays for the stateless form |
+| `AgentStream.result()` returns `None` before the end | Returns `AgentRunResponse` and fails with `stream_not_finished` before the end |
+
+Suggestions accepted: `Context.sections`, `Skills.files` (no `list_`); `Permissions.check_file_tool` returns the
+decision (the boolean form is internal), so every `check*` returns a decision; internal: `Persistence` resume claims and
+diagnostics, `EventBus` delivery-failure records, `BlobTable` cache controls (`count()` returns `int`), `Metrics` and
+`OtelExporter` `on_lifecycle`, `ControlPlaneServer` getters (`status()` has them), `Fleet.register_subagent`,
+`AcpServer.handle_rpc` (one entry point, `serve_rpc`); `Guardrail.check_all(guardrails, command)` takes objects;
+`AguiEvent` is a value with no `close` (rule 2).
+
+Not a finding: the tour writes `"stable_idempotency"` in C# because the C# SDK already converts strings to its enums
+(rule 18); Java and Rust write the constant.
 
 ## 7. What the Rust core adds or changes
 
@@ -965,7 +995,7 @@ stable after it as 0.1.0 was.
 | D15 | Optional members as named arguments (rule 16)? | **Yes.** |
 | D16 | Static stateless classes (rule 17), plain values joining directly (rule 18)? | **Yes to both.** |
 | D17 | Rules 19–26? | **All**, including Go 1.26 as the Go SDK's minimum version. |
-| D18 | Required-member audit (6.8), rename review (6.9), rule 27 | Applied; reviewed with Gemini 4 Hydrogen until it gave a GO (see 6.10). |
+| D18 | Required-member audit (6.8), rename review (6.9 and 6.10), rule 27 | Applied; reviewed with Gemini 4 Hydrogen until it gave a GO (6.10). |
 
 The earlier Q2 (how far renames go) is replaced by D10, and Q7 (detecting the object short form of tool parameters) by
 D12, which removes the object short form.

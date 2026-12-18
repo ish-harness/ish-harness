@@ -1,8 +1,8 @@
 # Tour: every public symbol in one script per language
 
 This companion to [the simple API proposal](simple-agent-api.md) writes one program per SDK that uses every public symbol
-of the proposed surface after rules 1–26: the 52 top-level names (`Agent`, `Tool`, `AsyncTool`, `Subagent`,
-`AsyncSubagent`, `Model`, `Trace`, the 40 public classes, `AgentStream` among them, `Cancellation`,
+of the proposed surface after rules 1–27 and the reviews of 6.8–6.10: the 53 top-level names (`Agent`, `Tool`, `AsyncTool`, `Subagent`,
+`AsyncSubagent`, `Model`, `Trace`, the 41 public classes, `AgentStream` and `EvalRun` among them, `Cancellation`,
 `AgentRunResponse`, `StreamEvent`, `ModelConfig`, `ProviderKind`) and the two namespaces, `types` and `errors`. Every class appears at least once, built and
 called the simplest way the rules allow. Coverage is per symbol, not per method: the [before/after list](simple-api-before-after.md)
 has every method.
@@ -41,7 +41,7 @@ import asyncio
 from ish import (
     A2aRouter, AcpServer, Agent, AgentRunResponse, AgentStream, AgentsMd, AguiEvent, AguiStream, ApprovalSession,
     AsyncSubagent, AsyncTool, BlobTable, Cancellation, CodeEvaluator, Context, ControlPlaneServer, CycleDetector,
-    DataPolicy, Decisions, DocumentIndex, Evaluation, EventBus, Fleet, Graph, Guardrail, HttpServer, Mailbox,
+    DataPolicy, Decisions, DocumentIndex, EvalRun, Evaluation, EventBus, Fleet, Graph, Guardrail, HttpServer, Mailbox,
     McpClient, McpServer, Memory, Metrics, Model, ModelConfig, ObjectTable, OtelExporter, Permissions, Persistence, Plan,
     ProviderKind, RemoteAgent, Sandbox, Scratchpad, SecretMasker, Security, SideEffect, Skills, StreamEvent, Subagent,
     Tool, Trace, Web, Workflow, errors, types,
@@ -175,6 +175,9 @@ print(Trace.parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"))
 print(HttpServer([weather]).start())
 print(ControlPlaneServer(port=8787).status())
 print(Evaluation.evaluate_case({"input": "2+2", "expected": "4"}, "4"))
+run: EvalRun = Evaluation.prepare_run([{"input": "2+2", "expected": "4"}])
+run.record_case("4")
+print(run.finish())
 question: types.DecisionQuestion = {"type": "choice", "name": "intent", "instructions": "Pick the intent.",
                                     "choices": ["refund", "question"]}
 print(Decisions.decide("I want a refund.", [question]))
@@ -199,7 +202,7 @@ finally:
 import {
   A2aRouter, AcpServer, Agent, AgentRunResponse, AgentStream, AgentsMd, AguiEvent, AguiStream, ApprovalSession,
   AsyncSubagent, AsyncTool, BlobTable, Cancellation, CodeEvaluator, Context, ControlPlaneServer, CycleDetector,
-  DataPolicy, Decisions, DocumentIndex, Evaluation, EventBus, Fleet, Graph, Guardrail, HttpServer, Mailbox, McpClient,
+  DataPolicy, Decisions, DocumentIndex, EvalRun, Evaluation, EventBus, Fleet, Graph, Guardrail, HttpServer, Mailbox, McpClient,
   McpServer, Memory, Metrics, Model, ModelConfig, ObjectTable, OtelExporter, Permissions, Persistence, Plan, ProviderKind,
   RemoteAgent, Sandbox, Scratchpad, SecretMasker, Security, SideEffect, Skills, StreamEvent, Subagent, Tool, Trace,
   Web, Workflow, errors, types,
@@ -243,7 +246,7 @@ console.log((await agent.runAsync("Fetch https://example.com and summarise it.")
 
 const config: ModelConfig = { provider: ProviderKind.OPENAI_RESPONSES, name: "gpt-5", timeout: 180 };
 const precise = new Agent({ model_config: config });
-console.log(new Model({ name: "openai:gpt-4o" }).generate("Say hello."));
+console.log(new Model("openai:gpt-4o").generate("Say hello."));
 console.log(new RemoteAgent({ url: "https://agents.example.com/a2a" }).run("Summarise today's tickets."));
 
 // ---- 3. State the agent reads and writes ------------------------------------------------
@@ -262,7 +265,7 @@ skills.addSearchPath("./skills");
 console.log(skills.activate("data-analyst").content);
 
 // ---- 4. Documents and notes -------------------------------------------------------------
-console.log(new DocumentIndex({ source: "./docs/guide.md" }).search("install"));
+console.log(new DocumentIndex("./docs/guide.md").search("install"));
 const pad = new Scratchpad();
 pad.set("draft", "v1");
 console.log(pad.get("draft"));
@@ -289,12 +292,12 @@ const graph = new Graph();
 graph.addNode("plan", planStep);
 graph.addNode("book", planStep);
 graph.addEdge("plan", "book");
-const workflow = new Workflow({ workflow_id: "trip-1" });
+const workflow = new Workflow("trip-1");
 console.log(workflow.runGraph(graph, { city: "Oslo" }));
 workflow.approve("snapshot-1");
-console.log(new ApprovalSession({ persistence, snapshot_id: "snapshot-1" }).inspect());
-new SideEffect({ persistence }).execute("intent-1", "step-1", "send_email", "stable_idempotency", () => ({ sent: true }));
-const fleet = new Fleet({ subagents: [new Subagent("researcher", "Researches a topic.", research)] });
+console.log(new ApprovalSession(persistence, "snapshot-1").inspect());
+new SideEffect(persistence).execute("intent-1", "step-1", "send_email", "stable_idempotency", () => ({ sent: true }));
+const fleet = new Fleet([new Subagent("researcher", "Researches a topic.", research)]);
 console.log(fleet.launch("researcher", "Rust FFI"));
 console.log(fleet.list());
 
@@ -316,9 +319,12 @@ console.log(new AguiStream().emit("token"));
 console.log(Trace.parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"));
 
 // ---- 8. Servers, evaluation and observability -------------------------------------------
-console.log(new HttpServer({ tools: [weather] }).start());
+console.log(new HttpServer([weather]).start());
 console.log(new ControlPlaneServer({ port: 8787 }).status());
 console.log(Evaluation.evaluateCase({ input: "2+2", expected: "4" }, "4"));
+const run: EvalRun = Evaluation.prepareRun([{ input: "2+2", expected: "4" }]);
+run.recordCase("4");
+console.log(run.finish());
 const question: types.DecisionQuestion = { type: "choice", name: "intent", instructions: "Pick the intent.", choices: ["refund", "question"] };
 console.log(Decisions.decide("I want a refund.", [question]));
 console.log(new Metrics().snapshot());
@@ -414,7 +420,7 @@ func main() {
 
 	precise := ish.Agent{ModelConfig: &ish.ModelConfig{Provider: ish.ProviderKindOpenaiResponses, Name: "gpt-5", Timeout: new(180.0)}}
 	_ = precise
-	fmt.Println(must(ish.Model{Name: "openai:gpt-4o"}.Generate("Say hello.")))
+	fmt.Println(must(ish.Model{Model: "openai:gpt-4o"}.Generate("Say hello.")))
 	fmt.Println(must(ish.RemoteAgent{URL: "https://agents.example.com/a2a"}.Run("Summarise today's tickets.")))
 
 	// ---- 3. State the agent reads and writes --------------------------------------------
@@ -491,6 +497,9 @@ func main() {
 	fmt.Println(must((&ish.HttpServer{Tools: []ish.Tool{weather}}).Start()))
 	fmt.Println(must((&ish.ControlPlaneServer{Port: new(8787)}).Status()))
 	fmt.Println(must(ish.Evaluation.EvaluateCase(map[string]any{"input": "2+2", "expected": "4"}, "4")))
+	run := must(ish.Evaluation.PrepareRun([]types.EvalCase{{Input: "2+2", Expected: "4"}}))
+	must(run.RecordCase("4"))
+	fmt.Println(must(run.Finish()))
 	fmt.Println(must(ish.Decisions.Decide("I want a refund.", []types.DecisionQuestion{{Type: "choice", Name: "intent",
 		Instructions: "Pick the intent.", Choices: []string{"refund", "question"}}})))
 	fmt.Println(must((&ish.Metrics{}).Snapshot()))
@@ -555,7 +564,7 @@ Console.WriteLine(stream.Result()?.Content);
 Console.WriteLine((await agent.RunAsync("Fetch https://example.com and summarise it.")).Content);
 
 var precise = new Agent { ModelConfig = new ModelConfig { Provider = ProviderKind.OpenaiResponses, Name = "gpt-5", Timeout = 180 } };
-Console.WriteLine(new Model { Name = "openai:gpt-4o" }.Generate("Say hello."));
+Console.WriteLine(new Model("openai:gpt-4o").Generate("Say hello."));
 Console.WriteLine(new RemoteAgent { Url = "https://agents.example.com/a2a" }.Run("Summarise today's tickets."));
 
 // ---- 3. State the agent reads and writes ------------------------------------------------
@@ -574,7 +583,7 @@ skills.AddSearchPath("./skills");
 Console.WriteLine(skills.Activate("data-analyst").Content);
 
 // ---- 4. Documents and notes -------------------------------------------------------------
-Console.WriteLine(new DocumentIndex { Source = "./docs/guide.md" }.Search("install"));
+Console.WriteLine(new DocumentIndex("./docs/guide.md").Search("install"));
 var pad = new Scratchpad();
 pad.Set("draft", "v1");
 Console.WriteLine(pad.Get("draft"));
@@ -600,12 +609,12 @@ var graph = new Graph();
 graph.AddNode("plan", PlanStep);
 graph.AddNode("book", PlanStep);
 graph.AddEdge("plan", "book");
-var workflow = new Workflow { WorkflowId = "trip-1" };
+var workflow = new Workflow("trip-1");
 Console.WriteLine(workflow.RunGraph(graph, new { city = "Oslo" }));
 workflow.Approve("snapshot-1");
-Console.WriteLine(new ApprovalSession { Persistence = persistence, SnapshotId = "snapshot-1" }.Inspect());
-new SideEffect { Persistence = persistence }.Execute("intent-1", "step-1", "send_email", "stable_idempotency", (args, c) => new { sent = true });
-var fleet = new Fleet { Subagents = [new Subagent("researcher", "Researches a topic.", Research)] };
+Console.WriteLine(new ApprovalSession(persistence, "snapshot-1").Inspect());
+new SideEffect(persistence).Execute("intent-1", "step-1", "send_email", "stable_idempotency", (args, c) => new { sent = true });
+var fleet = new Fleet([new Subagent("researcher", "Researches a topic.", Research)]);
 Console.WriteLine(fleet.Launch("researcher", "Rust FFI"));
 Console.WriteLine(fleet.List());
 
@@ -627,9 +636,12 @@ Console.WriteLine(new AguiStream().Emit("token"));
 Console.WriteLine(Trace.Parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"));
 
 // ---- 8. Servers, evaluation and observability -------------------------------------------
-Console.WriteLine(new HttpServer { Tools = [weather] }.Start());
+Console.WriteLine(new HttpServer([weather]).Start());
 Console.WriteLine(new ControlPlaneServer { Port = 8787 }.Status());
 Console.WriteLine(Evaluation.EvaluateCase(new { input = "2+2", expected = "4" }, "4"));
+EvalRun run = Evaluation.PrepareRun([new EvalCase { Input = "2+2", Expected = "4" }]);
+run.RecordCase("4");
+Console.WriteLine(run.Finish());
 Console.WriteLine(Decisions.Decide("I want a refund.",
     [new() { Type = "choice", Name = "intent", Instructions = "Pick the intent.", Choices = ["refund", "question"] }]));
 Console.WriteLine(new Metrics().Snapshot());
@@ -707,7 +719,7 @@ public final class Tour {
 
         var precise = new Agent().withModelConfig(new ModelConfig().withProvider(ProviderKind.OPENAI_RESPONSES)
             .withName("gpt-5").withTimeout(180.0));
-        System.out.println(new Model().withName("openai:gpt-4o").generate("Say hello."));
+        System.out.println(new Model("openai:gpt-4o").generate("Say hello."));
         System.out.println(new RemoteAgent().withUrl("https://agents.example.com/a2a").run("Summarise today's tickets."));
 
         // ---- 3. State the agent reads and writes ----------------------------------------
@@ -726,7 +738,7 @@ public final class Tour {
         System.out.println(skills.activate("data-analyst").getContent());
 
         // ---- 4. Documents and notes -----------------------------------------------------
-        System.out.println(new DocumentIndex().withSource("./docs/guide.md").search("install"));
+        System.out.println(new DocumentIndex("./docs/guide.md").search("install"));
         var pad = new Scratchpad();
         pad.set("draft", "v1");
         System.out.println(pad.get("draft"));
@@ -752,13 +764,13 @@ public final class Tour {
         graph.addNode("plan", Tour::planStep);
         graph.addNode("book", Tour::planStep);
         graph.addEdge("plan", "book");
-        var workflow = new Workflow().withWorkflowId("trip-1");
+        var workflow = new Workflow("trip-1");
         System.out.println(workflow.runGraph(graph, Map.of("city", "Oslo")));
         workflow.approve("snapshot-1");
-        System.out.println(new ApprovalSession().withPersistence(persistence).withSnapshotId("snapshot-1").inspect());
-        new SideEffect().withPersistence(persistence).execute("intent-1", "step-1", "send_email", SideEffectCapabilityTier.STABLE_IDEMPOTENCY,
+        System.out.println(new ApprovalSession(persistence, "snapshot-1").inspect());
+        new SideEffect(persistence).execute("intent-1", "step-1", "send_email", SideEffectCapabilityTier.STABLE_IDEMPOTENCY,
             (args, c) -> Map.of("sent", true));
-        var fleet = new Fleet().withSubagents(List.of(new Subagent("researcher", "Researches a topic.", Tour::research)));
+        var fleet = new Fleet(List.of(new Subagent("researcher", "Researches a topic.", Tour::research)));
         System.out.println(fleet.launch("researcher", "Rust FFI"));
         System.out.println(fleet.list());
 
@@ -781,9 +793,12 @@ public final class Tour {
         System.out.println(Trace.parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"));
 
         // ---- 8. Servers, evaluation and observability -----------------------------------
-        System.out.println(new HttpServer().withTools(List.of(weather)).start());
+        System.out.println(new HttpServer(List.of(weather)).start());
         System.out.println(new ControlPlaneServer().withPort(8787).status());
         System.out.println(Evaluation.evaluateCase(Map.of("input", "2+2", "expected", "4"), "4"));
+        EvalRun run = Evaluation.prepareRun(List.of(new EvalCase().withInput("2+2").withExpected("4")));
+        run.recordCase("4");
+        System.out.println(run.finish());
         System.out.println(Decisions.decide("I want a refund.", List.of(new DecisionQuestion().withType("choice").withName("intent")
             .withInstructions("Pick the intent.").withChoices(List.of("refund", "question")))));
         System.out.println(new Metrics().snapshot());
@@ -812,7 +827,7 @@ use ish_harness::types::{A2aMessage, AgentRunRequest, AguiEventType, DecisionQue
 use ish_harness::{
     A2aRouter, AcpServer, Agent, AgentRunResponse, AgentStream, AgentsMd, AguiEvent, AguiStream, ApprovalSession,
     AsyncSubagent, AsyncTool, BlobTable, Cancellation, CodeEvaluator, Context, ControlPlaneServer, CycleDetector,
-    DataPolicy, Decisions, DocumentIndex, Evaluation, EventBus, Fleet, Graph, Guardrail, HttpServer, Mailbox,
+    DataPolicy, Decisions, DocumentIndex, EvalRun, Evaluation, EventBus, Fleet, Graph, Guardrail, HttpServer, Mailbox,
     McpClient, McpServer, Memory, Metrics, Model, ModelConfig, ObjectTable, OtelExporter, Permissions, Persistence, Plan,
     ProviderKind, RemoteAgent, Sandbox, Scratchpad, SecretMasker, Security, SideEffect, Skills, StreamEvent, Subagent,
     Tool, Trace, Web, Workflow,
@@ -864,7 +879,7 @@ async fn main() -> Result<(), Error> {
     println!("{}", agent.run_async("Fetch https://example.com and summarise it.").await?.content);
 
     let _precise = Agent::new().model_config(ModelConfig::new().provider(ProviderKind::OPENAI_RESPONSES).name("gpt-5").timeout(180.0));
-    println!("{}", Model::new().name("openai:gpt-4o").generate("Say hello.")?);
+    println!("{}", Model::new("openai:gpt-4o").generate("Say hello.")?);
     println!("{:?}", RemoteAgent::new().url("https://agents.example.com/a2a").run("Summarise today's tickets.")?);
 
     // ---- 3. State the agent reads and writes --------------------------------------------
@@ -883,7 +898,7 @@ async fn main() -> Result<(), Error> {
     println!("{}", skills.activate("data-analyst")?.content);
 
     // ---- 4. Documents and notes ---------------------------------------------------------
-    println!("{}", DocumentIndex::new().source("./docs/guide.md").search("install")?);
+    println!("{}", DocumentIndex::new("./docs/guide.md").search("install")?);
     let pad = Scratchpad::new();
     pad.set("draft", "v1")?;
     println!("{:?}", pad.get("draft")?);
@@ -909,13 +924,13 @@ async fn main() -> Result<(), Error> {
     graph.add_node("plan", plan_step)?;
     graph.add_node("book", plan_step)?;
     graph.add_edge("plan", "book")?;
-    let workflow = Workflow::new().workflow_id("trip-1");
+    let workflow = Workflow::new("trip-1");
     println!("{:?}", workflow.run_graph(&graph, json!({"city": "Oslo"}))?);
     workflow.approve("snapshot-1")?;
-    println!("{:?}", ApprovalSession::new().persistence(&persistence).snapshot_id("snapshot-1").inspect()?);
-    SideEffect::new().persistence(&persistence).execute("intent-1", "step-1", "send_email",
+    println!("{:?}", ApprovalSession::new(&persistence, "snapshot-1").inspect()?);
+    SideEffect::new(&persistence).execute("intent-1", "step-1", "send_email",
         SideEffectCapabilityTier::STABLE_IDEMPOTENCY, |_: Args, _: &Cancellation| Ok(json!({"sent": true})))?;
-    let fleet = Fleet::new().subagents([Subagent::new("researcher", "Researches a topic.", research)]);
+    let fleet = Fleet::new([Subagent::new("researcher", "Researches a topic.", research)]);
     println!("{:?}", fleet.launch("researcher", "Rust FFI")?);
     println!("{:?}", fleet.list()?);
 
@@ -937,9 +952,12 @@ async fn main() -> Result<(), Error> {
     println!("{:?}", Trace::parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")?);
 
     // ---- 8. Servers, evaluation and observability ----------------------------------------
-    println!("{:?}", HttpServer::new().tools([&weather]).start()?);
+    println!("{:?}", HttpServer::new([&weather]).start()?);
     println!("{:?}", ControlPlaneServer::new().port(8787).status()?);
     println!("{:?}", Evaluation::evaluate_case(json!({"input": "2+2", "expected": "4"}), "4")?);
+    let run: EvalRun = Evaluation::prepare_run([EvalCase::new().input("2+2").expected("4")])?;
+    run.record_case("4")?;
+    println!("{:?}", run.finish()?);
     let question = DecisionQuestion::new().r#type("choice").name("intent").instructions("Pick the intent.").choices(["refund", "question"]);
     println!("{:?}", Decisions::decide("I want a refund.", [question])?);
     println!("{:?}", Metrics::new().snapshot()?);
