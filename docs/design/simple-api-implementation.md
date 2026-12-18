@@ -62,10 +62,10 @@ the complete 0.2.0 surface, and nothing old is kept beside anything new (no shim
 | Class names and merges: `Context`, `Memory`, `Skills`, `Workflow`, `Graph`, `OtelExporter`, `Web`, `Security`, `Evaluation`, `Decisions`, … (rule 11, 6.9–6.10); `Mailbox`, `McpClient`, `EvalRun`; internal facades. | Rules 3, 9, 11, 24 |
 | Value types `Agent`, `Tool`, `AsyncTool`, `Subagent`, `AsyncSubagent`, `Model`, `AguiEvent` (no handle); static classes `Security`, `CodeEvaluator`, `Evaluation`, `Decisions`, `Web`, `Trace`; every other class a value with a lazy handle; `attach`/`borrow` removed. | Rules 2, 6, 17, 19 |
 | Methods: renames and moves (one place per operation, including the former `IshClient` operations' new homes such as `Fleet.launch`, `HttpServer`, `Trace.parse`, `McpClient.call`, `Model.generate`); removals (`handle_id`, `opened`, `with_engine`, `agent_tools`, `validate_graph`, `build`); internal methods. | Rules 8, 9, 11; 6.9–6.12 |
-| Removed from the public surface: `IshClient`, `ClientOptions`, the request API (`agent_run`, `AgentHandlers`, `HostTool`, `HostSubagent`, `ToolDescriptor`) and every handler type (`ToolHandler`, `ModelHandler`, `StreamHandler`, `LifecycleHandler`, policy and storage handlers). Kernels and conformance runners still reach them internally. | Rules 1, 8, 12; D1, D7, D11 |
+| Removed from the public surface: `IshClient`, `ClientOptions`, the request API (`agent_run`, `AgentHandlers`, `HostTool`, `HostWorkflow`, `HostSubagent`, `ToolDescriptor`) and every handler type (`ToolHandler`, `ModelHandler`, `StreamHandler`, `LifecycleHandler`, policy and storage handlers). Kernels and conformance runners still reach them internally. | Rules 1, 8, 12; D1, D7, D11 |
 | Call shape per method: positional required members in `required_order`, then required functions or tools, then named options; plain functions wherever a callback is taken (`Graph.add_node(name, function)`, `McpServer.serve_stdio(tools)`, the optional `engine` of `DataPolicy` and `SecretMasker`, agent callbacks); bare single-member results; short and `With` forms for Go and Rust. | Rules 4, 5, 12, 14, 16, 23 |
 | Namespaces: the 53 top-level names; `types` and `errors`. Enum members accept their strings where the language allows; `error.details` replaces `typed_details()`. | Rules 15, 18 |
-| `check_facades.py` enforces the rules: for example no optional function before `cancellation`, no builtin or keyword as a parameter name. | Checklist in 6.7 |
+| `sdks/c/scripts/check_facades.py` enforces the rules: for example no optional function before `cancellation`, no builtin or keyword as a parameter name. | Checklist in 6.7 |
 
 ### 3.3 Emitters (all six languages)
 
@@ -115,16 +115,18 @@ All on the final state of `release/0.2.0`, before its pull request merges:
 
 1. Every `AGENTS.md` build and test command, including the full conformance run, `check_operation_coverage.py`,
    `check_wrapper_fault_injection.py` with and without `--mutate`, and `check_unit_test_mutation.py`, with no new
-   survivor.
+   survivor; and the description and ABI gates `sdks/c/scripts/check_facades.py`, `sdks/c/scripts/check_abi_manifest.py`
+   and `sdks/conformance/check_readme_quickstarts.py`.
 2. `check_design_surface.py`: zero rows outstanding.
 3. The six tour programs compile, run, and print identical output.
 4. `cargo publish --dry-run` succeeds for every crate, with the crate layout unchanged.
 5. `python3 sdks/conformance/verify_siblings.py --examples ../ish-examples --site ../ish-harness.github.io --code ../ish-code`
    prints `RESULT: PASS` against packages built from that exact commit, with the sibling branches checked out.
 
-Then the pull request merges into `main` without further changes, that commit is tagged and published with
+Then, once the 0.1.8 runs in `ish-benchmarks` have finished and its adapters are on 0.2.0, the pull request merges into
+`main` without further changes, and that commit is tagged and published with
 `release-all.yml` (crates.io: all thirteen crates, as today; PyPI, npm, Go module, NuGet, Maven), and the sibling
-branches merge.
+branches, `ish-benchmarks` included, merge.
 
 ## 5. Risks
 
