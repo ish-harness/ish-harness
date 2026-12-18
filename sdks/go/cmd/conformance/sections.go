@@ -80,7 +80,7 @@ func runWorkflowAdapterSection(client *IshClient) (_ map[string]any, closeErr er
 	}
 	finished, err := invoke(client, "workflow.callback_step.finish", map[string]any{
 		"handle": handle, "workflow_id": "adapter-workflow", "step_name": "work", "step_key": "fixed",
-		"input": map[string]any{"value": 1}, "status": "completed", "output": map[string]any{"answer": 42},
+		"input": map[string]any{"value": 1}, "status": "completed", "output": map[string]any{"answer": 42}, "duration_ms": 0.0,
 	})
 	if err != nil {
 		return nil, err
@@ -100,7 +100,7 @@ func runWorkflowAdapterSection(client *IshClient) (_ map[string]any, closeErr er
 
 func runWorkflowCallbackStepLifecycleSection(client *IshClient) (_ map[string]any, closeErr error) {
 	// The workflow is its own in-memory step store (the old DurableWorkflow borrowed a separate persistence handle).
-	workflow := &gen.Workflow{WorkflowID: new("conformance-callback-lifecycle"), Mode: new(types.WalModeMemory)}
+	workflow := &gen.Workflow{WorkflowID: "conformance-callback-lifecycle", Mode: new(types.WalModeMemory)}
 	defer closeInto(&closeErr, workflow)
 	storeHandle, err := workflow.WorkflowHandle()
 	if err != nil {
@@ -312,12 +312,12 @@ func runConformanceSections(
 			if _, err := persistence.PersistenceHandle(); err != nil {
 				return out, err
 			}
-			first := &gen.Context{Namespace: "conformance-context-user-a", Persistence: persistence}
+			first := &gen.Context{Namespace: new("conformance-context-user-a"), Persistence: persistence}
 			if _, err := first.ContextHandle(); err != nil {
 				persistence.Close()
 				return out, err
 			}
-			second := &gen.Context{Namespace: "conformance-context-user-a", Persistence: persistence}
+			second := &gen.Context{Namespace: new("conformance-context-user-a"), Persistence: persistence}
 			if _, err := second.ContextHandle(); err != nil {
 				first.Close()
 				persistence.Close()
@@ -329,11 +329,11 @@ func runConformanceSections(
 			if _, err = second.Set("locale", "en-US"); err != nil {
 				return out, err
 			}
-			reopened := &gen.Context{Namespace: "conformance-context-user-a", Persistence: persistence}
+			reopened := &gen.Context{Namespace: new("conformance-context-user-a"), Persistence: persistence}
 			if _, err := reopened.ContextHandle(); err != nil {
 				return out, err
 			}
-			isolated := &gen.Context{Namespace: "conformance-context-user-b", Persistence: persistence}
+			isolated := &gen.Context{Namespace: new("conformance-context-user-b"), Persistence: persistence}
 			if _, err := isolated.ContextHandle(); err != nil {
 				return out, err
 			}

@@ -276,7 +276,7 @@ def csharp_methods(api: dict) -> tuple[Counter, list]:
     """C# method signatures: positional params (render required) have no default; options (render optional/plain) are `T? x = null`."""
     cs = all_text("csharp")
     sigs: dict[tuple[str, str], str] = {}
-    for m in re.finditer(r"public sealed class (\w+)[^\n]*\n\{(.*?)^\}", cs, re.S | re.M):
+    for m in re.finditer(r"public (?:sealed |static |abstract )*(?:partial )?(?:class|record) (\w+)[^\n]*\n\{(.*?)^\}", cs, re.S | re.M):
         for sm in re.finditer(r"^    public (?:static )?(?:async )?[^\n(]+? (\w+)\(([^)\n]*)\)\s*$", m.group(2), re.M):
             sigs.setdefault((m.group(1), sm.group(1)), sm.group(2))
     c: Counter = Counter()
@@ -289,6 +289,7 @@ def csharp_methods(api: dict) -> tuple[Counter, list]:
             sig = sigs.get((cname, pascal_name))
             if sig is None:
                 c["method_not_found"] += 1
+                bad.append((f"{cname}.{me['name']}", "method not found", "a public method named for it", "no such method"))
                 continue
             params = {}
             for part in re.split(r",\s*(?![^<]*>)", sig):
@@ -560,6 +561,31 @@ def check_result_forms(api: dict) -> dict[str, list[tuple]]:
     return out
 
 
+def check_one_render(api: dict) -> list[tuple]:
+    """One member, one render: wherever a request member appears - the type's member, the class member of the class its request creates,
+    and the option of a method that sends it - `render` is the same (a class-valued member, which turns a handle into an object, is the
+    one deliberate difference and is skipped). A description that says two things makes the emitters disagree (mask_pii)."""
+    out: list[tuple] = []
+    for cname, cls in api["classes"].items():
+        if cls["internal"]:
+            continue
+        cr = (cls.get("creator") or {}).get("request")
+        for m in cls["members"]:
+            if not cr or cr not in api["types"] or m.get("host") or m.get("handle"):
+                continue
+            f = next((x for x in api["types"][cr]["fields"] if x.get("key") == m.get("key")), None)
+            if f and f["render"] != m["render"]:
+                out.append((f"{cname}.{m['name']}", "one render", f"{cr}.{f['key']}: {f['render']}", f"class member: {m['render']}"))
+        for me in cls["methods"]:
+            rq = me.get("request")
+            for o in me["options"]["members"]:
+                if rq in api["types"] and not o.get("handle") and not o.get("host"):
+                    f = next((x for x in api["types"][rq]["fields"] if x.get("key") == o.get("key")), None)
+                    if f and f["render"] != o["render"]:
+                        out.append((f"{cname}.{me['name']}({o['name']})", "one render", f"{rq}.{f['key']}: {f['render']}", f"option: {o['render']}"))
+    return out
+
+
 def exposed_types() -> dict[str, set[str]]:
     """Names each SDK declares as public API in its type sources."""
     R = ROOT
@@ -657,6 +683,9 @@ def main(argv: list[str]) -> int:
         class_counts[sdk] = c
     for sdk, bad in check_positional(api).items():
         findings[sdk] += bad
+    one = check_one_render(api)
+    for sdk in SDKS:
+        findings[sdk] += one  # a description inconsistency is every SDK's finding: no emitter can render both
     for sdk, bad in check_result_forms(api).items():
         findings[sdk] += bad
     for sdk, bad in check_non_public(api).items():

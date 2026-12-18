@@ -193,7 +193,7 @@ class Emitter(ClassesMixin, AgentMixin):
             lines.append(f"    [JsonPropertyName({lit(f['key'])})]\n")
             if f.get("render") == "filled":
                 # filled by the SDK from the object's handle or the registered functions: part of the wire form, not of the caller-facing type
-                lines.append(f"    [JsonInclude]\n    internal {ty} {name} {{ get; set; }}\n\n")
+                lines.append(f"    internal {ty} {name} {{ get; set; }}\n\n")
                 continue
             lines.append(f"    public {ty} {name} {{ get; set; }}{'' if optional or ft['k'] in ('integer', 'number', 'boolean') else ' = default!;'}\n\n")
         if t["open"] and not t.get("union_member"):

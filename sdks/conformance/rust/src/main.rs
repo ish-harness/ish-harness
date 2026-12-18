@@ -2,6 +2,7 @@
 
 mod concurrency;
 mod dispatch;
+mod filled;
 mod host;
 mod leftovers;
 mod uerrors;
@@ -1843,9 +1844,9 @@ fn host_subagent_invocation(state: &AgentCallbackState, args: &Value) -> Result<
             let count = results["outer_invocations"].as_i64().unwrap_or(0) + 1;
             results.insert("outer_invocations".into(), json!(count));
             let nested = json!({
-                "agent_name": "reviewer",
-                "model": state.nested_model.lock().clone(),
-                "system_prompt": "Follow the user instruction exactly.",
+                "name": "reviewer",
+                "model_config": state.nested_model.lock().clone(),
+                "instructions": "Follow the user instruction exactly.",
                 "user_prompt": "nested",
                 "delegation": args["delegation"].clone(),
             });
@@ -2157,7 +2158,7 @@ fn build_subagents_json(test_case: &Value, mock_url: &str) -> Vec<Value> {
             "name": "reviewer",
             "description": "Review source evidence",
             "instructions": "Review the source evidence.",
-            "model": child_model,
+            "model_config": child_model,
             "tools": test_case.get("child_tool_names").cloned().unwrap_or_else(|| json!([])),
             "return_direct": true,
         })];
@@ -2167,7 +2168,7 @@ fn build_subagents_json(test_case: &Value, mock_url: &str) -> Vec<Value> {
             "name": "verifier",
             "description": "Verify invoice records",
             "instructions": "Verify invoice records.",
-            "model": {
+            "model_config": {
                 "provider": "openai_chat",
                 "name": "grandchild-test-model",
                 "base_url": mock_url,
@@ -2190,7 +2191,7 @@ fn build_subagents_json(test_case: &Value, mock_url: &str) -> Vec<Value> {
                 "name": "auditor",
                 "description": "Audit invoice records",
                 "instructions": "Audit invoice records.",
-                "model": {
+                "model_config": {
                     "provider": "openai_chat",
                     "name": test_case.get("auditor_model").and_then(Value::as_str).unwrap_or("auditor-test-model"),
                     "base_url": mock_url,
@@ -2204,7 +2205,7 @@ fn build_subagents_json(test_case: &Value, mock_url: &str) -> Vec<Value> {
             "name": "reviewer",
             "description": "Review source evidence",
             "instructions": "Review source evidence.",
-            "model": {
+            "model_config": {
                 "provider": "openai_chat",
                 "name": "child-test-model",
                 "base_url": mock_url,
@@ -2414,6 +2415,33 @@ fn run_operation_sequence(test_case: &Value) -> Result<Value, InvokeError> {
     Ok(Value::Object(recorded))
 }
 
+/// "A filled member is never shown": every case of filled_members.json (the only input; nothing per type here). The sample is decoded as the
+/// type through serde (the SDK's own decoder), then every printed and serialised form Rust offers is produced; none may hold a sentinel.
+fn filled_members_results() -> Value {
+    let path = env_str("ISH_CONFORMANCE_FILLED_MEMBERS");
+    let data: Value = serde_json::from_str(&fs::read_to_string(&path).expect("failed to read filled_members.json")).expect("invalid filled_members.json");
+    let cases = data["cases"].as_array().cloned().unwrap_or_default();
+    let mut failures: Vec<String> = Vec::new();
+    for entry in &cases {
+        let name = entry["type"].as_str().unwrap_or_default();
+        match filled::filled_forms(name, entry["sample"].clone()) {
+            Err(message) => failures.push(format!("{name}: {message}")),
+            Ok(forms) => {
+                let keys = entry["filled"].as_array().cloned().unwrap_or_default();
+                let sentinels = entry["sentinels"].as_array().cloned().unwrap_or_default();
+                for (key, sentinel) in keys.iter().zip(sentinels.iter()) {
+                    for (form, text) in &forms {
+                        if text.contains(sentinel.as_str().unwrap_or_default()) {
+                            failures.push(format!("{name}.{} is shown in {form}", key.as_str().unwrap_or_default()));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    json!({"cases_run": cases.len(), "failures": failures})
+}
+
 fn run_case() -> Result<Value, InvokeError> {
     let case_json = std::env::var("ISH_CONFORMANCE_CASE_FILE")
         .map(|path| fs::read_to_string(path).expect("failed to read conformance case file"))
@@ -2426,8 +2454,8 @@ fn run_case() -> Result<Value, InvokeError> {
 
     if kind == "duplicate_tool_names" {
         let mut req = json!({
-            "agent_name": "agent",
-            "model": {
+            "name": "agent",
+            "model_config": {
                 "provider": test_case.get("provider").and_then(Value::as_str).unwrap_or("openai_chat"),
                 "name": test_case.get("root_model").and_then(Value::as_str).unwrap_or("gpt-4.1"),
                 "base_url": mock_url,
@@ -2440,7 +2468,7 @@ fn run_case() -> Result<Value, InvokeError> {
             "user_prompt": "Probe duplicate tool names.",
         });
         if let Some(temp) = test_case.get("temperature").filter(|v| !v.is_null()) {
-            req["model"]["temperature"] = temp.clone();
+            req["model_config"]["temperature"] = temp.clone();
         }
         let mut st = AgentCallbackState::new(kind, Map::new());
         let err_msg = match call_agent(&req, false, false, false, false, &mut st) {
@@ -2843,7 +2871,7 @@ fn run_case() -> Result<Value, InvokeError> {
             .get("object_table_payload_bytes")
             .filter(|v| !v.is_null())
         {
-            store_payload["bytes"] = bytes.clone();
+            store_payload["data"] = json!(B64.encode(bytes.as_array().map(|a| a.iter().filter_map(|v| v.as_u64().map(|n| n as u8)).collect::<Vec<u8>>()).unwrap_or_default()));
         } else {
             store_payload["text"] = test_case["object_table_payload"].clone();
         }
@@ -2881,7 +2909,7 @@ fn run_case() -> Result<Value, InvokeError> {
         owned_handles.push(h.clone());
         let mut store_payload = json!({"handle": h});
         if let Some(bytes) = test_case.get("blob_payload_bytes").filter(|v| !v.is_null()) {
-            store_payload["bytes"] = bytes.clone();
+            store_payload["data"] = json!(B64.encode(bytes.as_array().map(|a| a.iter().filter_map(|v| v.as_u64().map(|n| n as u8)).collect::<Vec<u8>>()).unwrap_or_default()));
         } else {
             store_payload["text"] = test_case["blob_payload"].clone();
         }
@@ -3252,10 +3280,10 @@ fn run_case() -> Result<Value, InvokeError> {
 
     // Build base agent request object
     let mut agent_req = Map::new();
-    agent_req.insert("agent_name".to_string(), json!(agent_name));
-    agent_req.insert("model".to_string(), model_value);
+    agent_req.insert("name".to_string(), json!(agent_name));
+    agent_req.insert(if model_value.is_string() { "model" } else { "model_config" }.to_string(), model_value);
     if let Some(sp) = system_prompt {
-        agent_req.insert("system_prompt".to_string(), json!(sp));
+        agent_req.insert("instructions".to_string(), json!(sp));
     }
     agent_req.insert(
         "user_prompt".to_string(),
@@ -3356,7 +3384,7 @@ fn run_case() -> Result<Value, InvokeError> {
     );
 
     let mut state = AgentCallbackState::new(kind.clone(), tool_flags);
-    *state.nested_model.lock() = agent_req.get("model").cloned().unwrap_or(Value::Null);
+    *state.nested_model.lock() = agent_req.get("model_config").or_else(|| agent_req.get("model")).cloned().unwrap_or(Value::Null);
     if kind == "host_subagent_unknown_name" {
         let mut initial = Map::new();
         initial.insert("host_invocations".into(), json!(0));
@@ -3415,9 +3443,9 @@ fn run_case() -> Result<Value, InvokeError> {
                         .unwrap()
                         .insert(field.clone(), val.clone());
                     let probe_req = json!({
-                        "agent_name": "model-option-probes",
-                        "model": m,
-                        "system_prompt": "Follow the user instruction exactly.",
+                        "name": "model-option-probes",
+                        "model_config": m,
+                        "instructions": "Follow the user instruction exactly.",
                         "user_prompt": "Return the expected response.",
                     });
                     match invoke("agent.run", probe_req) {
@@ -3459,9 +3487,9 @@ fn run_case() -> Result<Value, InvokeError> {
         match invoke(
             "agent.run",
             json!({
-                "agent_name": "provider-default-probe",
-                "model": mc,
-                "system_prompt": "Follow the user instruction exactly.",
+                "name": "provider-default-probe",
+                "model_config": mc,
+                "instructions": "Follow the user instruction exactly.",
                 "user_prompt": "Return the expected response.",
                 "max_turns": 1,
             }),
@@ -3683,7 +3711,7 @@ fn run_case() -> Result<Value, InvokeError> {
             "model": test_case["model"],
             "base_url": mock_url,
             "api_key": "conformance-test-key",
-            "input": test_case["input"],
+            "text": test_case["input"],
             "questions": test_case["questions"],
         });
         if let Some(t) = test_case.get("timeout").filter(|v| !v.is_null()) {
@@ -3758,7 +3786,7 @@ fn run_case() -> Result<Value, InvokeError> {
                     Some(cp.as_str())
                 };
                 let sp2 = assemble_agent_prompt(&base_instructions, &prompt_subagents, cb)?;
-                req2_map.insert("system_prompt".to_string(), json!(sp2));
+                req2_map.insert("instructions".to_string(), json!(sp2));
             }
             call_agent(
                 &Value::Object(req2_map),
@@ -4417,18 +4445,18 @@ fn run_case() -> Result<Value, InvokeError> {
         let wasi = invoke(
             "sandbox.wasm.execute",
             json!({
-                "module_b64": "AGFzbQEAAAABBAFgAAADAgEABwoBBl9zdGFydAAACgQBAgAL",
+                "module": "AGFzbQEAAAABBAFgAAADAgEABwoBBl9zdGFydAAACgQBAgAL",
                 "args": [],
                 "env": {},
-                "stdin_b64": "",
+                "stdin": "",
             }),
         )?;
         let stdout_len = B64
-            .decode(wasi["stdout_b64"].as_str().unwrap_or_default())
+            .decode(wasi["stdout"].as_str().unwrap_or_default())
             .map(|v| v.len())
             .unwrap_or(0);
         let stderr_len = B64
-            .decode(wasi["stderr_b64"].as_str().unwrap_or_default())
+            .decode(wasi["stderr"].as_str().unwrap_or_default())
             .map(|v| v.len())
             .unwrap_or(0);
 
@@ -5455,7 +5483,7 @@ fn run_case() -> Result<Value, InvokeError> {
         let obj_missing_null = invoke(
             "data.object.get",
             json!({"handle": obj_h, "reference": "missing-object-reference"}),
-        )?["bytes"]
+        )?["data"]
             .is_null();
         let obj_contains = invoke(
             "data.object.contains",
@@ -5465,7 +5493,7 @@ fn run_case() -> Result<Value, InvokeError> {
         let obj_before_del = invoke("data.object.len", json!({"handle": obj_h}))?["count"].clone();
         let bin_ref = invoke(
             "data.object.store",
-            json!({"handle": obj_h, "bytes": [255, 0]}),
+            json!({"handle": obj_h, "data": B64.encode([255u8, 0])}),
         )?["reference"]
             .as_str()
             .unwrap_or_default()
@@ -5527,13 +5555,7 @@ fn run_case() -> Result<Value, InvokeError> {
         let blob_bytes = invoke(
             "data.blob.get",
             json!({"handle": bl_h, "reference": blob_ref}),
-        )?["bytes"]
-            .as_array()
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|v| v.as_u64().map(|n| n as u8))
-                    .collect::<Vec<u8>>()
-            })
+        )?["data"].as_str().map(|text| B64.decode(text).unwrap_or_default())
             .unwrap_or_default();
         let blob_text = String::from_utf8(blob_bytes).unwrap_or_default();
         let def_mime = invoke(
@@ -5565,13 +5587,7 @@ fn run_case() -> Result<Value, InvokeError> {
             .to_string();
         let ovr_stats = invoke("data.blob.cache_stats", json!({"handle": z_h}))?;
         let ovr_bytes = invoke("data.blob.get", json!({"handle": z_h, "reference": z_ref}))?
-            ["bytes"]
-            .as_array()
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|v| v.as_u64().map(|n| n as u8))
-                    .collect::<Vec<u8>>()
-            })
+            ["data"].as_str().map(|text| B64.decode(text).unwrap_or_default())
             .unwrap_or_default();
         let ovr_text = String::from_utf8(ovr_bytes).unwrap_or_default();
 
@@ -6811,7 +6827,7 @@ fn run_case() -> Result<Value, InvokeError> {
             "workflow.callback_step.finish",
             json!({"handle":handle,
             "workflow_id":"adapter-workflow","step_name":"work","step_key":"fixed",
-            "input":{"value":1},"status":"completed","output":{"answer":42}}),
+            "input":{"value":1},"status":"completed","output":{"answer":42},"duration_ms":0.0}),
         )?;
         let replay = invoke("workflow.callback_step.prepare", request)?;
         invoke("handle.close", json!({"handle":handle}))?;
@@ -7144,9 +7160,9 @@ fn run_case() -> Result<Value, InvokeError> {
             invoke(
                 "agent.run",
                 json!({
-                    "agent_name": "validation-probe",
-                    "model": {"provider": "openai_chat", "name": "gpt-4.1", "base_url": mock_url, "api_key": "conformance-test-key"},
-                    "system_prompt": "Validate subagent configuration.",
+                    "name": "validation-probe",
+                    "model_config": {"provider": "openai_chat", "name": "gpt-4.1", "base_url": mock_url, "api_key": "conformance-test-key"},
+                    "instructions": "Validate subagent configuration.",
                     "user_prompt": "Probe.",
                     "subagents": [sub],
                 }),
@@ -8002,6 +8018,7 @@ fn run_case() -> Result<Value, InvokeError> {
         "model_config_errors": model_config_errors,
         "verification": verification,
         "abi": abi,
+        "filled_members_results": if kind == "filled_members" { Some(filled_members_results()) } else { None },
     }))
 }
 

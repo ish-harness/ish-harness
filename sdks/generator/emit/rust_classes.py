@@ -251,7 +251,7 @@ class ClassesMixin:
         entry = sess["entry"].removeprefix("ish_ffi_")
         return (f"    fn create(&self) -> Result<(String, Json), Error> {{\n        let mut members = serde_json::Map::new();\n{offers}"
                 f"        let mut map: BTreeMap<String, ToolHandler> = BTreeMap::new();\n"
-                f"        for tool in &self.{ident(member['name'])} {{\n            if let Some(handler) = tool.function.clone() {{\n                map.insert(crate::runtime::Text::text(&tool.name), handler);\n            }}\n        }}\n"
+                f"        for tool in &self.{ident(member['name'])} {{\n            if let (Some(name), Some(handler)) = (crate::runtime::Text::name_of(&tool.name), tool.function.clone()) {{\n                map.insert(name, handler);\n            }}\n        }}\n"
                 f"        let unlisted: [&str; {len(h.get('unlisted') or [])}] = {unlisted.replace('[', '[').replace(']', ']') if h.get('unlisted') else '[]'};\n"
                 f"        let names: Vec<String> = map.keys().filter(|name| !unlisted.contains(&name.as_str())).cloned().collect();\n"
                 f"        members.insert({json.dumps(h['names_field'])}.to_string(), serde_json::json!(names));\n"
@@ -272,7 +272,8 @@ class ClassesMixin:
         if mine is not None and self.shape(self.pseudo(c), mine)["ty"] == ty:
             own = f"        if self.{ident(mine['name'])} != <{ty}>::default() {{\n            return Ok(self.{ident(mine['name'])}.clone());\n        }}\n"
         body = (own + f"        let response = self.lazy.created(|| self.create())?;\n"
-                f"        match response.get({json.dumps(mf['key'])}) {{\n            None | Some(Json::Null) => Ok(Default::default()),\n            Some(value) => decode(value.clone()),\n        }}\n")
+                + (f"        match response.get({json.dumps(mf['key'])}) {{\n            None | Some(Json::Null) => Ok(None),\n            Some(value) => decode(value.clone()),\n        }}\n" if s["optional"] else
+                   f"        match response.get({json.dumps(mf['key'])}) {{\n            None => Err(crate::errors::decode_failed(format!(\"the answer has no {mf['key']}\"))),\n            Some(value) => decode(value.clone()),\n        }}\n"))
         # a property never shares the name of a setter of the class (Rust has no overloads): it is read with `get_`
         taken = {m["name"] for m in c.get("members", [])}
         pname = ident("get_" + p["name"]) if p["name"] in taken else ident(p["name"])
@@ -348,7 +349,7 @@ class ClassesMixin:
         for p, sig in zip(m["params"], sigs):
             if p["kind"] in ("tools", "subagents"):
                 register = p.get("register_field", register)
-                out.append(f"        for tool in &{sig['name']} {{\n            if let Some(handler) = tool.function.clone() {{\n                names.push(crate::runtime::Text::text(&tool.name));\n                routes.insert(crate::runtime::Text::text(&tool.name), handler.route());\n            }}\n        }}\n")
+                out.append(f"        for tool in &{sig['name']} {{\n            if let (Some(name), Some(handler)) = (crate::runtime::Text::name_of(&tool.name), tool.function.clone()) {{\n                names.push(name.clone());\n                routes.insert(name, handler.route());\n            }}\n        }}\n")
                 if p.get("request_member"):
                     out.append(f"        crate::runtime::put_json(&mut payload, {json.dumps(p['request_member'])}, Json::Array({sig['name']}.iter().map(|tool| tool.descriptor()).collect::<Result<Vec<Json>, Error>>()?));\n")
             elif p["kind"] == "function" and p.get("handler"):
@@ -415,7 +416,7 @@ class ClassesMixin:
         sig = next(sg for q, sg in zip(m["params"], sigs) if q is p)
         first = next(q for q in m["params"] if q["kind"] == "member" and q["name"] == p["stored_name_member"])
         override = any(o["key"] == "handler" for o in m["options"]["members"])
-        key = (f"if request.handler.is_empty() {{ {ident(first['name'])}.clone() }} else {{ request.handler.clone() }}" if override else f"{ident(first['name'])}.clone()")
+        key = (f"request.handler.clone().unwrap_or_else(|| {ident(first['name'])}.clone())" if override else f"{ident(first['name'])}.clone()")
         return (f"        let key: String = {key};\n"
                 f"        if let Ok(mut nodes) = self.nodes.lock() {{\n            nodes.insert(key, {sig['name']}.clone());\n        }}\n")
 

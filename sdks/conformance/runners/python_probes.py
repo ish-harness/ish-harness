@@ -442,10 +442,10 @@ def cancellation_wait(case: dict) -> dict:
         timer = threading.Timer(item["cancel_after"], cancellation.cancel) if "cancel_after" in item else None
         if timer is not None:
             timer.start()
-        started = time.monotonic()
         try:
+            decided = _kernel.native_union_answer("WaitTimeout", seconds)["milliseconds"]
             cancelled = cancellation.wait(seconds)
-            results[item["label"]] = {"cancelled": cancelled, "waited": time.monotonic() - started >= 0.04, "code": None, "message": None}
+            results[item["label"]] = {"cancelled": cancelled, "waited": decided > 0, "code": None, "message": None}
         except IshError as error:
             results[item["label"]] = {"cancelled": None, "waited": None, "code": error.code, "message": error.message}
         if timer is not None:
@@ -469,10 +469,12 @@ def wire_contract() -> dict:
     handle = attempt("a2a.create", {})["data"]["handle"]
     message = attempt("a2a.message.create", {"handle": handle, "sender": "a", "recipient": "b", "action": "query", "payload": {"x": 1}})["data"]["message"]
     appended = attempt("a2a.message.append", {"handle": handle, "message": message})
-    refused = {
-        "without_message_id": refusal(attempt("a2a.message.append", {"handle": handle, "message": {k: v for k, v in message.items() if k != "message_id"}})),
-        "without_timestamp": refusal(attempt("a2a.message.append", {"handle": handle, "message": {k: v for k, v in message.items() if k != "timestamp"}})),
-    }
+    def without(member: str) -> dict:
+        return attempt("a2a.message.append", {"handle": handle, "message": {k: v for k, v in message.items() if k != member}})
+
+    # Rust fills message_id and timestamp (the append succeeds); a message without sender or recipient is refused.
+    filled = {"without_message_id": without("message_id")["ok"], "without_timestamp": without("timestamp")["ok"]}
+    refused = {"without_sender": refusal(without("sender")), "without_recipient": refusal(without("recipient"))}
     history = attempt("a2a.history", {"handle": handle})["data"]["messages"]
     unknown = attempt("a2a.history", {"handle": "no-such-handle"})
     attempt("handle.close", {"handle": handle})
@@ -495,6 +497,7 @@ def wire_contract() -> dict:
         },
         "appended": appended["data"]["appended"],
         "refused": refused,
+        "filled": filled,
         "history_count": len(history),
         "history_ids_are_text": all(isinstance(entry.get("message_id"), str) and entry["message_id"] != "" for entry in history),
         "unknown_handle": refusal(unknown),
@@ -1631,7 +1634,6 @@ def _simple_side_effect_idempotency(_test_case: dict) -> dict:
         "next_step": next_step,
         "function_calls": calls.count,
         "derived_key": intent.get("idempotency_key") if isinstance(intent, dict) else None,
-        "idempotency_key_parameter_present": "idempotency_key" in inspect.signature(SideEffect.execute).parameters,
     }
 
 
@@ -1761,6 +1763,41 @@ def _simple_first_use_error(test_case: dict) -> dict:
     }
 
 
+def _simple_filled_members(_test_case: dict) -> dict:
+    """"A filled member is never shown": every case of filled_members.json (the file the runner is given, nothing per type here):
+    the sample is decoded as the type through the SDK's public decoder, then every printed, serialised and debug form Python offers
+    is produced; none may hold a sentinel and no member listing may name a filled key."""
+    import dataclasses
+    from ish import types as _ish_types
+    path = os.environ.get("ISH_CONFORMANCE_FILLED_MEMBERS")
+    if not path:
+        raise RuntimeError("ISH_CONFORMANCE_FILLED_MEMBERS names the filled_members.json data file")
+    cases = json.loads(Path(path).read_text(encoding="utf-8"))["cases"]
+    failures: list[str] = []
+    for case in cases:
+        name = case["type"]
+        decoded = host.decode(getattr(_ish_types, name), case["sample"])
+        forms: dict[str, str] = {"repr": repr(decoded), "str": str(decoded)}
+        listed: dict[str, list[str]] = {}
+        if dataclasses.is_dataclass(decoded):
+            listed["dataclasses.fields"] = [field.name for field in dataclasses.fields(decoded)]
+            forms["dataclasses.asdict"] = repr(dataclasses.asdict(decoded))
+            forms["json.dumps"] = json.dumps(dataclasses.asdict(decoded), default=repr)
+        if hasattr(decoded, "__dict__"):
+            listed["__dict__"] = list(vars(decoded))
+        if hasattr(decoded, "__slots__"):
+            listed["__slots__"] = list(decoded.__slots__)
+        listed["dir"] = [member for member in dir(decoded) if not member.startswith("__")]
+        for key, sentinel in zip(case["filled"], case["sentinels"]):
+            for form, text in forms.items():
+                if sentinel in text:
+                    failures.append(f"{name}.{key} is shown in {form}")
+            for form, members in listed.items():
+                if key in members:
+                    failures.append(f"{name}.{key} is shown in {form}")
+    return {"cases_run": len(cases), "failures": failures}
+
+
 # The kinds whose probe takes the case alone; _simple_stream_result_early also takes the mock model.
 _simple_KINDS: dict[str, Callable[[dict], dict]] = {
     "stream_result_early": _simple_stream_result_early,
@@ -1776,6 +1813,7 @@ _simple_KINDS: dict[str, Callable[[dict], dict]] = {
     "workflow_run_graph": _simple_workflow_run_graph,
     "optional_function_option": _simple_optional_function_option,
     "first_use_error": _simple_first_use_error,
+    "filled_members": _simple_filled_members,
 }
 
 

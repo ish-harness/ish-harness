@@ -184,7 +184,7 @@ func (r AgentRunRequest) toSDK() (types.AgentRunRequest, error) {
 	}
 	request.Tools = tools
 	for _, s := range r.Subagents {
-		request.Subagents = append(request.Subagents, ish.Subagent{Name: opt(s.Name), Description: opt(s.Description), ReturnDirect: val(s.ReturnDirect), RequiresApproval: val(s.RequiresApproval),
+		request.Subagents = append(request.Subagents, ish.Subagent{Name: new(s.Name), Description: s.Description, ReturnDirect: val(s.ReturnDirect), RequiresApproval: val(s.RequiresApproval),
 			Run: hostToolFunction(s.HostExecute)})
 	}
 	if r.AgentName != "" {
@@ -194,7 +194,7 @@ func (r AgentRunRequest) toSDK() (types.AgentRunRequest, error) {
 		request.ModelConfig = new(any(*r.Model))
 	}
 	if r.ReasoningEffort != nil {
-		request.ReasoningEffort = *r.ReasoningEffort
+		request.ReasoningEffort = r.ReasoningEffort
 	}
 	if r.PolicyDecision != nil {
 		request.PolicyHandler = func(request any) (any, error) { return r.PolicyDecision(asMap(request)) }
@@ -426,6 +426,14 @@ func typedAgentRequest(members map[string]any) (types.AgentRunRequest, error) {
 		return request, err
 	}
 	setHandles(&request, handles)
+	// host_persistence is a member the typed request fills from its PersistenceHooks functions, so decoding drops it; the
+	// case's member goes to Rust as given (as the Python runner's raw request sends it).
+	if persistence, ok := members["host_persistence"]; ok {
+		if request.Extra == nil {
+			request.Extra = map[string]any{}
+		}
+		request.Extra["host_persistence"] = persistence
+	}
 	if len(mcpClients) > 0 {
 		request.McpClients = mcpClients
 	}

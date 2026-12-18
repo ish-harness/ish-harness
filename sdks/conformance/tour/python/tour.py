@@ -26,7 +26,7 @@ def render(value):
         if isinstance(v, enum.Enum):
             return plain(v.value)
         if dataclasses.is_dataclass(v) and not isinstance(v, type):
-            return {f.name: plain(getattr(v, f.name)) for f in dataclasses.fields(v)}
+            return {f.metadata.get("key", f.name): plain(getattr(v, f.name)) for f in dataclasses.fields(v)}
         if isinstance(v, dict):
             return {str(k): plain(x) for k, x in v.items()}
         if isinstance(v, (list, tuple)):
@@ -157,6 +157,8 @@ graph.add_edge("book", "END")
 workflow = Workflow("trip-1")
 paused = workflow.run_graph(graph, {"city": "Oslo"})
 render(paused.status)
+if paused.status != "pending_approval" or paused.snapshot_id is None:
+    raise RuntimeError("the run did not pause for approval")
 workflow.approve(paused.snapshot_id)
 persistence.save_snapshot("snapshot-1", {"snapshot_id": "snapshot-1", "status": "pending_approval",
                                          "pending_actions": [{"id": "call-1", "name": "delete_files", "arguments": {"path": "/tmp/demo"}}]})
@@ -165,6 +167,7 @@ SideEffect(persistence).execute("intent-1", "step-1", "send_email", "stable_idem
                                 lambda arguments, cancellation: {"sent": True})
 fleet = Fleet([Subagent("researcher", "Researches a topic.", research)])
 render(fleet.launch("researcher", "Rust FFI"))
+fleet.drain()
 render(fleet.list())
 
 # ---- 7. Messaging and protocols ---------------------------------------------------------
@@ -176,7 +179,8 @@ durable.send("jobs", {"id": 2})
 render(durable.pop())
 router = A2aRouter()
 router.register_endpoint("planner")
-render(router.send({"sender": "me", "recipient": "planner", "action": "plan", "payload": {}}, [weather]))
+planner = Tool("planner", "Plans a trip.", "", lambda message, cancellation: "planned")
+render(router.send({"sender": "me", "recipient": "planner", "action": "plan", "payload": {}}, [planner]))
 render(AcpServer().serve_rpc('{"jsonrpc": "2.0", "id": 1, "method": "initialize"}', [weather]))
 render(McpServer(server_name="weather").serve_stdio([weather]))
 render(McpClient(command="npx -y mcp-server-time").tools())

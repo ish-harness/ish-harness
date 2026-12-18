@@ -1,6 +1,7 @@
 package core
 
 import (
+	"reflect"
 	"context"
 	stderrors "errors"
 	"fmt"
@@ -367,7 +368,7 @@ func CallNative[R any](operation string, request any) (R, error) {
 
 // require is Rust's own error for a state the host found (host.state.require).
 func Require(subject, state string, name *string) error {
-	_, err := CallNative[any]("host.state.require", RequireRequest(subject, state, name))
+	_, err := CallNative[any](OpHostStateRequire, RequireRequest(subject, state, name))
 	if err == nil {
 		details := map[string]any{"subject": subject, "state": state}
 		return HostError("state_unexpected", details, nil)
@@ -415,7 +416,7 @@ func (s *HandleState) close() error {
 	if s.closed.Swap(true) || !s.owned {
 		return nil
 	}
-	_, err := CallNative[any]("handle.close", map[string]any{"handle": s.id})
+	_, err := CallNative[any](OpHandleClose, map[string]any{"handle": s.id})
 	return err
 }
 
@@ -687,11 +688,17 @@ func (s *Session) cause(details map[string]any) error {
 	if s == nil {
 		return nil
 	}
-	id, ok := details["callback_id"].(int64)
-	if !ok {
+	raw, err := EncodeMarked(details)
+	if err != nil {
 		return nil
 	}
-	return s.failure(uint64(id))
+	var named struct {
+		CallbackID *uint64 `json:"callback_id"`
+	}
+	if err := DecodeInto(raw, &named); err != nil || named.CallbackID == nil {
+		return nil
+	}
+	return s.failure(*named.CallbackID)
 }
 
 // runEntry runs a completion entry point to its end under the handlers of s.
@@ -1097,7 +1104,7 @@ func WithMembers(request any, extra map[string]any) (map[string]json.RawMessage,
 func Layer(layers ...any) (any, error) {
 	answer, err := Call[struct {
 		Request json.RawMessage `json:"request"`
-	}]("agent.request.layer", map[string]any{"layers": layers})
+	}](OpAgentRequestLayer, map[string]any{"layers": layers})
 	return answer.Request, err
 }
 
@@ -1116,19 +1123,20 @@ func Members(value any, keys ...string) (map[string]any, error) {
 	return out, nil
 }
 
-// CallHandlers runs an operation with host functions registered under their names: the payload names them in its `field` member.
-func CallHandlers[R any](cancellation *Cancellation, operation, field string, payload any, routes map[string]Route, allowAsync bool) (R, error) {
+// CallRouted runs an operation whose request has no member listing the registered names: the host functions answer under the names Rust calls.
+func CallRouted[R any](cancellation *Cancellation, operation string, payload any, routes map[string]Route, allowAsync bool) (R, error) {
 	var zero R
-	names := make([]string, 0, len(routes))
-	for name := range routes {
-		names = append(names, name)
+	members, err := WithMembers(payload, nil)
+	if err != nil {
+		return zero, err
 	}
-	slices.Sort(names)
-	extra := map[string]any{}
-	if field != "" { // a call whose request has no member listing the registered names registers none
-		extra[field] = names
-	}
-	members, err := WithMembers(payload, extra)
+	return RunEntryAs[R](cancellation, "ish_ffi_call_with_completion_handlers", map[string]any{"operation": operation, "payload": members}, nil, routes, allowAsync, 0)
+}
+
+// CallHandlers runs an operation with host functions registered under their names: the payload names them in its `field` member.
+func CallHandlers[R any](cancellation *Cancellation, operation, field string, payload any, routes map[string]Route, names []string, allowAsync bool) (R, error) {
+	var zero R
+	members, err := WithMembers(payload, map[string]any{field: names})
 	if err != nil {
 		return zero, err
 	}
@@ -1190,6 +1198,7 @@ func Deref[T any](value *T) T {
 type Routes struct {
 	mu     sync.Mutex
 	routes map[string]Route
+	order  []string
 }
 
 // Add stores the route under the name.
@@ -1198,6 +1207,9 @@ func (r *Routes) Add(name string, route Route) {
 	defer r.mu.Unlock()
 	if r.routes == nil {
 		r.routes = map[string]Route{}
+	}
+	if _, known := r.routes[name]; !known {
+		r.order = append(r.order, name)
 	}
 	r.routes[name] = route
 }
@@ -1213,14 +1225,11 @@ func (r *Routes) Map() map[string]Route {
 	return out
 }
 
-// Names are the stored names, sorted.
+// Names are the stored names, in the order they were first added.
 func (r *Routes) Names() []string {
-	names := []string{}
-	for name := range r.Map() {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	return names
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string{}, r.order...)
 }
 
 // Raw is Rust's answer as it came: a call whose answer holds a member the SDK alone uses (the handle id) reads that member with HandleField
@@ -1241,7 +1250,34 @@ func HandleField(raw Raw, field string) (string, error) {
 	}
 	var id string
 	if err := json.Unmarshal(members[field], &id); err != nil || id == "" {
-		return "", HostError("no_handle", nil, nil)
+		return Required[string](nil)
 	}
 	return id, nil
+}
+
+// NullMembers is the members among keys that raw holds as an explicit null (see wire.NullMembers).
+func NullMembers(raw []byte, keys []string) map[string]bool { return wire.NullMembers(raw, keys) }
+
+// Set is whether a member holds a value: the render rule (a plain member is sent unless it is its zero value, an optional one unless it is nil).
+func Set[T any](value T) bool { return !reflect.ValueOf(&value).Elem().IsZero() }
+
+// SetMember adds the member to the members of a request when it holds a value (see Set).
+func SetMember[T any](members map[string]any, key string, value T) {
+	if Set(value) {
+		members[key] = value
+	}
+}
+
+// LayeredMember is the member of the request Rust layered (`agent.request.layer`), when it holds one that is not null.
+func LayeredMember(layered any, key string) (any, bool) {
+	raw, ok := layered.(json.RawMessage)
+	if !ok {
+		return nil, false
+	}
+	var members map[string]any
+	if err := DecodeInto(raw, &members); err != nil {
+		return nil, false
+	}
+	value, present := members[key]
+	return value, present && value != nil
 }

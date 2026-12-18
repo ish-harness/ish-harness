@@ -1107,6 +1107,7 @@ impl RunnerConfig {
             let pol = val.get("data_plane_policy").and_then(|v| {
                 serde_json::from_value::<crate::permissions::NativeDataPlanePolicy>(v.clone()).ok()
             });
+            // Absent: resolve when source data is given (initial or inherited); the schema declares no default.
             let resolve_source_data_in_rust = val
                 .get("resolve_source_data_in_rust")
                 .and_then(serde_json::Value::as_bool)

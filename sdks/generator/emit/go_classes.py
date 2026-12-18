@@ -121,7 +121,7 @@ class ClassesMixin:
         elif kind == "borrowed":
             member = pascal_words(next(m["name"] for m in c["members"] if m["name"] == creator["member"]))
             out.append(f"// handleID is the handle of the {creator['member']} this {n} uses: it owns none.\n"
-                       f"func {recv} handleID() (string, error) {{\n\tif c.{member} == nil {{\n\t\treturn \"\", core.HostError(\"no_handle\", nil, nil)\n\t}}\n"
+                       f"func {recv} handleID() (string, error) {{\n\tif c.{member} == nil {{\n\t\treturn core.Required[string](nil)\n\t}}\n"
                        f"\treturn c.{member}.{creator['handle_kind'] and self.class_of_kind(creator['handle_kind'])}Handle()\n}}\n\n")
         elif kind == "entry":
             out.append(self.entry_creator_go(c, creator))
@@ -202,7 +202,7 @@ class ClassesMixin:
         h = m["handle"]
         field = f"c.{pascal_words(m['name'])}"
         if h.get("list"):
-            return (f"\t\tif len({field}) > 0 {{\n\t\t\tids := make([]string, 0, len({field}))\n\t\t\tfor _, item := range {field} {{\n"
+            return (f"\t\tif core.Set({field}) {{\n\t\t\tids := make([]string, 0, len({field}))\n\t\t\tfor _, item := range {field} {{\n"
                     f"\t\t\t\tid, err := item.{h['class']}Handle()\n\t\t\t\tif err != nil {{\n\t\t\t\t\treturn \"\", err\n\t\t\t\t}}\n\t\t\t\tids = append(ids, id)\n\t\t\t}}\n"
                     f"\t\t\textra[{json.dumps(m['key'])}] = ids\n\t\t}}\n")
         return (f"\t\tif {field} != nil {{\n\t\t\tid, err := {field}.{h['class']}Handle()\n\t\t\tif err != nil {{\n\t\t\t\treturn \"\", err\n\t\t\t}}\n"
@@ -217,11 +217,18 @@ class ClassesMixin:
                    if not m.get("host") and not m.get("handle") and self.has_key(request, m["key"])]
         extras = "".join(self.handle_extra(m, request) for m in c["members"] if m.get("handle"))
         lines = []
+        parents: dict[str, list] = {}
+        for m in c["members"]:
+            if m.get("wire_parent") and not m.get("host") and not m.get("handle"):
+                parents.setdefault(m["wire_parent"], []).append(m)
+        for parent, members in parents.items():
+            sets = "".join(f"\t\t\tif !reflect.ValueOf(c.{pascal_words(m['name'])}).IsZero() {{\n\t\t\t\tgiven[{json.dumps(m['key'])}] = c.{pascal_words(m['name'])}\n\t\t\t}}\n" for m in members)
+            lines.append(f"\t\t{{\n\t\t\tgiven := map[string]any{{}}\n{sets}\t\t\tif core.Set(given) {{\n\t\t\t\textra[{json.dumps(parent)}] = given\n\t\t\t}}\n\t\t}}\n")
         for m in hosts:
             field = pascal_words(m["name"])
             wire = creator["session"]["handlers"].get("names_field") or m["host"].get("wire") or m["key"]
             lines.append(f"\t\tnames := []string{{}}\n"
-                         f"\t\tfor _, item := range c.{field} {{\n\t\t\troutes[core.Deref(item.Name)] = core.FunctionRoute(item.Run, item.IsAsync)\n\t\t\tnames = append(names, core.Deref(item.Name))\n\t\t}}\n"
+                         f"\t\tfor _, item := range c.{field} {{\n\t\t\troutes[{self.item_name()}] = core.FunctionRoute(item.Run, item.IsAsync)\n\t\t\tnames = append(names, {self.item_name()})\n\t\t}}\n"
                          f"\t\textra[{json.dumps(wire)}] = names\n")
         method = pascal_words(creator["completion_entry"].removeprefix("ish_ffi_").removesuffix("_completion"))
         body = (f"\t\trequest := types.{request}{{}}\n" + "".join(f"\t\t{x}\n" for x in assigns)
@@ -244,7 +251,7 @@ class ClassesMixin:
         name = pascal_words(p["name"])
         return (f"// {name} is `{p['field']}` of the creator's answer; it creates the handle first when there is none.\n"
                 f"func (c *{n}) {name}() ({ty}, error) {{\n\tvar zero {ty}\n\tif _, err := c.handleID(); err != nil {{\n\t\treturn zero, err\n\t}}\n"
-                f"\treturn c.created.{self.go_field(f['name'])}, nil\n}}\n\n")
+                f"\tif c.created == nil {{ // the other creator (the storage connector) answers no such member\n\t\treturn zero, nil\n\t}}\n\treturn c.created.{self.go_field(f['name'])}, nil\n}}\n\n")
 
     # ---- the struct of a class ----
     def class_struct_go(self, c: dict) -> str:
@@ -348,6 +355,9 @@ class ClassesMixin:
             extra.append(f"\textra[{json.dumps(call['handle_field'])}] = handleID\n")
         for key, value in (call.get("fixed") or {}).items():
             extra.append(f"\textra[{json.dumps(key)}] = {json.dumps(value)}\n")
+        if m.get("stored_functions") and call["kind"] == "operation":
+            # The names a call registers are the functions this object stored (the description's stored_functions).
+            extra.append('\textra["registered_handlers"] = c.stored.Names()\n')
         carried = [mm for mm in c.get("members", []) if mm.get("carried") and self.has_key(request, mm["key"])]
         functions = [(p, name) for p, name in zip(m["params"], names) if p["kind"] in ("function", "tools", "subagents")]
         host_options = m["options"]["host"]
@@ -408,6 +418,12 @@ class ClassesMixin:
         entry = m["call"]["entry"].removeprefix("ish_ffi_")
         return self.d["entries"][entry].get("dispatch") or {}
 
+    def item_name(self) -> str:
+        """The name of a tool or subagent: a value, or the pointer's value when the description renders it optional."""
+        f = next(m for m in self.public_classes() if m["name"] == "Tool")["members"]
+        member = next(m for m in f if m["name"] == "name")
+        return "core.Deref(item.Name)" if not self.plain_member(member) else "item.Name"
+
     def routes_go(self, m: dict, functions: list, host_options: list) -> tuple[str, bool]:
         """Statements building the table of host functions of a call; whether the call registers any."""
         kind = m["call"]["kind"]
@@ -417,6 +433,8 @@ class ClassesMixin:
         lines = ["\troutes := map[string]core.Route{}\n"]
         if kind in ("callback", "graph_run"):
             lines.append("\tvar fallback core.Route\n")
+        else:
+            lines.append("\tnames := []string{} // the registered names, in the order the caller gave the functions\n")
         dispatch = self.entry_info(m) if kind in ("callback", "graph_run") else {}
         reserved_given = []
         for p, name in functions:
@@ -439,13 +457,18 @@ class ClassesMixin:
                 lines.append(f"\tnames := []string{{{'core.Deref(request.' + by + ')' if ptr else 'request.' + by}}}\n")
                 for reserved, expr in reserved_given:
                     lines.append(f"\tif {expr} != nil {{\n\t\tnames = append(names, {json.dumps(reserved)})\n\t}}\n")
-            lines.append(f"\textra[{json.dumps(field)}] = names\n")
+            if kind == "graph_run":
+                # a fallback serves every step the stored functions do not: Rust is told no registered names then
+                lines.append(f"\tif fallback == nil {{\n\t\textra[{json.dumps(field)}] = names\n\t}}\n")
+            else:
+                lines.append(f"\textra[{json.dumps(field)}] = names\n")
         return "".join(lines), True
 
     def route_entry_go(self, m: dict, p: dict, expr: str, optional: bool) -> str:
         kind = p["kind"]
         if kind in ("tools", "subagents"):
-            out = f"\tfor _, item := range {expr} {{\n\t\troutes[core.Deref(item.Name)] = core.FunctionRoute(item.Run, item.IsAsync)\n\t}}\n"
+            note = "" if m["call"]["kind"] in ("callback", "graph_run") else f"\t\tnames = append(names, {self.item_name()})\n"
+            out = f"\tfor _, item := range {expr} {{\n\t\troutes[{self.item_name()}] = core.FunctionRoute(item.Run, item.IsAsync)\n{note}\t}}\n"
             if p.get("request_member"):
                 out += f"\textra[{json.dumps(p['request_member'])}] = {expr}\n"
             return out
@@ -455,6 +478,7 @@ class ClassesMixin:
             target = "fallback"
         else:
             target = f"routes[{json.dumps(p.get('handler') or p.get('reserved') or p['name'])}]"
+            note_name = json.dumps(p.get('handler') or p.get('reserved') or p['name'])
         if p.get("stored_name_member"):
             by = next((q for q in m["params"] if q["kind"] == "member" and q["name"] == p["stored_name_member"]), None)
             key = camel_words(by["name"]) if by else "name"
@@ -462,13 +486,16 @@ class ClassesMixin:
             if override:
                 field = self.go_field(override["name"])
                 key_expr = "stored"
-                pre = f"\tstored := {key}\n\tif request.{field} != \"\" {{\n\t\tstored = request.{field}\n\t}}\n"
+                value = f"request.{field}" if self.plain_member(override) else f"core.Deref(request.{field})"
+                pre = f"\tstored := {key}\n\tif core.Set(request.{field}) {{\n\t\tstored = {value}\n\t}}\n"
             else:
                 key_expr, pre = key, ""
-            return (pre + f"\troute := {route}\n\troutes[{key_expr}] = route\n\tc.stored.Add({key_expr}, route)\n")
+            track = "" if call_kind in ("callback", "graph_run") else f"\tnames = append(names, {key_expr})\n"
+            return (pre + f"\troute := {route}\n\troutes[{key_expr}] = route\n{track}\tc.stored.Add({key_expr}, route)\n")
+        note = "" if target == "fallback" or call_kind in ("callback", "graph_run") else f"\t\tnames = append(names, {note_name})\n"
         if optional:
-            return f"\tif {expr} != nil {{\n\t\t{target} = {route}\n\t}}\n"
-        return f"\t{target} = {route}\n"
+            return f"\tif {expr} != nil {{\n\t\t{target} = {route}\n{note}\t}}\n"
+        return f"\t{target} = {route}\n" + note.replace("\t\t", "\t", 1)
 
     def payload_go(self, c: dict, carried: list, request: str | None, registered: bool, m: dict) -> str:
         if request is None:
@@ -494,7 +521,9 @@ class ClassesMixin:
             return f"core.RunEntryAs[{rs}]({cancellation}, {json.dumps(call.get('completion_entry') or call['entry'] + '_completion')}, payload, fallback, routes, allowAsync, 0)"
         if registered:
             reg = next((p.get("register_field") for p in m["params"] + m["options"]["host"] if p.get("register_field")), "")
-            return f"core.CallHandlers[{rs}]({cancellation}, {json.dumps(op)}, {json.dumps(reg)}, payload, routes, allowAsync)"
+            if not reg:
+                return f"core.CallRouted[{rs}]({cancellation}, {json.dumps(op)}, payload, routes, allowAsync)"
+            return f"core.CallHandlers[{rs}]({cancellation}, {json.dumps(op)}, {json.dumps(reg)}, payload, routes, names, allowAsync)"
         if m.get("cancellable") or cancellation != "nil":
             return f"core.CallCancellable[{rs}]({cancellation}, {json.dumps(op)}, payload, allowAsync)"
         return f"core.Call[{rs}]({json.dumps(op)}, payload)"
@@ -601,12 +630,14 @@ package ish
 
 import (
 	"iter"
+	"reflect"
 
 	"{MODULE}/internal/core"
 	"{MODULE}/ish/types"
 )
 
 var _ iter.Seq[int]
+var _ = reflect.ValueOf
 var _ = core.Ptr[int]
 
 '''

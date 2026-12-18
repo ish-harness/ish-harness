@@ -1,0 +1,786 @@
+{
+ "description": "The conformance data of \"a filled member is never shown\": for every type Rust answers with (response or both) that has a `filled`\nmember, a sample answer (wire JSON, every member set; each filled member holds the sentinel `FILLED:<Type>.<key>`). Every SDK runner decodes\n`sample` as `type` through its public decoder and asserts that no printed, serialised or debug form of the value contains a sentinel\n(and that no `extra`-style member list names the key). Generated from api.json, so every filled member is covered.",
+ "cases": [
+  {
+   "type": "A2aCreateResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:A2aCreateResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:A2aCreateResponse.handle"
+   }
+  },
+  {
+   "type": "AcpCreateResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:AcpCreateResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:AcpCreateResponse.handle"
+   }
+  },
+  {
+   "type": "AgentsMdCreateResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:AgentsMdCreateResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:AgentsMdCreateResponse.handle",
+    "path": "sample"
+   }
+  },
+  {
+   "type": "AguiStreamCreateResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:AguiStreamCreateResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:AguiStreamCreateResponse.handle"
+   }
+  },
+  {
+   "type": "ApprovalResumeSessionBeginResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:ApprovalResumeSessionBeginResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:ApprovalResumeSessionBeginResponse.handle",
+    "snapshot_id": "sample",
+    "snapshot": {},
+    "plan": {},
+    "revision": 1,
+    "claim_token": "sample",
+    "finished": true
+   }
+  },
+  {
+   "type": "OperationToolDescriptor",
+   "direction": "response",
+   "filled": [
+    "skill_catalog_handle"
+   ],
+   "sentinels": [
+    "FILLED:OperationToolDescriptor.skill_catalog_handle"
+   ],
+   "sample": {
+    "name": "sample",
+    "operation": "sample",
+    "description": "sample",
+    "schema": {},
+    "base_payload": {},
+    "arguments_field": "sample",
+    "requires_approval": true,
+    "secret_inputs": [
+     "sample"
+    ],
+    "raw_handles": true,
+    "exposed_to_model": true,
+    "read_only": true,
+    "return_direct": true,
+    "parallel_safe": true,
+    "mutates": true,
+    "staged": true,
+    "unfoldable": true,
+    "unfold_strategy": "zip",
+    "requires_skill": "sample",
+    "skill_catalog_handle": "FILLED:OperationToolDescriptor.skill_catalog_handle",
+    "result_text_field": "sample",
+    "entity_type": "sample",
+    "output_schema": {},
+    "inputSchema": {}
+   }
+  },
+  {
+   "type": "AsyncJobsCreateResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:AsyncJobsCreateResponse.handle"
+   ],
+   "sample": {
+    "sqlite_synchronous": "sample",
+    "handle": "FILLED:AsyncJobsCreateResponse.handle"
+   }
+  },
+  {
+   "type": "Bm25CreateResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:Bm25CreateResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:Bm25CreateResponse.handle"
+   }
+  },
+  {
+   "type": "ContextCreateResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:ContextCreateResponse.handle"
+   ],
+   "sample": {
+    "document_max_output_chars": 1,
+    "document_max_read_lines": 1,
+    "document_full_read_chars": 1,
+    "handle": "FILLED:ContextCreateResponse.handle",
+    "storage_dir": "sample"
+   }
+  },
+  {
+   "type": "ControlPlaneStartResult",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:ControlPlaneStartResult.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:ControlPlaneStartResult.handle",
+    "host": "sample",
+    "port": 1,
+    "address": "sample",
+    "url": "sample",
+    "database_path": "sample",
+    "workspace": "sample",
+    "admin_api_key": "sample"
+   }
+  },
+  {
+   "type": "ControlPlaneStatus",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:ControlPlaneStatus.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:ControlPlaneStatus.handle",
+    "host": "sample",
+    "port": 1,
+    "address": "sample",
+    "url": "sample",
+    "running": true,
+    "uptime_seconds": 1.5
+   }
+  },
+  {
+   "type": "CycleDetectorCreateResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:CycleDetectorCreateResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:CycleDetectorCreateResponse.handle"
+   }
+  },
+  {
+   "type": "DataBlobCreateResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:DataBlobCreateResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:DataBlobCreateResponse.handle"
+   }
+  },
+  {
+   "type": "DataObjectCreateResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:DataObjectCreateResponse.handle"
+   ],
+   "sample": {
+    "capacity_bytes": 1,
+    "handle": "FILLED:DataObjectCreateResponse.handle"
+   }
+  },
+  {
+   "type": "DataPolicyCreateResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:DataPolicyCreateResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:DataPolicyCreateResponse.handle"
+   }
+  },
+  {
+   "type": "DocumentIndexCreateResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:DocumentIndexCreateResponse.handle"
+   ],
+   "sample": {
+    "max_output_chars": 1,
+    "max_read_lines": 1,
+    "full_read_chars": 1,
+    "handle": "FILLED:DocumentIndexCreateResponse.handle"
+   }
+  },
+  {
+   "type": "EvalRunPrepareResponse",
+   "direction": "response",
+   "filled": [
+    "run_handle"
+   ],
+   "sentinels": [
+    "FILLED:EvalRunPrepareResponse.run_handle"
+   ],
+   "sample": {
+    "cases": [
+     {
+      "input": "sample",
+      "id": "sample",
+      "expected_tools": [
+       "sample"
+      ],
+      "forbidden_tools": [
+       "sample"
+      ],
+      "expected_output_contains": "sample",
+      "expected_regex": "sample",
+      "max_turns": 1,
+      "max_tokens": 1,
+      "expected_output_schema": {},
+      "expected_tool_sequence": [
+       "sample"
+      ],
+      "expected_tool_calls": [
+       {
+        "name": "sample",
+        "arguments": {},
+        "id": "sample"
+       }
+      ]
+     }
+    ],
+    "concurrency": 1,
+    "capture_artifact": true,
+    "capture_inputs": true,
+    "claimed": true,
+    "run_handle": "FILLED:EvalRunPrepareResponse.run_handle",
+    "assignments": [
+     {
+      "assignment_id": "sample",
+      "index": 1,
+      "case": {
+       "input": "sample",
+       "id": "sample",
+       "expected_tools": [
+        "sample"
+       ],
+       "forbidden_tools": [
+        "sample"
+       ],
+       "expected_output_contains": "sample",
+       "expected_regex": "sample",
+       "max_turns": 1,
+       "max_tokens": 1,
+       "expected_output_schema": {},
+       "expected_tool_sequence": [
+        "sample"
+       ],
+       "expected_tool_calls": [
+        {
+         "name": "sample",
+         "arguments": {},
+         "id": "sample"
+        }
+       ]
+      }
+     }
+    ],
+    "run_id": "sample"
+   }
+  },
+  {
+   "type": "EvalRunRecordCaseResponse",
+   "direction": "response",
+   "filled": [
+    "timer_handle"
+   ],
+   "sentinels": [
+    "FILLED:EvalRunRecordCaseResponse.timer_handle"
+   ],
+   "sample": {
+    "timer_handle": "FILLED:EvalRunRecordCaseResponse.timer_handle",
+    "id": "sample",
+    "result": {
+     "passed": true,
+     "turns": 1,
+     "duration_ms": 1.5,
+     "tokens": 1,
+     "cost_usd": 1.5,
+     "tools_called": [
+      "sample"
+     ],
+     "failure_reasons": [
+      "sample"
+     ],
+     "output": "sample",
+     "case_id": "sample",
+     "execution_error": "sample"
+    },
+    "capture": {
+     "id": "sample",
+     "observed": {}
+    },
+    "next_assignment": {},
+    "completed": true
+   }
+  },
+  {
+   "type": "EventsCreateResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:EventsCreateResponse.handle"
+   ],
+   "sample": {
+    "diagnostic_capacity": 1,
+    "subscription_buffer": 1,
+    "handle": "FILLED:EventsCreateResponse.handle",
+    "grammar": "fnmatch"
+   }
+  },
+  {
+   "type": "EventsMailboxCreateResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:EventsMailboxCreateResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:EventsMailboxCreateResponse.handle",
+    "quota": {
+     "max_queue_messages": 1,
+     "max_queue_bytes": 1,
+     "max_message_bytes": 1,
+     "max_tenant_backlog_bytes": 1
+    },
+    "sqlite_synchronous": "sample"
+   }
+  },
+  {
+   "type": "GuardrailCreateResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:GuardrailCreateResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:GuardrailCreateResponse.handle"
+   }
+  },
+  {
+   "type": "McpServerCreateResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:McpServerCreateResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:McpServerCreateResponse.handle"
+   }
+  },
+  {
+   "type": "McpTransportStartResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:McpTransportStartResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:McpTransportStartResponse.handle",
+    "max_catalog_pages": 1,
+    "transport": "stdio"
+   }
+  },
+  {
+   "type": "McpTransportStartHttpResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:McpTransportStartHttpResponse.handle"
+   ],
+   "sample": {
+    "max_catalog_pages": 1,
+    "handle": "FILLED:McpTransportStartHttpResponse.handle"
+   }
+  },
+  {
+   "type": "McpTransportStartStdioResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:McpTransportStartStdioResponse.handle"
+   ],
+   "sample": {
+    "max_catalog_pages": 1,
+    "handle": "FILLED:McpTransportStartStdioResponse.handle"
+   }
+  },
+  {
+   "type": "MemoryCreateResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:MemoryCreateResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:MemoryCreateResponse.handle",
+    "default_scope": "sample"
+   }
+  },
+  {
+   "type": "MetricsCreateResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:MetricsCreateResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:MetricsCreateResponse.handle"
+   }
+  },
+  {
+   "type": "OtelExporterCreateResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:OtelExporterCreateResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:OtelExporterCreateResponse.handle",
+    "endpoint": "sample",
+    "headers": {
+     "key": "sample"
+    },
+    "service_name": "sample",
+    "trace_export_data": "sample",
+    "export_timeout": 1.5,
+    "export_to_memory": true,
+    "disabled": true,
+    "genai": true,
+    "preset": "sample"
+   }
+  },
+  {
+   "type": "PermissionsCreateResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:PermissionsCreateResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:PermissionsCreateResponse.handle"
+   }
+  },
+  {
+   "type": "PersistenceCreateResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:PersistenceCreateResponse.handle"
+   ],
+   "sample": {
+    "sqlite_synchronous": "sample",
+    "sqlite_busy_timeout_ms": 1,
+    "handle": "FILLED:PersistenceCreateResponse.handle",
+    "wal_mode": "memory",
+    "db_path": "sample"
+   }
+  },
+  {
+   "type": "PersistenceResolveResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:PersistenceResolveResponse.handle"
+   ],
+   "sample": {
+    "sqlite_synchronous": "sample",
+    "sqlite_busy_timeout_ms": 1,
+    "handle": "FILLED:PersistenceResolveResponse.handle",
+    "wal_mode": "memory",
+    "db_path": "sample",
+    "created": true,
+    "memory": true
+   }
+  },
+  {
+   "type": "PlanCreateResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:PlanCreateResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:PlanCreateResponse.handle"
+   }
+  },
+  {
+   "type": "RunnerRegistersCloneResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:RunnerRegistersCloneResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:RunnerRegistersCloneResponse.handle"
+   }
+  },
+  {
+   "type": "RunnerRegistersCreateResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:RunnerRegistersCreateResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:RunnerRegistersCreateResponse.handle"
+   }
+  },
+  {
+   "type": "SandboxCreateResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:SandboxCreateResponse.handle"
+   ],
+   "sample": {
+    "default_timeout": 1.5,
+    "max_cpu_seconds": 1,
+    "max_memory_bytes": 1,
+    "handle": "FILLED:SandboxCreateResponse.handle",
+    "kernel_isolation_backend": "sample",
+    "root_dir": "sample"
+   }
+  },
+  {
+   "type": "ScratchpadCreateResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:ScratchpadCreateResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:ScratchpadCreateResponse.handle",
+    "node_id": "sample"
+   }
+  },
+  {
+   "type": "SecurityMaskerCreateResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:SecurityMaskerCreateResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:SecurityMaskerCreateResponse.handle"
+   }
+  },
+  {
+   "type": "SkillBinding",
+   "direction": "response",
+   "filled": [
+    "skill_catalog_handle"
+   ],
+   "sentinels": [
+    "FILLED:SkillBinding.skill_catalog_handle"
+   ],
+   "sample": {
+    "requires_skill": "sample",
+    "skill_catalog_handle": "FILLED:SkillBinding.skill_catalog_handle"
+   }
+  },
+  {
+   "type": "SkillsCreateResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:SkillsCreateResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:SkillsCreateResponse.handle"
+   }
+  },
+  {
+   "type": "WorkflowGraphCreateResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:WorkflowGraphCreateResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:WorkflowGraphCreateResponse.handle"
+   }
+  },
+  {
+   "type": "WorkflowPositionsCreateResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:WorkflowPositionsCreateResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:WorkflowPositionsCreateResponse.handle"
+   }
+  },
+  {
+   "type": "AsyncJobsOpenFleetResponse",
+   "direction": "response",
+   "filled": [
+    "handle",
+    "store_handle"
+   ],
+   "sentinels": [
+    "FILLED:AsyncJobsOpenFleetResponse.handle",
+    "FILLED:AsyncJobsOpenFleetResponse.store_handle"
+   ],
+   "sample": {
+    "handle": "FILLED:AsyncJobsOpenFleetResponse.handle",
+    "store_handle": "FILLED:AsyncJobsOpenFleetResponse.store_handle",
+    "max_concurrency": 1
+   }
+  },
+  {
+   "type": "HttpServerOpenResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:HttpServerOpenResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:HttpServerOpenResponse.handle",
+    "host": "sample",
+    "port": 1,
+    "max_body_bytes": 1,
+    "public_base_url": "sample",
+    "webhook_url": "sample",
+    "handler_timeout_ms": 1,
+    "handler_deadline_ms": 1,
+    "request_timeout_seconds": 1.5,
+    "keepalive_seconds": 1.5
+   }
+  },
+  {
+   "type": "PersistenceOpenConnectorResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:PersistenceOpenConnectorResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:PersistenceOpenConnectorResponse.handle"
+   }
+  },
+  {
+   "type": "PersistentStateOptions",
+   "direction": "response",
+   "filled": [
+    "persistence_handle"
+   ],
+   "sentinels": [
+    "FILLED:PersistentStateOptions.persistence_handle"
+   ],
+   "sample": {
+    "persistence_handle": "FILLED:PersistentStateOptions.persistence_handle",
+    "namespace": "sample"
+   }
+  }
+ ]
+}

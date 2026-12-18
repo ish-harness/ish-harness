@@ -789,6 +789,69 @@ final class SimpleApi {
     return out;
   }
 
+  /** "A filled member is never shown": every case of filled_members.json (the only input; nothing per type here). The sample is decoded as the
+   * type through the SDK's codec, then every printed and serialised form Java offers is produced (toString and Jackson's own serialisation,
+   * which runs the type's caller-facing encoder); none may hold a sentinel, and no public member of the class may name a filled key. */
+  private static JsonNode filledMembers(JsonNode testCase) {
+    String path = System.getenv("ISH_CONFORMANCE_FILLED_MEMBERS");
+    if (path == null || path.isEmpty()) {
+      throw new IllegalStateException("ISH_CONFORMANCE_FILLED_MEMBERS names the filled_members.json data file");
+    }
+    JsonNode cases;
+    try {
+      cases = new com.fasterxml.jackson.databind.ObjectMapper().readTree(Files.readString(Path.of(path))).path("cases");
+    } catch (IOException error) {
+      throw new IllegalStateException(error);
+    }
+    ArrayNode failures = Host.F.arrayNode();
+    for (JsonNode entry : cases) {
+      String name = entry.path("type").asText();
+      Class<?> type;
+      try {
+        type = Class.forName("io.github.ishharness.types." + name);
+      } catch (ClassNotFoundException error) {
+        failures.add(name + " has no Java type");
+        continue;
+      }
+      Object decoded = Dispatch.typed(type, entry.path("sample"));
+      Map<String, String> forms = new java.util.LinkedHashMap<>();
+      forms.put("toString()", String.valueOf(decoded));
+      try {
+        forms.put("Jackson serialisation", new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(decoded));
+      } catch (com.fasterxml.jackson.core.JsonProcessingException error) {
+        forms.put("Jackson serialisation", String.valueOf(error.getMessage()));
+      }
+      List<String> members = new ArrayList<>();
+      for (Method method : type.getMethods()) {
+        members.add(method.getName());
+      }
+      for (java.lang.reflect.Field field : type.getFields()) {
+        members.add(field.getName());
+      }
+      for (int index = 0; index < entry.path("filled").size(); index++) {
+        String key = entry.path("filled").get(index).asText();
+        String sentinel = entry.path("sentinels").get(index).asText();
+        for (Map.Entry<String, String> form : forms.entrySet()) {
+          if (form.getValue().contains(sentinel)) {
+            failures.add(name + "." + key + " is shown in " + form.getKey());
+          }
+        }
+        StringBuilder camel = new StringBuilder();
+        for (String part : key.split("_")) {
+          camel.append(Character.toUpperCase(part.charAt(0))).append(part.substring(1));
+        }
+        String lower = camel.substring(0, 1).toLowerCase() + camel.substring(1);
+        for (String member : members) {
+          if (member.equals(lower) || member.equals("get" + camel) || member.equals("with" + camel) || member.equals(key)) {
+            failures.add(name + "." + key + " is shown in public members");
+            break;
+          }
+        }
+      }
+    }
+    return obj().put("cases_run", cases.size()).set("failures", failures);
+  }
+
   private static final Map<String, java.util.function.Function<JsonNode, JsonNode>> KINDS = Map.ofEntries(
       Map.entry("stream_result_early", SimpleApi::streamResultEarly),
       Map.entry("agent_run_forms", SimpleApi::agentRunForms),
@@ -802,7 +865,8 @@ final class SimpleApi {
       Map.entry("side_effect_idempotency", SimpleApi::sideEffectIdempotency),
       Map.entry("workflow_run_graph", SimpleApi::workflowRunGraph),
       Map.entry("optional_function_option", SimpleApi::optionalFunctionOption),
-      Map.entry("first_use_error", SimpleApi::firstUseError));
+      Map.entry("first_use_error", SimpleApi::firstUseError),
+      Map.entry("filled_members", SimpleApi::filledMembers));
 
   /** no_client runs its scenario as the first calls of the process, before anything else touches the SDK. */
   static void beforeBaseRun(JsonNode testCase) {

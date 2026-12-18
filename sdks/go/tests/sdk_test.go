@@ -145,7 +145,7 @@ func hostModel(calls *atomic.Int64) func(types.HostModelRequest, *ish.ModelChunk
 }
 
 func echoTool(f func(arguments map[string]any) (any, error)) ish.Tool {
-	return ish.Tool{Name: new("echo"), Description: new("Echo"), Parameters: new("text: string"),
+	return ish.Tool{Name: new("echo"), Description: "Echo", Parameters: "text: string",
 		Run: func(arguments map[string]any, _ *ish.Cancellation) (any, error) { return f(arguments) }}
 }
 
@@ -242,10 +242,10 @@ func TestACancelledPollEndsWithStreamCancelled(t *testing.T) {
 	cancellation := ish.NewCancellation()
 	cancellation.Cancel()
 	subscription, err := bus.Subscribe("*")
-	if err != nil || subscription == nil {
+	if err != nil || subscription == "" {
 		t.Fatalf("subscribe = %v, %v", subscription, err)
 	}
-	_, err = bus.PollWith(*subscription, types.EventsPollRequest{Cancellation: cancellation})
+	_, err = bus.PollWith(subscription, types.EventsPollRequest{Cancellation: cancellation})
 	if code := codeOf(t, err); code != "stream_cancelled" {
 		t.Fatalf("code = %s (%v)", code, err)
 	}

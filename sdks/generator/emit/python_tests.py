@@ -98,7 +98,7 @@ def unions_test(d: dict) -> str:
             "    if dataclasses.is_dataclass(expected):\n"
             "        assert type(value) is expected\n"
             "    else:\n"
-            "        assert isinstance(value, dict)\n")
+            "        assert value == json.loads(text)\n")
 
 
 def enums_test(d: dict) -> tuple[str, str]:

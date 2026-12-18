@@ -257,6 +257,15 @@ public static class SdkTests
     }
 
     [Test]
+    public static void AMemberTheSdkFillsIsOnTheWireButInNoPrintedOrSerialisedForm()
+    {
+        var response = Codec.Decode<Ish.Harness.Types.A2aCreateResponse>(Codec.Parse("""{"handle":"hsecret"}"""));
+        Check.That(!response.ToString().Contains("hsecret"), "not in ToString");
+        Check.That(!System.Text.Json.JsonSerializer.Serialize(response).Contains("hsecret"), "not in a caller's serialisation");
+        Check.That(Codec.Encode(response).Contains("hsecret"), "still in what the SDK sends");
+    }
+
+    [Test]
     public static void ATypedErrorWithoutDetailsHasNoDetails()
     {
         var err = new ApprovalRequiredError("msg", null);

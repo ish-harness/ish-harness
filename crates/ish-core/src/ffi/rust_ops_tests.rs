@@ -154,7 +154,7 @@ fn sandbox_execute_takes_per_call_limits() {
 fn closing_an_eval_run_releases_it() {
     let prepared = data(
         "eval.run.prepare",
-        json!({"scheduler": true, "concurrency": 2, "cases": [{"id": "a", "input": "x"}, {"id": "b", "input": "y"}]}),
+        json!({"concurrency": 2, "cases": [{"id": "a", "input": "x"}, {"id": "b", "input": "y"}]}),
     );
     let run = prepared["run_handle"].as_str().unwrap();
     assert!(run.starts_with("evalrun_"), "{run}");
@@ -169,7 +169,7 @@ fn closing_an_eval_run_releases_it() {
 fn eval_records_the_next_case_without_an_assignment_id() {
     let prepared = data(
         "eval.run.prepare",
-        json!({"scheduler": true, "concurrency": 2, "cases": [{"id": "a", "input": "x"}, {"id": "b", "input": "y"}]}),
+        json!({"concurrency": 2, "cases": [{"id": "a", "input": "x"}, {"id": "b", "input": "y"}]}),
     );
     let run = prepared["run_handle"].as_str().unwrap();
     for _ in 0..2 {
@@ -417,4 +417,338 @@ fn a_step_completed_with_a_null_result_is_replayed_not_run_again() {
     let replay = claim();
     assert_eq!(replay["claimed"], false, "{replay}");
     assert!(replay.get("completed_result").is_none(), "{replay}");
+}
+
+#[test]
+fn eval_prepare_run_always_returns_the_run_handle() {
+    let cases = json!([{"id": "a", "input": "x"}]);
+    // With and without a concurrency option, a persistence claim aside, the run has a handle.
+    for request in [
+        json!({"cases": cases}),
+        json!({"cases": cases, "concurrency": 2}),
+    ] {
+        let prepared = data("eval.run.prepare", request);
+        let run = prepared["run_handle"].as_str().expect("a run handle");
+        assert_eq!(
+            prepared["assignments"].as_array().unwrap().len(),
+            1,
+            "{prepared}"
+        );
+        let recorded = data(
+            "eval.run.record_case",
+            json!({"run_handle": run, "agent_result": {"content": "x", "history": []}}),
+        );
+        assert!(
+            recorded.get("case_id").is_some() || recorded.is_object(),
+            "{recorded}"
+        );
+        data("handle.close", json!({"handle": run}));
+    }
+}
+
+#[test]
+fn a_subscription_is_always_a_non_empty_handle() {
+    let bus = data("events.create", json!({}));
+    let subscribed = data(
+        "events.subscribe",
+        json!({"handle": bus["handle"], "pattern": "a.*"}),
+    );
+    assert!(
+        subscribed["subscription"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty()),
+        "{subscribed}"
+    );
+    // A pattern that cannot be subscribed to is an error, never a null subscription.
+    let bad = call(
+        "events.subscribe",
+        json!({"handle": bus["handle"], "pattern": 7}),
+    );
+    assert_eq!(bad["ok"], false, "{bad}");
+}
+
+/// The `default` a request member declares in the catalog, found by walking the operation's request schema.
+fn declared_default(operation: &str, member: &str) -> Option<Value> {
+    fn walk(schema: &Value, member: &str) -> Option<Value> {
+        match schema {
+            Value::Object(map) => {
+                if let Some(found) = map
+                    .get("properties")
+                    .and_then(|properties| properties.get(member))
+                    .and_then(|property| property.get("default"))
+                {
+                    return Some(found.clone());
+                }
+                map.values().find_map(|value| walk(value, member))
+            }
+            Value::Array(items) => items.iter().find_map(|value| walk(value, member)),
+            _ => None,
+        }
+    }
+    let catalog: Value =
+        serde_json::from_str(include_str!("../../schemas/operation-schemas.json")).unwrap();
+    walk(&catalog["operations"][operation]["request_schema"], member)
+}
+
+#[test]
+fn a_declared_default_is_what_an_absent_member_does() {
+    // The catalog declares the value Rust uses when the member is absent.
+    for (operation, member, default) in [
+        ("bm25.search", "top_k", json!(5)),
+        ("sandbox.process.format", "exit_code", json!(0)),
+        ("otel.exporter.create", "export_timeout_ms", json!(5000)),
+        ("model.decide", "retry_attempts", json!(3)),
+        ("agent.run", "max_artifact_retries", json!(2)),
+        ("eval.run.prepare", "capture_inputs", json!(true)),
+        ("subagent.task.prepare", "accepts_context", json!(false)),
+        ("workflow.reconcile_claim", "process_stopped", json!(false)),
+        ("approval.resume.begin", "approved", json!(true)),
+        ("agent.run", "circuit_breaker_threshold", json!(3)),
+        ("events.create", "diagnostic_capacity", json!(128)),
+        ("server.validate_bind", "max_body_bytes", json!(1_048_576)),
+        ("events.inbox", "unread_only", json!(true)),
+        ("document_index.compare", "limit_each", json!(1)),
+        ("events.poll", "wait_ms", json!(0)),
+        ("context.create", "blackboard_only", json!(false)),
+        ("sandbox.process.options", "default_timeout", json!(30)),
+        (
+            "mcp.client.catalog_continue",
+            "max_catalog_pages",
+            json!(64),
+        ),
+        ("model.decide", "retry_backoff_base", json!(0.5)),
+        ("model.decide", "retry_backoff_max", json!(60)),
+        ("model.decide", "connect_timeout", json!(15)),
+        ("context.search_formatted", "max_matches", json!(20)),
+        ("context.offload_output", "preview_chars", json!(500)),
+        ("context.offload_output", "max_bytes", json!(10240)),
+        ("context.read_formatted", "start_line", json!(1)),
+        ("server.notify_webhook", "port", json!(8000)),
+        ("runner.registers.finish", "publish", json!(false)),
+        ("agent.run", "max_skill_prompt_items", json!(40)),
+        (
+            "data.blob.create",
+            "cache_capacity_bytes",
+            json!(67_108_864),
+        ),
+        ("eval.run.prepare", "concurrency", json!(4)),
+        ("server.validate_bind", "keepalive_seconds", json!(15)),
+        (
+            "mcp.server.serve_stdio",
+            "max_line_bytes",
+            json!(16_777_216),
+        ),
+    ] {
+        assert_eq!(
+            declared_default(operation, member),
+            Some(default),
+            "{operation}.{member}"
+        );
+    }
+    // Absent behaves as the default: five results for top_k, the same as sending 5.
+    let index = data("bm25.create", json!({}));
+    for text in [
+        "alpha one",
+        "alpha two",
+        "alpha three",
+        "alpha four",
+        "alpha five",
+        "alpha six",
+        "alpha seven",
+    ] {
+        data("bm25.add", json!({"handle": index["handle"], "text": text}));
+    }
+    let absent = data(
+        "bm25.search",
+        json!({"handle": index["handle"], "query": "alpha"}),
+    );
+    let explicit = data(
+        "bm25.search",
+        json!({"handle": index["handle"], "query": "alpha", "top_k": 5}),
+    );
+    assert_eq!(absent, explicit);
+    assert_eq!(absent["results"].as_array().unwrap().len(), 5);
+}
+
+#[test]
+fn source_data_is_resolved_in_rust_when_given_unless_said_otherwise() {
+    let config = |request: Value| {
+        ish_engine::config::RunnerConfig::from_json(&request.to_string())
+            .resolve_source_data_in_rust
+    };
+    // Absent: resolved when source data is given, and the schema declares no default for it.
+    assert!(config(json!({"initial_source_data": {"k": "v"}})));
+    assert!(config(json!({"inherited_source_data": {"k": "v"}})));
+    assert!(!config(json!({})));
+    assert!(!config(
+        json!({"initial_source_data": {"k": "v"}, "resolve_source_data_in_rust": false})
+    ));
+    assert_eq!(
+        declared_default("agent.run", "resolve_source_data_in_rust"),
+        None
+    );
+}
+
+#[test]
+fn every_declared_default_fits_its_own_member_schema() {
+    let catalog: Value =
+        serde_json::from_str(include_str!("../../schemas/operation-schemas.json")).unwrap();
+    let mut checked = 0;
+    fn walk(operation: &str, schema: &Value, checked: &mut usize) {
+        match schema {
+            Value::Object(map) => {
+                for (name, property) in map
+                    .get("properties")
+                    .and_then(Value::as_object)
+                    .into_iter()
+                    .flatten()
+                {
+                    if let Some(default) = property.get("default") {
+                        let types: Vec<&str> = match property.get("type") {
+                            Some(Value::String(kind)) => vec![kind.as_str()],
+                            Some(Value::Array(kinds)) => {
+                                kinds.iter().filter_map(Value::as_str).collect()
+                            }
+                            _ => vec![],
+                        };
+                        let fits = types.is_empty()
+                            || types.iter().any(|kind| match *kind {
+                                "boolean" => default.is_boolean(),
+                                "integer" => default.is_i64() || default.is_u64(),
+                                "number" => default.is_number(),
+                                "string" => default.is_string(),
+                                "array" => default.is_array(),
+                                "object" => default.is_object(),
+                                "null" => default.is_null(),
+                                _ => true,
+                            });
+                        assert!(
+                            fits,
+                            "{operation}.{name}: default {default} does not fit {types:?}"
+                        );
+                        if let (Some(minimum), Some(value)) = (
+                            property.get("minimum").and_then(Value::as_f64),
+                            default.as_f64(),
+                        ) {
+                            assert!(
+                                value >= minimum,
+                                "{operation}.{name}: default {default} is below its minimum"
+                            );
+                        }
+                        *checked += 1;
+                    }
+                }
+                map.values()
+                    .for_each(|value| walk(operation, value, checked));
+            }
+            Value::Array(items) => items
+                .iter()
+                .for_each(|value| walk(operation, value, checked)),
+            _ => {}
+        }
+    }
+    for (operation, entry) in catalog["operations"].as_object().unwrap() {
+        walk(operation, &entry["request_schema"], &mut checked);
+    }
+    assert!(checked > 150, "only {checked} defaults found");
+}
+
+#[test]
+fn absent_members_behave_as_their_declared_defaults() {
+    // events.inbox: unread_only defaults to true, so a read message is not listed again.
+    let bus = data("events.create", json!({}));
+    data(
+        "events.publish",
+        json!({"handle": bus["handle"], "topic": "t.a", "payload": {"n": 1}}),
+    );
+    let absent = data(
+        "events.inbox",
+        json!({"handle": bus["handle"], "agent": "me"}),
+    );
+    let explicit = data(
+        "events.inbox",
+        json!({"handle": bus["handle"], "agent": "me", "unread_only": true}),
+    );
+    assert_eq!(
+        absent["events"].as_array().map(Vec::len),
+        explicit["events"].as_array().map(Vec::len)
+    );
+    // events.poll: wait_ms 0 returns at once.
+    let subscribed = data(
+        "events.subscribe",
+        json!({"handle": bus["handle"], "pattern": "none.*"}),
+    );
+    let started = std::time::Instant::now();
+    data(
+        "events.poll",
+        json!({"subscription": subscribed["subscription"]}),
+    );
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+}
+
+#[test]
+fn model_config_echoes_only_what_was_given_so_its_members_declare_no_default() {
+    let config = |extra: Value| {
+        let mut request = json!({"model": "gpt-4.1", "provider": "openai_responses"});
+        request
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        data("model.config", request)["config"].clone()
+    };
+    // store absent is not store false: the config answers `store` only when it was given.
+    assert!(config(json!({})).get("store").is_none());
+    assert_eq!(config(json!({"store": false}))["store"], false);
+    for member in [
+        "store",
+        "anthropic_prompt_caching",
+        "retry_attempts",
+        "retry_backoff_base",
+        "retry_backoff_max",
+        "connect_timeout",
+    ] {
+        assert_eq!(declared_default("model.config", member), None, "{member}");
+    }
+}
+
+#[test]
+fn every_copy_of_a_shared_definition_is_identical() {
+    let catalog: Value =
+        serde_json::from_str(include_str!("../../schemas/operation-schemas.json")).unwrap();
+    let mut seen: std::collections::HashMap<String, (String, Value)> =
+        std::collections::HashMap::new();
+    for (operation, entry) in catalog["operations"].as_object().unwrap() {
+        for side in ["request_schema", "response_schema"] {
+            for (name, definition) in entry[side]["$defs"].as_object().into_iter().flatten() {
+                match seen.get(name) {
+                    Some((first, expected)) => assert_eq!(
+                        definition, expected,
+                        "$defs {name} in {operation} {side} differs from the copy in {first}"
+                    ),
+                    None => {
+                        seen.insert(
+                            name.clone(),
+                            (format!("{operation} {side}"), definition.clone()),
+                        );
+                    }
+                }
+            }
+        }
+    }
+    assert!(seen.contains_key("ModelConfig"));
+}
+
+#[test]
+fn the_http_server_options_declare_the_defaults_server_validate_bind_does() {
+    let host: Value =
+        serde_json::from_str(include_str!("../../schemas/host-callbacks.json")).unwrap();
+    let options = &host["entry_points"]["ish_ffi_http_server_open"]["request_schema"]["$defs"]
+        ["http_server_options"]["properties"];
+    for member in ["keepalive_seconds", "max_body_bytes"] {
+        assert_eq!(
+            options[member].get("default"),
+            declared_default("server.validate_bind", member).as_ref(),
+            "{member}"
+        );
+    }
 }

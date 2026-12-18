@@ -530,7 +530,7 @@ ish.facades: async def EventBus.poll_async(self, subscription: str, *, cancellat
 ish.facades: async def EventBus.publish_async(self, topic: str, payload: Any, **options: Unpack[types.EventsPublishRequest]) -> types.EventsPublishResponse
 ish.facades: async def EventBus.publish_batch_async(self, events: list[types.EventDraft], **options: Unpack[types.EventsPublishBatchRequest]) -> types.EventsPublishBatchResponse
 ish.facades: async def EventBus.register_callback_async(self, callback_id: str, **options: Unpack[types.EventsCallbackRegisterRequest]) -> str
-ish.facades: async def EventBus.subscribe_async(self, pattern: str) -> str | None
+ish.facades: async def EventBus.subscribe_async(self, pattern: str) -> str
 ish.facades: async def EventBus.unregister_callback_async(self, registration_id: str) -> bool
 ish.facades: async def EventBus.unsubscribe_async(self, subscription: str) -> bool
 ish.facades: async def Fleet.cancel_async(self, job_id: str) -> types.AsyncFleetCancelResponse
@@ -824,7 +824,7 @@ ish.facades: def EventBus.poll(self, subscription: str, *, cancellation: Cancell
 ish.facades: def EventBus.publish(self, topic: str, payload: Any, **options: Unpack[types.EventsPublishRequest]) -> types.EventsPublishResponse
 ish.facades: def EventBus.publish_batch(self, events: list[types.EventDraft], **options: Unpack[types.EventsPublishBatchRequest]) -> types.EventsPublishBatchResponse
 ish.facades: def EventBus.register_callback(self, callback_id: str, **options: Unpack[types.EventsCallbackRegisterRequest]) -> str
-ish.facades: def EventBus.subscribe(self, pattern: str) -> str | None
+ish.facades: def EventBus.subscribe(self, pattern: str) -> str
 ish.facades: def EventBus.topic_grammar(self) -> types.TopicGrammar | None
 ish.facades: def EventBus.unregister_callback(self, registration_id: str) -> bool
 ish.facades: def EventBus.unsubscribe(self, subscription: str) -> bool
@@ -1027,40 +1027,40 @@ ish.streams: def AgentStream.close(self) -> None
 ish.streams: def AgentStream.demand(self, n: int) -> types.AgentStreamDemandResponse
 ish.streams: def AgentStream.next(self) -> StreamEvent | None
 ish.streams: def AgentStream.result(self) -> AgentRunResponse
-ish.types: @dataclass(kw_only=True) class A2aClearResponse()
+ish.types: @dataclass(kw_only=True) class A2aClearResponse(_Open)
 ish.types: @dataclass(kw_only=True) class A2aCreateResponse()
-ish.types: @dataclass(kw_only=True) class A2aEndpointRegisterResponse()
-ish.types: @dataclass(kw_only=True) class A2aEndpointUnregisterResponse()
+ish.types: @dataclass(kw_only=True) class A2aEndpointRegisterResponse(_Open)
+ish.types: @dataclass(kw_only=True) class A2aEndpointUnregisterResponse(_Open)
 ish.types: @dataclass(kw_only=True) class A2aHistoryResponse()
 ish.types: @dataclass(kw_only=True) class A2aLimitsResponse()
 ish.types: @dataclass(kw_only=True) class A2aMessage()
 ish.types: @dataclass(kw_only=True) class A2aMessageAppendResponse()
 ish.types: @dataclass(kw_only=True) class A2aMessageCreateResponse()
-ish.types: @dataclass(kw_only=True) class A2aMessageRouteResponse()
+ish.types: @dataclass(kw_only=True) class A2aMessageRouteResponse(_Open)
 ish.types: @dataclass(kw_only=True) class A2aMessageSendResponse()
 ish.types: @dataclass(kw_only=True) class A2aStatsResponse()
-ish.types: @dataclass(kw_only=True) class AbiSchemaResponse()
+ish.types: @dataclass(kw_only=True) class AbiSchemaResponse(_Open)
 ish.types: @dataclass(kw_only=True) class AbiValidation()
 ish.types: @dataclass(kw_only=True) class AbiVersion()
 ish.types: @dataclass(kw_only=True) class AcpCompleteTurnResponse()
 ish.types: @dataclass(kw_only=True) class AcpCreateResponse()
-ish.types: @dataclass(kw_only=True) class AcpError()
+ish.types: @dataclass(kw_only=True) class AcpError(_Open)
 ish.types: @dataclass(kw_only=True) class AcpHandleRpcResponse()
 ish.types: @dataclass(kw_only=True) class AcpServeRpcResponse()
 ish.types: @dataclass(kw_only=True) class AcpSessionStatusResponse()
-ish.types: @dataclass(kw_only=True) class AcpTurnResult()
+ish.types: @dataclass(kw_only=True) class AcpTurnResult(_Open)
 ish.types: @dataclass(kw_only=True) class AgentHostRunnerPrepareResponse()
 ish.types: @dataclass(kw_only=True) class AgentOptionsValidateResponse()
 ish.types: @dataclass(kw_only=True) class AgentRequestComposeResponse()
 ish.types: @dataclass(kw_only=True) class AgentRequestLayerResponse()
 ish.types: @dataclass(kw_only=True) class AgentResumePlanResponse()
-ish.types: @dataclass(kw_only=True) class AgentRunResponse()
+ish.types: @dataclass(kw_only=True) class AgentRunResponse(_Open)
 ish.types: @dataclass(kw_only=True) class AgentStreamAdvanceResponse()
 ish.types: @dataclass(kw_only=True) class AgentStreamCloseResponse()
 ish.types: @dataclass(kw_only=True) class AgentStreamDemandResponse()
 ish.types: @dataclass(kw_only=True) class AgentStreamEventResponse()
 ish.types: @dataclass(kw_only=True) class AgentStreamOpenResponse()
-ish.types: @dataclass(kw_only=True) class AgentStreamResultResponse()
+ish.types: @dataclass(kw_only=True) class AgentStreamResultResponse(_Open)
 ish.types: @dataclass(kw_only=True) class AgentSubagentRequireExecutorResponse()
 ish.types: @dataclass(kw_only=True) class AgentsMdAppendPitfallResponse()
 ish.types: @dataclass(kw_only=True) class AgentsMdAppendResponse()
@@ -1079,7 +1079,7 @@ ish.types: @dataclass(kw_only=True) class ApprovalActionsValidateResponse()
 ish.types: @dataclass(kw_only=True) class ApprovalRequest()
 ish.types: @dataclass(kw_only=True) class ApprovalResumeBeginResponse()
 ish.types: @dataclass(kw_only=True) class ApprovalResumeFinishResponse()
-ish.types: @dataclass(kw_only=True) class ApprovalResumeHistoryResponse()
+ish.types: @dataclass(kw_only=True) class ApprovalResumeHistoryResponse(_Open)
 ish.types: @dataclass(kw_only=True) class ApprovalResumeInspectResponse()
 ish.types: @dataclass(kw_only=True) class ApprovalResumePersistReapprovalResponse()
 ish.types: @dataclass(kw_only=True) class ApprovalResumeSaveProgressResponse()
@@ -1087,41 +1087,41 @@ ish.types: @dataclass(kw_only=True) class ApprovalResumeSessionBeginResponse()
 ish.types: @dataclass(kw_only=True) class ApprovalResumeSessionFinishResponse()
 ish.types: @dataclass(kw_only=True) class ApprovalResumeSessionInspectResponse()
 ish.types: @dataclass(kw_only=True) class ApprovalResumeSessionSaveProgressResponse()
-ish.types: @dataclass(kw_only=True) class ApprovalResumeSessionSettleResponse()
+ish.types: @dataclass(kw_only=True) class ApprovalResumeSessionSettleResponse(_Open)
 ish.types: @dataclass(kw_only=True) class ApprovalResumeSessionStateResponse()
-ish.types: @dataclass(kw_only=True) class ApprovalResumeSettleResponse()
-ish.types: @dataclass(kw_only=True) class ApprovalSnapshotPrepareResponse()
-ish.types: @dataclass(kw_only=True) class AsyncFleetCancelResponse()
+ish.types: @dataclass(kw_only=True) class ApprovalResumeSettleResponse(_Open)
+ish.types: @dataclass(kw_only=True) class ApprovalSnapshotPrepareResponse(_Open)
+ish.types: @dataclass(kw_only=True) class AsyncFleetCancelResponse(_Open)
 ish.types: @dataclass(kw_only=True) class AsyncFleetCloseResponse()
 ish.types: @dataclass(kw_only=True) class AsyncFleetDrainResponse()
 ish.types: @dataclass(kw_only=True) class AsyncFleetGetResponse()
 ish.types: @dataclass(kw_only=True) class AsyncFleetLaunchResponse()
 ish.types: @dataclass(kw_only=True) class AsyncFleetListResponse()
 ish.types: @dataclass(kw_only=True) class AsyncFleetRegisterSubagentResponse()
-ish.types: @dataclass(kw_only=True) class AsyncFleetToolActionResponse()
+ish.types: @dataclass(kw_only=True) class AsyncFleetToolActionResponse(_Open)
 ish.types: @dataclass(kw_only=True) class AsyncFleetToolDefinitionsResponse()
-ish.types: @dataclass(kw_only=True) class AsyncJob()
+ish.types: @dataclass(kw_only=True) class AsyncJob(_Open)
 ish.types: @dataclass(kw_only=True) class AsyncJobFormatResponse()
 ish.types: @dataclass(kw_only=True) class AsyncJobToolDefinitionsResponse()
 ish.types: @dataclass(kw_only=True) class AsyncJobsCallbackResultResponse()
-ish.types: @dataclass(kw_only=True) class AsyncJobsCancelClaimedResponse()
-ish.types: @dataclass(kw_only=True) class AsyncJobsCancelResponse()
-ish.types: @dataclass(kw_only=True) class AsyncJobsClaimResponse()
-ish.types: @dataclass(kw_only=True) class AsyncJobsCompleteClaimedResponse()
-ish.types: @dataclass(kw_only=True) class AsyncJobsCompleteResponse()
+ish.types: @dataclass(kw_only=True) class AsyncJobsCancelClaimedResponse(_Open)
+ish.types: @dataclass(kw_only=True) class AsyncJobsCancelResponse(_Open)
+ish.types: @dataclass(kw_only=True) class AsyncJobsClaimResponse(_Open)
+ish.types: @dataclass(kw_only=True) class AsyncJobsCompleteClaimedResponse(_Open)
+ish.types: @dataclass(kw_only=True) class AsyncJobsCompleteResponse(_Open)
 ish.types: @dataclass(kw_only=True) class AsyncJobsCreateResponse()
-ish.types: @dataclass(kw_only=True) class AsyncJobsFailClaimedResponse()
-ish.types: @dataclass(kw_only=True) class AsyncJobsFailResponse()
-ish.types: @dataclass(kw_only=True) class AsyncJobsGetResponse()
-ish.types: @dataclass(kw_only=True) class AsyncJobsLaunchResponse()
-ish.types: @dataclass(kw_only=True) class AsyncJobsListResponse()
+ish.types: @dataclass(kw_only=True) class AsyncJobsFailClaimedResponse(_Open)
+ish.types: @dataclass(kw_only=True) class AsyncJobsFailResponse(_Open)
+ish.types: @dataclass(kw_only=True) class AsyncJobsGetResponse(_Open)
+ish.types: @dataclass(kw_only=True) class AsyncJobsLaunchResponse(_Open)
+ish.types: @dataclass(kw_only=True) class AsyncJobsListResponse(_Open)
 ish.types: @dataclass(kw_only=True) class AsyncJobsOpenFleetResponse()
-ish.types: @dataclass(kw_only=True) class AsyncJobsReconcileResponse()
-ish.types: @dataclass(kw_only=True) class AsyncJobsReleaseResponse()
-ish.types: @dataclass(kw_only=True) class AsyncJobsRenewResponse()
+ish.types: @dataclass(kw_only=True) class AsyncJobsReconcileResponse(_Open)
+ish.types: @dataclass(kw_only=True) class AsyncJobsReleaseResponse(_Open)
+ish.types: @dataclass(kw_only=True) class AsyncJobsRenewResponse(_Open)
 ish.types: @dataclass(kw_only=True) class AsyncJobsToolActionResponse()
-ish.types: @dataclass(kw_only=True) class AsyncJobsUpdateClaimedResponse()
-ish.types: @dataclass(kw_only=True) class AsyncJobsUpdateResponse()
+ish.types: @dataclass(kw_only=True) class AsyncJobsUpdateClaimedResponse(_Open)
+ish.types: @dataclass(kw_only=True) class AsyncJobsUpdateResponse(_Open)
 ish.types: @dataclass(kw_only=True) class BlobMetadata()
 ish.types: @dataclass(kw_only=True) class Bm25AddResponse()
 ish.types: @dataclass(kw_only=True) class Bm25CreateResponse()
@@ -1133,7 +1133,7 @@ ish.types: @dataclass(kw_only=True) class BusEvent()
 ish.types: @dataclass(kw_only=True) class ByteSlice()
 ish.types: @dataclass(kw_only=True) class CacheControl()
 ish.types: @dataclass(kw_only=True) class CacheableBlock()
-ish.types: @dataclass(kw_only=True) class CallWithHandlersResponse()
+ish.types: @dataclass(kw_only=True) class CallWithHandlersResponse(_Open)
 ish.types: @dataclass(kw_only=True) class CallbackPlan()
 ish.types: @dataclass(kw_only=True) class CaseChange()
 ish.types: @dataclass(kw_only=True) class CaseOutcome()
@@ -1141,15 +1141,15 @@ ish.types: @dataclass(kw_only=True) class ConditionalEdges()
 ish.types: @dataclass(kw_only=True) class ContextAgentToolsResponse()
 ish.types: @dataclass(kw_only=True) class ContextAppendResponse()
 ish.types: @dataclass(kw_only=True) class ContextBlackboardActionResponse()
-ish.types: @dataclass(kw_only=True) class ContextCheckStoragePathResponse()
-ish.types: @dataclass(kw_only=True) class ContextClearResponse()
+ish.types: @dataclass(kw_only=True) class ContextCheckStoragePathResponse(_Open)
+ish.types: @dataclass(kw_only=True) class ContextClearResponse(_Open)
 ish.types: @dataclass(kw_only=True) class ContextCreateResponse()
 ish.types: @dataclass(kw_only=True) class ContextDeleteResponse()
 ish.types: @dataclass(kw_only=True) class ContextDocumentCompareResponse()
-ish.types: @dataclass(kw_only=True) class ContextDocumentInspectResponse()
+ish.types: @dataclass(kw_only=True) class ContextDocumentInspectResponse(_Open)
 ish.types: @dataclass(kw_only=True) class ContextDocumentReadResponse()
 ish.types: @dataclass(kw_only=True) class ContextDocumentSearchResponse()
-ish.types: @dataclass(kw_only=True) class ContextDocumentStatsResponse()
+ish.types: @dataclass(kw_only=True) class ContextDocumentStatsResponse(_Open)
 ish.types: @dataclass(kw_only=True) class ContextEntry()
 ish.types: @dataclass(kw_only=True) class ContextFileReadResponse()
 ish.types: @dataclass(kw_only=True) class ContextFileWriteResponse()
@@ -1159,7 +1159,7 @@ ish.types: @dataclass(kw_only=True) class ContextGrepResponse()
 ish.types: @dataclass(kw_only=True) class ContextHasResponse()
 ish.types: @dataclass(kw_only=True) class ContextListFormattedResponse()
 ish.types: @dataclass(kw_only=True) class ContextListResponse()
-ish.types: @dataclass(kw_only=True) class ContextOffloadOutputResponse()
+ish.types: @dataclass(kw_only=True) class ContextOffloadOutputResponse(_Open)
 ish.types: @dataclass(kw_only=True) class ContextPatchResponse()
 ish.types: @dataclass(kw_only=True) class ContextProjectResponse()
 ish.types: @dataclass(kw_only=True) class ContextPromptProjectionResponse()
@@ -1179,29 +1179,29 @@ ish.types: @dataclass(kw_only=True) class ControlPlaneStatus()
 ish.types: @dataclass(kw_only=True) class ControlPlaneStopResult()
 ish.types: @dataclass(kw_only=True) class CryptoInfoResponse()
 ish.types: @dataclass(kw_only=True) class CryptoSha256Response()
-ish.types: @dataclass(kw_only=True) class CycleDetectorBeforeToolResponse()
-ish.types: @dataclass(kw_only=True) class CycleDetectorCreateResponse()
-ish.types: @dataclass(kw_only=True) class CycleDetectorHistoryResponse()
-ish.types: @dataclass(kw_only=True) class CycleDetectorRecordResponse()
-ish.types: @dataclass(kw_only=True) class CycleRecord()
-ish.types: @dataclass(kw_only=True) class DataBlobCacheStatsResponse()
+ish.types: @dataclass(kw_only=True) class CycleDetectorBeforeToolResponse(_Open)
+ish.types: @dataclass(kw_only=True) class CycleDetectorCreateResponse(_Open)
+ish.types: @dataclass(kw_only=True) class CycleDetectorHistoryResponse(_Open)
+ish.types: @dataclass(kw_only=True) class CycleDetectorRecordResponse(_Open)
+ish.types: @dataclass(kw_only=True) class CycleRecord(_Open)
+ish.types: @dataclass(kw_only=True) class DataBlobCacheStatsResponse(_Open)
 ish.types: @dataclass(kw_only=True) class DataBlobClearCacheResponse()
-ish.types: @dataclass(kw_only=True) class DataBlobClearResponse()
-ish.types: @dataclass(kw_only=True) class DataBlobContainsResponse()
-ish.types: @dataclass(kw_only=True) class DataBlobCreateResponse()
-ish.types: @dataclass(kw_only=True) class DataBlobDeleteResponse()
+ish.types: @dataclass(kw_only=True) class DataBlobClearResponse(_Open)
+ish.types: @dataclass(kw_only=True) class DataBlobContainsResponse(_Open)
+ish.types: @dataclass(kw_only=True) class DataBlobCreateResponse(_Open)
+ish.types: @dataclass(kw_only=True) class DataBlobDeleteResponse(_Open)
 ish.types: @dataclass(kw_only=True) class DataBlobGetResponse()
 ish.types: @dataclass(kw_only=True) class DataBlobLenResponse()
 ish.types: @dataclass(kw_only=True) class DataBlobMetadataResponse()
-ish.types: @dataclass(kw_only=True) class DataBlobPathResponse()
+ish.types: @dataclass(kw_only=True) class DataBlobPathResponse(_Open)
 ish.types: @dataclass(kw_only=True) class DataBlobStoreResponse()
-ish.types: @dataclass(kw_only=True) class DataObjectClearResponse()
-ish.types: @dataclass(kw_only=True) class DataObjectContainsResponse()
+ish.types: @dataclass(kw_only=True) class DataObjectClearResponse(_Open)
+ish.types: @dataclass(kw_only=True) class DataObjectContainsResponse(_Open)
 ish.types: @dataclass(kw_only=True) class DataObjectCreateResponse()
 ish.types: @dataclass(kw_only=True) class DataObjectDeleteResponse()
-ish.types: @dataclass(kw_only=True) class DataObjectGetResponse()
-ish.types: @dataclass(kw_only=True) class DataObjectGetStrResponse()
-ish.types: @dataclass(kw_only=True) class DataObjectLenResponse()
+ish.types: @dataclass(kw_only=True) class DataObjectGetResponse(_Open)
+ish.types: @dataclass(kw_only=True) class DataObjectGetStrResponse(_Open)
+ish.types: @dataclass(kw_only=True) class DataObjectLenResponse(_Open)
 ish.types: @dataclass(kw_only=True) class DataObjectStoreResponse()
 ish.types: @dataclass(kw_only=True) class DataPolicyCheckResponse()
 ish.types: @dataclass(kw_only=True) class DataPolicyCreateResponse()
@@ -1212,15 +1212,16 @@ ish.types: @dataclass(kw_only=True) class DataPolicyEngineUnmaskResponse()
 ish.types: @dataclass(kw_only=True) class DataPolicyPayloadLengthResponse()
 ish.types: @dataclass(kw_only=True) class DataPolicySanitizeNestedResponse()
 ish.types: @dataclass(kw_only=True) class DataPolicySanitizeResponse()
-ish.types: @dataclass(kw_only=True) class DecisionAnswer()
+ish.types: @dataclass(kw_only=True) class DecisionAnswer(_Open)
+ish.types: @dataclass(kw_only=True) class DelegationState()
 ish.types: @dataclass(kw_only=True) class DeliveryGap()
 ish.types: @dataclass(kw_only=True) class Diagnostic()
-ish.types: @dataclass(kw_only=True) class DocumentIndexCompareResponse()
-ish.types: @dataclass(kw_only=True) class DocumentIndexCreateResponse()
-ish.types: @dataclass(kw_only=True) class DocumentIndexInspectResponse()
-ish.types: @dataclass(kw_only=True) class DocumentIndexReadResponse()
-ish.types: @dataclass(kw_only=True) class DocumentIndexSearchResponse()
-ish.types: @dataclass(kw_only=True) class DocumentIndexStatsResponse()
+ish.types: @dataclass(kw_only=True) class DocumentIndexCompareResponse(_Open)
+ish.types: @dataclass(kw_only=True) class DocumentIndexCreateResponse(_Open)
+ish.types: @dataclass(kw_only=True) class DocumentIndexInspectResponse(_Open)
+ish.types: @dataclass(kw_only=True) class DocumentIndexReadResponse(_Open)
+ish.types: @dataclass(kw_only=True) class DocumentIndexSearchResponse(_Open)
+ish.types: @dataclass(kw_only=True) class DocumentIndexStatsResponse(_Open)
 ish.types: @dataclass(kw_only=True) class DurableStepOptions()
 ish.types: @dataclass(kw_only=True) class EnvVerifyResponse()
 ish.types: @dataclass(kw_only=True) class EnvironmentFingerprint()
@@ -1228,7 +1229,7 @@ ish.types: @dataclass(kw_only=True) class EvalAggregateByTagResponse()
 ish.types: @dataclass(kw_only=True) class EvalAggregateResponse()
 ish.types: @dataclass(kw_only=True) class EvalAssertResponse()
 ish.types: @dataclass(kw_only=True) class EvalCaseIdResponse()
-ish.types: @dataclass(kw_only=True) class EvalCaseResponse()
+ish.types: @dataclass(kw_only=True) class EvalCaseResponse(_Open)
 ish.types: @dataclass(kw_only=True) class EvalDiffResponse()
 ish.types: @dataclass(kw_only=True) class EvalFormatScoreboardResponse()
 ish.types: @dataclass(kw_only=True) class EvalNormalizeConcurrencyResponse()
@@ -1236,11 +1237,11 @@ ish.types: @dataclass(kw_only=True) class EvalParseJsonlResponse()
 ish.types: @dataclass(kw_only=True) class EvalQualityGateResponse()
 ish.types: @dataclass(kw_only=True) class EvalReplayArtifactResponse()
 ish.types: @dataclass(kw_only=True) class EvalRunClaimResponse()
-ish.types: @dataclass(kw_only=True) class EvalRunFinishResponse()
+ish.types: @dataclass(kw_only=True) class EvalRunFinishResponse(_Open)
 ish.types: @dataclass(kw_only=True) class EvalRunGetResponse()
 ish.types: @dataclass(kw_only=True) class EvalRunListResponse()
-ish.types: @dataclass(kw_only=True) class EvalRunPrepareResponse()
-ish.types: @dataclass(kw_only=True) class EvalRunRecordCaseResponse()
+ish.types: @dataclass(kw_only=True) class EvalRunPrepareResponse(_Open)
+ish.types: @dataclass(kw_only=True) class EvalRunRecordCaseResponse(_Open)
 ish.types: @dataclass(kw_only=True) class EvalRunReleaseResponse()
 ish.types: @dataclass(kw_only=True) class EvalRunSaveClaimedResponse()
 ish.types: @dataclass(kw_only=True) class EvalRunSaveResponse()
@@ -1254,7 +1255,7 @@ ish.types: @dataclass(kw_only=True) class EventsCallbackPlanResponse()
 ish.types: @dataclass(kw_only=True) class EventsCallbackRegisterResponse()
 ish.types: @dataclass(kw_only=True) class EventsCallbackUnregisterResponse()
 ish.types: @dataclass(kw_only=True) class EventsClearFailuresResponse()
-ish.types: @dataclass(kw_only=True) class EventsClearHistoryResponse()
+ish.types: @dataclass(kw_only=True) class EventsClearHistoryResponse(_Open)
 ish.types: @dataclass(kw_only=True) class EventsCreateResponse()
 ish.types: @dataclass(kw_only=True) class EventsDurableMailboxAckResponse()
 ish.types: @dataclass(kw_only=True) class EventsDurableMailboxClaimResponse()
@@ -1267,7 +1268,7 @@ ish.types: @dataclass(kw_only=True) class EventsMailboxPopResponse()
 ish.types: @dataclass(kw_only=True) class EventsMailboxSendResponse()
 ish.types: @dataclass(kw_only=True) class EventsMailboxStatsResponse()
 ish.types: @dataclass(kw_only=True) class EventsMailboxTelemetryTagsResponse()
-ish.types: @dataclass(kw_only=True) class EventsMatchesTopicResponse()
+ish.types: @dataclass(kw_only=True) class EventsMatchesTopicResponse(_Open)
 ish.types: @dataclass(kw_only=True) class EventsPollResponse()
 ish.types: @dataclass(kw_only=True) class EventsPublishBatchResponse()
 ish.types: @dataclass(kw_only=True) class EventsPublishResponse()
@@ -1280,9 +1281,9 @@ ish.types: @dataclass(kw_only=True) class FleetSubagentRequest()
 ish.types: @dataclass(kw_only=True) class GraphNode()
 ish.types: @dataclass(kw_only=True) class GrepMatch()
 ish.types: @dataclass(kw_only=True) class GuardrailCheckAllResponse()
-ish.types: @dataclass(kw_only=True) class GuardrailCheckResponse()
-ish.types: @dataclass(kw_only=True) class GuardrailCreateResponse()
-ish.types: @dataclass(kw_only=True) class GuardrailViolation()
+ish.types: @dataclass(kw_only=True) class GuardrailCheckResponse(_Open)
+ish.types: @dataclass(kw_only=True) class GuardrailCreateResponse(_Open)
+ish.types: @dataclass(kw_only=True) class GuardrailViolation(_Open)
 ish.types: @dataclass(kw_only=True) class HandleCloseResponse()
 ish.types: @dataclass(kw_only=True) class HostCallbackOpenResponse()
 ish.types: @dataclass(kw_only=True) class HostDurableStepOptions()
@@ -1300,7 +1301,7 @@ ish.types: @dataclass(kw_only=True) class HttpServerOpenResponse()
 ish.types: @dataclass(kw_only=True) class HttpServerStartResponse()
 ish.types: @dataclass(kw_only=True) class HttpServerStopResponse()
 ish.types: @dataclass(kw_only=True) class IdGenerateResponse()
-ish.types: @dataclass(kw_only=True) class JsonlCase()
+ish.types: @dataclass(kw_only=True) class JsonlCase(_Open)
 ish.types: @dataclass(kw_only=True) class LifecycleContext()
 ish.types: @dataclass(kw_only=True) class LifecycleRequest()
 ish.types: @dataclass(kw_only=True) class LineSlice()
@@ -1309,23 +1310,23 @@ ish.types: @dataclass(kw_only=True) class MailboxMessage()
 ish.types: @dataclass(kw_only=True) class MailboxQuota()
 ish.types: @dataclass(kw_only=True) class McpClientCatalogContinueResponse()
 ish.types: @dataclass(kw_only=True) class McpClientCatalogPageResponse()
-ish.types: @dataclass(kw_only=True) class McpClientCatalogResponse()
-ish.types: @dataclass(kw_only=True) class McpClientNotificationResponse()
+ish.types: @dataclass(kw_only=True) class McpClientCatalogResponse(_Open)
+ish.types: @dataclass(kw_only=True) class McpClientNotificationResponse(_Open)
 ish.types: @dataclass(kw_only=True) class McpClientRequestResponse()
-ish.types: @dataclass(kw_only=True) class McpClientRouteResponseResponse()
-ish.types: @dataclass(kw_only=True) class McpClientToolTextResponse()
+ish.types: @dataclass(kw_only=True) class McpClientRouteResponseResponse(_Open)
+ish.types: @dataclass(kw_only=True) class McpClientToolTextResponse(_Open)
 ish.types: @dataclass(kw_only=True) class McpClientToolsResponse()
-ish.types: @dataclass(kw_only=True) class McpServerCompleteResultResponse()
-ish.types: @dataclass(kw_only=True) class McpServerCompleteToolResponse()
+ish.types: @dataclass(kw_only=True) class McpServerCompleteResultResponse(_Open)
+ish.types: @dataclass(kw_only=True) class McpServerCompleteToolResponse(_Open)
 ish.types: @dataclass(kw_only=True) class McpServerConfigureResponse()
 ish.types: @dataclass(kw_only=True) class McpServerCreateResponse()
-ish.types: @dataclass(kw_only=True) class McpServerDispatchResponse()
-ish.types: @dataclass(kw_only=True) class McpServerErrorResponse()
+ish.types: @dataclass(kw_only=True) class McpServerDispatchResponse(_Open)
+ish.types: @dataclass(kw_only=True) class McpServerErrorResponse(_Open)
 ish.types: @dataclass(kw_only=True) class McpServerHandleResponse()
 ish.types: @dataclass(kw_only=True) class McpServerRegisterResponse()
 ish.types: @dataclass(kw_only=True) class McpServerServeStdioResponse()
 ish.types: @dataclass(kw_only=True) class McpTransportAgentToolsResponse()
-ish.types: @dataclass(kw_only=True) class McpTransportCallResponse()
+ish.types: @dataclass(kw_only=True) class McpTransportCallResponse(_Open)
 ish.types: @dataclass(kw_only=True) class McpTransportCallToolResponse()
 ish.types: @dataclass(kw_only=True) class McpTransportGetPromptResponse()
 ish.types: @dataclass(kw_only=True) class McpTransportListPromptsResponse()
@@ -1346,42 +1347,42 @@ ish.types: @dataclass(kw_only=True) class MemoryPromptResponse()
 ish.types: @dataclass(kw_only=True) class MemoryRecallResponse()
 ish.types: @dataclass(kw_only=True) class MemorySearchResponse()
 ish.types: @dataclass(kw_only=True) class MemoryStoreResponse()
-ish.types: @dataclass(kw_only=True) class MetricsCreateResponse()
+ish.types: @dataclass(kw_only=True) class MetricsCreateResponse(_Open)
 ish.types: @dataclass(kw_only=True) class MetricsObserverResponse()
 ish.types: @dataclass(kw_only=True) class MetricsOnLifecycleResponse()
-ish.types: @dataclass(kw_only=True) class MetricsRecordCallResponse()
-ish.types: @dataclass(kw_only=True) class MetricsRecordErrorResponse()
-ish.types: @dataclass(kw_only=True) class MetricsSnapshotResponse()
+ish.types: @dataclass(kw_only=True) class MetricsRecordCallResponse(_Open)
+ish.types: @dataclass(kw_only=True) class MetricsRecordErrorResponse(_Open)
+ish.types: @dataclass(kw_only=True) class MetricsSnapshotResponse(_Open)
 ish.types: @dataclass(kw_only=True) class ModelArgumentCheckResponse()
 ish.types: @dataclass(kw_only=True) class ModelCacheableTextResponse()
 ish.types: @dataclass(kw_only=True) class ModelCascadeNormalizeResponse()
 ish.types: @dataclass(kw_only=True) class ModelConfigResponse()
-ish.types: @dataclass(kw_only=True) class ModelDecideResponse()
-ish.types: @dataclass(kw_only=True) class ModelGenerateResponse()
-ish.types: @dataclass(kw_only=True) class ModelProviderNormalizeResponse()
+ish.types: @dataclass(kw_only=True) class ModelDecideResponse(_Open)
+ish.types: @dataclass(kw_only=True) class ModelGenerateResponse(_Open)
+ish.types: @dataclass(kw_only=True) class ModelProviderNormalizeResponse(_Open)
 ish.types: @dataclass(kw_only=True) class ModelProviderResolveResponse()
 ish.types: @dataclass(kw_only=True) class ModelResponse()
 ish.types: @dataclass(kw_only=True) class ModelSupportsTemperatureResponse()
-ish.types: @dataclass(kw_only=True) class ModelUsage()
+ish.types: @dataclass(kw_only=True) class ModelUsage(_Open)
 ish.types: @dataclass(kw_only=True) class OpenAiFunction()
 ish.types: @dataclass(kw_only=True) class OpenAiTool()
-ish.types: @dataclass(kw_only=True) class OperationToolDescriptor()
-ish.types: @dataclass(kw_only=True) class OtelBuildSpanResponse()
+ish.types: @dataclass(kw_only=True) class OperationToolDescriptor(_Open)
+ish.types: @dataclass(kw_only=True) class OtelBuildSpanResponse(_Open)
 ish.types: @dataclass(kw_only=True) class OtelExportPayloadResponse()
-ish.types: @dataclass(kw_only=True) class OtelExporterCreateResponse()
+ish.types: @dataclass(kw_only=True) class OtelExporterCreateResponse(_Open)
 ish.types: @dataclass(kw_only=True) class OtelExporterDescribeResponse()
 ish.types: @dataclass(kw_only=True) class OtelExporterObserverResponse()
-ish.types: @dataclass(kw_only=True) class OtelExporterOnLifecycleResponse()
-ish.types: @dataclass(kw_only=True) class OtelExporterSpansResponse()
+ish.types: @dataclass(kw_only=True) class OtelExporterOnLifecycleResponse(_Open)
+ish.types: @dataclass(kw_only=True) class OtelExporterSpansResponse(_Open)
 ish.types: @dataclass(kw_only=True) class OtelHexResponse()
 ish.types: @dataclass(kw_only=True) class OtelLifecycleSpanResponse()
 ish.types: @dataclass(kw_only=True) class OtelProjectResponse()
 ish.types: @dataclass(kw_only=True) class OtelResolveExporterResponse()
-ish.types: @dataclass(kw_only=True) class OtlpScalar()
+ish.types: @dataclass(kw_only=True) class OtlpScalar(_Open)
 ish.types: @dataclass(kw_only=True) class OutputExtractStructuredJsonResponse()
 ish.types: @dataclass(kw_only=True) class PermissionsCheckFileToolResponse()
 ish.types: @dataclass(kw_only=True) class PermissionsCheckResponse()
-ish.types: @dataclass(kw_only=True) class PermissionsCheckToolCallResponse()
+ish.types: @dataclass(kw_only=True) class PermissionsCheckToolCallResponse(_Open)
 ish.types: @dataclass(kw_only=True) class PermissionsCreateResponse()
 ish.types: @dataclass(kw_only=True) class PermissionsDescribeResponse()
 ish.types: @dataclass(kw_only=True) class PersistenceArgumentCheckResponse()
@@ -1390,13 +1391,13 @@ ish.types: @dataclass(kw_only=True) class PersistenceCreateResponse()
 ish.types: @dataclass(kw_only=True) class PersistenceFlushResponse()
 ish.types: @dataclass(kw_only=True) class PersistenceInfoResponse()
 ish.types: @dataclass(kw_only=True) class PersistenceIntentClaimIrreversibleResponse()
-ish.types: @dataclass(kw_only=True) class PersistenceIntentGetByKeyResponse()
-ish.types: @dataclass(kw_only=True) class PersistenceIntentGetResponse()
-ish.types: @dataclass(kw_only=True) class PersistenceIntentSaveResponse()
+ish.types: @dataclass(kw_only=True) class PersistenceIntentGetByKeyResponse(_Open)
+ish.types: @dataclass(kw_only=True) class PersistenceIntentGetResponse(_Open)
+ish.types: @dataclass(kw_only=True) class PersistenceIntentSaveResponse(_Open)
 ish.types: @dataclass(kw_only=True) class PersistenceIntentUpdateResponse()
 ish.types: @dataclass(kw_only=True) class PersistenceLatencySamplesResponse()
 ish.types: @dataclass(kw_only=True) class PersistenceOpenConnectorResponse()
-ish.types: @dataclass(kw_only=True) class PersistencePlanRunSpansResponse()
+ish.types: @dataclass(kw_only=True) class PersistencePlanRunSpansResponse(_Open)
 ish.types: @dataclass(kw_only=True) class PersistenceResolveResponse()
 ish.types: @dataclass(kw_only=True) class PersistenceRingBufferStatsResponse()
 ish.types: @dataclass(kw_only=True) class PersistenceSessionGetMessagesResponse()
@@ -1417,7 +1418,7 @@ ish.types: @dataclass(kw_only=True) class PersistenceSpanLogResponse()
 ish.types: @dataclass(kw_only=True) class PersistenceStepGetResponse()
 ish.types: @dataclass(kw_only=True) class PersistenceStepResultResponse()
 ish.types: @dataclass(kw_only=True) class PersistenceStepSaveResponse()
-ish.types: @dataclass(kw_only=True) class PersistenceTelemetryResponse()
+ish.types: @dataclass(kw_only=True) class PersistenceTelemetryResponse(_Open)
 ish.types: @dataclass(kw_only=True) class PersistenceTraceFinishResponse()
 ish.types: @dataclass(kw_only=True) class PersistenceTraceListResponse()
 ish.types: @dataclass(kw_only=True) class PersistenceTraceStartResponse()
@@ -1437,7 +1438,7 @@ ish.types: @dataclass(kw_only=True) class QualityCase()
 ish.types: @dataclass(kw_only=True) class QualityCheck()
 ish.types: @dataclass(kw_only=True) class RemoteAgentRunResponse()
 ish.types: @dataclass(kw_only=True) class ResumeClaim()
-ish.types: @dataclass(kw_only=True) class RunAssignment()
+ish.types: @dataclass(kw_only=True) class RunAssignment(_Open)
 ish.types: @dataclass(kw_only=True) class RunVerification()
 ish.types: @dataclass(kw_only=True) class RunnerCheckpointFingerprintResponse()
 ish.types: @dataclass(kw_only=True) class RunnerCheckpointGetResponse()
@@ -1454,7 +1455,7 @@ ish.types: @dataclass(kw_only=True) class RunnerRegistersSetResponse()
 ish.types: @dataclass(kw_only=True) class RunnerTranscriptAfterPersistedPrefixResponse()
 ish.types: @dataclass(kw_only=True) class RunnerTranscriptNewRunMessagesResponse()
 ish.types: @dataclass(kw_only=True) class SafetyCheck()
-ish.types: @dataclass(kw_only=True) class SandboxAssessResponse()
+ish.types: @dataclass(kw_only=True) class SandboxAssessResponse(_Open)
 ish.types: @dataclass(kw_only=True) class SandboxCreateResponse()
 ish.types: @dataclass(kw_only=True) class SandboxDeleteResponse()
 ish.types: @dataclass(kw_only=True) class SandboxEditFileResponse()
@@ -1463,35 +1464,35 @@ ish.types: @dataclass(kw_only=True) class SandboxExecuteResponse()
 ish.types: @dataclass(kw_only=True) class SandboxGlobResponse()
 ish.types: @dataclass(kw_only=True) class SandboxGrepResponse()
 ish.types: @dataclass(kw_only=True) class SandboxLsResponse()
-ish.types: @dataclass(kw_only=True) class SandboxProcessFormatResponse()
-ish.types: @dataclass(kw_only=True) class SandboxProcessOptionsResponse()
+ish.types: @dataclass(kw_only=True) class SandboxProcessFormatResponse(_Open)
+ish.types: @dataclass(kw_only=True) class SandboxProcessOptionsResponse(_Open)
 ish.types: @dataclass(kw_only=True) class SandboxReadFileResponse()
 ish.types: @dataclass(kw_only=True) class SandboxResolveResponse()
 ish.types: @dataclass(kw_only=True) class SandboxToolsResponse()
 ish.types: @dataclass(kw_only=True) class SandboxWasmExecuteResponse()
 ish.types: @dataclass(kw_only=True) class SandboxWriteFileResponse()
 ish.types: @dataclass(kw_only=True) class SchemaMinifyResponse()
-ish.types: @dataclass(kw_only=True) class SchemaProviderNormalizeResponse()
-ish.types: @dataclass(kw_only=True) class ScratchpadCreateResponse()
-ish.types: @dataclass(kw_only=True) class ScratchpadExportResponse()
-ish.types: @dataclass(kw_only=True) class ScratchpadGetResponse()
-ish.types: @dataclass(kw_only=True) class ScratchpadMergeResponse()
-ish.types: @dataclass(kw_only=True) class ScratchpadNormalizeEntriesResponse()
-ish.types: @dataclass(kw_only=True) class ScratchpadSetResponse()
+ish.types: @dataclass(kw_only=True) class SchemaProviderNormalizeResponse(_Open)
+ish.types: @dataclass(kw_only=True) class ScratchpadCreateResponse(_Open)
+ish.types: @dataclass(kw_only=True) class ScratchpadExportResponse(_Open)
+ish.types: @dataclass(kw_only=True) class ScratchpadGetResponse(_Open)
+ish.types: @dataclass(kw_only=True) class ScratchpadMergeResponse(_Open)
+ish.types: @dataclass(kw_only=True) class ScratchpadNormalizeEntriesResponse(_Open)
+ish.types: @dataclass(kw_only=True) class ScratchpadSetResponse(_Open)
 ish.types: @dataclass(kw_only=True) class SecurityCheckDomainResponse()
 ish.types: @dataclass(kw_only=True) class SecurityFindForgedSecretResponse()
 ish.types: @dataclass(kw_only=True) class SecurityMaskerCreateResponse()
 ish.types: @dataclass(kw_only=True) class SecurityMaskerHasResponse()
 ish.types: @dataclass(kw_only=True) class SecurityMaskerInfoResponse()
-ish.types: @dataclass(kw_only=True) class SecurityMaskerMaskResponse()
-ish.types: @dataclass(kw_only=True) class SecurityMaskerRegisterCapabilityResponse()
+ish.types: @dataclass(kw_only=True) class SecurityMaskerMaskResponse(_Open)
+ish.types: @dataclass(kw_only=True) class SecurityMaskerRegisterCapabilityResponse(_Open)
 ish.types: @dataclass(kw_only=True) class SecurityMaskerRegisterResponse()
 ish.types: @dataclass(kw_only=True) class SecurityMaskerResolveResponse()
-ish.types: @dataclass(kw_only=True) class SecurityMaskerRevokeResponse()
+ish.types: @dataclass(kw_only=True) class SecurityMaskerRevokeResponse(_Open)
 ish.types: @dataclass(kw_only=True) class SecurityMaskerUnmaskNestedHostResponse()
-ish.types: @dataclass(kw_only=True) class SecurityMaskerUnmaskResponse()
+ish.types: @dataclass(kw_only=True) class SecurityMaskerUnmaskResponse(_Open)
 ish.types: @dataclass(kw_only=True) class SecurityMaskerValidResponse()
-ish.types: @dataclass(kw_only=True) class SecuritySanitizeResponse()
+ish.types: @dataclass(kw_only=True) class SecuritySanitizeResponse(_Open)
 ish.types: @dataclass(kw_only=True) class ServerConfigureWebhooksResponse()
 ish.types: @dataclass(kw_only=True) class ServerJsonBodyResponse()
 ish.types: @dataclass(kw_only=True) class ServerNotifyWebhookResponse()
@@ -1503,10 +1504,10 @@ ish.types: @dataclass(kw_only=True) class ServerValidateBindResponse()
 ish.types: @dataclass(kw_only=True) class ServerValidateRequestResponse()
 ish.types: @dataclass(kw_only=True) class Skill()
 ish.types: @dataclass(kw_only=True) class SkillActivation()
-ish.types: @dataclass(kw_only=True) class SkillBinding()
+ish.types: @dataclass(kw_only=True) class SkillBinding(_Open)
 ish.types: @dataclass(kw_only=True) class SkillLoadResult()
 ish.types: @dataclass(kw_only=True) class SkillRecord()
-ish.types: @dataclass(kw_only=True) class SkillsActivateStatelessResponse()
+ish.types: @dataclass(kw_only=True) class SkillsActivateStatelessResponse(_Open)
 ish.types: @dataclass(kw_only=True) class SkillsActivationFormatResponse()
 ish.types: @dataclass(kw_only=True) class SkillsActivationTransitionResponse()
 ish.types: @dataclass(kw_only=True) class SkillsActiveResponse()
@@ -1525,21 +1526,21 @@ ish.types: @dataclass(kw_only=True) class SkillsRegisterResponse()
 ish.types: @dataclass(kw_only=True) class SkillsRemoveResponse()
 ish.types: @dataclass(kw_only=True) class SkillsSearchResponse()
 ish.types: @dataclass(kw_only=True) class Span()
-ish.types: @dataclass(kw_only=True) class SpanAttribute()
-ish.types: @dataclass(kw_only=True) class SpanStatus()
-ish.types: @dataclass(kw_only=True) class SqliteDsnParseResponse()
+ish.types: @dataclass(kw_only=True) class SpanAttribute(_Open)
+ish.types: @dataclass(kw_only=True) class SpanStatus(_Open)
+ish.types: @dataclass(kw_only=True) class SqliteDsnParseResponse(_Open)
 ish.types: @dataclass(kw_only=True) class SqlitePathIsMemoryResponse()
 ish.types: @dataclass(kw_only=True) class StageViolation()
-ish.types: @dataclass(kw_only=True) class StatisticsPercentilesResponse()
+ish.types: @dataclass(kw_only=True) class StatisticsPercentilesResponse(_Open)
 ish.types: @dataclass(kw_only=True) class StepRecord()
-ish.types: @dataclass(kw_only=True) class StepResultRecord()
+ish.types: @dataclass(kw_only=True) class StepResultRecord(_Open)
 ish.types: @dataclass(kw_only=True) class StorageCallbackPlanResponse()
 ish.types: @dataclass(kw_only=True) class StorageDelete(StorageRequest)
 ish.types: @dataclass(kw_only=True) class StorageGet(StorageRequest)
 ish.types: @dataclass(kw_only=True) class StoragePut(StorageRequest)
 ish.types: @dataclass(kw_only=True) class StoragePutIf(StorageRequest)
 ish.types: @dataclass(kw_only=True) class StorageQuery(StorageRequest)
-ish.types: @dataclass(kw_only=True) class StorageRecord()
+ish.types: @dataclass(kw_only=True) class StorageRecord(_Open)
 ish.types: @dataclass(kw_only=True) class StorageScan(StorageRequest)
 ish.types: @dataclass(kw_only=True) class StorageWorkflowAdapter(StorageRequest)
 ish.types: @dataclass(kw_only=True) class StoredMessage()
@@ -1550,12 +1551,12 @@ ish.types: @dataclass(kw_only=True) class SubagentDefinition()
 ish.types: @dataclass(kw_only=True) class SubagentDefinitionNormalizeResponse()
 ish.types: @dataclass(kw_only=True) class SubagentGuardCheckResponse()
 ish.types: @dataclass(kw_only=True) class SubagentRunPlan()
-ish.types: @dataclass(kw_only=True) class SubagentTaskFormatReportResponse()
+ish.types: @dataclass(kw_only=True) class SubagentTaskFormatReportResponse(_Open)
 ish.types: @dataclass(kw_only=True) class SubagentTaskNormalizeResponse()
 ish.types: @dataclass(kw_only=True) class SubagentTaskPrepareResponse()
 ish.types: @dataclass(kw_only=True) class SubagentTaskSchemaResponse()
 ish.types: @dataclass(kw_only=True) class SubagentTaskVirtualizationPlanResponse()
-ish.types: @dataclass(kw_only=True) class SubagentTaskVirtualizedReferenceResponse()
+ish.types: @dataclass(kw_only=True) class SubagentTaskVirtualizedReferenceResponse(_Open)
 ish.types: @dataclass(kw_only=True) class SubagentTool()
 ish.types: @dataclass(kw_only=True) class TagGroup()
 ish.types: @dataclass(kw_only=True) class TelemetryTags()
@@ -1566,10 +1567,10 @@ ish.types: @dataclass(kw_only=True) class ToolNamesValidateResponse()
 ish.types: @dataclass(kw_only=True) class ToolOpenaiToolResponse()
 ish.types: @dataclass(kw_only=True) class ToolOperationRequestResponse()
 ish.types: @dataclass(kw_only=True) class ToolOperationResultResponse()
-ish.types: @dataclass(kw_only=True) class ToolParameters()
+ish.types: @dataclass(kw_only=True) class ToolParameters(_Open)
 ish.types: @dataclass(kw_only=True) class ToolSchemaFromSignatureResponse()
 ish.types: @dataclass(kw_only=True) class TraceContextChildResponse()
-ish.types: @dataclass(kw_only=True) class TraceContextFormatResponse()
+ish.types: @dataclass(kw_only=True) class TraceContextFormatResponse(_Open)
 ish.types: @dataclass(kw_only=True) class TraceContextParseHeadersResponse()
 ish.types: @dataclass(kw_only=True) class TraceContextParseResponse()
 ish.types: @dataclass(kw_only=True) class TraceParent()
@@ -1593,16 +1594,16 @@ ish.types: @dataclass(kw_only=True) class WorkflowGraphCreateResponse()
 ish.types: @dataclass(kw_only=True) class WorkflowGraphRunResponse()
 ish.types: @dataclass(kw_only=True) class WorkflowGraphSetReducerResponse()
 ish.types: @dataclass(kw_only=True) class WorkflowGraphValidateResponse()
-ish.types: @dataclass(kw_only=True) class WorkflowPositionsCreateResponse()
-ish.types: @dataclass(kw_only=True) class WorkflowPositionsNextResponse()
+ish.types: @dataclass(kw_only=True) class WorkflowPositionsCreateResponse(_Open)
+ish.types: @dataclass(kw_only=True) class WorkflowPositionsNextResponse(_Open)
 ish.types: @dataclass(kw_only=True) class WorkflowReconcileClaimResponse()
-ish.types: @dataclass(kw_only=True) class WorkflowRejectResponse()
-ish.types: @dataclass(kw_only=True) class WorkflowRetryPolicyResponse()
-ish.types: @dataclass(kw_only=True) class WorkflowRunStepResponse()
+ish.types: @dataclass(kw_only=True) class WorkflowRejectResponse(_Open)
+ish.types: @dataclass(kw_only=True) class WorkflowRetryPolicyResponse(_Open)
+ish.types: @dataclass(kw_only=True) class WorkflowRunStepResponse(_Open)
 ish.types: @dataclass(kw_only=True) class WorkflowStepCacheKeyResponse()
-ish.types: @dataclass(kw_only=True) class WorkflowStepDecisionResponse()
+ish.types: @dataclass(kw_only=True) class WorkflowStepDecisionResponse(_Open)
 ish.types: @dataclass(kw_only=True) class WorkflowStepInputMatchesResponse()
-ish.types: @dataclass(kw_only=True) class WorkflowStepKeyResponse()
+ish.types: @dataclass(kw_only=True) class WorkflowStepKeyResponse(_Open)
 ish.types: @dataclass(kw_only=True) class WorkflowSummary()
 ish.types: __all__ A2aClearRequest
 ish.types: __all__ A2aClearResponse
@@ -2988,7 +2989,6 @@ ish.types: class DataPolicyPayloadLengthRequest(TypedDict, total=False)
 ish.types: class DataPolicySanitizeNestedRequest(TypedDict, total=False)
 ish.types: class DataPolicySanitizeRequest(TypedDict, total=False)
 ish.types: class DecisionQuestion(TypedDict, total=False)
-ish.types: class DelegationState(TypedDict, total=False)
 ish.types: class DocumentIndexCompareRequest(TypedDict, total=False)
 ish.types: class DocumentIndexCreateRequest(TypedDict, total=False)
 ish.types: class DocumentIndexInspectRequest(TypedDict, total=False)
@@ -3353,14 +3353,11 @@ ish.types: class WorkflowStepDecisionRequest(TypedDict, total=False)
 ish.types: class WorkflowStepInputMatchesRequest(TypedDict, total=False)
 ish.types: class WorkflowStepKeyRequest(TypedDict, total=False)
 ish.types: field A2aClearResponse.cleared: bool
-ish.types: field A2aClearResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field A2aCreateRequest.max_bytes: int
 ish.types: field A2aCreateRequest.max_messages: int
 ish.types: field A2aEndpointRegisterRequest.has_handler: bool
-ish.types: field A2aEndpointRegisterResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field A2aEndpointRegisterResponse.registered: bool
 ish.types: field A2aEndpointUnregisterRequest.name: str
-ish.types: field A2aEndpointUnregisterResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field A2aEndpointUnregisterResponse.removed: bool
 ish.types: field A2aHistoryRequest.correlation_id: str
 ish.types: field A2aHistoryRequest.limit: int
@@ -3385,13 +3382,12 @@ ish.types: field A2aMessageCreateResponse.message: A2aMessage
 ish.types: field A2aMessageInput.action: str
 ish.types: field A2aMessageInput.correlation_id: str | None
 ish.types: field A2aMessageInput.message_id: str
-ish.types: field A2aMessageInput.payload: Any | None
-ish.types: field A2aMessageInput.recipient: str | None
-ish.types: field A2aMessageInput.sender: str | None
+ish.types: field A2aMessageInput.payload: Any
+ish.types: field A2aMessageInput.recipient: str
+ish.types: field A2aMessageInput.sender: str
 ish.types: field A2aMessageInput.timestamp: float | None
 ish.types: field A2aMessageRouteRequest.message: A2aMessageInput
 ish.types: field A2aMessageRouteResponse.error: str | None = None
-ish.types: field A2aMessageRouteResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field A2aMessageRouteResponse.status: A2aDispatchStatus | None = None
 ish.types: field A2aMessageSendRequest.message: A2aMessageInput
 ish.types: field A2aMessageSendResponse.error: str | None = None
@@ -3405,7 +3401,6 @@ ish.types: field AbiSchemaResponse.abi_version: str
 ish.types: field AbiSchemaResponse.coverage: str | None = None
 ish.types: field AbiSchemaResponse.covered_operation_count: int | None = None
 ish.types: field AbiSchemaResponse.enforcement: str | None = None
-ish.types: field AbiSchemaResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field AbiSchemaResponse.operation: str | None = None
 ish.types: field AbiSchemaResponse.operations: Any | None = None
 ish.types: field AbiSchemaResponse.schema: Any | None = None
@@ -3428,7 +3423,6 @@ ish.types: field AcpCompleteTurnResponse.jsonrpc: str
 ish.types: field AcpCompleteTurnResponse.result: AcpTurnResult | None = None
 ish.types: field AcpError.code: int
 ish.types: field AcpError.data: Any | None = None
-ish.types: field AcpError.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field AcpError.message: str
 ish.types: field AcpHandleRpcRequest.request: str
 ish.types: field AcpHandleRpcResponse.id: Any
@@ -3440,11 +3434,10 @@ ish.types: field AcpServeRpcRequest.request: str
 ish.types: field AcpServeRpcResponse.response: Any
 ish.types: field AcpSessionStatusRequest.session_id: str
 ish.types: field AcpSessionStatusResponse.status: str | None = None
-ish.types: field AcpTurnResult.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field AcpTurnResult.response: Any | None = None
 ish.types: field AcpTurnResult.session_id: str | None = field(default=None, metadata={'key': 'sessionId'})
-ish.types: field ActionResult.content: str | None
-ish.types: field ActionResult.id: str | None
+ish.types: field ActionResult.content: str
+ish.types: field ActionResult.id: str
 ish.types: field AgentHostRunnerPrepareRequest.artifact_barrier: bool
 ish.types: field AgentHostRunnerPrepareRequest.config: Any
 ish.types: field AgentHostRunnerPrepareRequest.config_text: str
@@ -3513,7 +3506,7 @@ ish.types: field AgentRunRequest.context_window_tokens: int
 ish.types: field AgentRunRequest.cost_rate_provenance: CostRateProvenance
 ish.types: field AgentRunRequest.data_plane_policy: Any
 ish.types: field AgentRunRequest.data_policy: DataPolicy
-ish.types: field AgentRunRequest.delegation: DelegationState
+ish.types: field AgentRunRequest.delegation: Any
 ish.types: field AgentRunRequest.draft_model_handler: Callable[..., ModelResponse]
 ish.types: field AgentRunRequest.enable_circuit_breaker: bool
 ish.types: field AgentRunRequest.event_bus: EventBus
@@ -3590,7 +3583,6 @@ ish.types: field AgentRunResponse.cost_estimate_complete: bool
 ish.types: field AgentRunResponse.cost_is_estimate: bool | None = None
 ish.types: field AgentRunResponse.data: Any | None = None
 ish.types: field AgentRunResponse.duration_ms: float
-ish.types: field AgentRunResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field AgentRunResponse.history: list[ChatMessage]
 ish.types: field AgentRunResponse.model_usages: list[ModelUsage] | None = None
 ish.types: field AgentRunResponse.prompt_tokens: int
@@ -3622,7 +3614,6 @@ ish.types: field AgentStreamResultResponse.cost_estimate_complete: bool
 ish.types: field AgentStreamResultResponse.cost_is_estimate: bool | None = None
 ish.types: field AgentStreamResultResponse.data: Any | None = None
 ish.types: field AgentStreamResultResponse.duration_ms: float
-ish.types: field AgentStreamResultResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field AgentStreamResultResponse.history: list[ChatMessage]
 ish.types: field AgentStreamResultResponse.model_usages: list[ModelUsage] | None = None
 ish.types: field AgentStreamResultResponse.prompt_tokens: int
@@ -3696,7 +3687,6 @@ ish.types: field ApprovalResumeFinishRequest.status: Any
 ish.types: field ApprovalResumeFinishResponse.finished: bool
 ish.types: field ApprovalResumeHistoryRequest.actions: list[PendingAction]
 ish.types: field ApprovalResumeHistoryRequest.warning: str
-ish.types: field ApprovalResumeHistoryResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field ApprovalResumeHistoryResponse.history: list[ChatMessage]
 ish.types: field ApprovalResumeInspectRequest.base_dir: str
 ish.types: field ApprovalResumeInspectRequest.on_drift: Any
@@ -3755,7 +3745,6 @@ ish.types: field ApprovalResumeSessionSettleRequest.next_snapshot_id: str
 ish.types: field ApprovalResumeSessionSettleRequest.previous_snapshot_id: str
 ish.types: field ApprovalResumeSessionSettleRequest.source_data: Any
 ish.types: field ApprovalResumeSessionSettleRequest.trace_id: str
-ish.types: field ApprovalResumeSessionSettleResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field ApprovalResumeSessionSettleResponse.settled: bool
 ish.types: field ApprovalResumeSessionSettleResponse.snapshot_id: str | None = None
 ish.types: field ApprovalResumeSessionSettleResponse.status: str | None = None
@@ -3775,18 +3764,15 @@ ish.types: field ApprovalResumeSettleRequest.previous_snapshot_id: str
 ish.types: field ApprovalResumeSettleRequest.snapshot_id: str
 ish.types: field ApprovalResumeSettleRequest.source_data: Any
 ish.types: field ApprovalResumeSettleRequest.trace_id: str
-ish.types: field ApprovalResumeSettleResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field ApprovalResumeSettleResponse.settled: bool
 ish.types: field ApprovalResumeSettleResponse.snapshot_id: str | None = None
 ish.types: field ApprovalResumeSettleResponse.status: str | None = None
 ish.types: field ApprovalSnapshotPrepareRequest.action: ToolInvocation
 ish.types: field ApprovalSnapshotPrepareRequest.history: list[ChatMessage]
 ish.types: field ApprovalSnapshotPrepareRequest.snapshot_id: str
-ish.types: field ApprovalSnapshotPrepareResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field AsyncFleetCancelRequest.job_id: str
 ish.types: field AsyncFleetCancelResponse.action: JobAction
 ish.types: field AsyncFleetCancelResponse.cancel_callback: bool | None = None
-ish.types: field AsyncFleetCancelResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field AsyncFleetCancelResponse.job: Any | None = None
 ish.types: field AsyncFleetCancelResponse.text: str
 ish.types: field AsyncFleetCloseResponse.cancelled: int
@@ -3808,13 +3794,11 @@ ish.types: field AsyncFleetToolActionRequest.arguments: Any
 ish.types: field AsyncFleetToolActionRequest.tool_name: str
 ish.types: field AsyncFleetToolActionResponse.action: JobAction
 ish.types: field AsyncFleetToolActionResponse.cancel_callback: bool | None = None
-ish.types: field AsyncFleetToolActionResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field AsyncFleetToolActionResponse.job: Any | None = None
 ish.types: field AsyncFleetToolActionResponse.text: str
 ish.types: field AsyncFleetToolDefinitionsResponse.tools: list[OperationToolDescriptor]
 ish.types: field AsyncJob.completed_at: float | None = None
 ish.types: field AsyncJob.error: str | None = None
-ish.types: field AsyncJob.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field AsyncJob.job_id: str
 ish.types: field AsyncJob.prompt: str
 ish.types: field AsyncJob.result: str | None = None
@@ -3844,24 +3828,19 @@ ish.types: field AsyncJobsCallbackResultResponse.updated: bool
 ish.types: field AsyncJobsCancelClaimedRequest.claim_token: str
 ish.types: field AsyncJobsCancelClaimedRequest.job_id: str
 ish.types: field AsyncJobsCancelClaimedRequest.worker_id: str
-ish.types: field AsyncJobsCancelClaimedResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field AsyncJobsCancelClaimedResponse.job: Any
 ish.types: field AsyncJobsCancelRequest.job_id: str
-ish.types: field AsyncJobsCancelResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field AsyncJobsCancelResponse.job: AsyncJob | None = None
 ish.types: field AsyncJobsClaimRequest.lease_seconds: float
 ish.types: field AsyncJobsClaimRequest.worker_id: str
-ish.types: field AsyncJobsClaimResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field AsyncJobsClaimResponse.job: Any | None = None
 ish.types: field AsyncJobsCompleteClaimedRequest.claim_token: str
 ish.types: field AsyncJobsCompleteClaimedRequest.job_id: str
 ish.types: field AsyncJobsCompleteClaimedRequest.result: str
 ish.types: field AsyncJobsCompleteClaimedRequest.worker_id: str
-ish.types: field AsyncJobsCompleteClaimedResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field AsyncJobsCompleteClaimedResponse.job: Any
 ish.types: field AsyncJobsCompleteRequest.job_id: str
 ish.types: field AsyncJobsCompleteRequest.result: str
-ish.types: field AsyncJobsCompleteResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field AsyncJobsCompleteResponse.job: AsyncJob | None = None
 ish.types: field AsyncJobsCreateRequest.db_path: str
 ish.types: field AsyncJobsCreateRequest.sqlite_synchronous: str
@@ -3870,20 +3849,15 @@ ish.types: field AsyncJobsFailClaimedRequest.claim_token: str
 ish.types: field AsyncJobsFailClaimedRequest.error: str
 ish.types: field AsyncJobsFailClaimedRequest.job_id: str
 ish.types: field AsyncJobsFailClaimedRequest.worker_id: str
-ish.types: field AsyncJobsFailClaimedResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field AsyncJobsFailClaimedResponse.job: Any
 ish.types: field AsyncJobsFailRequest.error: str
 ish.types: field AsyncJobsFailRequest.job_id: str
-ish.types: field AsyncJobsFailResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field AsyncJobsFailResponse.job: AsyncJob | None = None
 ish.types: field AsyncJobsGetRequest.job_id: str
-ish.types: field AsyncJobsGetResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field AsyncJobsGetResponse.job: AsyncJob | None = None
 ish.types: field AsyncJobsLaunchRequest.prompt: str
 ish.types: field AsyncJobsLaunchRequest.subagent_name: str
-ish.types: field AsyncJobsLaunchResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field AsyncJobsLaunchResponse.job: AsyncJob | None = None
-ish.types: field AsyncJobsListResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field AsyncJobsListResponse.jobs: list[AsyncJob]
 ish.types: field AsyncJobsOpenFleetRequest.db_path: str
 ish.types: field AsyncJobsOpenFleetRequest.max_concurrency: int
@@ -3892,18 +3866,15 @@ ish.types: field AsyncJobsOpenFleetResponse.max_concurrency: int | None = None
 ish.types: field AsyncJobsReconcileRequest.detail: str
 ish.types: field AsyncJobsReconcileRequest.job_id: str
 ish.types: field AsyncJobsReconcileRequest.outcome: TerminalStatus
-ish.types: field AsyncJobsReconcileResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field AsyncJobsReconcileResponse.job: AsyncJob | None = None
 ish.types: field AsyncJobsReleaseRequest.claim_token: str
 ish.types: field AsyncJobsReleaseRequest.job_id: str
 ish.types: field AsyncJobsReleaseRequest.worker_id: str
-ish.types: field AsyncJobsReleaseResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field AsyncJobsReleaseResponse.released: bool
 ish.types: field AsyncJobsRenewRequest.claim_token: str
 ish.types: field AsyncJobsRenewRequest.job_id: str
 ish.types: field AsyncJobsRenewRequest.lease_seconds: float
 ish.types: field AsyncJobsRenewRequest.worker_id: str
-ish.types: field AsyncJobsRenewResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field AsyncJobsRenewResponse.job: Any
 ish.types: field AsyncJobsToolActionRequest.arguments: Any
 ish.types: field AsyncJobsToolActionRequest.subagents: list[str]
@@ -3916,11 +3887,9 @@ ish.types: field AsyncJobsUpdateClaimedRequest.claim_token: str
 ish.types: field AsyncJobsUpdateClaimedRequest.job_id: str
 ish.types: field AsyncJobsUpdateClaimedRequest.message: str
 ish.types: field AsyncJobsUpdateClaimedRequest.worker_id: str
-ish.types: field AsyncJobsUpdateClaimedResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field AsyncJobsUpdateClaimedResponse.job: Any
 ish.types: field AsyncJobsUpdateRequest.job_id: str
 ish.types: field AsyncJobsUpdateRequest.message: str
-ish.types: field AsyncJobsUpdateResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field AsyncJobsUpdateResponse.job: AsyncJob | None = None
 ish.types: field BlobMetadata.filename: str | None = None
 ish.types: field BlobMetadata.mime_type: str
@@ -3959,7 +3928,6 @@ ish.types: field CacheableBlock.text: str
 ish.types: field CacheableBlock.type: str
 ish.types: field CallWithHandlersRequest.operation: HandlerOperation
 ish.types: field CallWithHandlersRequest.payload: Any
-ish.types: field CallWithHandlersResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field CallbackPlan.callback_id: str
 ish.types: field CallbackPlan.handler_label: str
 ish.types: field CaseCapture.id: Required[str]
@@ -3981,15 +3949,15 @@ ish.types: field ChatMessage.name: str | None
 ish.types: field ChatMessage.role: Required[str]
 ish.types: field ChatMessage.tool_call_id: str | None
 ish.types: field ChatMessage.tool_calls: list[ToolCall] | None
-ish.types: field ConditionAll.all: list[Condition] | None
-ish.types: field ConditionAny.any: list[Condition] | None
-ish.types: field ConditionCompare.op: CompareOperator | None
-ish.types: field ConditionCompare.path: str | None
-ish.types: field ConditionCompare.value: Any | None
-ish.types: field ConditionUnary.op: UnaryOperator | None
-ish.types: field ConditionUnary.path: str | None
-ish.types: field ConditionalBranch.to: str | None
-ish.types: field ConditionalBranch.when: Condition | None
+ish.types: field ConditionAll.all: list[Condition]
+ish.types: field ConditionAny.any: list[Condition]
+ish.types: field ConditionCompare.op: CompareOperator
+ish.types: field ConditionCompare.path: str
+ish.types: field ConditionCompare.value: Any
+ish.types: field ConditionUnary.op: UnaryOperator
+ish.types: field ConditionUnary.path: str
+ish.types: field ConditionalBranch.to: str
+ish.types: field ConditionalBranch.when: Condition
 ish.types: field ConditionalEdges.branches: list[ConditionalBranch]
 ish.types: field ConditionalEdges.default: str
 ish.types: field ContextAgentToolsRequest.agent_name: str
@@ -4001,16 +3969,14 @@ ish.types: field ContextAgentToolsResponse.tools: list[OperationToolDescriptor]
 ish.types: field ContextAppendRequest.author: str
 ish.types: field ContextAppendRequest.expected_rev: int
 ish.types: field ContextAppendResponse.revision: int
-ish.types: field ContextBinding.key: str | None
-ish.types: field ContextBinding.value: str | None
+ish.types: field ContextBinding.key: str
+ish.types: field ContextBinding.value: str
 ish.types: field ContextBlackboardActionRequest.action: BlackboardAction
 ish.types: field ContextBlackboardActionRequest.agent_name: str
 ish.types: field ContextBlackboardActionResponse.output: str
 ish.types: field ContextCheckStoragePathRequest.storage_dir: str
-ish.types: field ContextCheckStoragePathResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field ContextCheckStoragePathResponse.path: str
 ish.types: field ContextClearResponse.cleared: Any
-ish.types: field ContextClearResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field ContextCompactMessagesRequest.keep_first: int
 ish.types: field ContextCompactMessagesRequest.keep_last: int
 ish.types: field ContextCompactMessagesRequest.max_messages: int
@@ -4034,7 +4000,6 @@ ish.types: field ContextDeleteResponse.revision: int | None = None
 ish.types: field ContextDocumentCompareRequest.limit_each: int
 ish.types: field ContextDocumentCompareResponse.output: str
 ish.types: field ContextDocumentInspectRequest.key: str
-ish.types: field ContextDocumentInspectResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field ContextDocumentInspectResponse.output: str
 ish.types: field ContextDocumentReadRequest.end_line: int
 ish.types: field ContextDocumentReadRequest.full: bool
@@ -4044,7 +4009,6 @@ ish.types: field ContextDocumentReadResponse.output: str
 ish.types: field ContextDocumentSearchRequest.limit: int
 ish.types: field ContextDocumentSearchResponse.output: str
 ish.types: field ContextDocumentStatsRequest.key: str
-ish.types: field ContextDocumentStatsResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field ContextDocumentStatsResponse.format: str
 ish.types: field ContextDocumentStatsResponse.full_read_calls: int
 ish.types: field ContextDocumentStatsResponse.full_read_characters: int
@@ -4086,7 +4050,6 @@ ish.types: field ContextOffloadOutputRequest.max_bytes: int
 ish.types: field ContextOffloadOutputRequest.output: str
 ish.types: field ContextOffloadOutputRequest.preview_chars: int
 ish.types: field ContextOffloadOutputRequest.span_id: str
-ish.types: field ContextOffloadOutputResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field ContextOffloadOutputResponse.offloaded: str | None = None
 ish.types: field ContextPatchRequest.author: str
 ish.types: field ContextPatchRequest.expected_rev: int
@@ -4179,37 +4142,27 @@ ish.types: field CryptoSha256Response.hash_algorithm: str | None = None
 ish.types: field CryptoSha256Response.payload_bytes: int | None = None
 ish.types: field CryptoSha256Response.sha256: str
 ish.types: field CycleDetectorBeforeToolRequest.action: str
-ish.types: field CycleDetectorBeforeToolResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field CycleDetectorCreateRequest.max_repeated_calls: int
 ish.types: field CycleDetectorCreateRequest.window_size: int
-ish.types: field CycleDetectorCreateResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field CycleDetectorHistoryResponse.cycles: list[CycleRecord]
-ish.types: field CycleDetectorHistoryResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field CycleDetectorRecordRequest.payload: Any
 ish.types: field CycleDetectorRecordResponse.cycle: bool
-ish.types: field CycleDetectorRecordResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field CycleDetectorRecordResponse.record: CycleRecord | None = None
 ish.types: field CycleDetectorRecordResponse.repeated_calls: int
 ish.types: field CycleRecord.count: int
-ish.types: field CycleRecord.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field CycleRecord.payload: Any
 ish.types: field CycleRecord.timestamp: float
 ish.types: field CycleRecord.tool_name: str
 ish.types: field DataBlobCacheStatsResponse.cache_capacity_bytes: int
 ish.types: field DataBlobCacheStatsResponse.cached_bytes: int
-ish.types: field DataBlobCacheStatsResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field DataBlobClearCacheResponse.cleared: bool
 ish.types: field DataBlobClearResponse.cleared: bool
-ish.types: field DataBlobClearResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field DataBlobContainsRequest.reference: str
 ish.types: field DataBlobContainsResponse.contains: bool
-ish.types: field DataBlobContainsResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field DataBlobCreateRequest.cache_capacity_bytes: int
 ish.types: field DataBlobCreateRequest.directory: str
-ish.types: field DataBlobCreateResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field DataBlobDeleteRequest.reference: str
 ish.types: field DataBlobDeleteResponse.deleted: bool
-ish.types: field DataBlobDeleteResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field DataBlobGetRequest.reference: str
 ish.types: field DataBlobGetResponse.data: bytes
 ish.types: field DataBlobGetResponse.text: str | None = None
@@ -4217,7 +4170,6 @@ ish.types: field DataBlobLenResponse.len: int
 ish.types: field DataBlobMetadataRequest.reference: str
 ish.types: field DataBlobMetadataResponse.metadata: BlobMetadata | None = None
 ish.types: field DataBlobPathRequest.reference: str
-ish.types: field DataBlobPathResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field DataBlobPathResponse.path: str
 ish.types: field DataBlobStoreRequest.data: bytes
 ish.types: field DataBlobStoreRequest.filename: str
@@ -4225,23 +4177,18 @@ ish.types: field DataBlobStoreRequest.mime_type: str
 ish.types: field DataBlobStoreResponse.metadata: BlobMetadata | None = None
 ish.types: field DataBlobStoreResponse.reference: str
 ish.types: field DataObjectClearResponse.cleared: bool
-ish.types: field DataObjectClearResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field DataObjectContainsRequest.reference: str
 ish.types: field DataObjectContainsResponse.contains: bool
-ish.types: field DataObjectContainsResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field DataObjectCreateRequest.capacity_bytes: int
 ish.types: field DataObjectCreateResponse.capacity_bytes: int
 ish.types: field DataObjectDeleteRequest.reference: str
 ish.types: field DataObjectDeleteResponse.deleted: bool
 ish.types: field DataObjectGetRequest.reference: str
 ish.types: field DataObjectGetResponse.data: bytes | None = None
-ish.types: field DataObjectGetResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field DataObjectGetResponse.text: str | None = None
 ish.types: field DataObjectGetStrRequest.reference: str
-ish.types: field DataObjectGetStrResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field DataObjectGetStrResponse.text: str | None = None
 ish.types: field DataObjectLenResponse.count: int
-ish.types: field DataObjectLenResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field DataObjectStoreRequest.data: bytes
 ish.types: field DataObjectStoreResponse.reference: str
 ish.types: field DataPolicyCheckRequest.agent_name: str
@@ -4282,17 +4229,16 @@ ish.types: field DataPolicySanitizeRequest.payload: str
 ish.types: field DataPolicySanitizeResponse.sanitized: str
 ish.types: field DecisionAnswer.answer: Any
 ish.types: field DecisionAnswer.confidence: float | None = None
-ish.types: field DecisionAnswer.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field DecisionAnswer.name: str
 ish.types: field DecisionAnswer.probabilities: Any | None = None
 ish.types: field DecisionQuestion.choices: list[str]
-ish.types: field DecisionQuestion.instructions: str | None
+ish.types: field DecisionQuestion.instructions: str
 ish.types: field DecisionQuestion.levels: list[str]
-ish.types: field DecisionQuestion.name: str | None
-ish.types: field DecisionQuestion.type: QuestionType | None
-ish.types: field DelegationState.chain: Required[list[str]]
-ish.types: field DelegationState.depth: Required[int]
-ish.types: field DelegationState.max_depth: int | None
+ish.types: field DecisionQuestion.name: str
+ish.types: field DecisionQuestion.type: QuestionType
+ish.types: field DelegationState.chain: list[str]
+ish.types: field DelegationState.depth: int
+ish.types: field DelegationState.max_depth: int | None = None
 ish.types: field DeliveryGap.first_missing_sequence: int
 ish.types: field DeliveryGap.gap_count: int
 ish.types: field DeliveryGap.last_missing_sequence: int
@@ -4303,28 +4249,22 @@ ish.types: field Diagnostic.message: str
 ish.types: field Diagnostic.operation: str
 ish.types: field Diagnostic.timestamp: float
 ish.types: field DocumentIndexCompareRequest.limit_each: int
-ish.types: field DocumentIndexCompareResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field DocumentIndexCompareResponse.output: str
 ish.types: field DocumentIndexCreateRequest.format_hint: str
 ish.types: field DocumentIndexCreateRequest.full_read_chars: int
 ish.types: field DocumentIndexCreateRequest.max_output_chars: int
 ish.types: field DocumentIndexCreateRequest.max_read_lines: int
-ish.types: field DocumentIndexCreateResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field DocumentIndexCreateResponse.full_read_chars: int
 ish.types: field DocumentIndexCreateResponse.max_output_chars: int
 ish.types: field DocumentIndexCreateResponse.max_read_lines: int
-ish.types: field DocumentIndexInspectResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field DocumentIndexInspectResponse.output: str
 ish.types: field DocumentIndexReadRequest.end_line: Any
 ish.types: field DocumentIndexReadRequest.full: bool
 ish.types: field DocumentIndexReadRequest.path: str
 ish.types: field DocumentIndexReadRequest.start_line: int
-ish.types: field DocumentIndexReadResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field DocumentIndexReadResponse.output: str
 ish.types: field DocumentIndexSearchRequest.limit: int
-ish.types: field DocumentIndexSearchResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field DocumentIndexSearchResponse.output: str
-ish.types: field DocumentIndexStatsResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field DocumentIndexStatsResponse.format: str
 ish.types: field DocumentIndexStatsResponse.full_read_calls: int
 ish.types: field DocumentIndexStatsResponse.full_read_characters: int
@@ -4336,7 +4276,7 @@ ish.types: field DocumentIndexStatsResponse.search_calls: int
 ish.types: field DocumentIndexStatsResponse.search_no_hits: int
 ish.types: field DocumentIndexStatsResponse.source_characters: int
 ish.types: field DocumentQuery.label: str
-ish.types: field DocumentQuery.query: str | None
+ish.types: field DocumentQuery.query: str
 ish.types: field DurableStepOptions.backoff_factor: float | None = None
 ish.types: field DurableStepOptions.backoff_seconds: float | None = None
 ish.types: field DurableStepOptions.base_payload: Any | None = None
@@ -4433,7 +4373,6 @@ ish.types: field EvalCaseResponse.cost_usd: float | None = None
 ish.types: field EvalCaseResponse.duration_ms: float | None = None
 ish.types: field EvalCaseResponse.execution_error: str | None = None
 ish.types: field EvalCaseResponse.expected: Any | None = None
-ish.types: field EvalCaseResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field EvalCaseResponse.failure_reasons: list[str] | None = None
 ish.types: field EvalCaseResponse.observed: Any | None = None
 ish.types: field EvalCaseResponse.output: str | None = None
@@ -4494,7 +4433,6 @@ ish.types: field EvalRunFinishRequest.capture_inputs: bool
 ish.types: field EvalRunFinishRequest.persistence: Persistence
 ish.types: field EvalRunFinishRequest.run_id: str
 ish.types: field EvalRunFinishRequest.status: TerminalStatus
-ish.types: field EvalRunFinishResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field EvalRunFinishResponse.finished: bool
 ish.types: field EvalRunFinishResponse.released: bool | None = None
 ish.types: field EvalRunFinishResponse.result: EvalSuiteResult | None = None
@@ -4510,14 +4448,12 @@ ish.types: field EvalRunPrepareRequest.claimed_at: float
 ish.types: field EvalRunPrepareRequest.concurrency: int
 ish.types: field EvalRunPrepareRequest.persistence: Persistence
 ish.types: field EvalRunPrepareRequest.run_id: str
-ish.types: field EvalRunPrepareRequest.scheduler: bool
-ish.types: field EvalRunPrepareResponse.assignments: list[RunAssignment] | None = None
+ish.types: field EvalRunPrepareResponse.assignments: list[RunAssignment]
 ish.types: field EvalRunPrepareResponse.capture_artifact: bool
 ish.types: field EvalRunPrepareResponse.capture_inputs: bool
 ish.types: field EvalRunPrepareResponse.cases: list[EvalCase]
 ish.types: field EvalRunPrepareResponse.claimed: bool
 ish.types: field EvalRunPrepareResponse.concurrency: int
-ish.types: field EvalRunPrepareResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field EvalRunPrepareResponse.run_id: str | None = None
 ish.types: field EvalRunRecordCaseRequest.assignment_id: str
 ish.types: field EvalRunRecordCaseRequest.case: Any
@@ -4526,7 +4462,6 @@ ish.types: field EvalRunRecordCaseRequest.start_timer: bool
 ish.types: field EvalRunRecordCaseRequest.timer_handle: str
 ish.types: field EvalRunRecordCaseResponse.capture: CaseCapture | None = None
 ish.types: field EvalRunRecordCaseResponse.completed: bool | None = None
-ish.types: field EvalRunRecordCaseResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field EvalRunRecordCaseResponse.id: str | None = None
 ish.types: field EvalRunRecordCaseResponse.next_assignment: Any | None = None
 ish.types: field EvalRunRecordCaseResponse.result: EvalResult | None = None
@@ -4583,7 +4518,7 @@ ish.types: field EvalSuiteResult.total_cost_usd: float
 ish.types: field EvalSuiteResult.total_tokens: int
 ish.types: field EvalValidateCasesRequest.cases: list[Any]
 ish.types: field EvalValidateCasesResponse.cases: list[EvalArtifactCase]
-ish.types: field EventDraft.payload: Any | None
+ish.types: field EventDraft.payload: Any
 ish.types: field EventDraft.payload_text: str | None
 ish.types: field EventDraft.topic: str | None
 ish.types: field EventsAgentToolsRequest.agent_name: str
@@ -4601,7 +4536,6 @@ ish.types: field EventsCallbackUnregisterRequest.registration_id: str
 ish.types: field EventsCallbackUnregisterResponse.unregistered: bool
 ish.types: field EventsClearFailuresResponse.cleared: bool
 ish.types: field EventsClearHistoryResponse.cleared: bool
-ish.types: field EventsClearHistoryResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field EventsCreateRequest.diagnostic_capacity: int
 ish.types: field EventsCreateRequest.grammar: str
 ish.types: field EventsCreateRequest.subscription_buffer: int
@@ -4642,7 +4576,6 @@ ish.types: field EventsMailboxTelemetryTagsRequest.status: str
 ish.types: field EventsMailboxTelemetryTagsResponse.tags: TelemetryTags
 ish.types: field EventsMatchesTopicRequest.pattern: str
 ish.types: field EventsMatchesTopicRequest.topic: str
-ish.types: field EventsMatchesTopicResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field EventsMatchesTopicResponse.matches: bool
 ish.types: field EventsPollRequest.limit: int
 ish.types: field EventsPollRequest.wait_ms: int
@@ -4658,7 +4591,7 @@ ish.types: field EventsPublishResponse.event: BusEvent
 ish.types: field EventsRecordFailureRequest.failure: Any
 ish.types: field EventsRecordFailureResponse.recorded: bool
 ish.types: field EventsSubscribeRequest.pattern: str
-ish.types: field EventsSubscribeResponse.subscription: str | None = None
+ish.types: field EventsSubscribeResponse.subscription: str
 ish.types: field EventsToolActionRequest.agent_name: str
 ish.types: field EventsToolActionRequest.arguments: Any
 ish.types: field EventsToolActionRequest.name: str
@@ -4699,18 +4632,15 @@ ish.types: field GrepMatch.line_text: str
 ish.types: field GuardrailCheckAllRequest.stage: GuardrailStage
 ish.types: field GuardrailCheckAllResponse.violation: StageViolation | None = None
 ish.types: field GuardrailCheckRequest.payload: str
-ish.types: field GuardrailCheckResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field GuardrailCheckResponse.violation: GuardrailViolation | None = None
 ish.types: field GuardrailCreateRequest.blocked_keywords: list[str]
 ish.types: field GuardrailCreateRequest.denied_commands: list[str]
-ish.types: field GuardrailCreateResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field GuardrailRules.blocked_keywords: list[str]
 ish.types: field GuardrailRules.denied_commands: list[str]
 ish.types: field GuardrailSet.input: list[GuardrailRules]
 ish.types: field GuardrailSet.output: list[GuardrailRules]
 ish.types: field GuardrailSet.tool_input: list[GuardrailRules]
 ish.types: field GuardrailSet.tool_output: list[GuardrailRules]
-ish.types: field GuardrailViolation.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field GuardrailViolation.message: str
 ish.types: field GuardrailViolation.type: GuardrailErrorType
 ish.types: field HandleCloseResponse.closed: bool
@@ -4718,8 +4648,9 @@ ish.types: field HostCallbackOpenRequest.handler: str
 ish.types: field HostCallbackOpenRequest.owner: str
 ish.types: field HostCallbackOpenResponse.handler: str
 ish.types: field HostCallbackOpenResponse.owner: str
+ish.types: field HostContextStore.handle: str
 ish.types: field HostContextStore.storage_dir: str | None
-ish.types: field HostDescription.ambient_delegation: Any | None
+ish.types: field HostDescription.ambient_delegation: Any
 ish.types: field HostDescription.context: HostContextStore | None
 ish.types: field HostDescription.model_arguments: list[HostModelArgument] | None
 ish.types: field HostDescription.model_provider_options: Any | None
@@ -4731,15 +4662,15 @@ ish.types: field HostDurableStepOptions.position: int | None = None
 ish.types: field HostDurableStepOptions.requires_approval: bool | None = None
 ish.types: field HostDurableStepOptions.retries: int | None = None
 ish.types: field HostDurableStepOptions.step_key: str | None = None
-ish.types: field HostEntry.key: str | None
-ish.types: field HostEntry.text: str | None
+ish.types: field HostEntry.key: str
+ish.types: field HostEntry.text: str
 ish.types: field HostEntryPreview.key: str
 ish.types: field HostEntryPreview.preview: str
 ish.types: field HostHandlersAddRequest.names: list[str]
 ish.types: field HostHandlersAddRequest.table: list[str]
 ish.types: field HostHandlersAddResponse.table: list[str]
 ish.types: field HostModelArgument.config: bool | None
-ish.types: field HostModelArgument.field: str | None
+ish.types: field HostModelArgument.field: str
 ish.types: field HostModelArgument.host_provider: bool | None
 ish.types: field HostModelRequest.messages: list[ChatMessage]
 ish.types: field HostModelRequest.options: Any
@@ -4777,7 +4708,7 @@ ish.types: field HostPrimitive.descriptor: Any | None
 ish.types: field HostPrimitive.function_name: str | None
 ish.types: field HostPrimitive.has_agent: bool | None
 ish.types: field HostPrimitive.has_executor: bool | None
-ish.types: field HostPrimitive.kind: HostPrimitiveKind | None
+ish.types: field HostPrimitive.kind: HostPrimitiveKind
 ish.types: field HostPrimitive.name: str | None
 ish.types: field HostStateRequireRequest.name: str
 ish.types: field HostStateRequireRequest.state: HostState
@@ -4851,10 +4782,9 @@ ish.types: field HttpServerStopResponse.stopped: bool
 ish.types: field IdGenerateRequest.hex_chars: int
 ish.types: field IdGenerateRequest.prefix: str
 ish.types: field IdGenerateResponse.id: str
-ish.types: field IdentifiedToolInvocation.arguments: Any | None
-ish.types: field IdentifiedToolInvocation.id: str | None
-ish.types: field IdentifiedToolInvocation.name: str | None
-ish.types: field JsonlCase.extra: dict[str, Any] = field(default_factory=dict)
+ish.types: field IdentifiedToolInvocation.arguments: Any
+ish.types: field IdentifiedToolInvocation.id: str
+ish.types: field IdentifiedToolInvocation.name: str
 ish.types: field JsonlCase.input: str
 ish.types: field LifecycleContext.duration_ms: float | None = None
 ish.types: field LifecycleContext.ended_at_unix_ms: int | None = None
@@ -4870,7 +4800,8 @@ ish.types: field LifecycleContext.started_at_unix_ms: int
 ish.types: field LifecycleContext.trace_id: str
 ish.types: field LifecycleObserver.entity_types: list[ObservedEntityType] | None
 ish.types: field LifecycleObserver.events: list[ObservedEvent] | None
-ish.types: field LifecycleObserver.kind: ObserverKind | None
+ish.types: field LifecycleObserver.handle: str
+ish.types: field LifecycleObserver.kind: ObserverKind
 ish.types: field LifecycleRequest.chunk: str | None = None
 ish.types: field LifecycleRequest.context: LifecycleContext
 ish.types: field LifecycleRequest.event: LifecycleEvent
@@ -4905,10 +4836,8 @@ ish.types: field McpClientCatalogPageResponse.items: list[Any]
 ish.types: field McpClientCatalogPageResponse.next_cursor: str | None = None
 ish.types: field McpClientCatalogRequest.kind: CatalogKind
 ish.types: field McpClientCatalogRequest.result: Any
-ish.types: field McpClientCatalogResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field McpClientNotificationRequest.method: str
 ish.types: field McpClientNotificationRequest.params: Any
-ish.types: field McpClientNotificationResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field McpClientNotificationResponse.jsonrpc: str
 ish.types: field McpClientNotificationResponse.method: str | None = None
 ish.types: field McpClientNotificationResponse.params: Any
@@ -4926,18 +4855,16 @@ ish.types: field McpClientResultRequest.expected_id: Any
 ish.types: field McpClientResultRequest.response: Any
 ish.types: field McpClientRouteResponseRequest.response: Any
 ish.types: field McpClientRouteResponseResponse.error: str | None = None
-ish.types: field McpClientRouteResponseResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field McpClientRouteResponseResponse.id: Any
 ish.types: field McpClientRouteResponseResponse.result: Any | None = None
 ish.types: field McpClientToolTextRequest.result: Any
-ish.types: field McpClientToolTextResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field McpClientToolTextResponse.text: str | None = None
 ish.types: field McpClientToolsRequest.result: Any
 ish.types: field McpClientToolsResponse.tools: list[OperationToolDescriptor]
-ish.types: field McpResultAction.action: McpResultActionKind | None
-ish.types: field McpResultAction.arguments: Any | None
+ish.types: field McpResultAction.action: McpResultActionKind
+ish.types: field McpResultAction.arguments: Any
 ish.types: field McpResultAction.callback_id: str
-ish.types: field McpResultAction.id: Any | None
+ish.types: field McpResultAction.id: Any
 ish.types: field McpResultAction.modern: bool
 ish.types: field McpResultAction.name: str
 ish.types: field McpResultAction.output_schema: Any | None
@@ -4955,7 +4882,6 @@ ish.types: field McpServerCompleteResultRequest.resource_uri: str
 ish.types: field McpServerCompleteResultRequest.result: Any
 ish.types: field McpServerCompleteResultRequest.server_name: str
 ish.types: field McpServerCompleteResultRequest.server_version: str
-ish.types: field McpServerCompleteResultResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field McpServerCompleteToolRequest.id: Any
 ish.types: field McpServerCompleteToolRequest.is_error: bool
 ish.types: field McpServerCompleteToolRequest.modern: bool
@@ -4966,7 +4892,6 @@ ish.types: field McpServerCompleteToolRequest.text: str
 ish.types: field McpServerCompleteToolRequest.tool_error: McpToolError
 ish.types: field McpServerCompleteToolRequest.tool_result: Any
 ish.types: field McpServerCompleteToolRequest.tool_value: Any
-ish.types: field McpServerCompleteToolResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field McpServerConfigureRequest.catalog_page_size: int
 ish.types: field McpServerConfigureRequest.instructions: str
 ish.types: field McpServerConfigureRequest.server_name: str
@@ -4984,12 +4909,10 @@ ish.types: field McpServerDispatchRequest.resources: list[Any]
 ish.types: field McpServerDispatchRequest.server_name: str
 ish.types: field McpServerDispatchRequest.server_version: str
 ish.types: field McpServerDispatchRequest.tools: list[Any]
-ish.types: field McpServerDispatchResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field McpServerErrorRequest.code: int
 ish.types: field McpServerErrorRequest.failure_kind: McpFailureKind
 ish.types: field McpServerErrorRequest.id: Any
 ish.types: field McpServerErrorRequest.message: str
-ish.types: field McpServerErrorResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field McpServerHandleRequest.request: Any
 ish.types: field McpServerHandleResponse.response: Any | None = None
 ish.types: field McpServerRegisterRequest.descriptor: Any
@@ -4999,12 +4922,11 @@ ish.types: field McpServerRegisterResponse.added: bool
 ish.types: field McpServerRegisterResponse.handler: str
 ish.types: field McpServerServeStdioRequest.max_line_bytes: int
 ish.types: field McpServerServeStdioResponse.messages: int
-ish.types: field McpToolError.kind: Any | None
-ish.types: field McpToolError.message: str | None
+ish.types: field McpToolError.kind: Any
+ish.types: field McpToolError.message: str
 ish.types: field McpTransportAgentToolsResponse.tools: list[OperationToolDescriptor]
 ish.types: field McpTransportCallRequest.action: McpTransportAction
 ish.types: field McpTransportCallRequest.params: Any
-ish.types: field McpTransportCallResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field McpTransportCallToolRequest.arguments: Any
 ish.types: field McpTransportCallToolResponse.text: str
 ish.types: field McpTransportGetPromptRequest.arguments: dict[str, str]
@@ -5063,20 +4985,16 @@ ish.types: field MemorySearchResponse.prompt_block: str
 ish.types: field MemorySearchResponse.results: list[MemoryEntry]
 ish.types: field MemoryStoreRequest.scope: str
 ish.types: field MemoryStoreResponse.ok: bool
-ish.types: field MetricsCreateResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field MetricsObserverRequest.entity_types: list[ObservedEntityType]
 ish.types: field MetricsObserverRequest.events: list[ObservedEvent]
 ish.types: field MetricsObserverResponse.observer: LifecycleObserver
 ish.types: field MetricsOnLifecycleRequest.request: Any
 ish.types: field MetricsOnLifecycleResponse.recorded: bool
 ish.types: field MetricsRecordCallRequest.duration_ms: float
-ish.types: field MetricsRecordCallResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field MetricsRecordCallResponse.recorded: bool
-ish.types: field MetricsRecordErrorResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field MetricsRecordErrorResponse.recorded: bool
 ish.types: field MetricsSnapshotResponse.calls: Any
 ish.types: field MetricsSnapshotResponse.errors: int
-ish.types: field MetricsSnapshotResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field MetricsSnapshotResponse.total_duration_ms: float
 ish.types: field ModelArgumentCheckRequest.config: bool
 ish.types: field ModelArgumentCheckRequest.field: ModelArgumentField
@@ -5099,7 +5017,7 @@ ish.types: field ModelConfig.extra_headers: Any | None
 ish.types: field ModelConfig.max_output_tokens: int | None
 ish.types: field ModelConfig.name: str
 ish.types: field ModelConfig.prompt_cost_per_million_tokens: float | None
-ish.types: field ModelConfig.provider: Literal['openai_chat', 'openai_responses', 'anthropic', 'gemini'] | ProviderKind | None
+ish.types: field ModelConfig.provider: Literal['openai_chat', 'openai_responses', 'anthropic', 'gemini'] | ProviderKind
 ish.types: field ModelConfig.providers: list[ModelProvider]
 ish.types: field ModelConfig.reasoning_effort: str | None
 ish.types: field ModelConfig.retry_attempts: int | None
@@ -5148,7 +5066,6 @@ ish.types: field ModelDecideRequest.temperature: float
 ish.types: field ModelDecideRequest.timeout: float
 ish.types: field ModelDecideResponse.answers: list[DecisionAnswer]
 ish.types: field ModelDecideResponse.duration_ms: float
-ish.types: field ModelDecideResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field ModelDecideResponse.input_tokens: int
 ish.types: field ModelDecideResponse.model: str
 ish.types: field ModelDecideResponse.output_tokens: int
@@ -5162,7 +5079,6 @@ ish.types: field ModelGenerateResponse.cached_prompt_tokens: int | None = None
 ish.types: field ModelGenerateResponse.completion_tokens: int | None = None
 ish.types: field ModelGenerateResponse.content: str | None = None
 ish.types: field ModelGenerateResponse.estimated_cost_usd: float | None = None
-ish.types: field ModelGenerateResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field ModelGenerateResponse.latency_ms: float | None = None
 ish.types: field ModelGenerateResponse.model: str | None = None
 ish.types: field ModelGenerateResponse.prompt_tokens: int | None = None
@@ -5210,7 +5126,6 @@ ish.types: field ModelProviderNormalizeResponse.cached_prompt_cost_per_million_t
 ish.types: field ModelProviderNormalizeResponse.completion_cost_per_million_tokens: float | None = None
 ish.types: field ModelProviderNormalizeResponse.connect_timeout: float | None = None
 ish.types: field ModelProviderNormalizeResponse.defer_runtime_validation: bool | None = None
-ish.types: field ModelProviderNormalizeResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field ModelProviderNormalizeResponse.max_output_tokens: int | None = None
 ish.types: field ModelProviderNormalizeResponse.model: str
 ish.types: field ModelProviderNormalizeResponse.prompt_cost_per_million_tokens: float | None = None
@@ -5243,7 +5158,6 @@ ish.types: field ModelSupportsTemperatureRequest.model: str
 ish.types: field ModelSupportsTemperatureResponse.supported: bool
 ish.types: field ModelUsage.cost_rate_provenance: CostRateProvenance | None = None
 ish.types: field ModelUsage.estimated_cost_usd: float | None = None
-ish.types: field ModelUsage.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field OpenAiFunction.description: str | None = None
 ish.types: field OpenAiFunction.name: str
 ish.types: field OpenAiFunction.parameters: Any | None = None
@@ -5251,19 +5165,18 @@ ish.types: field OpenAiTool.function: OpenAiFunction
 ish.types: field OpenAiTool.type: str
 ish.types: field OperationResultTool.base_payload: Any | None
 ish.types: field OperationResultTool.name: str
-ish.types: field OperationResultTool.operation: str | None
+ish.types: field OperationResultTool.operation: str
 ish.types: field OperationResultTool.result_text_field: str | None
 ish.types: field OperationTool.arguments_field: str | None
 ish.types: field OperationTool.base_payload: Any | None
 ish.types: field OperationTool.name: str
-ish.types: field OperationTool.operation: str | None
+ish.types: field OperationTool.operation: str
 ish.types: field OperationTool.result_text_field: str | None
 ish.types: field OperationToolDescriptor.arguments_field: str | None = None
 ish.types: field OperationToolDescriptor.base_payload: Any | None = None
 ish.types: field OperationToolDescriptor.description: str
 ish.types: field OperationToolDescriptor.entity_type: str | None = None
 ish.types: field OperationToolDescriptor.exposed_to_model: bool | None = None
-ish.types: field OperationToolDescriptor.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field OperationToolDescriptor.input_schema: Any | None = field(default=None, metadata={'key': 'inputSchema'})
 ish.types: field OperationToolDescriptor.mutates: bool | None = None
 ish.types: field OperationToolDescriptor.name: str
@@ -5294,7 +5207,6 @@ ish.types: field OtelBuildSpanRequest.span_id: str
 ish.types: field OtelBuildSpanRequest.trace_id: str
 ish.types: field OtelBuildSpanResponse.attributes: list[SpanAttribute]
 ish.types: field OtelBuildSpanResponse.end_time_unix_nano: str = field(metadata={'key': 'endTimeUnixNano'})
-ish.types: field OtelBuildSpanResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field OtelBuildSpanResponse.kind: int
 ish.types: field OtelBuildSpanResponse.name: str
 ish.types: field OtelBuildSpanResponse.parent_span_id: str = field(metadata={'key': 'parentSpanId'})
@@ -5320,7 +5232,6 @@ ish.types: field OtelExporterCreateResponse.disabled: bool
 ish.types: field OtelExporterCreateResponse.endpoint: str
 ish.types: field OtelExporterCreateResponse.export_timeout: float
 ish.types: field OtelExporterCreateResponse.export_to_memory: bool
-ish.types: field OtelExporterCreateResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field OtelExporterCreateResponse.genai: bool
 ish.types: field OtelExporterCreateResponse.headers: dict[str, str]
 ish.types: field OtelExporterCreateResponse.preset: str | None = None
@@ -5339,10 +5250,8 @@ ish.types: field OtelExporterObserverRequest.entity_types: list[ObservedEntityTy
 ish.types: field OtelExporterObserverRequest.events: list[ObservedEvent]
 ish.types: field OtelExporterObserverResponse.observer: LifecycleObserver
 ish.types: field OtelExporterOnLifecycleRequest.request: Any
-ish.types: field OtelExporterOnLifecycleResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field OtelExporterOnLifecycleResponse.recorded: bool | None = None
 ish.types: field OtelExporterOnLifecycleResponse.spans: list[Any] | None = None
-ish.types: field OtelExporterSpansResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field OtelExporterSpansResponse.recorded: bool | None = None
 ish.types: field OtelExporterSpansResponse.spans: list[Any]
 ish.types: field OtelHexRequest.length: int
@@ -5376,13 +5285,12 @@ ish.types: field OtelResolveExporterResponse.endpoint: str
 ish.types: field OtelResolveExporterResponse.headers: dict[str, str]
 ish.types: field OtlpScalar.bool_value: bool | None = field(default=None, metadata={'key': 'boolValue'})
 ish.types: field OtlpScalar.double_value: float | None = field(default=None, metadata={'key': 'doubleValue'})
-ish.types: field OtlpScalar.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field OtlpScalar.int_value: str | None = field(default=None, metadata={'key': 'intValue'})
 ish.types: field OtlpScalar.string_value: str | None = field(default=None, metadata={'key': 'stringValue'})
 ish.types: field OutputExtractStructuredJsonRequest.content: str
 ish.types: field OutputExtractStructuredJsonResponse.value: Any
-ish.types: field PendingAction.id: str | None
-ish.types: field PendingAction.name: str | None
+ish.types: field PendingAction.id: str
+ish.types: field PendingAction.name: str
 ish.types: field PermissionRule.mode: str | None
 ish.types: field PermissionRule.operations: list[str] | None
 ish.types: field PermissionRule.paths: list[str] | None
@@ -5399,7 +5307,6 @@ ish.types: field PermissionsCheckResponse.source: str
 ish.types: field PermissionsCheckResponse.target_path: str
 ish.types: field PermissionsCheckToolCallRequest.input_payload: Any
 ish.types: field PermissionsCheckToolCallRequest.tool_name: str
-ish.types: field PermissionsCheckToolCallResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field PermissionsCreateRequest.default_mode: str
 ish.types: field PermissionsCreateRequest.rules: list[PermissionRule]
 ish.types: field PermissionsDescribeResponse.default_mode: str
@@ -5431,13 +5338,10 @@ ish.types: field PersistenceIntentClaimIrreversibleRequest.intent: SideEffectInt
 ish.types: field PersistenceIntentClaimIrreversibleResponse.claimed: bool
 ish.types: field PersistenceIntentClaimIrreversibleResponse.completed_result: Any | None = None
 ish.types: field PersistenceIntentGetByKeyRequest.idempotency_key: str
-ish.types: field PersistenceIntentGetByKeyResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field PersistenceIntentGetByKeyResponse.intent: StoredSideEffectIntent | None = None
 ish.types: field PersistenceIntentGetRequest.intent_id: str
-ish.types: field PersistenceIntentGetResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field PersistenceIntentGetResponse.intent: StoredSideEffectIntent | None = None
 ish.types: field PersistenceIntentSaveRequest.intent: SideEffectIntent
-ish.types: field PersistenceIntentSaveResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field PersistenceIntentSaveResponse.sequence: int
 ish.types: field PersistenceIntentUpdateRequest.error: str
 ish.types: field PersistenceIntentUpdateRequest.result: Any
@@ -5451,7 +5355,6 @@ ish.types: field PersistenceOpenConnectorRequest.scan_mode: bool
 ish.types: field PersistenceOpenConnectorRequest.workflow_adapter: bool
 ish.types: field PersistencePlanRunSpansRequest.history: list[ChatMessage]
 ish.types: field PersistencePlanRunSpansRequest.model_usages: list[Any]
-ish.types: field PersistencePlanRunSpansResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field PersistenceResolveRequest.capacity: int
 ish.types: field PersistenceResolveRequest.mode: WalMode
 ish.types: field PersistenceResolveRequest.overflow_policy: WalOverflowPolicy
@@ -5554,7 +5457,6 @@ ish.types: field PersistenceTelemetryResponse.cleared: bool | None = None
 ish.types: field PersistenceTelemetryResponse.configured: bool | None = None
 ish.types: field PersistenceTelemetryResponse.count: int | None = None
 ish.types: field PersistenceTelemetryResponse.diagnostics: list[Diagnostic] | None = None
-ish.types: field PersistenceTelemetryResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field PersistenceTelemetryResponse.p50: float | None = None
 ish.types: field PersistenceTelemetryResponse.p95: float | None = None
 ish.types: field PersistenceTelemetryResponse.p99: float | None = None
@@ -5634,7 +5536,6 @@ ish.types: field ResumeClaim.status: str
 ish.types: field ResumeClaim.updated_at: float
 ish.types: field RunAssignment.assignment_id: str
 ish.types: field RunAssignment.case: EvalCase
-ish.types: field RunAssignment.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field RunAssignment.index: int
 ish.types: field RunVerification.expected_artifacts: list[str]
 ish.types: field RunVerification.missing_artifacts: list[str]
@@ -5694,7 +5595,6 @@ ish.types: field SandboxAssessRequest.capabilities: Any
 ish.types: field SandboxAssessRequest.profile: Any
 ish.types: field SandboxAssessResponse.accepted: bool
 ish.types: field SandboxAssessResponse.backend: str | None = None
-ish.types: field SandboxAssessResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field SandboxAssessResponse.isolation_level: str
 ish.types: field SandboxAssessResponse.profile: Any
 ish.types: field SandboxAssessResponse.unsupported: list[str]
@@ -5754,7 +5654,6 @@ ish.types: field SandboxProcessFormatRequest.stdout: str
 ish.types: field SandboxProcessFormatRequest.style: str
 ish.types: field SandboxProcessFormatRequest.timed_out: bool
 ish.types: field SandboxProcessFormatRequest.timeout_seconds: float
-ish.types: field SandboxProcessFormatResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field SandboxProcessOptionsRequest.default_timeout: float
 ish.types: field SandboxProcessOptionsRequest.max_cpu_seconds: int
 ish.types: field SandboxProcessOptionsRequest.max_memory_bytes: int
@@ -5764,7 +5663,6 @@ ish.types: field SandboxProcessOptionsResponse.apply_memory_limit: bool
 ish.types: field SandboxProcessOptionsResponse.default_timeout: float
 ish.types: field SandboxProcessOptionsResponse.disable_cpu_limit: bool
 ish.types: field SandboxProcessOptionsResponse.disable_memory_limit: bool
-ish.types: field SandboxProcessOptionsResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field SandboxProcessOptionsResponse.max_cpu_seconds: int
 ish.types: field SandboxProcessOptionsResponse.max_memory_bytes: int
 ish.types: field SandboxProcessOptionsResponse.timeout_ms: int
@@ -5792,24 +5690,17 @@ ish.types: field SchemaMinifyRequest.schema: Any
 ish.types: field SchemaMinifyResponse.schema: Any
 ish.types: field SchemaProviderNormalizeRequest.minify: bool
 ish.types: field SchemaProviderNormalizeRequest.schema: Any
-ish.types: field SchemaProviderNormalizeResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field ScratchpadCreateRequest.node_id: str
-ish.types: field ScratchpadCreateResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field ScratchpadCreateResponse.node_id: str
-ish.types: field ScratchpadExportResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field ScratchpadGetRequest.key: str
 ish.types: field ScratchpadGetResponse.exists: bool
-ish.types: field ScratchpadGetResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field ScratchpadGetResponse.value: Any
 ish.types: field ScratchpadMergeRequest.node_id: str
 ish.types: field ScratchpadMergeResponse.applied: dict[str, bool]
-ish.types: field ScratchpadMergeResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field ScratchpadMergeResponse.merged: int
 ish.types: field ScratchpadNormalizeEntriesRequest.entries: Any
 ish.types: field ScratchpadNormalizeEntriesRequest.node_id: str
-ish.types: field ScratchpadNormalizeEntriesResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field ScratchpadSetRequest.timestamp: float
-ish.types: field ScratchpadSetResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field ScratchpadSetResponse.stored: Any
 ish.types: field SecurityCheckDomainRequest.default_allow: bool
 ish.types: field SecurityCheckDomainResponse.allowed: bool
@@ -5825,14 +5716,12 @@ ish.types: field SecurityMaskerInfoResponse.default_ttl_secs: float
 ish.types: field SecurityMaskerInfoResponse.session_id: str
 ish.types: field SecurityMaskerInfoResponse.tenant_id: str
 ish.types: field SecurityMaskerMaskRequest.provenance: str
-ish.types: field SecurityMaskerMaskResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field SecurityMaskerMaskResponse.text: str
 ish.types: field SecurityMaskerRegisterCapabilityRequest.allowed_argument_paths: list[str]
 ish.types: field SecurityMaskerRegisterCapabilityRequest.allowed_targets: list[str]
 ish.types: field SecurityMaskerRegisterCapabilityRequest.calling_principal: str
 ish.types: field SecurityMaskerRegisterCapabilityRequest.provenance: str
 ish.types: field SecurityMaskerRegisterCapabilityRequest.ttl_secs: float
-ish.types: field SecurityMaskerRegisterCapabilityResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field SecurityMaskerRegisterCapabilityResponse.reference: str
 ish.types: field SecurityMaskerRegisterRequest.provenance: str
 ish.types: field SecurityMaskerRegisterResponse.reference: str
@@ -5842,7 +5731,6 @@ ish.types: field SecurityMaskerResolveRequest.principal: str
 ish.types: field SecurityMaskerResolveRequest.target_tool: str
 ish.types: field SecurityMaskerResolveResponse.secret: str
 ish.types: field SecurityMaskerRevokeRequest.token: str
-ish.types: field SecurityMaskerRevokeResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field SecurityMaskerRevokeResponse.revoked: bool
 ish.types: field SecurityMaskerUnmaskNestedHostRequest.argument_path: str
 ish.types: field SecurityMaskerUnmaskNestedHostRequest.fail_closed: bool
@@ -5868,13 +5756,11 @@ ish.types: field SecurityMaskerUnmaskNestedRequest.tool_schema: Any
 ish.types: field SecurityMaskerUnmaskRequest.policy: DataPolicy
 ish.types: field SecurityMaskerUnmaskRequest.principal: str
 ish.types: field SecurityMaskerUnmaskRequest.target_tool: str
-ish.types: field SecurityMaskerUnmaskResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field SecurityMaskerUnmaskResponse.text: str
 ish.types: field SecurityMaskerValidRequest.token: str
 ish.types: field SecurityMaskerValidResponse.valid: bool
 ish.types: field SecuritySanitizeRequest.mask_pii: bool
 ish.types: field SecuritySanitizeRequest.mask_secrets: bool
-ish.types: field SecuritySanitizeResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field SecuritySanitizeResponse.sanitized: str
 ish.types: field ServerConfigureWebhooksRequest.max_in_flight: int
 ish.types: field ServerConfigureWebhooksResponse.in_flight: int
@@ -5964,23 +5850,23 @@ ish.types: field ServerValidateRequestRequest.transfer_encoding: str
 ish.types: field ServerValidateRequestResponse.allowed: bool
 ish.types: field ServerValidateRequestResponse.error: str | None = None
 ish.types: field ServerValidateRequestResponse.status: int
-ish.types: field SideEffectIntent.arguments: Any | None
-ish.types: field SideEffectIntent.capability_tier: SideEffectCapabilityTier | None
+ish.types: field SideEffectIntent.arguments: Any
+ish.types: field SideEffectIntent.capability_tier: SideEffectCapabilityTier
 ish.types: field SideEffectIntent.created_at: float | None
 ish.types: field SideEffectIntent.error_message: str | None
-ish.types: field SideEffectIntent.idempotency_key: str | None
-ish.types: field SideEffectIntent.intent_id: str | None
-ish.types: field SideEffectIntent.result: Any | None
-ish.types: field SideEffectIntent.status: SideEffectStatus | None
-ish.types: field SideEffectIntent.step_id: str | None
-ish.types: field SideEffectIntent.tool_name: str | None
+ish.types: field SideEffectIntent.idempotency_key: str
+ish.types: field SideEffectIntent.intent_id: str
+ish.types: field SideEffectIntent.result: Any
+ish.types: field SideEffectIntent.status: SideEffectStatus
+ish.types: field SideEffectIntent.step_id: str
+ish.types: field SideEffectIntent.tool_name: str
 ish.types: field SideEffectIntent.updated_at: float | None
-ish.types: field SignatureParameter.annotation: Any | None
-ish.types: field SignatureParameter.default: Any | None
+ish.types: field SignatureParameter.annotation: Any
+ish.types: field SignatureParameter.default: Any
 ish.types: field SignatureParameter.default_repr: str | None
 ish.types: field SignatureParameter.has_default: bool | None
 ish.types: field SignatureParameter.kind: ParameterKind | None
-ish.types: field SignatureParameter.name: str | None
+ish.types: field SignatureParameter.name: str
 ish.types: field Skill.content: str | None = None
 ish.types: field Skill.description: str | None = None
 ish.types: field Skill.directory: str | None = None
@@ -5990,7 +5876,6 @@ ish.types: field SkillActivation.content: str
 ish.types: field SkillActivation.description: str
 ish.types: field SkillActivation.evicted: list[str]
 ish.types: field SkillActivation.name: str
-ish.types: field SkillBinding.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field SkillBinding.requires_skill: str
 ish.types: field SkillLoadResult.diagnostics: list[list[str]]
 ish.types: field SkillLoadResult.loaded: list[str]
@@ -6006,7 +5891,6 @@ ish.types: field SkillsActivateStatelessResponse.active_skills: list[str]
 ish.types: field SkillsActivateStatelessResponse.content: str
 ish.types: field SkillsActivateStatelessResponse.description: str
 ish.types: field SkillsActivateStatelessResponse.evicted: list[str]
-ish.types: field SkillsActivateStatelessResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field SkillsActivateStatelessResponse.name: str
 ish.types: field SkillsActivationFormatRequest.include_content: bool
 ish.types: field SkillsActivationFormatRequest.memory: bool
@@ -6069,13 +5953,10 @@ ish.types: field Span.parent_span_id: str | None = None
 ish.types: field Span.span_id: str
 ish.types: field Span.status: SpanState | None = None
 ish.types: field Span.trace_id: str
-ish.types: field SpanAttribute.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field SpanAttribute.key: str
 ish.types: field SpanAttribute.value: OtlpScalar
 ish.types: field SpanStatus.code: int
-ish.types: field SpanStatus.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field SqliteDsnParseRequest.dsn: str
-ish.types: field SqliteDsnParseResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field SqliteDsnParseResponse.path: str | None = None
 ish.types: field SqliteDsnParseResponse.scheme: str
 ish.types: field SqlitePathIsMemoryRequest.path: str
@@ -6085,7 +5966,6 @@ ish.types: field StageViolation.stage: str
 ish.types: field StageViolation.violation_type: str
 ish.types: field StatisticsPercentilesRequest.values: list[float]
 ish.types: field StatisticsPercentilesResponse.count: int
-ish.types: field StatisticsPercentilesResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field StatisticsPercentilesResponse.p50: float
 ish.types: field StatisticsPercentilesResponse.p95: float
 ish.types: field StatisticsPercentilesResponse.p99: float
@@ -6100,7 +5980,6 @@ ish.types: field StepRecord.step_name: str
 ish.types: field StepRecord.workflow_id: str
 ish.types: field StepResultRecord.duration_ms: float | None = None
 ish.types: field StepResultRecord.error: str | None = None
-ish.types: field StepResultRecord.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field StepResultRecord.input: Any
 ish.types: field StepResultRecord.output: Any
 ish.types: field StepResultRecord.snapshot_id: str
@@ -6134,7 +6013,6 @@ ish.types: field StorageQuery.filters: Any
 ish.types: field StorageQuery.limit: int | None = None
 ish.types: field StorageQuery.op: str
 ish.types: field StorageQuery.order_by: str | None = None
-ish.types: field StorageRecord.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field StorageRecord.revision: int | None = None
 ish.types: field StorageScan.collection: str
 ish.types: field StorageScan.op: str
@@ -6194,12 +6072,11 @@ ish.types: field SubagentGuardCheckResponse.reason: GuardReason | None = None
 ish.types: field SubagentRunPlan.accepts_context: bool
 ish.types: field SubagentRunPlan.name: str
 ish.types: field SubagentRunPlan.run: SubagentRunMode
-ish.types: field SubagentSummary.description: str | None
-ish.types: field SubagentSummary.name: str | None
+ish.types: field SubagentSummary.description: str
+ish.types: field SubagentSummary.name: str
 ish.types: field SubagentTaskFormatReportRequest.agent: str
 ish.types: field SubagentTaskFormatReportRequest.key: str
 ish.types: field SubagentTaskFormatReportRequest.report: str
-ish.types: field SubagentTaskFormatReportResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field SubagentTaskNormalizeRequest.arguments: Any
 ish.types: field SubagentTaskNormalizeRequest.standalone: bool
 ish.types: field SubagentTaskNormalizeResponse.context: str | None = None
@@ -6227,7 +6104,6 @@ ish.types: field SubagentTaskVirtualizationPlanResponse.chars: int
 ish.types: field SubagentTaskVirtualizationPlanResponse.virtualize: bool
 ish.types: field SubagentTaskVirtualizedReferenceRequest.chars: int
 ish.types: field SubagentTaskVirtualizedReferenceRequest.key: str
-ish.types: field SubagentTaskVirtualizedReferenceResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field SubagentTool.description: str
 ish.types: field SubagentTool.name: str
 ish.types: field SubagentTool.parameters: Any
@@ -6269,7 +6145,6 @@ ish.types: field ToolOperationResultRequest.data: Any
 ish.types: field ToolOperationResultRequest.tool: OperationResultTool
 ish.types: field ToolOperationResultResponse.text: str | None = None
 ish.types: field ToolParameters.additional_properties: bool | None = field(default=None, metadata={'key': 'additionalProperties'})
-ish.types: field ToolParameters.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field ToolParameters.properties: Any | None = None
 ish.types: field ToolParameters.required: list[str] | None = None
 ish.types: field ToolParameters.type: str | None = None
@@ -6287,7 +6162,6 @@ ish.types: field TraceContextChildRequest.child_span_id: str
 ish.types: field TraceContextChildResponse.traceparent: TraceParent
 ish.types: field TraceContextChildResponse.tracestate: str | None = None
 ish.types: field TraceContextFormatRequest.context: TraceParentFields
-ish.types: field TraceContextFormatResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field TraceContextFormatResponse.traceparent: str
 ish.types: field TraceContextParseHeadersRequest.headers: Any
 ish.types: field TraceContextParseHeadersResponse.trace_context: TraceContext | None = None
@@ -6299,9 +6173,9 @@ ish.types: field TraceParent.parent_id: str
 ish.types: field TraceParent.trace_flags: str
 ish.types: field TraceParent.trace_id: str
 ish.types: field TraceParent.version: str
-ish.types: field TraceParentFields.parent_id: str | None
+ish.types: field TraceParentFields.parent_id: str
 ish.types: field TraceParentFields.trace_flags: str
-ish.types: field TraceParentFields.trace_id: str | None
+ish.types: field TraceParentFields.trace_id: str
 ish.types: field TraceSpans.spans: list[Span]
 ish.types: field TraceSpans.trace_id: str
 ish.types: field TraceSummary.agent_name: str
@@ -6407,9 +6281,7 @@ ish.types: field WorkflowGraphSetReducerRequest.reducer: StateReducer
 ish.types: field WorkflowGraphValidateResponse.max_steps: int
 ish.types: field WorkflowGraphValidateResponse.node_count: int
 ish.types: field WorkflowGraphValidateResponse.valid: bool
-ish.types: field WorkflowPositionsCreateResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field WorkflowPositionsNextRequest.step_name: str
-ish.types: field WorkflowPositionsNextResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field WorkflowPositionsNextResponse.position: int
 ish.types: field WorkflowReconcileClaimRequest.output: Any
 ish.types: field WorkflowReconcileClaimRequest.process_stopped: bool
@@ -6422,14 +6294,12 @@ ish.types: field WorkflowReconcileClaimResponse.resolution: ReconcileResolution
 ish.types: field WorkflowReconcileClaimResponse.resolved: bool
 ish.types: field WorkflowReconcileClaimResponse.snapshot_id: str | None = None
 ish.types: field WorkflowRejectRequest.feedback: str
-ish.types: field WorkflowRejectResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field WorkflowRejectResponse.rejected: bool
 ish.types: field WorkflowRetryPolicyRequest.backoff_factor: float
 ish.types: field WorkflowRetryPolicyRequest.backoff_seconds: float
 ish.types: field WorkflowRetryPolicyRequest.failed_attempt: int
 ish.types: field WorkflowRetryPolicyRequest.retries: int
 ish.types: field WorkflowRetryPolicyResponse.delay_after_failure: float | None = None
-ish.types: field WorkflowRetryPolicyResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field WorkflowRetryPolicyResponse.max_attempts: int
 ish.types: field WorkflowRunStepRequest.backoff_factor: float
 ish.types: field WorkflowRunStepRequest.backoff_seconds: float
@@ -6443,7 +6313,6 @@ ish.types: field WorkflowRunStepRequest.step_key: str
 ish.types: field WorkflowRunStepRequest.step_name: str
 ish.types: field WorkflowRunStepRequest.workflow_id: str
 ish.types: field WorkflowRunStepResponse.error: str | None = None
-ish.types: field WorkflowRunStepResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field WorkflowRunStepResponse.output: Any
 ish.types: field WorkflowRunStepResponse.snapshot_id: str | None = None
 ish.types: field WorkflowRunStepResponse.status: str
@@ -6457,7 +6326,6 @@ ish.types: field WorkflowStepDecisionRequest.status: str
 ish.types: field WorkflowStepDecisionRequest.stored_input: Any
 ish.types: field WorkflowStepDecisionRequest.stored_output: Any
 ish.types: field WorkflowStepDecisionResponse.decision: StepDecision
-ish.types: field WorkflowStepDecisionResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field WorkflowStepDecisionResponse.output: Any | None = None
 ish.types: field WorkflowStepDecisionResponse.status: str | None = None
 ish.types: field WorkflowStepInputMatchesRequest.current: Any
@@ -6465,7 +6333,6 @@ ish.types: field WorkflowStepInputMatchesRequest.stored: Any
 ish.types: field WorkflowStepInputMatchesResponse.matches: bool
 ish.types: field WorkflowStepKeyRequest.input: Any
 ish.types: field WorkflowStepKeyRequest.position: int
-ish.types: field WorkflowStepKeyResponse.extra: dict[str, Any] = field(default_factory=dict)
 ish.types: field WorkflowStepKeyResponse.step_key: str
 ish.types: field WorkflowSummary.step_count: int
 ish.types: field WorkflowSummary.workflow_id: str
@@ -6593,7 +6460,7 @@ ish.values: field Agent.context_window_tokens: int | None = None
 ish.values: field Agent.cost_rate_provenance: types.CostRateProvenance | None = None
 ish.values: field Agent.data_plane_policy: Any | None = None
 ish.values: field Agent.data_policy: DataPolicy | None = None
-ish.values: field Agent.delegation: types.DelegationState | None = None
+ish.values: field Agent.delegation: Any | None = None
 ish.values: field Agent.draft_model_handler: Callable | None = None
 ish.values: field Agent.enable_circuit_breaker: bool | None = None
 ish.values: field Agent.event_bus: EventBus | None = None

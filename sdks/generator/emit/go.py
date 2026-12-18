@@ -348,10 +348,15 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
             lines.append(doc(f["doc"], "\t") + f"\t{self.go_field(f['name'])} {ty} {self.tag(t, f)}\n")
         for hname, hty in self.extra_host.get(n, {}).items():
             lines.append(f"\t// {pascal_words(hname)} is a host option of the call: it is never sent.\n\t{pascal_words(hname)} {hty} `json:\"-\"`\n")
+        omittable = [f["key"] for f in t["fields"] if f.get("key") and f.get("render") != "filled" and "omitzero" in self.tag(t, f)]
+        if omittable:
+            lines.append("\t// nulls records the members Rust sent as an explicit null: they are written back as null while unset.\n\tnulls map[string]bool `json:\"-\"`\n")
         if t["open"] and not t.get("union_member"):
             lines.append("\t// Extra holds the members this SDK version does not know, as given.\n\tExtra map[string]any `json:\"-\"`\n")
         lines.append("}\n\n")
         unions = self.union_fields(t)
+        if omittable:
+            lines.append(f"var {self.lower_first(n)}Omittable = []string{{{', '.join(json.dumps(k) for k in omittable)}}}\n\n")
         keys = ", ".join(json.dumps(f["key"]) for f in t["fields"] if f.get("key"))
         if t["open"] and not t.get("union_member"):
             if unions:
@@ -359,9 +364,12 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
             lines.append(f"var {self.lower_first(n)}Known = []string{{{keys}}}\n\n")
             lines.append(f"func (v {n}) MarshalJSON() ([]byte, error) {{\n\ttype plain {n}\n\treturn core.MarshalOpen(plain(v), v.Extra)\n}}\n\n"
                          f"func (v *{n}) UnmarshalJSON(raw []byte) error {{\n\ttype plain {n}\n\tvar decoded plain\n\textra, err := core.UnmarshalOpen(raw, &decoded, {self.lower_first(n)}Known)\n"
-                         f"\t*v = {n}(decoded)\n\tv.Extra = extra\n\treturn err\n}}\n\n")
+                         f"\t*v = {n}(decoded)\n\tv.Extra = extra\n" + (f"\tv.nulls = core.NullMembers(raw, {self.lower_first(n)}Omittable)\n" if omittable else "") + "\treturn err\n}\n\n")
         elif unions:
-            lines.append(self.union_member_decode(t, unions))
+            lines.append(self.union_member_decode(t, unions, omittable))
+        elif omittable and not t["open"]:
+            lines.append(f"func (v *{n}) UnmarshalJSON(raw []byte) error {{\n\ttype plain {n}\n\tif err := core.DecodeInto(raw, (*plain)(v)); err != nil {{\n\t\treturn err\n\t}}\n"
+                         f"\tv.nulls = core.NullMembers(raw, {self.lower_first(n)}Omittable)\n\treturn nil\n}}\n\n")
         if t.get("union_member"):
             lines.append(f"func ({n}) is{self.union_of[n]}() {{}}\n\n")
         return "".join(lines)
@@ -370,31 +378,32 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
     def lower_first(name: str) -> str:
         return name[:1].lower() + name[1:]
 
-    def union_member_decode(self, t: dict, unions: list) -> str:
+    def union_member_decode(self, t: dict, unions: list, omittable: list | None = None) -> str:
         n = t["name"]
+        nulls = f"\tv.nulls = core.NullMembers(raw, {self.lower_first(n)}Omittable)\n" if omittable else ""
         aux_fields, converts = [], []
         for f, shape in unions:
             fname = self.go_field(f["name"])
             union = f["type"]
             while union["k"] in ("list", "map"):
                 union = union["of"]
-            decoder = f"decode{union['name']}"
+            decoder = f"Decode{union['name']}"
             if shape == "direct":
                 aux_fields.append(f'\t\t{fname} json.RawMessage `json:"{f["key"]}"`\n')
                 if self.plain_member(f):
                     converts.append(f"\tif v.{fname}, err = core.DecodeOptional(aux.{fname}, {decoder}); err != nil {{\n\t\treturn err\n\t}}\n")
                 else:
-                    converts.append(f"\tif len(aux.{fname}) > 0 {{\n\t\tvalue, err := core.DecodeOptional(aux.{fname}, {decoder})\n\t\tif err != nil {{\n\t\t\treturn err\n\t\t}}\n\t\tv.{fname} = &value\n\t}}\n")
+                    converts.append(f"\tif core.Set(aux.{fname}) {{\n\t\tvalue, err := core.DecodeOptional(aux.{fname}, {decoder})\n\t\tif err != nil {{\n\t\t\treturn err\n\t\t}}\n\t\tv.{fname} = &value\n\t}}\n")
             elif shape == "list":
                 aux_fields.append(f'\t\t{fname} []json.RawMessage `json:"{f["key"]}"`\n')
                 if self.plain_member(f):
                     converts.append(f"\tif v.{fname}, err = core.DecodeEach(aux.{fname}, {decoder}); err != nil {{\n\t\treturn err\n\t}}\n")
                 else:
-                    converts.append(f"\tif aux.{fname} != nil {{\n\t\tvalue, err := core.DecodeEach(aux.{fname}, {decoder})\n\t\tif err != nil {{\n\t\t\treturn err\n\t}}\n\t\tv.{fname} = &value\n\t}}\n")
+                    converts.append(f"\tif core.Set(aux.{fname}) {{\n\t\tvalue, err := core.DecodeEach(aux.{fname}, {decoder})\n\t\tif err != nil {{\n\t\t\treturn err\n\t}}\n\t\tv.{fname} = &value\n\t}}\n")
             else:
                 raise SystemExit(f"{n}.{f['key']}: unsupported union shape {shape}")
         return (f"func (v *{n}) UnmarshalJSON(raw []byte) error {{\n\ttype plain {n}\n\taux := struct {{\n\t\t*plain\n{''.join(aux_fields)}\t}}{{plain: (*plain)(v)}}\n\tvar err error\n"
-                f"\tif err = core.DecodeInto(raw, &aux); err != nil {{\n\t\treturn err\n\t}}\n{''.join(converts)}\treturn nil\n}}\n\n")
+                f"\tif err = core.DecodeInto(raw, &aux); err != nil {{\n\t\treturn err\n\t}}\n{''.join(converts)}{nulls}\treturn nil\n}}\n\n")
 
     def union_go(self, t: dict) -> str:
         n = t["name"]
@@ -402,7 +411,7 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
         return (doc(t["doc"]) + f"type {n} interface {{\n\tis{n}()\n}}\n\n"
                 f"// {lower_first_name(n)}Variants decode the variants Rust names, by variant name.\n"
                 f"var {lower_first_name(n)}Variants = map[string]func([]byte) ({n}, error){{\n{rows}}}\n\n"
-                f"func decode{n}(raw []byte) ({n}, error) {{\n\treturn core.DecodeRustVariant({json.dumps(n)}, raw, {lower_first_name(n)}Variants)\n}}\n\n")
+                f"// Decode{n} reads one {n} by the variant name Rust gives it.\nfunc Decode{n}(raw []byte) ({n}, error) {{\n\treturn core.DecodeRustVariant({json.dumps(n)}, raw, {lower_first_name(n)}Variants)\n}}\n\n")
 
     # ---- the top level: aliases of the types exported beside the classes ----
     def top_go(self) -> str:
@@ -494,6 +503,7 @@ def _render_files(description: dict, header_text: str) -> dict[str, str]:
         "internal/core/core.go": BANNER + "\n" + (HERE / "go" / "core.go.txt").read_text(encoding="utf-8").replace("%%BLOCKING_MASK%%", mask),
         "internal/core/host_errors.go": host_errors_go(description),
         "ish/errors/errors.go": errors_go(description),
+        "internal/core/ops.go": ops_go(description),
         "ish/types/types.go": e.types_go(),
         "internal/inner/inner.go": e.types_go(public=False),
         "ish/top.go": e.top_go(),
@@ -506,6 +516,12 @@ def _render_files(description: dict, header_text: str) -> dict[str, str]:
     }
     files.update(native_files(description, header_text))
     return files
+
+
+def ops_go(description: dict) -> str:
+    """The name of every Rust operation as a constant: the templates and the generated code name an operation through these, never a string."""
+    rows = "".join(f"\t// Op{pascal_words(name)} is the operation `{name}`.\n\tOp{pascal_words(name)} = {json.dumps(name)}\n" for name in sorted(description["operations"]))
+    return f"{BANNER}\npackage core\n\nconst (\n{rows})\n"
 
 
 def render_files(description: dict, header_text: str) -> dict[str, str]:

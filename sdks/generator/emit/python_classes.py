@@ -107,7 +107,7 @@ class ClassesMixin:
         if r["kind"] == "bare":
             return [f"return {expr}.{ident(self.member(resp, r['field'])['name'])}"]
         if r["kind"] == "object":
-            return [f"return adopt_object({r['class']}, {expr}.{ident(self.member(resp, r['handle_field'])['name'])})"]
+            return [f"return adopt_object({r['class']}, filled_member({expr}, {self.member(resp, r['handle_field'])['key']!r}))"]
         return [f"return {call}"]
 
     def is_host_operation(self, m: dict) -> bool:
@@ -216,8 +216,9 @@ class ClassesMixin:
         if kind == "entry":
             item = next(x for x in c["members"] if x.get("host") and x["host"]["kind"] in ("tools", "subagents"))
             unlisted = tuple((creator["session"]["handlers"]).get("unlisted", ()))
+            nested = {m["name"]: [m["wire_parent"], m["key"]] for m in c["members"] if m.get("wire_parent") and not m.get("host")}
             return (f"\n    def _open(self) -> None:\n        open_entry(self, {json.dumps(creator['completion_entry'])}, self._members, types.{creator['response']}, "
-                    f"{json.dumps(item['name'])}, {json.dumps(item['host']['wire'])}, {json.dumps(creator['close_notice'])}, {unlisted!r})\n")
+                    f"{json.dumps(item['name'])}, {json.dumps(item['host']['wire'])}, {json.dumps(creator['close_notice'])}, {unlisted!r}, {nested!r})\n")
         raise SystemExit(f"python emitter: {c['name']}: creator kind {kind!r} is not rendered yet")
 
     def class_py(self, c: dict) -> str:
@@ -258,7 +259,7 @@ class ClassesMixin:
         classes = self.facade_classes()
         head = ("# ruff: noqa\nfrom __future__ import annotations\n\nfrom typing import TYPE_CHECKING, Any, Callable\n\n"
                 "from . import types\n"
-                "from ._kernel import Cancellation, Object, adopt_object, call, call_async, call_host, call_host_async, created_response, in_thread, open_entry, open_operation, resolved_member\n\n"
+                "from ._kernel import Cancellation, Object, adopt_object, call, call_async, call_host, call_host_async, created_response, filled_member, in_thread, open_entry, open_operation, resolved_member\n\n"
                 f"if TYPE_CHECKING:\n    from typing_extensions import Unpack\n\n    from .values import {self.value_names()}\n")
         return head + "".join(self.class_py(c) for c in sorted(classes, key=lambda c: c["name"]))
 

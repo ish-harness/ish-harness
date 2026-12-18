@@ -339,7 +339,7 @@ Portable `subagents` are recursive declarative child-agent definitions. Rust own
 #### Planning, guardrails and metrics
 
 - `prompt.assemble`, `plan.create`, `plan.update`, `plan.markdown`.
-- `cycle_detector.create|record|record_event|history`, `guardrail.create`, `guardrail.check`.
+- `cycle_detector.create|record|history`, `guardrail.create`, `guardrail.check`.
 - `cycle_detector.record` accepts the full JSON payload, hashes it in Rust and retains detected cycle records.
 - `metrics.create|record_call|record_error|snapshot` stores interceptor counters and duration totals in Rust.
 - `metrics.observer` and `otel.exporter.observer` return the `agent.run` lifecycle observer (`kind`, `handle`, optional `events` and `entity_types`) for a metrics or OTel exporter handle; `otel.exporter.describe` returns the exporter settings Rust resolved (endpoint, headers, service name, export mode, preset).

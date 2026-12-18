@@ -174,6 +174,7 @@ internal static partial class Runner
             ("side_effect_idempotency_results", c.NewKindResult("side_effect_idempotency")),
             ("workflow_run_graph_results", c.NewKindResult("workflow_run_graph")),
             ("first_use_error_results", c.NewKindResult("first_use_error")),
+            ("filled_members_results", c.NewKindResult("filled_members")),
             ("agent_run_forms_results", c.NewKindResult("agent_run_forms")),
             ("agent_stream_definition_results", c.NewKindResult("agent_stream_definition")),
             ("async_tool_blocking_run_results", c.NewKindResult("async_tool_blocking_run")),

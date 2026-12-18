@@ -124,6 +124,7 @@ function encodeField(out: JsonObject, key: string, item: unknown, shape: StructS
 function encodeStructFields(value: JsonObject, shape: StructShape): JsonObject {
   const out = encodeExtra(value, shape);
   for (const [key, item] of Object.entries(value)) encodeField(out, key, item, shape);
+  for (const [key, item] of Object.entries(hiddenOf(value))) encodeKnownField(out, key, item, shape.fields[key]!);
   for (const key of itemsOf(nullsOf(value))) if (key in shape.fields && (value[key] === null || value[key] === undefined)) out[key] = null;
   return out;
 }
@@ -177,8 +178,20 @@ function decodeKnownMember(out: JsonObject, key: string, item: unknown, ref: Ref
   }
 }
 
+/** The members a type does not show (the ones the SDK fills, such as a handle): kept off the value's public members, so no print or
+ * serialisation shows them, and read by the SDK through `hiddenOf`. */
+const HIDDEN = Symbol("ish.hidden");
+
+export function hiddenOf(value: unknown): JsonObject {
+  return (typeof value === "object" && value !== null ? (value as { [HIDDEN]?: JsonObject })[HIDDEN] : undefined) ?? {};
+}
+
 function decodeMember(out: JsonObject, extra: JsonObject, key: string, item: unknown, shape: StructShape): void {
-  if (key in shape.fields) decodeKnownMember(out, key, item, shape.fields[key]!);
+  if (shape.hidden?.includes(key)) {
+    const kept = (out as { [HIDDEN]?: JsonObject })[HIDDEN] ?? {};
+    Object.defineProperty(out, HIDDEN, { value: kept, enumerable: false, configurable: true });
+    if (item !== null && item !== undefined) kept[key] = decodeShape(item, shape.fields[key]!);
+  } else if (key in shape.fields) decodeKnownMember(out, key, item, shape.fields[key]!);
   else if (shape.open) extra[key] = item;
 }
 
@@ -1034,7 +1047,8 @@ export function itemsOf<T>(list: Iterable<T> | undefined): T[] {
 
 /** A member the SDK fills (a handle): types never show it, the SDK reads it from the response. */
 export function filled(response: unknown, field: string): string | undefined {
-  return (response as { [key: string]: string | undefined })[field];
+  // A decoded response keeps the member off its public members; an answer an entry hands back as it is has it as a member.
+  return (hiddenOf(response)[field] ?? (response as JsonObject)[field]) as string | undefined;
 }
 
 export function handleOf(handle: string | null | undefined): string {

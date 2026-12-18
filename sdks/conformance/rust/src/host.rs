@@ -69,12 +69,7 @@ pub fn call(operation: &str, payload: Value) -> Result<Value, Error> {
     match crate::dispatch::call(operation, payload.clone()) {
         Some(answer) => answer,
         None if operation == "agent.run" => run_agent(payload, AgentHandlers::default(), None),
-        None => Err(Error::new(
-            format!("the SDK has no typed method for {operation}"),
-            Some(crate::dispatch::UNREPRESENTABLE),
-            None,
-            None,
-        )),
+        None => crate::dispatch::raw(operation, &payload),
     }
 }
 

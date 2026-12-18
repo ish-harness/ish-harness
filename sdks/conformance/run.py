@@ -998,6 +998,8 @@ def run_one(sdk, case):
         "ISH_CONFORMANCE_MCP_NOTIFY_MARKER": str(mcp_notification_marker),
         # The same MCP stdio peer as two strings, for operation_sequence payloads ("$env:NAME").
         "ISH_CONFORMANCE_PYTHON": sys.executable,
+        # The data of the case kind `filled_members` ("a filled member is never shown"): the runners read their only input here.
+        "ISH_CONFORMANCE_FILLED_MEMBERS": str(HERE / "filled_members.json"),
         "ISH_CONFORMANCE_MCP_SERVER_SCRIPT": str(HERE / "fixtures" / "mcp_stdio_server.py"),
         "ISH_ABI_TRACE_FILE": str(trace_file),
     })
@@ -1019,7 +1021,13 @@ def run_one(sdk, case):
     if artifact_path is not None:
         artifact_path.write_text("conformance artifact\n")
     try:
+        before_listing = {entry.name for entry in ROOT.iterdir()}
         completed = _tool_run(command_for(sdk, case), cwd=ROOT, env=env, text=True, capture_output=True, timeout=180)
+        stray = sorted({entry.name for entry in ROOT.iterdir()} - before_listing)
+        if stray:
+            raise AssertionError(
+                f"{sdk}/{case['id']} wrote into the working directory ({', '.join(stray)}): a case writes under its own temporary directory "
+                f"(declare temporary_directory in the case and use the case's storage path), never relative to the working directory")
         if trace_file.exists():
             TRACES[(case["id"], sdk)] = operation_exercise.parse_trace(trace_file.read_text(encoding="utf-8", errors="replace"))
             trace_file.unlink()
@@ -1093,6 +1101,7 @@ def run_one(sdk, case):
             "stream_result_early_results": output.get("stream_result_early_results"),
             "optional_function_option_results": output.get("optional_function_option_results"),
             "first_use_error_results": output.get("first_use_error_results"),
+            "filled_members_results": output.get("filled_members_results"),
             "side_effect_idempotency_results": output.get("side_effect_idempotency_results"),
             "agent_workflows_results": output.get("agent_workflows_results"),
             "agent_resume_claim_results": output.get("agent_resume_claim_results"),
@@ -1464,6 +1473,14 @@ def run_one(sdk, case):
             raise AssertionError(f"HTTP server socket behavior differed: {json.dumps(actual.get('http_socket_results'), indent=1)}")
         if "tool_error_results" in expected and actual.get("tool_error_results") != expected["tool_error_results"]:
             raise AssertionError(f"host tool failure handling differed: {actual.get('tool_error_results')!r}")
+        if case["kind"] == "filled_members":
+            # Every case of filled_members.json ran (a runner may not skip one) and none showed a filled member.
+            filled = actual.get("filled_members_results") or {}
+            wanted = len(json.loads((HERE / "filled_members.json").read_text(encoding="utf-8"))["cases"])
+            if filled.get("cases_run") != wanted:
+                raise AssertionError(f"{sdk}: filled_members ran {filled.get('cases_run')} of {wanted} cases; a runner may not skip one")
+            if filled.get("failures"):
+                raise AssertionError("\n".join(f"{sdk}: {failure}" for failure in filled["failures"]))
         # u-errors: each unified behaviour reports one result object per case kind; every runner must match.
         for key in ("host_tool_approval_results", "stream_pull_results", "cancel_code_results", "host_failure_codes_results", "workflow_pending_raise_results", "event_bus_wait_results", "json_numbers_results", "cancellation_wait_results", "wire_contract_results",
                     # the simple API (0.2.0): one result object per case kind.

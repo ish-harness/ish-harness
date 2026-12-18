@@ -50,10 +50,10 @@ func blockingStep(run func(map[string]any, *ish.Cancellation) (any, error)) grap
 // function), so a graph with one runs through the internal entry point with the same payload, its routes asynchronous.
 func graphRun(_ *IshClient, workflowID string, spec, state map[string]any, handlers map[string]graphHandler, async bool, cancellation *ish.Cancellation) (types.WorkflowGraphRunResponse, error) {
 	var zero types.WorkflowGraphRunResponse
-	workflow := &ish.Workflow{WorkflowID: new(workflowID), Mode: new(types.WalModeMemory)}
+	workflow := &ish.Workflow{WorkflowID: workflowID, Mode: new(types.WalModeMemory)}
 	defer workflow.Close()
 	maxSteps, _ := asInt64(spec["max_steps"])
-	graph := &ish.Graph{Entry: asString(spec["entry"]), MaxSteps: new(int(maxSteps))}
+	graph := &ish.Graph{Entry: new(asString(spec["entry"])), MaxSteps: new(int(maxSteps))}
 	defer graph.Close()
 	anyAsync := false
 	for _, n := range asSlice(spec["nodes"]) {
@@ -62,7 +62,7 @@ func graphRun(_ *IshClient, workflowID string, spec, state map[string]any, handl
 		if err != nil {
 			return zero, err
 		}
-		handler := handlers[options.Handler]
+		handler := handlers[deref(options.Handler)]
 		anyAsync = anyAsync || handler.async
 		if _, err := graph.AddNodeWith(asString(node["id"]), handler.run, options); err != nil {
 			return zero, err

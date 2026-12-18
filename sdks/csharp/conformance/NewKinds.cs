@@ -25,6 +25,7 @@ internal static class NewKinds
         "side_effect_idempotency" => SideEffectIdempotency(),
         "workflow_run_graph" => WorkflowRunGraph(),
         "first_use_error" => FirstUseError(),
+        "filled_members" => FilledMembers(),
         _ => Definition.Run(kind, testCase),
     };
 
@@ -37,8 +38,49 @@ internal static class NewKinds
         "side_effect_idempotency" => "side_effect_idempotency_results",
         "workflow_run_graph" => "workflow_run_graph_results",
         "first_use_error" => "first_use_error_results",
+        "filled_members" => "filled_members_results",
         _ => null,
     };
+
+    /// <summary>"A filled member is never shown": every case of filled_members.json (the only input; nothing per type here). The sample is decoded as the
+    /// type through the SDK's codec (the wire path, which does carry the member), then every printed or serialised form a caller makes (ToString,
+    /// default System.Text.Json options) and every member listing is produced; none may hold a sentinel and no member listing may
+    /// name a filled key.</summary>
+    private static JsonNode FilledMembers()
+    {
+        var path = Environment.GetEnvironmentVariable("ISH_CONFORMANCE_FILLED_MEMBERS") ?? throw new InvalidOperationException("ISH_CONFORMANCE_FILLED_MEMBERS names the filled_members.json data file");
+        var cases = JsonNode.Parse(File.ReadAllText(path))!["cases"]!.AsArray();
+        var failures = new JsonArray();
+        foreach (var entry in cases)
+        {
+            var name = entry!["type"]!.GetValue<string>();
+            var type = typeof(A2aCreateResponse).Assembly.GetType($"Ish.Harness.Types.{name}") ?? throw new InvalidOperationException($"no type {name}");
+            var decoded = System.Text.Json.JsonSerializer.Deserialize(entry["sample"]!.ToJsonString(), type, Codec.Options)!;
+            var forms = new Dictionary<string, string>
+            {
+                ["ToString()"] = decoded.ToString() ?? "",
+                ["JsonSerializer.Serialize"] = System.Text.Json.JsonSerializer.Serialize(decoded, type),
+            };
+            const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+            var listed = new Dictionary<string, List<string>>
+            {
+                ["public members"] = type.GetMembers(BindingFlags.Public | BindingFlags.Instance).Select(m => m.Name).ToList(),
+                ["json names"] = type.GetProperties(all).Select(p => p.GetCustomAttribute<System.Text.Json.Serialization.JsonPropertyNameAttribute>()?.Name ?? p.Name)
+                    .Where(n => type.GetProperties(all).Any(p => (p.GetCustomAttribute<System.Text.Json.Serialization.JsonPropertyNameAttribute>()?.Name ?? p.Name) == n && p.GetMethod?.IsPublic == true)).ToList(),
+            };
+            var filled = entry["filled"]!.AsArray();
+            for (var index = 0; index < filled.Count; index++)
+            {
+                var key = filled[index]!.GetValue<string>();
+                var sentinel = entry["sentinels"]![index]!.GetValue<string>();
+                foreach (var (form, text) in forms)
+                    if (text.Contains(sentinel, StringComparison.Ordinal) || text.Contains($"\"{key}\"", StringComparison.Ordinal)) failures.Add($"{name}.{key} is shown in {form}");
+                foreach (var (form, members) in listed)
+                    if (members.Contains(key) || members.Contains(string.Concat(key.Split('_').Select(p => char.ToUpperInvariant(p[0]) + p[1..])))) failures.Add($"{name}.{key} is shown in {form}");
+            }
+        }
+        return new JsonObject { ["cases_run"] = cases.Count, ["failures"] = failures };
+    }
 
     private static JsonNode NoClient(JsonNode? testCase)
     {
@@ -59,7 +101,7 @@ internal static class NewKinds
 
     private static JsonNode RequiredPositional()
     {
-        using var sandbox = new Sandbox();
+        using var sandbox = new Sandbox(rootDir: StorageDir());
         using var objects = new ObjectTable();
         using var masker = new SecretMasker();
         using var mailbox = new Mailbox();
@@ -81,7 +123,7 @@ internal static class NewKinds
 
     private static JsonNode BareResult()
     {
-        using var sandbox = new Sandbox();
+        using var sandbox = new Sandbox(rootDir: StorageDir());
         using var masker = new SecretMasker();
         using var mailbox = new Mailbox();
         using var blobs = new BlobTable();

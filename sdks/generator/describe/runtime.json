@@ -532,7 +532,32 @@
       "entry": "ish_ffi_agent_stream_completion_v2",
       "op": "agent.stream.open"
     },
-    "compose": "Before the entry point the SDK reports to agent.request.compose {request, host: {primitives, persistence_hooks, model_arguments, model_provider_options}}: one primitive per HostTool {kind: tool, name: descriptor.name, has_executor: true, descriptor}, then one per HostWorkflow {kind: workflow, name: descriptor.name, has_executor: true, descriptor}, then one per HostSubagent {kind: host_subagent, name: descriptor.name, has_executor: true, descriptor}, in that order; a model/draft_model handler adds {field: model_provider|draft_model_provider, host_provider: true, config: <request.model set>}. The SDK runs the request Rust returns and builds its table of handlers by zipping the response's primitive_order with the primitives it sent; it never builds, merges, defaults or validates a request member itself."
+    "compose": "Before the entry point the SDK reports to agent.request.compose {request, host: {primitives, persistence_hooks, model_arguments, model_provider_options}}: one primitive per HostTool {kind: tool, name: descriptor.name, has_executor: true, descriptor}, then one per HostWorkflow {kind: workflow, name: descriptor.name, has_executor: true, descriptor}, then one per HostSubagent {kind: host_subagent, name: descriptor.name, has_executor: true, descriptor}, in that order; a model/draft_model handler adds {field: model_provider|draft_model_provider, host_provider: true, config: <request.model set>}. The SDK runs the request Rust returns and builds its table of handlers by zipping the response's primitive_order with the primitives it sent; it never builds, merges, defaults or validates a request member itself.",
+    "host_facts": {
+      "doc": "What the SDK reports to agent.request.compose under `host` besides the primitives: facts about what the host provides, never what to do with it. A fact is omitted when its source is unset.",
+      "facts": {
+        "model_provider_options": {
+          "from": "model_config",
+          "doc": "The run's `model_config` (the Agent's model_config, or the per-run override), reported whenever a model/draft_model function is given: it is where a host model's temperature, max tokens, timeout and the other provider options travel (0.1.8: the same value, `request.model_config`). There is no member of its own on Agent."
+        },
+        "persistence_hooks": {
+          "from": "persistence_hooks",
+          "doc": "The names of the given hook functions."
+        },
+        "model_arguments": {
+          "from": "model_handler|async_model_handler|draft_model_handler",
+          "doc": "One {field, host_provider: true} per given model function."
+        }
+      }
+    },
+    "opaque_members": {
+      "doc": "A request member whose wire value the SDK carries unchanged, as any JSON: the description types it `json`, so a caller (or a case probing Rust's validation) can pass the exact payload Rust must accept or refuse. The typed form stays on responses.",
+      "members": {
+        "AgentRunRequest": {
+          "delegation": "DelegationState: an opaque value a host subagent invocation received; passed back unchanged to a nested run."
+        }
+      }
+    }
   },
   "retained_sessions": {
     "Fleet": {

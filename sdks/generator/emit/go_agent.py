@@ -35,7 +35,7 @@ class AgentMixin:
                 continue
             field = f"o.{pascal_words(m['name'])}"
             if h.get("list"):
-                lines.append(f"\tif len({field}) > 0 {{\n\t\tids := make([]string, 0, len({field}))\n\t\tfor _, item := range {field} {{\n\t\t\tid, err := item.{h['class']}Handle()\n"
+                lines.append(f"\tif core.Set({field}) {{\n\t\tids := make([]string, 0, len({field}))\n\t\tfor _, item := range {field} {{\n\t\t\tid, err := item.{h['class']}Handle()\n"
                              f"\t\t\tif err != nil {{\n\t\t\t\treturn nil, err\n\t\t\t}}\n\t\t\tids = append(ids, id)\n\t\t}}\n\t\tobjects[{json.dumps(m['key'])}] = ids\n\t}}\n")
             else:
                 lines.append(f"\tif {field} != nil {{\n\t\tid, err := {field}.{h['class']}Handle()\n\t\tif err != nil {{\n\t\t\treturn nil, err\n\t\t}}\n\t\tobjects[{json.dumps(m['key'])}] = id\n\t}}\n")
@@ -54,7 +54,7 @@ class AgentMixin:
             if kind in ("tools", "subagents"):
                 out.append(self.primitive_block(member, field, pick))
             elif kind == "functions_by_name":
-                out.append(f"\tif hooks := {pick}; len(hooks) > 0 {{\n\t\ttable := map[string]core.Route{{}}\n\t\tnames := make([]string, 0, len(hooks))\n"
+                out.append(f"\tif hooks := {pick}; core.Set(hooks) {{\n\t\ttable := map[string]core.Route{{}}\n\t\tnames := make([]string, 0, len(hooks))\n"
                            f"\t\tfor name, hook := range hooks {{\n\t\t\ttable[name] = {self.function_route(member['signature'], 'hook')}\n\t\t\tnames = append(names, name)\n\t\t}}\n"
                            f"\t\troutes[{json.dumps(member['callback'])}] = core.SelectedRoute(table, {json.dumps(member['select'])}, \"host_persistence\")\n"
                            f"\t\tfacts[{json.dumps(member['fact_field'])}] = names\n\t}}\n")
@@ -65,7 +65,7 @@ class AgentMixin:
     def primitive_block(self, member: dict, field: str, pick: str) -> str:
         fact = member["fact"]
         add = (f"\t\tprimitive := map[string]any{{\"kind\": {json.dumps(fact)}, \"has_executor\": item.Run != nil, \"descriptor\": item}}\n"
-               f"\t\tif core.Deref(item.Name) != \"\" {{\n\t\t\tprimitive[\"name\"] = core.Deref(item.Name)\n\t\t}}\n\t\tprimitives = append(primitives, primitive)\n"
+               f"\t\tcore.SetMember(primitive, \"name\", {self.item_name()})\n\t\tprimitives = append(primitives, primitive)\n"
                f"\t\ttable = append(table, core.FunctionRoute(item.Run, item.IsAsync))\n")
         return f"\tfor _, item := range {pick} {{\n{add}\t}}\n" if member["kind"] == "tools" else f"\tfor _, item := range {pick} {{\n{add}\t\tsubagents++\n\t}}\n"
 
@@ -94,8 +94,21 @@ class AgentMixin:
             result = f"core.Later(func() (any, error) {{ return {call} }})" if returns else f"core.Later(func() (any, error) {{ return nil, {call} }})"
         head = "func(_ string, raw []byte, id uint64, cancellation *core.Cancellation) core.Work {\n\t\t"
         if request:
+            if self.kind_of(request["type"]) == "union":
+                return f"{head}return core.DecodeWith(raw, {arg_ty.replace('types.', 'types.Decode', 1)}, func(input {arg_ty}) core.Work {{ return {result} }})\n\t}}"
             return f"{head}return core.DecodeThen(raw, func(input {arg_ty}) core.Work {{ return {result} }})\n\t}}"
         return f"{head}return {result}\n\t}}"
+
+    def request_facts_go(self) -> str:
+        """The facts of `runtime.agent.host_facts` that are the value of a data member of the layered request (model_provider_options: the run's model_config)."""
+        out = ""
+        host_members = {m["name"] for m in self.agent_runtime()["members"]}
+        for name, fact in self.d["runtime"]["agent"]["host_facts"]["facts"].items():
+            source = fact["from"]
+            if "|" in source or source in host_members:
+                continue
+            out += f"\tif value, ok := core.LayeredMember(layered, {json.dumps(source)}); ok {{\n\t\tfacts[{json.dumps(name)}] = value\n\t}}\n"
+        return out
 
     # ---- the agent ----
     def agent_value_go(self) -> str:
@@ -155,7 +168,7 @@ func (a Agent) compose(prompt string, options types.AgentRunRequest) (json.RawMe
 	primitives, table, modelArguments, subagents := []any{}, []core.Route{}, []any{}, 0
 ''' + self.agent_host_blocks() + '''	facts["primitives"] = primitives
 	facts["model_arguments"] = modelArguments
-	if _, ok := facts["persistence_hooks"]; !ok {
+''' + self.request_facts_go() + '''	if _, ok := facts["persistence_hooks"]; !ok {
 		facts["persistence_hooks"] = []string{}
 	}
 	reply, err := core.Call[composeReply]("agent.request.compose", map[string]any{"request": layered, "host": facts})
@@ -174,7 +187,7 @@ func (a Agent) compose(prompt string, options types.AgentRunRequest) (json.RawMe
 	for name, route := range named {
 		routes[name] = route
 	}
-	if len(hosted) > 0 {
+	if core.Set(hosted) {
 		routes[''' + json.dumps(next(m for m in self.agent_runtime()["members"] if m["kind"] == "subagents")["callback"]) + '''] = core.SelectedRoute(hosted, ''' + json.dumps(next(m for m in self.agent_runtime()["members"] if m["kind"] == "subagents")["select"]) + ''', "subagent")
 	}
 	return reply.Request, routes, mask, nil
@@ -302,13 +315,11 @@ func (s *AgentStream) Result() (types.AgentRunResponse, error) {{
 	if err != nil {{
 		return zero, err
 	}}
-	response, err := core.CallCause[struct {{
-		Result types.AgentRunResponse `json:"result"`
-	}}](s.session, "agent.stream.result", types.AgentStreamResultRequest{{{stream_key("AgentStreamResultRequest")}: {sval("AgentStreamResultRequest")}}})
+	response, err := core.CallCause[types.AgentRunResponse](s.session, "agent.stream.result", types.AgentStreamResultRequest{{{stream_key("AgentStreamResultRequest")}: {sval("AgentStreamResultRequest")}}})
 	if err != nil {{
 		return zero, err
 	}}
-	return response.Result, nil
+	return response, nil
 }}
 
 // ResultAsync is the async form of Result.

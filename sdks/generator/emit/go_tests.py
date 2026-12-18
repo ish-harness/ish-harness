@@ -45,14 +45,20 @@ class TestsMixin:
         functions = [c["name"] + pascal_words(m["name"]) for c in self.public_classes() for m in c.get("methods", []) if m["call"]["kind"] == "connector"]
         refs = "".join(f"\t_ = ish.{f}\n" for f in functions)
         refs += "".join(f"\t_ = ish.{f}With\n" for f in functions)
+        null_type, null_key = self.null_probe()
         return (BANNER + f'''
 package ish_test
 
 import (
+	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
+	"{MODULE}/internal/core"
 	"{MODULE}/ish"
+	isherrors "{MODULE}/ish/errors"
+	"{MODULE}/ish/types"
 )
 
 // TestEveryClassHasTheMethodsTheDescriptionNames checks the shape of the public API: each class builds as a value and has every method the
@@ -75,4 +81,44 @@ func TestEveryClassHasTheMethodsTheDescriptionNames(t *testing.T) {{
 // TestStaticMethodsOfHandleClassesArePackageFunctions references the package functions standing for the static methods of classes that are not static.
 func TestStaticMethodsOfHandleClassesArePackageFunctions(t *testing.T) {{
 {refs}}}
+
+// A value decoded from Rust keeps three states per optional member: absent, null, set. A member Rust sent as an explicit null and the host left
+// unset goes back as null; an absent one stays absent.
+func TestAMemberRustSentAsNullIsWrittenBackAsNullAndAnAbsentOneStaysAbsent(t *testing.T) {{
+	var sent, absent types.{null_type}
+	if err := core.DecodeInto([]byte(`{{"{null_key}": null}}`), &sent); err != nil {{
+		t.Fatal(err)
+	}}
+	if err := core.DecodeInto([]byte(`{{}}`), &absent); err != nil {{
+		t.Fatal(err)
+	}}
+	written, err := core.Encode(sent)
+	if err != nil || !strings.Contains(written, `"{null_key}":null`) {{
+		t.Fatalf("a null member written back = %q, %v", written, err)
+	}}
+	written, err = core.Encode(absent)
+	if err != nil || strings.Contains(written, "{null_key}") {{
+		t.Fatalf("an absent member written back = %q, %v", written, err)
+	}}
+}}
+// An error code outside the catalogue is the catalogue's envelope_malformed host error, never a silent base-class error.
+func TestACodeOutsideTheCatalogueIsTheCataloguesMalformedEnvelope(t *testing.T) {{
+	for _, code := range []*string{{new("not_in_the_catalogue")}} {{
+		raised := isherrors.NewError("boom", code, nil, nil)
+		var native *isherrors.NativeCallError
+		if !errors.As(raised, &native) || native.Code() == nil || *native.Code() != "envelope_malformed" {{
+			t.Fatalf("code %v raised %T %v, want envelope_malformed", code, raised, raised)
+		}}
+	}}
+}}
 ''')
+
+    def null_probe(self) -> tuple[str, str]:
+        """A public request type with an optional pointer member of a scalar type, decoded by the generated plain decoder."""
+        for t in self.d["types"].values() if isinstance(self.d["types"], dict) else self.d["types"]:
+            if t["kind"] != "struct" or t.get("open") or t.get("union_member") or not t.get("public", True) or self.union_fields(t):
+                continue
+            for f in t["fields"]:
+                if f.get("render") == "optional" and f["type"]["k"] in ("string", "integer", "boolean") and f.get("key"):
+                    return t["name"], f["key"]
+        raise SystemExit("no type to probe the explicit-null round trip")

@@ -575,7 +575,7 @@ func callAgentSDK(
 		model := asMap(reqMap["model"])
 		temperature, _ := asFloat64(model["temperature"])
 		config, err := core.Call[types.ModelConfigResponse]("model.config", types.ModelConfigRequest{Provider: new(types.ModelProviderKindOpenaiChat),
-			Model: "gpt-4.1", BaseURL: asString(model["base_url"]), ApiKey: "conformance-test-key", Temperature: &temperature})
+			Model: new("gpt-4.1"), BaseURL: asString(model["base_url"]), ApiKey: "conformance-test-key", Temperature: &temperature})
 		if err != nil {
 			return nil, err
 		}
@@ -2342,23 +2342,23 @@ func runCase() (_ map[string]any, closeErr error) {
 						return nil, err
 					}
 					// The resume claims have no Persistence method: they run as operations on the store's handle.
-					approvalClaimed, err := callOn[types.PersistenceSnapshotClaimResumeResponse]("persistence.snapshot.claim_resume", agentTraceHandle, types.PersistenceSnapshotClaimResumeRequest{SnapshotID: new("connector-cas"), ExpectedRevision: new(1), ClaimToken: new("connector-owner")})
+					approvalClaimed, err := callOn[types.PersistenceSnapshotClaimResumeResponse]("persistence.snapshot.claim_resume", agentTraceHandle, types.PersistenceSnapshotClaimResumeRequest{SnapshotID: "connector-cas", ExpectedRevision: new(1), ClaimToken: "connector-owner"})
 					if err != nil {
 						return nil, err
 					}
-					first, err := callOn[types.PersistenceSnapshotSaveClaimedResponse]("persistence.snapshot.save_claimed", agentTraceHandle, types.PersistenceSnapshotSaveClaimedRequest{SnapshotID: new("connector-cas"), ExpectedRevision: new(1), ClaimToken: new("connector-owner"), Payload: new(any(map[string]any{"value": 2})), UpdatedAt: new(updatedAt)})
+					first, err := callOn[types.PersistenceSnapshotSaveClaimedResponse]("persistence.snapshot.save_claimed", agentTraceHandle, types.PersistenceSnapshotSaveClaimedRequest{SnapshotID: "connector-cas", ExpectedRevision: new(1), ClaimToken: "connector-owner", Payload: new(any(map[string]any{"value": 2})), UpdatedAt: new(updatedAt)})
 					if err != nil {
 						return nil, err
 					}
-					stale, err := callOn[types.PersistenceSnapshotSaveClaimedResponse]("persistence.snapshot.save_claimed", agentTraceHandle, types.PersistenceSnapshotSaveClaimedRequest{SnapshotID: new("connector-cas"), ExpectedRevision: new(1), ClaimToken: new("stale-owner"), Payload: new(any(map[string]any{"value": 3})), UpdatedAt: new(staleAt)})
+					stale, err := callOn[types.PersistenceSnapshotSaveClaimedResponse]("persistence.snapshot.save_claimed", agentTraceHandle, types.PersistenceSnapshotSaveClaimedRequest{SnapshotID: "connector-cas", ExpectedRevision: new(1), ClaimToken: "stale-owner", Payload: new(any(map[string]any{"value": 3})), UpdatedAt: new(staleAt)})
 					if err != nil {
 						return nil, err
 					}
-					approvalDuplicate, err := callOn[types.PersistenceSnapshotClaimResumeResponse]("persistence.snapshot.claim_resume", agentTraceHandle, types.PersistenceSnapshotClaimResumeRequest{SnapshotID: new("connector-cas"), ExpectedRevision: new(2), ClaimToken: new("approval-duplicate")})
+					approvalDuplicate, err := callOn[types.PersistenceSnapshotClaimResumeResponse]("persistence.snapshot.claim_resume", agentTraceHandle, types.PersistenceSnapshotClaimResumeRequest{SnapshotID: "connector-cas", ExpectedRevision: new(2), ClaimToken: "approval-duplicate"})
 					if err != nil {
 						return nil, err
 					}
-					approvalFinished, err := callOn[types.PersistenceSnapshotFinishResumeResponse]("persistence.snapshot.finish_resume", agentTraceHandle, types.PersistenceSnapshotFinishResumeRequest{SnapshotID: new("connector-cas"), ClaimToken: new("connector-owner"), Status: new(types.ResumeFinishStatusCompleted)})
+					approvalFinished, err := callOn[types.PersistenceSnapshotFinishResumeResponse]("persistence.snapshot.finish_resume", agentTraceHandle, types.PersistenceSnapshotFinishResumeRequest{SnapshotID: "connector-cas", ClaimToken: "connector-owner", Status: new(types.ResumeFinishStatusCompleted)})
 					if err != nil {
 						return nil, err
 					}

@@ -9,7 +9,8 @@ import sys
 import sysconfig
 from pathlib import Path
 
-from ish import AgentHandlers, AgentRunRequest, ClientOptions, IshClient, ModelHandler, ModelResponse, _kernel
+from ish import Agent, _kernel
+from ish.types import ModelResponse
 from ish._kernel import ABI_MAJOR, ABI_MINOR
 
 
@@ -22,13 +23,8 @@ def _under(path: Path, parent: Path) -> bool:
 
 
 async def _run_agent() -> None:
-    model = ModelHandler.blocking(lambda _request, _chunks, _cancel: ModelResponse(content="installed wheel works"))
-    client = IshClient.open(ClientOptions())
-    try:
-        request = AgentRunRequest(agent_name="wheel_smoke", user_prompt="Reply with the smoke test phrase.")
-        result = await client.agent_run_async(request, AgentHandlers(model=model))
-    finally:
-        client.close()
+    agent = Agent(name="wheel_smoke", model_handler=lambda _request, _chunks: ModelResponse(content="installed wheel works"))
+    result = await agent.run_async("Reply with the smoke test phrase.")
     if result.content != "installed wheel works":
         raise SystemExit(f"Unexpected agent run output: {result.content!r}")
 
@@ -40,7 +36,7 @@ def main() -> None:
     platlib = Path(sysconfig.get_paths()["platlib"]).resolve()
     package_path = Path(__import__("ish").__file__).resolve()
     layer_path = Path(_kernel.__file__).resolve()
-    library = _kernel.load_native(None)
+    library = _kernel.load_native()
     library_path = Path(library._name).resolve()
     for name, path in (("ish", package_path), ("_kernel", layer_path), ("libish_core", library_path)):
         if not (_under(path, site_packages) or _under(path, platlib)):

@@ -414,9 +414,9 @@ DEFAULT = {
 
 # Codec scope, by ROLE (not by function name): where type probing (VALIDATE) is the job. Defined the same way for all six SDKs:
 #  1. a type source: code emitted for the description's types (the generated encoder/decoder of each type) is codec as a whole;
-#  2. the codec module of the SDK (the generated runtime that converts values to and from their wire form): a callable of it that is a
-#     pure value converter - it neither crosses the native/host boundary (no native call, handler, callback, session, kernel or
-#     receiver state) nor answers a predicate (a bool result), and it returns a value;
+#  2. a runtime module of the SDK (a template, or the generated file a template is emitted to, found by template_outputs): a callable of it that is a
+#     pure value converter - it neither crosses the host boundary (no ffi, dispatch, handler, callback, session, kernel or
+#     receiver state) nor is a predicate (a bool result that is not its own argument handed back), and it returns a value;
 #  3. the object protocol of a language (equality, hashing, text and JSON forms), which the language fixes by name.
 # Renaming a function can therefore not move it in or out of scope: only where it is emitted and what it does decide.
 TYPE_SOURCES = {
@@ -427,14 +427,31 @@ TYPE_SOURCES = {
     "java": re.compile(r"(?:^|/)(?:types/[^/]+\.java|java_types?\.py)$"),
     "rust": re.compile(r"(?:^|/)(?:types\.rs|rust_types\.py)$"),
 }
-CODEC_MODULES = {
-    "python": re.compile(r"(?:^|/)(?:_kernel\.py|runtime\.py\.txt|objects\.py\.txt)$"),
-    "typescript": re.compile(r"(?:^|/)runtime\.ts$"),
-    "go": re.compile(r"(?:^|/)(?:core\.go|wire\.go|core\.go\.txt|wire\.go\.txt)$"),
-    "csharp": re.compile(r"(?:^|/)(?:Runtime\.g\.cs|Runtime\.cs)$"),
-    "java": re.compile(r"(?:^|/)(?:Json|Wire)\.java$"),
-    "rust": re.compile(r"(?:^|/)(?:runtime\.rs|wire\.rs)$"),
-}
+_OUTPUT_CACHE: dict[str, set[str]] = {}
+
+
+def template_outputs(lang: str) -> set[str]:
+    """The generated files each language's templates are emitted to, found from the files themselves (a generated file that carries at
+    least half of a template's lines is that template's output), so no module name is listed here and a rename cannot hide one."""
+    if lang not in _OUTPUT_CACHE:
+        def lineset(text: str) -> set[str]:
+            return {ln.strip() for ln in text.splitlines() if len(ln.strip()) >= 12}
+
+        generated = {p.relative_to(ROOT).as_posix(): lineset(p.read_text(encoding="utf-8", errors="replace")) for p in generated_files(lang)}
+        out: set[str] = set()
+        for _, tpl in template_files():
+            if _ != lang:
+                continue
+            want = lineset(tpl.read_text(encoding="utf-8", errors="replace"))
+            if not want:
+                continue
+            best = max(generated.items(), key=lambda kv: len(want & kv[1]), default=None)
+            if best and len(want & best[1]) * 2 >= len(want):
+                out.add(best[0])
+        _OUTPUT_CACHE[lang] = out
+    return _OUTPUT_CACHE[lang]
+
+
 OBJECT_PROTOCOL = {
     "python": re.compile(r"^__(?:eq|ne|hash|repr|str|lt|le|gt|ge)__$"),
     "typescript": re.compile(r"^(?:toString|toJSON|equals|hashCode|valueOf)$"),
@@ -443,16 +460,51 @@ OBJECT_PROTOCOL = {
     "java": re.compile(r"^(?:equals|hashCode|toString|compareTo)$"),
     "rust": re.compile(r"^(?:fmt|eq|ne|hash|partial_cmp|cmp|serialize|deserialize)$"),
 }
-BOUNDARY = re.compile(r"(?i)\b(?:native|ffi|dlsym|loadlib|dispatch|handler|callback|session|kernel|self|this|abort|cancel)\w*")
+BOUNDARY = re.compile(r"(?i)\b(?:ffi|dlsym|loadlib|dispatch|handler|callback|session|kernel|self|this|abort|cancel)\w*")
 PREDICATE_RESULT = re.compile(r"(?:->\s*bool\b|\)\s*:\s*(?:boolean|bool)\b|\)\s*(?:bool|boolean)\s*\{|\b(?:bool|boolean)\s+\w+\s*\()")
 
 
-def codec_lines(lang: str, lines: list[Line], spans: list[tuple[str, int, int]], path: str) -> list[bool]:
+# The pre-load native-library lookup runs before Rust is loaded, so Rust cannot decide it: the shared spec (targets/native_library.py) does, and
+# lists the ONE generated file of each SDK that holds it (LOADER_FILES). By provenance: a callable of that file that uses the spec's vocabulary
+# (the environment variable, the platform file names, the bundled directory, the lookup's failure codes) - or that such a callable calls inside
+# that file - is lookup code. Only that code is exempt from VALIDATE and REWRITE (the blank-is-none and trim decisions the spec makes); the
+# rest of the loader, and every other file, is checked.
+_LOOKUP_CACHE: dict[str, set[str]] = {}
+
+
+def lookup_callables(lang: str) -> set[str]:
+    if lang not in _LOOKUP_CACHE:
+        sys.path.insert(0, str(ROOT / "sdks/generator"))
+        from targets import native_library as spec  # noqa: E402
+
+        names: set[str] = set()
+        rel = spec.LOADER_FILES.get(lang)
+        if rel and (ROOT / rel).is_file():
+            lines = lex(lang, (ROOT / rel).read_text(encoding="utf-8", errors="replace"))
+            vocabulary = {spec.ENV, spec.BUNDLED_DIRECTORY, *spec.FILES.values(), *spec.FAILURES}
+            spans = callables(lang, lines)
+            body = {name: lines[a:b + 1] for name, a, b in spans}
+            names = {name for name, text in body.items() if any(lit in vocabulary or any(v in lit for v in vocabulary if len(v) > 6)
+                                                              for ln in text for lit in ln.lits)}
+            changed = True
+            while changed:
+                changed = False
+                for name in list(names):
+                    for other in body:
+                        if other not in names and any(re.search(rf"\b{re.escape(other)}\b", ln.code) for ln in body[name]):
+                            names.add(other)
+                            changed = True
+        _LOOKUP_CACHE[lang] = names
+    return _LOOKUP_CACHE[lang]
+
+
+def codec_lines(lang: str, lines: list[Line], spans: list[tuple[str, int, int]], path: str, origin: str = "") -> list[bool]:
     """Per line: is it inside codec scope (see the definition above)?"""
     flags = [False] * len(lines)
     if TYPE_SOURCES[lang].search(path):
         return [True] * len(lines)
-    in_module = bool(CODEC_MODULES[lang].search(path))
+    # the runtime modules: a template itself, or the generated file a template is emitted to (derived, see template_outputs)
+    in_module = origin == "template" or path in template_outputs(lang)
     for name, a, b in sorted(spans, key=lambda s: s[2] - s[1], reverse=True):
         body = lines[a:b + 1]
         text = " ".join(ln.code for ln in body)
@@ -460,8 +512,12 @@ def codec_lines(lang: str, lines: list[Line], spans: list[tuple[str, int, int]],
         if OBJECT_PROTOCOL[lang].match(name):
             ok = True
         elif in_module:
-            ok = (not BOUNDARY.search(text) and not PREDICATE_RESULT.search(header)
-                  and any(re.search(r"\breturn\b|=>", ln.code) for ln in body))
+            params = set(re.findall(r"\b(\w+)\b", header[header.find("("):header.find(")") + 1]))
+            returns_argument = any(re.search(r"\breturn\s+(\w+)\s*;?\s*$", ln.code) and re.search(r"\breturn\s+(\w+)", ln.code).group(1) in params
+                                   for ln in body)
+            # a bool-valued callable is a predicate (a test, not a conversion) unless it hands its argument back (a bool decoder)
+            predicate = bool(PREDICATE_RESULT.search(header)) and not returns_argument
+            ok = (not BOUNDARY.search(text) and not predicate and any(re.search(r"\breturn\b|=>", ln.code) for ln in body))
         else:
             ok = False
         for k in range(a, b + 1):
@@ -477,7 +533,7 @@ VALIDATE = {
     "go": [r"\.\(type\)", r"\.\((?:string|bool|float64|int|int64|map\[[^)]*|\[\][^)]*)\)", r"[!=]=\s*\"\"", r"\blen\([^)]*\)\s*(?:==|!=|<|>|<=|>=)\s*\d"],
     "csharp": [r"\bis\s+(?:JsonElement|string|long|double|bool|\{)", r"\.ValueKind\s*(?:==|!=)", r"[!=]=\s*\"\"", r"\bIsNullOrEmpty\(",
                r"\.Length\s*(?:==|!=|<|>|<=|>=)\s*\d", r"\.Count\s*(?:==|!=|<|>|<=|>=)\s*\d"],
-    "java": [r"\binstanceof\b", r"\.is(?:Textual|Object|Array|Number|Boolean|IntegralNumber|Missing)\(\)", r"\.isEmpty\(\)", r"\.equals\(\"",
+    "java": [r"\binstanceof\b", r"(?:\.|::)is(?:Textual|Object|Array|Number|Boolean|IntegralNumber|Missing)\b(?:\(\))?", r"\.isEmpty\(\)", r"\.equals\(\"",
              r"\.length\(\)\s*(?:==|!=|<|>|<=|>=)\s*\d"],
     "rust": [r"\.as_(?:str|object|array|i64|u64|f64|bool)\(\)", r"\.is_(?:string|object|array|number|boolean)\(\)", r"\.is_empty\(\)",
              r"[!=]=\s*\"\"", r"\.len\(\)\s*(?:==|!=|<|>|<=|>=)\s*\d"],
@@ -515,7 +571,7 @@ WIDE_INT_CALL = {
     "typescript": re.compile(r"\bBigInt\("),
     "go": re.compile(r"\bnew\s*\(\s*big\.Int\s*\)\s*\.SetString\("),
 }
-JSON_NUMBER_CALL = re.compile(r"\b(?:ish_ffi_union_variant|unionVariant|union_variant|unionAnswer|native_union_answer)\b")
+JSON_NUMBER_CALL = re.compile(r"(?i)\b(?:ish_ffi_union_variant|union_?variant|union_?answer|native_union_answer)\b")
 
 POLICY = [r"\b(?:time\.sleep|asyncio\.sleep|Thread\.sleep|Task\.Delay|setTimeout|setInterval|time\.Sleep|tokio::time::sleep|thread::sleep)\b",
           r"(?i)\b(?:for|while)\b[^\n]*\b(?:retr(?:y|ies)|backoff|attempts?)\b", r"(?i)\b(?:retry|backoff)\w*\s*\(", r"(?i)\btimeout\w*\s*[:=(,]\s*[1-9]\d*", r"\bmaxsize\s*=\s*\d", r"\bmake\(\s*chan\s+[^,)]+,\s*(?:[2-9]|\d{2,})",
@@ -587,6 +643,18 @@ def _operations_by_name() -> "dict[str, set[str]]":
 OPERATIONS_BY_NAME = _operations_by_name()
 
 
+def _method_base(name: str) -> str:
+    """The operation form of a method name: without the `Async` / `With` / `Impl` forms the generated facade gives one operation, case and
+    underscores ignored (`retry_policy_with_async`, `retryPolicyImpl` and `RetryPolicy` are one operation)."""
+    stripped = name
+    while True:
+        shorter = re.sub(r"(?:_?[Aa]sync|_?[Ww]ith|_?[Ii]mpl)$", "", stripped)
+        if shorter == stripped or not shorter:
+            break
+        stripped = shorter
+    return stripped.replace("_", "").lower()
+
+
 def own_operation_names(code: str, lines: "list[Line]", idx: int, spans: "list[tuple[str, int, int]]" = ()) -> str:
     """`code` without the names of the Rust operations a method here really calls: a name form of an operation (`retryPolicy(`) is not a retry
     decision when the method's own body (or the sync twin an `*_async` / `*Async` method delegates to) has a literal naming that very operation
@@ -598,15 +666,17 @@ def own_operation_names(code: str, lines: "list[Line]", idx: int, spans: "list[t
     else:
         name, a, b = enclosing
         named = {lit for ln in lines[a:b + 1] for lit in ln.lits}
-        sync_name = re.sub(r"(?:_async|Async)$", "", name)
-        if sync_name != name and any(re.search(rf"\b{re.escape(sync_name)}\b", ln.code) for ln in lines[a:b + 1]):
-            for sname, sa, sb in spans:
-                if sname == sync_name:
-                    named |= {lit for ln in lines[sa:sb + 1] for lit in ln.lits}
+        # a method that delegates to a sibling of its own name (the sync twin of an `*Async`, the `*With` / `*Impl` form of the same
+        # operation) inherits the operation literals of that sibling: the name is the operation's, in every language's casing
+        own_base = _method_base(name)
+        for sname, sa, sb in spans:
+            if sname != name and _method_base(sname) == own_base and any(re.search(rf"\b{re.escape(sname)}\b", ln.code) for ln in lines[a:b + 1]):
+                named |= {lit for ln in lines[sa:sb + 1] for lit in ln.lits}
 
     def drop(match: "re.Match[str]") -> str:
-        form = re.sub(r"(?:_async|Async)$", "", match.group(0)).replace("_", "").lower()
-        return "" if OPERATIONS_BY_NAME.get(form, set()) & named else match.group(0)
+        exact = re.sub(r"(?:_async|Async)$", "", match.group(0)).replace("_", "").lower()
+        ops = OPERATIONS_BY_NAME.get(exact) or OPERATIONS_BY_NAME.get(_method_base(match.group(0)), set())
+        return "" if ops & named else match.group(0)
 
     return OPERATION_NAMES.sub(drop, code)
 # A generated documentation attribute (Rust `#[doc = "..."]`): its text is the schema's description, not an error.
@@ -784,7 +854,18 @@ def line_findings(lang: str, lines: list[Line], origin: str, path: str, offset: 
         for k in range(a, b + 1):
             scope[k] = name
             span_at[k] = (a, b)
-    codec = codec_lines(lang, lines, spans, path)
+    codec = codec_lines(lang, lines, spans, path, origin)
+    # pre-load native-library lookup (see lookup_callables): by provenance, the generated loader file or the emitted text of those callables
+    lookup = [False] * len(lines)
+    if lang in ("python", "typescript", "go", "csharp", "java"):
+        from targets import native_library as _spec  # noqa: E402
+        in_loader = path == _spec.LOADER_FILES.get(lang) or origin == "emitter"
+        if in_loader:
+            wanted = lookup_callables(lang)
+            for name, a, b in spans:
+                if name in wanted:
+                    for k in range(a, b + 1):
+                        lookup[k] = True
     wait_clamp_spans = _wait_clamp_scopes(lines, spans)
     json_number_in_file = any(JSON_NUMBER_CALL.search(ln.code) and "JsonNumber" in ln.lits for ln in lines)
     json_number_spans = {
@@ -816,7 +897,7 @@ def line_findings(lang: str, lines: list[Line], origin: str, path: str, offset: 
         if any(re.search(p, code) for p in DEFAULT[lang]) and not re.search(r"\bextra\b", code):  # the open-struct bag is the SDK's own member
             add("DEFAULT", line, idx)
         # ---- VALIDATE
-        if not codec[idx] and not NATIVE_VALUE.search(code) and any(re.search(p, code) for p in VALIDATE[lang]):
+        if not codec[idx] and not lookup[idx] and not NATIVE_VALUE.search(code) and any(re.search(p, code) for p in VALIDATE[lang]):
             add("VALIDATE", line, idx)
         # ---- VARIANT
         if any(re.search(p, code) for p in VARIANT) or any(VARIANT_TEXT.search(t) for t in line.lits):
@@ -827,7 +908,7 @@ def line_findings(lang: str, lines: list[Line], origin: str, path: str, offset: 
             (lang == "typescript" and re.search(r"\b(?:Integer64|WideInteger)\s*:", code))
             or (lang == "go" and any(lit in ("Integer64", "WideInteger") for ln in lines[max(0, idx - 1):idx + 1] for lit in ln.lits))
         )
-        if (
+        if not lookup[idx] and (
             any(re.search(p, code) for p in REWRITE[lang])
             or (STRING_SEARCH_CALL.search(code) and any(NUMBER_LEXEME_LIT.search(t) or ("." in t and ("e" in t or "E" in t)) for t in line.lits))
             or (wide_int_pat is not None and wide_int_pat.search(code) and span_at[idx] not in json_number_spans and not json_number_table_entry)
@@ -862,14 +943,9 @@ def scan_code(lang: str, text: str, origin: str = "template", path: str = "<memo
 # Sources
 # ----------------------------------------------------------------------------------------------------------------------
 
-TEMPLATES = {
-    "python": ("python/runtime.py.txt", "python/cancellation.py.txt"),
-    "typescript": ("typescript/runtime.ts",),
-    "go": ("go/wire.go.txt", "go/core.go.txt"),
-    "csharp": ("csharp/Client.cs", "csharp/Compose.cs", "csharp/Dispatch.cs", "csharp/Errors.cs", "csharp/Runtime.cs"),
-    "java": tuple(f"java/{n}.java" for n in ("Calls", "Cancellation", "HandleCell", "Json", "Kernel", "ModelChunks", "Session")),
-    "rust": ("rust/runtime.rs",),
-}
+# The template set is derived from the generator, never listed by name: every SDK source file under emit/<lang>/ (the directory each emit
+# target reads its templates from), by that language's source suffix. A rename or a new template can therefore not shrink the gate.
+TEMPLATE_DIR_SUFFIX = {"python": ".py.txt", "typescript": ".ts", "go": ".go.txt", "csharp": ".cs", "java": ".java", "rust": ".rs"}
 GENERATED = {
     "python": (("sdks/python/src/ish", "**/*.py"),),
     "typescript": (("sdks/typescript/src", "*.ts"),),
@@ -879,18 +955,16 @@ GENERATED = {
     "rust": (("crates/ish-harness/src", "*.rs"),),
 }
 EMITTER_LANG = (("python", "python"), ("typescript", "typescript"), ("go", "go"), ("csharp", "csharp"), ("java", "java"), ("rust", "rust"))
-EMITTER_SKIP = {"facade_tests.py", "client_name.py"}  # the first writes test code, the second a name
 
 
 def template_files(root: Path = ROOT) -> list[tuple[str, Path]]:
-    return [(sdk, root / "sdks/generator/emit" / rel) for sdk, rels in TEMPLATES.items() for rel in rels if (root / "sdks/generator/emit" / rel).is_file()]
+    return [(sdk, path) for sdk, suffix in TEMPLATE_DIR_SUFFIX.items()
+            for path in sorted((root / "sdks/generator/emit" / sdk).glob(f"*{suffix}")) if path.is_file()]
 
 
 def emitter_files(root: Path = ROOT) -> list[tuple[str, Path]]:
     out = []
     for path in sorted((root / "sdks/generator/emit").glob("*.py")):
-        if path.name in EMITTER_SKIP:
-            continue
         for prefix, sdk in EMITTER_LANG:
             if path.name.startswith(prefix):
                 out.append((sdk, path))
@@ -905,6 +979,30 @@ def generated_files(sdk: str, root: Path = ROOT) -> list[Path]:
         if base.is_dir():
             out += [p for p in sorted(base.glob(pattern)) if p.is_file() and not p.name.endswith(("_test.go", "_test.py")) and ".venv" not in p.parts
                     and "__pycache__" not in p.parts]
+    return out
+
+
+GENERATOR_MARKER = "Code generated by sdks/generator/generate.py"
+SDK_ROOTS = {"python": "sdks/python", "typescript": "sdks/typescript", "go": "sdks/go", "csharp": "sdks/csharp", "java": "sdks/java",
+             "rust": "crates/ish-harness"}
+SOURCE_SUFFIXES = {"python": (".py",), "typescript": (".ts", ".mjs"), "go": (".go",), "csharp": (".cs",), "java": (".java",), "rust": (".rs",)}
+SKIPPED_DIRS = {"node_modules", ".venv", "target", "bin", "obj", "__pycache__", "dist", "build", ".gradle"}
+
+
+def generated_test_files(sdk: str, root: Path = ROOT) -> list[Path]:
+    """Generated files outside the main source globs: every file under the SDK's root that carries the generator's banner and is not
+    already a scanned source (build scripts and dispatch sources are SDK code and are scanned; generated test programs are listed here
+    too and skipped by the caller). Found by the banner, so no file name is listed."""
+    known = set(generated_files(sdk, root))
+    out: list[Path] = []
+    base = root / SDK_ROOTS[sdk]
+    for path in sorted(base.rglob("*")):
+        if not path.is_file() or path.suffix not in SOURCE_SUFFIXES[sdk] or SKIPPED_DIRS & set(path.relative_to(base).parts) or path in known:
+            continue
+        with path.open(encoding="utf-8", errors="replace") as fh:
+            head = "".join(fh.readline() for _ in range(3))
+        if GENERATOR_MARKER in head:
+            out.append(path)
     return out
 
 
@@ -1213,6 +1311,12 @@ def scan_tree(root: Path = ROOT, sdks=SDKS) -> tuple[list[Finding], list[str]]:
             lines = lex(sdk, path.read_text(encoding="utf-8", errors="replace"))
             findings += line_findings(sdk, lines, "generated", rel)
             plumb[sdk].append(("generated", rel, lines))
+    for sdk in sdks:
+        for path in generated_test_files(sdk):
+            rel = path.relative_to(root).as_posix()
+            if re.search(r"(?i)test", rel):
+                continue  # a generated TEST program asserts codes, texts and types by design: it is not SDK logic, so none of the rules apply
+            findings += line_findings(sdk, lex(sdk, path.read_text(encoding="utf-8", errors="replace")), "generated", rel)
     findings += plumbing_findings(plumb)
     findings += [f for f in surface_findings(root) if f.sdk in sdks or "," in f.sdk]
     return findings, missing

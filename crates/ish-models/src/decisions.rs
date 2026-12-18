@@ -876,15 +876,31 @@ pub fn decide_from_args(args: &Value) -> Result<Value, String> {
         .get("model")
         .and_then(Value::as_str)
         .unwrap_or("gpt-4o-mini");
-    let base_url = args
-        .get("base_url")
-        .and_then(Value::as_str)
-        .map(str::to_string);
-    let api_key = args
-        .get("api_key")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string();
+    // An unset base_url or api_key is the provider's environment value, resolved as `model.generate` does.
+    let (base_url, api_key) = match provider {
+        "openai" | "gemini" | "anthropic" | "claude" => {
+            let canonical = if provider == "claude" {
+                "anthropic"
+            } else {
+                provider
+            };
+            let (base_url, api_key) = crate::config::resolve_endpoint(
+                canonical,
+                args.get("base_url").and_then(Value::as_str),
+                args.get("api_key").and_then(Value::as_str),
+            );
+            (Some(base_url), api_key)
+        }
+        _ => (
+            args.get("base_url")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            args.get("api_key")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+        ),
+    };
     let input = args
         .get("text")
         .and_then(Value::as_str)

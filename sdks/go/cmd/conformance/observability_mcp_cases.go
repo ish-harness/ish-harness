@@ -238,14 +238,14 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 		}
 		url := mockURL + "/mcp"
 		refusals := []any{}
-		for _, opened := range []*ish.McpClient{{}, {Command: command, URL: url}} {
+		for _, opened := range []*ish.McpClient{{}, {Command: new(command), URL: new(url)}} {
 			_, err := opened.McpClientHandle()
 			if err == nil {
 				_ = opened.Close()
 			}
 			refusals = append(refusals, errorCode(err))
 		}
-		mcp := &ish.McpClient{Command: command, Timeout: new(5.0)}
+		mcp := &ish.McpClient{Command: new(command), Timeout: new(5.0)}
 		mcpHandle, err := mcp.McpClientHandle()
 		if err != nil {
 			return nil, err
@@ -325,13 +325,13 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 			key     string
 			request types.ModelConfigRequest
 		}{
-			{"anthropic", types.ModelConfigRequest{Provider: new(types.ModelProviderKind("anthropic")), Model: "claude-sonnet-4-5", MaxOutputTokens: ref(256)}},
-			{"gemini", types.ModelConfigRequest{Provider: new(types.ModelProviderKind("gemini")), Model: "gemini-2.5-flash", Temperature: ref(0.5)}},
-			{"openai_chat", types.ModelConfigRequest{Provider: new(types.ModelProviderKind("openai_chat")), Model: "gpt-4.1-mini", RetryAttempts: ref(2)}},
-			{"openai_responses", types.ModelConfigRequest{Provider: new(types.ModelProviderKind("openai_responses")), Model: "gpt-4.1", Store: ref(false)}},
-			{"openai_compatible", types.ModelConfigRequest{Provider: new(types.ModelProviderKind("openai_compatible")), Model: "llama3", BaseURL: "http://localhost:11434/v1"}},
-			{"resolved_anthropic", types.ModelConfigRequest{Model: "claude-3-5-haiku"}},
-			{"resolved_gemini", types.ModelConfigRequest{Model: "gemini-2.0-flash"}},
+			{"anthropic", types.ModelConfigRequest{Provider: new(types.ModelProviderKind("anthropic")), Model: new("claude-sonnet-4-5"), MaxOutputTokens: ref(256)}},
+			{"gemini", types.ModelConfigRequest{Provider: new(types.ModelProviderKind("gemini")), Model: new("gemini-2.5-flash"), Temperature: ref(0.5)}},
+			{"openai_chat", types.ModelConfigRequest{Provider: new(types.ModelProviderKind("openai_chat")), Model: new("gpt-4.1-mini"), RetryAttempts: ref(2)}},
+			{"openai_responses", types.ModelConfigRequest{Provider: new(types.ModelProviderKind("openai_responses")), Model: new("gpt-4.1"), Store: false}},
+			{"openai_compatible", types.ModelConfigRequest{Provider: new(types.ModelProviderKind("openai_compatible")), Model: new("llama3"), BaseURL: "http://localhost:11434/v1"}},
+			{"resolved_anthropic", types.ModelConfigRequest{Model: new("claude-3-5-haiku")}},
+			{"resolved_gemini", types.ModelConfigRequest{Model: new("gemini-2.0-flash")}},
 		} {
 			resolved, err := config(item.request)
 			if err != nil {
@@ -339,7 +339,7 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 			}
 			out[item.key] = plain(resolved.Config)
 		}
-		_, missingBaseURL := config(types.ModelConfigRequest{Provider: new(types.ModelProviderKind("openai_compatible")), Model: "llama3"})
+		_, missingBaseURL := config(types.ModelConfigRequest{Provider: new(types.ModelProviderKind("openai_compatible")), Model: new("llama3")})
 		_, missingModel := config(types.ModelConfigRequest{})
 		out["missing_base_url_code"] = errorCode(missingBaseURL)
 		out["missing_model_code"] = errorCode(missingModel)
@@ -360,7 +360,7 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 			response, err := callOn[types.McpTransportAgentToolsResponse]("mcp.transport.agent_tools", handle, types.McpTransportAgentToolsRequest{})
 			return response.Tools, err
 		}
-		owned := &ish.McpClient{Command: command, Timeout: new(5.0)}
+		owned := &ish.McpClient{Command: new(command), Timeout: new(5.0)}
 		ownedTools, err := agentTools(owned)
 		if err != nil {
 			_ = owned.Close()
@@ -369,7 +369,7 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 		if err := owned.Close(); err != nil {
 			return nil, err
 		}
-		mcp := &ish.McpClient{Command: command, Timeout: new(5.0)}
+		mcp := &ish.McpClient{Command: new(command), Timeout: new(5.0)}
 		defer closeInto(&closeErr, mcp)
 		borrowedTools, err := agentTools(mcp)
 		if err != nil {

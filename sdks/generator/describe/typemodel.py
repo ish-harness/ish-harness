@@ -224,6 +224,21 @@ class TypeModel:
                     f["plain"] = False
         return name
 
+    @staticmethod
+    def empty_is_a_value(ps: dict) -> bool:
+        """The schema gives "" a meaning other than "absent": minLength >= 1, a pattern that does not match it, or an enum/const without it."""
+        branches = [ps] + [b for k in ("anyOf", "oneOf") for b in ps.get(k, []) if isinstance(b, dict)]
+        for b in branches:
+            if b.get("minLength", 0) >= 1:
+                return True
+            if "pattern" in b and re.search(b["pattern"], "") is None:
+                return True
+            if "enum" in b and "" not in b["enum"]:
+                return True
+            if "const" in b and b["const"] != "":
+                return True
+        return False
+
     def annotate(self, field: dict, ps: dict, used: set, direction: str = "request") -> None:
         """x-ish-handle (the member carries the handle of an object), x-ish-host (never sent) and `plain` (rules 13, 21)."""
         key = field["key"]
@@ -260,10 +275,20 @@ class TypeModel:
                 raise SystemExit(f"{key}: x-ish-host member has no entry in facades.json host_members")
             field["host"] = dict(host)
         base = field["type"]
-        plain = base["k"] in ("string", "list", "map", "bytes", "json_object") or (
+        # A member is plain when its zero value can stand for "absent": text, lists, maps, objects (struct types), enums, any-JSON, bytes, and
+        # a number or bool whose schema default is the zero value. Only a number or bool whose zero is a meaningful value (no schema default,
+        # or a non-zero one) is optional (a pointer / an Option).
+        plain = base["k"] in ("string", "list", "map", "bytes", "json_object", "json", "type") or (
             base["k"] in ("boolean", "integer", "number") and field.get("default") is not None and field["default"] in (0, 0.0, False))
         # Rule 21 is about what a caller writes: only a REQUEST member can be a plain scalar (zero = not set). A response member Rust may omit
         # (not required, or nullable) is always optional in every SDK, so `plain` is never set on a response member.
+        # ... and only when "" means exactly "absent": a string whose schema gives "" a meaning of its own (minLength >= 1, a pattern or an
+        # enum that excludes it) renders optional so a caller can still send "" and Rust can refuse it (checkpoint_run_id).
+        if plain and base["k"] == "string" and self.empty_is_a_value(ps):
+            plain = False
+        if plain and base["k"] == "type" and self.types.get(base["name"], {}).get("kind") == "enum" \
+                and "" not in {v["value"] for v in self.types[base["name"]]["values"]}:
+            plain = False
         field["plain"] = bool(plain) and direction != "response"
 
 

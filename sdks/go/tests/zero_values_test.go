@@ -44,7 +44,7 @@ func TestZeroValuesNeverPanic(t *testing.T) {
 		}
 	})
 	t.Run("durable workflow run step", func(t *testing.T) {
-		workflow := &ish.Workflow{WorkflowID: new("w")}
+		workflow := &ish.Workflow{WorkflowID: "w"}
 		if _, err := workflow.WorkflowHandle(); err != nil {
 			t.Fatal(err)
 		}

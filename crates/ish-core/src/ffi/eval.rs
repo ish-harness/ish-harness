@@ -900,7 +900,6 @@ pub(super) fn dispatch(
                 .ok_or("eval.run.prepare requires a cases array")?;
             let cases = validate_eval_cases(cases)?;
             let concurrency = crate::eval::normalize_suite_concurrency(args.get("concurrency"))?;
-            let scheduler = args.get("scheduler").and_then(Value::as_bool) == Some(true);
             let handle = args.get("handle").and_then(Value::as_str);
             let run_id = args.get("run_id").and_then(Value::as_str);
             if handle.is_some() != run_id.is_some() {
@@ -935,14 +934,12 @@ pub(super) fn dispatch(
             // Reserve capacity before claiming persistence so a saturated run
             // registry cannot strand a persisted run claim.
             reap_expired_eval_runs(reg);
-            let reserved_handle = scheduler.then(|| evaluation_run_handle(reg)).transpose()?;
+            let run_handle = evaluation_run_handle(reg)?;
             if let (Some(logger), Some(run_id), Some(claimed_at)) =
                 (logger.as_ref(), run_id, claimed_at)
             {
                 if let Err(error) = logger.claim_eval_run(run_id, claimed_at) {
-                    if scheduler {
-                        release_eval_run_slot(reg);
-                    }
+                    release_eval_run_slot(reg);
                     return Err(error);
                 }
             }
@@ -955,37 +952,30 @@ pub(super) fn dispatch(
                 .get("capture_inputs")
                 .and_then(Value::as_bool)
                 .unwrap_or(true);
-            let (run_handle, assignments) = if scheduler {
-                let run_handle =
-                    reserved_handle.ok_or("Evaluation run handle reservation failed")?;
-                let mut state = EvalRunState {
-                    captures: vec![None; cases.len()],
-                    cases: cases.clone(),
-                    concurrency,
-                    next_index: 0,
-                    assignments: std::collections::HashMap::new(),
-                    capture_artifact,
-                    capture_inputs,
-                    persistence_handle: handle.map(str::to_owned),
-                    run_id: run_id.map(str::to_owned),
-                    terminal: false,
-                    finalizing: false,
-                    created_at: std::time::Instant::now(),
-                };
-                let mut assignments = Vec::with_capacity(concurrency.min(cases.len()));
-                for _ in 0..concurrency.min(cases.len()) {
-                    if let Some(assignment) = next_eval_assignment(&mut state) {
-                        assignments.push(assignment);
-                    }
-                }
-                reg.eval_runs.insert(
-                    run_handle.clone(),
-                    std::sync::Arc::new(parking_lot::Mutex::new(state)),
-                );
-                (Some(run_handle), assignments)
-            } else {
-                (None, Vec::new())
+            let mut state = EvalRunState {
+                captures: vec![None; cases.len()],
+                cases: cases.clone(),
+                concurrency,
+                next_index: 0,
+                assignments: std::collections::HashMap::new(),
+                capture_artifact,
+                capture_inputs,
+                persistence_handle: handle.map(str::to_owned),
+                run_id: run_id.map(str::to_owned),
+                terminal: false,
+                finalizing: false,
+                created_at: std::time::Instant::now(),
             };
+            let mut assignments = Vec::with_capacity(concurrency.min(cases.len()));
+            for _ in 0..concurrency.min(cases.len()) {
+                if let Some(assignment) = next_eval_assignment(&mut state) {
+                    assignments.push(assignment);
+                }
+            }
+            reg.eval_runs.insert(
+                run_handle.clone(),
+                std::sync::Arc::new(parking_lot::Mutex::new(state)),
+            );
             let mut response = json!({
                 "cases": cases,
                 "concurrency": concurrency,
@@ -996,10 +986,8 @@ pub(super) fn dispatch(
             if let Some(run_id) = run_id {
                 response["run_id"] = json!(run_id);
             }
-            if let Some(run_handle) = run_handle {
-                response["run_handle"] = json!(run_handle);
-                response["assignments"] = json!(assignments);
-            }
+            response["run_handle"] = json!(run_handle);
+            response["assignments"] = json!(assignments);
             Ok(response)
         }
         "eval.run.record_case" => {
@@ -1500,7 +1488,6 @@ mod tests {
         let prepared = dispatch(
             "eval.run.prepare",
             &json!({
-                "scheduler": true,
                 "concurrency": 2,
                 "cases": [
                     {"id":"first", "input":"one", "expected_output_contains":"one"},
@@ -1572,7 +1559,7 @@ mod tests {
         let incomplete = dispatch(
             "eval.run.prepare",
             &json!({
-                "scheduler": true, "cases": [{"input":"pending"}]
+                "cases": [{"input":"pending"}]
             }),
             &registry,
         )
@@ -1617,7 +1604,6 @@ mod tests {
         let result = dispatch(
             "eval.run.prepare",
             &json!({
-                "scheduler": true,
                 "handle": "wal_eval_capacity",
                 "run_id": "capacity-rejected",
                 "cases": [{"input":"x"}],
@@ -1645,7 +1631,7 @@ mod tests {
         let prepared = dispatch(
             "eval.run.prepare",
             &json!({
-                "scheduler": true, "handle":"wal_eval_reaper", "run_id":"abandoned",
+                "handle":"wal_eval_reaper", "run_id":"abandoned",
                 "cases":[{"input":"wait"}]
             }),
             &registry,
@@ -1659,7 +1645,7 @@ mod tests {
         let fresh = dispatch(
             "eval.run.prepare",
             &json!({
-                "scheduler": true, "cases":[{"input":"fresh"}]
+                "cases":[{"input":"fresh"}]
             }),
             &registry,
         )

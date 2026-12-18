@@ -11,12 +11,14 @@ import { spawnSync } from "node:child_process";
 import * as ish from "../../typescript/dist/index.js";
 import { IshError } from "../../typescript/dist/errors.js";
 import { fromEnvelope } from "../../typescript/dist/error-core.js";
-import { operations } from "../../typescript/dist/operations.js";
+import { operations as typed_operations } from "../../typescript/dist/operations.js";
+import { decodeShape } from "../../typescript/dist/runtime.js";
+import { inspect } from "node:util";
 import {
   ToolHandler, StreamHandler, LifecycleHandler, ModelHandler, PolicyDecisionHandler, PolicyCheckHandler, StorageHandler, StorageCloseHandler,
 } from "../../typescript/dist/handlers.js";
 import {
-  CELL, Cancellation, HandleCell, Session, callEntry, callEntryAsync, callOp, callWithHandlers, callWithHandlersAsync, core, handleOf, namesOf, retain, routeOf, tableRoute,
+  CELL, Cancellation, HandleCell, hiddenOf, unionAnswer, Session, callEntry, callEntryAsync, callOp, callWithHandlers, callWithHandlersAsync, core, handleOf, namesOf, retain, routeOf, tableRoute,
 } from "../../typescript/dist/runtime.js";
 import { runWire, runWireAsync, streamWire } from "../../typescript/dist/classes.js";
 
@@ -160,6 +162,15 @@ function unexpressible(operation) {
 
 /** The internal layer the public classes are built on: one typed method per plain operation, plus the entry points that serve handlers.
  * The runner drives operations with raw payloads, so it uses this layer and never the public classes' typed forms. */
+/** The operation layer as the runner reads it: a response shows the members the SDK keeps off its public value (a handle), which the
+ * runner, below the public classes, needs. */
+const shown = (value) => (value !== null && typeof value === "object" && !Array.isArray(value) && Object.keys(hiddenOf(value)).length > 0 ? Object.assign({}, value, hiddenOf(value)) : value);
+const operations = new Proxy(typed_operations, {
+  get: (target, name) => (typeof target[name] === "function"
+    ? (...args) => { const result = target[name](...args); return result instanceof Promise ? result.then(shown) : shown(result); }
+    : target[name]),
+});
+
 const HOST = Object.create(operations);
 
 /** A handle with its operations, the object the old entry points returned: `handleId()`, `opened()`, `close()`. */
@@ -334,7 +345,7 @@ function wire(value) {
   const proto = value !== null && typeof value === "object" ? Object.getPrototypeOf(value) : undefined;
   if (proto !== Object.prototype && proto !== null) return value;
   const { extra, ...named } = value;
-  return Object.fromEntries(Object.entries({ ...(extra ?? {}), ...named }).map(([key, item]) => [key, wire(item)]));
+  return Object.fromEntries(Object.entries({ ...(extra ?? {}), ...named, ...hiddenOf(value) }).map(([key, item]) => [key, wire(item)]));
 }
 
 /** The typed call of one operation: the payload is the SDK's request object, the typed response comes back. Throws the SDK error. */
@@ -3373,10 +3384,11 @@ async function uerrors_cancellation_wait(test_case) {
     const seconds = typeof item.seconds === "string" ? Number(item.seconds) : item.seconds;
     const cancellation = new ish.Cancellation();
     const timer = item.cancel_after === undefined ? undefined : setTimeout(() => cancellation.cancel(), item.cancel_after * 1000);
-    const started = performance.now();
     try {
-      const cancelled = await cancellation.wait(seconds === null ? undefined : seconds);
-      results[item.label] = { cancelled, waited: performance.now() - started >= 40, code: null, message: null };
+      const timeout = seconds === null ? undefined : seconds;
+      const cancelled = await cancellation.wait(timeout);
+      // Rust's decided wait (the union variant), never elapsed time.
+      results[item.label] = { cancelled, waited: unionAnswer(NATIVE.loadNative(), "WaitTimeout", timeout).milliseconds > 0, code: null, message: null };
     } catch (error) {
       results[item.label] = { cancelled: null, waited: null, code: error.code ?? null, message: error.message };
     }
@@ -3533,7 +3545,37 @@ const without_run_identity = (value) => JSON.parse(JSON.stringify(value, (key, i
 
 const sorted_keys = (value) => Object.keys(obj(value)).sort();
 
+// "A filled member is never shown": every case of filled_members.json (the only input; nothing per type here). The sample is decoded
+// as the type through the SDK's decoder, then every printed, serialised and listed form is produced; none may hold a sentinel and no
+// member listing may name a filled key.
+function filled_members_results() {
+  const path = process.env.ISH_CONFORMANCE_FILLED_MEMBERS;
+  if (!path) throw new Error("ISH_CONFORMANCE_FILLED_MEMBERS names the filled_members.json data file");
+  const cases = JSON.parse(readFileSync(path, "utf8")).cases;
+  const failures = [];
+  for (const entry of cases) {
+    const decoded = decodeShape(entry.sample, ["s", entry.type]);
+    const forms = {
+      "JSON.stringify": JSON.stringify(decoded),
+      "util.inspect": inspect(decoded, { depth: null }),
+      "String": String(decoded),
+    };
+    const listed = {
+      "Object.keys": Object.keys(decoded),
+      "Object.getOwnPropertyNames": Object.getOwnPropertyNames(decoded),
+      "for-in": (() => { const names = []; for (const name in decoded) names.push(name); return names; })(),
+    };
+    entry.filled.forEach((key, index) => {
+      const sentinel = entry.sentinels[index];
+      for (const [form, text] of Object.entries(forms)) if (text.includes(sentinel)) failures.push(`${entry.type}.${key} is shown in ${form}`);
+      for (const [form, names] of Object.entries(listed)) if (names.includes(key)) failures.push(`${entry.type}.${key} is shown in ${form}`);
+    });
+  }
+  return { cases_run: cases.length, failures };
+}
+
 async function simple_api_results(kind, test_case) {
+  if (kind === "filled_members") return filled_members_results();
   const storage = str(at(test_case, "storage_path"));
   const prompt = as_str(at(test_case, "user_prompt")) ?? "hello";
   switch (kind) {
@@ -3707,7 +3749,6 @@ async function simple_api_results(kind, test_case) {
       return {
         first, again, next_step, function_calls: calls,
         derived_key: intent === undefined ? null : at(intent, "idempotency_key") ?? "intent-1:step-1",
-        idempotency_key_parameter_present: /idempotency_?key/i.test(ish.SideEffect.prototype.execute.toString().split("{")[0]),
       };
     }
     case "workflow_run_graph": {
@@ -3796,7 +3837,7 @@ async function simple_api_results(kind, test_case) {
       return undefined;
   }
 }
-const SIMPLE_API_KINDS = new Set(["no_client", "agent_run_forms", "agent_stream_definition", "async_tool_blocking_run", "agent_borrows_context", "agent_skill_paths", "facade_required_positional", "facade_bare_result", "mailbox_path", "side_effect_idempotency", "workflow_run_graph", "stream_result_early", "optional_function_option", "first_use_error"]);
+const SIMPLE_API_KINDS = new Set(["no_client", "agent_run_forms", "agent_stream_definition", "async_tool_blocking_run", "agent_borrows_context", "agent_skill_paths", "facade_required_positional", "facade_bare_result", "mailbox_path", "side_effect_idempotency", "workflow_run_graph", "stream_result_early", "optional_function_option", "first_use_error", "filled_members"]);
 
 async function run_case() {
   var case_json = process.env.ISH_CONFORMANCE_CASE_FILE

@@ -427,7 +427,7 @@ class Over:
 def _open_entry(entry: str, request: dict, handlers: dict[str, ToolHandler], closed: str, response_type: Any, prefix: str) -> Over:
     data, session = _kernel.open_call(entry, request, _kernel.table_route(handlers), {}, (closed,))
     created = _kernel.adopt(response_type, data, session)
-    return Over(_kernel.created_handle(created), prefix, created, session)
+    return Over(_kernel.created_handle(data), prefix, created, session)
 
 
 def open_async_fleet(request: Any, handlers: dict[str, ToolHandler]) -> Over:
@@ -450,14 +450,14 @@ def open_persistence_connector(request: Any, storage: StorageHandler, storage_cl
         session.on_closed = lambda: _kernel.settle_sync(route("", None, Cancellation(), 0))
     data = _kernel.open_retained("ish_ffi_persistence_open_connector_completion", encode(dict(request or {})), session)
     created = _kernel.adopt(T.PersistenceOpenConnectorResponse, data, session)
-    return Over(_kernel.created_handle(created), "persistence", created, session)
+    return Over(_kernel.created_handle(data), "persistence", created, session)
 
 
 def build_graph(spec: Any) -> str:
     """A graph spec (entry, nodes, edges, conditional and parallel edges, reducers) built in Rust; the handle of the built graph."""
     spec = spec if isinstance(spec, dict) else {}
     created = {key: spec[key] for key in ("entry", "max_steps", "compensate_on_failure") if spec.get(key) is not None}
-    handle = call_typed("workflow.graph.create", created).handle
+    handle = wire(call_typed("workflow.graph.create", created))["handle"]
     for node in spec.get("nodes") or []:
         flat = {key: value for key, value in dict(node).items() if key != "id"}
         flat["name"] = node.get("id", node.get("name"))

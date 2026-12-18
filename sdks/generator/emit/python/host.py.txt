@@ -62,10 +62,14 @@ async def call_host_async(owner: Any, operation: str, params: dict[str, Any], op
     return decode(response, await offload(host.get("cancellation"), host_send, owner, operation, params, options, host, shape))
 
 
-def open_entry(owner: Object, entry: str, members: dict[str, Any], response: Any, items: str, wire: str, closed: str, unlisted: tuple[str, ...] = ()) -> None:
-    """The creator of Fleet and HttpServer: the members' functions are served until Rust's closed notice; the request names them under `wire`."""
+def open_entry(owner: Object, entry: str, members: dict[str, Any], response: Any, items: str, wire: str, closed: str, unlisted: tuple[str, ...], nested: dict[str, list[str]]) -> None:
+    """The creator of Fleet and HttpServer: the members' functions are served until Rust's closed notice; the request names them under `wire`; a member with a wire parent is sent inside that object."""
     served = members[items]
-    request = wire_members({name: value for name, value in members.items() if name != items}, {})
+    request = wire_members({name: value for name, value in members.items() if name != items and name not in nested}, {})
+    for parent in {parent for parent, _key in nested.values()}:
+        inner = {key: wire_value(members[name]) for name, (owner_parent, key) in nested.items() if owner_parent == parent and members.get(name) is not None}
+        if inner:
+            request[parent] = inner
     request[wire] = [item.name for item in served if item.name not in unlisted]
     data, session = open_call(entry, request, None, {item.name: item_route(item) for item in served}, (closed,))
     created = adopt(response, data, session)

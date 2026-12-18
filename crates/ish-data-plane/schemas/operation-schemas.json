@@ -254,7 +254,8 @@
               "null"
             ],
             "minimum": 1,
-            "description": "Identical consecutive tool calls that trip the circuit breaker; omitted/null keeps the Rust default (3)."
+            "description": "Identical consecutive tool calls that trip the circuit breaker; omitted/null keeps the Rust default (3).",
+            "default": 3
           },
           "lifecycle_observers": {
             "type": [
@@ -674,7 +675,7 @@
           },
           "resolve_source_data_in_rust": {
             "type": "boolean",
-            "default": false
+            "description": "Absent: true when initial_source_data or inherited_source_data is non-empty, else false."
           },
           "sanitize_literal_arguments": {
             "type": "boolean",
@@ -704,7 +705,8 @@
           },
           "max_artifact_retries": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "default": 2
           },
           "initial_source_data": {
             "type": "object",
@@ -1058,7 +1060,8 @@
               "integer",
               "null"
             ],
-            "minimum": 0
+            "minimum": 0,
+            "default": 40
           },
           "catalog_format": {
             "type": [
@@ -1361,8 +1364,7 @@
               "retry_attempts": {
                 "type": "integer",
                 "minimum": 0,
-                "maximum": 10,
-                "default": 3
+                "maximum": 10
               },
               "prompt_cost_per_million_tokens": {
                 "type": [
@@ -1393,8 +1395,7 @@
                 "minimum": 0
               },
               "anthropic_prompt_caching": {
-                "type": "boolean",
-                "default": false
+                "type": "boolean"
               },
               "extra_headers": {
                 "type": [
@@ -1511,8 +1512,7 @@
                     "retry_attempts": {
                       "type": "integer",
                       "minimum": 0,
-                      "maximum": 10,
-                      "default": 3
+                      "maximum": 10
                     },
                     "prompt_cost_per_million_tokens": {
                       "type": [
@@ -1562,7 +1562,6 @@
                   "boolean",
                   "null"
                 ],
-                "default": false,
                 "description": "Ask the provider to store the response (Responses API)."
               }
             },
@@ -1629,17 +1628,20 @@
                 "default": true
               },
               "read_only": {
-                "type": "boolean"
+                "type": "boolean",
+                "description": "Absent: the opposite of `mutates` when that is set, otherwise true (a tool is read-only unless it says it mutates)."
               },
               "return_direct": {
                 "type": "boolean",
                 "default": false
               },
               "parallel_safe": {
-                "type": "boolean"
+                "type": "boolean",
+                "description": "Absent: unset; Rust decides from the other flags and the run options."
               },
               "mutates": {
-                "type": "boolean"
+                "type": "boolean",
+                "description": "Absent: the opposite of the resolved `read_only` (false unless read_only is false)."
               },
               "staged": {
                 "type": "boolean",
@@ -1940,7 +1942,8 @@
             "minimum": 1
           },
           "approved": {
-            "type": "boolean"
+            "type": "boolean",
+            "default": true
           },
           "feedback": {
             "type": "string"
@@ -2771,7 +2774,8 @@
           },
           "max_bytes": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "default": 10240
           },
           "directory": {
             "type": "string"
@@ -2784,7 +2788,8 @@
           },
           "preview_chars": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "default": 500
           }
         },
         "additionalProperties": false
@@ -2828,7 +2833,8 @@
           },
           "start_line": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "default": 1
           },
           "end_line": {
             "type": "integer",
@@ -2883,7 +2889,8 @@
           },
           "max_matches": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "default": 20
           }
         },
         "additionalProperties": false
@@ -7089,7 +7096,8 @@
               "null"
             ],
             "minimum": 1,
-            "description": "Most catalog pages to follow; omitted/null keeps the Rust default (64)."
+            "description": "Most catalog pages to follow; omitted/null keeps the Rust default (64).",
+            "default": 64
           },
           "next_cursor": {
             "type": [
@@ -8559,7 +8567,8 @@
               "null"
             ],
             "minimum": 0,
-            "description": "Requested body limit. Omitted or null selects the default; 0 is literal and refuses every non-empty body; negative values are invalid."
+            "description": "Requested body limit. Omitted or null selects the default; 0 is literal and refuses every non-empty body; negative values are invalid.",
+            "default": 1048576
           },
           "public_base_url": {
             "type": [
@@ -8595,7 +8604,8 @@
               "number",
               "null"
             ],
-            "description": "SSE keepalive interval of the events route; null or 0 selects 15."
+            "description": "SSE keepalive interval of the events route; null or 0 selects 15.",
+            "default": 15
           }
         },
         "additionalProperties": true
@@ -9166,7 +9176,8 @@
           },
           "output": {},
           "process_stopped": {
-            "type": "boolean"
+            "type": "boolean",
+            "default": false
           },
           "safe_to_retry": {
             "type": "boolean",

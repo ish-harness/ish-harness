@@ -134,7 +134,7 @@ class CallsMixin:
             "    return (name, arguments, cancel, id) -> Optional.ofNullable(routes.get(name)).orElseThrow(() -> Ish.require(\"handler\", \"not_registered\", name)).serve(name, arguments, cancel, id);\n  }\n\n"
             "  /** The route of one reserved callback name whose requests pick the function by the member `field` of their arguments. */\n"
             "  static Session.Route selected(Map<String, Session.Route> routes, String field, String subject) {\n"
-            "    return (name, arguments, cancel, id) -> {\n      String key = Wire.field(arguments, field).filter(JsonNode::isTextual).map(JsonNode::textValue).orElse(null);\n"
+            "    return (name, arguments, cancel, id) -> {\n      String key = Wire.field(arguments, field).map(Wire::asString).orElse(null);\n"
             "      return Optional.ofNullable(key).map(routes::get).orElseThrow(() -> Ish.require(subject, \"not_registered\", key)).serve(key, arguments, cancel, id);\n    };\n  }\n}\n")
         return {"Routes.java": routes}
 
@@ -322,7 +322,7 @@ class CallsMixin:
             lines.append(f"    if ({var} != null) {{\n      for ({item} item : {var}) {{\n        routes.put(item.getName(), {route});\n        names.add(item.getName());\n      }}\n    }}\n")
         lines.append(f"    body.set({lit(handlers['names_field'])}, Wire.listOf(Wire::str).apply(names));\n")
         lines.append(f"    Session session = new Session(routes, null, true, List.of({lit(creator['close_notice'])}));\n"
-                     f"    JsonNode data = Calls.open({lit(creator['entry'])}, body, session);\n    created = data;\n"
+                     f"    JsonNode data = Calls.open({lit(creator['session']['entry'])}, body, session);\n    created = data;\n"
                      f"    return Wire.handleOf(Wire.get(data, {lit(creator['handle_response_field'])}, Wire::asString));\n")
         return "  private String create() {\n" + "".join(lines) + "  }\n\n"
 

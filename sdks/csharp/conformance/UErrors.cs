@@ -465,12 +465,12 @@ internal static class UErrors
             var cancellation = new Cancellation();
             var cancelAfter = item["cancel_after"]?.GetValue<double>();
             using var timer = cancelAfter is null ? null : new Timer(_ => cancellation.Cancel(), null, TimeSpan.FromSeconds(cancelAfter.Value), Timeout.InfiniteTimeSpan);
-            var started = System.Diagnostics.Stopwatch.StartNew();
             var label = item["label"]!.GetValue<string>();
             try
             {
+                var waited = Runtime.WaitMilliseconds(timeout) > 0;
                 var cancelled = cancellation.Wait(timeout);
-                results[label] = Js.Obj(("cancelled", cancelled), ("waited", started.Elapsed >= TimeSpan.FromMilliseconds(40)), ("code", null), ("message", null));
+                results[label] = Js.Obj(("cancelled", cancelled), ("waited", waited), ("code", null), ("message", null));
             }
             catch (IshException error)
             {

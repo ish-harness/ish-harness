@@ -33,6 +33,17 @@ def plain_key(key: str) -> bool:
     return key.isidentifier() and not keyword.iskeyword(key)
 
 
+OPEN = '''
+class _Open:
+    """The answers that keep the members this SDK version does not know: `extra` holds them as Rust sent them, and is empty when there are none."""
+
+    @property
+    def extra(self) -> dict[str, Any]:
+        if "_extra" not in self.__dict__:
+            self.__dict__["_extra"] = {}
+        return cast(dict[str, Any], self.__dict__["_extra"])'''
+
+
 class TypesMixin:
     # ---- classification ----
     def request_reach(self) -> set[str]:
@@ -102,9 +113,10 @@ class TypesMixin:
     def types_py(self, internal: bool = False) -> str:
         """`types.py`: the public types; `_internal.py` (internal=True): the types api.json marks `public: false`, never named by a public one."""
         out = ["# ruff: noqa\nfrom __future__ import annotations\n\nfrom dataclasses import dataclass, field\n"
-               "from typing import TYPE_CHECKING, Any, Callable, ClassVar, Literal, Required, TypedDict\n\n"
+               "from typing import TYPE_CHECKING, Any, Callable, ClassVar, Literal, Required, TypedDict, cast\n\n"
                f"if TYPE_CHECKING:\n    from ._kernel import Cancellation\n    from .facades import {self.facade_names()}\n    from .values import {self.value_names()}\n\n"
-               + ("from .types import *  # noqa: F403\n\n\n" if internal else "\n")]
+               + ("" if internal else OPEN + "\n\n\n")
+               + ("from .types import *  # noqa: F403\nfrom .types import _Open  # noqa: F401\n\n\n" if internal else "\n")]
         kinds = {"enum": [], "union": [], "struct": []}
         for name in sorted(self.T):
             if (self.T[name].get("public", True) is False) == internal:
@@ -205,7 +217,9 @@ class TypesMixin:
     # ---- dataclasses (answers) ----
     def record_py(self, t: dict, base: str | None, guard: dict | None = None) -> str:
         n = t["name"]
-        lines = [f"\n\n@dataclass(kw_only=True)\nclass {n}{f'({base})' if base else ''}:\n", docstring(t["doc"] or f"The {n} value.", "    "), "\n"]
+        opens = t["open"] and not t.get("union_member")
+        bases = ", ".join((["_Open"] if opens else []) + ([base] if base else []))
+        lines = [f"\n\n@dataclass(kw_only=True)\nclass {n}{f'({bases})' if bases else ''}:\n", docstring(t["doc"] or f"The {n} value.", "    "), "\n"]
         ordered = sorted((f for f in t["fields"] if not f.get("filled")), key=lambda f: not f["required"])
         for f in ordered:
             ty = self.pty(f["type"])
@@ -219,8 +233,6 @@ class TypesMixin:
         filled = [f["key"] for f in t["fields"] if f.get("filled")]
         if filled:
             lines.append(f"    #: Members the SDK reads and fills itself (handles): never shown, never kept in `extra`.\n    _filled: ClassVar[tuple[str, ...]] = {tuple(filled)!r}\n")
-        if t["open"] and not t.get("union_member"):
-            lines.append("    #: Members this SDK version does not know, kept as given; empty when there are none.\n    extra: dict[str, Any] = field(default_factory=dict)\n")
-        if not t["fields"] and not (t["open"] and not t.get("union_member")):
+        if not t["fields"]:
             lines.append("    pass\n")
         return "".join(lines)

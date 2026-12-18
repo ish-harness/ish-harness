@@ -193,7 +193,7 @@ pub(crate) mod serde_f64 {
     }
 
     pub(crate) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
-        Ok(Option::<f64>::deserialize(deserializer)?.unwrap_or_default())
+        f64::deserialize(deserializer)
     }
 }
 
@@ -231,7 +231,7 @@ pub(crate) mod serde_vec_f64 {
 
     pub(crate) fn deserialize<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<f64>, D::Error> {
         use serde::Deserialize;
-        Ok(Option::<Vec<f64>>::deserialize(deserializer)?.unwrap_or_default())
+        Vec::<f64>::deserialize(deserializer)
     }
 }
 
@@ -246,11 +246,6 @@ pub(crate) fn is_zero(value: &i64) -> bool {
 
 pub(crate) fn is_zero_f64(value: &f64) -> bool {
     *value == 0.0
-}
-
-/// A plain member whose JSON is null is the empty value.
-pub(crate) fn null_default<'de, D: serde::Deserializer<'de>, T: Deserialize<'de> + Default>(deserializer: D) -> Result<T, D::Error> {
-    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
 }
 
 /// Binary members: base64 (standard alphabet, padded) on the wire, bytes in the SDK (rule 27).
@@ -346,25 +341,12 @@ pub(crate) fn offer<T: Serialize>(layer: &mut serde_json::Map<String, Json>, key
     Ok(())
 }
 
-/// Puts a plain value the host holds into a request layer unless it is empty or zero ("not set").
-pub(crate) fn offer_plain<T: Serialize>(layer: &mut serde_json::Map<String, Json>, key: &str, value: &T) -> Result<(), Error> {
-    let value = encode_value(value)?;
-    if !unset(&value) {
-        layer.insert(key.to_string(), value);
+/// Puts a plain value the host holds into a request layer unless it is its type's default ("not set").
+pub(crate) fn offer_plain<T: Serialize + Default>(layer: &mut serde_json::Map<String, Json>, key: &str, value: &T) -> Result<(), Error> {
+    if !is_default(value) {
+        layer.insert(key.to_string(), encode_value(value)?);
     }
     Ok(())
-}
-
-/// Whether a plain member's JSON is "not set": null, empty text, list or object, zero or false.
-fn unset(value: &Json) -> bool {
-    match value {
-        Json::Null => true,
-        Json::Bool(flag) => !*flag,
-        Json::Number(number) => number.as_f64() == Some(0.0),
-        Json::String(text) => text.is_empty(),
-        Json::Array(items) => items.is_empty(),
-        Json::Object(members) => members.is_empty(),
-    }
 }
 
 /// Sets the required member `key` of the request `payload` to `value`, even when it is empty or zero: a call's own arguments are always sent.
@@ -961,23 +943,22 @@ impl Nulls {
 }
 
 
-/// The text of a name member whether the schema makes it required (`String`) or optional (`Option<String>`).
+/// The name of a name member whether the schema makes it required (`String`) or optional (`Option<String>`): None when it has none.
 pub(crate) trait Text {
-    fn text(&self) -> String;
+    fn name_of(&self) -> Option<String>;
 }
 
 impl Text for String {
-    fn text(&self) -> String {
-        self.clone()
+    fn name_of(&self) -> Option<String> {
+        Some(self.clone())
     }
 }
 
 impl Text for Option<String> {
-    fn text(&self) -> String {
-        self.clone().unwrap_or_default()
+    fn name_of(&self) -> Option<String> {
+        self.clone()
     }
 }
-
 
 /// An optional binary member: base64 on the wire, `Option<Vec<u8>>` in the SDK.
 #[allow(dead_code)]
@@ -1012,4 +993,9 @@ pub(crate) fn handle_unset<T: HandleLike>(value: &T) -> bool {
 
 pub(crate) fn handle_id_ser<T: HandleLike, S: serde::Serializer>(value: &T, serializer: S) -> Result<S::Ok, S::Error> {
     serializer.serialize_str(&value.handle_id().map_err(serde::ser::Error::custom)?)
+}
+
+/// Whether a member holds its type's default value, written as nothing: a plain member of a type (a value that is its default is "not set").
+pub(crate) fn is_default<T: Serialize + Default>(value: &T) -> bool {
+    matches!((serde_json::to_value(value), serde_json::to_value(T::default())), (Ok(a), Ok(b)) if a == b)
 }

@@ -1,6 +1,6 @@
 //! Every public symbol of the proposed ish API in one program (Rust).
 use ish_harness::errors::Error;
-use ish_harness::types::{A2aMessageInput, AgentRunRequest, AguiEventType, DecisionQuestion, EvalCase, PlanStepUpdate, SecuritySanitizeRequest, WorkflowGraphAddNodeRequest,
+use ish_harness::types::{A2aMessageInput, AgentRunRequest, AguiEventType, DecisionQuestion, EvalCase, PlanStepUpdate, GraphRunStatus, SecuritySanitizeRequest, WorkflowGraphAddNodeRequest,
                          SideEffectCapabilityTier};
 use ish_harness::{
     A2aRouter, AcpServer, Agent, AgentRunResponse, AgentStream, AgentsMd, AguiEvent, AguiStream, ApprovalSession,
@@ -172,7 +172,8 @@ async fn main() -> Result<(), Error> {
     let workflow = Workflow::new("trip-1");
     let paused = workflow.run_graph(&graph, json!({"city": "Oslo"}))?;
     render(&paused.status);
-    workflow.approve(&paused.snapshot_id)?;
+    assert!(paused.status == GraphRunStatus::PENDING_APPROVAL, "the run did not pause for approval");
+    workflow.approve(paused.snapshot_id.as_deref().expect("a paused run has a snapshot_id"))?;
     persistence.save_snapshot("snapshot-1", json!({"snapshot_id": "snapshot-1", "status": "pending_approval",
         "pending_actions": [{"id": "call-1", "name": "delete_files", "arguments": {"path": "/tmp/demo"}}]}))?;
     render(ApprovalSession::new(&persistence, "snapshot-1").inspect()?.blocked);
@@ -180,6 +181,7 @@ async fn main() -> Result<(), Error> {
         SideEffectCapabilityTier::STABLE_IDEMPOTENCY, |_: Args, _: Cancellation| Ok(json!({"sent": true})))?;
     let fleet = Fleet::new([Subagent::new("researcher", "Researches a topic.", research)]);
     render(fleet.launch("researcher", "Rust FFI")?);
+    fleet.drain()?;
     render(fleet.list()?);
 
     // ---- 7. Messaging and protocols ------------------------------------------------------
@@ -191,7 +193,8 @@ async fn main() -> Result<(), Error> {
     render(durable.pop()?);
     let router = A2aRouter::new();
     router.register_endpoint("planner")?;
-    render(router.send(A2aMessageInput::new().sender("me").recipient("planner").action("plan").payload(json!({})), [&weather])?);
+    let planner = Tool::new("planner", "Plans a trip.", "", |_: Args, _: Cancellation| Ok("planned"));
+    render(router.send(A2aMessageInput::new().sender("me").recipient("planner").action("plan").payload(json!({})), [&planner])?);
     render(AcpServer::new().serve_rpc(r#"{"jsonrpc": "2.0", "id": 1, "method": "initialize"}"#, [&weather])?);
     render(McpServer::new().server_name("weather").serve_stdio([&weather])?);
     render(McpClient::new().command("npx -y mcp-server-time").tools()?);

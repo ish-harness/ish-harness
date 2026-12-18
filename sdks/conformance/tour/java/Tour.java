@@ -156,6 +156,7 @@ public final class Tour {
         var workflow = new Workflow("trip-1");
         var paused = workflow.runGraph(graph, Map.of("city", "Oslo"));
         render(paused.getStatus());
+        if (!GraphRunStatus.PENDING_APPROVAL.equals(paused.getStatus())) throw new IllegalStateException("the run did not pause for approval");
         workflow.approve(java.util.Objects.requireNonNull(paused.getSnapshotId()));
         persistence.saveSnapshot("snapshot-1", Map.of("snapshot_id", "snapshot-1", "status", "pending_approval",
             "pending_actions", List.of(Map.of("id", "call-1", "name", "delete_files", "arguments", Map.of("path", "/tmp/demo")))));
@@ -164,6 +165,7 @@ public final class Tour {
             (args, c) -> Map.of("sent", true));
         var fleet = new Fleet(List.of(new Subagent("researcher", "Researches a topic.", Tour::research)));
         render(fleet.launch("researcher", "Rust FFI"));
+        fleet.drain();
         render(fleet.list());
 
         // ---- 7. Messaging and protocols -------------------------------------------------
@@ -175,8 +177,9 @@ public final class Tour {
         render(durable.pop());
         var router = new A2aRouter();
         router.registerEndpoint("planner");
+        var planner = new Tool("planner", "Plans a trip.", "", (ObjectNode args, Cancellation c) -> "planned");
         render(router.send(new A2aMessageInput().withSender("me").withRecipient("planner").withAction("plan")
-            .withPayload(Map.of()), List.of(weather)));
+            .withPayload(Map.of()), List.of(planner)));
         render(new AcpServer().serveRpc("{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"initialize\"}", List.of(weather)));
         render(new McpServer().withServerName("weather").serveStdio(List.of(weather)));
         render(new McpClient().withCommand("npx -y mcp-server-time").tools());

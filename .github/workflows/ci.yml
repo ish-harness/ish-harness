@@ -98,7 +98,7 @@ jobs:
           mkdir -p /tmp/ish-npm-smoke
           npm install --prefix /tmp/ish-npm-smoke "$GITHUB_WORKSPACE"/dist/ish-harness-*.tgz
           cd /tmp/ish-npm-smoke
-          node --input-type=module -e 'import { IshClient } from "ish-harness"; const ish = IshClient.open({}); try { const digest = ish.cryptoSha256({ text: "hello" }).sha256; if (digest !== "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824") throw new Error(`invalid digest from installed npm tarball: ${digest}`); console.log(`npm tarball smoke passed (ABI ${ish.abiVersion().major}.${ish.abiVersion().minor})`); } finally { ish.close(); }'
+          node --input-type=module -e 'import { BlobTable } from "ish-harness"; const table = new BlobTable(); try { const digest = table.store("hello").metadata.sha256; if (digest !== "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824") throw new Error(`invalid digest from installed npm tarball: ${digest}`); console.log(`npm tarball smoke passed (sha256 ${digest.slice(0, 8)})`); } finally { table.close(); }'
       - uses: actions/upload-artifact@v6
         with:
           name: ish-typescript-npm-tarball

@@ -1,6 +1,7 @@
 package wire
 
 import (
+	"encoding/base64"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -138,6 +139,9 @@ func MarkedList(value reflect.Value, mark func(reflect.Value) any) any {
 	if value.Kind() == reflect.Slice && value.IsNil() {
 		return nil
 	}
+	if value.Type().Elem().Kind() == reflect.Uint8 { // bytes travel as base64 text, as encoding/json writes them
+		return base64.StdEncoding.EncodeToString(value.Bytes())
+	}
 	out := make([]any, value.Len())
 	for index := range out {
 		out[index] = mark(value.Index(index))
@@ -147,9 +151,30 @@ func MarkedList(value reflect.Value, mark func(reflect.Value) any) any {
 
 func MarkedStruct(value reflect.Value, mark func(reflect.Value) any) any {
 	out := map[string]any{}
+	nulls := value.FieldByName("nulls")
 	for index := range value.NumField() {
 		if name, kept := JsonMember(value, index); kept {
 			out[name] = mark(value.Field(index))
+		} else if nulls.IsValid() && nulls.Kind() == reflect.Map && nulls.MapIndex(reflect.ValueOf(name)).IsValid() && value.Type().Field(index).IsExported() {
+			out[name] = nil // a member Rust sent as null and the host left unset goes back as null; an absent one stays absent
+		}
+	}
+	return out
+}
+
+// NullMembers is the members among keys that raw holds as an explicit null (the third state of an optional member: absent, null, set).
+func NullMembers(raw []byte, keys []string) map[string]bool {
+	var members map[string]json.RawMessage
+	if json.Unmarshal(raw, &members) != nil {
+		return nil
+	}
+	var out map[string]bool
+	for _, key := range keys {
+		if value, ok := members[key]; ok && bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+			if out == nil {
+				out = map[string]bool{}
+			}
+			out[key] = true
 		}
 	}
 	return out

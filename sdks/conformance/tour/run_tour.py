@@ -39,6 +39,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import socket
 import threading
 from dataclasses import dataclass
 from http.server import ThreadingHTTPServer
@@ -50,7 +51,8 @@ DOC = ROOT / "docs/design/simple-api-tour.md"
 FIXTURE = ROOT / "sdks/conformance/fixtures/mcp_stdio_server.py"
 LANGS = ("python", "typescript", "go", "csharp", "java", "rust")
 BUILD_TIMEOUT = 3600
-RUN_TIMEOUT = 300
+RUN_TIMEOUT = 180
+TRIPWIRE: "Tripwire | None" = None
 
 # language -> (heading in the document, fence info string, source file under tour/<language>/)
 SOURCES = {
@@ -164,7 +166,16 @@ def stand_in_server() -> tuple[ThreadingHTTPServer, str]:
                 return
             length = int(self.headers.get("Content-Length", 0))
             body = json.loads(self.rfile.read(length) or b"{}")
-            if self.path.startswith("/a2a"):
+            if self.path.rstrip("/").endswith("/decisions"):
+                # Decisions.decide: the first choice of every choice question (a probability of 0.9 for any other kind).
+                answers = []
+                for question in body.get("questions", []):
+                    choices = question.get("choices") or []
+                    first = choices[0].get("value") if choices and isinstance(choices[0], dict) else (choices[0] if choices else None)
+                    answers.append({"name": question.get("name"), "choice": first, "confidence": 0.9} if choices
+                                   else {"name": question.get("name"), "probability": 0.9, "confidence": 0.9})
+                self._reply(200, "application/json", json.dumps({"answers": answers, "usage": {"input_tokens": 5, "output_tokens": 2}}).encode())
+            elif self.path.startswith("/a2a"):
                 self._reply(200, "application/json", json.dumps({"output": f"Summary of: {body.get('prompt', '')}"}).encode())
             else:
                 self._reply(404, "text/plain", b"not found")
@@ -179,6 +190,38 @@ def stand_in_server() -> tuple[ThreadingHTTPServer, str]:
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server, f"http://127.0.0.1:{server.server_address[1]}"
+
+
+class Tripwire:
+    """A loopback listener that stands in for every proxy: the programs run with HTTP(S)_PROXY and ALL_PROXY pointing here and
+    NO_PROXY naming the loopback addresses, so a connection to anything else lands here instead of leaving the machine. Each
+    connection is recorded (with its first request line); a language whose run recorded one fails."""
+
+    def __init__(self) -> None:
+        self.hits: list[str] = []
+        self.socket = socket.socket()
+        self.socket.bind(("127.0.0.1", 0))
+        self.socket.listen(16)
+        self.url = f"http://127.0.0.1:{self.socket.getsockname()[1]}"
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self) -> None:
+        while True:
+            try:
+                connection, _ = self.socket.accept()
+            except OSError:
+                return
+            with connection:
+                connection.settimeout(2)
+                try:
+                    line = connection.recv(512).split(b"\r\n", 1)[0].decode("latin-1")
+                except OSError:
+                    line = ""
+                self.hits.append(line or "(connection without a request line)")
+
+    def environment(self) -> dict[str, str]:
+        proxies = {name: self.url for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")}
+        return {**proxies, "NO_PROXY": "127.0.0.1,localhost,::1", "no_proxy": "127.0.0.1,localhost,::1"}
 
 
 def write_npx_shim(directory: Path) -> None:
@@ -214,13 +257,26 @@ class Result:
     detail: str = ""
 
 
-def tool(name: str) -> str:
-    return shutil.which(name) or name
+def locate_java(env: dict[str, str]) -> None:
+    """The JDK the conformance runner (`run.py`) uses: JAVA_HOME when set, else the Homebrew openjdk (the `java` on a stock macOS
+    PATH is a stub that only prints 'Unable to locate a Java Runtime')."""
+    if env.get("JAVA_HOME"):
+        return
+    homes = [Path("/opt/homebrew/opt/openjdk/libexec/openjdk.jdk/Contents/Home"), Path("/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home"),
+             Path("/usr/local/opt/openjdk/libexec/openjdk.jdk/Contents/Home"), Path("/usr/local/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home")]
+    home = next((path for path in homes if (path / "bin" / "java").is_file()), None)
+    if home is not None:
+        env["JAVA_HOME"] = str(home)
+        env["PATH"] = str(home / "bin") + os.pathsep + env.get("PATH", "")
+
+
+def tool(name: str, path: str | None = None) -> str:
+    return shutil.which(name, path=path) or name
 
 
 def sh(command: list[str], cwd: Path, env: dict[str, str], timeout: int = BUILD_TIMEOUT) -> subprocess.CompletedProcess:
     try:
-        return subprocess.run([tool(command[0]), *command[1:]], cwd=cwd, env=env, text=True, capture_output=True, timeout=timeout)
+        return subprocess.run([tool(command[0], env.get("PATH")), *command[1:]], cwd=cwd, env=env, text=True, capture_output=True, timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         return subprocess.CompletedProcess(command, 124, "", f"timeout after {timeout}s: {exc}")
     except FileNotFoundError as exc:
@@ -329,9 +385,17 @@ def build_and_run(language: str, work: Path, urls: dict[str, str], env: dict[str
             return fail("cargo build", done)
         command = [str(Path(env["CARGO_TARGET_DIR"]) / "debug" / ("ish-tour.exe" if sys.platform == "win32" else "ish-tour"))]
 
-    done = sh(command, cwd, env, RUN_TIMEOUT)
+    done = sh(command, cwd, {**env, **TRIPWIRE.environment()} if TRIPWIRE else env, RUN_TIMEOUT)
+    external = [TRIPWIRE.hits.pop() for _ in range(len(TRIPWIRE.hits))] if TRIPWIRE else []
+    if external:
+        return Result(language, False, done.stdout, "the program connected to a non-loopback address (the tour must use local stand-ins only): "
+                      + "; ".join(sorted(set(external))) + "\nlast output lines:\n" + tail(done.stdout, 8))
+    if done.returncode == 124 and done.stderr.startswith("timeout after"):
+        return Result(language, False, done.stdout, f"run timed out after {RUN_TIMEOUT}s (a program waiting on an external process or address?); "
+                      f"last output:\n" + tail(done.stdout, 8))
     if done.returncode:
-        return Result(language, False, done.stdout, f"run failed (exit {done.returncode}):\n" + tail(done.stderr or done.stdout))
+        return Result(language, False, done.stdout, f"run failed (exit {done.returncode}); last output lines:\n" + tail(done.stdout, 8)
+                      + "\nstderr:\n" + tail(done.stderr, 20))
     return Result(language, True, done.stdout)
 
 
@@ -343,6 +407,15 @@ VOLATILE = [
     (re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"), "<uuid>"),
     (re.compile(r"\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?"), "<time>"),
     (re.compile(r"\b1[5-9]\d{8}(?:\.\d+)?\b"), "<epoch>"),
+    (re.compile(r'("(?:uptime_seconds)"\s*:\s*)-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?'), r"\1<duration>"),
+    # By key (a number measured or chosen per run):
+    (re.compile(r'("(?:latency_ms|port)"\s*:\s*)\d+(?:\.\d+)?(?:[eE][-+]?\d+)?'), r"\1<n>"),
+    # A duration Rust measured (a fractional number); the constant integer 0 of an evaluation is not hidden:
+    (re.compile(r'("duration_ms"\s*:\s*)-?\d+\.\d+(?:[eE][-+]?\d+)?'), r"\1<n>"),
+    # By exact id format (random per run): plan and job handles (8 hex), control-plane handles (32 hex), secret tokens (6 hex).
+    (re.compile(r"\b(plan|job)_[0-9a-f]{8}\b"), r"\1_<id>"),
+    (re.compile(r"\bcp_[0-9a-f]{32}\b"), "cp_<id>"),
+    (re.compile(r"\[SECRET:[0-9a-f]{6}\]"), "[SECRET:<id>]"),
     (re.compile(r"(?:127\.0\.0\.1|localhost|\[::1\]|0\.0\.0\.0):\d+"), "<addr>"),
 ]
 
@@ -382,6 +455,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--langs", default=",".join(LANGS))
     parser.add_argument("--extract", action="store_true", help="rewrite the program files from the document and stop")
     parser.add_argument("--keep", action="store_true", help="keep the work directory")
+    parser.add_argument("--dump", type=Path, help="write each language's raw (unmasked) stdout to DIR/<language>.out")
     parser.add_argument("--work", type=Path, help="work directory (default: a new temporary one)")
     args = parser.parse_args(argv)
     languages = [name.strip() for name in args.langs.split(",") if name.strip()]
@@ -408,18 +482,25 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"run_tour.py: {error}") from None
     work = args.work or Path(tempfile.mkdtemp(prefix="ish-tour-"))
     work.mkdir(parents=True, exist_ok=True)
+    global TRIPWIRE
+    TRIPWIRE = Tripwire()
     server, base = stand_in_server()
     urls = {"example": base + "/example", "a2a": base + "/a2a"}
     shim = work / "bin"
     write_npx_shim(shim)
     env = {**os.environ, "ISH_NATIVE_LIBRARY": str(library), "OPENAI_BASE_URL": base + "/v1", "OPENAI_API_KEY": "tour",
            "PATH": str(shim) + os.pathsep + os.environ.get("PATH", "")}
+    if "java" in languages:
+        locate_java(env)
     results: list[Result] = []
     try:
         for language in languages:
             print(f"== {language}", flush=True)
             result = build_and_run(language, work, urls, dict(env), blocks[language])
             results.append(result)
+            if args.dump:
+                args.dump.mkdir(parents=True, exist_ok=True)
+                (args.dump / f"{language}.out").write_text(result.stdout, encoding="utf-8", newline="")
             print("   " + ("ran" if result.ok else result.detail.replace("\n", "\n   ")), flush=True)
     finally:
         server.shutdown()

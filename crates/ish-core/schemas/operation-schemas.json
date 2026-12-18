@@ -1304,7 +1304,8 @@
                       "type": [
                         "boolean",
                         "null"
-                      ]
+                      ],
+                      "default": false
                     },
                     "function_name": {
                       "type": [
@@ -1637,7 +1638,8 @@
               "null"
             ],
             "minimum": 1,
-            "description": "Identical consecutive tool calls that trip the circuit breaker; omitted/null keeps the Rust default (3)."
+            "description": "Identical consecutive tool calls that trip the circuit breaker; omitted/null keeps the Rust default (3).",
+            "default": 3
           },
           "lifecycle_observers": {
             "type": [
@@ -2057,7 +2059,7 @@
           },
           "resolve_source_data_in_rust": {
             "type": "boolean",
-            "default": false
+            "description": "Absent: true when initial_source_data or inherited_source_data is non-empty, else false."
           },
           "sanitize_literal_arguments": {
             "type": "boolean",
@@ -2087,7 +2089,8 @@
           },
           "max_artifact_retries": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "default": 2
           },
           "initial_source_data": {
             "type": "object",
@@ -2441,7 +2444,8 @@
               "integer",
               "null"
             ],
-            "minimum": 0
+            "minimum": 0,
+            "default": 40
           },
           "catalog_format": {
             "type": [
@@ -2744,8 +2748,7 @@
               "retry_attempts": {
                 "type": "integer",
                 "minimum": 0,
-                "maximum": 10,
-                "default": 3
+                "maximum": 10
               },
               "prompt_cost_per_million_tokens": {
                 "type": [
@@ -2776,8 +2779,7 @@
                 "minimum": 0
               },
               "anthropic_prompt_caching": {
-                "type": "boolean",
-                "default": false
+                "type": "boolean"
               },
               "extra_headers": {
                 "type": [
@@ -2894,8 +2896,7 @@
                     "retry_attempts": {
                       "type": "integer",
                       "minimum": 0,
-                      "maximum": 10,
-                      "default": 3
+                      "maximum": 10
                     },
                     "prompt_cost_per_million_tokens": {
                       "type": [
@@ -2945,7 +2946,6 @@
                   "boolean",
                   "null"
                 ],
-                "default": false,
                 "description": "Ask the provider to store the response (Responses API)."
               }
             },
@@ -3012,17 +3012,20 @@
                 "default": true
               },
               "read_only": {
-                "type": "boolean"
+                "type": "boolean",
+                "description": "Absent: the opposite of `mutates` when that is set, otherwise true (a tool is read-only unless it says it mutates)."
               },
               "return_direct": {
                 "type": "boolean",
                 "default": false
               },
               "parallel_safe": {
-                "type": "boolean"
+                "type": "boolean",
+                "description": "Absent: unset; Rust decides from the other flags and the run options."
               },
               "mutates": {
-                "type": "boolean"
+                "type": "boolean",
+                "description": "Absent: the opposite of the resolved `read_only` (false unless read_only is false)."
               },
               "staged": {
                 "type": "boolean",
@@ -4418,7 +4421,8 @@
             "minimum": 1
           },
           "approved": {
-            "type": "boolean"
+            "type": "boolean",
+            "default": true
           },
           "feedback": {
             "type": "string"
@@ -4974,7 +4978,8 @@
             "minLength": 1
           },
           "approved": {
-            "type": "boolean"
+            "type": "boolean",
+            "default": true
           },
           "history": {
             "type": "array",
@@ -5102,7 +5107,8 @@
             "minimum": 1
           },
           "approved": {
-            "type": "boolean"
+            "type": "boolean",
+            "default": true
           },
           "feedback": {
             "type": "string"
@@ -7904,7 +7910,8 @@
           },
           "top_k": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "default": 5
           }
         },
         "additionalProperties": false
@@ -8543,7 +8550,8 @@
               "boolean",
               "null"
             ],
-            "description": "A progressive context: context.agent_tools, and an agent given this handle, mount only its blackboard tool (not write_context, read_context, list_context, grep_context or read_context_slice)."
+            "description": "A progressive context: context.agent_tools, and an agent given this handle, mount only its blackboard tool (not write_context, read_context, list_context, grep_context or read_context_slice).",
+            "default": false
           }
         },
         "additionalProperties": false
@@ -9404,7 +9412,8 @@
           },
           "max_bytes": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "default": 10240
           },
           "directory": {
             "type": "string"
@@ -9417,7 +9426,8 @@
           },
           "preview_chars": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "default": 500
           }
         },
         "additionalProperties": false
@@ -9727,7 +9737,8 @@
           },
           "start_line": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "default": 1
           },
           "end_line": {
             "type": "integer",
@@ -9944,7 +9955,8 @@
           },
           "max_matches": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "default": 20
           }
         },
         "additionalProperties": false
@@ -10265,7 +10277,8 @@
           "max_body_bytes": {
             "type": "integer",
             "minimum": 1,
-            "description": "Request body limit of the control plane API in bytes; a larger body is answered 413. Default 1048576 (1 MiB)."
+            "description": "Request body limit of the control plane API in bytes; a larger body is answered 413. Default 1048576 (1 MiB).",
+            "default": 1048576
           },
           "blob_dir": {
             "type": "string",
@@ -10924,7 +10937,8 @@
           "cache_capacity_bytes": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 9007199254740991
+            "maximum": 9007199254740991,
+            "default": 67108864
           }
         },
         "additionalProperties": true
@@ -11919,7 +11933,8 @@
           },
           "limit_each": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "default": 1
           }
         },
         "additionalProperties": false
@@ -12062,7 +12077,8 @@
           },
           "start_line": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "default": 1
           },
           "end_line": {},
           "path": {
@@ -15662,7 +15678,8 @@
           },
           "concurrency": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "default": 4
           },
           "handle": {
             "type": "string",
@@ -15681,10 +15698,6 @@
           "capture_inputs": {
             "type": "boolean",
             "default": true
-          },
-          "scheduler": {
-            "type": "boolean",
-            "default": false
           }
         },
         "required": [
@@ -15902,7 +15915,9 @@
           "concurrency",
           "capture_artifact",
           "capture_inputs",
-          "claimed"
+          "claimed",
+          "run_handle",
+          "assignments"
         ],
         "additionalProperties": true
       },
@@ -17821,7 +17836,8 @@
           },
           "diagnostic_capacity": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "default": 128
           }
         },
         "additionalProperties": false,
@@ -18125,7 +18141,8 @@
               "boolean",
               "null"
             ],
-            "description": "ignored when since_timestamp is given"
+            "description": "ignored when since_timestamp is given",
+            "default": true
           }
         },
         "required": [
@@ -18711,7 +18728,8 @@
               "null"
             ],
             "minimum": 0,
-            "description": "block up to this long (capped at 60000) for an event"
+            "description": "block up to this long (capped at 60000) for an event",
+            "default": 0
           }
         },
         "additionalProperties": false,
@@ -19025,13 +19043,14 @@
         "type": "object",
         "properties": {
           "subscription": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string",
+            "minLength": 1
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "required": [
+          "subscription"
+        ]
       },
       "required_order": [
         "pattern"
@@ -19748,7 +19767,8 @@
               "null"
             ],
             "minimum": 1,
-            "description": "Most catalog pages to follow; omitted/null keeps the Rust default (64)."
+            "description": "Most catalog pages to follow; omitted/null keeps the Rust default (64).",
+            "default": 64
           },
           "next_cursor": {
             "type": [
@@ -20848,7 +20868,8 @@
               "null"
             ],
             "minimum": 1,
-            "description": "Most catalog pages one list request follows; omitted/null keeps the Rust default (64)."
+            "description": "Most catalog pages one list request follows; omitted/null keeps the Rust default (64).",
+            "default": 64
           },
           "url": {
             "type": "string",
@@ -20922,7 +20943,8 @@
               "null"
             ],
             "minimum": 1,
-            "description": "Most catalog pages one list request follows; omitted/null keeps the Rust default (64)."
+            "description": "Most catalog pages one list request follows; omitted/null keeps the Rust default (64).",
+            "default": 64
           },
           "command": {
             "type": "array",
@@ -21830,7 +21852,8 @@
               "null"
             ],
             "exclusiveMinimum": 0,
-            "description": "TCP connect timeout in seconds; omitted/null keeps the Rust default (15)."
+            "description": "TCP connect timeout in seconds; omitted/null keeps the Rust default (15).",
+            "default": 15
           },
           "retry_backoff_base": {
             "type": [
@@ -21838,7 +21861,8 @@
               "null"
             ],
             "exclusiveMinimum": 0,
-            "description": "First retry delay in seconds; omitted/null keeps the Rust default (0.5)."
+            "description": "First retry delay in seconds; omitted/null keeps the Rust default (0.5).",
+            "default": 0.5
           },
           "retry_backoff_max": {
             "type": [
@@ -21846,7 +21870,8 @@
               "null"
             ],
             "exclusiveMinimum": 0,
-            "description": "Longest retry delay in seconds; omitted/null keeps the Rust default (60)."
+            "description": "Longest retry delay in seconds; omitted/null keeps the Rust default (60).",
+            "default": 60
           },
           "provider": {
             "type": "string",
@@ -21929,7 +21954,8 @@
               "null"
             ],
             "minimum": 0,
-            "description": "Clamped to 10."
+            "description": "Clamped to 10.",
+            "default": 3
           },
           "max_tokens": {
             "type": [
@@ -22833,7 +22859,8 @@
           "export_timeout_ms": {
             "type": "number",
             "exclusiveMinimum": 0,
-            "description": "Export timeout in milliseconds (the one unit every SDK sends). Omitted: Rust's default, 5000 ms; capped at 300000 ms."
+            "description": "Export timeout in milliseconds (the one unit every SDK sends). Omitted: Rust's default, 5000 ms; capped at 300000 ms.",
+            "default": 5000
           }
         },
         "additionalProperties": false
@@ -25729,7 +25756,8 @@
           },
           "diagnostic_capacity": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "default": 128
           },
           "operation": {
             "type": "string"
@@ -27987,7 +28015,8 @@
             "type": [
               "integer",
               "null"
-            ]
+            ],
+            "default": 0
           },
           "stderr": {
             "type": "string"
@@ -28029,7 +28058,8 @@
         "additionalProperties": true,
         "properties": {
           "default_timeout": {
-            "type": "number"
+            "type": "number",
+            "default": 30
           },
           "max_cpu_seconds": {
             "type": "integer"
@@ -29626,7 +29656,8 @@
           "port": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 65535
+            "maximum": 65535,
+            "default": 8000
           },
           "public_base_url": {
             "type": [
@@ -30125,7 +30156,8 @@
               "null"
             ],
             "minimum": 0,
-            "description": "Requested body limit. Omitted or null selects the default; 0 is literal and refuses every non-empty body; negative values are invalid."
+            "description": "Requested body limit. Omitted or null selects the default; 0 is literal and refuses every non-empty body; negative values are invalid.",
+            "default": 1048576
           },
           "public_base_url": {
             "type": [
@@ -30161,7 +30193,8 @@
               "number",
               "null"
             ],
-            "description": "SSE keepalive interval of the events route; null or 0 selects 15."
+            "description": "SSE keepalive interval of the events route; null or 0 selects 15.",
+            "default": 15
           }
         },
         "additionalProperties": true
@@ -31859,7 +31892,8 @@
                 "type": "boolean"
               },
               "accepts_context": {
-                "type": "boolean"
+                "type": "boolean",
+                "default": false
               }
             },
             "required": [
@@ -32109,7 +32143,8 @@
         "additionalProperties": true,
         "properties": {
           "chars": {
-            "type": "integer"
+            "type": "integer",
+            "default": 0
           },
           "handle": {
             "type": "string"
@@ -32246,17 +32281,20 @@
                 "default": true
               },
               "read_only": {
-                "type": "boolean"
+                "type": "boolean",
+                "description": "Absent: the opposite of `mutates` when that is set, otherwise true (a tool is read-only unless it says it mutates)."
               },
               "return_direct": {
                 "type": "boolean",
                 "default": false
               },
               "parallel_safe": {
-                "type": "boolean"
+                "type": "boolean",
+                "description": "Absent: unset; Rust decides from the other flags and the run options."
               },
               "mutates": {
-                "type": "boolean"
+                "type": "boolean",
+                "description": "Absent: the opposite of the resolved `read_only` (false unless read_only is false)."
               },
               "staged": {
                 "type": "boolean",
@@ -33725,7 +33763,8 @@
           },
           "output": {},
           "process_stopped": {
-            "type": "boolean"
+            "type": "boolean",
+            "default": false
           },
           "safe_to_retry": {
             "type": "boolean",
@@ -34233,7 +34272,8 @@
           "max_line_bytes": {
             "type": "integer",
             "minimum": 1,
-            "description": "Longest message line in bytes; a longer line is answered with a -32700 parse error and skipped. Omitted: 16777216 (16 MiB)."
+            "description": "Longest message line in bytes; a longer line is answered with a -32700 parse error and skipped. Omitted: 16777216 (16 MiB).",
+            "default": 16777216
           }
         },
         "additionalProperties": false
@@ -34504,8 +34544,7 @@
               "retry_attempts": {
                 "type": "integer",
                 "minimum": 0,
-                "maximum": 10,
-                "default": 3
+                "maximum": 10
               },
               "prompt_cost_per_million_tokens": {
                 "type": [
@@ -34536,8 +34575,7 @@
                 "minimum": 0
               },
               "anthropic_prompt_caching": {
-                "type": "boolean",
-                "default": false
+                "type": "boolean"
               },
               "extra_headers": {
                 "type": [
@@ -34654,8 +34692,7 @@
                     "retry_attempts": {
                       "type": "integer",
                       "minimum": 0,
-                      "maximum": 10,
-                      "default": 3
+                      "maximum": 10
                     },
                     "prompt_cost_per_million_tokens": {
                       "type": [
@@ -34705,7 +34742,6 @@
                   "boolean",
                   "null"
                 ],
-                "default": false,
                 "description": "Ask the provider to store the response (Responses API)."
               }
             },
@@ -35789,7 +35825,8 @@
               "null"
             ],
             "minimum": 1,
-            "description": "Most catalog pages one list request follows; omitted/null keeps the Rust default (64)."
+            "description": "Most catalog pages one list request follows; omitted/null keeps the Rust default (64).",
+            "default": 64
           }
         },
         "additionalProperties": false,
@@ -36653,7 +36690,8 @@
               "boolean",
               "null"
             ],
-            "description": "The `publish` flag of the tool's finish stage (agent.run __ish_tool_stage); absent or null is false."
+            "description": "The `publish` flag of the tool's finish stage (agent.run __ish_tool_stage); absent or null is false.",
+            "default": false
           }
         },
         "required": [

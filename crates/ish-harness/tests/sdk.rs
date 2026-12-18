@@ -166,7 +166,7 @@ fn a_cancelled_poll_ends_with_rusts_stream_cancelled() {
     });
     let error = bus
         .poll_with(
-            subscription.unwrap_or_default(),
+            subscription,
             ish_harness::types::EventsPollRequest::new()
                 .wait_ms(10_000)
                 .cancellation(&cancel),
@@ -197,4 +197,22 @@ fn a_member_rust_sent_as_null_is_written_back_as_null_and_an_absent_one_stays_ab
         serde_json::to_value(&set).unwrap(),
         json!({"text": "hi", "data": "YWJj"})
     );
+}
+
+#[test]
+fn a_filled_member_is_never_shown_by_debug_or_serialisation() {
+    let status: ish_harness::types::ControlPlaneStatus = serde_json::from_value(json!({
+        "handle": "control_plane_secret",
+        "host": "127.0.0.1",
+        "port": 1,
+        "address": "127.0.0.1:1",
+        "url": "http://127.0.0.1:1",
+        "running": true,
+        "uptime_seconds": 0.5
+    }))
+    .unwrap();
+    assert!(!format!("{status:?}").contains("control_plane_secret"));
+    assert!(!serde_json::to_string(&status)
+        .unwrap()
+        .contains("control_plane_secret"));
 }

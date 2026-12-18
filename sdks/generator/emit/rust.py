@@ -192,7 +192,7 @@ pub(crate) fn storage_close_function(function: impl Fn() -> Result<(), Error> + 
             if m["kind"] in ("tools", "subagents"):
                 item = "Tool" if m["kind"] == "tools" else "Subagent"
                 fields.append(f"    pub {runner}: Vec<HostTool>,\n")
-                applies.append(f"        for host in handlers.{runner} {{\n            let mut value: {item} = if host.descriptor.is_null() {{ {item}::default() }} else {{ serde_json::from_value(host.descriptor).map_err(|error| Error::new(error.to_string(), Some(UNREPRESENTABLE), None, None))? }};\n"
+                applies.append(f"        for host in handlers.{runner} {{\n            let mut value: {item} = if host.descriptor.is_null() {{ {item}::default() }} else {{ serde_json::from_value(host.descriptor).map_err(|error| Error::new(error.to_string(), Some(\"invalid_argument\"), None, None))? }};\n"
                                f"            value.function = Some(host.handler);\n            request.{n}.push(value);\n        }}\n")
             elif m["kind"] == "functions_by_name":
                 fields.append(f"    pub {runner}: std::collections::BTreeMap<String, ToolHandler>,\n")
@@ -270,15 +270,35 @@ pub fn agent_stream(mut request: AgentRunRequest, handlers: AgentHandlers, cance
     Agent::new().stream_impl(None, request, cancel, allow_async)
 }
 """ + CONFORMANCE_SHIM + """
-/// The code of the error a payload gets when the SDK's typed request cannot hold it (a value of another JSON type than the member declares):
-/// the runner then sends the payload to Rust unchanged, so that Rust's own refusal is observed.
-pub const UNREPRESENTABLE: &str = "runner_unrepresentable";
+/// A payload the SDK's typed request cannot hold (a value of another JSON type than the member declares), and an operation the SDK has no
+/// typed call for, go to Rust unchanged, so that Rust's own answer or refusal is observed.
+pub fn raw(operation: &str, payload: &Json) -> Result<Json, Error> {
+    native_call(operation, &encode(payload)?).and_then(|answer| decode::<Json>(answer))
+}
+
+/// The milliseconds Rust decides a `Cancellation::wait` of `timeout` seconds lasts (its invalid_argument error for a negative or non-finite one).
+pub fn wait_milliseconds(timeout: Option<f64>) -> Result<u64, Error> {
+    crate::runtime::wait_milliseconds(timeout)
+}
 
 fn typed<Q: serde::Serialize + serde::de::DeserializeOwned, R: serde::Serialize + serde::de::DeserializeOwned>(operation: &str, payload: Json) -> Result<Json, Error> {
-    let request: Q = serde_json::from_value(payload).map_err(|error| Error::new(error.to_string(), Some(UNREPRESENTABLE), None, None))?;
-    let answer = native_call(operation, &encode(&encode_value(&request)?)?)?;
-    let response: R = decode(answer)?;
-    encode_value(&response)
+    let request: Result<Q, ()> = serde_json::from_value(payload.clone()).map_err(|_| ());
+    let Ok(request) = request else {
+        return raw(operation, &payload);
+    };
+    let mut sent = encode_value(&request)?;
+    // The handle ids the runner holds are not members of a typed request (a class fills them from its own handle): they pass through.
+    if let (Some(members), Some(given)) = (sent.as_object_mut(), payload.as_object()) {
+        for (key, value) in given {
+            if key.ends_with("handle") || key.ends_with("handles") {
+                members.entry(key.clone()).or_insert_with(|| value.clone());
+            }
+        }
+    }
+    let answer = native_call(operation, &encode(&sent)?)?;
+    // The typed response must decode (its shape is checked); the answer handed back is Rust's own, with the handles a typed value never shows.
+    let _checked: R = decode(answer.clone())?;
+    Ok(answer)
 }
 
 /// The answer of the typed call of `operation`; None when the SDK has no typed call for it.
@@ -297,7 +317,7 @@ pub fn call(operation: &str, payload: Json) -> Option<Result<Json, Error>> {
 //! Typed dispatch of the conformance runner: an operation name and a JSON payload become one typed call of the SDK and its typed response again as
 //! JSON. The dispatch lives in the SDK crate (the request and response types are not all public); this file only names it.
 
-pub use ish_harness::conformance::{call, UNREPRESENTABLE};
+pub use ish_harness::conformance::{call, raw};
 """)
 
     def lib_rs(self) -> str:

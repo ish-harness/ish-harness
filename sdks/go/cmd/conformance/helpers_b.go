@@ -186,7 +186,11 @@ func b_workflowAdapterHandler() func(types.StorageRequest) (any, error) {
 			return nil, fmt.Errorf("unexpected storage request %T", request)
 		}
 		method := string(adapter.Method)
-		payload := asMap(plain(adapter.Arguments))
+		// The record as Rust wrote it (an integer stays an integer: Rust compares the stored input with the request input).
+		payload, err := viaJSON[map[string]any](adapter.Arguments)
+		if err != nil {
+			return nil, err
+		}
 		key := fmt.Sprintf("%s/%s/%s", asString(payload["workflow_id"]), asString(payload["step_name"]), asString(payload["step_key"]))
 		mu.Lock()
 		defer mu.Unlock()

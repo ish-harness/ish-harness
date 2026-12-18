@@ -258,6 +258,23 @@ def test_an_entry_class_serves_its_tools_until_it_is_closed():
     fleet.close()
 
 
+def test_http_server_options_are_sent_nested_under_options(monkeypatch):
+    sent = []
+    original = _kernel.open_call
+
+    def spy(entry, request, *rest):
+        sent.append(request)
+        return original(entry, request, *rest)
+
+    monkeypatch.setattr(_kernel, "open_call", spy)
+    server = ish.HttpServer([Tool("run", "r", "text: string", lambda arguments, cancellation: "x")], port=0)
+    server.start()
+    server.stop()
+    server.close()
+    assert sent[0]["options"] == {"port": 0}
+    assert "port" not in sent[0]
+
+
 def test_a_persistence_with_a_storage_function_stores_its_records_in_the_host():
     store = ish.Persistence(storage=lambda request: {})
     assert isinstance(store, ish.Persistence)

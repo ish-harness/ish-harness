@@ -63,7 +63,7 @@ def render(value):
         if isinstance(v, enum.Enum):
             return plain(v.value)
         if dataclasses.is_dataclass(v) and not isinstance(v, type):
-            return {f.name: plain(getattr(v, f.name)) for f in dataclasses.fields(v)}
+            return {f.metadata.get("key", f.name): plain(getattr(v, f.name)) for f in dataclasses.fields(v)}
         if isinstance(v, dict):
             return {str(k): plain(x) for k, x in v.items()}
         if isinstance(v, (list, tuple)):
@@ -194,6 +194,8 @@ graph.add_edge("book", "END")
 workflow = Workflow("trip-1")
 paused = workflow.run_graph(graph, {"city": "Oslo"})
 render(paused.status)
+if paused.status != "pending_approval" or paused.snapshot_id is None:
+    raise RuntimeError("the run did not pause for approval")
 workflow.approve(paused.snapshot_id)
 persistence.save_snapshot("snapshot-1", {"snapshot_id": "snapshot-1", "status": "pending_approval",
                                          "pending_actions": [{"id": "call-1", "name": "delete_files", "arguments": {"path": "/tmp/demo"}}]})
@@ -202,6 +204,7 @@ SideEffect(persistence).execute("intent-1", "step-1", "send_email", "stable_idem
                                 lambda arguments, cancellation: {"sent": True})
 fleet = Fleet([Subagent("researcher", "Researches a topic.", research)])
 render(fleet.launch("researcher", "Rust FFI"))
+fleet.drain()
 render(fleet.list())
 
 # ---- 7. Messaging and protocols ---------------------------------------------------------
@@ -213,7 +216,8 @@ durable.send("jobs", {"id": 2})
 render(durable.pop())
 router = A2aRouter()
 router.register_endpoint("planner")
-render(router.send({"sender": "me", "recipient": "planner", "action": "plan", "payload": {}}, [weather]))
+planner = Tool("planner", "Plans a trip.", "", lambda message, cancellation: "planned")
+render(router.send({"sender": "me", "recipient": "planner", "action": "plan", "payload": {}}, [planner]))
 render(AcpServer().serve_rpc('{"jsonrpc": "2.0", "id": 1, "method": "initialize"}', [weather]))
 render(McpServer(server_name="weather").serve_stdio([weather]))
 render(McpClient(command="npx -y mcp-server-time").tools())
@@ -374,13 +378,15 @@ graph.addEdge("book", "END");
 const workflow = new Workflow("trip-1");
 const paused = workflow.runGraph(graph, { city: "Oslo" });
 render(paused.status);
-workflow.approve(paused.snapshot_id!);
+if (paused.status !== "pending_approval" || paused.snapshot_id === undefined) throw new Error("the run did not pause for approval");
+workflow.approve(paused.snapshot_id);
 persistence.saveSnapshot("snapshot-1", { snapshot_id: "snapshot-1", status: "pending_approval",
   pending_actions: [{ id: "call-1", name: "delete_files", arguments: { path: "/tmp/demo" } }] });
 render(new ApprovalSession(persistence, "snapshot-1").inspect().blocked);
 new SideEffect(persistence).execute("intent-1", "step-1", "send_email", "stable_idempotency", () => ({ sent: true }));
 const fleet = new Fleet([new Subagent("researcher", "Researches a topic.", research)]);
 render(fleet.launch("researcher", "Rust FFI"));
+fleet.drain();
 render(fleet.list());
 
 // ---- 7. Messaging and protocols ---------------------------------------------------------
@@ -392,7 +398,8 @@ durable.send("jobs", { id: 2 });
 render(durable.pop());
 const router = new A2aRouter();
 router.registerEndpoint("planner");
-render(router.send({ sender: "me", recipient: "planner", action: "plan", payload: {} }, [weather]));
+const planner = new Tool("planner", "Plans a trip.", "", () => "planned");
+render(router.send({ sender: "me", recipient: "planner", action: "plan", payload: {} }, [planner]));
 render(new AcpServer().serveRpc('{"jsonrpc": "2.0", "id": 1, "method": "initialize"}', [weather]));
 render(new McpServer({ server_name: "weather" }).serveStdio([weather]));
 render(new McpClient({ command: "npx -y mcp-server-time" }).tools());
@@ -444,6 +451,12 @@ import (
 	isherrors "github.com/ish-harness/ish-harness/sdks/go/ish/errors"
 	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
+
+func check(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
 
 func must[T any](value T, err error) T {
 	if err != nil {
@@ -558,7 +571,7 @@ func planStep(args map[string]any, _ *ish.Cancellation) (any, error) {
 
 func main() {
 	weather := ish.Tool{Name: "get_weather", Description: "Current weather for a city.", Parameters: "city: string", Run: getWeather}
-	page := ish.Tool{Name: "fetch_page", Description: "Fetch a web page.", Parameters: "url: string", Run: fetchPage, ReadOnly: true, IsAsync: true}
+	page := ish.Tool{Name: "fetch_page", Description: "Fetch a web page.", Parameters: "url: string", Run: fetchPage, ReadOnly: new(true), IsAsync: true}
 
 	// ---- 2. The agent: one value; objects and strings are members -----------------------
 	context, memory, plan, events := &ish.Context{}, &ish.Memory{}, &ish.Plan{}, &ish.EventBus{}
@@ -600,7 +613,7 @@ func main() {
 	// ---- 3. State the agent reads and writes --------------------------------------------
 	must(context.Set("plan", map[string]any{"steps": 3}))
 	render(must(context.Get("plan")))
-	must(memory.Store("policy", "All changes need a review."))
+	check(memory.Store("policy", "All changes need a review."))
 	render(must(memory.PromptText()))
 	must(sandbox.WriteFile("notes.txt", "hello"))
 	render(must(sandbox.ReadFile("notes.txt")))
@@ -616,7 +629,7 @@ func main() {
 	// ---- 4. Documents and notes ---------------------------------------------------------
 	render(must((&ish.DocumentIndex{Source: "./docs/guide.md"}).Search("install")))
 	pad := &ish.Scratchpad{}
-	must(pad.Set("draft", "v1"))
+	check(pad.Set("draft", "v1"))
 	render(must(pad.Get("draft")))
 	render(must((&ish.AgentsMd{Path: "AGENTS.md"}).Load()))
 
@@ -628,7 +641,7 @@ func main() {
 	masker := &ish.SecretMasker{}
 	must(masker.Register("sk-live-123"))
 	render(must(masker.Mask("key is sk-live-123")))
-	render(must(ish.Security.SanitizeWith("mail me at ann@example.com", types.SecuritySanitizeRequest{MaskPii: true})))
+	render(must(ish.Security.SanitizeWith("mail me at ann@example.com", types.SecuritySanitizeRequest{MaskPii: new(true)})))
 	render(must((&ish.DataPolicy{}).Check("fetch_page", "send_email")))
 	render(must((&ish.Permissions{}).Check("/etc/hosts")))
 	render(must((&ish.Guardrail{DeniedCommands: []string{"rm -rf"}}).Check("rm -rf /")))
@@ -644,18 +657,18 @@ func main() {
 	workflow := &ish.Workflow{WorkflowID: "trip-1"}
 	paused := must(workflow.RunGraph(graph, map[string]any{"city": "Oslo"}))
 	render(paused.Status)
-	if err := workflow.Approve(paused.SnapshotID); err != nil {
-		panic(err)
+	if paused.Status != types.GraphRunStatusPendingApproval || paused.SnapshotID == nil {
+		panic("the run did not pause for approval")
 	}
-	if err := persistence.SaveSnapshot("snapshot-1", map[string]any{"snapshot_id": "snapshot-1", "status": "pending_approval",
-		"pending_actions": []any{map[string]any{"id": "call-1", "name": "delete_files", "arguments": map[string]any{"path": "/tmp/demo"}}}}); err != nil {
-		panic(err)
-	}
+	check(workflow.Approve(*paused.SnapshotID))
+	check(persistence.SaveSnapshot("snapshot-1", map[string]any{"snapshot_id": "snapshot-1", "status": "pending_approval",
+		"pending_actions": []any{map[string]any{"id": "call-1", "name": "delete_files", "arguments": map[string]any{"path": "/tmp/demo"}}}}))
 	render(must((&ish.ApprovalSession{Persistence: persistence, SnapshotID: "snapshot-1"}).Inspect()).Blocked)
 	must((&ish.SideEffect{Persistence: persistence}).Execute("intent-1", "step-1", "send_email", "stable_idempotency",
 		func(map[string]any, *ish.Cancellation) (any, error) { return map[string]any{"sent": true}, nil }))
 	fleet := &ish.Fleet{Subagents: []ish.Subagent{{Name: "researcher", Description: "Researches a topic.", Run: research}}}
 	render(must(fleet.Launch("researcher", "Rust FFI")))
+	must(fleet.Drain())
 	render(must(fleet.List()))
 
 	// ---- 7. Messaging and protocols ------------------------------------------------------
@@ -667,8 +680,9 @@ func main() {
 	render(must(durable.Pop()))
 	router := &ish.A2aRouter{}
 	must(router.RegisterEndpoint("planner"))
+	planner := ish.Tool{Name: "planner", Description: "Plans a trip.", Run: func(map[string]any, *ish.Cancellation) (any, error) { return "planned", nil }}
 	render(must(router.Send(types.A2aMessageInput{Sender: "me", Recipient: "planner", Action: "plan", Payload: map[string]any{}},
-		[]ish.Tool{weather})))
+		[]ish.Tool{planner})))
 	render(must((&ish.AcpServer{}).ServeRpc(`{"jsonrpc": "2.0", "id": 1, "method": "initialize"}`, []ish.Tool{weather})))
 	render(must((&ish.McpServer{ServerName: "weather"}).ServeStdio([]ish.Tool{weather})))
 	render(must((&ish.McpClient{Command: "npx -y mcp-server-time"}).Tools()))
@@ -682,9 +696,9 @@ func main() {
 		return response.Content, err
 	}}
 	render(must((&ish.HttpServer{Tools: []ish.Tool{serve}}).Start()))
-	render(must((&ish.ControlPlaneServer{Port: new(8787)}).Status()))
+	render(must((&ish.ControlPlaneServer{Port: 8787}).Status()))
 	render(must(ish.Evaluation.EvaluateCase(map[string]any{"input": "2+2", "expected_output_contains": "4"}, "4")))
-	run := must(ish.Evaluation.PrepareRun([]types.EvalCase{{Input: "2+2", ExpectedOutputContains: "4"}}))
+	run := must(ish.Evaluation.PrepareRun([]types.EvalCase{{Input: "2+2", ExpectedOutputContains: new("4")}}))
 	must(run.RecordCase("4"))
 	render(must(run.Finish()))
 	render(must(ish.Decisions.Decide("I want a refund.", []types.DecisionQuestion{{Type: "choice", Name: "intent",
@@ -862,13 +876,15 @@ graph.AddEdge("book", "END");
 var workflow = new Workflow("trip-1");
 var paused = workflow.RunGraph(graph, new { city = "Oslo" });
 Render(paused.Status);
-workflow.Approve(paused.SnapshotId!);
+if (!paused.Status.Equals(GraphRunStatus.PendingApproval) || paused.SnapshotId is null) throw new InvalidOperationException("the run did not pause for approval");
+workflow.Approve(paused.SnapshotId);
 persistence.SaveSnapshot("snapshot-1", new { snapshot_id = "snapshot-1", status = "pending_approval",
     pending_actions = new[] { new { id = "call-1", name = "delete_files", arguments = new { path = "/tmp/demo" } } } });
 Render(new ApprovalSession(persistence, "snapshot-1").Inspect().Blocked);
 new SideEffect(persistence).Execute("intent-1", "step-1", "send_email", "stable_idempotency", (args, c) => new { sent = true });
 var fleet = new Fleet([new Subagent("researcher", "Researches a topic.", Research)]);
 Render(fleet.Launch("researcher", "Rust FFI"));
+fleet.Drain();
 Render(fleet.List());
 
 // ---- 7. Messaging and protocols ---------------------------------------------------------
@@ -880,7 +896,8 @@ durable.Send("jobs", new { id = 2 });
 Render(durable.Pop());
 var router = new A2aRouter();
 router.RegisterEndpoint("planner");
-Render(router.Send(new() { Sender = "me", Recipient = "planner", Action = "plan", Payload = new { } }, [weather]));
+var planner = new Tool("planner", "Plans a trip.", "", (JsonObject args, Cancellation c) => (object)"planned");
+Render(router.Send(new() { Sender = "me", Recipient = "planner", Action = "plan", Payload = new { } }, [planner]));
 Render(new AcpServer().ServeRpc("""{"jsonrpc": "2.0", "id": 1, "method": "initialize"}""", [weather]));
 Render(new McpServer { ServerName = "weather" }.ServeStdio([weather]));
 Render(new McpClient { Command = "npx -y mcp-server-time" }.Tools());
@@ -1078,6 +1095,7 @@ public final class Tour {
         var workflow = new Workflow("trip-1");
         var paused = workflow.runGraph(graph, Map.of("city", "Oslo"));
         render(paused.getStatus());
+        if (!GraphRunStatus.PENDING_APPROVAL.equals(paused.getStatus())) throw new IllegalStateException("the run did not pause for approval");
         workflow.approve(java.util.Objects.requireNonNull(paused.getSnapshotId()));
         persistence.saveSnapshot("snapshot-1", Map.of("snapshot_id", "snapshot-1", "status", "pending_approval",
             "pending_actions", List.of(Map.of("id", "call-1", "name", "delete_files", "arguments", Map.of("path", "/tmp/demo")))));
@@ -1086,6 +1104,7 @@ public final class Tour {
             (args, c) -> Map.of("sent", true));
         var fleet = new Fleet(List.of(new Subagent("researcher", "Researches a topic.", Tour::research)));
         render(fleet.launch("researcher", "Rust FFI"));
+        fleet.drain();
         render(fleet.list());
 
         // ---- 7. Messaging and protocols -------------------------------------------------
@@ -1097,8 +1116,9 @@ public final class Tour {
         render(durable.pop());
         var router = new A2aRouter();
         router.registerEndpoint("planner");
+        var planner = new Tool("planner", "Plans a trip.", "", (ObjectNode args, Cancellation c) -> "planned");
         render(router.send(new A2aMessageInput().withSender("me").withRecipient("planner").withAction("plan")
-            .withPayload(Map.of()), List.of(weather)));
+            .withPayload(Map.of()), List.of(planner)));
         render(new AcpServer().serveRpc("{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"initialize\"}", List.of(weather)));
         render(new McpServer().withServerName("weather").serveStdio(List.of(weather)));
         render(new McpClient().withCommand("npx -y mcp-server-time").tools());
@@ -1137,7 +1157,7 @@ public final class Tour {
 ```rust
 //! Every public symbol of the proposed ish API in one program (Rust).
 use ish_harness::errors::Error;
-use ish_harness::types::{A2aMessageInput, AgentRunRequest, AguiEventType, DecisionQuestion, EvalCase, PlanStepUpdate, SecuritySanitizeRequest, WorkflowGraphAddNodeRequest,
+use ish_harness::types::{A2aMessageInput, AgentRunRequest, AguiEventType, DecisionQuestion, EvalCase, PlanStepUpdate, GraphRunStatus, SecuritySanitizeRequest, WorkflowGraphAddNodeRequest,
                          SideEffectCapabilityTier};
 use ish_harness::{
     A2aRouter, AcpServer, Agent, AgentRunResponse, AgentStream, AgentsMd, AguiEvent, AguiStream, ApprovalSession,
@@ -1309,7 +1329,8 @@ async fn main() -> Result<(), Error> {
     let workflow = Workflow::new("trip-1");
     let paused = workflow.run_graph(&graph, json!({"city": "Oslo"}))?;
     render(&paused.status);
-    workflow.approve(&paused.snapshot_id)?;
+    assert!(paused.status == GraphRunStatus::PENDING_APPROVAL, "the run did not pause for approval");
+    workflow.approve(paused.snapshot_id.as_deref().expect("a paused run has a snapshot_id"))?;
     persistence.save_snapshot("snapshot-1", json!({"snapshot_id": "snapshot-1", "status": "pending_approval",
         "pending_actions": [{"id": "call-1", "name": "delete_files", "arguments": {"path": "/tmp/demo"}}]}))?;
     render(ApprovalSession::new(&persistence, "snapshot-1").inspect()?.blocked);
@@ -1317,6 +1338,7 @@ async fn main() -> Result<(), Error> {
         SideEffectCapabilityTier::STABLE_IDEMPOTENCY, |_: Args, _: Cancellation| Ok(json!({"sent": true})))?;
     let fleet = Fleet::new([Subagent::new("researcher", "Researches a topic.", research)]);
     render(fleet.launch("researcher", "Rust FFI")?);
+    fleet.drain()?;
     render(fleet.list()?);
 
     // ---- 7. Messaging and protocols ------------------------------------------------------
@@ -1328,7 +1350,8 @@ async fn main() -> Result<(), Error> {
     render(durable.pop()?);
     let router = A2aRouter::new();
     router.register_endpoint("planner")?;
-    render(router.send(A2aMessageInput::new().sender("me").recipient("planner").action("plan").payload(json!({})), [&weather])?);
+    let planner = Tool::new("planner", "Plans a trip.", "", |_: Args, _: Cancellation| Ok("planned"));
+    render(router.send(A2aMessageInput::new().sender("me").recipient("planner").action("plan").payload(json!({})), [&planner])?);
     render(AcpServer::new().serve_rpc(r#"{"jsonrpc": "2.0", "id": 1, "method": "initialize"}"#, [&weather])?);
     render(McpServer::new().server_name("weather").serve_stdio([&weather])?);
     render(McpClient::new().command("npx -y mcp-server-time").tools()?);

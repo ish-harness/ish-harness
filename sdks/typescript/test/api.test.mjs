@@ -54,3 +54,14 @@ test("a code outside the catalogue is the catalogues malformed envelope", async 
   assert.equal(known.code, "invalid_argument");
   assert.equal(known.message, "x");
 });
+
+test("a member the SDK fills is kept off the decoded value and is written back", async () => {
+  const { decodeShape, encodeShape, filled, hiddenOf } = await import("../dist/runtime.js");
+  const ref = ["s", "A2aCreateResponse"];
+  const decoded = decodeShape({ handle: "a2a_1", max_messages: 5 }, ref);
+  assert.equal("handle" in decoded, false);
+  assert.equal(JSON.stringify(decoded).includes("a2a_1"), false);
+  assert.equal(filled(decoded, "handle"), "a2a_1");
+  assert.equal(encodeShape(decoded, ref).handle, "a2a_1");
+  assert.deepEqual(hiddenOf({}), {});
+});

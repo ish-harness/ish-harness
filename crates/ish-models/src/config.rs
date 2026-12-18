@@ -86,9 +86,14 @@ pub fn base_url_env_names(provider: &str) -> &'static [&'static str] {
 /// set and not empty), else the provider's own endpoint. Read when the model is built for a run,
 /// so every SDK sees the same default.
 pub fn default_base_url_from_env(provider: &str) -> String {
+    default_base_url_with(provider, &|name| std::env::var(name).ok())
+}
+
+/// [`default_base_url_from_env`] reading variables through `lookup`.
+pub fn default_base_url_with(provider: &str, lookup: &dyn Fn(&str) -> Option<String>) -> String {
     base_url_env_names(provider)
         .iter()
-        .find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()))
+        .find_map(|name| lookup(name).filter(|value| !value.is_empty()))
         .map(|url| url.trim_end_matches('/').to_owned())
         .unwrap_or_else(|| default_base_url(provider).to_owned())
 }
@@ -126,10 +131,45 @@ pub fn missing_api_key_error(provider: &str, base_url: &str, api_key: &str) -> O
 /// The API key from the provider's environment variables (the first one set and not empty), read
 /// when the model is built for a run; empty when none is set.
 pub fn default_api_key(provider: &str) -> String {
+    default_api_key_with(provider, &|name| std::env::var(name).ok())
+}
+
+/// [`default_api_key`] reading variables through `lookup`.
+pub fn default_api_key_with(provider: &str, lookup: &dyn Fn(&str) -> Option<String>) -> String {
     api_key_env_names(provider)
         .iter()
-        .find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()))
+        .find_map(|name| lookup(name).filter(|value| !value.is_empty()))
         .unwrap_or_default()
+}
+
+/// The endpoint and key of a call to `provider`: what the request gave, else the provider's environment
+/// variables (and its own endpoint). The one resolver of every operation that calls a model provider
+/// (`model.generate`, `model.decide`, an agent run), so an unset option means the same everywhere.
+pub fn resolve_endpoint(
+    provider: &str,
+    base_url: Option<&str>,
+    api_key: Option<&str>,
+) -> (String, String) {
+    resolve_endpoint_with(provider, base_url, api_key, &|name| {
+        std::env::var(name).ok()
+    })
+}
+
+/// [`resolve_endpoint`] reading the provider's variables through `lookup`.
+pub fn resolve_endpoint_with(
+    provider: &str,
+    base_url: Option<&str>,
+    api_key: Option<&str>,
+    lookup: &dyn Fn(&str) -> Option<String>,
+) -> (String, String) {
+    let base_url = base_url
+        .map(str::to_owned)
+        .unwrap_or_else(|| default_base_url_with(provider, lookup));
+    let api_key = api_key
+        .filter(|key| !key.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| default_api_key_with(provider, lookup));
+    (base_url, api_key)
 }
 
 /// Construct the provider backend described by an agent model JSON value.
@@ -194,17 +234,11 @@ fn provider_from_config(
         config.get("base_url").and_then(Value::as_str),
     )?
     .to_string();
-    let base_url = config
-        .get("base_url")
-        .and_then(Value::as_str)
-        .map(str::to_owned)
-        .unwrap_or_else(|| default_base_url_from_env(&provider));
-    let api_key = config
-        .get("api_key")
-        .and_then(Value::as_str)
-        .filter(|key| !key.is_empty())
-        .map(str::to_owned)
-        .unwrap_or_else(|| default_api_key(&provider));
+    let (base_url, api_key) = resolve_endpoint(
+        &provider,
+        config.get("base_url").and_then(Value::as_str),
+        config.get("api_key").and_then(Value::as_str),
+    );
 
     let temperature = config
         .get("temperature")
@@ -283,6 +317,37 @@ mod tests {
         missing_api_key_error, provider_from_config,
     };
     use serde_json::json;
+
+    #[test]
+    fn an_unset_endpoint_and_key_come_from_the_provider_variables() {
+        let env = std::collections::HashMap::from([
+            ("OPENAI_BASE_URL", "http://env-host/v1/"),
+            ("OPENAI_API_KEY", "env-key"),
+            ("ANTHROPIC_API_KEY", "anthropic-key"),
+        ]);
+        let lookup = |name: &str| env.get(name).map(|value| value.to_string());
+        let resolve =
+            |provider, url, key| super::resolve_endpoint_with(provider, url, key, &lookup);
+        assert_eq!(
+            resolve("openai", None, None),
+            ("http://env-host/v1".to_string(), "env-key".to_string())
+        );
+        // What the request gives wins; an empty key counts as unset.
+        assert_eq!(
+            resolve("openai", Some("http://x/v1"), Some("k")),
+            ("http://x/v1".to_string(), "k".to_string())
+        );
+        assert_eq!(resolve("openai", None, Some("")).1, "env-key");
+        // Each provider reads its own variables and falls back to its own endpoint.
+        assert_eq!(
+            resolve("anthropic", None, None),
+            (
+                "https://api.anthropic.com/v1".to_string(),
+                "anthropic-key".to_string()
+            )
+        );
+        assert_eq!(resolve("gemini", None, None).1, "");
+    }
 
     #[test]
     fn infers_provider_and_responses_endpoint_from_shared_model_config() {

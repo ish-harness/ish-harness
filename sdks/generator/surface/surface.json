@@ -11475,8 +11475,7 @@
             "concurrency",
             "extra",
             "handle",
-            "runid",
-            "scheduler"
+            "runid"
           ],
           "cancellation": "native primitive",
           "rust_defaults": [
@@ -11524,12 +11523,6 @@
             },
             {
               "option": "runid",
-              "owner": "rust",
-              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/eval.run.prepare/request_schema",
-              "rule": "Omission is preserved across the binding; Rust resolves any default."
-            },
-            {
-              "option": "scheduler",
               "owner": "rust",
               "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/eval.run.prepare/request_schema",
               "rule": "Omission is preserved across the binding; Rust resolves any default."
@@ -61207,8 +61200,7 @@
             "concurrency",
             "extra",
             "handle",
-            "runid",
-            "scheduler"
+            "runid"
           ],
           "cancellation": "none",
           "rust_defaults": [
@@ -61256,12 +61248,6 @@
             },
             {
               "option": "runid",
-              "owner": "rust",
-              "reference": "Rust implementation or canonical data contract; no SDK default",
-              "rule": "Omission is preserved across the binding; Rust resolves any default."
-            },
-            {
-              "option": "scheduler",
               "owner": "rust",
               "reference": "Rust implementation or canonical data contract; no SDK default",
               "rule": "Omission is preserved across the binding; Rust resolves any default."
@@ -63022,8 +63008,7 @@
             "concurrency",
             "extra",
             "handle",
-            "runid",
-            "scheduler"
+            "runid"
           ],
           "cancellation": "native primitive",
           "rust_defaults": [
@@ -63071,12 +63056,6 @@
             },
             {
               "option": "runid",
-              "owner": "rust",
-              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/eval.run.prepare/request_schema",
-              "rule": "Omission is preserved across the binding; Rust resolves any default."
-            },
-            {
-              "option": "scheduler",
               "owner": "rust",
               "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/eval.run.prepare/request_schema",
               "rule": "Omission is preserved across the binding; Rust resolves any default."
@@ -86818,8 +86797,7 @@
             "concurrency",
             "extra",
             "handle",
-            "runid",
-            "scheduler"
+            "runid"
           ],
           "cancellation": "native primitive",
           "rust_defaults": [
@@ -86867,12 +86845,6 @@
             },
             {
               "option": "runid",
-              "owner": "rust",
-              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/eval.run.prepare/request_schema",
-              "rule": "Omission is preserved across the binding; Rust resolves any default."
-            },
-            {
-              "option": "scheduler",
               "owner": "rust",
               "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/eval.run.prepare/request_schema",
               "rule": "Omission is preserved across the binding; Rust resolves any default."
@@ -86888,8 +86860,7 @@
             "concurrency",
             "extra",
             "handle",
-            "runid",
-            "scheduler"
+            "runid"
           ],
           "cancellation": "native primitive",
           "rust_defaults": [
@@ -86937,12 +86908,6 @@
             },
             {
               "option": "runid",
-              "owner": "rust",
-              "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/eval.run.prepare/request_schema",
-              "rule": "Omission is preserved across the binding; Rust resolves any default."
-            },
-            {
-              "option": "scheduler",
               "owner": "rust",
               "reference": "crates/ish-core/schemas/operation-schemas.json#/operations/eval.run.prepare/request_schema",
               "rule": "Omission is preserved across the binding; Rust resolves any default."

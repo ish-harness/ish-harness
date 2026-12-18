@@ -148,6 +148,15 @@ def build() -> dict:
     for n, t in M.types.items():
         if t["kind"] == "struct":
             t["all_optional"] = n not in rust_sent
+    # A type the caller builds (reachable from a request) that Rust also sends (reachable from a response or a host request) is a
+    # both-direction type: it follows the response rule everywhere (a member Rust may omit is optional; an explicit false/0 must survive).
+    request_roots = {t["request"] for t in op_types.values() if t["request"]} | {t["request"] for t in entry_types.values() if t["request"]}
+    caller_built = reach(request_roots)
+    for n, t in M.types.items():
+        if t["kind"] == "struct" and n in rust_sent and n in caller_built:
+            t["direction"] = "both"
+            for f in t["fields"]:
+                f["plain"] = False
 
     M.types["AbiVersion"] = {"kind": "struct", "name": "AbiVersion", "doc": "The ABI version of the native core.", "open": False, "root": None,
                              "string_shorthand": None, "all_optional": False, "direction": "response",
@@ -170,6 +179,15 @@ def build() -> dict:
         creator = v["creator"]
         c = op_types[creator] if creator else entry_types[v["creator_entry"]]
         handle_kinds[k] = {**v, "creator_request": c["request"], "creator_response": c["response"]}
+
+    # Opaque request members (runtime.json agent.opaque_members): carried as any JSON, never as a typed struct.
+    for tname, members in runtime["agent"].get("opaque_members", {}).get("members", {}).items():
+        for mname in members:
+            f = next(x for x in M.types[tname]["fields"] if x["name"] == mname)
+            f["type"] = {"k": "json"}
+            f["plain"] = True
+            f["opaque"] = True
+            f["nullable"] = True
 
     builder = ClassBuilder(facades, M, op_types, entry_types, schemas, host, runtime, internal)
     classes = builder.build()
@@ -240,8 +258,9 @@ def build() -> dict:
     M.types["AgentRunRequest"]["public_options_of"] = "Agent"
 
     # How every generated SDK renders each data-type member (rules 20, 21; contract-description.md section 13):
-    #  request-only types (the caller builds them): every member can be left unset, Rust refuses a missing required one, so a required
-    #    member is `optional`; an optional member is `plain` where its zero value is the schema default, else `optional`;
+    #  request-only types (the caller builds them): every member can be left unset, Rust refuses a missing required one; a member (required
+    #    or not) is `plain` when its zero value can stand for "absent" (text, lists, maps, objects, any-JSON, enums, and numbers/bools whose
+    #    schema default is the zero value) and `optional` only for a number or bool whose zero is a meaningful value (no default / non-zero);
     #  types Rust sends (response, both): `required` when the schema requires it and it is not nullable, else `optional`.
     for t in M.types.values():
         if t["kind"] != "struct":
@@ -250,7 +269,7 @@ def build() -> dict:
             if f.get("host"):
                 f["render"] = "optional"
             elif t.get("direction") == "request":
-                f["render"] = "plain" if (not f["required"] and f.get("plain")) else "optional"
+                f["render"] = "plain" if f.get("plain") else ("required" if f["required"] and not f["nullable"] else "optional")
             else:
                 f["render"] = "required" if f["required"] and not f["nullable"] else "optional"
 
@@ -262,7 +281,10 @@ def build() -> dict:
     def member_render(m: dict) -> str:
         if m.get("host") or m.get("handle"):
             return "optional"  # host functions and class-valued members (an optional object)
-        return "plain" if (not m.get("required") and m.get("plain")) else "optional"
+        if m.get("plain"):
+            return "plain"
+        # Not plain (zero is not "absent") but the schema requires it and it is not nullable: always sent, never omitted ("required").
+        return "required" if m.get("required") and not m.get("nullable") else "optional"
 
     for c in classes.values():
         for m in c["members"]:
@@ -291,15 +313,36 @@ def build() -> dict:
             ks |= {x.get("wire_parent") for x in me["options"]["members"] if x.get("wire_parent")}
             ks |= keys_c
             exposed.setdefault(me.get("request") or "", set()).update(ks)
+    # A value the caller carries inside a request (a type another type's member embeds: LifecycleObserver, returned by
+    # metrics.observer and passed in agent.run's lifecycle_observers) keeps its `handle`: it is data the caller passes back, not a member
+    # the class fills.
+    embedded: set = set()
+
+    def embeds(ty) -> None:
+        if isinstance(ty, dict):
+            if ty.get("k") == "type":
+                embedded.add(ty["name"])
+            for v in ty.values():
+                embeds(v)
+        elif isinstance(ty, list):
+            for v in ty:
+                embeds(v)
+
+    for t in M.types.values():
+        for f in t.get("fields", []):
+            embeds(f["type"])
     handle_like = re.compile(r"^(handle|handles|registered_handlers|\w+_handle)$")
     for n, t in M.types.items():
         if t["kind"] != "struct":
             continue
         for f in t["fields"]:
             k = f.get("key") or ""
-            if handle_like.match(k) and k not in exposed.get(n, set()):
+            if handle_like.match(k) and k not in exposed.get(n, set()) and not (k == "handle" and n in embedded):
                 f["render"] = "filled"
                 f["filled"] = True
+                # never shown: not a member of the public type, not in its printed/serialised/debug form, not in `extra` - in every SDK
+                f["shown"] = False
+                f["filled_by"] = "the functions the call registered" if k == "registered_handlers" else "the class that holds the handle"
 
     hidden_types = set(runtime["agent"].get("internal_types", [])) | {"ToolDescriptor", "HostSubagentDescriptor"}
     # A type reachable from the public surface is public; a type that carries an internal type is internal itself (the design makes
@@ -365,8 +408,63 @@ def render(description: dict) -> str:
     return json.dumps(description, indent=1, sort_keys=False, ensure_ascii=False) + "\n"
 
 
+FILLED_OUT = ROOT / "sdks/conformance/filled_members.json"
+
+
+def filled_cases(description: dict) -> str:
+    """The conformance data of "a filled member is never shown": for every type Rust answers with (response or both) that has a `filled`
+    member, a sample answer (wire JSON, every member set; each filled member holds the sentinel `FILLED:<Type>.<key>`). Every SDK runner decodes
+    `sample` as `type` through its public decoder and asserts that no printed, serialised or debug form of the value contains a sentinel
+    (and that no `extra`-style member list names the key). Generated from api.json, so every filled member is covered."""
+    types = description["types"]
+
+    def sample(ty: dict, depth: int):
+        k = ty.get("k")
+        if k == "string":
+            return "sample"
+        if k == "integer":
+            return 1
+        if k == "number":
+            return 1.5
+        if k == "boolean":
+            return True
+        if k == "list":
+            return [sample(ty["of"], depth)] if depth < 4 else []
+        if k == "map":
+            return {"key": sample(ty["of"], depth)} if depth < 4 else {}
+        if k == "bytes":
+            return "AA=="
+        if k in ("json", "json_object"):
+            return {}
+        if k == "type":
+            t = types[ty["name"]]
+            if t["kind"] == "enum":
+                return t["values"][0]["value"]
+            if t["kind"] == "union":
+                return sample({"k": "type", "name": t["variants"][0]}, depth + 1) if depth < 4 else None
+            if depth >= 4:
+                return None
+            return {f["key"]: (f"FILLED:{ty['name']}.{f['key']}" if f.get("filled") else sample(f["type"], depth + 1)) for f in t["fields"] if f.get("key")}
+        return None
+
+    cases = []
+    for name, t in types.items():
+        if t["kind"] != "struct" or t.get("direction") not in ("response", "both"):
+            continue
+        keys = [f["key"] for f in t["fields"] if f.get("filled")]
+        if not keys:
+            continue
+        cases.append({"type": name, "direction": t["direction"], "filled": keys, "sentinels": [f"FILLED:{name}.{k}" for k in keys],
+                      "sample": sample({"k": "type", "name": name}, 0)})
+    return json.dumps({"description": filled_cases.__doc__, "cases": cases}, indent=1, ensure_ascii=False) + "\n"
+
+
 def main(argv: list[str]) -> int:
     text = render(build())
+    filled = filled_cases(json.loads(text))
+    if "--check" in argv and (not FILLED_OUT.exists() or FILLED_OUT.read_text(encoding="utf-8") != filled):
+        print("sdks/conformance/filled_members.json is stale: run python3 sdks/generator/describe/build.py", file=sys.stderr)
+        return 1
     if "--check" in argv:
         if not OUT.exists() or OUT.read_text(encoding="utf-8") != text:
             print("sdks/generator/describe/api.json is stale: run python3 sdks/generator/describe/build.py", file=sys.stderr)
@@ -374,6 +472,7 @@ def main(argv: list[str]) -> int:
         print("api.json is current")
         return 0
     OUT.write_text(text, encoding="utf-8")
+    FILLED_OUT.write_text(filled, encoding="utf-8")
     d = json.loads(text)
     print(f"wrote {OUT.relative_to(ROOT)}: {len(d['types'])} types, {len(d['operation_methods'])} operation methods, {len(d['classes'])} classes "
           f"({sum(1 for c in d['classes'].values() if not c['internal'])} public), {len(d['namespaces']['top'])} top-level names, {len(d['errors']['classes'])} error classes")

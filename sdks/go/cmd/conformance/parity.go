@@ -117,7 +117,7 @@ func hostArgumentChecks() any {
 // its own invalid_argument: no SDK replaces it with U+FFFD.
 func invalidText() any {
 	rule, kind, name := "callable", "null", "lone \xed\xa0\x80 surrogate"
-	_, err := core.Call[types.HostValueRequireResponse]("host.value.require", types.HostValueRequireRequest{Rule: new(rule), Kind: new(kind), Name: name})
+	_, err := core.Call[types.HostValueRequireResponse]("host.value.require", types.HostValueRequireRequest{Rule: rule, Kind: kind, Name: name})
 	out := a_envelope(nil, err)
 	return map[string]any{"code": out["code"], "message": fmt.Sprint(out["error"])[:21]}
 }

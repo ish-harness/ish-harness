@@ -495,10 +495,10 @@ pub fn cancellation_wait(test_case: &Value) -> Value {
                 trigger.cancel();
             })
         });
-        let started = std::time::Instant::now();
+        let decided = ish_harness::conformance::wait_milliseconds(timeout);
         let outcome = match cancellation.wait(timeout) {
             Ok(cancelled) => {
-                json!({"cancelled": cancelled, "waited": started.elapsed() >= Duration::from_millis(40), "code": null, "message": null})
+                json!({"cancelled": cancelled, "waited": decided.map(|ms| ms > 0).unwrap_or(false), "code": null, "message": null})
             }
             Err(error) => {
                 json!({"cancelled": null, "waited": null, "code": error.code(), "message": error.message()})

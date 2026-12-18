@@ -1077,7 +1077,8 @@
                   "null"
                 ],
                 "description": "Request body limit in bytes; default 1048576. 0 is literal and refuses every non-empty body.",
-                "minimum": 0
+                "minimum": 0,
+                "default": 1048576
               },
               "request_timeout_seconds": {
                 "type": [
@@ -1100,7 +1101,8 @@
                   "number",
                   "null"
                 ],
-                "description": "SSE keepalive interval of the events route (a ': keepalive' comment after that long without an event); null or 0 selects 15."
+                "description": "SSE keepalive interval of the events route (a ': keepalive' comment after that long without an event); null or 0 selects 15.",
+                "default": 15
               },
               "public_base_url": {
                 "type": [

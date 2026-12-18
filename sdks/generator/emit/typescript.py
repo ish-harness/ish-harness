@@ -138,7 +138,7 @@ class Emitter(ClassesMixin):
         internal = "\n" if t.get("public") is False else ""
         lines = [doc(t["doc"]), f"{internal}export interface {t['name']} {{\n"]
         for f in t["fields"]:
-            if f.get("render") == "filled":
+            if f.get("shown") is False:
                 continue  # filled by the SDK (a handle): never caller-facing; internal code reads it through `filled`
             ty, optional = self.field_ty(t, f)
             lines.append(doc(f["doc"], "  ") + f"  {prop(f.get('key') or f['name'])}{'?' if optional else ''}: {ty};\n")
@@ -321,7 +321,9 @@ export const operations = new Operations();
             t = self.T[name]
             if t["kind"] == "struct":
                 members = {f["key"]: self.shape_ref(f["type"]) for f in t["fields"]}
-                rows.append(f"  {json.dumps(name)}: {{ open: {json.dumps(bool(t['open']))}, fields: {json.dumps(members, separators=(',', ':'))} }},\n")
+                hidden = [f["key"] for f in t["fields"] if f.get("shown") is False]
+                rows.append(f"  {json.dumps(name)}: {{ open: {json.dumps(bool(t['open']))}, fields: {json.dumps(members, separators=(',', ':'))}"
+                            + (f", hidden: {json.dumps(hidden)}" if hidden else "") + " },\n")
             elif t["kind"] == "union":
                 unions.append(f"  {json.dumps(name)}: {json.dumps(t['variants'], separators=(',', ':'))},\n")
         ops = []
@@ -332,7 +334,7 @@ export const operations = new Operations();
                 ops.append(f"  {json.dumps(op)}: [{json.dumps(req)}, {json.dumps(resp)}],\n")
         return (BANNER + "// What each typed member holds, so a null member is read as unset: the SDK never sends one and never reads one.\n\n"
                 "export type Ref = 0 | \"s\" | \"i\" | \"n\" | \"b\" | \"e\" | \"y\" | [\"s\" | \"u\", string] | [\"l\" | \"m\", Ref];\n"
-                "export interface StructShape { open: boolean; fields: { [key: string]: Ref } }\n\n"
+                "export interface StructShape { open: boolean; fields: { [key: string]: Ref }; hidden?: string[] }\n\n"
                 "export const SHAPES: { [type: string]: StructShape } = {\n" + "".join(rows) + "};\n\n"
                 "export const UNIONS: { [type: string]: string[] } = {\n" + "".join(unions) + "};\n\n"
                 "/** The request and the response type of each operation (empty when it has none). */\n"

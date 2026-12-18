@@ -186,7 +186,12 @@ class Emitter(ClassesMixin):
         return (head("internal") + ALL_IMPORTS + "import com.fasterxml.jackson.databind.util.StdConverter;\n\n" + extra
                 + f"/** The JSON codec of {n}. */\npublic final class {n}Codec {{\n  private {n}Codec() {{}}\n\n")
 
-    def encoding_class(self, n: str) -> str:
+    def encoding_class(self, n: str, filled: list[str] = ()) -> str:
+        drop = "".join(f"      shown.remove({lit(k)});\n" for k in filled)
+        if filled:
+            return (f"  /** Writes a {n} as JSON for a caller (a function's result, a host's own serialization): the members the SDK fills itself are never shown. */\n"
+                    f"  public static final class Encoding extends StdConverter<{n}, JsonNode> {{\n    @Override\n    public JsonNode convert({n} value) {{\n"
+                    f"      ObjectNode shown = ((ObjectNode) encode(value)).deepCopy();\n{drop}      return shown;\n    }}\n  }}\n}}\n")
         return (f"  /** Writes a {n} as the JSON the SDK sends, wherever a Jackson mapper meets it (a function's result, a host's own serialization). */\n"
                 f"  public static final class Encoding extends StdConverter<{n}, JsonNode> {{\n    @Override\n    public JsonNode convert({n} value) {{\n      return encode(value);\n    }}\n  }}\n}}\n")
 
@@ -261,7 +266,7 @@ class Emitter(ClassesMixin):
         return (self.codec_head(n) + known_set
                 + f"  public static JsonNode encode({n} value) {{\n    ObjectNode object = Wire.object();\n{''.join(puts)}    Wire.writeNulls(value, object);\n    return object;\n  }}\n\n"
                 f"  public static {n} decode(JsonNode node) {{\n    JsonNode object = Wire.asObject(node);\n    {n} value = new {n}();\n{''.join(reads)}    Wire.recordNulls(value, object, WIRE);\n    return value;\n  }}\n\n"
-                + self.encoding_class(n))
+                + self.encoding_class(n, filled))
 
     # ---- errors ----
     def errors_files(self) -> dict[str, str]:
@@ -376,6 +381,13 @@ class Emitter(ClassesMixin):
         files["internal/Native.java"] = native_java(self.d, self.header)
         files.update(self.class_files())
         out = {f"src/main/java/{PKG.replace('.', '/')}/{k}": v for k, v in files.items()}
+        # every retained-session entry point a generated file opens is bound by Native (its one table): a name that is not is a generation error
+        import re as _re
+        bound = set(_re.findall(r'"(ish_ffi_\w+)"', files["internal/Native.java"]))
+        for path, text in files.items():
+            for name in _re.findall(r'Calls\.open\("(ish_ffi_\w+)"', text):
+                if name not in bound and path != "internal/Native.java":
+                    raise SystemExit(f"{path} names {name}, which Native does not bind")
         return out
 
 

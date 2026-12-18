@@ -442,8 +442,9 @@ def _facade_surface_case(kind: str, tmp: pathlib.Path, handle_of: Callable, clos
         blob_len = invoke("data.blob.len", {"handle": blobs})
         blob_contains = _at(invoke("data.blob.contains", {"handle": blobs, "reference": blob_ref}), "contains")
         path = _str(_at(invoke("data.blob.path", {"handle": blobs, "reference": blob_ref}), "path"))
+        path_exists = os.path.exists(path) if path else False
         invoke("data.blob.clear", {"handle": blobs})
-        after_clear = _at(invoke("data.blob.len", {"handle": blobs}), "is_empty")
+        after_clear = _at(invoke("data.blob.len", {"handle": blobs}), "len")
         close(objects)
         close(blobs)
         return {
@@ -454,10 +455,9 @@ def _facade_surface_case(kind: str, tmp: pathlib.Path, handle_of: Callable, clos
             "object_len_after_delete": object_len_after,
             "blob_mime_type": _at(metadata, "mime_type"),
             "blob_len": _at(blob_len, "len"),
-            "blob_is_empty": _at(blob_len, "is_empty"),
             "blob_contains": blob_contains,
-            "blob_path_exists": os.path.exists(path) if path else False,
-            "blob_is_empty_after_clear": after_clear,
+            "blob_path_exists": path_exists,
+            "blob_len_after_clear": after_clear,
         }
     if kind == "facade_surface_scratchpad":
         pad = handle_of(invoke("scratchpad.create", {"node_id": "node-a"}))

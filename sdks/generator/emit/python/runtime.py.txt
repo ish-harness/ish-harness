@@ -39,7 +39,7 @@ def _default(value: Any) -> Any:
 
 def _extra_members(obj: Any, plan: _Plan) -> dict[str, Any]:
     """The members an open struct carries beyond its schema."""
-    return obj.extra if plan.open and obj.extra is not None else {}
+    return obj.extra if plan.open else {}
 
 
 def _struct_wire(obj: Any) -> dict[str, Any]:
@@ -93,8 +93,8 @@ def _field_plan(f: dataclasses.Field, hint: Any) -> tuple:
 @functools.cache
 def _plan(cls: Any) -> _Plan:
     hints = _hints(cls)
-    fields = tuple(_field_plan(f, hints[f.name]) for f in dataclasses.fields(cls) if f.name != "extra")
-    return _Plan(fields, "extra" in hints, frozenset(key for _, key, _ in fields) | frozenset(getattr(cls, "_filled", ())))
+    fields = tuple(_field_plan(f, hints[f.name]) for f in dataclasses.fields(cls))
+    return _Plan(fields, isinstance(getattr(cls, "extra", None), property), frozenset(key for _, key, _ in fields) | frozenset(getattr(cls, "_filled", ())))
 
 
 def _relay(hint: Any, data: Any) -> Any:
@@ -180,16 +180,14 @@ def _hints(cls: type) -> dict[str, Any]:
     return typing.get_type_hints(cls, localns={"Cancellation": Cancellation, **vars(facades), **vars(values), **vars(wire_types), **vars(wire_internal)})
 
 
-def _extras(plan: _Plan, given: dict[str, Any]) -> dict[str, Any]:
-    return {"extra": {key: value for key, value in given.items() if key not in plan.keys}} if plan.open else {}
-
-
 def _decode_struct(cls: type, data: Any) -> Any:
     if not isinstance(data, dict):
         raise _host_error("decode_failed")
     plan = _plan(cls)
     values = {attr: decode(hint, data[key]) for attr, key, hint in plan.fields if key in data}
-    decoded = cls(**values, **_extras(plan, data))
+    decoded = cls(**values)
+    if plan.open:
+        decoded.extra.update({key: value for key, value in data.items() if key not in plan.keys})
     nulls = frozenset(attr for attr, key, _hint in plan.fields if key in data and data[key] is None)
     kept = {key: data[key] for key in getattr(cls, "_filled", ()) if key in data}
     if kept:
@@ -557,6 +555,11 @@ def created_handle(data: Any) -> str:
     if handle is None:
         raise _host_error("no_handle")
     return handle
+
+
+def filled_member(response: Any, key: str) -> str:
+    """A member the SDK fills (a handle) from a typed answer, as Rust sent it."""
+    return created_handle({"handle": getattr(response, "_kept", {}).get(key)})
 
 
 def registered(primary: str | None, reserved: dict[str, Any]) -> list[str]:

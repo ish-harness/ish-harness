@@ -1,15 +1,15 @@
 import { copyFile, mkdir, rm } from "node:fs/promises";
-import { spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 
 const sdkDirectory = fileURLToPath(new URL("../", import.meta.url));
 const repositoryRoot = fileURLToPath(new URL("../../../", import.meta.url));
-const build = spawnSync("cargo", ["build", "-p", "ish-core", "--release", "--locked"], {
+// A failing command throws (its status is the failure), so the script ends with it.
+execFileSync("cargo", ["build", "-p", "ish-core", "--release", "--locked"], {
   cwd: repositoryRoot,
   stdio: "inherit",
 });
-if (build.status !== 0) process.exit(build.status ?? 1);
 
 // The package-relative path of the bundled copy, from the generator's one platform table (the lookup of src/native.ts reads the same).
 const files = %%FILES%%;
@@ -33,12 +33,11 @@ if (process.platform === "darwin") {
   // signature on it gets other hosts (for example a hardened dotnet) killed with
   // "Code Signature Invalid" when the library generates code at runtime.
   for (const artifactPath of [coreDestination]) {
-    const sign = spawnSync(
+    execFileSync(
       "codesign",
       ["--force", "--sign", "-", "--options", "runtime", "--timestamp=none", artifactPath],
       { cwd: repositoryRoot, stdio: "inherit" },
     );
-    if (sign.status !== 0) process.exit(sign.status ?? 1);
   }
 }
 console.log(`Built ${platformDirectory} TypeScript runtime at ${outputDirectory}`);

@@ -123,13 +123,15 @@ graph.addEdge("book", "END");
 const workflow = new Workflow("trip-1");
 const paused = workflow.runGraph(graph, { city: "Oslo" });
 render(paused.status);
-workflow.approve(paused.snapshot_id!);
+if (paused.status !== "pending_approval" || paused.snapshot_id === undefined) throw new Error("the run did not pause for approval");
+workflow.approve(paused.snapshot_id);
 persistence.saveSnapshot("snapshot-1", { snapshot_id: "snapshot-1", status: "pending_approval",
   pending_actions: [{ id: "call-1", name: "delete_files", arguments: { path: "/tmp/demo" } }] });
 render(new ApprovalSession(persistence, "snapshot-1").inspect().blocked);
 new SideEffect(persistence).execute("intent-1", "step-1", "send_email", "stable_idempotency", () => ({ sent: true }));
 const fleet = new Fleet([new Subagent("researcher", "Researches a topic.", research)]);
 render(fleet.launch("researcher", "Rust FFI"));
+fleet.drain();
 render(fleet.list());
 
 // ---- 7. Messaging and protocols ---------------------------------------------------------
@@ -141,7 +143,8 @@ durable.send("jobs", { id: 2 });
 render(durable.pop());
 const router = new A2aRouter();
 router.registerEndpoint("planner");
-render(router.send({ sender: "me", recipient: "planner", action: "plan", payload: {} }, [weather]));
+const planner = new Tool("planner", "Plans a trip.", "", () => "planned");
+render(router.send({ sender: "me", recipient: "planner", action: "plan", payload: {} }, [planner]));
 render(new AcpServer().serveRpc('{"jsonrpc": "2.0", "id": 1, "method": "initialize"}', [weather]));
 render(new McpServer({ server_name: "weather" }).serveStdio([weather]));
 render(new McpClient({ command: "npx -y mcp-server-time" }).tools());

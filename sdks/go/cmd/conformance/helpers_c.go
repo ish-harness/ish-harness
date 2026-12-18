@@ -221,8 +221,10 @@ func (p *c_engineProbe) c_first() any {
 // owns the handle it creates, so the operation runs through the internal layer with the payload as given.
 func c_invokeWithEngine(op string, payload map[string]any, engine *c_engineProbe) (map[string]any, error) {
 	routes := map[string]core.Route{}
+	names := []string{}
 	if engine != nil {
 		routes["policy_engine"] = c_route(engine.handler())
+		names = append(names, "policy_engine")
 	}
 	invalid := func(err error) error { return isherrors.NewError(err.Error(), codeOf("invalid_argument"), nil, nil) }
 	switch op {
@@ -230,17 +232,17 @@ func c_invokeWithEngine(op string, payload map[string]any, engine *c_engineProbe
 		if _, err := viaJSON[types.DataPolicyEngineCheckRequest](payload); err != nil {
 			return nil, invalid(err)
 		}
-		return c_map(core.CallHandlers[types.DataPolicyEngineCheckResponse](nil, op, "registered_handlers", payload, routes, false))
+		return c_map(core.CallHandlers[types.DataPolicyEngineCheckResponse](nil, op, "registered_handlers", payload, routes, names, false))
 	case "data_policy.engine.sanitize":
 		if _, err := viaJSON[types.DataPolicyEngineSanitizeRequest](payload); err != nil {
 			return nil, invalid(err)
 		}
-		return c_map(core.CallHandlers[types.DataPolicyEngineSanitizeResponse](nil, op, "registered_handlers", payload, routes, false))
+		return c_map(core.CallHandlers[types.DataPolicyEngineSanitizeResponse](nil, op, "registered_handlers", payload, routes, names, false))
 	case "data_policy.engine.unmask":
 		if _, err := viaJSON[types.DataPolicyEngineUnmaskRequest](payload); err != nil {
 			return nil, invalid(err)
 		}
-		return c_map(core.CallHandlers[types.DataPolicyEngineUnmaskResponse](nil, op, "registered_handlers", payload, routes, false))
+		return c_map(core.CallHandlers[types.DataPolicyEngineUnmaskResponse](nil, op, "registered_handlers", payload, routes, names, false))
 	}
 	return nil, isherrors.NewError("not a policy engine operation: "+op, nil, nil, nil)
 }

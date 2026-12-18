@@ -91,3 +91,49 @@ def test_compare_has_no_loose_mode():
     assert rt.compare({"python": "null\n", "go": "None\n"}, [])
     assert not hasattr(rt, "words")
     assert "--exact" not in rt.__doc__
+
+
+def test_the_tripwire_records_a_connection_to_a_non_loopback_address_and_lets_loopback_pass():
+    import time
+
+    trap = rt.Tripwire()
+    code = (
+        "import os, urllib.request\n"
+        "urllib.request.urlopen('http://127.0.0.1:%d/ok', timeout=2)\n"  # loopback: not proxied, must not reach the trap
+        "try:\n    urllib.request.urlopen('http://example.invalid/x', timeout=2)\nexcept Exception:\n    pass\n"
+    )
+    import http.server
+    import threading
+
+    class Ok(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Ok)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        subprocess.run([sys.executable, "-c", code % server.server_address[1]], env={**os.environ, **trap.environment()}, check=True, timeout=30)
+        time.sleep(0.3)
+    finally:
+        server.shutdown()
+    assert len(trap.hits) == 1 and "example.invalid" in trap.hits[0], trap.hits
+
+
+def test_the_mask_is_narrow(tmp_path):
+    masked = rt.mask('{"latency_ms":0.41,"port":6371,"handle":"plan_b92afeb8","job_id":"job_0dbcab96","h":"cp_' + "a" * 32 + '","t":"[SECRET:d1ce50]"}', [tmp_path])
+    assert masked == '{"latency_ms":<n>,"port":<n>,"handle":"plan_<id>","job_id":"job_<id>","h":"cp_<id>","t":"[SECRET:<id>]"}'
+    # what must stay visible: other numbers and keys, ids of another length or prefix, a secret token of another shape, a port as text
+    for kept in ('{"count":6371}', '{"port":"6371"}', '"plan_b92afe"', '"plan_b92afeb89"', '"agent_b92afeb8"', '"cp_' + "a" * 31 + '"',
+                 "[SECRET:d1ce5]", "[SECRET:D1CE50]", "[OTHER:d1ce50]", '{"latency":0.41}', '{"latency_ms_total":3}'):
+        assert rt.mask(kept, [tmp_path]) == kept, kept
+
+
+def test_a_measured_duration_is_masked_but_a_constant_zero_is_not(tmp_path):
+    assert rt.mask('{"duration_ms":0.58}', [tmp_path]) == '{"duration_ms":<n>}'
+    assert rt.mask('{"duration_ms":0}', [tmp_path]) == '{"duration_ms":0}'
+    assert rt.mask('{"avg_duration_ms":0.5}', [tmp_path]) == '{"avg_duration_ms":0.5}'

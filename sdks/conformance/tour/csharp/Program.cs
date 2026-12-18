@@ -154,13 +154,15 @@ graph.AddEdge("book", "END");
 var workflow = new Workflow("trip-1");
 var paused = workflow.RunGraph(graph, new { city = "Oslo" });
 Render(paused.Status);
-workflow.Approve(paused.SnapshotId!);
+if (!paused.Status.Equals(GraphRunStatus.PendingApproval) || paused.SnapshotId is null) throw new InvalidOperationException("the run did not pause for approval");
+workflow.Approve(paused.SnapshotId);
 persistence.SaveSnapshot("snapshot-1", new { snapshot_id = "snapshot-1", status = "pending_approval",
     pending_actions = new[] { new { id = "call-1", name = "delete_files", arguments = new { path = "/tmp/demo" } } } });
 Render(new ApprovalSession(persistence, "snapshot-1").Inspect().Blocked);
 new SideEffect(persistence).Execute("intent-1", "step-1", "send_email", "stable_idempotency", (args, c) => new { sent = true });
 var fleet = new Fleet([new Subagent("researcher", "Researches a topic.", Research)]);
 Render(fleet.Launch("researcher", "Rust FFI"));
+fleet.Drain();
 Render(fleet.List());
 
 // ---- 7. Messaging and protocols ---------------------------------------------------------
@@ -172,7 +174,8 @@ durable.Send("jobs", new { id = 2 });
 Render(durable.Pop());
 var router = new A2aRouter();
 router.RegisterEndpoint("planner");
-Render(router.Send(new() { Sender = "me", Recipient = "planner", Action = "plan", Payload = new { } }, [weather]));
+var planner = new Tool("planner", "Plans a trip.", "", (JsonObject args, Cancellation c) => (object)"planned");
+Render(router.Send(new() { Sender = "me", Recipient = "planner", Action = "plan", Payload = new { } }, [planner]));
 Render(new AcpServer().ServeRpc("""{"jsonrpc": "2.0", "id": 1, "method": "initialize"}""", [weather]));
 Render(new McpServer { ServerName = "weather" }.ServeStdio([weather]));
 Render(new McpClient { Command = "npx -y mcp-server-time" }.Tools());

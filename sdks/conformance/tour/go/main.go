@@ -16,6 +16,12 @@ import (
 	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
 
+func check(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
 func must[T any](value T, err error) T {
 	if err != nil {
 		panic(err)
@@ -129,7 +135,7 @@ func planStep(args map[string]any, _ *ish.Cancellation) (any, error) {
 
 func main() {
 	weather := ish.Tool{Name: "get_weather", Description: "Current weather for a city.", Parameters: "city: string", Run: getWeather}
-	page := ish.Tool{Name: "fetch_page", Description: "Fetch a web page.", Parameters: "url: string", Run: fetchPage, ReadOnly: true, IsAsync: true}
+	page := ish.Tool{Name: "fetch_page", Description: "Fetch a web page.", Parameters: "url: string", Run: fetchPage, ReadOnly: new(true), IsAsync: true}
 
 	// ---- 2. The agent: one value; objects and strings are members -----------------------
 	context, memory, plan, events := &ish.Context{}, &ish.Memory{}, &ish.Plan{}, &ish.EventBus{}
@@ -171,7 +177,7 @@ func main() {
 	// ---- 3. State the agent reads and writes --------------------------------------------
 	must(context.Set("plan", map[string]any{"steps": 3}))
 	render(must(context.Get("plan")))
-	must(memory.Store("policy", "All changes need a review."))
+	check(memory.Store("policy", "All changes need a review."))
 	render(must(memory.PromptText()))
 	must(sandbox.WriteFile("notes.txt", "hello"))
 	render(must(sandbox.ReadFile("notes.txt")))
@@ -187,7 +193,7 @@ func main() {
 	// ---- 4. Documents and notes ---------------------------------------------------------
 	render(must((&ish.DocumentIndex{Source: "./docs/guide.md"}).Search("install")))
 	pad := &ish.Scratchpad{}
-	must(pad.Set("draft", "v1"))
+	check(pad.Set("draft", "v1"))
 	render(must(pad.Get("draft")))
 	render(must((&ish.AgentsMd{Path: "AGENTS.md"}).Load()))
 
@@ -199,7 +205,7 @@ func main() {
 	masker := &ish.SecretMasker{}
 	must(masker.Register("sk-live-123"))
 	render(must(masker.Mask("key is sk-live-123")))
-	render(must(ish.Security.SanitizeWith("mail me at ann@example.com", types.SecuritySanitizeRequest{MaskPii: true})))
+	render(must(ish.Security.SanitizeWith("mail me at ann@example.com", types.SecuritySanitizeRequest{MaskPii: new(true)})))
 	render(must((&ish.DataPolicy{}).Check("fetch_page", "send_email")))
 	render(must((&ish.Permissions{}).Check("/etc/hosts")))
 	render(must((&ish.Guardrail{DeniedCommands: []string{"rm -rf"}}).Check("rm -rf /")))
@@ -215,18 +221,18 @@ func main() {
 	workflow := &ish.Workflow{WorkflowID: "trip-1"}
 	paused := must(workflow.RunGraph(graph, map[string]any{"city": "Oslo"}))
 	render(paused.Status)
-	if err := workflow.Approve(paused.SnapshotID); err != nil {
-		panic(err)
+	if paused.Status != types.GraphRunStatusPendingApproval || paused.SnapshotID == nil {
+		panic("the run did not pause for approval")
 	}
-	if err := persistence.SaveSnapshot("snapshot-1", map[string]any{"snapshot_id": "snapshot-1", "status": "pending_approval",
-		"pending_actions": []any{map[string]any{"id": "call-1", "name": "delete_files", "arguments": map[string]any{"path": "/tmp/demo"}}}}); err != nil {
-		panic(err)
-	}
+	check(workflow.Approve(*paused.SnapshotID))
+	check(persistence.SaveSnapshot("snapshot-1", map[string]any{"snapshot_id": "snapshot-1", "status": "pending_approval",
+		"pending_actions": []any{map[string]any{"id": "call-1", "name": "delete_files", "arguments": map[string]any{"path": "/tmp/demo"}}}}))
 	render(must((&ish.ApprovalSession{Persistence: persistence, SnapshotID: "snapshot-1"}).Inspect()).Blocked)
 	must((&ish.SideEffect{Persistence: persistence}).Execute("intent-1", "step-1", "send_email", "stable_idempotency",
 		func(map[string]any, *ish.Cancellation) (any, error) { return map[string]any{"sent": true}, nil }))
 	fleet := &ish.Fleet{Subagents: []ish.Subagent{{Name: "researcher", Description: "Researches a topic.", Run: research}}}
 	render(must(fleet.Launch("researcher", "Rust FFI")))
+	must(fleet.Drain())
 	render(must(fleet.List()))
 
 	// ---- 7. Messaging and protocols ------------------------------------------------------
@@ -238,8 +244,9 @@ func main() {
 	render(must(durable.Pop()))
 	router := &ish.A2aRouter{}
 	must(router.RegisterEndpoint("planner"))
+	planner := ish.Tool{Name: "planner", Description: "Plans a trip.", Run: func(map[string]any, *ish.Cancellation) (any, error) { return "planned", nil }}
 	render(must(router.Send(types.A2aMessageInput{Sender: "me", Recipient: "planner", Action: "plan", Payload: map[string]any{}},
-		[]ish.Tool{weather})))
+		[]ish.Tool{planner})))
 	render(must((&ish.AcpServer{}).ServeRpc(`{"jsonrpc": "2.0", "id": 1, "method": "initialize"}`, []ish.Tool{weather})))
 	render(must((&ish.McpServer{ServerName: "weather"}).ServeStdio([]ish.Tool{weather})))
 	render(must((&ish.McpClient{Command: "npx -y mcp-server-time"}).Tools()))
@@ -253,9 +260,9 @@ func main() {
 		return response.Content, err
 	}}
 	render(must((&ish.HttpServer{Tools: []ish.Tool{serve}}).Start()))
-	render(must((&ish.ControlPlaneServer{Port: new(8787)}).Status()))
+	render(must((&ish.ControlPlaneServer{Port: 8787}).Status()))
 	render(must(ish.Evaluation.EvaluateCase(map[string]any{"input": "2+2", "expected_output_contains": "4"}, "4")))
-	run := must(ish.Evaluation.PrepareRun([]types.EvalCase{{Input: "2+2", ExpectedOutputContains: "4"}}))
+	run := must(ish.Evaluation.PrepareRun([]types.EvalCase{{Input: "2+2", ExpectedOutputContains: new("4")}}))
 	must(run.RecordCase("4"))
 	render(must(run.Finish()))
 	render(must(ish.Decisions.Decide("I want a refund.", []types.DecisionQuestion{{Type: "choice", Name: "intent",

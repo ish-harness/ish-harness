@@ -103,8 +103,6 @@ class TypesMixin:
         if "direction" not in struct or f.get("render") != "required":
             return False
         t = f["type"]
-        if t["k"] == "type" and self.T[t["name"]]["kind"] == "union":
-            return False
         if t["k"] == "list" and t["of"]["k"] == "bytes":
             return False
         return True
@@ -120,8 +118,8 @@ class TypesMixin:
             return self.host_shape(struct, f)
         base = self.rty(t)
         boxed = (struct["name"], f["key"]) in self.recursive
-        attrs = [f"rename = {json.dumps(f['key'])}", "default"]
-        required = self.is_required_value(struct, f) and not boxed
+        attrs = [f"rename = {json.dumps(f['key'])}"]
+        required = self.is_required_value(struct, f)
         if self.is_plain(f) or required:
             if k == "string":
                 kind, skip = "String", SKIP["String"]
@@ -142,7 +140,7 @@ class TypesMixin:
             elif k == "map":
                 kind, skip = "Dict", "BTreeMap::is_empty"
             elif k == "type":
-                kind, skip = "Type", None
+                kind, skip = "Type", "crate::runtime::is_default"
             else:
                 raise SystemExit(f"{struct['name']}.{f['key']}: a {k} member is not plain")
             if skip and not required:
@@ -155,10 +153,13 @@ class TypesMixin:
                 attrs.append('with = "crate::runtime::serde_vec_f64"')
             elif k == "list" and t["of"]["k"] == "bytes":
                 raise SystemExit(f"{struct['name']}.{f['key']}: a list of bytes has no wire form")
-            elif k not in ("json", "boolean", "integer"):
-                attrs.append('deserialize_with = "crate::runtime::null_default"')
+            if any(a.startswith("skip_serializing_if") for a in attrs):
+                attrs.insert(1, "default")  # a plain member left out of the JSON is its zero value (Rust omits what is not set)
+            if boxed:
+                return {"ty": f"Box<{base}>", "attrs": attrs, "optional": False, "kind": "Boxed", "boxed": True, "host": False, "base": base}
             return {"ty": base, "attrs": attrs, "optional": False, "kind": kind, "boxed": False, "host": False}
         ty = f"Box<{base}>" if boxed else base
+        attrs.insert(1, "default")
         attrs.append('skip_serializing_if = "Option::is_none"')
         if k == "number":
             attrs.append('with = "crate::runtime::serde_opt_f64"')
@@ -233,6 +234,8 @@ class TypesMixin:
             of = self.rty(t["of"])
             return (f"{head}impl IntoIterator<Item = (impl Into<String>, impl Into<{of}>)>) -> Self {{\n"
                     f"        self.{field} = value.into_iter().map(|(key, value)| (key.into(), value.into())).collect();\n        self\n    }}\n\n")
+        if kind == "Boxed":
+            return f"{head}impl Into<{s['base']}>) -> Self {{\n        self.{field} = Box::new(value.into());\n        self\n    }}\n\n"
         return f"{head}impl Into<{s['ty']}>) -> Self {{\n        self.{field} = value.into();\n        self\n    }}\n\n"
 
     def host_setter(self, f: dict, s: dict, head: str, field: str) -> str:
@@ -283,6 +286,9 @@ class TypesMixin:
         n = t["name"]
         host = self.struct_has_host(t)
         derives = "Debug, Clone, Default" if host else "Debug, Clone, PartialEq, Default"
+        hidden = any(f.get("render") == "filled" for f in t["fields"])
+        if hidden:
+            derives = derives.replace("Debug, ", "")
         vis = "pub" if t.get("public", True) else "pub(crate)"
         lines = [doc(t["doc"]), f"#[derive({derives})]\n", f"{vis} struct {n} {{\n"]
         mirror = [f"#[derive(Serialize, Deserialize)]\n#[serde(remote = {json.dumps(n)})]\n" + ("#[serde(deny_unknown_fields)]\n" if t.get("union_member") else "") + f"struct {n}Wire {{\n"]
@@ -290,7 +296,7 @@ class TypesMixin:
         setters = []
         for f in t["fields"]:
             s = self.shape(t, f)
-            attrs = ", ".join(s["attrs"])
+            attrs = ", ".join(s["attrs"] + (["skip_serializing"] if f.get("render") == "filled" else []))  # a filled member is never part of the value's serialisation
             lines.append(doc(f.get("doc", ""), "    ") + f"    {'pub(crate)' if f.get('render') == 'filled' else 'pub'} {self.fident(f)}: {s['ty']},\n")
             mirror.append(f"    #[serde({attrs})]\n    {self.fident(f)}: {s['ty']},\n")
             if not any(a.strip() == "skip" for a in s["attrs"]):
@@ -309,6 +315,10 @@ class TypesMixin:
                  f"        let raw = Json::deserialize(deserializer)?;\n        let nulls = crate::runtime::Nulls::of(&raw, &[{', '.join(known)}]);\n"
                  f"        let mut value = {n}Wire::deserialize(raw).map_err(serde::de::Error::custom)?;\n        value.nulls = nulls;\n        Ok(value)\n    }}\n}}\n\n")
         lines.append("}\n\n")
+        if hidden:
+            shown = "".join(f"            .field({json.dumps(self.fident(f))}, &self.{self.fident(f)})\n" for f in t["fields"] if f.get("render") != "filled")
+            extra = "            .field(\"extra\", &self.extra)\n" if t["open"] and not t.get("union_member") else ""
+            lines.append(f"/// What the value holds, without the handles the class fills (they are never shown).\nimpl std::fmt::Debug for {n} {{\n    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{\n        f.debug_struct({json.dumps(n)})\n{shown}{extra}            .finish()\n    }}\n}}\n\n")
         lines.append("".join(mirror) + "}\n\n")
         lines.append(codec)
         shorthand = ""
@@ -380,7 +390,9 @@ class TypesMixin:
                   f"        crate::runtime::decode_union({json.dumps(n)}, Json::deserialize(deserializer)?, &[\n" + "".join(table) + "        ])\n    }\n}\n\n")
         encoded = (f"impl Serialize for {n} {{\n    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {{\n"
                    "        crate::runtime::serialize_union(serializer, self, &[\n" + "".join(picks) + "        ])\n    }\n}\n\n")
-        return (doc(t["doc"]) + f"#[derive(Debug, Clone, PartialEq)]\npub enum {n} {{\n{''.join(rows)}}}\n\n" + encoded + decode
+        first = next((v for v in t["variants"] if (n, v) not in self.recursive), t["variants"][0])
+        zero = f"impl Default for {n} {{\n    fn default() -> {n} {{\n        {n}::{first}(Default::default())\n    }}\n}}\n\n"
+        return (doc(t["doc"]) + f"#[derive(Debug, Clone, PartialEq)]\npub enum {n} {{\n{''.join(rows)}}}\n\n" + zero + encoded + decode
                 + f"impl From<&{n}> for {n} {{\n    fn from(value: &{n}) -> Self {{\n        value.clone()\n    }}\n}}\n\n")
 
     def type_rs(self, name: str) -> str:
@@ -447,7 +459,7 @@ class TypesMixin:
                     ts = [x for x in ts if x != "null"]
                     named = spec.get("x-ish-type")
                     if named:
-                        ty, skip, attrs = named, None, ['deserialize_with = "crate::runtime::null_default"']
+                        ty, skip, attrs = named, None, []
                         if spec.get("type") == "array":
                             ty = f"Vec<{named}>"
                         attrs.append('skip_serializing_if = "Option::is_none"') if False else None
@@ -461,8 +473,6 @@ class TypesMixin:
                         parts.append(f"skip_serializing_if = {json.dumps(skip)}")
                     if ty == "f64":
                         parts.append('with = "crate::runtime::serde_f64"')
-                    elif ty not in ("Json", "bool", "i64"):
-                        parts.append('deserialize_with = "crate::runtime::null_default"')
                     fields.append(f"    #[serde({', '.join(parts)})]\n    pub {ident(snake_words(member))}: {ty},\n")
                 blocks_details = (f"#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]\n/// The details members of {'an ' if c[0] in 'AEIOU' else 'a '}{c} error.\n"
                                   f"pub struct {c}Details {{\n{''.join(fields)}}}\n\n")
@@ -481,15 +491,19 @@ class TypesMixin:
             if v["details"]:
                 new_args = f"message: impl Into<String>, details: {c}Details"
                 new_body = (f"let details = serde_json::to_value(&details).ok().and_then(|value| match value {{ Json::Object(members) => Some(members), _ => None }}).unwrap_or_default();\n"
-                            f"        match Error::build(message, {json.dumps(code)}, Some(Json::Object(details))) {{\n            Error::{c}(error) => *error,\n            _ => unreachable!(\"a class's own code belongs to the class\"),\n        }}")
+                            f"        match Error::build(message, code_of({json.dumps(c)}), Some(Json::Object(details))) {{\n            Error::{c}(error) => *error,\n            _ => unreachable!(\"a class's own code belongs to the class\"),\n        }}")
             elif code:
                 new_args = "message: impl Into<String>"
-                new_body = (f"match Error::build(message, {json.dumps(code)}, None) {{\n            Error::{c}(error) => *error,\n            _ => unreachable!(\"a class's own code belongs to the class\"),\n        }}")
+                new_body = (f"match Error::build(message, code_of({json.dumps(c)}), None) {{\n            Error::{c}(error) => *error,\n            _ => unreachable!(\"a class's own code belongs to the class\"),\n        }}")
             else:
                 new_args = "message: impl Into<String>"
                 new_body = f"match Error::new(message, None, None, None) {{\n            Error::{c}(error) => *error,\n            _ => unreachable!(\"an unclassified error is the base class\"),\n        }}"
             block.append(f"impl {name} {{\n    /// {'An' if c[0] in 'AEIOU' else 'A'} {c} error{f' (code {code})' if code else ''}.\n    pub fn new({new_args}) -> {name} {{\n        {new_body}\n    }}\n}}\n\n")
             blocks.append("".join(block))
+        callback = self.d["errors"]["callback_details"]
+        callback_fields = "".join(
+            f"    {ident(name)}: Option<{'u64' if (spec['type'] if isinstance(spec['type'], str) else [x for x in spec['type'] if x != 'null'][0]) == 'integer' else 'String'}>,\n"
+            for name, spec in callback.items())
         class_arms = "".join(f"            Error::{c}(_) => {json.dumps(c)},\n" for c in [base] + list(classes))
         match_arms = "".join(f"            Error::{c}(e) => &e.failure,\n" for c in [base] + list(classes))
         is_arms = ""
@@ -503,9 +517,19 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
 
+/// The members a failed host callback adds to the details of its error (the description's `callback_details`).
+#[derive(Deserialize)]
+struct CallbackDetails {{
+{callback_fields}}}
+
 /// Every stable error code and the name of its class (error-codes.json).
 const CLASSES: &[(&str, &str)] = &[
 {code_rows}];
+
+/// The code of a class, from the table above.
+fn code_of(class: &str) -> &'static str {{
+    CLASSES.iter().find(|row| row.1 == class).map(|row| row.0).expect("every class is in the table")
+}}
 
 /// The class name of a code (`ApprovalRequired`, ...); None for a code outside the catalogue. An absent code is the base error's.
 fn class_of(sent: Option<&str>) -> Option<&'static str> {{
@@ -673,7 +697,7 @@ impl Error {{
     }}
 
     pub(crate) fn with_cause(self, session: &Session) -> Error {{
-        let id = self.raw_details().get("callback_id").and_then(Json::as_u64);
+        let id = serde_json::from_value::<CallbackDetails>(Json::Object(self.raw_details().clone())).ok().and_then(|named| named.callback_id);
         match (id, session) {{
             (Some(id), session) => {{
                 let cause = session.failure(id).map(|failure| Arc::new(failure) as Arc<dyn std::error::Error + Send + Sync>);

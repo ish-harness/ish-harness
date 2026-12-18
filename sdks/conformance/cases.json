@@ -1671,19 +1671,6 @@
               "context.prompt_projection": {
                 "value": "{'count': 2, 'items': ['plain', \"has'quote\", True, None], 'name': 'Ada'}"
               },
-              "eval.run.prepare": {
-                "capture_artifact": false,
-                "capture_inputs": true,
-                "cases": [
-                  {
-                    "expected_output_contains": "ready",
-                    "id": "eval-run-probe",
-                    "input": "ready"
-                  }
-                ],
-                "claimed": false,
-                "concurrency": 2
-              },
               "eval.run.record_case": {
                 "capture": {
                   "id": "eval-run-probe",
@@ -2081,21 +2068,6 @@
               "name": "Ada",
               "count": 2
             }
-          }
-        },
-        {
-          "operation": "eval.run.prepare",
-          "payload": {
-            "cases": [
-              {
-                "id": "eval-run-probe",
-                "input": "ready",
-                "expected_output_contains": "ready"
-              }
-            ],
-            "concurrency": 2,
-            "capture_artifact": false,
-            "capture_inputs": true
           }
         },
         {
@@ -19943,7 +19915,7 @@
       "id": "eval_run_object_records_and_finishes",
       "kind": "basic",
       "temperature": null,
-      "description": "A prepared evaluation run is an object: Evaluation.prepare_run(cases) returns an EvalRun that holds Rust's run handle, EvalRun.record_case(agent_result) records the next case of the run against its expectations, and EvalRun.finish() ends the run and returns the aggregate; the caller never names a run_handle. Operations in order: eval.run.prepare, eval.run.record_case, eval.run.finish, then the handle is released (close).",
+      "description": "A prepared evaluation run is an object: Evaluation.prepare_run(cases) returns an EvalRun that holds Rust's run handle, EvalRun.record_case(agent_result) records the next case of the run against its expectations, and EvalRun.finish() ends the run and returns the aggregate; the caller never names a run_handle. Operations in order: eval.run.prepare, eval.run.record_case, eval.run.finish, then the handle is released (close). eval.run.prepare always returns run_handle (used by the next steps) and one assignment per case; the run handle and assignment ids are random, so only the case index and id are expected.",
       "operation_sequence": [
         {
           "key": "run",
@@ -19958,7 +19930,9 @@
             ]
           },
           "fields": [
-            "claimed"
+            "claimed",
+            "assignments.0.index",
+            "assignments.0.case.id"
           ]
         },
         {
@@ -20024,7 +19998,9 @@
         "model_calls": 1,
         "operation_sequence_results": {
           "run": {
-            "claimed": false
+            "claimed": false,
+            "assignments.0.index": 0,
+            "assignments.0.case.id": "sum"
           },
           "record": {
             "id": "sum",
@@ -20226,6 +20202,17 @@
             "message_names": "model_config"
           }
         }
+      }
+    },
+    {
+      "id": "filled_members_are_never_shown",
+      "kind": "filled_members",
+      "temperature": null,
+      "description": "A member Rust fills (handle, handles, registered_handlers, <kind>_handle) is never caller-facing: for every case of filled_members.json the runner decodes the sample as the type through the SDK's public decoder, produces every printed, serialised and debug form the language offers, and asserts none contains the sentinel and no member listing names a filled key. Failures read `<Type>.<key> is shown in <form>`; a runner may not skip a case (cases_run equals the number of cases in the file).",
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1
       }
     }
   ]

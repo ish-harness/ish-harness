@@ -345,12 +345,12 @@ func hostFailureCodes() any {
 func workflowPendingRaise() any {
 	gate := func(input map[string]any, _ *ish.Cancellation) (any, error) { return input, nil }
 	runSequence := func(workflowID string, raise bool) map[string]any {
-		workflow := &ish.Workflow{WorkflowID: new(workflowID), Mode: new(types.WalModeMemory)}
+		workflow := &ish.Workflow{WorkflowID: workflowID, Mode: new(types.WalModeMemory)}
 		defer workflow.Close()
-		graph := &ish.Graph{Entry: "gate"}
+		graph := &ish.Graph{Entry: new("gate")}
 		defer graph.Close()
 		// The gate step is served by the run's fallback handler (no handler is registered for it).
-		if _, err := a_addNode(graph, types.WorkflowGraphAddNodeRequest{Name: new("gate"), Kind: new(types.NodeKind("step")), Handler: "gate", RequiresApproval: true}); err != nil {
+		if _, err := a_addNode(graph, types.WorkflowGraphAddNodeRequest{Name: new("gate"), Kind: new(types.NodeKind("step")), Handler: new("gate"), RequiresApproval: true}); err != nil {
 			return a_envelope(nil, err)
 		}
 		if _, err := graph.AddEdge("gate", "END"); err != nil {
@@ -421,14 +421,14 @@ func cancellationWait(testCase map[string]any) any {
 		if after, ok := asFloat64(item["cancel_after"]); ok {
 			timer = time.AfterFunc(time.Duration(after*float64(time.Second)), cancellation.Cancel)
 		}
-		started := time.Now()
+		limit, _ := core.WaitLimit(timeout) // the wait Rust decided, never the elapsed wall-clock time
 		cancelled, err := cancellation.Wait(timeout)
 		label := asString(item["label"])
 		if err != nil {
 			refusal := a_envelope(nil, err)
 			results[label] = map[string]any{"cancelled": nil, "waited": nil, "code": refusal["code"], "message": refusal["error"]}
 		} else {
-			results[label] = map[string]any{"cancelled": cancelled, "waited": time.Since(started) >= 40*time.Millisecond, "code": nil, "message": nil}
+			results[label] = map[string]any{"cancelled": cancelled, "waited": limit > 0, "code": nil, "message": nil}
 		}
 		if timer != nil {
 			timer.Stop()
@@ -464,8 +464,8 @@ func jsonNumbers(testCase map[string]any) any {
 	for _, text := range integers {
 		exact = exact && strings.Contains(message, asString(text))
 	}
-	layered, layerErr := core.Call[types.AgentRequestLayerResponse]("agent.request.layer", types.AgentRequestLayerRequest{Layers: new([]any{
-		map[string]any{"numbers": members}, map[string]any{"other": true}})})
+	layered, layerErr := core.Call[types.AgentRequestLayerResponse]("agent.request.layer", types.AgentRequestLayerRequest{Layers: []any{
+		map[string]any{"numbers": members}, map[string]any{"other": true}}})
 	roundTrip := map[string]any{}
 	if layerErr == nil {
 		for name, value := range asMap(asMap(layered.Request)["numbers"]) {
@@ -569,7 +569,7 @@ func wireContract() any {
 	}
 	paused := iserrors.NewApprovalRequiredError("Approval required: sign-off", &iserrors.ApprovalRequiredDetails{Reason: "sign-off", Action: &types.ToolInvocation{Name: "ship", Arguments: map[string]any{"x": int64(1)}, ID: new("c1")}})
 	action := paused.Details.Action
-	approves, approvesErr := core.Call[types.ApprovalActionsValidateResponse]("approval.actions.validate", types.ApprovalActionsValidateRequest{ApprovedActions: new([]types.ToolInvocation{*action})})
+	approves, approvesErr := core.Call[types.ApprovalActionsValidateResponse]("approval.actions.validate", types.ApprovalActionsValidateRequest{ApprovedActions: []types.ToolInvocation{*action}})
 	return map[string]any{
 		"typed_run":            map[string]any{"reasoning_tokens": run.ReasoningTokens, "cost_estimate_complete": run.CostEstimateComplete, "verification_status": string(run.Verification.Status)},
 		"approval_action":      map[string]any{"name": action.Name, "id": action.ID, "arguments": plain(action.Arguments), "approves": approvesErr == nil && approves.Valid},

@@ -560,7 +560,7 @@ holds no state and the method is called on the class (rule 17);
 | `EventBus.record_failure(request: EventsRecordFailureRequest) -> None` | — | internal |
 | `EventBus.register_callback(request: EventsCallbackRegisterRequest) -> EventsCallbackRegisterResponse` | `EventBus.register_callback(callback_id: str, **options: Unpack[types.EventsCallbackRegisterRequest]) -> str` | 1 positional, bare result |
 | `EventBus.run_tool(request: EventsToolActionRequest) -> EventsToolActionResponse` | — | internal |
-| `EventBus.subscribe(request: EventsSubscribeRequest) -> EventsSubscribeResponse` | `EventBus.subscribe(pattern: str) -> str \| None` | required by audit, 1 positional, bare result |
+| `EventBus.subscribe(request: EventsSubscribeRequest) -> EventsSubscribeResponse` | `EventBus.subscribe(pattern: str) -> str` | required by audit, 1 positional, bare result |
 | `EventBus.topic_grammar() -> TopicGrammar \| None` | `EventBus.topic_grammar() -> types.TopicGrammar \| None` | unchanged |
 | `EventBus.unregister_callback(request: EventsCallbackUnregisterRequest) -> EventsCallbackUnregisterResponse` | `EventBus.unregister_callback(registration_id: str) -> bool` | 1 positional, bare result |
 | `EventBus.unsubscribe(request: EventsUnsubscribeRequest) -> EventsUnsubscribeResponse` | `EventBus.unsubscribe(subscription: str) -> bool` | required by audit, 1 positional, bare result |

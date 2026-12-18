@@ -59,7 +59,7 @@ index: Agent.context_window_tokens?: number | bigint
 index: Agent.cost_rate_provenance?: CostRateProvenance
 index: Agent.data_plane_policy?: unknown
 index: Agent.data_policy?: DataPolicy
-index: Agent.delegation?: DelegationState
+index: Agent.delegation?: unknown
 index: Agent.draft_model_handler?: (request: HostModelRequest, chunks: ModelChunks) => ModelResponse
 index: Agent.enable_circuit_breaker?: boolean
 index: Agent.event_bus?: EventBus
@@ -453,8 +453,8 @@ index: EventBus.publishBatchAsync(events: EventDraft[], options?: EventBusPublis
 index: EventBus.readonly [CELL]: HandleCell
 index: EventBus.registerCallback(callbackId: string, options?: EventBusRegisterCallbackOptions): string
 index: EventBus.registerCallbackAsync(callbackId: string, options?: EventBusRegisterCallbackOptions): Promise<string>
-index: EventBus.subscribe(pattern: string): string | undefined
-index: EventBus.subscribeAsync(pattern: string): Promise<string | undefined>
+index: EventBus.subscribe(pattern: string): string
+index: EventBus.subscribeAsync(pattern: string): Promise<string>
 index: EventBus.topicGrammar(): TopicGrammar | undefined
 index: EventBus.topicGrammarAsync(): Promise<TopicGrammar | undefined>
 index: EventBus.unregisterCallback(registrationId: string): boolean

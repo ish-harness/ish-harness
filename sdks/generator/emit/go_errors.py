@@ -115,12 +115,13 @@ func orEmpty(details map[string]any) map[string]any {{
 // NewError builds the typed error of a code: what a host raises to report a failure of its own. details may be nil (an empty object) and cause the host error behind it.
 func NewError(message string, code *string, details map[string]any, cause error) error {{
 	base := &Error{{code: code, message: message, Details: orEmpty(details), cause: cause}}
-	if code == nil {{
+	if code == nil {{ // a failure of the host's own code (no Rust code): it carries the host's cause
 		return base
 	}}
-	wrap, ok := errorClasses[*code]
-	if !ok {{
-		return base
+	wrap := errorClasses[*code]
+	if wrap == nil {{ // a code outside the catalogue is the catalogue's malformed envelope, never a silent base error
+		malformed := "envelope_malformed"
+		return errorClasses[malformed](&Error{{code: &malformed, message: "the native answer is not a valid ISH envelope", Details: orEmpty(nil), cause: base}})
 	}}
 	return wrap(base)
 }}

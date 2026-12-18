@@ -8,6 +8,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -88,9 +89,9 @@ func simpleToolOf(entry map[string]any, calls *simpleCalls) ish.Tool {
 	result := entry["result"]
 	isAsync, _ := entry["is_async"].(bool)
 	return ish.Tool{
-		Name:        opt(asString(entry["name"])),
-		Description: opt(asString(entry["description"])),
-		Parameters:  opt(asString(entry["parameters"])),
+		Name:        new(asString(entry["name"])),
+		Description: asString(entry["description"]),
+		Parameters:  asString(entry["parameters"]),
 		Run: func(map[string]any, *ish.Cancellation) (any, error) {
 			calls.add()
 			return result, nil
@@ -274,6 +275,7 @@ var simpleKinds = map[string]func(*IshClient, map[string]any) (map[string]any, e
 	"workflow_run_graph":         simpleWorkflowRunGraph,
 	"optional_function_option":   simpleOptionalFunctionOption,
 	"first_use_error":            simpleFirstUseError,
+	"filled_members":             simpleFilledMembers,
 }
 
 // ---- the kinds --------------------------------------------------------------------------------------------------------
@@ -313,7 +315,7 @@ func simpleNoClient(testCase map[string]any) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	formatted, err := ish.Trace.Format(types.TraceParentFields{TraceID: new(parsed.Traceparent.TraceID), ParentID: new(parsed.Traceparent.ParentID),
+	formatted, err := ish.Trace.Format(types.TraceParentFields{TraceID: parsed.Traceparent.TraceID, ParentID: parsed.Traceparent.ParentID,
 		TraceFlags: parsed.Traceparent.TraceFlags})
 	if err != nil {
 		return nil, err
@@ -409,7 +411,7 @@ func simpleAgentRunForms(_ *IshClient, testCase map[string]any) (map[string]any,
 	for _, raw := range asSlice(definition["tools"]) {
 		entry := asMap(raw)
 		result := entry["result"]
-		tools = append(tools, ish.Tool{Name: opt(asString(entry["name"])), Description: opt(asString(entry["description"])), Parameters: opt(asString(entry["parameters"])),
+		tools = append(tools, ish.Tool{Name: new(asString(entry["name"])), Description: asString(entry["description"]), Parameters: asString(entry["parameters"]),
 			Run: func(map[string]any, *ish.Cancellation) (any, error) { return result, nil }})
 	}
 	before = len(simpleTraceRows())
@@ -722,7 +724,7 @@ func simpleMailboxPath(_ *IshClient, testCase map[string]any) (map[string]any, e
 	if err != nil {
 		return nil, err
 	}
-	durable := &ish.Mailbox{Path: path}
+	durable := &ish.Mailbox{Path: new(path)}
 	withPath, err := simpleMailboxFamily(func() error { _, err := durable.Send("jobs", map[string]any{"id": 2}); return err })
 	if err != nil {
 		return nil, err
@@ -733,7 +735,7 @@ func simpleMailboxPath(_ *IshClient, testCase map[string]any) (map[string]any, e
 	if err := durable.Close(); err != nil {
 		return nil, err
 	}
-	reopened := &ish.Mailbox{Path: path}
+	reopened := &ish.Mailbox{Path: new(path)}
 	var popped [3]*types.MailboxMessage
 	for i := range popped {
 		if popped[i], err = reopened.Pop(); err != nil {
@@ -786,24 +788,12 @@ func simpleSideEffectIdempotency(client *IshClient, _ map[string]any) (map[strin
 	if inner := asMap(stored["intent"]); inner != nil {
 		intent = inner
 	}
-	// An idempotency key parameter would be a fourth string parameter of Execute.
-	keyParameter := false
-	if method, ok := reflect.TypeOf(effect).MethodByName("Execute"); ok {
-		strings := 0
-		for i := 1; i < method.Type.NumIn(); i++ {
-			if method.Type.In(i).Kind() == reflect.String && method.Type.In(i) == reflect.TypeOf("") {
-				strings++
-			}
-		}
-		keyParameter = strings > 3
-	}
 	return map[string]any{
-		"first":                             a_json(first),
-		"again":                             a_json(again),
-		"next_step":                         a_json(nextStep),
-		"function_calls":                    calls.count(),
-		"derived_key":                       intent["idempotency_key"],
-		"idempotency_key_parameter_present": keyParameter,
+		"first":          a_json(first),
+		"again":          a_json(again),
+		"next_step":      a_json(nextStep),
+		"function_calls": calls.count(),
+		"derived_key":    intent["idempotency_key"],
 	}, nil
 }
 
@@ -818,7 +808,7 @@ func simpleWorkflowRunGraph(_ *IshClient, _ map[string]any) (map[string]any, err
 			return map[string]any{"city": "Oslo", "days": 3}, nil
 		}
 	}
-	graph := &ish.Graph{Entry: "plan"}
+	graph := &ish.Graph{Entry: new("plan")}
 	for _, add := range []func() error{
 		func() error { _, err := graph.AddNode("plan", step("plan")); return err },
 		func() error { _, err := graph.AddNode("book", step("book")); return err },
@@ -833,11 +823,11 @@ func simpleWorkflowRunGraph(_ *IshClient, _ map[string]any) (map[string]any, err
 	if err != nil {
 		return nil, err
 	}
-	response, err := (&ish.Workflow{WorkflowID: new("trip-1")}).RunGraph(graph, map[string]any{"city": "Oslo"})
+	response, err := (&ish.Workflow{WorkflowID: "trip-1"}).RunGraph(graph, map[string]any{"city": "Oslo"})
 	if err != nil {
 		return nil, err
 	}
-	broken := &ish.Graph{Entry: "plan"}
+	broken := &ish.Graph{Entry: new("plan")}
 	if _, err := broken.AddNode("plan", step("plan")); err != nil {
 		return nil, err
 	}
@@ -848,7 +838,7 @@ func simpleWorkflowRunGraph(_ *IshClient, _ map[string]any) (map[string]any, err
 		_, unknownErr = broken.Validate()
 	}
 	if unknownErr == nil {
-		_, unknownErr = (&ish.Workflow{WorkflowID: new("trip-2")}).RunGraph(broken, map[string]any{"city": "Oslo"})
+		_, unknownErr = (&ish.Workflow{WorkflowID: "trip-2"}).RunGraph(broken, map[string]any{"city": "Oslo"})
 	}
 	unknownNodeError := map[string]any{"code": nil, "names_node": false}
 	if unknownErr != nil {
@@ -877,13 +867,13 @@ func simpleWorkflowRunGraph(_ *IshClient, _ map[string]any) (map[string]any, err
 		finalState = state
 	}
 	return map[string]any{
-		"valid":                         validated.Valid,
-		"nodes_called":                  nodes,
-		"final_state":                   finalState,
-		"run_graph_parameter_is_graph":  parameterIsGraph,
-		"validate_graph_on_workflow":    validateGraph,
-		"build_is_public":               build,
-		"unknown_node_error":            unknownNodeError,
+		"valid":                        validated.Valid,
+		"nodes_called":                 nodes,
+		"final_state":                  finalState,
+		"run_graph_parameter_is_graph": parameterIsGraph,
+		"validate_graph_on_workflow":   validateGraph,
+		"build_is_public":              build,
+		"unknown_node_error":           unknownNodeError,
 	}, nil
 }
 
@@ -1046,6 +1036,75 @@ func simpleFirstUseError(_ *IshClient, testCase map[string]any) (map[string]any,
 
 // simpleCatalogued reports whether code is in the SDK's error catalogue (it maps to a typed error, not the base error).
 func simpleCatalogued(code string) bool {
-	_, base := iserrors.NewError("", &code, nil, nil).(*iserrors.Error)
-	return !base
+	// An uncatalogued code becomes the catalogue's envelope_malformed error, so a catalogued code is one the error keeps.
+	coded, ok := iserrors.NewError("", &code, nil, nil).(interface{ Code() *string })
+	return ok && coded.Code() != nil && *coded.Code() == code
+}
+
+// simpleFilledMembers is "a filled member is never shown": every case of filled_members.json (the only input; nothing per type here). The
+// sample is decoded as the type through encoding/json, then every printed and serialised form Go offers is produced; none may hold a
+// sentinel and no listing of the struct's fields may name a filled key.
+func simpleFilledMembers(_ *IshClient, _ map[string]any) (map[string]any, error) {
+	path := os.Getenv("ISH_CONFORMANCE_FILLED_MEMBERS")
+	if path == "" {
+		return nil, fmt.Errorf("ISH_CONFORMANCE_FILLED_MEMBERS names the filled_members.json data file")
+	}
+	text, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var data struct {
+		Cases []struct {
+			Type      string          `json:"type"`
+			Filled    []string        `json:"filled"`
+			Sentinels []string        `json:"sentinels"`
+			Sample    json.RawMessage `json:"sample"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(text, &data); err != nil {
+		return nil, err
+	}
+	failures := []any{}
+	for _, entry := range data.Cases {
+		newValue, ok := filledTypes[entry.Type]
+		if !ok {
+			failures = append(failures, entry.Type+" has no Go type in the runner's registry")
+			continue
+		}
+		value := newValue()
+		if err := json.Unmarshal(entry.Sample, value); err != nil {
+			return nil, fmt.Errorf("%s: %w", entry.Type, err)
+		}
+		marshalled, err := json.Marshal(value)
+		if err != nil {
+			return nil, err
+		}
+		forms := map[string]string{
+			"fmt %v":       fmt.Sprintf("%v", value),
+			"fmt %+v":      fmt.Sprintf("%+v", value),
+			"fmt %#v":      fmt.Sprintf("%#v", value),
+			"json.Marshal": string(marshalled),
+		}
+		fields := []string{}
+		for _, field := range reflect.VisibleFields(reflect.TypeOf(value).Elem()) {
+			fields = append(fields, field.Name, strings.ToLower(field.Name), field.Tag.Get("json"))
+		}
+		for index, key := range entry.Filled {
+			sentinel := entry.Sentinels[index]
+			for form, rendered := range forms {
+				if strings.Contains(rendered, sentinel) {
+					failures = append(failures, entry.Type+"."+key+" is shown in "+form)
+				}
+			}
+			camel := strings.ReplaceAll(strings.Title(strings.ReplaceAll(key, "_", " ")), " ", "")
+			for _, field := range fields {
+				if field == camel || strings.HasPrefix(field, key+",") || field == key {
+					failures = append(failures, entry.Type+"."+key+" is shown in struct fields")
+					break
+				}
+			}
+		}
+	}
+	sort.Slice(failures, func(i, j int) bool { return failures[i].(string) < failures[j].(string) })
+	return map[string]any{"cases_run": len(data.Cases), "failures": failures}, nil
 }

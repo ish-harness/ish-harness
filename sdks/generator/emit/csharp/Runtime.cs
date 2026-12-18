@@ -229,7 +229,7 @@ internal static class Codec
             DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
             Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
             MaxDepth = int.MaxValue,
-            TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { WriteRecordedNulls } },
+            TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { AddWireOnlyMembers, WriteRecordedNulls } },
         };
         options.Converters.Add(new FloatConverter());
         options.Converters.Add(new TextConverter());
@@ -241,6 +241,22 @@ internal static class Codec
 
     /// <summary>The members of a decoded value that Rust sent as an explicit null: written back as null (any other unset member is omitted).</summary>
     private static readonly ConditionalWeakTable<object, HashSet<string>> Nulls = new();
+
+    /// <summary>The members the SDK fills (a handle, the registered handlers) are internal: the codec reads and writes them for Rust, while no
+    /// printed or serialised form a caller makes of the value has them.</summary>
+    private static void AddWireOnlyMembers(JsonTypeInfo info)
+    {
+        if (info.Kind != JsonTypeInfoKind.Object || info.Type.Namespace != "Ish.Harness.Types") return;
+        foreach (var member in info.Type.GetProperties(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic))
+        {
+            var key = member.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name;
+            if (key is null || member.GetMethod is null || member.SetMethod is null) continue;
+            var property = info.CreateJsonPropertyInfo(member.PropertyType, key);
+            property.Get = owner => member.GetValue(owner);
+            property.Set = (owner, value) => member.SetValue(owner, value);
+            info.Properties.Add(property);
+        }
+    }
 
     private static void WriteRecordedNulls(JsonTypeInfo info)
     {
