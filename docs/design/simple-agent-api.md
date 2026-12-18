@@ -695,9 +695,10 @@ only if every dependency is published, and `ish-harness` depends on `ish-core`, 
 crates, so `publish = false` alone cannot work. Instead the implementation crates (`ish-engine`, `ish-models`,
 `ish-context`, `ish-data-plane`, `ish-storage`, `ish-workflows`, `ish-eval`, `ish-caps`) and the C ABI code of `ish-core`
 move into `ish-harness` as private modules; `ish-server` and `ish-cli` become `ish-harness` binaries behind features;
-`ish-testkit`, used only by tests, becomes a test-only module of `ish-harness`. The native library the other five SDKs load keeps its name
-(`libish_core.so`, `libish_core.dylib`, `ish_core.dll`): `ish-core` stays as a thin, unpublished workspace crate that
-builds it from `ish-harness`. About 1,300 `pub` items become `pub(crate)`. The steps are phase 4 of
+`ish-testkit`'s test helpers become a test-only module of `ish-harness`. No crate is deleted or renamed: the twelve other
+crates keep their names and directories, become deprecation stubs that point to `ish-harness`, get one final release that
+carries only that notice, and are no longer used. The native library the other five SDKs load keeps its name
+(`libish_core.so`, `libish_core.dylib`, `ish_core.dll`): the `ish-core` stub also builds it from `ish-harness`. About 1,300 `pub` items become `pub(crate)`. The steps are phase 4 of
 [the implementation path](simple-api-implementation.md).
 
 #### Rule 23: no placeholders
