@@ -18,7 +18,7 @@ What to look for, in every language:
 - **Calls take what they need.** Required members are positional (rules 4, 20); optional ones are named arguments in
   Python, TypeScript and C#, and a request literal in Go, Java and Rust only when one is actually set (rule 16).
 - **No empty objects.** Stateless classes are called statically: `Security.sanitize`, `CodeEvaluator.eval`,
-  `Evaluation.evaluate_case`, `Decisions.decide`, `WebTools.fetch_page`, `Trace.parse` (rule 17).
+  `Evaluation.evaluate_case`, `Decisions.decide`, `Web.fetch_page`, `Trace.parse` (rule 17).
 - **No placeholders.** No call passes `None`, `nil`, `undefined` or a default to reach a later parameter; cancellation is
   a named option (rule 23).
 - **One class per concept.** `Mailbox` (durable with a `path`), `McpClient.tools()`, `Fleet.list()` (rule 24).
@@ -30,7 +30,7 @@ What to look for, in every language:
 
 The only differences between the six are rows of the host-ergonomics table: case, construction syntax, error handling
 (`must` in Go, `?` in Rust), the async model, enum spelling (Java and Rust write `AguiEventType.TOKEN`, the others may
-write `"token"`), and the Go cell of "Tool kinds" (`ish.Tool{..., Async: true}`).
+write `"token"`), and the Go cell of "Tool kinds" (`ish.Tool{..., IsAsync: true}`).
 
 ## Python
 
@@ -42,9 +42,9 @@ from ish import (
     A2aRouter, AcpServer, Agent, AgentRunResponse, AgentStream, AgentsMd, AguiEvent, AguiStream, ApprovalSession,
     AsyncSubagent, AsyncTool, BlobTable, Cancellation, CodeEvaluator, Context, ControlPlaneServer, CycleDetector,
     DataPolicy, Decisions, DocumentIndex, Evaluation, EventBus, Fleet, Graph, Guardrail, HttpServer, Mailbox,
-    McpClient, McpServer, Memory, Metrics, Model, ModelConfig, ObjectTable, Otel, Permissions, Persistence, Plan,
+    McpClient, McpServer, Memory, Metrics, Model, ModelConfig, ObjectTable, OtelExporter, Permissions, Persistence, Plan,
     ProviderKind, RemoteAgent, Sandbox, Scratchpad, SecretMasker, Security, SideEffect, Skills, StreamEvent, Subagent,
-    Tool, Trace, WebTools, Workflow, errors, types,
+    Tool, Trace, Web, Workflow, errors, types,
 )
 
 # ---- 1. Tools and subagents: plain functions --------------------------------------------
@@ -52,7 +52,7 @@ def get_weather(arguments, cancellation):
     return f"Sunny in {arguments['city']}"
 
 async def fetch_page(arguments, cancellation):
-    return await WebTools.fetch_page_async(arguments["url"])
+    return await Web.fetch_page_async(arguments["url"])
 
 def research(arguments, cancellation):
     return f"Notes on {arguments['prompt']}"
@@ -75,7 +75,7 @@ agent = Agent(
     tools=[weather, page],
     subagents=[Subagent("researcher", "Researches a topic.", research),
                AsyncSubagent("editor", "Edits a draft.", edit)],
-    context=context, memory=memory, sandbox=sandbox, plan=plan, events=events, persistence=persistence,
+    context=context, memory=memory, sandbox=sandbox, plan=plan, event_bus=events, persistence=persistence,
     skill_paths=["./skills"], mcp_servers=["npx -y mcp-server-time"], web=True, max_turns=12,
 )
 
@@ -131,7 +131,7 @@ masker.register("sk-live-123")
 print(masker.mask("key is sk-live-123"))
 print(Security.sanitize("mail me at a@b.c", mask_pii=True))
 print(DataPolicy().check("fetch_page", "send_email"))
-print(Permissions().explain("write", "/etc/hosts"))
+print(Permissions().check("/etc/hosts"))
 print(Guardrail(denied_commands=["rm -rf"]).check("rm -rf /"))
 print(CycleDetector().record("get_weather"))
 print(CodeEvaluator.eval("2 + 2"))
@@ -179,7 +179,7 @@ question: types.DecisionQuestion = {"type": "choice", "name": "intent", "instruc
                                     "choices": ["refund", "question"]}
 print(Decisions.decide("I want a refund.", [question]))
 print(Metrics().snapshot())
-print(Otel(service_name="demo", export_to_memory=True).exported_spans())
+print(OtelExporter(service_name="demo", export_to_memory=True).exported_spans())
 
 # ---- 9. Errors --------------------------------------------------------------------------
 delete_files = Tool("delete_files", "Delete files.", "path: string", lambda arguments, cancellation: "deleted",
@@ -200,14 +200,14 @@ import {
   A2aRouter, AcpServer, Agent, AgentRunResponse, AgentStream, AgentsMd, AguiEvent, AguiStream, ApprovalSession,
   AsyncSubagent, AsyncTool, BlobTable, Cancellation, CodeEvaluator, Context, ControlPlaneServer, CycleDetector,
   DataPolicy, Decisions, DocumentIndex, Evaluation, EventBus, Fleet, Graph, Guardrail, HttpServer, Mailbox, McpClient,
-  McpServer, Memory, Metrics, Model, ModelConfig, ObjectTable, Otel, Permissions, Persistence, Plan, ProviderKind,
+  McpServer, Memory, Metrics, Model, ModelConfig, ObjectTable, OtelExporter, Permissions, Persistence, Plan, ProviderKind,
   RemoteAgent, Sandbox, Scratchpad, SecretMasker, Security, SideEffect, Skills, StreamEvent, Subagent, Tool, Trace,
-  WebTools, Workflow, errors, types,
+  Web, Workflow, errors, types,
 } from "ish-harness";
 
 // ---- 1. Tools and subagents: plain functions --------------------------------------------
 const getWeather = (args: Record<string, unknown>) => `Sunny in ${args.city}`;
-const fetchPage = async (args: Record<string, unknown>) => await WebTools.fetchPageAsync(String(args.url));
+const fetchPage = async (args: Record<string, unknown>) => await Web.fetchPageAsync(String(args.url));
 const research = (args: Record<string, unknown>) => `Notes on ${args.prompt}`;
 const edit = async () => "Looks good.";
 
@@ -226,7 +226,7 @@ const agent = new Agent({
   tools: [weather, page],
   subagents: [new Subagent("researcher", "Researches a topic.", research),
               new AsyncSubagent("editor", "Edits a draft.", edit)],
-  context, memory, sandbox, plan, events, persistence,
+  context, memory, sandbox, plan, event_bus: events, persistence,
   skill_paths: ["./skills"], mcp_servers: ["npx -y mcp-server-time"], web: true, max_turns: 12,
 });
 
@@ -278,7 +278,7 @@ masker.register("sk-live-123");
 console.log(masker.mask("key is sk-live-123"));
 console.log(Security.sanitize("mail me at a@b.c", { mask_pii: true }));
 console.log(new DataPolicy().check("fetch_page", "send_email"));
-console.log(new Permissions().explain("write", "/etc/hosts"));
+console.log(new Permissions().check("/etc/hosts"));
 console.log(new Guardrail({ denied_commands: ["rm -rf"] }).check("rm -rf /"));
 console.log(new CycleDetector().record("get_weather"));
 console.log(CodeEvaluator.eval("2 + 2"));
@@ -322,7 +322,7 @@ console.log(Evaluation.evaluateCase({ input: "2+2", expected: "4" }, "4"));
 const question: types.DecisionQuestion = { type: "choice", name: "intent", instructions: "Pick the intent.", choices: ["refund", "question"] };
 console.log(Decisions.decide("I want a refund.", [question]));
 console.log(new Metrics().snapshot());
-console.log(new Otel({ service_name: "demo", export_to_memory: true }).exportedSpans());
+console.log(new OtelExporter({ service_name: "demo", export_to_memory: true }).exportedSpans());
 
 // ---- 9. Errors --------------------------------------------------------------------------
 const deleteFiles = new Tool("delete_files", "Delete files.", "path: string", () => "deleted", { requires_approval: true });
@@ -363,7 +363,7 @@ func getWeather(args map[string]any, _ *ish.Cancellation) (any, error) {
 }
 
 func fetchPage(args map[string]any, _ *ish.Cancellation) (any, error) {
-	return ish.WebTools.FetchPage(fmt.Sprint(args["url"]))
+	return ish.Web.FetchPage(fmt.Sprint(args["url"]))
 }
 
 func research(args map[string]any, _ *ish.Cancellation) (any, error) {
@@ -378,7 +378,7 @@ func planStep(args map[string]any, _ *ish.Cancellation) (any, error) {
 
 func main() {
 	weather := ish.Tool{Name: "get_weather", Description: "Current weather for a city.", Parameters: "city: string", Run: getWeather}
-	page := ish.Tool{Name: "fetch_page", Description: "Fetch a web page.", Parameters: "url: string", Run: fetchPage, ReadOnly: true, Async: true}
+	page := ish.Tool{Name: "fetch_page", Description: "Fetch a web page.", Parameters: "url: string", Run: fetchPage, ReadOnly: true, IsAsync: true}
 
 	// ---- 2. The agent: one value; objects and strings are members -----------------------
 	context, memory, plan, events := &ish.Context{}, &ish.Memory{}, &ish.Plan{}, &ish.EventBus{}
@@ -392,9 +392,9 @@ func main() {
 		Tools:        []ish.Tool{weather, page},
 		Subagents: []ish.Subagent{
 			ish.Subagent{Name: "researcher", Description: "Researches a topic.", Run: research},
-			ish.Subagent{Name: "editor", Description: "Edits a draft.", Run: edit, Async: true},
+			ish.Subagent{Name: "editor", Description: "Edits a draft.", Run: edit, IsAsync: true},
 		},
-		Context: context, Memory: memory, Sandbox: sandbox, Plan: plan, Events: events, Persistence: persistence,
+		Context: context, Memory: memory, Sandbox: sandbox, Plan: plan, EventBus: events, Persistence: persistence,
 		SkillPaths: []string{"./skills"}, McpServers: []string{"npx -y mcp-server-time"}, Web: true, MaxTurns: new(12),
 	}
 
@@ -449,7 +449,7 @@ func main() {
 	fmt.Println(must(masker.Mask("key is sk-live-123")))
 	fmt.Println(must(ish.Security.SanitizeWith("mail me at a@b.c", types.SecuritySanitizeRequest{MaskPii: true})))
 	fmt.Println(must((&ish.DataPolicy{}).Check("fetch_page", "send_email")))
-	fmt.Println(must((&ish.Permissions{}).Explain("write", "/etc/hosts")))
+	fmt.Println(must((&ish.Permissions{}).Check("/etc/hosts")))
 	fmt.Println(must((&ish.Guardrail{DeniedCommands: []string{"rm -rf"}}).Check("rm -rf /")))
 	fmt.Println(must((&ish.CycleDetector{}).Record("get_weather")))
 	fmt.Println(must(ish.CodeEvaluator.Eval("2 + 2")))
@@ -494,7 +494,7 @@ func main() {
 	fmt.Println(must(ish.Decisions.Decide("I want a refund.", []types.DecisionQuestion{{Type: "choice", Name: "intent",
 		Instructions: "Pick the intent.", Choices: []string{"refund", "question"}}})))
 	fmt.Println(must((&ish.Metrics{}).Snapshot()))
-	fmt.Println(must((&ish.Otel{ServiceName: "demo", ExportToMemory: true}).ExportedSpans()))
+	fmt.Println(must((&ish.OtelExporter{ServiceName: "demo", ExportToMemory: true}).ExportedSpans()))
 
 	// ---- 9. Errors -------------------------------------------------------------------------
 	deleteFiles := ish.Tool{Name: "delete_files", Description: "Delete files.", Parameters: "path: string", RequiresApproval: true,
@@ -518,7 +518,7 @@ using Ish.Harness.Types;
 
 // ---- 1. Tools and subagents: plain functions --------------------------------------------
 static object GetWeather(JsonObject args, Cancellation c) => $"Sunny in {args["city"]}";
-static async Task<object> FetchPage(JsonObject args, Cancellation c) => await WebTools.FetchPageAsync((string)args["url"]!);
+static async Task<object> FetchPage(JsonObject args, Cancellation c) => await Web.FetchPageAsync((string)args["url"]!);
 static object Research(JsonObject args, Cancellation c) => $"Notes on {args["prompt"]}";
 static Task<object> Edit(JsonObject args, Cancellation c) => Task.FromResult<object>("Looks good.");
 static object PlanStep(JsonObject args, Cancellation c) => new { city = (string?)args["city"], days = 3 };
@@ -539,7 +539,7 @@ var agent = new Agent
     Tools = [weather, page],
     Subagents = [new Subagent("researcher", "Researches a topic.", Research),
                  new AsyncSubagent("editor", "Edits a draft.", Edit)],
-    Context = context, Memory = memory, Sandbox = sandbox, Plan = plan, Events = events, Persistence = persistence,
+    Context = context, Memory = memory, Sandbox = sandbox, Plan = plan, EventBus = events, Persistence = persistence,
     SkillPaths = ["./skills"], McpServers = ["npx -y mcp-server-time"], Web = true, MaxTurns = 12,
 };
 
@@ -590,7 +590,7 @@ masker.Register("sk-live-123");
 Console.WriteLine(masker.Mask("key is sk-live-123"));
 Console.WriteLine(Security.Sanitize("mail me at a@b.c", maskPii: true));
 Console.WriteLine(new DataPolicy().Check("fetch_page", "send_email"));
-Console.WriteLine(new Permissions().Explain("write", "/etc/hosts"));
+Console.WriteLine(new Permissions().Check("/etc/hosts"));
 Console.WriteLine(new Guardrail { DeniedCommands = ["rm -rf"] }.Check("rm -rf /"));
 Console.WriteLine(new CycleDetector().Record("get_weather"));
 Console.WriteLine(CodeEvaluator.Eval("2 + 2"));
@@ -633,7 +633,7 @@ Console.WriteLine(Evaluation.EvaluateCase(new { input = "2+2", expected = "4" },
 Console.WriteLine(Decisions.Decide("I want a refund.",
     [new() { Type = "choice", Name = "intent", Instructions = "Pick the intent.", Choices = ["refund", "question"] }]));
 Console.WriteLine(new Metrics().Snapshot());
-Console.WriteLine(new Otel { ServiceName = "demo", ExportToMemory = true }.ExportedSpans());
+Console.WriteLine(new OtelExporter { ServiceName = "demo", ExportToMemory = true }.ExportedSpans());
 
 // ---- 9. Errors --------------------------------------------------------------------------
 var deleteFiles = new Tool("delete_files", "Delete files.", "path: string", (args, c) => "deleted", requiresApproval: true);
@@ -667,7 +667,7 @@ public final class Tour {
     // ---- 1. Tools and subagents: plain functions ----------------------------------------
     static Object getWeather(ObjectNode args, Cancellation c) { return "Sunny in " + args.get("city").asText(); }
     static CompletableFuture<Object> fetchPage(ObjectNode args, Cancellation c) {
-        return WebTools.fetchPageAsync(args.get("url").asText()).thenApply(page -> page);
+        return Web.fetchPageAsync(args.get("url").asText()).thenApply(page -> page);
     }
     static Object research(ObjectNode args, Cancellation c) { return "Notes on " + args.get("prompt").asText(); }
     static CompletableFuture<Object> edit(ObjectNode args, Cancellation c) { return CompletableFuture.completedFuture("Looks good."); }
@@ -689,7 +689,7 @@ public final class Tour {
             .withTools(List.of(weather, page))
             .withSubagents(List.of(new Subagent("researcher", "Researches a topic.", Tour::research),
                                    new AsyncSubagent("editor", "Edits a draft.", Tour::edit)))
-            .withContext(context).withMemory(memory).withSandbox(sandbox).withPlan(plan).withEvents(events)
+            .withContext(context).withMemory(memory).withSandbox(sandbox).withPlan(plan).withEventBus(events)
             .withPersistence(persistence)
             .withSkillPaths(List.of("./skills")).withMcpServers(List.of("npx -y mcp-server-time"))
             .withWeb(true).withMaxTurns(12);
@@ -742,7 +742,7 @@ public final class Tour {
         System.out.println(masker.mask("key is sk-live-123"));
         System.out.println(Security.sanitize("mail me at a@b.c", new SecuritySanitizeRequest().withMaskPii(true)));
         System.out.println(new DataPolicy().check("fetch_page", "send_email"));
-        System.out.println(new Permissions().explain("write", "/etc/hosts"));
+        System.out.println(new Permissions().check("/etc/hosts"));
         System.out.println(new Guardrail().withDeniedCommands(List.of("rm -rf")).check("rm -rf /"));
         System.out.println(new CycleDetector().record("get_weather"));
         System.out.println(CodeEvaluator.eval("2 + 2"));
@@ -787,7 +787,7 @@ public final class Tour {
         System.out.println(Decisions.decide("I want a refund.", List.of(new DecisionQuestion().withType("choice").withName("intent")
             .withInstructions("Pick the intent.").withChoices(List.of("refund", "question")))));
         System.out.println(new Metrics().snapshot());
-        System.out.println(new Otel().withServiceName("demo").withExportToMemory(true).exportedSpans());
+        System.out.println(new OtelExporter().withServiceName("demo").withExportToMemory(true).exportedSpans());
 
         // ---- 9. Errors ------------------------------------------------------------------
         var deleteFiles = new Tool("delete_files", "Delete files.", "path: string", (args, c) -> "deleted").withRequiresApproval(true);
@@ -813,9 +813,9 @@ use ish_harness::{
     A2aRouter, AcpServer, Agent, AgentRunResponse, AgentStream, AgentsMd, AguiEvent, AguiStream, ApprovalSession,
     AsyncSubagent, AsyncTool, BlobTable, Cancellation, CodeEvaluator, Context, ControlPlaneServer, CycleDetector,
     DataPolicy, Decisions, DocumentIndex, Evaluation, EventBus, Fleet, Graph, Guardrail, HttpServer, Mailbox,
-    McpClient, McpServer, Memory, Metrics, Model, ModelConfig, ObjectTable, Otel, Permissions, Persistence, Plan,
+    McpClient, McpServer, Memory, Metrics, Model, ModelConfig, ObjectTable, OtelExporter, Permissions, Persistence, Plan,
     ProviderKind, RemoteAgent, Sandbox, Scratchpad, SecretMasker, Security, SideEffect, Skills, StreamEvent, Subagent,
-    Tool, Trace, WebTools, Workflow,
+    Tool, Trace, Web, Workflow,
 };
 use serde_json::{json, Map, Value};
 
@@ -824,7 +824,7 @@ type Args = Map<String, Value>;
 // ---- 1. Tools and subagents: plain functions --------------------------------------------
 fn get_weather(args: Args, _: &Cancellation) -> Result<String, Error> { Ok(format!("Sunny in {}", args["city"])) }
 async fn fetch_page(args: Args, _: Cancellation) -> Result<String, Error> {
-    WebTools::fetch_page_async(args["url"].as_str().unwrap_or_default()).await
+    Web::fetch_page_async(args["url"].as_str().unwrap_or_default()).await
 }
 fn research(args: Args, _: &Cancellation) -> Result<String, Error> { Ok(format!("Notes on {}", args["prompt"])) }
 async fn edit(_: Args, _: Cancellation) -> Result<&'static str, Error> { Ok("Looks good.") }
@@ -846,7 +846,7 @@ async fn main() -> Result<(), Error> {
         .instructions("You are a helpful assistant.")
         .tools([&weather, &page])
         .subagents([Subagent::new("researcher", "Researches a topic.", research), AsyncSubagent::new("editor", "Edits a draft.", edit)])
-        .context(&context).memory(&memory).sandbox(&sandbox).plan(&plan).events(&events).persistence(&persistence)
+        .context(&context).memory(&memory).sandbox(&sandbox).plan(&plan).event_bus(&events).persistence(&persistence)
         .skill_paths(["./skills"]).mcp_servers(["npx -y mcp-server-time"]).web(true).max_turns(12);
 
     let result: AgentRunResponse = agent.run("What's the weather in Oslo?")?;
@@ -899,7 +899,7 @@ async fn main() -> Result<(), Error> {
     println!("{}", masker.mask("key is sk-live-123")?);
     println!("{}", Security::sanitize_with("mail me at a@b.c", SecuritySanitizeRequest::new().mask_pii(true))?);
     println!("{}", DataPolicy::new().check("fetch_page", "send_email")?);
-    println!("{:?}", Permissions::new().explain("write", "/etc/hosts")?);
+    println!("{:?}", Permissions::new().check("/etc/hosts")?);
     println!("{:?}", Guardrail::new().denied_commands(["rm -rf"]).check("rm -rf /")?);
     println!("{:?}", CycleDetector::new().record("get_weather")?);
     println!("{}", CodeEvaluator::eval("2 + 2")?);
@@ -943,7 +943,7 @@ async fn main() -> Result<(), Error> {
     let question = DecisionQuestion::new().r#type("choice").name("intent").instructions("Pick the intent.").choices(["refund", "question"]);
     println!("{:?}", Decisions::decide("I want a refund.", [question])?);
     println!("{:?}", Metrics::new().snapshot()?);
-    println!("{:?}", Otel::new().service_name("demo").export_to_memory(true).exported_spans()?);
+    println!("{:?}", OtelExporter::new().service_name("demo").export_to_memory(true).exported_spans()?);
 
     // ---- 9. Errors -------------------------------------------------------------------------
     let delete_files = Tool::new("delete_files", "Delete files.", "path: string", |_: Args, _: &Cancellation| Ok("deleted"))

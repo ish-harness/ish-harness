@@ -276,7 +276,7 @@ class Tool:
     mutates: bool | None = None
     requires_approval: bool | None = None
     ...                                  # every other member of ToolDescriptor
-    asynchronous: bool                   # read-only: False for Tool, True for AsyncTool
+    is_async: bool                       # read-only: False for Tool, True for AsyncTool
 
 class AsyncTool(Tool):                   # run returns an awaitable
     run: Callable[[Any, Cancellation], Awaitable[Any]]
@@ -323,7 +323,7 @@ Python, TypeScript, C# and Java express `AsyncTool` as a subclass of `Tool`. Go 
 |---|---|---|---|---|---|---|---|
 | Tool kinds | `class AsyncTool(Tool)` | `class AsyncTool extends Tool` | `NewAsyncTool(...)` returns `Tool` | `sealed class AsyncTool : Tool` | `final class AsyncTool extends Tool` | `AsyncTool::new(...)` returns `Tool` | One `Tool` value whose function is blocking or asynchronous; `tool.asynchronous` tells them apart in every SDK; the same wire bytes and the same refusal |
 
-Code should read `tool.asynchronous`, not test the type, because a type test has no Go or Rust equivalent. `Subagent` and
+Code should read `tool.is_async` (Go `IsAsync`, the same member in all six), not test the type, because a type test has no Go or Rust equivalent. `Subagent` and
 `AsyncSubagent` follow the same pattern over `HostSubagentDescriptor`.
 
 ## 6. The same rules across the whole surface
@@ -447,7 +447,7 @@ public SDK surface; the kernels and the conformance runners still reach it. The 
 
 Result: 42 public facades instead of 52, and about 295 public facade methods instead of 357 (312 in the generated list, which also counts `Fleet` and `HttpServer`). It also removes 16 of the 21
 methods that rule 4 would give three or more positional parameters. The five left read naturally in order:
-`context.patch(key, path, content)`, `persistence.log_span(span_id, trace_id, name)`,
+`context.patch(key, path, content)`, `persistence.save_span(span_id, trace_id, name)`,
 `guardrail.check_all(handles, stage, payload)`, `graph.add_conditional(from, branches, default)` and
 `http_server_policy.notify_webhook(url, snapshot_id, reason, action)`. `McpServer.register(kind, descriptor, has_handler)`
 is replaced by passing `Tool` values (rule 12).
@@ -461,7 +461,7 @@ Rust already adds the context tools and prompt when a run gets a `context_handle
 agent = Agent(model="openai:gpt-4o", context=Context(), memory=Memory(), sandbox=Sandbox(), skills="./skills", web=True)
 ```
 
-Rust adds `memory`, `sandbox`, `plan`, `events`, `mcp` (a list) and `web` (a flag) to the agent definition, next to the
+Rust adds `memory`, `sandbox`, `plan`, `event_bus`, `mcp_clients` (a list) and `web` (a flag) to the agent definition, next to the
 existing `context`, `skills`, `persistence`, `data_policy`, `secret_masker`, `object_table` and `blob_table` handles. The 10
 `agent_tools` methods become internal.
 
@@ -469,7 +469,7 @@ existing `context`, `skills`, `persistence`, `data_policy`, `secret_masker`, `ob
 
 | Rule | Before | After |
 |---|---|---|
-| Acronyms are written as words, as the types already are (`A2aMessage`, `AguiEventType`) | `A2ARouter`, `ACPServer`, `AGUIEvent`, `AGUIStream`, `BM25Index`, `OTelInterceptor` | `A2aRouter`, `AcpServer`, `AguiEvent`, `AguiStream`, `Bm25Index`, `Otel` |
+| Acronyms are written as words, as the types already are (`A2aMessage`, `AguiEventType`) | `A2ARouter`, `ACPServer`, `AGUIEvent`, `AGUIStream`, `BM25Index`, `OTelInterceptor` | `A2aRouter`, `AcpServer`, `AguiEvent`, `AguiStream`, `Bm25Index`, `OtelExporter` (6.9) |
 | A facade is its noun, without a role suffix | `DataPlanePolicy`, `DurableWorkflow`, `WorkflowGraphBuilder`, `MetricsInterceptor`, `AgentsMdMemory`, `ApprovalResumeSession`, `TransactionalSideEffect`, `EvaluationClient`, `SecurityClient`, `DecisionsClient` | `DataPolicy`, `Workflow`, `Graph`, `Metrics`, `AgentsMd`, `ApprovalSession`, `SideEffect`, `Evaluation`, `Security`, `Decisions` |
 | No `get_` prefix | `get_snapshot`, `get_step`, `get_run`, `get_prompt`, `get_path`, `get_string`, … (16) | `snapshot`, `step`, `run`, `prompt`, `path`, `string`, … |
 | Model-facing text ends in `_text` | `list_formatted`, `search_formatted`, `read_formatted_slice`, `recall_formatted`, `format_scoreboard`, `format_process_output`, `format_activation`, `format_report`, `get_system_prompt_block`, `get_catalog_prompt` | `list_text`, `search_text`, `read_text`, `recall_text`, `scoreboard_text`, `process_output_text`, `activation_text`, `report_text`, `prompt_text` (memory), `prompt_text` (skills) |
@@ -616,7 +616,7 @@ edits the "Optional and default parameters" row; it adds no behaviour, since Rus
 
 #### Rule 17: no state, static methods
 
-`Security`, `CodeEvaluator`, `Evaluation`, `Decisions`, `WebTools` and `Trace` hold no handle. Their
+`Security`, `CodeEvaluator`, `Evaluation`, `Decisions`, `Web` and `Trace` hold no handle. Their
 methods become static, and they lose their constructor and `close`: `Security.sanitize(payload="...", mask_pii=True)`,
 `ish.Security.Sanitize(...)` in Go (a package-level value of an empty struct type, so the call has the same shape),
 `Security::sanitize(...)` in Rust. 27 methods become static and 5 constructors go (`HttpServerPolicy` is internal under rule 24).
@@ -624,7 +624,7 @@ methods become static, and they lose their constructor and `close`: `Security.sa
 #### Rule 18: plain values join directly, and Rust fills what it can
 
 - **One-setting objects are strings on `Agent`**, as `model` and `skill_paths` already are (rule 7): `mcp_servers=["npx -y
-  mcp-server-time", "https://mcp.example.com"]` (a command or a URL). `mcp=[McpClient(...)]` stays for a configured client.
+  mcp-server-time", "https://mcp.example.com"]` (a command or a URL). `mcp_clients=[McpClient(...)]` stays for a configured client.
 - **Objects are passed, not their parts**: `workflow.run_graph(graph, state)` takes the `Graph`, not `graph.build().graph`;
   Rust builds it. The same applies wherever a method takes another object's handle or build result.
 - **Enums take their strings** where the language allows it (Python `Literal`, TypeScript string unions, Go untyped
@@ -674,7 +674,7 @@ first use with the same `invalid_argument` it returns today. This replaces the c
 Rust's required-member audit (section 7) marks every member without which a call is meaningless as required, so it
 becomes positional (rule 4) and no common call names a request type in any language: `sandbox.write_file(path,
 content)`, `objects.store(text)`, `masker.register(secret)`, `masker.mask(text)`, `Security.sanitize(payload)`,
-`events.publish(topic, payload)`, `mailbox.send(topic, payload)`, `permissions.explain(operation, path)`,
+`events.publish(topic, payload)`, `mailbox.send(topic, payload)`, `permissions.check(path)`,
 `data_policy.check(source_tool, target_tool)`, `fleet.launch(subagent, prompt)`, `Evaluation.evaluate_case(case, content)`.
 Request types are then written only for genuinely optional settings, and only in Go, Java and Rust (rule 16).
 
@@ -684,7 +684,7 @@ Rule 13 kept numbers and booleans as pointers in Go and `Option` in Rust because
 schema default for the member is itself zero or `false` (most flags: `mask_pii`, `web`, `read_only`,
 `requires_approval`, …), the member is a plain value with `omitzero` / `skip_serializing_if`. Only members whose default
 is non-zero (`max_turns`, `timeout`, `port`) stay optional, written `new(12)` in Go and set with a setter in Rust (rule 26). In Go, which has no async functions, `AsyncTool` and
-`AsyncSubagent` are `ish.Tool{..., Async: true}` and `ish.Subagent{..., Async: true}`: the same struct and function type,
+`AsyncSubagent` are `ish.Tool{..., IsAsync: true}` and `ish.Subagent{..., IsAsync: true}`: the same struct and function type,
 where `Async` means the function does not hold a run thread. That is the Go cell of the "Tool kinds" row; the other five
 languages keep the two named types.
 
@@ -739,6 +739,13 @@ for every literal. `plan.update_steps([{"title": "Research", "status": "done"}])
   `..Default::default()` or `.clone()` in user code (objects are cheap shared handles, taken by reference). Tool functions
   return any `Serialize` value. This edits the Rust cell of the "Construction syntax" row.
 
+#### Rule 27: binary data is the language's byte type
+
+Rust's schemas type binary members as a list of integers (`DataBlobStoreRequest.bytes`), or as base64 in a string
+(`SandboxWasmExecuteRequest.module_b64`). Both become one schema kind, `bytes`, that is base64 on the wire and the
+language's own byte type in every SDK: `bytes` (Python), `Uint8Array` (TypeScript), `[]byte` (Go), `byte[]` (C#, Java),
+`Vec<u8>` (Rust). The members are named for what they hold: `data`, `module`.
+
 #### The checklist: every symbol, every language
 
 A symbol is in its simplest form when every answer is "no". The generator's API locks make each of these a CI check.
@@ -763,6 +770,81 @@ A symbol is in its simplest form when every answer is "no". The generator's API 
 | Namespaces | Does the top level export a request, response or error type? | 15 |
 | Crates | Can a user depend on, or see documented, anything but `ish-harness`? | 22 |
 | Internal | Is a plumbing operation, normaliser or diagnostic public? | 9 |
+| Values | Is binary data anything but the language's byte type? | 27 |
+| Names | Does one action have two verbs across classes (`has`/`contains`, `delete`/`remove`, `save_`/`log_`/`record_`), a `list_` before a noun, a keyword or builtin as a name (`from`, `input`, `export`), or a noun that reads as a verb (`Evaluation.run` for a lookup)? | 6.9 |
+
+### 6.8 The required-member audit (rule 20)
+
+Every public method whose request had no required member besides `handle` (93) was checked against its Rust handler. The
+full table, with the file and line of each check, is [simple-api-required-audit.md](simple-api-required-audit.md).
+
+| Result | Count | Meaning |
+|---|---|---|
+| REQUIRE | 59 | The handler fails without the members, or fills them with `""`/null so the call does nothing useful. They become required in the Rust schema and positional in every SDK: `Security.sanitize(payload)`, `EventBus.publish(topic)`, `Mailbox.send(topic, payload)`, `Persistence.save_step(workflow_id, step_name)`. |
+| EITHER-OF | 6 | One of two forms must be given. The common form is positional and the other a named option: `ObjectTable.store(text, data=…)`, `BlobTable.store(text, data=…)`, `Evaluation.case_id(input, id=…)`, `Evaluation.diff(before_cases, after_cases, …)`, `Evaluation.evaluate_case(case, agent_result)`, `Evaluation.finish_run(run)`. |
+| NONE | 28 | Every member has a real default (limits, filters, flags, partial configuration). |
+
+Three answers are wrong today, not only verbose: `DataPolicy.check` (both forms) with no `target_tool`, and
+`Security.check_domain` with no `allowed_domains`, always answer "denied". Making the members required turns a silent
+denial into an `invalid_argument` error. The audit also found that `workflow.graph.validate` accepts a `graph` member
+that is an error together with the handle; `Graph.validate()` drops it, and the graph value form stays on
+`Workflow.validate_graph(graph)`.
+
+### 6.9 The rename review
+
+An independent review of every public name against the simplicity rule, checked here against the Rust handlers, found
+names the earlier rules left inconsistent. Accepted:
+
+| Was | Now | Why |
+|---|---|---|
+| `Evaluation.run(run_id)`, `list_runs` | `Evaluation.load_run(run_id)`, `runs` | `run` is the execute verb everywhere else; `load_run` pairs with `save_run`; no `list_` before a noun |
+| `ObjectTable.string(reference)` | `ObjectTable.text(reference)` | a type name as a method; `_text` names text |
+| `AguiStream.close_stream()` | `AguiStream.end()` | two `close*` on one class; it ends the event stream, `close` releases the object |
+| `ApprovalSession.history(history, action_results)` | `ApprovalSession.resume_history(...)` | it builds the history to resume with; `history()` reads a log on other classes |
+| `Agent.events` | `Agent.event_bus` | `events` also names stream events; the member holds an `EventBus` |
+| `Agent.mcp` | `Agent.mcp_clients` | pairs with `mcp_servers` |
+| `Agent.policy` | `Agent.policy_handler` | a function, named like `model_handler`; `data_policy` is the object |
+| `tool.asynchronous` (Python) / `Async` (Go) | `is_async` / `IsAsync` | one member name in all six |
+| `Sandbox.evaluate_expression` | removed: `CodeEvaluator.eval` | the same operation (`sandbox.eval_expression`) in two places (rule 8) |
+| `Sandbox.execute`, `execute_process` | `Sandbox.execute(command, **options)` | two ways to run a command; Rust merges the per-call limits into `sandbox.execute` |
+| `Persistence.workflow_steps` | removed: `Workflow.steps` | one operation in two places (rule 8) |
+| `Workflow.run_step` (a Rust operation), `run_host_step` (a function) | `Workflow.run_step(step_name, step_key, function)` | users run functions; the operation form is internal |
+| `DataPolicy.unmask(masker: Masker)` | `masker: SecretMasker` | the type did not exist |
+| `Otel` | `OtelExporter` | a bare acronym; matches its request types |
+| `WebTools` | `Web` | it holds no tools any more |
+| `Mailbox.send` (two signatures after the merge) | `send(topic, payload, **options)` | one class, one signature |
+| `Evaluation.claim_run`, `release_run_claim`, `save_claimed_run` | internal | claim protocols are internal everywhere else (rule 9) |
+| `Context.blackboard_action`, `Context.tool_action`, `EventBus.run_tool` | internal | agent-tool dispatch; objects join the agent instead (rule 10) |
+| `SecretMasker.unmask_nested_host` | internal | the host-sanitizer path of `unmask_nested`; Rust chooses it |
+| `A2aRouter.create_message`, `append_message`, `route_message` | internal | `send` builds, records and routes a message |
+| `CycleDetector.record` (hash), `record_event` (payload) | `CycleDetector.record(tool_name, payload=…)` | one action; Rust hashes the payload |
+| `BlobTable.clear` (forgets the index, keeps files), `purge` | `BlobTable.clear()` deletes everything; the old `clear` is internal | three emptying verbs; the index-only one leaves orphan files |
+| `Context.prompt` | `Context.prompt_text` | rule 11's `_text` for model-facing text |
+| `McpClient.list_prompts`, `list_resources` | `prompts`, `resources` | match `tools` |
+| `BlobTable.len`, `ObjectTable.len` | `count` | `len` is an abbreviation outside Python and Rust |
+| `BlobTable.contains`, `ObjectTable.contains` | `has` | one verb, as `Context.has` |
+| `Skills.remove` | `Skills.delete` | one verb, as every other store |
+| `Persistence.list_spans`, `list_spans_by_trace`, `list_traces`, `list_workflows` | `spans`, `spans_by_trace`, `traces`, `workflows` | no `list_` before a noun |
+| `Persistence.log_span`, `record_diagnostic` | `save_span`, `save_diagnostic` | one write verb on the class |
+| `Persistence.wal_mode` | `journal_mode` | SQLite's own name for the setting |
+| `SecretMasker.resolve_secret_reference` | `resolve_reference` | the class already says secret |
+| `Scratchpad.export` | `entries` | says what it returns |
+| `AgentStream.request(n)` | `demand(n)` | `request` names the request types; matches `AgentStreamDemandResponse` |
+| `Permissions.explain` | `check` | it is `permissions.check`; pairs with `check_tool_call`, `check_file_tool` |
+| `Graph.add_conditional(from_, …)`, `add_edge(from_, to)` | `add_branch(source, …)`, `add_edge(source, target)` | no keyword escaping; `add_branch` is a noun like `add_edge` |
+| `Decisions.decide(input, …)` | `decide(text, …)` | `input` is a Python builtin |
+| `Sandbox.run_wasi_module(module_b64)` | `run_wasi_module(module: bytes)` | rule 27 |
+| `OtelExporter.genai()` | `genai_enabled()` | says it is a flag |
+
+Kept, with the reason:
+
+| Suggestion | Kept | Why |
+|---|---|---|
+| `Model.model` → `Model.name` | `model` | the same string is `Agent.model`; one name per concept |
+| Restore `get_` on `Persistence` lookups | `snapshot(id)`, `intent(id)` | rule 11: a noun names a lookup; `get` alone is the key-value verb (`Context.get(key)`) |
+| `AguiEvent.sse` → `to_sse`, `Plan.markdown` → `to_markdown` | `sse`, `markdown` | rule 11: no `to_`; a noun names the representation |
+| `Sandbox.delete` → `delete_file` | `delete` | it also deletes directories (`recursive`) |
+| `Context.read_text` → `read_slice_text` | `read_text` | the slice bounds are its options |
 
 ## 7. What the Rust core adds or changes
 
@@ -867,7 +949,7 @@ stable after it as 0.1.0 was.
 | # | Question | Decision |
 |---|---|---|
 | D1 | Remove the client? | **Yes.** `IshClient` and `ClientOptions` leave all six SDKs; no constructor takes a client (rule 1). |
-| D2 | `Tool` and `AsyncTool`, or `Tool.asynchronous`? | **`Tool` and `AsyncTool`**, with the "Tool kinds" row; in Go, `ish.Tool{..., Async: true}`. |
+| D2 | `Tool` and `AsyncTool`, or `Tool.asynchronous`? | **`Tool` and `AsyncTool`**, with the "Tool kinds" row; in Go, `ish.Tool{..., IsAsync: true}`. |
 | D3 | Tool function signature | **`(arguments, cancellation)`** in all six. |
 | D4 | Single-member results bare (rule 5)? | **Yes**, for all 150 methods. A later member is added as a new method, not to the response. |
 | D5 | `required_order` as public API (rule 4)? | **Yes**, with the required-member audit of rule 20 done in this release (section 6.8). |
@@ -883,6 +965,7 @@ stable after it as 0.1.0 was.
 | D15 | Optional members as named arguments (rule 16)? | **Yes.** |
 | D16 | Static stateless classes (rule 17), plain values joining directly (rule 18)? | **Yes to both.** |
 | D17 | Rules 19–26? | **All**, including Go 1.26 as the Go SDK's minimum version. |
+| D18 | Required-member audit (6.8), rename review (6.9), rule 27 | Applied; reviewed with Gemini 4 Hydrogen until it gave a GO (see 6.10). |
 
 The earlier Q2 (how far renames go) is replaced by D10, and Q7 (detecting the object short form of tool parameters) by
 D12, which removes the object short form.

@@ -1,7 +1,8 @@
 # Before and after: every public symbol (Python)
 
 Companion to [simple-agent-api.md](simple-agent-api.md). It lists every public symbol of the 0.1.8 Python SDK and what it
-becomes with **all fifteen rules** applied (rules 1–7 in section 3 of the proposal, rules 8–15 in section 6.5). Python is
+becomes with **all rules** applied (rules 1–7 in section 3 of the proposal, 8–15 in 6.5, 16–18 in 6.6, 19–27 in 6.7), the
+required-member audit (6.8, [simple-api-required-audit.md](simple-api-required-audit.md)) and the rename review (6.9). Python is
 shown; the other five SDKs change identically, spelled per the host-ergonomics table. Rule 14 (short call forms) applies
 only to Go and Rust, so it does not show here.
 
@@ -26,10 +27,10 @@ Where the 485 `IshClient` methods go (section 6):
 
 | Destination | Count |
 |---|---|
-| Moved to a method of a public class | 291 |
+| Moved to a method of a public class | 277 |
 | Moved to a new or renamed home (`Agent`, `Fleet`, `HttpServer`, `Trace`, `McpClient.call`, `Model.generate`) | 17 |
 | Entry points that become constructors (`agent_run`, `agent_stream`, `open_async_fleet`, `open_http_server`, `open_persistence_connector`) | 5 |
-| Internal | 170 |
+| Internal | 184 |
 | Removed with the client (`close`, `is_closed`; `open` is a class method, listed in section 3) | 2 |
 
 What happens to the 600 methods and constructors of the 55 classes (section 5):
@@ -38,12 +39,12 @@ What happens to the 600 methods and constructors of the 55 classes (section 5):
 |---|---|
 | Classes | 40 public after rule 24 (`BoundedMailbox` and `DurableMailbox` merge into `Mailbox`, `McpToolSet` into `McpClient`; `AsyncJobStore`, `HttpServerPolicy` and `BM25Index` become internal), plus the 10 internal helper classes of rule 9 |
 | Constructors | 65: every one is a value built from its members (rule 19); the 5 of stateless classes go (rule 17) |
-| Operation methods that stay public | 288: 148 with no required member, 103 with 1, 31 with 2, 5 with 3, 1 with 4; optional members are keyword arguments (rule 16) and `cancellation` is keyword-only (rule 23) |
-| … of which return a single-member result bare | 150 |
-| … of which are static (rule 17) | 27 |
-| … of which are renamed (`get_`, `_text`, `to_`, merged `_with_engine`, rule 24) | 28 |
+| Operation methods that stay public | 272: 83 with no required member, 137 with 1, 45 with 2, 6 with 3, 1 with 4 (60 of them made required by the audit, rule 20); optional members are keyword arguments (rule 16) and `cancellation` is keyword-only (rule 23) |
+| … of which return a single-member result bare | 145 |
+| … of which are static (rule 17) | 24 |
+| … of which are renamed (`get_`, `_text`, `to_`, merged `_with_engine`, rule 24, rename review 6.9) | 52 |
 | Methods without a request (`close`, properties, stream pulls) | 62 |
-| Internal (helper classes, claim protocols, diagnostics, normalisers, rule 24 plumbing) | 122 |
+| Internal (helper classes, claim protocols, diagnostics, normalisers, rule 24 plumbing, second places of one operation, agent-tool dispatch) | 138 |
 | `agent_tools`, replaced by an `Agent` member | 9 |
 | Removed (`handle_id`, `opened`, `with_engine`, `close` of stateless classes) | 49 |
 
@@ -62,7 +63,7 @@ What happens to the 600 methods and constructors of the 55 classes (section 5):
 | `AgentRunRequest.skill_catalog_handle: str` | `Agent.skills: Skills`, `Agent.skill_paths: list[str]` |
 | `AgentRunRequest.persistence_handle`, `data_policy_handle`, `secret_masker_handle`, `object_table_handle`, `blob_table_handle` | `Agent.persistence: Persistence`, `Agent.data_policy: DataPolicy`, `Agent.secret_masker: SecretMasker`, `Agent.object_table: ObjectTable`, `Agent.blob_table: BlobTable` |
 | `McpClient.create(client, McpTransportStartRequest(command=c)).agent_tools()` passed as tools | `Agent.mcp_servers: list[str]` (rule 18), or `Agent.mcp: list[McpClient]` |
-| `ContextStore.agent_tools()`, `MemoryStore.agent_tools()`, `Sandbox.agent_tools()`, `EventBus.agent_tools()`, `Plan.agent_tools()`, `WebTools.agent_tools()`, `McpClient.agent_tools()`, … passed as tools | `Agent.memory: Memory`, `Agent.sandbox: Sandbox`, `Agent.events: EventBus`, `Agent.plan: Plan`, `Agent.web: bool`, `Agent.mcp: list[McpClient]` |
+| `ContextStore.agent_tools()`, `MemoryStore.agent_tools()`, `Sandbox.agent_tools()`, `EventBus.agent_tools()`, `Plan.agent_tools()`, `WebTools.agent_tools()`, `McpClient.agent_tools()`, … passed as tools | `Agent.memory: Memory`, `Agent.sandbox: Sandbox`, `Agent.event_bus: EventBus`, `Agent.plan: Plan`, `Agent.web: bool`, `Agent.mcp_clients: list[McpClient]` |
 | `AgentHandlers.tools: list[HostTool]` | `Agent.tools: list[Tool]` |
 | `AgentHandlers.workflows: list[HostWorkflow]` | `Agent.workflows: list[Tool]` |
 | `AgentHandlers.host_subagents: list[HostSubagent]` | `Agent.subagents: list[Subagent]` |
@@ -125,7 +126,7 @@ owns no handles and no state, and isolates nothing, because every handle is proc
 Renames (rule 11): `ContextStore` → `Context`, `MemoryStore` → `Memory`, `SkillCatalog` → `Skills`, `PersistenceStore` →
 `Persistence`, `PermissionsManager` → `Permissions`, `GuardrailChecker` → `Guardrail`, `A2ARouter` → `A2aRouter`,
 `ACPServer` → `AcpServer`, `AGUIEvent` → `AguiEvent`, `AGUIStream` → `AguiStream`, `BoundedMailbox` and `DurableMailbox` → `Mailbox`, `McpToolSet` → `McpClient` (rule 24),
-`OTelInterceptor` → `Otel`, `DataPlanePolicy` → `DataPolicy`, `DurableWorkflow` → `Workflow`, `WorkflowGraphBuilder` →
+`OTelInterceptor` → `OtelExporter`, `WebTools` → `Web`, `DataPlanePolicy` → `DataPolicy`, `DurableWorkflow` → `Workflow`, `WorkflowGraphBuilder` →
 `Graph`, `MetricsInterceptor` → `Metrics`, `AgentsMdMemory` → `AgentsMd`, `ApprovalResumeSession` → `ApprovalSession`,
 `TransactionalSideEffect` → `SideEffect`, `EvaluationClient` → `Evaluation`, `SecurityClient` → `Security`,
 `DecisionsClient` → `Decisions`, `AsyncDelegationFleet` → `Fleet`, `AgentHttpServer` → `HttpServer`.
@@ -134,7 +135,7 @@ Internal (rule 9): `SubagentSupport`, `PromptAssembler`, `PromptCache`, `ToolDef
 `ContextCompactor`, `RunnerRegisters`, `RunnerCheckpointStore`, `ModelProviders`, `ProgressiveContext`.
 
 How to read a row: "N positional" means N required request members became parameters; "no request object" means none did;
-`**options: Unpack[types.X]` means the optional members of `X` are keyword arguments (rule 16), and `*` marks the keyword-only `cancellation` (rule 23); `from_` is the escaped keyword `from`; "static" means the class
+`**options: Unpack[types.X]` means the optional members of `X` are keyword arguments (rule 16), and `*` marks the keyword-only `cancellation` (rule 23); graph edges use `source` and `target` (never the keyword `from`); `bytes` is the language's byte type (rule 27); "static" means the class
 holds no state and the method is called on the class (rule 17);
 "bare result" means the response had one member and the method returns it; "—" means the method is not public any more.
 `Callable` is a plain function: `(arguments, cancellation) -> result` for tools and engines.
@@ -145,15 +146,15 @@ holds no state and the method is called on the class (rule 17);
 |---|---|---|
 | `A2ARouter.create(client: IshClient, request: A2aCreateRequest) -> A2ARouter` | `A2aRouter(**options: Unpack[types.A2aCreateRequest])` | constructor |
 | `A2ARouter.attach(client: IshClient, handle: str) -> A2ARouter` | `A2aRouter.attach(handle: str) -> A2aRouter` | constructor |
-| `A2ARouter.append_message(request: A2aMessageAppendRequest) -> A2aMessageAppendResponse` | `A2aRouter.append_message(**options: Unpack[types.A2aMessageAppendRequest]) -> bool` | no request object, bare result |
+| `A2ARouter.append_message(request: A2aMessageAppendRequest) -> A2aMessageAppendResponse` | — | internal |
 | `A2ARouter.clear(request: A2aClearRequest) -> A2aClearResponse` | `A2aRouter.clear() -> bool` | no request object, bare result |
 | `A2ARouter.close() -> None` | `A2aRouter.close() -> None` | renamed class |
-| `A2ARouter.create_message(request: A2aMessageCreateRequest) -> A2aMessageCreateResponse` | `A2aRouter.create_message(**options: Unpack[types.A2aMessageCreateRequest]) -> types.A2aMessage` | no request object, bare result |
+| `A2ARouter.create_message(request: A2aMessageCreateRequest) -> A2aMessageCreateResponse` | — | internal |
 | `A2ARouter.handle_id() -> str` | — | removed: plumbing |
 | `A2ARouter.history(request: A2aHistoryRequest) -> A2aHistoryResponse` | `A2aRouter.history(**options: Unpack[types.A2aHistoryRequest]) -> list[types.A2aMessage]` | no request object, bare result |
 | `A2ARouter.limits(request: A2aLimitsRequest) -> A2aLimitsResponse` | `A2aRouter.limits() -> types.A2aLimitsResponse` | no request object |
 | `A2ARouter.register_endpoint(request: A2aEndpointRegisterRequest) -> A2aEndpointRegisterResponse` | `A2aRouter.register_endpoint(name: str, **options: Unpack[types.A2aEndpointRegisterRequest]) -> bool` | 1 positional, bare result |
-| `A2ARouter.route_message(request: A2aMessageRouteRequest) -> A2aMessageRouteResponse` | `A2aRouter.route_message(message: types.A2aMessage) -> types.A2aMessageRouteResponse` | 1 positional |
+| `A2ARouter.route_message(request: A2aMessageRouteRequest) -> A2aMessageRouteResponse` | — | internal |
 | `A2ARouter.send(request: A2aMessageSendRequest, handlers: dict[str, ToolHandler], cancellation: Cancellation \| None=None) -> A2aMessageSendResponse` | `A2aRouter.send(message: types.A2aMessage, tools: list[Tool], *, cancellation: Cancellation \| None = None, **options: Unpack[types.A2aMessageSendRequest]) -> types.A2aMessageSendResponse` | functions, no wrappers, 1 positional |
 | `A2ARouter.stats(request: A2aStatsRequest) -> A2aStatsResponse` | `A2aRouter.stats() -> types.A2aStatsResponse` | no request object |
 | `A2ARouter.unregister_endpoint(request: A2aEndpointUnregisterRequest) -> A2aEndpointUnregisterResponse` | `A2aRouter.unregister_endpoint(name: str) -> bool` | 1 positional, bare result |
@@ -167,9 +168,9 @@ holds no state and the method is called on the class (rule 17);
 | `ACPServer.close() -> None` | `AcpServer.close() -> None` | renamed class |
 | `ACPServer.complete_turn(request: AcpCompleteTurnRequest) -> AcpCompleteTurnResponse` | `AcpServer.complete_turn(response: Any, **options: Unpack[types.AcpCompleteTurnRequest]) -> types.AcpCompleteTurnResponse` | 1 positional |
 | `ACPServer.handle_id() -> str` | — | removed: plumbing |
-| `ACPServer.handle_rpc(request: AcpHandleRpcRequest) -> AcpHandleRpcResponse` | `AcpServer.handle_rpc(**options: Unpack[types.AcpHandleRpcRequest]) -> types.AcpHandleRpcResponse` | no request object |
+| `ACPServer.handle_rpc(request: AcpHandleRpcRequest) -> AcpHandleRpcResponse` | `AcpServer.handle_rpc(request: str) -> types.AcpHandleRpcResponse` | required by audit, 1 positional |
 | `ACPServer.serve_rpc(request: AcpServeRpcRequest, handlers: dict[str, ToolHandler], cancellation: Cancellation \| None=None) -> AcpServeRpcResponse` | `AcpServer.serve_rpc(request: str, tools: list[Tool], *, cancellation: Cancellation \| None = None, **options: Unpack[types.AcpServeRpcRequest]) -> Any` | functions, no wrappers, 1 positional, bare result |
-| `ACPServer.session_status(request: AcpSessionStatusRequest) -> AcpSessionStatusResponse` | `AcpServer.session_status(**options: Unpack[types.AcpSessionStatusRequest]) -> str \| None` | no request object, bare result |
+| `ACPServer.session_status(request: AcpSessionStatusRequest) -> AcpSessionStatusResponse` | `AcpServer.session_status(session_id: str) -> str \| None` | required by audit, 1 positional, bare result |
 
 ### `AGUIEvent` → `AguiEvent`
 
@@ -188,7 +189,7 @@ holds no state and the method is called on the class (rule 17);
 | `AGUIStream.create(client: IshClient, request: AguiStreamCreateRequest) -> AGUIStream` | `AguiStream()` | constructor |
 | `AGUIStream.attach(client: IshClient, handle: str) -> AGUIStream` | `AguiStream.attach(handle: str) -> AguiStream` | constructor |
 | `AGUIStream.close() -> None` | `AguiStream.close() -> None` | renamed class |
-| `AGUIStream.close_stream(request: AguiStreamCloseRequest) -> AguiStreamCloseResponse` | `AguiStream.close_stream() -> bool` | no request object, bare result |
+| `AGUIStream.close_stream(request: AguiStreamCloseRequest) -> AguiStreamCloseResponse` | `AguiStream.end() -> bool` | renamed (review, 6.9), no request object, bare result |
 | `AGUIStream.emit(request: AguiStreamEmitRequest) -> AguiStreamEmitResponse` | `AguiStream.emit(event_type: types.AguiEventType, **options: Unpack[types.AguiStreamEmitRequest]) -> float` | 1 positional, bare result |
 | `AGUIStream.handle_id() -> str` | — | removed: plumbing |
 | `AGUIStream.receive(request: AguiStreamReceiveRequest) -> AguiStreamReceiveResponse` | `AguiStream.receive(**options: Unpack[types.AguiStreamReceiveRequest]) -> types.AguiStreamReceiveResponse` | no request object |
@@ -210,7 +211,7 @@ holds no state and the method is called on the class (rule 17);
 |---|---|---|
 | `AgentStream.close() -> None` | `AgentStream.close() -> None` | unchanged |
 | `AgentStream.next() -> StreamEvent \| None` | `AgentStream.next() -> StreamEvent \| None` | unchanged |
-| `AgentStream.request(n: int) -> AgentStreamDemandResponse` | `AgentStream.request(n: int) -> types.AgentStreamDemandResponse` | unchanged |
+| `AgentStream.request(n: int) -> AgentStreamDemandResponse` | `AgentStream.demand(n: int) -> types.AgentStreamDemandResponse` | renamed (review, 6.9) |
 | `AgentStream.result() -> AgentRunResponse \| None` | `AgentStream.result() -> AgentRunResponse \| None` | unchanged |
 
 ### `AgentsMdMemory` → `AgentsMd`
@@ -219,8 +220,8 @@ holds no state and the method is called on the class (rule 17);
 |---|---|---|
 | `AgentsMdMemory.create(client: IshClient, request: AgentsMdCreateRequest) -> AgentsMdMemory` | `AgentsMd(**options: Unpack[types.AgentsMdCreateRequest])` | constructor |
 | `AgentsMdMemory.attach(client: IshClient, handle: str) -> AgentsMdMemory` | `AgentsMd.attach(handle: str) -> AgentsMd` | constructor |
-| `AgentsMdMemory.append(request: AgentsMdAppendRequest) -> None` | `AgentsMd.append(**options: Unpack[types.AgentsMdAppendRequest]) -> None` | no request object |
-| `AgentsMdMemory.append_pitfall(request: AgentsMdAppendPitfallRequest) -> None` | `AgentsMd.append_pitfall(**options: Unpack[types.AgentsMdAppendPitfallRequest]) -> None` | no request object |
+| `AgentsMdMemory.append(request: AgentsMdAppendRequest) -> None` | `AgentsMd.append(content: str) -> None` | required by audit, 1 positional |
+| `AgentsMdMemory.append_pitfall(request: AgentsMdAppendPitfallRequest) -> None` | `AgentsMd.append_pitfall(pitfall: str, **options: Unpack[types.AgentsMdAppendPitfallRequest]) -> None` | required by audit, 1 positional |
 | `AgentsMdMemory.close() -> None` | `AgentsMd.close() -> None` | renamed class |
 | `AgentsMdMemory.handle_id() -> str` | — | removed: plumbing |
 | `AgentsMdMemory.load(request: AgentsMdLoadRequest) -> AgentsMdLoadResponse` | `AgentsMd.load() -> str` | no request object, bare result |
@@ -235,7 +236,7 @@ holds no state and the method is called on the class (rule 17);
 | `ApprovalResumeSession.close() -> None` | `ApprovalSession.close() -> None` | renamed class |
 | `ApprovalResumeSession.finish(request: ApprovalResumeSessionFinishRequest) -> ApprovalResumeSessionFinishResponse` | `ApprovalSession.finish(**options: Unpack[types.ApprovalResumeSessionFinishRequest]) -> bool` | no request object, bare result |
 | `ApprovalResumeSession.handle_id() -> str` | — | removed: plumbing |
-| `ApprovalResumeSession.history(request: ApprovalResumeHistoryRequest) -> ApprovalResumeHistoryResponse` | `ApprovalSession.history(history: list[types.ChatMessage], action_results: list[types.ActionResult], **options: Unpack[types.ApprovalResumeHistoryRequest]) -> list[types.ChatMessage]` | 2 positional, bare result |
+| `ApprovalResumeSession.history(request: ApprovalResumeHistoryRequest) -> ApprovalResumeHistoryResponse` | `ApprovalSession.resume_history(history: list[types.ChatMessage], action_results: list[types.ActionResult], **options: Unpack[types.ApprovalResumeHistoryRequest]) -> list[types.ChatMessage]` | renamed (review, 6.9), 2 positional, bare result |
 | `ApprovalResumeSession.inspect(request: ApprovalResumeSessionInspectRequest) -> ApprovalResumeSessionInspectResponse` | `ApprovalSession.inspect(**options: Unpack[types.ApprovalResumeSessionInspectRequest]) -> types.ApprovalResumeSessionInspectResponse` | no request object |
 | `ApprovalResumeSession.save_progress(request: ApprovalResumeSessionSaveProgressRequest) -> ApprovalResumeSessionSaveProgressResponse` | `ApprovalSession.save_progress(history: list[types.ChatMessage]) -> types.ApprovalResumeSessionSaveProgressResponse` | 1 positional |
 | `ApprovalResumeSession.settle(request: ApprovalResumeSessionSettleRequest) -> ApprovalResumeSessionSettleResponse` | `ApprovalSession.settle(outcome: types.ResumeOutcome, **options: Unpack[types.ApprovalResumeSessionSettleRequest]) -> types.ApprovalResumeSessionSettleResponse` | 1 positional |
@@ -303,18 +304,18 @@ holds no state and the method is called on the class (rule 17);
 | `BlobTable.create(client: IshClient, request: DataBlobCreateRequest) -> BlobTable` | `BlobTable(**options: Unpack[types.DataBlobCreateRequest])` | constructor |
 | `BlobTable.attach(client: IshClient, handle: str) -> BlobTable` | `BlobTable.attach(handle: str) -> BlobTable` | constructor |
 | `BlobTable.cache_stats(request: DataBlobCacheStatsRequest) -> DataBlobCacheStatsResponse` | `BlobTable.cache_stats() -> types.DataBlobCacheStatsResponse` | no request object |
-| `BlobTable.clear(request: DataBlobClearRequest) -> None` | `BlobTable.clear() -> None` | no request object |
+| `BlobTable.clear(request: DataBlobClearRequest) -> None` | — | internal |
 | `BlobTable.clear_cache(request: DataBlobClearCacheRequest) -> None` | `BlobTable.clear_cache() -> None` | no request object |
 | `BlobTable.close() -> None` | `BlobTable.close() -> None` | unchanged |
-| `BlobTable.contains(request: DataBlobContainsRequest) -> DataBlobContainsResponse` | `BlobTable.contains(reference: str) -> bool` | 1 positional, bare result |
+| `BlobTable.contains(request: DataBlobContainsRequest) -> DataBlobContainsResponse` | `BlobTable.has(reference: str) -> bool` | renamed (review, 6.9), 1 positional, bare result |
 | `BlobTable.delete(request: DataBlobDeleteRequest) -> DataBlobDeleteResponse` | `BlobTable.delete(reference: str) -> bool` | 1 positional, bare result |
 | `BlobTable.get(request: DataBlobGetRequest) -> DataBlobGetResponse` | `BlobTable.get(reference: str) -> types.DataBlobGetResponse` | 1 positional |
 | `BlobTable.get_path(request: DataBlobPathRequest) -> DataBlobPathResponse` | `BlobTable.path(reference: str) -> str` | renamed (no `get_`), 1 positional, bare result |
 | `BlobTable.handle_id() -> str` | — | removed: plumbing |
-| `BlobTable.len(request: DataBlobLenRequest) -> DataBlobLenResponse` | `BlobTable.len() -> types.DataBlobLenResponse` | no request object |
+| `BlobTable.len(request: DataBlobLenRequest) -> DataBlobLenResponse` | `BlobTable.count() -> types.DataBlobLenResponse` | renamed (review, 6.9), no request object |
 | `BlobTable.metadata(request: DataBlobMetadataRequest) -> DataBlobMetadataResponse` | `BlobTable.metadata(reference: str) -> types.BlobMetadata \| None` | 1 positional, bare result |
-| `BlobTable.purge(request: DataBlobPurgeRequest) -> None` | `BlobTable.purge() -> None` | no request object |
-| `BlobTable.store(request: DataBlobStoreRequest) -> DataBlobStoreResponse` | `BlobTable.store(**options: Unpack[types.DataBlobStoreRequest]) -> types.DataBlobStoreResponse` | no request object |
+| `BlobTable.purge(request: DataBlobPurgeRequest) -> None` | `BlobTable.clear() -> None` | renamed (review, 6.9), no request object |
+| `BlobTable.store(request: DataBlobStoreRequest) -> DataBlobStoreResponse` | `BlobTable.store(text: str, **options: Unpack[types.DataBlobStoreRequest]) -> types.DataBlobStoreResponse` | required by audit, 1 positional |
 
 ### `BoundedMailbox` → `Mailbox`
 
@@ -326,7 +327,7 @@ holds no state and the method is called on the class (rule 17);
 | `BoundedMailbox.drain_delivery_gaps(request: EventsMailboxDeliveryGapsRequest) -> EventsMailboxDeliveryGapsResponse` | `Mailbox.drain_delivery_gaps() -> list[types.DeliveryGap]` | no request object, bare result |
 | `BoundedMailbox.handle_id() -> str` | — | removed: plumbing |
 | `BoundedMailbox.pop(request: EventsMailboxPopRequest) -> EventsMailboxPopResponse` | `Mailbox.pop() -> types.MailboxMessage \| None` | no request object, bare result |
-| `BoundedMailbox.send(request: EventsMailboxSendRequest) -> EventsMailboxSendResponse` | `Mailbox.send(**options: Unpack[types.EventsMailboxSendRequest]) -> int` | no request object, bare result |
+| `BoundedMailbox.send(request: EventsMailboxSendRequest) -> EventsMailboxSendResponse` | `Mailbox.send(topic: str, payload: Any, **options: Unpack[types.EventsMailboxSendRequest]) -> int` | required by audit, 2 positional, bare result |
 | `BoundedMailbox.static_telemetry_tags(request: EventsMailboxTelemetryTagsRequest) -> EventsMailboxTelemetryTagsResponse` | — | internal |
 | `BoundedMailbox.stats(request: EventsMailboxStatsRequest) -> EventsMailboxStatsResponse` | `Mailbox.stats() -> types.EventsMailboxStatsResponse` | no request object |
 
@@ -366,7 +367,7 @@ holds no state and the method is called on the class (rule 17);
 | `ContextStore.attach(client: IshClient, handle: str) -> ContextStore` | `Context.attach(handle: str) -> Context` | constructor |
 | `ContextStore.agent_tools(request: ContextAgentToolsRequest) -> ContextAgentToolsResponse` | `Agent(context=)` | internal: pass the object to `Agent` |
 | `ContextStore.append(request: ContextAppendRequest) -> ContextAppendResponse` | `Context.append(key: str, content: str, **options: Unpack[types.ContextAppendRequest]) -> int` | 2 positional, bare result |
-| `ContextStore.blackboard_action(request: ContextBlackboardActionRequest) -> ContextBlackboardActionResponse` | `Context.blackboard_action(action: types.BlackboardAction, **options: Unpack[types.ContextBlackboardActionRequest]) -> str` | 1 positional, bare result |
+| `ContextStore.blackboard_action(request: ContextBlackboardActionRequest) -> ContextBlackboardActionResponse` | — | internal |
 | `ContextStore.check_storage_path(request: ContextCheckStoragePathRequest) -> ContextCheckStoragePathResponse` | `Context.check_storage_path(filename: str, **options: Unpack[types.ContextCheckStoragePathRequest]) -> str` | 1 positional, bare result |
 | `ContextStore.clear(request: ContextClearRequest) -> None` | `Context.clear() -> None` | no request object |
 | `ContextStore.close() -> None` | `Context.close() -> None` | renamed class |
@@ -383,7 +384,7 @@ holds no state and the method is called on the class (rule 17);
 | `ContextStore.list_sections(request: ContextSectionsRequest) -> ContextSectionsResponse` | `Context.list_sections(key: str) -> str` | 1 positional, bare result |
 | `ContextStore.patch(request: ContextPatchRequest) -> ContextPatchResponse` | `Context.patch(key: str, path: str, content: Any, **options: Unpack[types.ContextPatchRequest]) -> int` | 3 positional, bare result |
 | `ContextStore.project(request: ContextProjectRequest) -> ContextProjectResponse` | `Context.project(key: str, path: str) -> str` | 2 positional, bare result |
-| `ContextStore.prompt(request: ContextPromptRequest) -> ContextPromptResponse` | `Context.prompt(**options: Unpack[types.ContextPromptRequest]) -> str` | no request object, bare result |
+| `ContextStore.prompt(request: ContextPromptRequest) -> ContextPromptResponse` | `Context.prompt_text(**options: Unpack[types.ContextPromptRequest]) -> str` | renamed (review, 6.9), no request object, bare result |
 | `ContextStore.read_bytes(request: ContextReadBytesRequest) -> ContextReadBytesResponse` | `Context.read_bytes(key: str, **options: Unpack[types.ContextReadBytesRequest]) -> types.ByteSlice \| None` | 1 positional, bare result |
 | `ContextStore.read_document(request: ContextDocumentReadRequest) -> ContextDocumentReadResponse` | `Context.read_document(key: str, **options: Unpack[types.ContextDocumentReadRequest]) -> str` | 1 positional, bare result |
 | `ContextStore.read_file(request: ContextFileReadRequest) -> ContextFileReadResponse` | `Context.read_file(filename: str, **options: Unpack[types.ContextFileReadRequest]) -> types.ContextFileReadResponse` | 1 positional |
@@ -395,7 +396,7 @@ holds no state and the method is called on the class (rule 17);
 | `ContextStore.section(request: ContextSectionRequest) -> ContextSectionResponse` | `Context.section(key: str, **options: Unpack[types.ContextSectionRequest]) -> str` | 1 positional, bare result |
 | `ContextStore.set(request: ContextSetRequest) -> ContextSetResponse` | `Context.set(key: str, value: Any, **options: Unpack[types.ContextSetRequest]) -> types.ContextSetResponse` | 2 positional |
 | `ContextStore.storage_directory() -> str \| None` | `Context.storage_directory() -> str \| None` | renamed class |
-| `ContextStore.tool_action(request: ContextToolActionRequest) -> ContextToolActionResponse` | `Context.tool_action(tool: types.ContextToolName, **options: Unpack[types.ContextToolActionRequest]) -> str` | 1 positional, bare result |
+| `ContextStore.tool_action(request: ContextToolActionRequest) -> ContextToolActionResponse` | — | internal |
 | `ContextStore.write_file(request: ContextFileWriteRequest) -> ContextFileWriteResponse` | `Context.write_file(filename: str, content: str, **options: Unpack[types.ContextFileWriteRequest]) -> types.ContextFileWriteResponse` | 2 positional |
 
 ### `ControlPlaneServer`
@@ -422,12 +423,12 @@ holds no state and the method is called on the class (rule 17);
 |---|---|---|
 | `CycleDetector.create(client: IshClient, request: CycleDetectorCreateRequest) -> CycleDetector` | `CycleDetector(**options: Unpack[types.CycleDetectorCreateRequest])` | constructor |
 | `CycleDetector.attach(client: IshClient, handle: str) -> CycleDetector` | `CycleDetector.attach(handle: str) -> CycleDetector` | constructor |
-| `CycleDetector.before_tool(request: CycleDetectorBeforeToolRequest) -> CycleDetectorBeforeToolResponse` | `CycleDetector.before_tool(**options: Unpack[types.CycleDetectorBeforeToolRequest]) -> types.CycleDetectorBeforeToolResponse` | no request object |
+| `CycleDetector.before_tool(request: CycleDetectorBeforeToolRequest) -> CycleDetectorBeforeToolResponse` | `CycleDetector.before_tool(tool_name: str, payload: Any, **options: Unpack[types.CycleDetectorBeforeToolRequest]) -> types.CycleDetectorBeforeToolResponse` | required by audit, 2 positional |
 | `CycleDetector.close() -> None` | `CycleDetector.close() -> None` | unchanged |
 | `CycleDetector.handle_id() -> str` | — | removed: plumbing |
 | `CycleDetector.history(request: CycleDetectorHistoryRequest) -> CycleDetectorHistoryResponse` | `CycleDetector.history() -> list[types.CycleRecord]` | no request object, bare result |
-| `CycleDetector.record(request: CycleDetectorRecordRequest) -> CycleDetectorRecordResponse` | `CycleDetector.record(tool_name: str, **options: Unpack[types.CycleDetectorRecordRequest]) -> types.CycleDetectorRecordResponse` | 1 positional |
-| `CycleDetector.record_event(request: CycleDetectorRecordEventRequest) -> CycleDetectorRecordEventResponse` | `CycleDetector.record_event(tool_name: str, **options: Unpack[types.CycleDetectorRecordEventRequest]) -> types.CycleDetectorRecordEventResponse` | 1 positional |
+| `CycleDetector.record(request: CycleDetectorRecordRequest) -> CycleDetectorRecordResponse` | — | internal |
+| `CycleDetector.record_event(request: CycleDetectorRecordEventRequest) -> CycleDetectorRecordEventResponse` | `CycleDetector.record(tool_name: str, **options: Unpack[types.CycleDetectorRecordEventRequest]) -> types.CycleDetectorRecordEventResponse` | renamed (review, 6.9), 1 positional |
 
 ### `DataPlanePolicy` → `DataPolicy`
 
@@ -435,17 +436,17 @@ holds no state and the method is called on the class (rule 17);
 |---|---|---|
 | `DataPlanePolicy.create(client: IshClient, request: DataPolicyCreateRequest) -> DataPlanePolicy` | `DataPolicy(**options: Unpack[types.DataPolicyCreateRequest])` | constructor |
 | `DataPlanePolicy.attach(client: IshClient, handle: str) -> DataPlanePolicy` | `DataPolicy.attach(handle: str) -> DataPolicy` | constructor |
-| `DataPlanePolicy.check(request: DataPolicyCheckRequest) -> DataPolicyCheckResponse` | `DataPolicy.check(**options: Unpack[types.DataPolicyCheckRequest]) -> bool` | no request object, bare result |
-| `DataPlanePolicy.check_with_engine(request: DataPolicyEngineCheckRequest, policy_engine: ToolHandler \| None=None, cancellation: Cancellation \| None=None) -> DataPolicyEngineCheckResponse` | `DataPolicy.check(engine: Callable \| None = None, *, cancellation: Cancellation \| None = None, **options: Unpack[types.DataPolicyEngineCheckRequest]) -> types.DataPolicyEngineCheckResponse` | merged, functions, no wrappers, no request object |
+| `DataPlanePolicy.check(request: DataPolicyCheckRequest) -> DataPolicyCheckResponse` | `DataPolicy.check(source_tool: str, target_tool: str, **options: Unpack[types.DataPolicyCheckRequest]) -> bool` | required by audit, 2 positional, bare result |
+| `DataPlanePolicy.check_with_engine(request: DataPolicyEngineCheckRequest, policy_engine: ToolHandler \| None=None, cancellation: Cancellation \| None=None) -> DataPolicyEngineCheckResponse` | `DataPolicy.check(source_tool: str, target_tool: str, engine: Callable \| None = None, *, cancellation: Cancellation \| None = None, **options: Unpack[types.DataPolicyEngineCheckRequest]) -> types.DataPolicyEngineCheckResponse` | merged, functions, no wrappers, required by audit, 2 positional |
 | `DataPlanePolicy.close() -> None` | `DataPolicy.close() -> None` | renamed class |
 | `DataPlanePolicy.describe(request: DataPolicyDescribeRequest) -> DataPolicyDescribeResponse` | `DataPolicy.describe() -> types.DataPolicyDescribeResponse` | no request object |
 | `DataPlanePolicy.handle_id() -> str` | — | removed: plumbing |
 | `DataPlanePolicy.normalize_callback_result(request: DataPolicyNormalizeCallbackResultRequest) -> PolicyDecision` | — | internal |
-| `DataPlanePolicy.payload_length(request: DataPolicyPayloadLengthRequest) -> DataPolicyPayloadLengthResponse` | `DataPolicy.payload_length(**options: Unpack[types.DataPolicyPayloadLengthRequest]) -> int` | no request object, bare result |
-| `DataPlanePolicy.sanitize(request: DataPolicySanitizeRequest) -> DataPolicySanitizeResponse` | `DataPolicy.sanitize(**options: Unpack[types.DataPolicySanitizeRequest]) -> str` | no request object, bare result |
-| `DataPlanePolicy.sanitize_nested(request: DataPolicySanitizeNestedRequest) -> DataPolicySanitizeNestedResponse` | `DataPolicy.sanitize_nested(**options: Unpack[types.DataPolicySanitizeNestedRequest]) -> Any` | no request object, bare result |
-| `DataPlanePolicy.sanitize_with_engine(request: DataPolicyEngineSanitizeRequest, policy_engine: ToolHandler \| None=None, cancellation: Cancellation \| None=None) -> DataPolicyEngineSanitizeResponse` | `DataPolicy.sanitize(engine: Callable \| None = None, *, cancellation: Cancellation \| None = None, **options: Unpack[types.DataPolicyEngineSanitizeRequest]) -> str` | merged, functions, no wrappers, no request object, bare result |
-| `DataPlanePolicy.unmask_with_engine(request: DataPolicyEngineUnmaskRequest, policy_engine: ToolHandler \| None=None, cancellation: Cancellation \| None=None) -> DataPolicyEngineUnmaskResponse` | `DataPolicy.unmask(masker: Masker, engine: Callable \| None = None, *, cancellation: Cancellation \| None = None, **options: Unpack[types.DataPolicyEngineUnmaskRequest]) -> Any` | merged, functions, no wrappers, 1 positional, bare result |
+| `DataPlanePolicy.payload_length(request: DataPolicyPayloadLengthRequest) -> DataPolicyPayloadLengthResponse` | `DataPolicy.payload_length(payload: str) -> int` | required by audit, 1 positional, bare result |
+| `DataPlanePolicy.sanitize(request: DataPolicySanitizeRequest) -> DataPolicySanitizeResponse` | `DataPolicy.sanitize(payload: str) -> str` | required by audit, 1 positional, bare result |
+| `DataPlanePolicy.sanitize_nested(request: DataPolicySanitizeNestedRequest) -> DataPolicySanitizeNestedResponse` | `DataPolicy.sanitize_nested(value: Any, **options: Unpack[types.DataPolicySanitizeNestedRequest]) -> Any` | required by audit, 1 positional, bare result |
+| `DataPlanePolicy.sanitize_with_engine(request: DataPolicyEngineSanitizeRequest, policy_engine: ToolHandler \| None=None, cancellation: Cancellation \| None=None) -> DataPolicyEngineSanitizeResponse` | `DataPolicy.sanitize(payload: str, engine: Callable \| None = None, *, cancellation: Cancellation \| None = None, **options: Unpack[types.DataPolicyEngineSanitizeRequest]) -> str` | merged, functions, no wrappers, required by audit, 1 positional, bare result |
+| `DataPlanePolicy.unmask_with_engine(request: DataPolicyEngineUnmaskRequest, policy_engine: ToolHandler \| None=None, cancellation: Cancellation \| None=None) -> DataPolicyEngineUnmaskResponse` | `DataPolicy.unmask(masker: SecretMasker, engine: Callable \| None = None, *, cancellation: Cancellation \| None = None, **options: Unpack[types.DataPolicyEngineUnmaskRequest]) -> Any` | merged, functions, no wrappers, 1 positional, bare result |
 | `DataPlanePolicy.with_engine(engine: ToolHandler) -> DataPlanePolicy` | — | removed: pass `engine=` to the method |
 
 ### `DecisionsClient` → `Decisions`
@@ -454,7 +455,7 @@ holds no state and the method is called on the class (rule 17);
 |---|---|---|
 | `DecisionsClient.__init__(client: IshClient, options: DecisionsClientOptions) -> None` | — | removed: no state, so its methods are static (rule 17) |
 | `DecisionsClient.close() -> None` | — | removed: a static class holds nothing to close |
-| `DecisionsClient.decide(request: ModelDecideRequest) -> ModelDecideResponse` | `Decisions.decide(input: str, questions: list[types.DecisionQuestion], **options: Unpack[types.ModelDecideRequest]) -> types.ModelDecideResponse` | 2 positional, static |
+| `DecisionsClient.decide(request: ModelDecideRequest) -> ModelDecideResponse` | `Decisions.decide(text: str, questions: list[types.DecisionQuestion], **options: Unpack[types.ModelDecideRequest]) -> types.ModelDecideResponse` | 2 positional, static |
 | `DecisionsClient.handle_id() -> str` | — | removed: plumbing |
 
 ### `DocumentIndex`
@@ -499,8 +500,8 @@ holds no state and the method is called on the class (rule 17);
 | `DurableWorkflow.reject(request: WorkflowRejectRequest) -> None` | `Workflow.reject(snapshot_id: str, **options: Unpack[types.WorkflowRejectRequest]) -> None` | 1 positional |
 | `DurableWorkflow.retry_policy(request: WorkflowRetryPolicyRequest) -> WorkflowRetryPolicyResponse` | `Workflow.retry_policy(**options: Unpack[types.WorkflowRetryPolicyRequest]) -> types.WorkflowRetryPolicyResponse` | no request object |
 | `DurableWorkflow.run_graph(request: WorkflowGraphRunRequest, handlers: dict[str, ToolHandler], fallback: ToolHandler \| None=None, cancellation: Cancellation \| None=None) -> WorkflowGraphRunResponse` | `Workflow.run_graph(graph: types.WorkflowGraph, initial_state: Any, fallback: Callable \| None = None, *, cancellation: Cancellation \| None = None, **options: Unpack[types.WorkflowGraphRunRequest]) -> types.WorkflowGraphRunResponse` | node functions come from the graph, functions, no wrappers, 2 positional |
-| `DurableWorkflow.run_host_step(request: WorkflowCallbackStepRunRequest, handler: ToolHandler, cancellation: Cancellation \| None=None) -> WorkflowCallbackStepRunResponse` | `Workflow.run_host_step(step_name: str, step_key: str, function: Callable, *, cancellation: Cancellation \| None = None, **options: Unpack[types.WorkflowCallbackStepRunRequest]) -> types.WorkflowCallbackStepRunResponse` | functions, no wrappers, 2 positional |
-| `DurableWorkflow.run_step(request: WorkflowRunStepRequest, cancellation: Cancellation \| None=None) -> WorkflowRunStepResponse` | `Workflow.run_step(operation: str, *, cancellation: Cancellation \| None = None, **options: Unpack[types.WorkflowRunStepRequest]) -> types.WorkflowRunStepResponse` | 1 positional |
+| `DurableWorkflow.run_host_step(request: WorkflowCallbackStepRunRequest, handler: ToolHandler, cancellation: Cancellation \| None=None) -> WorkflowCallbackStepRunResponse` | `Workflow.run_step(step_name: str, step_key: str, function: Callable, *, cancellation: Cancellation \| None = None, **options: Unpack[types.WorkflowCallbackStepRunRequest]) -> types.WorkflowCallbackStepRunResponse` | renamed (review, 6.9), functions, no wrappers, 2 positional |
+| `DurableWorkflow.run_step(request: WorkflowRunStepRequest, cancellation: Cancellation \| None=None) -> WorkflowRunStepResponse` | — | internal |
 | `DurableWorkflow.step_key(request: WorkflowStepKeyRequest) -> WorkflowStepKeyResponse` | `Workflow.step_key(step_name: str, **options: Unpack[types.WorkflowStepKeyRequest]) -> str` | 1 positional, bare result |
 | `DurableWorkflow.steps(request: PersistenceWorkflowStepsRequest) -> PersistenceWorkflowStepsResponse` | `Workflow.steps() -> types.PersistenceWorkflowStepsResponse` | no request object |
 | `DurableWorkflow.validate_graph(request: WorkflowGraphValidateRequest) -> WorkflowGraphValidateResponse` | `Workflow.validate_graph(**options: Unpack[types.WorkflowGraphValidateRequest]) -> types.WorkflowGraphValidateResponse` | no request object |
@@ -510,28 +511,28 @@ holds no state and the method is called on the class (rule 17);
 | Before (0.1.8) | After (proposed) | Change |
 |---|---|---|
 | `EvaluationClient.__init__(client: IshClient) -> None` | — | removed: no state, so its methods are static (rule 17) |
-| `EvaluationClient.aggregate(request: EvalAggregateRequest) -> EvalAggregateResponse` | `Evaluation.aggregate(**options: Unpack[types.EvalAggregateRequest]) -> types.EvalAggregateResponse` | no request object, static |
+| `EvaluationClient.aggregate(request: EvalAggregateRequest) -> EvalAggregateResponse` | `Evaluation.aggregate(results: list[Any]) -> types.EvalAggregateResponse` | required by audit, 1 positional, static |
 | `EvaluationClient.aggregate_by_tag(request: EvalAggregateByTagRequest) -> EvalAggregateByTagResponse` | `Evaluation.aggregate_by_tag(artifact: types.EvalArtifact) -> types.EvalAggregateByTagResponse` | 1 positional, static |
-| `EvaluationClient.assert_case(request: EvalAssertRequest) -> EvalAssertResponse` | `Evaluation.assert_case(**options: Unpack[types.EvalAssertRequest]) -> types.EvalAssertResponse` | no request object, static |
+| `EvaluationClient.assert_case(request: EvalAssertRequest) -> EvalAssertResponse` | `Evaluation.assert_case(content: str, **options: Unpack[types.EvalAssertRequest]) -> types.EvalAssertResponse` | required by audit, 1 positional, static |
 | `EvaluationClient.build_suite(request: EvalSuiteRequest) -> EvalSuiteResponse` | `Evaluation.build_suite(cases: list[types.EvalArtifactCase], **options: Unpack[types.EvalSuiteRequest]) -> types.EvalSuiteResponse` | 1 positional, static |
-| `EvaluationClient.case_id(request: EvalCaseIdRequest) -> EvalCaseIdResponse` | `Evaluation.case_id(**options: Unpack[types.EvalCaseIdRequest]) -> str` | no request object, static, bare result |
-| `EvaluationClient.claim_run(request: EvalRunClaimRequest) -> EvalRunClaimResponse` | `Evaluation.claim_run(run_id: str, **options: Unpack[types.EvalRunClaimRequest]) -> types.EvalRunClaimResponse` | 1 positional, static |
+| `EvaluationClient.case_id(request: EvalCaseIdRequest) -> EvalCaseIdResponse` | `Evaluation.case_id(input: str, **options: Unpack[types.EvalCaseIdRequest]) -> str` | required by audit, 1 positional, static, bare result |
+| `EvaluationClient.claim_run(request: EvalRunClaimRequest) -> EvalRunClaimResponse` | — | internal |
 | `EvaluationClient.close() -> None` | — | removed: a static class holds nothing to close |
-| `EvaluationClient.diff(request: EvalDiffRequest) -> EvalDiffResponse` | `Evaluation.diff(**options: Unpack[types.EvalDiffRequest]) -> types.EvalDiffResponse` | no request object, static |
-| `EvaluationClient.evaluate_case(request: EvalCaseRequest) -> EvalCaseResponse` | `Evaluation.evaluate_case(**options: Unpack[types.EvalCaseRequest]) -> types.EvalCaseResponse` | no request object, static |
-| `EvaluationClient.finish_run(request: EvalRunFinishRequest) -> EvalRunFinishResponse` | `Evaluation.finish_run(**options: Unpack[types.EvalRunFinishRequest]) -> types.EvalRunFinishResponse` | no request object, static |
+| `EvaluationClient.diff(request: EvalDiffRequest) -> EvalDiffResponse` | `Evaluation.diff(before_cases: list[Any], after_cases: list[Any], **options: Unpack[types.EvalDiffRequest]) -> types.EvalDiffResponse` | required by audit, 2 positional, static |
+| `EvaluationClient.evaluate_case(request: EvalCaseRequest) -> EvalCaseResponse` | `Evaluation.evaluate_case(case: Any, agent_result: Any, **options: Unpack[types.EvalCaseRequest]) -> types.EvalCaseResponse` | required by audit, 2 positional, static |
+| `EvaluationClient.finish_run(request: EvalRunFinishRequest) -> EvalRunFinishResponse` | `Evaluation.finish_run(run: Run, **options: Unpack[types.EvalRunFinishRequest]) -> types.EvalRunFinishResponse` | required by audit, 1 positional, static |
 | `EvaluationClient.format_scoreboard(request: EvalFormatScoreboardRequest) -> EvalFormatScoreboardResponse` | `Evaluation.scoreboard_text(suite: Any) -> str` | renamed (`_text` / no `to_`), 1 positional, static, bare result |
-| `EvaluationClient.get_run(request: EvalRunGetRequest) -> EvalRunGetResponse` | `Evaluation.run(run_id: str) -> types.EvalArtifact \| None` | renamed (no `get_`), 1 positional, static, bare result |
+| `EvaluationClient.get_run(request: EvalRunGetRequest) -> EvalRunGetResponse` | `Evaluation.load_run(run_id: str) -> types.EvalArtifact \| None` | renamed (review, 6.9), 1 positional, static, bare result |
 | `EvaluationClient.handle_id() -> str` | — | removed: plumbing |
-| `EvaluationClient.list_runs(request: EvalRunListRequest) -> EvalRunListResponse` | `Evaluation.list_runs(**options: Unpack[types.EvalRunListRequest]) -> list[types.EvalRunSummary]` | no request object, static, bare result |
+| `EvaluationClient.list_runs(request: EvalRunListRequest) -> EvalRunListResponse` | `Evaluation.runs(**options: Unpack[types.EvalRunListRequest]) -> list[types.EvalRunSummary]` | renamed (review, 6.9), no request object, static, bare result |
 | `EvaluationClient.normalize_concurrency(request: EvalNormalizeConcurrencyRequest) -> EvalNormalizeConcurrencyResponse` | — | internal |
 | `EvaluationClient.parse_jsonl(request: EvalParseJsonlRequest) -> EvalParseJsonlResponse` | `Evaluation.parse_jsonl(text: str) -> list[types.JsonlCase]` | 1 positional, static, bare result |
 | `EvaluationClient.prepare_run(request: EvalRunPrepareRequest) -> EvalRunPrepareResponse` | `Evaluation.prepare_run(cases: list[types.EvalCase], **options: Unpack[types.EvalRunPrepareRequest]) -> types.EvalRunPrepareResponse` | 1 positional, static |
 | `EvaluationClient.quality_gate(request: EvalQualityGateRequest) -> EvalQualityGateResponse` | `Evaluation.quality_gate(artifact: types.EvalArtifact, policy: Any) -> types.EvalQualityGateResponse` | 2 positional, static |
-| `EvaluationClient.record_run_case(request: EvalRunRecordCaseRequest) -> EvalRunRecordCaseResponse` | `Evaluation.record_run_case(**options: Unpack[types.EvalRunRecordCaseRequest]) -> types.EvalRunRecordCaseResponse` | no request object, static |
-| `EvaluationClient.release_run_claim(request: EvalRunReleaseRequest) -> EvalRunReleaseResponse` | `Evaluation.release_run_claim(run_id: str) -> types.EvalRunReleaseResponse` | 1 positional, static |
+| `EvaluationClient.record_run_case(request: EvalRunRecordCaseRequest) -> EvalRunRecordCaseResponse` | `Evaluation.record_run_case(agent_result: Any, **options: Unpack[types.EvalRunRecordCaseRequest]) -> types.EvalRunRecordCaseResponse` | required by audit, 1 positional, static |
+| `EvaluationClient.release_run_claim(request: EvalRunReleaseRequest) -> EvalRunReleaseResponse` | — | internal |
 | `EvaluationClient.replay_artifact(request: EvalReplayArtifactRequest) -> EvalReplayArtifactResponse` | `Evaluation.replay_artifact(artifact: types.EvalArtifact, **options: Unpack[types.EvalReplayArtifactRequest]) -> types.EvalReplayArtifactResponse` | 1 positional, static |
-| `EvaluationClient.save_claimed_run(request: EvalRunSaveClaimedRequest) -> EvalRunSaveClaimedResponse` | `Evaluation.save_claimed_run(run_id: str, artifact: types.EvalArtifact, **options: Unpack[types.EvalRunSaveClaimedRequest]) -> types.EvalRunSaveClaimedResponse` | 2 positional, static |
+| `EvaluationClient.save_claimed_run(request: EvalRunSaveClaimedRequest) -> EvalRunSaveClaimedResponse` | — | internal |
 | `EvaluationClient.save_run(request: EvalRunSaveRequest) -> EvalRunSaveResponse` | `Evaluation.save_run(run_id: str, artifact: types.EvalArtifact, **options: Unpack[types.EvalRunSaveRequest]) -> types.EvalRunSaveResponse` | 2 positional, static |
 | `EvaluationClient.validate_cases(request: EvalValidateCasesRequest) -> EvalValidateCasesResponse` | `Evaluation.validate_cases(cases: list[Any]) -> list[types.EvalArtifactCase]` | 1 positional, static, bare result |
 
@@ -541,7 +542,7 @@ holds no state and the method is called on the class (rule 17);
 |---|---|---|
 | `EventBus.create(client: IshClient, request: EventsCreateRequest) -> EventBus` | `EventBus(**options: Unpack[types.EventsCreateRequest])` | constructor |
 | `EventBus.attach(client: IshClient, handle: str) -> EventBus` | `EventBus.attach(handle: str) -> EventBus` | constructor |
-| `EventBus.agent_tools(request: EventsAgentToolsRequest) -> EventsAgentToolsResponse` | `Agent(events=)` | internal: pass the object to `Agent` |
+| `EventBus.agent_tools(request: EventsAgentToolsRequest) -> EventsAgentToolsResponse` | `Agent(event_bus=)` | internal: pass the object to `Agent` |
 | `EventBus.callback_plan(request: EventsCallbackPlanRequest) -> EventsCallbackPlanResponse` | `EventBus.callback_plan(topic: str) -> list[types.CallbackPlan]` | 1 positional, bare result |
 | `EventBus.clear_delivery_failures(request: EventsClearFailuresRequest) -> None` | — | internal |
 | `EventBus.clear_history(request: EventsClearHistoryRequest) -> None` | `EventBus.clear_history() -> None` | no request object |
@@ -549,19 +550,19 @@ holds no state and the method is called on the class (rule 17);
 | `EventBus.delivery_failures(request: EventsFailuresRequest) -> EventsFailuresResponse` | `EventBus.delivery_failures() -> list[Any]` | no request object, bare result |
 | `EventBus.handle_id() -> str` | — | removed: plumbing |
 | `EventBus.history(request: EventsHistoryRequest) -> EventsHistoryResponse` | `EventBus.history() -> list[types.BusEvent]` | no request object, bare result |
-| `EventBus.inbox(request: EventsInboxRequest) -> EventsInboxResponse` | `EventBus.inbox(**options: Unpack[types.EventsInboxRequest]) -> list[types.BusEvent]` | no request object, bare result |
-| `EventBus.matches_topic(request: EventsMatchesTopicRequest) -> EventsMatchesTopicResponse` | `EventBus.matches_topic(**options: Unpack[types.EventsMatchesTopicRequest]) -> bool` | no request object, bare result |
-| `EventBus.poll(request: EventsPollRequest, cancellation: Cancellation \| None=None) -> EventsPollResponse` | `EventBus.poll(*, cancellation: Cancellation \| None = None, **options: Unpack[types.EventsPollRequest]) -> types.EventsPollResponse` | no request object |
-| `EventBus.publish(request: EventsPublishRequest) -> EventsPublishResponse` | `EventBus.publish(**options: Unpack[types.EventsPublishRequest]) -> types.EventsPublishResponse` | no request object |
+| `EventBus.inbox(request: EventsInboxRequest) -> EventsInboxResponse` | `EventBus.inbox(agent: str, **options: Unpack[types.EventsInboxRequest]) -> list[types.BusEvent]` | required by audit, 1 positional, bare result |
+| `EventBus.matches_topic(request: EventsMatchesTopicRequest) -> EventsMatchesTopicResponse` | `EventBus.matches_topic(topic: str, pattern: str) -> bool` | required by audit, 2 positional, bare result |
+| `EventBus.poll(request: EventsPollRequest, cancellation: Cancellation \| None=None) -> EventsPollResponse` | `EventBus.poll(subscription: str, *, cancellation: Cancellation \| None = None, **options: Unpack[types.EventsPollRequest]) -> types.EventsPollResponse` | required by audit, 1 positional |
+| `EventBus.publish(request: EventsPublishRequest) -> EventsPublishResponse` | `EventBus.publish(topic: str, **options: Unpack[types.EventsPublishRequest]) -> types.EventsPublishResponse` | required by audit, 1 positional |
 | `EventBus.publish_batch(request: EventsPublishBatchRequest) -> EventsPublishBatchResponse` | `EventBus.publish_batch(events: list[types.EventDraft], **options: Unpack[types.EventsPublishBatchRequest]) -> types.EventsPublishBatchResponse` | 1 positional |
 | `EventBus.record_callback_failure(request: EventsCallbackFailureRequest) -> None` | — | internal |
 | `EventBus.record_failure(request: EventsRecordFailureRequest) -> None` | `EventBus.record_failure(failure: Any) -> None` | 1 positional |
 | `EventBus.register_callback(request: EventsCallbackRegisterRequest) -> EventsCallbackRegisterResponse` | `EventBus.register_callback(callback_id: str, **options: Unpack[types.EventsCallbackRegisterRequest]) -> str` | 1 positional, bare result |
-| `EventBus.run_tool(request: EventsToolActionRequest) -> EventsToolActionResponse` | `EventBus.run_tool(name: str, **options: Unpack[types.EventsToolActionRequest]) -> types.EventsToolActionResponse` | 1 positional |
+| `EventBus.run_tool(request: EventsToolActionRequest) -> EventsToolActionResponse` | — | internal |
 | `EventBus.subscribe(request: EventsSubscribeRequest) -> EventsSubscribeResponse` | `EventBus.subscribe(**options: Unpack[types.EventsSubscribeRequest]) -> str \| None` | no request object, bare result |
 | `EventBus.topic_grammar() -> TopicGrammar \| None` | `EventBus.topic_grammar() -> types.TopicGrammar \| None` | unchanged |
 | `EventBus.unregister_callback(request: EventsCallbackUnregisterRequest) -> EventsCallbackUnregisterResponse` | `EventBus.unregister_callback(registration_id: str) -> bool` | 1 positional, bare result |
-| `EventBus.unsubscribe(request: EventsUnsubscribeRequest) -> EventsUnsubscribeResponse` | `EventBus.unsubscribe(**options: Unpack[types.EventsUnsubscribeRequest]) -> bool` | no request object, bare result |
+| `EventBus.unsubscribe(request: EventsUnsubscribeRequest) -> EventsUnsubscribeResponse` | `EventBus.unsubscribe(subscription: str) -> bool` | required by audit, 1 positional, bare result |
 
 ### `GuardrailChecker` → `Guardrail`
 
@@ -598,13 +599,13 @@ holds no state and the method is called on the class (rule 17);
 |---|---|---|
 | `McpClient.create(client: IshClient, request: McpTransportStartRequest) -> McpClient` | `McpClient(**options: Unpack[types.McpTransportStartRequest])` | constructor |
 | `McpClient.attach(client: IshClient, handle: str) -> McpClient` | `McpClient.attach(handle: str) -> McpClient` | constructor |
-| `McpClient.agent_tools(request: McpTransportAgentToolsRequest, cancellation: Cancellation \| None=None) -> McpTransportAgentToolsResponse` | `Agent(mcp=[...])` | internal: pass the object to `Agent` |
+| `McpClient.agent_tools(request: McpTransportAgentToolsRequest, cancellation: Cancellation \| None=None) -> McpTransportAgentToolsResponse` | `Agent(mcp_clients=[...])` | internal: pass the object to `Agent` |
 | `McpClient.call_tool(request: McpTransportCallToolRequest) -> McpTransportCallToolResponse` | `McpClient.call_tool(name: str, **options: Unpack[types.McpTransportCallToolRequest]) -> str` | 1 positional, bare result |
 | `McpClient.close() -> None` | `McpClient.close() -> None` | unchanged |
 | `McpClient.get_prompt(request: McpTransportGetPromptRequest) -> McpTransportGetPromptResponse` | `McpClient.prompt(name: str, **options: Unpack[types.McpTransportGetPromptRequest]) -> Any` | renamed (no `get_`), 1 positional, bare result |
 | `McpClient.handle_id() -> str` | — | removed: plumbing |
-| `McpClient.list_prompts(request: McpTransportListPromptsRequest) -> McpTransportListPromptsResponse` | `McpClient.list_prompts() -> list[Any]` | no request object, bare result |
-| `McpClient.list_resources(request: McpTransportListResourcesRequest) -> McpTransportListResourcesResponse` | `McpClient.list_resources() -> list[Any]` | no request object, bare result |
+| `McpClient.list_prompts(request: McpTransportListPromptsRequest) -> McpTransportListPromptsResponse` | `McpClient.prompts() -> list[Any]` | renamed (review, 6.9), no request object, bare result |
+| `McpClient.list_resources(request: McpTransportListResourcesRequest) -> McpTransportListResourcesResponse` | `McpClient.resources() -> list[Any]` | renamed (review, 6.9), no request object, bare result |
 | `McpClient.list_tools(request: McpTransportListToolsRequest) -> McpTransportListToolsResponse` | `McpClient.tools() -> list[Any]` | renamed (rule 24), no request object, bare result |
 | `McpClient.notify(request: McpTransportNotifyRequest, cancellation: Cancellation \| None=None) -> None` | `McpClient.notify(method: str, *, cancellation: Cancellation \| None = None, **options: Unpack[types.McpTransportNotifyRequest]) -> None` | 1 positional |
 | `McpClient.read_resource(request: McpTransportReadResourceRequest) -> McpTransportReadResourceResponse` | `McpClient.read_resource(uri: str) -> Any` | 1 positional, bare result |
@@ -660,7 +661,7 @@ holds no state and the method is called on the class (rule 17);
 | `MetricsInterceptor.handle_id() -> str` | — | removed: plumbing |
 | `MetricsInterceptor.observer(request: MetricsObserverRequest) -> MetricsObserverResponse` | `Metrics.observer(**options: Unpack[types.MetricsObserverRequest]) -> types.LifecycleObserver` | no request object, bare result |
 | `MetricsInterceptor.on_lifecycle(request: MetricsOnLifecycleRequest) -> None` | `Metrics.on_lifecycle(request: Any) -> None` | 1 positional |
-| `MetricsInterceptor.record_call(request: MetricsRecordCallRequest) -> None` | `Metrics.record_call(**options: Unpack[types.MetricsRecordCallRequest]) -> None` | no request object |
+| `MetricsInterceptor.record_call(request: MetricsRecordCallRequest) -> None` | `Metrics.record_call(entity_type: str, **options: Unpack[types.MetricsRecordCallRequest]) -> None` | required by audit, 1 positional |
 | `MetricsInterceptor.record_error(request: MetricsRecordErrorRequest) -> None` | `Metrics.record_error() -> None` | no request object |
 | `MetricsInterceptor.snapshot(request: MetricsSnapshotRequest) -> MetricsSnapshotResponse` | `Metrics.snapshot() -> types.MetricsSnapshotResponse` | no request object |
 
@@ -678,25 +679,25 @@ holds no state and the method is called on the class (rule 17);
 | `ModelProviders.openai_responses(request: ModelConfigRequest) -> ModelConfigResponse` | — | internal (helper facade) |
 | `ModelProviders.resolve(request: ModelConfigRequest) -> ModelConfigResponse` | — | internal (helper facade) |
 
-### `OTelInterceptor` → `Otel`
+### `OTelInterceptor` → `OtelExporter`
 
 | Before (0.1.8) | After (proposed) | Change |
 |---|---|---|
-| `OTelInterceptor.create(client: IshClient, request: OtelExporterCreateRequest) -> OTelInterceptor` | `Otel(**options: Unpack[types.OtelExporterCreateRequest])` | constructor |
-| `OTelInterceptor.attach(client: IshClient, handle: str) -> OTelInterceptor` | `Otel.attach(handle: str) -> Otel` | constructor |
-| `OTelInterceptor.close() -> None` | `Otel.close() -> None` | renamed class |
-| `OTelInterceptor.describe(request: OtelExporterDescribeRequest) -> OtelExporterDescribeResponse` | `Otel.describe() -> types.OtelExporterDescribeResponse` | no request object |
-| `OTelInterceptor.disabled() -> bool \| None` | `Otel.disabled() -> bool \| None` | renamed class |
-| `OTelInterceptor.endpoint() -> str \| None` | `Otel.endpoint() -> str \| None` | renamed class |
-| `OTelInterceptor.export_to_memory() -> bool \| None` | `Otel.export_to_memory() -> bool \| None` | renamed class |
-| `OTelInterceptor.exported_spans(request: OtelExporterSpansRequest) -> OtelExporterSpansResponse` | `Otel.exported_spans() -> types.OtelExporterSpansResponse` | no request object |
-| `OTelInterceptor.genai() -> bool \| None` | `Otel.genai() -> bool \| None` | renamed class |
+| `OTelInterceptor.create(client: IshClient, request: OtelExporterCreateRequest) -> OTelInterceptor` | `OtelExporter(**options: Unpack[types.OtelExporterCreateRequest])` | constructor |
+| `OTelInterceptor.attach(client: IshClient, handle: str) -> OTelInterceptor` | `OtelExporter.attach(handle: str) -> OtelExporter` | constructor |
+| `OTelInterceptor.close() -> None` | `OtelExporter.close() -> None` | renamed class |
+| `OTelInterceptor.describe(request: OtelExporterDescribeRequest) -> OtelExporterDescribeResponse` | `OtelExporter.describe() -> types.OtelExporterDescribeResponse` | no request object |
+| `OTelInterceptor.disabled() -> bool \| None` | `OtelExporter.disabled() -> bool \| None` | renamed class |
+| `OTelInterceptor.endpoint() -> str \| None` | `OtelExporter.endpoint() -> str \| None` | renamed class |
+| `OTelInterceptor.export_to_memory() -> bool \| None` | `OtelExporter.export_to_memory() -> bool \| None` | renamed class |
+| `OTelInterceptor.exported_spans(request: OtelExporterSpansRequest) -> OtelExporterSpansResponse` | `OtelExporter.exported_spans() -> types.OtelExporterSpansResponse` | no request object |
+| `OTelInterceptor.genai() -> bool \| None` | `OtelExporter.genai_enabled() -> bool \| None` | renamed (review, 6.9) |
 | `OTelInterceptor.handle_id() -> str` | — | removed: plumbing |
-| `OTelInterceptor.observer(request: OtelExporterObserverRequest) -> OtelExporterObserverResponse` | `Otel.observer(**options: Unpack[types.OtelExporterObserverRequest]) -> types.LifecycleObserver` | no request object, bare result |
-| `OTelInterceptor.on_lifecycle(request: OtelExporterOnLifecycleRequest) -> None` | `Otel.on_lifecycle(request: Any) -> None` | 1 positional |
-| `OTelInterceptor.preset() -> str \| None` | `Otel.preset() -> str \| None` | renamed class |
-| `OTelInterceptor.service_name() -> str \| None` | `Otel.service_name() -> str \| None` | renamed class |
-| `OTelInterceptor.trace_export_data() -> str \| None` | `Otel.trace_export_data() -> str \| None` | renamed class |
+| `OTelInterceptor.observer(request: OtelExporterObserverRequest) -> OtelExporterObserverResponse` | `OtelExporter.observer(**options: Unpack[types.OtelExporterObserverRequest]) -> types.LifecycleObserver` | no request object, bare result |
+| `OTelInterceptor.on_lifecycle(request: OtelExporterOnLifecycleRequest) -> None` | `OtelExporter.on_lifecycle(request: Any) -> None` | 1 positional |
+| `OTelInterceptor.preset() -> str \| None` | `OtelExporter.preset() -> str \| None` | renamed class |
+| `OTelInterceptor.service_name() -> str \| None` | `OtelExporter.service_name() -> str \| None` | renamed class |
+| `OTelInterceptor.trace_export_data() -> str \| None` | `OtelExporter.trace_export_data() -> str \| None` | renamed class |
 
 ### `ObjectTable`
 
@@ -706,13 +707,13 @@ holds no state and the method is called on the class (rule 17);
 | `ObjectTable.attach(client: IshClient, handle: str) -> ObjectTable` | `ObjectTable.attach(handle: str) -> ObjectTable` | constructor |
 | `ObjectTable.clear(request: DataObjectClearRequest) -> None` | `ObjectTable.clear() -> None` | no request object |
 | `ObjectTable.close() -> None` | `ObjectTable.close() -> None` | unchanged |
-| `ObjectTable.contains(request: DataObjectContainsRequest) -> DataObjectContainsResponse` | `ObjectTable.contains(reference: str) -> bool` | 1 positional, bare result |
+| `ObjectTable.contains(request: DataObjectContainsRequest) -> DataObjectContainsResponse` | `ObjectTable.has(reference: str) -> bool` | renamed (review, 6.9), 1 positional, bare result |
 | `ObjectTable.delete(request: DataObjectDeleteRequest) -> DataObjectDeleteResponse` | `ObjectTable.delete(reference: str) -> bool` | 1 positional, bare result |
 | `ObjectTable.get(request: DataObjectGetRequest) -> DataObjectGetResponse` | `ObjectTable.get(reference: str) -> types.DataObjectGetResponse` | 1 positional |
-| `ObjectTable.get_string(request: DataObjectGetStrRequest) -> DataObjectGetStrResponse` | `ObjectTable.string(reference: str) -> str \| None` | renamed (no `get_`), 1 positional, bare result |
+| `ObjectTable.get_string(request: DataObjectGetStrRequest) -> DataObjectGetStrResponse` | `ObjectTable.text(reference: str) -> str \| None` | renamed (review, 6.9), 1 positional, bare result |
 | `ObjectTable.handle_id() -> str` | — | removed: plumbing |
-| `ObjectTable.len(request: DataObjectLenRequest) -> DataObjectLenResponse` | `ObjectTable.len() -> int` | no request object, bare result |
-| `ObjectTable.store(request: DataObjectStoreRequest) -> DataObjectStoreResponse` | `ObjectTable.store(**options: Unpack[types.DataObjectStoreRequest]) -> str` | no request object, bare result |
+| `ObjectTable.len(request: DataObjectLenRequest) -> DataObjectLenResponse` | `ObjectTable.count() -> int` | renamed (review, 6.9), no request object, bare result |
+| `ObjectTable.store(request: DataObjectStoreRequest) -> DataObjectStoreResponse` | `ObjectTable.store(text: str, **options: Unpack[types.DataObjectStoreRequest]) -> str` | required by audit, 1 positional, bare result |
 
 ### `PermissionsManager` → `Permissions`
 
@@ -721,10 +722,10 @@ holds no state and the method is called on the class (rule 17);
 | `PermissionsManager.create(client: IshClient, request: PermissionsCreateRequest) -> PermissionsManager` | `Permissions(**options: Unpack[types.PermissionsCreateRequest])` | constructor |
 | `PermissionsManager.attach(client: IshClient, handle: str) -> PermissionsManager` | `Permissions.attach(handle: str) -> Permissions` | constructor |
 | `PermissionsManager.check_file_tool(request: PermissionsCheckFileToolRequest) -> PermissionsCheckFileToolResponse` | `Permissions.check_file_tool(tool_name: str, path: str) -> bool \| None` | 2 positional, bare result |
-| `PermissionsManager.check_tool_call(request: PermissionsCheckToolCallRequest) -> PermissionsCheckToolCallResponse` | `Permissions.check_tool_call(**options: Unpack[types.PermissionsCheckToolCallRequest]) -> types.PermissionsCheckToolCallResponse` | no request object |
+| `PermissionsManager.check_tool_call(request: PermissionsCheckToolCallRequest) -> PermissionsCheckToolCallResponse` | `Permissions.check_tool_call(tool_name: str, input_payload: Any) -> types.PermissionsCheckToolCallResponse` | required by audit, 2 positional |
 | `PermissionsManager.close() -> None` | `Permissions.close() -> None` | renamed class |
 | `PermissionsManager.describe(request: PermissionsDescribeRequest) -> PermissionsDescribeResponse` | `Permissions.describe() -> types.PermissionsDescribeResponse` | no request object |
-| `PermissionsManager.explain(request: PermissionsCheckRequest) -> PermissionsCheckResponse` | `Permissions.explain(**options: Unpack[types.PermissionsCheckRequest]) -> types.PermissionsCheckResponse` | no request object |
+| `PermissionsManager.explain(request: PermissionsCheckRequest) -> PermissionsCheckResponse` | `Permissions.check(path: str, **options: Unpack[types.PermissionsCheckRequest]) -> types.PermissionsCheckResponse` | renamed (review, 6.9), required by audit, 1 positional |
 | `PermissionsManager.explain_file_tool(request: PermissionsExplainFileToolRequest) -> PermissionsExplainFileToolResponse` | `Permissions.explain_file_tool(tool_name: str, path: str) -> Any \| None` | 2 positional, bare result |
 | `PermissionsManager.handle_id() -> str` | — | removed: plumbing |
 
@@ -744,38 +745,38 @@ holds no state and the method is called on the class (rule 17);
 | `PersistenceStore.diagnostics(request: PersistenceTelemetryRequest) -> PersistenceTelemetryResponse` | `Persistence.diagnostics(action: types.TelemetryAction, **options: Unpack[types.PersistenceTelemetryRequest]) -> types.PersistenceTelemetryResponse` | 1 positional |
 | `PersistenceStore.finish_resume(request: PersistenceSnapshotFinishResumeRequest) -> PersistenceSnapshotFinishResumeResponse` | — | internal |
 | `PersistenceStore.finish_side_effect(request: PersistenceSideEffectFinishRequest) -> None` | `Persistence.finish_side_effect(intent_id: str, **options: Unpack[types.PersistenceSideEffectFinishRequest]) -> None` | 1 positional |
-| `PersistenceStore.finish_trace(request: PersistenceTraceFinishRequest) -> None` | `Persistence.finish_trace(**options: Unpack[types.PersistenceTraceFinishRequest]) -> None` | no request object |
+| `PersistenceStore.finish_trace(request: PersistenceTraceFinishRequest) -> None` | `Persistence.finish_trace(trace_id: str, **options: Unpack[types.PersistenceTraceFinishRequest]) -> None` | required by audit, 1 positional |
 | `PersistenceStore.flush(request: PersistenceFlushRequest) -> PersistenceFlushResponse` | `Persistence.flush() -> int` | no request object, bare result |
 | `PersistenceStore.get_commit_latency_percentiles(request: PersistenceTelemetryRequest) -> PersistenceTelemetryResponse` | — | internal |
-| `PersistenceStore.get_intent(request: PersistenceIntentGetRequest) -> PersistenceIntentGetResponse` | `Persistence.intent(**options: Unpack[types.PersistenceIntentGetRequest]) -> types.StoredSideEffectIntent \| None` | renamed (no `get_`), no request object, bare result |
-| `PersistenceStore.get_intent_by_idempotency_key(request: PersistenceIntentGetByKeyRequest) -> PersistenceIntentGetByKeyResponse` | `Persistence.intent_by_idempotency_key(**options: Unpack[types.PersistenceIntentGetByKeyRequest]) -> types.StoredSideEffectIntent \| None` | renamed (no `get_`), no request object, bare result |
+| `PersistenceStore.get_intent(request: PersistenceIntentGetRequest) -> PersistenceIntentGetResponse` | `Persistence.intent(intent_id: str) -> types.StoredSideEffectIntent \| None` | renamed (no `get_`), required by audit, 1 positional, bare result |
+| `PersistenceStore.get_intent_by_idempotency_key(request: PersistenceIntentGetByKeyRequest) -> PersistenceIntentGetByKeyResponse` | `Persistence.intent_by_idempotency_key(idempotency_key: str) -> types.StoredSideEffectIntent \| None` | renamed (no `get_`), required by audit, 1 positional, bare result |
 | `PersistenceStore.get_resume_claim(request: PersistenceSnapshotGetResumeClaimRequest) -> PersistenceSnapshotGetResumeClaimResponse` | `Persistence.resume_claim(snapshot_id: str) -> types.ResumeClaim \| None` | renamed (no `get_`), 1 positional, bare result |
 | `PersistenceStore.get_ring_buffer_stats(request: PersistenceRingBufferStatsRequest) -> PersistenceRingBufferStatsResponse` | — | internal |
-| `PersistenceStore.get_session_messages(request: PersistenceSessionGetMessagesRequest) -> PersistenceSessionGetMessagesResponse` | `Persistence.session_messages(**options: Unpack[types.PersistenceSessionGetMessagesRequest]) -> list[types.StoredMessage]` | renamed (no `get_`), no request object, bare result |
+| `PersistenceStore.get_session_messages(request: PersistenceSessionGetMessagesRequest) -> PersistenceSessionGetMessagesResponse` | `Persistence.session_messages(session_id: str) -> list[types.StoredMessage]` | renamed (no `get_`), required by audit, 1 positional, bare result |
 | `PersistenceStore.get_snapshot(request: PersistenceSnapshotGetRequest) -> PersistenceSnapshotGetResponse` | `Persistence.snapshot(snapshot_id: str) -> types.PersistenceSnapshotGetResponse` | renamed (no `get_`), 1 positional |
-| `PersistenceStore.get_step(request: PersistenceStepGetRequest) -> PersistenceStepGetResponse` | `Persistence.step(**options: Unpack[types.PersistenceStepGetRequest]) -> types.StepRecord \| None` | renamed (no `get_`), no request object, bare result |
+| `PersistenceStore.get_step(request: PersistenceStepGetRequest) -> PersistenceStepGetResponse` | `Persistence.step(snapshot_id: str) -> types.StepRecord \| None` | renamed (no `get_`), required by audit, 1 positional, bare result |
 | `PersistenceStore.get_step_result(request: PersistenceStepResultRequest) -> PersistenceStepResultResponse` | `Persistence.step_result(workflow_id: str, step_name: str, **options: Unpack[types.PersistenceStepResultRequest]) -> types.StepResultRecord \| None` | renamed (no `get_`), 2 positional, bare result |
-| `PersistenceStore.get_workflow_steps(request: PersistenceWorkflowStepsRequest) -> PersistenceWorkflowStepsResponse` | `Persistence.workflow_steps(**options: Unpack[types.PersistenceWorkflowStepsRequest]) -> types.PersistenceWorkflowStepsResponse` | renamed (no `get_`), no request object |
+| `PersistenceStore.get_workflow_steps(request: PersistenceWorkflowStepsRequest) -> PersistenceWorkflowStepsResponse` | — | internal |
 | `PersistenceStore.handle_id() -> str` | — | removed: plumbing |
-| `PersistenceStore.list_spans(request: PersistenceSpanListRequest) -> PersistenceSpanListResponse` | `Persistence.list_spans(trace_id: str) -> list[types.Span]` | 1 positional, bare result |
-| `PersistenceStore.list_spans_by_trace(request: PersistenceSpanListAllRequest) -> PersistenceSpanListAllResponse` | `Persistence.list_spans_by_trace() -> list[types.TraceSpans]` | no request object, bare result |
-| `PersistenceStore.list_traces(request: PersistenceTraceListRequest) -> PersistenceTraceListResponse` | `Persistence.list_traces(**options: Unpack[types.PersistenceTraceListRequest]) -> list[types.TraceSummary]` | no request object, bare result |
-| `PersistenceStore.list_workflows(request: PersistenceWorkflowListRequest) -> PersistenceWorkflowListResponse` | `Persistence.list_workflows(**options: Unpack[types.PersistenceWorkflowListRequest]) -> list[types.WorkflowSummary]` | no request object, bare result |
-| `PersistenceStore.log_span(request: PersistenceSpanLogRequest) -> None` | `Persistence.log_span(span_id: str, trace_id: str, name: str, **options: Unpack[types.PersistenceSpanLogRequest]) -> None` | 3 positional |
+| `PersistenceStore.list_spans(request: PersistenceSpanListRequest) -> PersistenceSpanListResponse` | `Persistence.spans(trace_id: str) -> list[types.Span]` | renamed (review, 6.9), 1 positional, bare result |
+| `PersistenceStore.list_spans_by_trace(request: PersistenceSpanListAllRequest) -> PersistenceSpanListAllResponse` | `Persistence.spans_by_trace() -> list[types.TraceSpans]` | renamed (review, 6.9), no request object, bare result |
+| `PersistenceStore.list_traces(request: PersistenceTraceListRequest) -> PersistenceTraceListResponse` | `Persistence.traces(**options: Unpack[types.PersistenceTraceListRequest]) -> list[types.TraceSummary]` | renamed (review, 6.9), no request object, bare result |
+| `PersistenceStore.list_workflows(request: PersistenceWorkflowListRequest) -> PersistenceWorkflowListResponse` | `Persistence.workflows(**options: Unpack[types.PersistenceWorkflowListRequest]) -> list[types.WorkflowSummary]` | renamed (review, 6.9), no request object, bare result |
+| `PersistenceStore.log_span(request: PersistenceSpanLogRequest) -> None` | `Persistence.save_span(span_id: str, trace_id: str, name: str, **options: Unpack[types.PersistenceSpanLogRequest]) -> None` | renamed (review, 6.9), 3 positional |
 | `PersistenceStore.prepare_side_effect(request: PersistenceSideEffectPrepareRequest) -> PersistenceSideEffectPrepareResponse` | `Persistence.prepare_side_effect(intent: Any) -> types.PersistenceSideEffectPrepareResponse` | 1 positional |
 | `PersistenceStore.reconcile_resume(request: PersistenceSnapshotReconcileResumeRequest) -> PersistenceSnapshotReconcileResumeResponse` | — | internal |
 | `PersistenceStore.record_commit_latency(request: PersistenceTelemetryRequest) -> None` | — | internal |
-| `PersistenceStore.record_diagnostic(request: PersistenceTelemetryRequest) -> None` | `Persistence.record_diagnostic(action: types.TelemetryAction, **options: Unpack[types.PersistenceTelemetryRequest]) -> None` | 1 positional |
+| `PersistenceStore.record_diagnostic(request: PersistenceTelemetryRequest) -> None` | `Persistence.save_diagnostic(action: types.TelemetryAction, **options: Unpack[types.PersistenceTelemetryRequest]) -> None` | renamed (review, 6.9), 1 positional |
 | `PersistenceStore.resolve_side_effect_status(request: PersistenceSideEffectResolveStatusRequest) -> PersistenceSideEffectResolveStatusResponse` | — | internal |
 | `PersistenceStore.save_intent(request: PersistenceIntentSaveRequest) -> PersistenceIntentSaveResponse` | `Persistence.save_intent(intent: types.SideEffectIntent) -> int` | 1 positional, bare result |
-| `PersistenceStore.save_session_message(request: PersistenceSessionSaveMessageRequest) -> None` | `Persistence.save_session_message(**options: Unpack[types.PersistenceSessionSaveMessageRequest]) -> None` | no request object |
-| `PersistenceStore.save_snapshot(request: PersistenceSnapshotSaveRequest) -> None` | `Persistence.save_snapshot(**options: Unpack[types.PersistenceSnapshotSaveRequest]) -> None` | no request object |
+| `PersistenceStore.save_session_message(request: PersistenceSessionSaveMessageRequest) -> None` | `Persistence.save_session_message(session_id: str, **options: Unpack[types.PersistenceSessionSaveMessageRequest]) -> None` | required by audit, 1 positional |
+| `PersistenceStore.save_snapshot(request: PersistenceSnapshotSaveRequest) -> None` | `Persistence.save_snapshot(snapshot_id: str, payload: Any, **options: Unpack[types.PersistenceSnapshotSaveRequest]) -> None` | required by audit, 2 positional |
 | `PersistenceStore.save_snapshot_claimed(request: PersistenceSnapshotSaveClaimedRequest) -> PersistenceSnapshotSaveClaimedResponse` | — | internal |
-| `PersistenceStore.save_step(request: PersistenceStepSaveRequest) -> PersistenceStepSaveResponse` | `Persistence.save_step(**options: Unpack[types.PersistenceStepSaveRequest]) -> str` | no request object, bare result |
+| `PersistenceStore.save_step(request: PersistenceStepSaveRequest) -> PersistenceStepSaveResponse` | `Persistence.save_step(workflow_id: str, step_name: str, **options: Unpack[types.PersistenceStepSaveRequest]) -> str` | required by audit, 2 positional, bare result |
 | `PersistenceStore.set_diagnostic_capacity(request: PersistenceTelemetryRequest) -> None` | — | internal |
-| `PersistenceStore.start_trace(request: PersistenceTraceStartRequest) -> None` | `Persistence.start_trace(**options: Unpack[types.PersistenceTraceStartRequest]) -> None` | no request object |
-| `PersistenceStore.update_intent_status(request: PersistenceIntentUpdateRequest) -> PersistenceIntentUpdateResponse` | `Persistence.update_intent_status(**options: Unpack[types.PersistenceIntentUpdateRequest]) -> int` | no request object, bare result |
-| `PersistenceStore.wal_mode(request: PersistenceInfoRequest) -> PersistenceInfoResponse` | `Persistence.wal_mode() -> types.WalMode` | no request object, bare result |
+| `PersistenceStore.start_trace(request: PersistenceTraceStartRequest) -> None` | `Persistence.start_trace(trace_id: str, **options: Unpack[types.PersistenceTraceStartRequest]) -> None` | required by audit, 1 positional |
+| `PersistenceStore.update_intent_status(request: PersistenceIntentUpdateRequest) -> PersistenceIntentUpdateResponse` | `Persistence.update_intent_status(intent_id: str, status: types.SideEffectStatus, **options: Unpack[types.PersistenceIntentUpdateRequest]) -> int` | required by audit, 2 positional, bare result |
+| `PersistenceStore.wal_mode(request: PersistenceInfoRequest) -> PersistenceInfoResponse` | `Persistence.journal_mode() -> types.WalMode` | renamed (review, 6.9), no request object, bare result |
 
 ### `Plan`
 
@@ -864,9 +865,9 @@ holds no state and the method is called on the class (rule 17);
 | `Sandbox.close() -> None` | `Sandbox.close() -> None` | unchanged |
 | `Sandbox.delete(request: SandboxDeleteRequest) -> SandboxDeleteResponse` | `Sandbox.delete(path: str, **options: Unpack[types.SandboxDeleteRequest]) -> str` | 1 positional, bare result |
 | `Sandbox.edit_file(request: SandboxEditFileRequest) -> SandboxEditFileResponse` | `Sandbox.edit_file(path: str, target: str, **options: Unpack[types.SandboxEditFileRequest]) -> str` | 2 positional, bare result |
-| `Sandbox.evaluate_expression(request: SandboxEvalExpressionRequest) -> SandboxEvalExpressionResponse` | `Sandbox.evaluate_expression(code: str) -> str` | 1 positional, bare result |
+| `Sandbox.evaluate_expression(request: SandboxEvalExpressionRequest) -> SandboxEvalExpressionResponse` | — | internal |
 | `Sandbox.execute(request: SandboxExecuteRequest, cancellation: Cancellation \| None=None) -> SandboxExecuteResponse` | `Sandbox.execute(command: str, *, cancellation: Cancellation \| None = None, **options: Unpack[types.SandboxExecuteRequest]) -> str` | 1 positional, bare result |
-| `Sandbox.execute_process(request: SandboxProcessExecuteRequest) -> ProcessExecution` | `Sandbox.execute_process(command: str, **options: Unpack[types.SandboxProcessExecuteRequest]) -> types.ProcessExecution` | 1 positional |
+| `Sandbox.execute_process(request: SandboxProcessExecuteRequest) -> ProcessExecution` | — | internal |
 | `Sandbox.format_process_output(request: SandboxProcessFormatRequest) -> SandboxProcessFormatResponse` | `Sandbox.process_output_text(**options: Unpack[types.SandboxProcessFormatRequest]) -> types.SandboxProcessFormatResponse` | renamed (`_text` / no `to_`), no request object |
 | `Sandbox.glob(request: SandboxGlobRequest) -> SandboxGlobResponse` | `Sandbox.glob(**options: Unpack[types.SandboxGlobRequest]) -> str` | no request object, bare result |
 | `Sandbox.grep(request: SandboxGrepRequest) -> SandboxGrepResponse` | `Sandbox.grep(query: str, **options: Unpack[types.SandboxGrepRequest]) -> str` | 1 positional, bare result |
@@ -877,7 +878,7 @@ holds no state and the method is called on the class (rule 17);
 | `Sandbox.read_file(request: SandboxReadFileRequest) -> SandboxReadFileResponse` | `Sandbox.read_file(path: str, **options: Unpack[types.SandboxReadFileRequest]) -> str` | 1 positional, bare result |
 | `Sandbox.resolve(request: SandboxResolveRequest) -> SandboxResolveResponse` | `Sandbox.resolve(path: str) -> str` | 1 positional, bare result |
 | `Sandbox.root_dir() -> str \| None` | `Sandbox.root_dir() -> str \| None` | unchanged |
-| `Sandbox.run_wasi_module(request: SandboxWasmExecuteRequest) -> SandboxWasmExecuteResponse` | `Sandbox.run_wasi_module(module_b64: str, **options: Unpack[types.SandboxWasmExecuteRequest]) -> types.SandboxWasmExecuteResponse` | 1 positional |
+| `Sandbox.run_wasi_module(request: SandboxWasmExecuteRequest) -> SandboxWasmExecuteResponse` | `Sandbox.run_wasi_module(module: bytes, **options: Unpack[types.SandboxWasmExecuteRequest]) -> types.SandboxWasmExecuteResponse` | 1 positional |
 | `Sandbox.write_file(request: SandboxWriteFileRequest) -> SandboxWriteFileResponse` | `Sandbox.write_file(path: str, **options: Unpack[types.SandboxWriteFileRequest]) -> str` | 1 positional, bare result |
 
 ### `Scratchpad`
@@ -887,7 +888,7 @@ holds no state and the method is called on the class (rule 17);
 | `Scratchpad.create(client: IshClient, request: ScratchpadCreateRequest) -> Scratchpad` | `Scratchpad(**options: Unpack[types.ScratchpadCreateRequest])` | constructor |
 | `Scratchpad.attach(client: IshClient, handle: str) -> Scratchpad` | `Scratchpad.attach(handle: str) -> Scratchpad` | constructor |
 | `Scratchpad.close() -> None` | `Scratchpad.close() -> None` | unchanged |
-| `Scratchpad.export(request: ScratchpadExportRequest) -> ScratchpadExportResponse` | `Scratchpad.export() -> types.ScratchpadExportResponse` | no request object |
+| `Scratchpad.export(request: ScratchpadExportRequest) -> ScratchpadExportResponse` | `Scratchpad.entries() -> types.ScratchpadExportResponse` | renamed (review, 6.9), no request object |
 | `Scratchpad.get(request: ScratchpadGetRequest) -> ScratchpadGetResponse` | `Scratchpad.get(key: str) -> types.ScratchpadGetResponse` | 1 positional |
 | `Scratchpad.handle_id() -> str` | — | removed: plumbing |
 | `Scratchpad.merge(request: ScratchpadMergeRequest) -> ScratchpadMergeResponse` | `Scratchpad.merge(entries: Any, **options: Unpack[types.ScratchpadMergeRequest]) -> types.ScratchpadMergeResponse` | 1 positional |
@@ -903,28 +904,28 @@ holds no state and the method is called on the class (rule 17);
 | `SecretMasker.attach(client: IshClient, handle: str) -> SecretMasker` | `SecretMasker.attach(handle: str) -> SecretMasker` | constructor |
 | `SecretMasker.close() -> None` | `SecretMasker.close() -> None` | unchanged |
 | `SecretMasker.handle_id() -> str` | — | removed: plumbing |
-| `SecretMasker.has_token(request: SecurityMaskerHasRequest) -> SecurityMaskerHasResponse` | `SecretMasker.has_token(**options: Unpack[types.SecurityMaskerHasRequest]) -> bool` | no request object, bare result |
+| `SecretMasker.has_token(request: SecurityMaskerHasRequest) -> SecurityMaskerHasResponse` | `SecretMasker.has_token(token: str) -> bool` | required by audit, 1 positional, bare result |
 | `SecretMasker.info(request: SecurityMaskerInfoRequest) -> SecurityMaskerInfoResponse` | `SecretMasker.info() -> types.SecurityMaskerInfoResponse` | no request object |
-| `SecretMasker.is_valid_token(request: SecurityMaskerValidRequest) -> SecurityMaskerValidResponse` | `SecretMasker.is_valid_token(**options: Unpack[types.SecurityMaskerValidRequest]) -> bool` | no request object, bare result |
-| `SecretMasker.mask(request: SecurityMaskerMaskRequest) -> SecurityMaskerMaskResponse` | `SecretMasker.mask(**options: Unpack[types.SecurityMaskerMaskRequest]) -> str` | no request object, bare result |
-| `SecretMasker.register(request: SecurityMaskerRegisterRequest) -> SecurityMaskerRegisterResponse` | `SecretMasker.register(**options: Unpack[types.SecurityMaskerRegisterRequest]) -> str` | no request object, bare result |
-| `SecretMasker.register_capability(request: SecurityMaskerRegisterCapabilityRequest) -> SecurityMaskerRegisterCapabilityResponse` | `SecretMasker.register_capability(**options: Unpack[types.SecurityMaskerRegisterCapabilityRequest]) -> str` | no request object, bare result |
-| `SecretMasker.resolve_secret_reference(request: SecurityMaskerResolveRequest) -> SecurityMaskerResolveResponse` | `SecretMasker.resolve_secret_reference(**options: Unpack[types.SecurityMaskerResolveRequest]) -> str` | no request object, bare result |
-| `SecretMasker.revoke_token(request: SecurityMaskerRevokeRequest) -> SecurityMaskerRevokeResponse` | `SecretMasker.revoke_token(**options: Unpack[types.SecurityMaskerRevokeRequest]) -> bool` | no request object, bare result |
-| `SecretMasker.unmask_nested(request: SecurityMaskerUnmaskNestedRequest) -> Any` | `SecretMasker.unmask_nested(**options: Unpack[types.SecurityMaskerUnmaskNestedRequest]) -> Any` | no request object |
-| `SecretMasker.unmask_nested_host(request: SecurityMaskerUnmaskNestedHostRequest) -> SecurityMaskerUnmaskNestedHostResponse` | `SecretMasker.unmask_nested_host(**options: Unpack[types.SecurityMaskerUnmaskNestedHostRequest]) -> types.SecurityMaskerUnmaskNestedHostResponse` | no request object |
-| `SecretMasker.unmask_text(request: SecurityMaskerUnmaskRequest) -> SecurityMaskerUnmaskResponse` | `SecretMasker.unmask_text(**options: Unpack[types.SecurityMaskerUnmaskRequest]) -> str` | no request object, bare result |
+| `SecretMasker.is_valid_token(request: SecurityMaskerValidRequest) -> SecurityMaskerValidResponse` | `SecretMasker.is_valid_token(token: str) -> bool` | required by audit, 1 positional, bare result |
+| `SecretMasker.mask(request: SecurityMaskerMaskRequest) -> SecurityMaskerMaskResponse` | `SecretMasker.mask(text: str, **options: Unpack[types.SecurityMaskerMaskRequest]) -> str` | required by audit, 1 positional, bare result |
+| `SecretMasker.register(request: SecurityMaskerRegisterRequest) -> SecurityMaskerRegisterResponse` | `SecretMasker.register(secret: str, **options: Unpack[types.SecurityMaskerRegisterRequest]) -> str` | required by audit, 1 positional, bare result |
+| `SecretMasker.register_capability(request: SecurityMaskerRegisterCapabilityRequest) -> SecurityMaskerRegisterCapabilityResponse` | `SecretMasker.register_capability(secret: str, **options: Unpack[types.SecurityMaskerRegisterCapabilityRequest]) -> str` | required by audit, 1 positional, bare result |
+| `SecretMasker.resolve_secret_reference(request: SecurityMaskerResolveRequest) -> SecurityMaskerResolveResponse` | `SecretMasker.resolve_reference(token: str, **options: Unpack[types.SecurityMaskerResolveRequest]) -> str` | renamed (review, 6.9), required by audit, 1 positional, bare result |
+| `SecretMasker.revoke_token(request: SecurityMaskerRevokeRequest) -> SecurityMaskerRevokeResponse` | `SecretMasker.revoke_token(token: str) -> bool` | required by audit, 1 positional, bare result |
+| `SecretMasker.unmask_nested(request: SecurityMaskerUnmaskNestedRequest) -> Any` | `SecretMasker.unmask_nested(value: Any, **options: Unpack[types.SecurityMaskerUnmaskNestedRequest]) -> Any` | required by audit, 1 positional |
+| `SecretMasker.unmask_nested_host(request: SecurityMaskerUnmaskNestedHostRequest) -> SecurityMaskerUnmaskNestedHostResponse` | — | internal |
+| `SecretMasker.unmask_text(request: SecurityMaskerUnmaskRequest) -> SecurityMaskerUnmaskResponse` | `SecretMasker.unmask_text(text: str, **options: Unpack[types.SecurityMaskerUnmaskRequest]) -> str` | required by audit, 1 positional, bare result |
 
 ### `SecurityClient` → `Security`
 
 | Before (0.1.8) | After (proposed) | Change |
 |---|---|---|
 | `SecurityClient.__init__(client: IshClient) -> None` | — | removed: no state, so its methods are static (rule 17) |
-| `SecurityClient.check_domain(request: SecurityCheckDomainRequest) -> SecurityCheckDomainResponse` | `Security.check_domain(**options: Unpack[types.SecurityCheckDomainRequest]) -> bool` | no request object, static, bare result |
+| `SecurityClient.check_domain(request: SecurityCheckDomainRequest) -> SecurityCheckDomainResponse` | `Security.check_domain(url: str, allowed_domains: list[str], **options: Unpack[types.SecurityCheckDomainRequest]) -> bool` | required by audit, 2 positional, static, bare result |
 | `SecurityClient.close() -> None` | — | removed: a static class holds nothing to close |
-| `SecurityClient.find_forged_secret(request: SecurityFindForgedSecretRequest) -> SecurityFindForgedSecretResponse` | `Security.find_forged_secret(**options: Unpack[types.SecurityFindForgedSecretRequest]) -> str \| None` | no request object, static, bare result |
+| `SecurityClient.find_forged_secret(request: SecurityFindForgedSecretRequest) -> SecurityFindForgedSecretResponse` | `Security.find_forged_secret(value: Any, **options: Unpack[types.SecurityFindForgedSecretRequest]) -> str \| None` | required by audit, 1 positional, static, bare result |
 | `SecurityClient.handle_id() -> str` | — | removed: plumbing |
-| `SecurityClient.sanitize(request: SecuritySanitizeRequest) -> SecuritySanitizeResponse` | `Security.sanitize(**options: Unpack[types.SecuritySanitizeRequest]) -> str` | no request object, static, bare result |
+| `SecurityClient.sanitize(request: SecuritySanitizeRequest) -> SecuritySanitizeResponse` | `Security.sanitize(payload: str, **options: Unpack[types.SecuritySanitizeRequest]) -> str` | required by audit, 1 positional, static, bare result |
 
 ### `SkillCatalog` → `Skills`
 
@@ -936,23 +937,23 @@ holds no state and the method is called on the class (rule 17);
 | `SkillCatalog.activate_stateless(request: SkillsActivateStatelessRequest) -> SkillsActivateStatelessResponse` | `Skills.activate_stateless(name: str, active_skills: list[str], **options: Unpack[types.SkillsActivateStatelessRequest]) -> types.SkillsActivateStatelessResponse` | 2 positional |
 | `SkillCatalog.activation_transition(request: SkillsActivationTransitionRequest) -> SkillsActivationTransitionResponse` | `Skills.activation_transition(active_skills: list[str], skill_name: str, **options: Unpack[types.SkillsActivationTransitionRequest]) -> types.SkillsActivationTransitionResponse` | 2 positional |
 | `SkillCatalog.active_skills(request: SkillsActiveRequest) -> SkillsActiveResponse` | `Skills.active_skills() -> list[str]` | no request object, bare result |
-| `SkillCatalog.add_search_path(request: SkillsAddSearchPathRequest) -> SkillLoadResult` | `Skills.add_search_path(**options: Unpack[types.SkillsAddSearchPathRequest]) -> types.SkillLoadResult` | no request object |
+| `SkillCatalog.add_search_path(request: SkillsAddSearchPathRequest) -> SkillLoadResult` | `Skills.add_search_path(path: str) -> types.SkillLoadResult` | required by audit, 1 positional |
 | `SkillCatalog.agent_tools(request: SkillsAgentToolsRequest) -> SkillsAgentToolsResponse` | `Agent(skills=)` | internal: pass the object to `Agent` |
-| `SkillCatalog.attach_prompt(request: SkillsAttachPromptRequest) -> SkillsAttachPromptResponse` | `Skills.attach_prompt(**options: Unpack[types.SkillsAttachPromptRequest]) -> str` | no request object, bare result |
+| `SkillCatalog.attach_prompt(request: SkillsAttachPromptRequest) -> SkillsAttachPromptResponse` | `Skills.attach_prompt(prompt: str, catalog_prompt: str) -> str` | required by audit, 2 positional, bare result |
 | `SkillCatalog.bind_tool(request: SkillsBindToolRequest) -> SkillsBindToolResponse` | `Skills.bind_tool(tool: Any, skill_name: str) -> types.SkillBinding` | 2 positional, bare result |
 | `SkillCatalog.close() -> None` | `Skills.close() -> None` | renamed class |
 | `SkillCatalog.deactivate(request: SkillsDeactivateRequest) -> SkillsDeactivateResponse` | `Skills.deactivate(name: str) -> list[str]` | 1 positional, bare result |
-| `SkillCatalog.format_activation(request: SkillsActivationFormatRequest) -> SkillsActivationFormatResponse` | `Skills.activation_text(**options: Unpack[types.SkillsActivationFormatRequest]) -> types.SkillsActivationFormatResponse` | renamed (`_text` / no `to_`), no request object |
+| `SkillCatalog.format_activation(request: SkillsActivationFormatRequest) -> SkillsActivationFormatResponse` | `Skills.activation_text(name: str, content: str, **options: Unpack[types.SkillsActivationFormatRequest]) -> types.SkillsActivationFormatResponse` | renamed (`_text` / no `to_`), required by audit, 2 positional |
 | `SkillCatalog.get(request: SkillsGetRequest) -> SkillsGetResponse` | `Skills.get(name: str, **options: Unpack[types.SkillsGetRequest]) -> types.SkillsGetResponse` | 1 positional |
 | `SkillCatalog.get_catalog_prompt(request: SkillsPromptRequest) -> SkillsPromptResponse` | `Skills.prompt_text(**options: Unpack[types.SkillsPromptRequest]) -> str` | renamed (`_text` / no `to_`), no request object, bare result |
 | `SkillCatalog.handle_id() -> str` | — | removed: plumbing |
 | `SkillCatalog.list(request: SkillsListRequest) -> SkillsListResponse` | `Skills.list(**options: Unpack[types.SkillsListRequest]) -> types.SkillsListResponse` | no request object |
-| `SkillCatalog.list_files(request: SkillsListFilesRequest) -> SkillsListFilesResponse` | `Skills.list_files(**options: Unpack[types.SkillsListFilesRequest]) -> types.SkillsListFilesResponse` | no request object |
-| `SkillCatalog.parse_markdown(request: SkillsParseMarkdownRequest) -> SkillsParseMarkdownResponse` | `Skills.parse_markdown(**options: Unpack[types.SkillsParseMarkdownRequest]) -> types.SkillsParseMarkdownResponse` | no request object |
-| `SkillCatalog.read_reference(request: SkillsReadReferenceRequest) -> SkillsReadReferenceResponse` | `Skills.read_reference(**options: Unpack[types.SkillsReadReferenceRequest]) -> str` | no request object, bare result |
-| `SkillCatalog.register(request: SkillsRegisterRequest) -> None` | `Skills.register(**options: Unpack[types.SkillsRegisterRequest]) -> None` | no request object |
-| `SkillCatalog.remove(request: SkillsRemoveRequest) -> SkillsRemoveResponse` | `Skills.remove(**options: Unpack[types.SkillsRemoveRequest]) -> bool` | no request object, bare result |
-| `SkillCatalog.search(request: SkillsSearchRequest) -> SkillsSearchResponse` | `Skills.search(**options: Unpack[types.SkillsSearchRequest]) -> types.SkillsSearchResponse` | no request object |
+| `SkillCatalog.list_files(request: SkillsListFilesRequest) -> SkillsListFilesResponse` | `Skills.list_files(skill_dir: str, **options: Unpack[types.SkillsListFilesRequest]) -> types.SkillsListFilesResponse` | required by audit, 1 positional |
+| `SkillCatalog.parse_markdown(request: SkillsParseMarkdownRequest) -> SkillsParseMarkdownResponse` | `Skills.parse_markdown(content: str) -> types.SkillsParseMarkdownResponse` | required by audit, 1 positional |
+| `SkillCatalog.read_reference(request: SkillsReadReferenceRequest) -> SkillsReadReferenceResponse` | `Skills.read_reference(skill_dir: str, skill_name: str, relative_path: str) -> str` | required by audit, 3 positional, bare result |
+| `SkillCatalog.register(request: SkillsRegisterRequest) -> None` | `Skills.register(name: str, content: str, **options: Unpack[types.SkillsRegisterRequest]) -> None` | required by audit, 2 positional |
+| `SkillCatalog.remove(request: SkillsRemoveRequest) -> SkillsRemoveResponse` | `Skills.delete(name: str) -> bool` | renamed (review, 6.9), required by audit, 1 positional, bare result |
+| `SkillCatalog.search(request: SkillsSearchRequest) -> SkillsSearchResponse` | `Skills.search(query: str, **options: Unpack[types.SkillsSearchRequest]) -> types.SkillsSearchResponse` | required by audit, 1 positional |
 
 ### `SubagentSupport` (internal)
 
@@ -987,14 +988,14 @@ holds no state and the method is called on the class (rule 17);
 | `TransactionalSideEffect.execute(request: TransactionalSideEffectRunRequest, handler: ToolHandler, status_lookup: ToolHandler \| None=None, cancellation: Cancellation \| None=None) -> Any` | `SideEffect.execute(intent_id: str, step_id: str, idempotency_key: str, tool_name: str, capability_tier: types.SideEffectCapabilityTier, function: Callable, status_lookup: Callable \| None = None, *, cancellation: Cancellation \| None = None, **options: Unpack[types.TransactionalSideEffectRunRequest]) -> Any` | functions, no wrappers, 5 positional |
 | `TransactionalSideEffect.handle_id() -> str` | — | removed: plumbing |
 
-### `WebTools`
+### `WebTools` → `Web`
 
 | Before (0.1.8) | After (proposed) | Change |
 |---|---|---|
 | `WebTools.__init__(client: IshClient) -> None` | — | removed: no state, so its methods are static (rule 17) |
 | `WebTools.agent_tools(request: WebToolsRequest) -> WebToolsResponse` | `Agent(web=True)` | internal: pass the object to `Agent` |
 | `WebTools.close() -> None` | — | removed: a static class holds nothing to close |
-| `WebTools.fetch_page(request: WebFetchPageRequest) -> WebFetchPageResponse` | `WebTools.fetch_page(url: str, **options: Unpack[types.WebFetchPageRequest]) -> str` | 1 positional, static, bare result |
+| `WebTools.fetch_page(request: WebFetchPageRequest) -> WebFetchPageResponse` | `Web.fetch_page(url: str, **options: Unpack[types.WebFetchPageRequest]) -> str` | 1 positional, static, bare result |
 | `WebTools.handle_id() -> str` | — | removed: plumbing |
 
 ### `WorkflowGraphBuilder` → `Graph`
@@ -1003,10 +1004,10 @@ holds no state and the method is called on the class (rule 17);
 |---|---|---|
 | `WorkflowGraphBuilder.create(client: IshClient, request: WorkflowGraphCreateRequest) -> WorkflowGraphBuilder` | `Graph(**options: Unpack[types.WorkflowGraphCreateRequest])` | constructor |
 | `WorkflowGraphBuilder.attach(client: IshClient, handle: str) -> WorkflowGraphBuilder` | `Graph.attach(handle: str) -> Graph` | constructor |
-| `WorkflowGraphBuilder.add_conditional(request: WorkflowGraphAddConditionalRequest) -> WorkflowGraphAddConditionalResponse` | `Graph.add_conditional(from_: str, branches: list[types.ConditionalBranch], default: str) -> int` | 3 positional, bare result |
-| `WorkflowGraphBuilder.add_edge(request: WorkflowGraphAddEdgeRequest) -> WorkflowGraphAddEdgeResponse` | `Graph.add_edge(from_: str, to: str) -> int` | 2 positional, bare result |
+| `WorkflowGraphBuilder.add_conditional(request: WorkflowGraphAddConditionalRequest) -> WorkflowGraphAddConditionalResponse` | `Graph.add_branch(source: str, branches: list[types.ConditionalBranch], default: str) -> int` | renamed (review, 6.9), 3 positional, bare result |
+| `WorkflowGraphBuilder.add_edge(request: WorkflowGraphAddEdgeRequest) -> WorkflowGraphAddEdgeResponse` | `Graph.add_edge(source: str, target: str) -> int` | 2 positional, bare result |
 | `WorkflowGraphBuilder.add_node(request: WorkflowGraphAddNodeRequest) -> WorkflowGraphAddNodeResponse` | `Graph.add_node(node: types.GraphNode) -> types.WorkflowGraphAddNodeResponse` | 1 positional |
-| `WorkflowGraphBuilder.add_parallel(request: WorkflowGraphAddParallelRequest) -> None` | `Graph.add_parallel(from_: str, targets: list[str]) -> None` | 2 positional |
+| `WorkflowGraphBuilder.add_parallel(request: WorkflowGraphAddParallelRequest) -> None` | `Graph.add_parallel(source: str, targets: list[str]) -> None` | 2 positional |
 | `WorkflowGraphBuilder.build(request: WorkflowGraphBuildRequest) -> WorkflowGraphBuildResponse` | `Graph.build() -> types.WorkflowGraphBuildResponse` | no request object |
 | `WorkflowGraphBuilder.close() -> None` | `Graph.close() -> None` | renamed class |
 | `WorkflowGraphBuilder.configure(request: WorkflowGraphConfigureRequest) -> None` | `Graph.configure(**options: Unpack[types.WorkflowGraphConfigureRequest]) -> None` | no request object |
@@ -1026,9 +1027,9 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `a2a_endpoint_unregister` | `A2aRouter.unregister_endpoint` |
 | `a2a_history` | `A2aRouter.history` |
 | `a2a_limits` | `A2aRouter.limits` |
-| `a2a_message_append` | `A2aRouter.append_message` |
-| `a2a_message_create` | `A2aRouter.create_message` |
-| `a2a_message_route` | `A2aRouter.route_message` |
+| `a2a_message_append` | internal |
+| `a2a_message_create` | internal |
+| `a2a_message_route` | internal |
 | `a2a_stats` | `A2aRouter.stats` |
 | `abi_schema` | internal |
 | `abi_validate` | internal |
@@ -1057,7 +1058,7 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `agents_md_load` | `AgentsMd.load` |
 | `agui_event_sse` | `AguiEvent.sse` |
 | `agui_event_validate` | `AguiEvent.validate` |
-| `agui_stream_close` | `AguiStream.close_stream` |
+| `agui_stream_close` | `AguiStream.end` |
 | `agui_stream_create` | `AguiStream(…)` |
 | `agui_stream_emit` | `AguiStream.emit` |
 | `agui_stream_receive` | `AguiStream.receive` |
@@ -1065,7 +1066,7 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `approval_actions_validate` | internal |
 | `approval_resume_begin` | internal |
 | `approval_resume_finish` | internal |
-| `approval_resume_history` | `ApprovalSession.history` |
+| `approval_resume_history` | `ApprovalSession.resume_history` |
 | `approval_resume_inspect` | internal |
 | `approval_resume_persist_reapproval` | internal |
 | `approval_resume_save_progress` | internal |
@@ -1113,7 +1114,7 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `close` | removed: there is no client |
 | `context_agent_tools` | internal |
 | `context_append` | `Context.append` |
-| `context_blackboard_action` | `Context.blackboard_action` |
+| `context_blackboard_action` | internal |
 | `context_check_storage_path` | `Context.check_storage_path` |
 | `context_clear` | `Context.clear` |
 | `context_compact_messages` | internal |
@@ -1134,7 +1135,7 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `context_offload_output` | internal |
 | `context_patch` | `Context.patch` |
 | `context_project` | `Context.project` |
-| `context_prompt` | `Context.prompt` |
+| `context_prompt` | `Context.prompt_text` |
 | `context_prompt_projection` | internal |
 | `context_read_bytes` | `Context.read_bytes` |
 | `context_read_formatted` | `Context.read_text` |
@@ -1145,7 +1146,7 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `context_sections` | `Context.list_sections` |
 | `context_set` | `Context.set` |
 | `context_storage_create` | internal |
-| `context_tool_action` | `Context.tool_action` |
+| `context_tool_action` | internal |
 | `control_plane_start` | `ControlPlaneServer(…)` |
 | `control_plane_status` | `ControlPlaneServer.status` |
 | `control_plane_stop` | `ControlPlaneServer.stop` |
@@ -1154,27 +1155,27 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `cycle_detector_before_tool` | `CycleDetector.before_tool` |
 | `cycle_detector_create` | `CycleDetector(…)` |
 | `cycle_detector_history` | `CycleDetector.history` |
-| `cycle_detector_record` | `CycleDetector.record` |
-| `cycle_detector_record_event` | `CycleDetector.record_event` |
+| `cycle_detector_record` | internal |
+| `cycle_detector_record_event` | `CycleDetector.record` |
 | `data_blob_cache_stats` | `BlobTable.cache_stats` |
-| `data_blob_clear` | `BlobTable.clear` |
+| `data_blob_clear` | internal |
 | `data_blob_clear_cache` | `BlobTable.clear_cache` |
-| `data_blob_contains` | `BlobTable.contains` |
+| `data_blob_contains` | `BlobTable.has` |
 | `data_blob_create` | `BlobTable(…)` |
 | `data_blob_delete` | `BlobTable.delete` |
 | `data_blob_get` | `BlobTable.get` |
-| `data_blob_len` | `BlobTable.len` |
+| `data_blob_len` | `BlobTable.count` |
 | `data_blob_metadata` | `BlobTable.metadata` |
 | `data_blob_path` | `BlobTable.path` |
-| `data_blob_purge` | `BlobTable.purge` |
+| `data_blob_purge` | `BlobTable.clear` |
 | `data_blob_store` | `BlobTable.store` |
 | `data_object_clear` | `ObjectTable.clear` |
-| `data_object_contains` | `ObjectTable.contains` |
+| `data_object_contains` | `ObjectTable.has` |
 | `data_object_create` | `ObjectTable(…)` |
 | `data_object_delete` | `ObjectTable.delete` |
 | `data_object_get` | `ObjectTable.get` |
-| `data_object_get_str` | `ObjectTable.string` |
-| `data_object_len` | `ObjectTable.len` |
+| `data_object_get_str` | `ObjectTable.text` |
+| `data_object_len` | `ObjectTable.count` |
 | `data_object_store` | `ObjectTable.store` |
 | `data_policy_check` | `DataPolicy.check` |
 | `data_policy_create` | `DataPolicy(…)` |
@@ -1202,15 +1203,15 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `eval_parse_jsonl` | `Evaluation.parse_jsonl` |
 | `eval_quality_gate` | `Evaluation.quality_gate` |
 | `eval_replay_artifact` | `Evaluation.replay_artifact` |
-| `eval_run_claim` | `Evaluation.claim_run` |
+| `eval_run_claim` | internal |
 | `eval_run_finish` | `Evaluation.finish_run` |
-| `eval_run_get` | `Evaluation.run` |
-| `eval_run_list` | `Evaluation.list_runs` |
+| `eval_run_get` | `Evaluation.load_run` |
+| `eval_run_list` | `Evaluation.runs` |
 | `eval_run_prepare` | `Evaluation.prepare_run` |
 | `eval_run_record_case` | `Evaluation.record_run_case` |
-| `eval_run_release` | `Evaluation.release_run_claim` |
+| `eval_run_release` | internal |
 | `eval_run_save` | `Evaluation.save_run` |
-| `eval_run_save_claimed` | `Evaluation.save_claimed_run` |
+| `eval_run_save_claimed` | internal |
 | `eval_suite` | `Evaluation.build_suite` |
 | `eval_validate_cases` | `Evaluation.validate_cases` |
 | `events_agent_tools` | internal |
@@ -1242,7 +1243,7 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `events_publish_batch` | `EventBus.publish_batch` |
 | `events_record_failure` | `EventBus.record_failure` |
 | `events_subscribe` | `EventBus.subscribe` |
-| `events_tool_action` | `EventBus.run_tool` |
+| `events_tool_action` | internal |
 | `events_unsubscribe` | `EventBus.unsubscribe` |
 | `guardrail_check` | `Guardrail.check` |
 | `guardrail_check_all` | `Guardrail.check_all` |
@@ -1277,8 +1278,8 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `mcp_transport_call` | `McpClient.call` |
 | `mcp_transport_call_tool` | `McpClient.call_tool` |
 | `mcp_transport_get_prompt` | `McpClient.prompt` |
-| `mcp_transport_list_prompts` | `McpClient.list_prompts` |
-| `mcp_transport_list_resources` | `McpClient.list_resources` |
+| `mcp_transport_list_prompts` | `McpClient.prompts` |
+| `mcp_transport_list_resources` | `McpClient.resources` |
 | `mcp_transport_list_tools` | `McpClient.tools` |
 | `mcp_transport_notify` | `McpClient.notify` |
 | `mcp_transport_read_resource` | `McpClient.read_resource` |
@@ -1313,15 +1314,15 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `open_http_server` | `HttpServer(tools: list[Tool], **options)` |
 | `open_persistence_connector` | `Persistence.connect(storage: Callable, storage_close: Callable \| None = None, **options)` |
 | `otel_build_span` | internal |
-| `otel_exporter_create` | `Otel(…)` |
-| `otel_exporter_describe` | `Otel.describe` |
-| `otel_exporter_observer` | `Otel.observer` |
-| `otel_exporter_on_lifecycle` | `Otel.on_lifecycle` |
-| `otel_exporter_spans` | `Otel.exported_spans` |
+| `otel_exporter_create` | `OtelExporter(…)` |
+| `otel_exporter_describe` | `OtelExporter.describe` |
+| `otel_exporter_observer` | `OtelExporter.observer` |
+| `otel_exporter_on_lifecycle` | `OtelExporter.on_lifecycle` |
+| `otel_exporter_spans` | `OtelExporter.exported_spans` |
 | `otel_hex` | internal |
 | `otel_project` | internal |
 | `output_extract_structured_json` | internal |
-| `permissions_check` | `Permissions.explain` |
+| `permissions_check` | `Permissions.check` |
 | `permissions_check_file_tool` | `Permissions.check_file_tool` |
 | `permissions_check_tool_call` | `Permissions.check_tool_call` |
 | `permissions_create` | `Permissions(…)` |
@@ -1331,7 +1332,7 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `persistence_await_durable_ack` | `Persistence.await_durable_ack` |
 | `persistence_create` | `Persistence(…)` |
 | `persistence_flush` | internal |
-| `persistence_info` | `Persistence.wal_mode` |
+| `persistence_info` | `Persistence.journal_mode` |
 | `persistence_intent_claim_irreversible` | internal |
 | `persistence_intent_get` | `Persistence.intent` |
 | `persistence_intent_get_by_key` | `Persistence.intent_by_idempotency_key` |
@@ -1353,17 +1354,17 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `persistence_snapshot_reconcile_resume` | internal |
 | `persistence_snapshot_save` | `Persistence.save_snapshot` |
 | `persistence_snapshot_save_claimed` | internal |
-| `persistence_span_list` | `Persistence.list_spans` |
-| `persistence_span_list_all` | `Persistence.list_spans_by_trace` |
-| `persistence_span_log` | `Persistence.log_span` |
+| `persistence_span_list` | `Persistence.spans` |
+| `persistence_span_list_all` | `Persistence.spans_by_trace` |
+| `persistence_span_log` | `Persistence.save_span` |
 | `persistence_step_get` | `Persistence.step` |
 | `persistence_step_result` | `Persistence.step_result` |
 | `persistence_step_save` | `Persistence.save_step` |
 | `persistence_telemetry` | internal |
 | `persistence_trace_finish` | `Persistence.finish_trace` |
-| `persistence_trace_list` | `Persistence.list_traces` |
+| `persistence_trace_list` | `Persistence.traces` |
 | `persistence_trace_start` | `Persistence.start_trace` |
-| `persistence_workflow_list` | `Persistence.list_workflows` |
+| `persistence_workflow_list` | `Persistence.workflows` |
 | `persistence_workflow_steps` | `Workflow.steps` |
 | `plan_agent_tools` | internal |
 | `plan_create` | `Plan(…)` |
@@ -1395,7 +1396,7 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `sandbox_glob` | `Sandbox.glob` |
 | `sandbox_grep` | `Sandbox.grep` |
 | `sandbox_ls` | `Sandbox.list` |
-| `sandbox_process_execute` | `Sandbox.execute_process` |
+| `sandbox_process_execute` | internal |
 | `sandbox_process_format` | `Sandbox.process_output_text` |
 | `sandbox_process_options` | `Sandbox.process_options` |
 | `sandbox_read_file` | `Sandbox.read_file` |
@@ -1406,7 +1407,7 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `schema_minify` | internal |
 | `schema_provider_normalize` | internal |
 | `scratchpad_create` | `Scratchpad(…)` |
-| `scratchpad_export` | `Scratchpad.export` |
+| `scratchpad_export` | `Scratchpad.entries` |
 | `scratchpad_get` | `Scratchpad.get` |
 | `scratchpad_merge` | `Scratchpad.merge` |
 | `scratchpad_normalize_entries` | internal |
@@ -1419,11 +1420,11 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `security_masker_mask` | `SecretMasker.mask` |
 | `security_masker_register` | `SecretMasker.register` |
 | `security_masker_register_capability` | `SecretMasker.register_capability` |
-| `security_masker_resolve` | `SecretMasker.resolve_secret_reference` |
+| `security_masker_resolve` | `SecretMasker.resolve_reference` |
 | `security_masker_revoke` | `SecretMasker.revoke_token` |
 | `security_masker_unmask` | `SecretMasker.unmask_text` |
 | `security_masker_unmask_nested` | `SecretMasker.unmask_nested` |
-| `security_masker_unmask_nested_host` | `SecretMasker.unmask_nested_host` |
+| `security_masker_unmask_nested_host` | internal |
 | `security_masker_valid` | `SecretMasker.is_valid_token` |
 | `security_sanitize` | `Security.sanitize` |
 | `server_configure_webhooks` | internal |
@@ -1454,7 +1455,7 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `skills_prompt` | `Skills.prompt_text` |
 | `skills_read_reference` | `Skills.read_reference` |
 | `skills_register` | `Skills.register` |
-| `skills_remove` | `Skills.remove` |
+| `skills_remove` | `Skills.delete` |
 | `skills_search` | `Skills.search` |
 | `sqlite_dsn_parse` | internal |
 | `sqlite_path_is_memory` | internal |
@@ -1480,13 +1481,13 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `trace_context_format` | `Trace.format` |
 | `trace_context_parse` | `Trace.parse` |
 | `trace_context_parse_headers` | `Trace.parse_headers` |
-| `web_fetch_page` | `WebTools.fetch_page` |
+| `web_fetch_page` | `Web.fetch_page` |
 | `web_tools` | internal |
 | `workflow_approve` | `Workflow.approve` |
 | `workflow_callback_step_finish` | internal |
 | `workflow_callback_step_prepare` | internal |
 | `workflow_condition_build` | internal |
-| `workflow_graph_add_conditional` | `Graph.add_conditional` |
+| `workflow_graph_add_conditional` | `Graph.add_branch` |
 | `workflow_graph_add_edge` | `Graph.add_edge` |
 | `workflow_graph_add_node` | `Graph.add_node` |
 | `workflow_graph_add_parallel` | `Graph.add_parallel` |
@@ -1500,7 +1501,7 @@ Where each of the 485 operation and entry methods of `IshClient` goes, now that 
 | `workflow_reconcile_claim` | internal |
 | `workflow_reject` | `Workflow.reject` |
 | `workflow_retry_policy` | `Workflow.retry_policy` |
-| `workflow_run_step` | `Workflow.run_step` |
+| `workflow_run_step` | internal |
 | `workflow_step_cache_key` | internal |
 | `workflow_step_decision` | `Workflow.decide_step` |
 | `workflow_step_input_matches` | internal |
