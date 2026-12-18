@@ -696,7 +696,7 @@ crates, so `publish = false` alone cannot work. Instead the implementation crate
 `ish-models`, `ish-context`, `ish-data-plane`, `ish-storage`, `ish-workflows`, `ish-eval`, `ish-caps`) move into
 `ish-harness` as private modules, with the C ABI behind a `c-abi` feature that builds the native library the other five
 SDKs load; `ish-server` and `ish-cli` become `ish-harness` binaries behind features; `ish-testkit` stays a test-only crate
-with `publish = false`. About 1,300 `pub` items become `pub(crate)`. The steps are phase 6 of
+with `publish = false`. About 1,300 `pub` items become `pub(crate)`. The steps are phase 4 of
 [the implementation path](simple-api-implementation.md).
 
 #### Rule 23: no placeholders
@@ -1050,8 +1050,8 @@ D12, which removes the object short form.
 ## 13. Implementation path
 
 The ordered plan is in [simple-api-implementation.md](simple-api-implementation.md): an acceptance harness built from
-the before/after list and the tour (phase 0), the Rust core (1), the language-neutral description (2), the six emitters
-(3), conformance and acceptance (4), in-repository documentation (5), one published crate (6), the sibling repositories
-(7) and the release (8). It also records one finding the design did not account for: crates.io requires every
-dependency of `ish-harness` to be published, so rule 22 is met by moving the runtime crates into `ish-harness` as private
-modules (phase 6) rather than by `publish = false`.
+the before/after list and the tour (phase 0); ten vertical slices, each taking one rule group through Rust, the
+language-neutral description and all six emitters with its tests, cases and locks in the same pull request (phase 1);
+conformance and acceptance (2); in-repository documentation (3); one published crate (4); the sibling repositories (5)
+and the release (6). It also records one finding the design did not account for: crates.io requires every dependency of
+`ish-harness` to be published, so rule 22 is met by moving the runtime crates into `ish-harness` as private modules.
