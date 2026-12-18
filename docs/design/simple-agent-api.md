@@ -690,11 +690,14 @@ languages keep the two named types.
 
 #### Rule 22: one public crate
 
-Users depend on one Rust crate, `ish-harness`, which is generated like the other five SDKs. The 12 implementation crates
-(`ish-core`, `ish-engine`, `ish-models`, `ish-context`, `ish-data-plane`, `ish-storage`, `ish-workflows`, `ish-eval`,
-`ish-caps`, `ish-server`, `ish-testkit`, `ish-cli`) get `publish = false` (none has it today), and their items are
-`pub(crate)` unless another workspace crate uses them; those stay `pub` and `#[doc(hidden)]`. About 1,300 `pub` items
-leave the documented surface. `ish-server` and `ish-cli` ship as binaries, not libraries.
+Users depend on one Rust crate, `ish-harness`, which is generated like the other five SDKs. crates.io publishes a crate
+only if every dependency is published, and `ish-harness` depends on `ish-core`, which depends on ten implementation
+crates, so `publish = false` alone cannot work. Instead the implementation crates (`ish-core`, `ish-engine`,
+`ish-models`, `ish-context`, `ish-data-plane`, `ish-storage`, `ish-workflows`, `ish-eval`, `ish-caps`) move into
+`ish-harness` as private modules, with the C ABI behind a `c-abi` feature that builds the native library the other five
+SDKs load; `ish-server` and `ish-cli` become `ish-harness` binaries behind features; `ish-testkit` stays a test-only crate
+with `publish = false`. About 1,300 `pub` items become `pub(crate)`. The steps are phase 6 of
+[the implementation path](simple-api-implementation.md).
 
 #### Rule 23: no placeholders
 
@@ -1044,12 +1047,11 @@ stable after it as 0.1.0 was.
 The earlier Q2 (how far renames go) is replaced by D10, and Q7 (detecting the object short form of tool parameters) by
 D12, which removes the object short form.
 
-## 13. Implementation order (after approval)
+## 13. Implementation path
 
-1. Rust: client removal (kernels load the library themselves), `Agent` schema split, alias removal, `model`/`model_config`, `skill_paths`, parameter
-   short form, `x-ish-handle` and `x-ish-host` annotations, required-member audit; unit tests in `ish-core`.
-2. Spec: the rules in `facades.json` and `describe/runtime.json`, the renames, `Tool`/`AsyncTool`/`Subagent`/`AsyncSubagent`;
-   the facade spec gate (`sdks/c/scripts/check_facades.py`) learns the new rules.
-3. Emitters: all rules in all six languages in one change, with generated tests.
-4. Conformance cases, API locks, READMEs, the `sdks/README.md` sections and the new "Tool kinds" row.
-5. Siblings: `ish-examples`, the docs site, `ish-code`, then the `ish-benchmarks` adapters after the 0.1.8 runs.
+The ordered plan is in [simple-api-implementation.md](simple-api-implementation.md): an acceptance harness built from
+the before/after list and the tour (phase 0), the Rust core (1), the language-neutral description (2), the six emitters
+(3), conformance and acceptance (4), in-repository documentation (5), one published crate (6), the sibling repositories
+(7) and the release (8). It also records one finding the design did not account for: crates.io requires every
+dependency of `ish-harness` to be published, so rule 22 is met by moving the runtime crates into `ish-harness` as private
+modules (phase 6) rather than by `publish = false`.
