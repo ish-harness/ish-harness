@@ -8,7 +8,7 @@ only to Go and Rust, so it does not show here.
 Sections 1–4 are written by hand. Sections 5 and 6 are generated from `sdks/generator/describe/api.json` and the Python API
 lock `sdks/generator/api/python.txt`: they cover every facade method and every `IshClient` method of 0.1.8. Async forms
 (`*_async`) and context-manager methods are left out; each `_async` method changes exactly like its blocking twin. The
-internal list (rule 9) is the first cut from section 6.5 and is the owner's to confirm.
+internal list (rule 9) is final (decision D8).
 
 ## Summary
 
@@ -71,7 +71,7 @@ What happens to the 600 methods and constructors of the 55 classes (section 5):
 | `AgentHandlers.lifecycle: LifecycleHandler` | `Agent.on_lifecycle: Callable` |
 | `AgentHandlers.policy_decision: PolicyDecisionHandler` | `Agent.policy: Callable` |
 | `AgentHandlers.tool_stages`, `host_persistence`, `draft_model` | `Agent.on_tool_stage: Callable`, `Agent.persistence_hooks: dict[str, Callable]`, `Agent.draft_model_handler: Callable` |
-| `AgentRunResponse`, `AgentStream`, `StreamEvent` | unchanged, top level (Q16 proposes `RunResult`) |
+| `AgentRunResponse`, `AgentStream`, `StreamEvent` | unchanged, top level (decision D14) |
 | `RemoteAgent(client, RemoteAgentOptions(url=..., ...)).run(...)` | `RemoteAgent(url=None, api_key=None, timeout=None).run(...)` |
 | `IshClient.model_generate(ModelGenerateRequest(...))` | `Model(model="openai:gpt-4o").generate(...)`: a value like `Agent` |
 

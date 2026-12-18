@@ -388,7 +388,7 @@ where the noun alone is clear and does not collide with a common type in any of 
 | `PermissionsManager` | `Permissions` | |
 | `GuardrailChecker` | `Guardrail` | |
 | `DocumentIndex`, `Sandbox`, `EventBus`, `Plan`, `Scratchpad`, `ObjectTable`, `BlobTable`, `BM25Index`, `McpClient`, `McpServer`, … | unchanged | already a noun |
-| `EvaluationClient`, `DecisionsClient`, `SecurityClient` | unchanged | `Evaluation`, `Decisions`, `Security` are too vague; see [Q2](#q2-how-far-should-the-renames-go) |
+| `EvaluationClient`, `DecisionsClient`, `SecurityClient` | `Evaluation`, `Decisions`, `Security` | decided with rule 11 (D10) |
 | `IshClient`, `ClientOptions` | removed (rule 1) | nothing in Rust needs them |
 
 Request and response type names (`ContextSetRequest`, …) stay: they come from the operation names, and rule 4 means users
@@ -409,8 +409,7 @@ A conformance case checks that the two send the same bytes.
 
 Rules 1 to 7 fix the shape of calls. An audit of the surface they produce finds eight kinds of complexity left.
 [simple-api-before-after.md](simple-api-before-after.md) lists every symbol with all fifteen rules applied. Each has a fix below,
-numbered as rules 8 to 15. They are proposals: each is listed again as an open question (Q9 to Q15) and nothing in sections
-3 to 6.4 depends on them.
+numbered as rules 8 to 15. All of them are decided (section 12).
 
 | # | Still complex | How much | Fix |
 |---|---|---|---|
@@ -437,9 +436,9 @@ operations.
 #### Rule 9: an internal tier
 
 Rust already has an `internal` flag on operations (6 of 491 set today). An internal operation is not emitted into the
-public SDK surface; the kernels and the conformance runners still reach it. Candidates, for the owner to confirm:
+public SDK surface; the kernels and the conformance runners still reach it. The final list (decided, D8):
 
-| Kind | Candidates |
+| Kind | Internal |
 |---|---|
 | Helper facades | `SubagentSupport`, `PromptAssembler`, `PromptCache`, `ToolDefinitions`, `ContextOffloader`, `ContextCompactor`, `RunnerRegisters`, `RunnerCheckpointStore`, `ModelProviders` (replaced by `model="provider:name"`), `ProgressiveContext` (replaced by `Agent.context`) |
 | Claim protocols | `AsyncJobStore`: `renew`, `release_claim`, `complete_claimed`, `fail_claimed`, `cancel_claimed`, `update_claimed`, `reconcile`. `PersistenceStore`: `claim_irreversible_intent`, `save_snapshot_claimed`, `claim_resume`, `finish_resume`, `reconcile_resume`, `resolve_side_effect_status`. `DurableWorkflow.reconcile_claim` |
@@ -581,9 +580,9 @@ TypeScript and Java follow the same pattern (`new Tool("get_weather", "…", "ci
 
 What would still not be simple after rules 8 to 15, and is left as it is on purpose:
 
-- **`cancellation` in every tool function** (Q4): kept so long tools can stop.
+- **`cancellation` in every tool function** (D3): kept so long tools can stop.
 - **Multi-member results** (118 methods): they return a named type because they return several things.
-- **`AgentRunResponse`**: a long name for the most-used result. Renaming it (`RunResult`) is Q16.
+- **`AgentRunResponse`**: kept as is (D14); it matches the Rust operation `agent.run`.
 
 ### 6.6 Third pass: no client, no request objects, no empty objects
 
@@ -857,110 +856,36 @@ print `RESULT: PASS`.
 | `Agent` as a handle object: `Agent(client, AgentOptions(...))`, created in Rust with `agent.create`, closed with `close` | Adds `AgentOptions`, a handle kind, a `close` and three generator rules, to save sending a few kilobytes of JSON per run. Its one benefit, failing at construction, is covered by `agent.validate()`. |
 | Python-only shortcuts: tools from function signatures (`@tool`, type hints, docstrings), `async def` detection, keyword arguments in place of the agent value, positional `model` | Each would be a feature of one language. TypeScript and Go cannot read a function's parameter types or names at run time, and the languages that can would derive different schemas from the same function. The goal is one surface. |
 | `Tool(..., async=True)` flag | `async` is a reserved word in Python, C# and Rust. With any name, the function's type is lost in C#, Java, Go and Rust, so a wrong pairing is caught at run time instead of by the compiler. |
-| `Tool.blocking(...)` / `Tool.asynchronous(...)` | Works with no new row, but reads as mechanics rather than intent. Kept as the fallback if the "Tool kinds" row is not accepted ([Q3](#q3-tool-and-asynctool-or-tool-and-toolasynchronous)). |
+| `Tool.blocking(...)` / `Tool.asynchronous(...)` | Works with no new row, but reads as mechanics rather than intent. Rejected (D2) if the "Tool kinds" row is not accepted ([Q3](#q3-tool-and-asynctool-or-tool-and-toolasynchronous)). |
 | `model` as a string-or-`ModelConfig` union | Go and Java cannot express the union without a new row; two members (`model`, `model_config`) are identical everywhere. |
 
-## 12. Open questions for the owner
+## 12. Decisions
 
-### Q1. Remove the client?
+Every question is decided. Nothing is deferred: the whole surface ships in one release, 0.2.0, and is meant to stay as
+stable after it as 0.1.0 was.
 
-It replaces the current rule "the explicit `IshClient` is required everywhere". A client holds nothing in Rust (an id and
-an open/closed flag), every handle is already process-wide, and its one option has an environment variable. What is lost:
-closing a client no longer makes every later call fail with `client_closed`; each object's own `close` still does that
-for the object.
-**Recommendation:** yes. Remove `IshClient` and `ClientOptions` from the public surface in all six SDKs.
+| # | Question | Decision |
+|---|---|---|
+| D1 | Remove the client? | **Yes.** `IshClient` and `ClientOptions` leave all six SDKs; no constructor takes a client (rule 1). |
+| D2 | `Tool` and `AsyncTool`, or `Tool.asynchronous`? | **`Tool` and `AsyncTool`**, with the "Tool kinds" row; in Go, `ish.Tool{..., Async: true}`. |
+| D3 | Tool function signature | **`(arguments, cancellation)`** in all six. |
+| D4 | Single-member results bare (rule 5)? | **Yes**, for all 150 methods. A later member is added as a new method, not to the response. |
+| D5 | `required_order` as public API (rule 4)? | **Yes**, with the required-member audit of rule 20 done in this release (section 6.8). |
+| D6 | Version | **0.2.0**, with all four sibling repositories synced in the same release. |
+| D7 | One place per operation (rule 8)? | **Yes.** The request API (`client.agent_run`, `AgentHandlers`, `HostTool`, …) is not public. |
+| D8 | Internal operations (rule 9)? | **Final as listed**: every row marked internal in the [before/after list](simple-api-before-after.md) (122 class methods, 170 client operations) plus rule 24's `AsyncJobStore`, `HttpServerPolicy`, `BM25Index`. No later review. |
+| D9 | Objects join the agent directly (rule 10)? | **Yes.** `agent_tools()` is not public. |
+| D10 | Naming rules (rule 11)? | **All of rule 11**, including `Evaluation`, `Security`, `Decisions`, `Workflow`. |
+| D11 | Functions without wrappers (rule 12)? | **Yes.** No handler type appears in a public signature. |
+| D12 | Plain values and string tool parameters (rule 13)? | **Yes.** `"city: string, days: integer?"`; full JSON Schema in `schema`. |
+| D13 | Namespaces (rule 15) and short call forms (rule 14)? | **Both.** |
+| D14 | Rename `AgentRunResponse`? | **No.** It keeps its name, matching `agent.run`. |
+| D15 | Optional members as named arguments (rule 16)? | **Yes.** |
+| D16 | Static stateless classes (rule 17), plain values joining directly (rule 18)? | **Yes to both.** |
+| D17 | Rules 19–26? | **All**, including Go 1.26 as the Go SDK's minimum version. |
 
-### Q2. How far should the renames go?
-
-The table in 6.3 renames six facades. The `*Client` facades (`EvaluationClient`, `DecisionsClient`, `SecurityClient`) stay
-because their nouns alone are vague.
-**Recommendation:** rename the six, keep the rest, and decide any further rename case by case.
-
-### Q3. `Tool` and `AsyncTool`, or `Tool` and `Tool.asynchronous`?
-
-`AsyncTool` reads better and needs the "Tool kinds" row. `Tool.asynchronous(...)` needs no row.
-**Recommendation:** `Tool` and `AsyncTool`. The row records a difference in how the type is declared, not in behaviour.
-
-### Q4. Tool function signature: `(arguments, cancellation)` or `(arguments)`?
-
-Dropping cancellation saves one ignored parameter in Python, C# and Java, but a long-running tool could then never see a
-cancelled run.
-**Recommendation:** `(arguments, cancellation)` in all six.
-
-### Q5. Should single-member results be returned bare (rule 5)?
-
-It shortens 199 methods, but adding a member to one of those responses later changes the method's return type.
-**Recommendation:** yes. The API locks show such a change when it happens.
-
-### Q6. Should `required_order` become public API (rule 4)?
-
-Positional parameters make the order of required members part of every method's signature.
-**Recommendation:** yes, after the required-member audit in section 7.
-
-### Q7. Keep the parameter short-form detection rule?
-
-"A top-level `"type": "object"` means JSON Schema" is ambiguous for a tool whose only parameter is named `type` with type
-`object`; that tool must use full JSON Schema. The alternative, a separate `params` member beside `parameters`, is
-unambiguous but adds a member to every tool.
-**Recommendation:** keep the single `parameters` member; Rust documents the edge case.
-
-### Q8. Version number
-
-**Recommendation:** 0.2.0. Nothing needs to stay compatible, so 0.1.9 would work too; the minor bump marks that the whole
-surface changed. All four sibling repositories are synced in the same release.
-
-### Q9. One place per operation (rule 8)?
-
-`IshClient` is gone; every operation is a method of one facade or of `Agent`, and the low-level
-request API (`client.agent_run`, `AgentHandlers`, `HostTool`, …) leaves the public surface.
-**Recommendation:** yes. It removes 370 duplicate methods and the second way of writing every call.
-
-### Q10. Which operations are internal (rule 9)?
-
-The candidate list in 6.5 is a first cut from names and docs.
-**Recommendation:** accept the four groups, then review the list operation by operation in the Rust change.
-
-### Q11. Objects join the agent directly (rule 10)?
-
-**Recommendation:** yes. It replaces ten `agent_tools` calls with one member each, and Rust already does it for `context`.
-
-### Q12. Naming rules (rule 11)?
-
-The renames include `DurableWorkflow` → `Workflow` and the three `*Client` facades → `Evaluation`, `Security`,
-`Decisions`, which section 6.3 had kept.
-**Recommendation:** apply all of rule 11; the nouns read clearly next to their methods (`evaluation.run(...)`).
-
-### Q13. Functions without wrappers (rule 12)?
-
-**Recommendation:** yes. Single functions are passed bare in every language, named ones are `Tool` values everywhere, and
-the eight handler types leave the public surface.
-
-### Q14. Plain values and string tool parameters (rule 13)?
-
-It edits the "Construction syntax" row for Go and Rust, and replaces the object short form of 5.2 with a string.
-**Recommendation:** yes. It removes `ish.Ptr`, `Some(...)` and every JSON constructor from agent and tool definitions.
-
-### Q15. Short call forms in Go and Rust (rule 14), and two namespaces (rule 15)?
-
-**Recommendation:** yes to both. Rule 14 edits one row for two SDKs; rule 15 is the same layout in all six.
-
-### Q16. Rename `AgentRunResponse`?
-
-**Recommendation:** `RunResult`. It is the most-read type in the SDK, and backward compatibility is not a constraint.
-
-### Q17. Optional members as named arguments (rule 16)?
-
-Python, TypeScript and C# stop naming request types; Go, Java and Rust keep them because they have no named arguments.
-**Recommendation:** yes. It is a spelling row, and the same request reaches Rust.
-
-### Q18. Static methods for stateless classes (rule 17), and string members for one-setting objects (rule 18)?
-
-**Recommendation:** yes. Both remove objects that exist only to be constructed.
-
-### Q19. Lazy objects, required-member audit, plain scalars, one public crate, no placeholders, one class per concept, literals, shortest construction (rules 19–26)?
-
-**Recommendation:** yes. Rule 19 changes when a bad setting fails (first use instead of construction), the same trade as
-`Agent` as a value; `validate()` stays available on every object for an early check.
+The earlier Q2 (how far renames go) is replaced by D10, and Q7 (detecting the object short form of tool parameters) by
+D12, which removes the object short form.
 
 ## 13. Implementation order (after approval)
 
