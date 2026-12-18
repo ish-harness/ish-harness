@@ -398,8 +398,8 @@ func main() {
 		Instructions: "You are a helpful assistant.",
 		Tools:        []ish.Tool{weather, page},
 		Subagents: []ish.Subagent{
-			ish.Subagent{Name: "researcher", Description: "Researches a topic.", Run: research},
-			ish.Subagent{Name: "editor", Description: "Edits a draft.", Run: edit, IsAsync: true},
+			{Name: "researcher", Description: "Researches a topic.", Run: research},
+			{Name: "editor", Description: "Edits a draft.", Run: edit, IsAsync: true},
 		},
 		Context: context, Memory: memory, Sandbox: sandbox, Plan: plan, EventBus: events, Persistence: persistence,
 		SkillPaths: []string{"./skills"}, McpServers: []string{"npx -y mcp-server-time"}, Web: true, MaxTurns: new(12),

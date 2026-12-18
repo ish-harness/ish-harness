@@ -88,7 +88,7 @@ What happens to the 600 methods and constructors of the 55 classes (section 5):
 | — | `Tool.is_async: bool` (read-only) |
 | `HostSubagent(descriptor=HostSubagentDescriptor(...), handler=ToolHandler.blocking(f))` | `Subagent(name, description, f)` |
 | `HostSubagent(..., handler=ToolHandler.asynchronous(f))` | `AsyncSubagent(name, description, f)` |
-| `handlers: dict[str, ToolHandler]` on `A2ARouter.send`, `ACPServer.serve_rpc`, `McpServer.handle`, `McpServer.serve_stdio`, `open_http_server`, `open_async_fleet` | `tools: list[Tool]` |
+| `handlers: dict[str, ToolHandler]` on `A2ARouter.send`, `ACPServer.serve_rpc`, `McpServer.handle`, `McpServer.serve_stdio`, `open_http_server` | `tools: list[Tool]`; `open_async_fleet` becomes `Fleet(subagents: list[Subagent])` (rule 24) |
 | `policy_engine: ToolHandler`, `handler: ToolHandler`, `fallback: ToolHandler`, `storage: StorageHandler` | `engine: Callable`, `function: Callable`, `fallback: Callable`, `storage: Callable` |
 | `DurableWorkflow.run_graph(request, handlers: dict[str, ToolHandler], ...)` | `Graph().add_node("plan", plan_step)`; `Workflow.run_graph(graph: Graph, initial_state, ...)` takes the `Graph` and no handler map (rule 18) |
 
@@ -515,7 +515,7 @@ holds no state and the method is called on the class (rule 17);
 | `EvaluationClient.aggregate_by_tag(request: EvalAggregateByTagRequest) -> EvalAggregateByTagResponse` | `Evaluation.aggregate_by_tag(artifact: types.EvalArtifact) -> types.EvalAggregateByTagResponse` | 1 positional, static |
 | `EvaluationClient.assert_case(request: EvalAssertRequest) -> EvalAssertResponse` | `Evaluation.assert_case(content: str, **options: Unpack[types.EvalAssertRequest]) -> types.EvalAssertResponse` | required by audit, 1 positional, static |
 | `EvaluationClient.build_suite(request: EvalSuiteRequest) -> EvalSuiteResponse` | `Evaluation.build_suite(cases: list[types.EvalArtifactCase], **options: Unpack[types.EvalSuiteRequest]) -> types.EvalSuiteResponse` | 1 positional, static |
-| `EvaluationClient.case_id(request: EvalCaseIdRequest) -> EvalCaseIdResponse` | `Evaluation.case_id(input: str, **options: Unpack[types.EvalCaseIdRequest]) -> str` | required by audit, 1 positional, static, bare result |
+| `EvaluationClient.case_id(request: EvalCaseIdRequest) -> EvalCaseIdResponse` | `Evaluation.case_id(text: str, **options: Unpack[types.EvalCaseIdRequest]) -> str` | required by audit, 1 positional, static, bare result |
 | `EvaluationClient.claim_run(request: EvalRunClaimRequest) -> EvalRunClaimResponse` | — | internal |
 | `EvaluationClient.close() -> None` | — | removed: a static class holds nothing to close |
 | `EvaluationClient.diff(request: EvalDiffRequest) -> EvalDiffResponse` | `Evaluation.diff(before_cases: list[Any], after_cases: list[Any], **options: Unpack[types.EvalDiffRequest]) -> types.EvalDiffResponse` | required by audit, 2 positional, static |

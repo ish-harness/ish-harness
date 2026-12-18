@@ -832,7 +832,7 @@ names the earlier rules left inconsistent. Accepted:
 | `AgentStream.request(n)` | `demand(n)` | `request` names the request types; matches `AgentStreamDemandResponse` |
 | `Permissions.explain` | `check` | it is `permissions.check`; pairs with `check_tool_call`, `check_file_tool` |
 | `Graph.add_conditional(from_, …)`, `add_edge(from_, to)` | `add_branch(source, …)`, `add_edge(source, target)` | no keyword escaping; `add_branch` is a noun like `add_edge` |
-| `Decisions.decide(input, …)` | `decide(text, …)` | `input` is a Python builtin |
+| `Decisions.decide(input, …)`, `Evaluation.case_id(input, …)` | `decide(text, …)`, `case_id(text, …)` | `input` is a Python builtin (`case_id` found in round 5) |
 | `Sandbox.run_wasi_module(module_b64)` | `run_wasi_module(module: bytes)` | rule 27 |
 | `OtelExporter.genai()` | `genai_enabled()` | says it is a flag |
 
@@ -902,6 +902,13 @@ Every round-3 item was resolved, and the reviewer gave a GO with no blocking ite
 every call passes as required members (rule 20); `Graph.build()` is internal, because `run_graph(graph)` and
 `validate()` build the graph in Rust (rule 18); the Rust tour imports `EvalCase` and prints `generate`'s response with
 `{:?}` like every other response.
+
+### 6.13 Review round 5
+
+A fresh full pass confirmed every round-4 suggestion and found one blocking item: `Evaluation.case_id` still took a
+parameter named `input`, the Python builtin 6.9 had removed from `Decisions.decide`. It is `case_id(text, …)` now, and
+a scan of every public parameter found no other builtin name. Both suggestions are applied: the before/after list says
+`Fleet` takes `subagents`, and the Go tour elides the element type in the `Subagents` literal (rule 25).
 
 ## 7. What the Rust core adds or changes
 
@@ -1022,7 +1029,7 @@ stable after it as 0.1.0 was.
 | D15 | Optional members as named arguments (rule 16)? | **Yes.** |
 | D16 | Static stateless classes (rule 17), plain values joining directly (rule 18)? | **Yes to both.** |
 | D17 | Rules 19–26? | **All**, including Go 1.26 as the Go SDK's minimum version. |
-| D18 | Required-member audit (6.8), review rounds (6.9–6.12), rule 27 | Applied; reviewed by an independent reviewer model, four rounds, until it gave a GO (6.12). |
+| D18 | Required-member audit (6.8), review rounds (6.9–6.13), rule 27 | Applied; reviewed by an independent reviewer model until it gave a GO (6.12, confirmed in 6.13). |
 
 The earlier Q2 (how far renames go) is replaced by D10, and Q7 (detecting the object short form of tool parameters) by
 D12, which removes the object short form.
