@@ -292,7 +292,8 @@ class TypeModel:
                 and "" not in {v["value"] for v in self.types[base["name"]]["values"]}:
             plain = False
         # Any member whose schema default is not its zero value: absent means the default, so the zero value is a real value that must be sendable.
-        if plain and "default" in ps and ps["default"] not in (0, 0.0, False, "", [], {}, None):
+        # (any-JSON excepted: its unset value is nil, which is no JSON value, so the zero of the language never stands for a default.)
+        if plain and base["k"] != "json" and "default" in ps and ps["default"] not in (0, 0.0, False, "", [], {}, None):
             plain = False
         field["plain"] = bool(plain) and direction != "response"
 

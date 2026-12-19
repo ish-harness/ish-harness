@@ -2224,8 +2224,8 @@ field types.HostPrimitive.AcceptsContext bool `json:"accepts_context,omitzero"`
 field types.HostPrimitive.AgentName string `json:"agent_name,omitzero"`
 field types.HostPrimitive.Descriptor any `json:"descriptor,omitzero"`
 field types.HostPrimitive.FunctionName string `json:"function_name,omitzero"`
-field types.HostPrimitive.HasAgent *bool `json:"has_agent,omitzero"`
-field types.HostPrimitive.HasExecutor *bool `json:"has_executor,omitzero"`
+field types.HostPrimitive.HasAgent bool `json:"has_agent,omitzero"`
+field types.HostPrimitive.HasExecutor bool `json:"has_executor,omitzero"`
 field types.HostPrimitive.Kind HostPrimitiveKind `json:"kind"`
 field types.HostPrimitive.Name string `json:"name,omitzero"`
 field types.HostStateRequireRequest.Name string `json:"name,omitzero"`
@@ -2588,7 +2588,7 @@ field types.ModelDecideRequest.Questions []DecisionQuestion `json:"questions"`
 field types.ModelDecideRequest.RetryAttempts *int `json:"retry_attempts,omitzero"`
 field types.ModelDecideRequest.RetryBackoffBase *float64 `json:"retry_backoff_base,omitzero"`
 field types.ModelDecideRequest.RetryBackoffMax *float64 `json:"retry_backoff_max,omitzero"`
-field types.ModelDecideRequest.Temperature *float64 `json:"temperature,omitzero"`
+field types.ModelDecideRequest.Temperature float64 `json:"temperature,omitzero"`
 field types.ModelDecideRequest.Text string `json:"text"`
 field types.ModelDecideRequest.Timeout *float64 `json:"timeout,omitzero"`
 field types.ModelDecideResponse.Answers []DecisionAnswer `json:"answers"`
@@ -2969,7 +2969,7 @@ field types.PersistenceSnapshotSaveResponse.Saved bool `json:"saved"`
 field types.PersistenceSpanListAllResponse.Traces []TraceSpans `json:"traces"`
 field types.PersistenceSpanListRequest.TraceID string `json:"trace_id"`
 field types.PersistenceSpanListResponse.Spans []Span `json:"spans"`
-field types.PersistenceSpanLogRequest.DurationMs *float64 `json:"duration_ms,omitzero"`
+field types.PersistenceSpanLogRequest.DurationMs float64 `json:"duration_ms,omitzero"`
 field types.PersistenceSpanLogRequest.EntityType string `json:"entity_type,omitzero"`
 field types.PersistenceSpanLogRequest.Name string `json:"name"`
 field types.PersistenceSpanLogRequest.Output any `json:"output,omitzero"`
@@ -3235,7 +3235,7 @@ field types.SandboxWasmExecuteRequest.Args []string `json:"args,omitzero"`
 field types.SandboxWasmExecuteRequest.Env map[string]string `json:"env,omitzero"`
 field types.SandboxWasmExecuteRequest.FuelLimit *int `json:"fuel_limit,omitzero"`
 field types.SandboxWasmExecuteRequest.Module []byte `json:"module"`
-field types.SandboxWasmExecuteRequest.Profile *any `json:"profile,omitzero"`
+field types.SandboxWasmExecuteRequest.Profile any `json:"profile,omitzero"`
 field types.SandboxWasmExecuteRequest.Stdin []byte `json:"stdin,omitzero"`
 field types.SandboxWasmExecuteResponse.ExitCode *int `json:"exit_code,omitzero"`
 field types.SandboxWasmExecuteResponse.OutputTruncated bool `json:"output_truncated"`

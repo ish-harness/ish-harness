@@ -519,6 +519,71 @@ fn declared_default(operation: &str, member: &str) -> Option<Value> {
     walk(&catalog["operations"][operation]["request_schema"], member)
 }
 
+/// Every member whose absence Rust answers with a constant declares that constant in the catalog (so a flag that is false when absent is a
+/// plain value in the SDKs and the others carry their default): the 0.2.0 sweep of the optional numbers and flags that had none.
+#[test]
+fn the_remaining_effective_defaults_are_declared_in_the_catalog() {
+    for (operation, member, default) in [
+        ("a2a.create", "max_messages", json!(4096)),
+        ("a2a.create", "max_bytes", json!(67108864)),
+        ("agent.request.compose", "has_executor", json!(false)),
+        ("agent.request.compose", "has_agent", json!(false)),
+        ("context.create", "document_max_output_chars", json!(9000)),
+        ("context.create", "document_max_read_lines", json!(80)),
+        ("context.create", "document_full_read_chars", json!(12000)),
+        ("data.object.create", "capacity_bytes", json!(67108864)),
+        ("document_index.create", "max_output_chars", json!(9000)),
+        ("document_index.create", "max_read_lines", json!(80)),
+        ("document_index.create", "full_read_chars", json!(12000)),
+        ("document_index.search", "limit", json!(6)),
+        ("events.create", "subscription_buffer", json!(1024)),
+        ("events.durable_mailbox.claim", "lease_seconds", json!(30)),
+        ("events.poll", "limit", json!(100)),
+        ("mcp.server.dispatch", "catalog_page_size", json!(100)),
+        ("mcp.server.error", "code", json!(-32603)),
+        ("mcp.transport.start_http", "timeout", json!(30)),
+        ("mcp.transport.start_stdio", "timeout", json!(30)),
+        ("model.decide", "timeout", json!(60)),
+        ("model.decide", "max_tokens", json!(1024)),
+        ("model.decide", "temperature", json!(0)),
+        ("otel.build_span", "duration_ms", json!(50)),
+        ("persistence.await_durable_ack", "timeout_ms", json!(5000)),
+        ("persistence.create", "sqlite_busy_timeout_ms", json!(5000)),
+        ("persistence.resolve", "sqlite_busy_timeout_ms", json!(5000)),
+        ("persistence.span.log", "duration_ms", json!(0)),
+        ("remote_agent.run", "timeout", json!(60)),
+        ("sandbox.process.format", "timeout_seconds", json!(30)),
+        ("sandbox.wasm.execute", "fuel_limit", json!(100000000)),
+        ("mcp.transport.start", "timeout", json!(30)),
+        ("mcp.server.create", "catalog_page_size", json!(100)),
+        ("workflow.graph.create", "max_steps", json!(50)),
+        ("workflow.graph.add_node", "max_concurrency", json!(1)),
+    ] {
+        assert_eq!(
+            declared_default(operation, member),
+            Some(default),
+            "{operation}.{member}"
+        );
+    }
+    // Declared nowhere, on purpose: a derived value (a tool's `read_only`, `mutates` and `parallel_safe` follow each other), a
+    // `configure` that keeps the current value when absent, and the model configuration, which echoes only what it was given.
+    for (operation, member) in [
+        ("tool.from_descriptors", "read_only"),
+        ("tool.from_descriptors", "parallel_safe"),
+        ("sandbox.process.options", "max_cpu_seconds"),
+        ("workflow.graph.configure", "max_steps"),
+        ("mcp.server.configure", "catalog_page_size"),
+        ("model.provider.normalize", "store"),
+        ("model.provider.normalize", "retry_attempts"),
+    ] {
+        assert_eq!(
+            declared_default(operation, member),
+            None,
+            "{operation}.{member}"
+        );
+    }
+}
+
 #[test]
 fn a_declared_default_is_what_an_absent_member_does() {
     // The catalog declares the value Rust uses when the member is absent.

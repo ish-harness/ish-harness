@@ -282,7 +282,6 @@ mod tests {
     #[test]
     fn context_artifact_operations_are_rooted_and_reject_symlink_escape() {
         let root = tempfile::tempdir().unwrap();
-        let outside = tempfile::tempdir().unwrap();
         context_write_file(root.path().to_str().unwrap(), "nested/file.txt", "inside").unwrap();
         assert_eq!(
             context_read_file(root.path().to_str().unwrap(), "nested/file.txt").unwrap(),
@@ -291,6 +290,7 @@ mod tests {
 
         #[cfg(unix)]
         {
+            let outside = tempfile::tempdir().unwrap();
             std::os::unix::fs::symlink(outside.path(), root.path().join("escape")).unwrap();
             assert!(
                 context_write_file(root.path().to_str().unwrap(), "escape/leak.txt", "nope")

@@ -82,7 +82,7 @@ func main() {
 
 ## Calls, async forms and cancellation
 
-- Every class is a value built from its members as a struct literal of plain values: `&ish.Sandbox{RootDir: new("./work")}`. An empty value means not set (`omitzero`); only a number whose default is not zero is a pointer, written `new(12)`. Required members are positional in calls and constructors (`ish.Tool` carries them as fields).
+- Every class is a value built from its members as a struct literal of plain values: `&ish.Sandbox{RootDir: new("./work")}`. An empty value means not set (`omitzero`); a member whose Rust default is not the empty value (such as `RootDir`, default `.`, or `MaxTurns`), and a number or boolean with no declared default (such as `ReadOnly`), is a pointer, written `new("./work")`, `new(12)` or `new(true)`. Required members are positional in calls and constructors (`ish.Tool` carries them as fields).
 - Every method has an `Async` twin returning an `*ish.Future[T]` (an exported generic type) whose `Wait()` returns `(T, error)`. Optional members of a call go in the `With` form, which takes the request as a struct literal (`agent.RunWith("And tomorrow?", types.AgentRunRequest{History: result.History})`).
 - Stateless classes are package values called directly: `ish.Security`, `ish.CodeEvaluator`, `ish.Evaluation`, `ish.Decisions`, `ish.Web`, `ish.Trace` (`ish.CodeEvaluator.Eval("2 + 2")`).
 - `ish.NewCancellation()` makes a `Cancellation`; `Cancel()`, `IsCancelled()`, `Wait(timeout)` and `OnCancel(fn)` (returns the unsubscribe function) are its whole surface. It is a member of the per-run request. No public signature takes a `context.Context`.

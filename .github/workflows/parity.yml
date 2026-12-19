@@ -58,8 +58,6 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "10.0.x"
-      - name: Generate the SDK sources (not committed)
-        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} sdks/generator/generate.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -70,6 +68,8 @@ jobs:
         with:
           go-version: "1.26"
           cache: false
+      - name: Generate the SDK sources (not committed; after Go is installed, so the Go sources are gofmt-formatted)
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} sdks/generator/generate.py
       - uses: msys2/setup-msys2@v2
         if: runner.os == 'Windows'
         with:

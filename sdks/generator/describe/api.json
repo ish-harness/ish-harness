@@ -83,6 +83,7 @@
      "required": false,
      "nullable": true,
      "doc": "Message log capacity; null/absent = default",
+     "default": 4096,
      "plain": false,
      "render": "optional"
     },
@@ -95,6 +96,7 @@
      "required": false,
      "nullable": true,
      "doc": "Byte budget; null/absent = default",
+     "default": 67108864,
      "plain": false,
      "render": "optional"
     }
@@ -2694,8 +2696,9 @@
      "required": false,
      "nullable": true,
      "doc": "",
-     "plain": false,
-     "render": "optional"
+     "default": false,
+     "plain": true,
+     "render": "plain"
     },
     {
      "key": "has_agent",
@@ -2706,8 +2709,9 @@
      "required": false,
      "nullable": true,
      "doc": "",
-     "plain": false,
-     "render": "optional"
+     "default": false,
+     "plain": true,
+     "render": "plain"
     },
     {
      "key": "accepts_context",
@@ -16801,6 +16805,7 @@
      "required": false,
      "nullable": true,
      "doc": "Longest document tool output in characters; omitted/null keeps the Rust default (9000).",
+     "default": 9000,
      "plain": false,
      "render": "optional"
     },
@@ -16813,6 +16818,7 @@
      "required": false,
      "nullable": true,
      "doc": "Most lines one document read returns; omitted/null keeps the Rust default (80).",
+     "default": 80,
      "plain": false,
      "render": "optional"
     },
@@ -16825,6 +16831,7 @@
      "required": false,
      "nullable": true,
      "doc": "Largest source a read without a range returns whole; omitted/null keeps the Rust default (12000).",
+     "default": 12000,
      "plain": false,
      "render": "optional"
     },
@@ -22662,6 +22669,7 @@
      "required": false,
      "nullable": true,
      "doc": "Most payload bytes retained before the oldest objects are evicted; 0 means unbounded; omitted/null keeps the Rust default (64 MiB).",
+     "default": 67108864,
      "plain": false,
      "render": "optional"
     }
@@ -24415,6 +24423,7 @@
      "required": false,
      "nullable": true,
      "doc": "Longest tool output in characters; omitted/null keeps the Rust default (9000).",
+     "default": 9000,
      "plain": false,
      "render": "optional"
     },
@@ -24427,6 +24436,7 @@
      "required": false,
      "nullable": true,
      "doc": "Most lines one read returns; omitted/null keeps the Rust default (80).",
+     "default": 80,
      "plain": false,
      "render": "optional"
     },
@@ -24439,6 +24449,7 @@
      "required": false,
      "nullable": true,
      "doc": "Largest source a read without a range returns whole; omitted/null keeps the Rust default (12000).",
+     "default": 12000,
      "plain": false,
      "render": "optional"
     },
@@ -24777,6 +24788,7 @@
      "required": false,
      "nullable": false,
      "doc": "",
+     "default": 6,
      "plain": false,
      "render": "optional"
     }
@@ -30692,6 +30704,7 @@
      "required": false,
      "nullable": true,
      "doc": "Messages each subscription buffers before a slow reader lags; omitted/null keeps the Rust default (1024).",
+     "default": 1024,
      "plain": false,
      "render": "optional"
     },
@@ -30932,6 +30945,7 @@
      "required": false,
      "nullable": false,
      "doc": "",
+     "default": 30,
      "plain": false,
      "render": "optional"
     }
@@ -32386,6 +32400,7 @@
      "required": false,
      "nullable": true,
      "doc": "clamped to 1..1000",
+     "default": 100,
      "plain": false,
      "render": "optional"
     },
@@ -35774,6 +35789,7 @@
      "required": false,
      "nullable": true,
      "doc": "Items per catalog list page; null keeps the Rust default (100).",
+     "default": 100,
      "plain": false,
      "render": "optional"
     }
@@ -35833,6 +35849,7 @@
      "required": false,
      "nullable": true,
      "doc": "Items per catalog list page; omitted/null keeps the Rust default (100).",
+     "default": 100,
      "plain": false,
      "render": "optional"
     },
@@ -35996,6 +36013,7 @@
      "required": false,
      "nullable": false,
      "doc": "",
+     "default": -32603,
      "plain": false,
      "render": "optional"
     },
@@ -37231,6 +37249,7 @@
      "required": false,
      "nullable": false,
      "doc": "Request timeout in seconds. Omitted: Rust's default, 30 s.",
+     "default": 30,
      "plain": false,
      "render": "optional"
     },
@@ -37410,6 +37429,7 @@
      "required": false,
      "nullable": false,
      "doc": "",
+     "default": 30,
      "plain": false,
      "render": "optional"
     },
@@ -37562,6 +37582,7 @@
      "required": false,
      "nullable": false,
      "doc": "",
+     "default": 30,
      "plain": false,
      "render": "optional"
     },
@@ -39605,6 +39626,7 @@
      "required": false,
      "nullable": true,
      "doc": "Seconds; clamped to 0.1..86400.",
+     "default": 60,
      "plain": false,
      "render": "optional"
     },
@@ -39630,6 +39652,7 @@
      "required": false,
      "nullable": true,
      "doc": "",
+     "default": 1024,
      "plain": false,
      "render": "optional"
     },
@@ -39642,8 +39665,9 @@
      "required": false,
      "nullable": true,
      "doc": "",
-     "plain": false,
-     "render": "optional"
+     "default": 0,
+     "plain": true,
+     "render": "plain"
     },
     {
      "key": "anthropic_version",
@@ -40947,6 +40971,7 @@
      "required": false,
      "nullable": false,
      "doc": "Defaults to 50 when absent.",
+     "default": 50,
      "plain": false,
      "render": "optional"
     },
@@ -43329,6 +43354,7 @@
      "required": false,
      "nullable": false,
      "doc": "",
+     "default": 5000,
      "plain": false,
      "render": "optional"
     }
@@ -43413,6 +43439,7 @@
      "required": false,
      "nullable": true,
      "doc": "SQLite busy timeout of a file-backed store in milliseconds; omitted/null keeps the Rust default (5000).",
+     "default": 5000,
      "plain": false,
      "render": "optional"
     },
@@ -44661,6 +44688,7 @@
      "required": false,
      "nullable": true,
      "doc": "SQLite busy timeout of a file-backed store in milliseconds; omitted/null keeps the Rust default (5000).",
+     "default": 5000,
      "plain": false,
      "render": "optional"
     },
@@ -46840,8 +46868,9 @@
      "required": false,
      "nullable": false,
      "doc": "",
-     "plain": false,
-     "render": "optional"
+     "default": 0,
+     "plain": true,
+     "render": "plain"
     },
     {
      "key": "output_text",
@@ -49315,6 +49344,7 @@
      "required": false,
      "nullable": false,
      "doc": "",
+     "default": 60,
      "plain": false,
      "render": "optional"
     }
@@ -51932,6 +51962,7 @@
      "required": false,
      "nullable": false,
      "doc": "",
+     "default": 30,
      "plain": false,
      "render": "optional"
     },
@@ -52433,8 +52464,8 @@
      "default": {
       "required_isolation": "runtime"
      },
-     "plain": false,
-     "render": "optional"
+     "plain": true,
+     "render": "plain"
     },
     {
      "key": "module",
@@ -52499,6 +52530,7 @@
      "required": false,
      "nullable": true,
      "doc": "",
+     "default": 100000000,
      "plain": false,
      "render": "optional"
     }
@@ -63207,6 +63239,7 @@
      "required": false,
      "nullable": true,
      "doc": "",
+     "default": 1,
      "plain": false,
      "render": "optional"
     },
@@ -63952,6 +63985,7 @@
      "required": false,
      "nullable": false,
      "doc": "",
+     "default": 50,
      "plain": false,
      "render": "optional"
     },
@@ -83756,6 +83790,7 @@
      "nullable": true,
      "doc": "Message log capacity; null/absent = default",
      "plain": false,
+     "default": 4096,
      "positional": false,
      "render": "optional"
     },
@@ -83769,6 +83804,7 @@
      "nullable": true,
      "doc": "Byte budget; null/absent = default",
      "plain": false,
+     "default": 67108864,
      "positional": false,
      "render": "optional"
     }
@@ -91227,6 +91263,7 @@
      "nullable": true,
      "doc": "Longest document tool output in characters; omitted/null keeps the Rust default (9000).",
      "plain": false,
+     "default": 9000,
      "positional": false,
      "render": "optional"
     },
@@ -91240,6 +91277,7 @@
      "nullable": true,
      "doc": "Most lines one document read returns; omitted/null keeps the Rust default (80).",
      "plain": false,
+     "default": 80,
      "positional": false,
      "render": "optional"
     },
@@ -91253,6 +91291,7 @@
      "nullable": true,
      "doc": "Largest source a read without a range returns whole; omitted/null keeps the Rust default (12000).",
      "plain": false,
+     "default": 12000,
      "positional": false,
      "render": "optional"
     },
@@ -95019,6 +95058,7 @@
         "nullable": true,
         "doc": "Seconds; clamped to 0.1..86400.",
         "plain": false,
+        "default": 60,
         "render": "optional"
        },
        {
@@ -95044,6 +95084,7 @@
         "nullable": true,
         "doc": "",
         "plain": false,
+        "default": 1024,
         "render": "optional"
        },
        {
@@ -95055,8 +95096,9 @@
         "required": false,
         "nullable": true,
         "doc": "",
-        "plain": false,
-        "render": "optional"
+        "plain": true,
+        "default": 0,
+        "render": "plain"
        },
        {
         "key": "anthropic_version",
@@ -95156,6 +95198,7 @@
      "nullable": true,
      "doc": "Longest tool output in characters; omitted/null keeps the Rust default (9000).",
      "plain": false,
+     "default": 9000,
      "positional": false,
      "render": "optional"
     },
@@ -95169,6 +95212,7 @@
      "nullable": true,
      "doc": "Most lines one read returns; omitted/null keeps the Rust default (80).",
      "plain": false,
+     "default": 80,
      "positional": false,
      "render": "optional"
     },
@@ -95182,6 +95226,7 @@
      "nullable": true,
      "doc": "Largest source a read without a range returns whole; omitted/null keeps the Rust default (12000).",
      "plain": false,
+     "default": 12000,
      "positional": false,
      "render": "optional"
     },
@@ -95281,6 +95326,7 @@
         "nullable": false,
         "doc": "",
         "plain": false,
+        "default": 6,
         "render": "optional"
        }
       ],
@@ -97905,6 +97951,7 @@
      "nullable": true,
      "doc": "Messages each subscription buffers before a slow reader lags; omitted/null keeps the Rust default (1024).",
      "plain": false,
+     "default": 1024,
      "positional": false,
      "render": "optional"
     },
@@ -98261,6 +98308,7 @@
         "nullable": true,
         "doc": "clamped to 1..1000",
         "plain": false,
+        "default": 100,
         "render": "optional"
        },
        {
@@ -99508,6 +99556,7 @@
      "nullable": false,
      "doc": "",
      "plain": false,
+     "default": 50,
      "positional": false,
      "render": "optional"
     },
@@ -99704,6 +99753,7 @@
         "nullable": true,
         "doc": "",
         "plain": false,
+        "default": 1,
         "render": "optional"
        },
        {
@@ -101018,6 +101068,7 @@
         "nullable": false,
         "doc": "",
         "plain": false,
+        "default": 30,
         "render": "optional"
        }
       ],
@@ -101265,6 +101316,7 @@
      "nullable": false,
      "doc": "Request timeout in seconds. Omitted: Rust's default, 30 s.",
      "plain": false,
+     "default": 30,
      "positional": false,
      "render": "optional"
     },
@@ -101921,6 +101973,7 @@
      "nullable": true,
      "doc": "Items per catalog list page; null keeps the Rust default (100).",
      "plain": false,
+     "default": 100,
      "positional": false,
      "render": "optional"
     }
@@ -103165,6 +103218,7 @@
      "nullable": true,
      "doc": "Most payload bytes retained before the oldest objects are evicted; 0 means unbounded; omitted/null keeps the Rust default (64 MiB).",
      "plain": false,
+     "default": 67108864,
      "positional": false,
      "render": "optional"
     }
@@ -104240,6 +104294,7 @@
      "nullable": true,
      "doc": "SQLite busy timeout of a file-backed store in milliseconds; omitted/null keeps the Rust default (5000).",
      "plain": false,
+     "default": 5000,
      "positional": false,
      "render": "optional"
     },
@@ -104439,6 +104494,7 @@
         "nullable": false,
         "doc": "",
         "plain": false,
+        "default": 5000,
         "render": "optional"
        }
       ],
@@ -104799,8 +104855,9 @@
         "required": false,
         "nullable": false,
         "doc": "",
-        "plain": false,
-        "render": "optional"
+        "plain": true,
+        "default": 0,
+        "render": "plain"
        },
        {
         "key": "output_text",
@@ -107515,6 +107572,7 @@
      "nullable": false,
      "doc": "",
      "plain": false,
+     "default": 60,
      "carried": true,
      "positional": false,
      "render": "optional"
@@ -108572,6 +108630,7 @@
         "nullable": false,
         "doc": "",
         "plain": false,
+        "default": 30,
         "render": "optional"
        },
        {
@@ -108720,11 +108779,11 @@
         "required": false,
         "nullable": false,
         "doc": "",
-        "plain": false,
+        "plain": true,
         "default": {
          "required_isolation": "runtime"
         },
-        "render": "optional"
+        "render": "plain"
        },
        {
         "key": "args",
@@ -108778,6 +108837,7 @@
         "nullable": true,
         "doc": "",
         "plain": false,
+        "default": 100000000,
         "render": "optional"
        }
       ],
@@ -113215,6 +113275,7 @@
      "nullable": true,
      "doc": "SQLite busy timeout of a file-backed store in milliseconds; omitted/null keeps the Rust default (5000).",
      "plain": false,
+     "default": 5000,
      "positional": false,
      "render": "optional"
     },
@@ -119435,6 +119496,7 @@
      "nullable": true,
      "doc": "SQLite busy timeout of a file-backed store in milliseconds; omitted/null keeps the Rust default (5000).",
      "plain": false,
+     "default": 5000,
      "positional": false,
      "render": "optional"
     },
@@ -123125,7 +123187,7 @@
     "codes": [
      "not_implemented"
     ],
-    "doc": "The requested backend is not implemented in Rust: persistence.resolve, persistence.create, sqlite.dsn.parse and sqlite.path_is_memory refuse a DSN whose scheme is not SQLite ('Persistence backend '<scheme>' is not implemented; use SQLite or a custom persistence object'). A host may pass its own persistence object instead.",
+    "doc": "The requested backend is not implemented in Rust: persistence.resolve, persistence.create, sqlite.dsn.parse and sqlite.path_is_memory refuse a DSN whose scheme is not SQLite ('Persistence backend '<scheme>' is not implemented; use SQLite or a custom persistence object'). A host may pass its own persistence object instead. sandbox.execute and the other sandbox command operations refuse a strict CPU or memory limit on a platform without process resource limits (Windows): 'process resource limits are unavailable on this platform'; the limits apply on Unix.",
     "details": {},
     "required": []
    },

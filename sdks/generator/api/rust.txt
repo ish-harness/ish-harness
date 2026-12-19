@@ -2732,8 +2732,8 @@ field ish.types.HostPrimitive.accepts_context: bool
 field ish.types.HostPrimitive.agent_name: String
 field ish.types.HostPrimitive.descriptor: Json
 field ish.types.HostPrimitive.function_name: String
-field ish.types.HostPrimitive.has_agent: Option<bool>
-field ish.types.HostPrimitive.has_executor: Option<bool>
+field ish.types.HostPrimitive.has_agent: bool
+field ish.types.HostPrimitive.has_executor: bool
 field ish.types.HostPrimitive.kind: HostPrimitiveKind
 field ish.types.HostPrimitive.name: String
 field ish.types.HostStateRequireRequest.name: String
@@ -3096,7 +3096,7 @@ field ish.types.ModelDecideRequest.questions: Vec<DecisionQuestion>
 field ish.types.ModelDecideRequest.retry_attempts: Option<i64>
 field ish.types.ModelDecideRequest.retry_backoff_base: Option<f64>
 field ish.types.ModelDecideRequest.retry_backoff_max: Option<f64>
-field ish.types.ModelDecideRequest.temperature: Option<f64>
+field ish.types.ModelDecideRequest.temperature: f64
 field ish.types.ModelDecideRequest.text: String
 field ish.types.ModelDecideRequest.timeout: Option<f64>
 field ish.types.ModelDecideResponse.answers: Vec<DecisionAnswer>
@@ -3477,7 +3477,7 @@ field ish.types.PersistenceSnapshotSaveResponse.saved: bool
 field ish.types.PersistenceSpanListAllResponse.traces: Vec<TraceSpans>
 field ish.types.PersistenceSpanListRequest.trace_id: String
 field ish.types.PersistenceSpanListResponse.spans: Vec<Span>
-field ish.types.PersistenceSpanLogRequest.duration_ms: Option<f64>
+field ish.types.PersistenceSpanLogRequest.duration_ms: f64
 field ish.types.PersistenceSpanLogRequest.entity_type: String
 field ish.types.PersistenceSpanLogRequest.name: String
 field ish.types.PersistenceSpanLogRequest.output: Json
@@ -3743,7 +3743,7 @@ field ish.types.SandboxWasmExecuteRequest.args: Vec<String>
 field ish.types.SandboxWasmExecuteRequest.env: BTreeMap<String, String>
 field ish.types.SandboxWasmExecuteRequest.fuel_limit: Option<i64>
 field ish.types.SandboxWasmExecuteRequest.module: Vec<u8>
-field ish.types.SandboxWasmExecuteRequest.profile: Option<Json>
+field ish.types.SandboxWasmExecuteRequest.profile: Json
 field ish.types.SandboxWasmExecuteRequest.stdin: Vec<u8>
 field ish.types.SandboxWasmExecuteResponse.exit_code: Option<i64>
 field ish.types.SandboxWasmExecuteResponse.output_truncated: bool

@@ -288,7 +288,7 @@ sets members of a generated type:
 
 | Python | TypeScript | Go | C# | Java | Rust |
 |---|---|---|---|---|---|
-| `Tool(n, d, p, f, read_only=True)` | `new Tool(n, d, p, f, { read_only: true })` | `ish.Tool{Name: n, Description: d, Parameters: p, Function: f, ReadOnly: true}` | `new Tool(n, d, p, f) { ReadOnly = true }` | `new Tool(n, d, p, f).withReadOnly(true)` | `Tool::new(n, d, p, f).read_only(true)` |
+| `Tool(n, d, p, f, read_only=True)` | `new Tool(n, d, p, f, { read_only: true })` | `ish.Tool{Name: n, Description: d, Parameters: p, Function: f, ReadOnly: new(true)}` | `new Tool(n, d, p, f) { ReadOnly = true }` | `new Tool(n, d, p, f).withReadOnly(true)` | `Tool::new(n, d, p, f).read_only(true)` |
 
 `Tool` is the blocking form and the default: it works under both `run` and `run_async`. `AsyncTool` works under `run_async`;
 a blocking `run` with an `AsyncTool` fails with Rust's existing `async_handler_in_sync_call` error.
@@ -498,9 +498,14 @@ The eight handler types and their `blocking` / `asynchronous` constructors leave
 
 #### Rule 13: plain values in typed languages
 
-- **Go and Rust**: in every type people build (`Agent`, `Tool` and every request type), string and list members are plain
-  values, and an empty value means "not set" (`omitzero` in Go, `skip_serializing_if` in Rust). Only numbers and booleans, where zero is a real
-  value, stay pointers or `Option`. This edits the "Construction syntax" row for those two SDKs.
+- **Go and Rust**: in every type people build (`Agent`, `Tool` and every request type), a member is a plain value when its
+  empty value can stand for "not set" (`omitzero` in Go, `skip_serializing_if` in Rust), and a pointer or `Option` when it cannot. One rule
+  decides every member, from Rust's schema default for it: a string, list or map whose default is empty or absent is plain; a number or
+  boolean whose default is zero or `false` is plain; any member whose default is not its empty value (`Sandbox.root_dir`, default `"."`;
+  `Agent.name`, default `"agent"`; `Agent.instructions`; `max_turns`; `timeout`; the HTTP server `port`, default 8000) and any number or
+  boolean with no declared default (so `read_only` until Rust declares `false`) stays a pointer or `Option`, because the empty value is
+  then a real value that must be sendable and distinguishable from "use the default". A required member is always a plain value. This edits
+  the "Construction syntax" row for those two SDKs.
 - **Tool parameters as a string**: the short form becomes a string Rust parses, the same literal in all six:
   `"city: string, days: integer?"`. A full JSON Schema goes in a separate `schema` member. This removes the JSON
   constructors from C#, Java, Go and Rust, and replaces the object short form of 5.2.
@@ -608,7 +613,7 @@ arguments in the language's own way. The request type stays in `types` and is wh
 | Python | keyword arguments, typed with `**options: Unpack[XRequest]` | `Sandbox(root_dir="./work")`, `agent.run("And tomorrow?", history=result.history)` |
 | TypeScript | a trailing object literal, typed `Partial<XRequest>` | `new Sandbox({ root_dir: "./work" })` |
 | C# | generated optional named parameters, one per member | `new Sandbox(rootDir: "./work")` |
-| Go | the `With` form takes the request as a struct literal (rule 14) | `ish.NewSandboxWith(types.SandboxCreateRequest{RootDir: "./work"})` |
+| Go | the `With` form takes the request as a struct literal (rule 14) | `ish.NewSandboxWith(types.SandboxCreateRequest{RootDir: new("./work")})` |
 | Java | the request as the last argument, with `with` setters (Java has no named arguments) | `new Sandbox(new SandboxCreateRequest().withRootDir("./work"))` |
 | Rust | the request as a struct literal | `Sandbox::with(SandboxCreateRequest { root_dir: "./work".into(), ..Default::default() })?` |
 
@@ -666,7 +671,7 @@ members are its members, and Rust creates the handle on the first method call (o
 
 | Python | TypeScript | Go | C# | Java | Rust |
 |---|---|---|---|---|---|
-| `Sandbox(root_dir="./work")` | `new Sandbox({ root_dir: "./work" })` | `&ish.Sandbox{RootDir: "./work"}` | `new Sandbox { RootDir = "./work" }` | `new Sandbox().withRootDir("./work")` | `Sandbox { root_dir: "./work".into(), ..Default::default() }` |
+| `Sandbox(root_dir="./work")` | `new Sandbox({ root_dir: "./work" })` | `&ish.Sandbox{RootDir: new("./work")}` | `new Sandbox { RootDir = "./work" }` | `new Sandbox().withRootDir("./work")` | `Sandbox { root_dir: "./work".into(), ..Default::default() }` |
 
 Required creator members are required members of the value (`DocumentIndex(source=...)`); Rust reports a missing one at
 first use with the same `invalid_argument` it returns today. This replaces the constructor shape of 6.2 and removes the
@@ -683,10 +688,11 @@ Request types are then written only for genuinely optional settings, and only in
 
 #### Rule 21: plain scalars where zero is the default
 
-Rule 13 kept numbers and booleans as pointers in Go and `Option` in Rust because zero can be a real value. Where Rust's
-schema default for the member is itself zero or `false` (most flags: `mask_pii`, `web`, `read_only`,
-`requires_approval`, …), the member is a plain value with `omitzero` / `skip_serializing_if`. Only members whose default
-is non-zero (`max_turns`, `timeout`, `port`) stay optional, written `new(12)` in Go and set with a setter in Rust (rule 26). In Go, which has no async functions, `AsyncTool` and
+Rule 13 decides pointers from Rust's schema default alone. Where the default of a number or boolean is itself zero or `false`
+(`web`, `requires_approval`, the control-plane `port`, which asks for any free port, …), the member is a plain value with
+`omitzero` / `skip_serializing_if`. A member whose default is not its empty value, or that declares no default (`max_turns`, `timeout`,
+`read_only`, `parallel_safe`, `Sandbox.root_dir`), stays optional, written `new(12)` in Go and set with a setter in Rust (rule 26). If Rust's
+schema later declares `default: false` for a flag, it becomes plain in all six SDKs at the next generation; no SDK decides it. In Go, which has no async functions, `AsyncTool` and
 `AsyncSubagent` are `ish.Tool{..., IsAsync: true}` and `ish.Subagent{..., IsAsync: true}`: the same struct and function type,
 where `Async` means the function does not hold a run thread. That is the Go cell of the "Tool kinds" row; the other five
 languages keep the two named types.

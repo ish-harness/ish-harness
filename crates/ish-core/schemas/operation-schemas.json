@@ -51,7 +51,8 @@
               "null"
             ],
             "minimum": 0,
-            "description": "Message log capacity; null/absent = default"
+            "description": "Message log capacity; null/absent = default",
+            "default": 4096
           },
           "max_bytes": {
             "type": [
@@ -59,7 +60,8 @@
               "null"
             ],
             "minimum": 0,
-            "description": "Byte budget; null/absent = default"
+            "description": "Byte budget; null/absent = default",
+            "default": 67108864
           }
         },
         "additionalProperties": false
@@ -1298,13 +1300,15 @@
                       "type": [
                         "boolean",
                         "null"
-                      ]
+                      ],
+                      "default": false
                     },
                     "has_agent": {
                       "type": [
                         "boolean",
                         "null"
-                      ]
+                      ],
+                      "default": false
                     },
                     "accepts_context": {
                       "type": [
@@ -8553,7 +8557,8 @@
               "null"
             ],
             "minimum": 1,
-            "description": "Longest document tool output in characters; omitted/null keeps the Rust default (9000)."
+            "description": "Longest document tool output in characters; omitted/null keeps the Rust default (9000).",
+            "default": 9000
           },
           "document_max_read_lines": {
             "type": [
@@ -8561,7 +8566,8 @@
               "null"
             ],
             "minimum": 1,
-            "description": "Most lines one document read returns; omitted/null keeps the Rust default (80)."
+            "description": "Most lines one document read returns; omitted/null keeps the Rust default (80).",
+            "default": 80
           },
           "document_full_read_chars": {
             "type": [
@@ -8569,7 +8575,8 @@
               "null"
             ],
             "minimum": 0,
-            "description": "Largest source a read without a range returns whole; omitted/null keeps the Rust default (12000)."
+            "description": "Largest source a read without a range returns whole; omitted/null keeps the Rust default (12000).",
+            "default": 12000
           },
           "persistence_handle": {
             "type": "string",
@@ -11429,7 +11436,8 @@
               "null"
             ],
             "minimum": 0,
-            "description": "Most payload bytes retained before the oldest objects are evicted; 0 means unbounded; omitted/null keeps the Rust default (64 MiB)."
+            "description": "Most payload bytes retained before the oldest objects are evicted; 0 means unbounded; omitted/null keeps the Rust default (64 MiB).",
+            "default": 67108864
           }
         },
         "additionalProperties": false
@@ -12042,7 +12050,8 @@
               "null"
             ],
             "minimum": 1,
-            "description": "Longest tool output in characters; omitted/null keeps the Rust default (9000)."
+            "description": "Longest tool output in characters; omitted/null keeps the Rust default (9000).",
+            "default": 9000
           },
           "max_read_lines": {
             "type": [
@@ -12050,7 +12059,8 @@
               "null"
             ],
             "minimum": 1,
-            "description": "Most lines one read returns; omitted/null keeps the Rust default (80)."
+            "description": "Most lines one read returns; omitted/null keeps the Rust default (80).",
+            "default": 80
           },
           "full_read_chars": {
             "type": [
@@ -12058,7 +12068,8 @@
               "null"
             ],
             "minimum": 0,
-            "description": "Largest source a read without a range returns whole; omitted/null keeps the Rust default (12000)."
+            "description": "Largest source a read without a range returns whole; omitted/null keeps the Rust default (12000).",
+            "default": 12000
           },
           "source": {
             "type": "string",
@@ -12196,7 +12207,8 @@
           },
           "limit": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "default": 6
           }
         },
         "additionalProperties": false
@@ -17906,7 +17918,8 @@
               "null"
             ],
             "minimum": 1,
-            "description": "Messages each subscription buffers before a slow reader lags; omitted/null keeps the Rust default (1024)."
+            "description": "Messages each subscription buffers before a slow reader lags; omitted/null keeps the Rust default (1024).",
+            "default": 1024
           },
           "grammar": {
             "type": "string"
@@ -18014,7 +18027,8 @@
           "lease_seconds": {
             "type": "number",
             "minimum": 1e-06,
-            "maximum": 86400
+            "maximum": 86400,
+            "default": 30
           }
         },
         "additionalProperties": false
@@ -18802,7 +18816,8 @@
               "null"
             ],
             "minimum": 0,
-            "description": "clamped to 1..1000"
+            "description": "clamped to 1..1000",
+            "default": 100
           },
           "wait_ms": {
             "type": [
@@ -20532,7 +20547,8 @@
               "null"
             ],
             "minimum": 1,
-            "description": "Items per catalog list page; omitted/null keeps the Rust default (100)."
+            "description": "Items per catalog list page; omitted/null keeps the Rust default (100).",
+            "default": 100
           },
           "request": {
             "type": [
@@ -20607,7 +20623,8 @@
         "properties": {
           "id": {},
           "code": {
-            "type": "integer"
+            "type": "integer",
+            "default": -32603
           },
           "message": {
             "type": "string"
@@ -20970,7 +20987,8 @@
           },
           "timeout": {
             "type": "number",
-            "minimum": 0
+            "minimum": 0,
+            "default": 30
           },
           "client_name": {
             "type": [
@@ -21053,7 +21071,8 @@
           },
           "timeout": {
             "type": "number",
-            "minimum": 0
+            "minimum": 0,
+            "default": 30
           },
           "client_name": {
             "type": [
@@ -22033,7 +22052,8 @@
               "number",
               "null"
             ],
-            "description": "Seconds; clamped to 0.1..86400."
+            "description": "Seconds; clamped to 0.1..86400.",
+            "default": 60
           },
           "retry_attempts": {
             "type": [
@@ -22049,13 +22069,15 @@
               "integer",
               "null"
             ],
-            "minimum": 1
+            "minimum": 1,
+            "default": 1024
           },
           "temperature": {
             "type": [
               "number",
               "null"
-            ]
+            ],
+            "default": 0
           },
           "anthropic_version": {
             "type": [
@@ -22738,7 +22760,8 @@
           },
           "duration_ms": {
             "type": "number",
-            "description": "Defaults to 50 when absent."
+            "description": "Defaults to 50 when absent.",
+            "default": 50
           },
           "error": {
             "type": "string",
@@ -23574,7 +23597,8 @@
           },
           "timeout_ms": {
             "type": "number",
-            "minimum": 0
+            "minimum": 0,
+            "default": 5000
           }
         },
         "additionalProperties": false
@@ -23621,7 +23645,8 @@
               "null"
             ],
             "minimum": 0,
-            "description": "SQLite busy timeout of a file-backed store in milliseconds; omitted/null keeps the Rust default (5000)."
+            "description": "SQLite busy timeout of a file-backed store in milliseconds; omitted/null keeps the Rust default (5000).",
+            "default": 5000
           },
           "path": {
             "type": [
@@ -24471,7 +24496,8 @@
               "null"
             ],
             "minimum": 0,
-            "description": "SQLite busy timeout of a file-backed store in milliseconds; omitted/null keeps the Rust default (5000)."
+            "description": "SQLite busy timeout of a file-backed store in milliseconds; omitted/null keeps the Rust default (5000).",
+            "default": 5000
           },
           "path": {
             "type": [
@@ -25561,7 +25587,8 @@
           "output": {},
           "duration_ms": {
             "type": "number",
-            "minimum": 0
+            "minimum": 0,
+            "default": 0
           },
           "output_text": {
             "type": [
@@ -26907,7 +26934,8 @@
           },
           "timeout": {
             "type": "number",
-            "exclusiveMinimum": 0
+            "exclusiveMinimum": 0,
+            "default": 60
           }
         },
         "additionalProperties": false
@@ -28149,7 +28177,8 @@
             "default": false
           },
           "timeout_seconds": {
-            "type": "number"
+            "type": "number",
+            "default": 30
           },
           "error_type": {
             "type": "string"
@@ -28531,7 +28560,8 @@
               "null"
             ],
             "minimum": 1,
-            "maximum": 10000000000000
+            "maximum": 10000000000000,
+            "default": 100000000
           }
         },
         "additionalProperties": false
@@ -35952,7 +35982,8 @@
           "timeout": {
             "type": "number",
             "minimum": 0,
-            "description": "Request timeout in seconds. Omitted: Rust's default, 30 s."
+            "description": "Request timeout in seconds. Omitted: Rust's default, 30 s.",
+            "default": 30
           },
           "client_name": {
             "type": [
@@ -36935,7 +36966,8 @@
               "null"
             ],
             "minimum": 1,
-            "description": "Items per catalog list page; null keeps the Rust default (100)."
+            "description": "Items per catalog list page; null keeps the Rust default (100).",
+            "default": 100
           }
         },
         "additionalProperties": false
@@ -37025,7 +37057,8 @@
           },
           "max_steps": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "default": 50
           },
           "compensate_on_failure": {
             "type": "boolean",
@@ -37140,7 +37173,8 @@
               "integer",
               "null"
             ],
-            "minimum": 1
+            "minimum": 1,
+            "default": 1
           },
           "max_visits": {
             "type": [
