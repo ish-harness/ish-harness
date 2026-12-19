@@ -94,7 +94,7 @@ class FindingTests(unittest.TestCase):
             "typescript": (".ts", 'function f() { throw hostError("nul_byte"); }\n', 'function f() { throw hostError("my_own_code"); }\n'),
             "go": (".go", 'package p\nfunc f() error { return hostError("decode_failed", nil, nil) }\nfunc g() error { return errors.New("x") }\n', None),
             "csharp": (".cs", 'class C { void F() { throw HostErrors.Make("no_handle", null); } }', 'class C { void F() { throw HostErrors.Make("my_own_code", null); } }'),
-            "java": (".java", 'class C { void f() { throw IshException.hostError("no_handle", null, null); } }', 'class C { void f() { throw new IshException("mine"); } }'),
+            "java": (".java", 'class C { void f() { throw HostErrors.raise("no_handle", null, null); } }', 'class C { void f() { throw new IshException("mine"); } }'),
             "rust": (".rs", 'fn f() -> Result<(), E> { Err(crate::runtime::require("creator", "missing", None)) }', 'fn f() -> Result<(), E> { Err(my_error("x")) }'),
         }
         with tempfile.TemporaryDirectory() as directory:
@@ -113,11 +113,28 @@ class FindingTests(unittest.TestCase):
             path.write_text(source, encoding="utf-8")
             return checker.error_sites(sdk, path)
 
+    def test_a_rejection_handler_may_rethrow_the_error_it_was_given_but_not_another_variable(self):
+        relay = "function f(p: Promise<string>) { return p.then((id) => id, (error) => { cleanup(); throw error; }); }"
+        self.assertEqual(self.sites("typescript", ".ts", relay), [])
+        catch_form = "function f(p: Promise<string>) { return p.catch((error) => { throw error; }); }"
+        self.assertEqual(self.sites("typescript", ".ts", catch_form), [])
+        # the first argument of `then` is the success handler: its parameter is a value, not a caught error
+        self.assertEqual(len(self.sites("typescript", ".ts", "function f(p: Promise<Error>) { return p.then((value) => { throw value; }); }")), 1)
+        self.assertEqual(len(self.sites("typescript", ".ts", "function f(p: Promise<string>) { const mine = new Error('x'); return p.then((id) => id, (error) => { throw mine; }); }")), 1)
+
+    def test_a_blank_go_variable_is_not_module_state(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "sdks/go").mkdir(parents=True)
+            (root / "sdks/go/x.go").write_text("package p\nvar _ atomic.Bool\nvar counter atomic.Int64\n", encoding="utf-8")
+            found = checker.scan(root)["findings"]["mutable-state"]
+            self.assertEqual([f["detail"].split(":")[0] for f in found if f["sdk"] == "go"], ["counter"])
+
     def test_a_variable_named_code_is_not_a_catalogue_code(self):
         refused = {
             "python": (".py", "def f(code):\n    raise _host_error(code, {})\n"),
             "typescript": (".ts", "function f(code: string) { throw hostError(code); }\n"),
-            "java": (".java", "class C { void f(String code) { throw IshException.hostError(code, null, null); } }"),
+            "java": (".java", "class C { void f(String code) { throw HostErrors.raise(code, null, null); } }"),
             "csharp": (".cs", "class C { void F(string code) { throw HostErrors.Make(code, null); } }"),
             "rust": (".rs", "fn f(code: &str) -> Result<(), E> { Err(host_error(code, None, None)) }"),
         }

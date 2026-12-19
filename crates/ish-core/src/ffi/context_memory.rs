@@ -2005,6 +2005,29 @@ mod tests {
         );
     }
 
+    /// Rust resolves nothing about the Persistence a creator is given: the answer to `context.create` / `memory.create` carries no
+    /// persistence member, with or without one, so a host keeps the Persistence object it passed and reads nothing back for it.
+    #[test]
+    fn a_creator_given_a_persistence_answers_no_persistence_member() {
+        let registry = UniversalHandleRegistry::default();
+        registry.persistence.insert(
+            "test-wal".into(),
+            SqliteWalLogger::in_memory().expect("SQLite memory logger"),
+        );
+        let given = json!({"persistence_handle":"test-wal","namespace":"tenant-a"});
+        for op in ["context.create", "memory.create"] {
+            for request in [given.clone(), json!({})] {
+                let answer = dispatch_ok(op, request, &registry);
+                assert!(answer.get("handle").is_some(), "{op}: {answer}");
+                assert!(
+                    answer.get("persistence_handle").is_none()
+                        && answer.get("persistence").is_none(),
+                    "{op} answers no persistence member: {answer}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn context_and_memory_persist_in_namespaced_storage_and_reopen() {
         let registry = UniversalHandleRegistry::default();

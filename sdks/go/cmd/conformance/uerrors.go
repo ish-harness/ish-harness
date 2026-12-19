@@ -350,14 +350,14 @@ func workflowPendingRaise() any {
 		graph := &ish.Graph{Entry: new("gate")}
 		defer graph.Close()
 		// The gate step is served by the run's fallback handler (no handler is registered for it).
-		if _, err := a_addNode(graph, types.WorkflowGraphAddNodeRequest{Name: new("gate"), Kind: new(types.NodeKind("step")), Handler: new("gate"), RequiresApproval: true}); err != nil {
+		if _, err := a_addNode(graph, types.WorkflowGraphAddNodeRequest{Name: "gate", Kind: new(types.NodeKind("step")), Handler: new("gate"), RequiresApproval: true}); err != nil {
 			return a_envelope(nil, err)
 		}
 		if _, err := graph.AddEdge("gate", "END"); err != nil {
 			return a_envelope(nil, err)
 		}
 		return a_envelope(workflow.RunGraphWith(graph, map[string]any{"n": 0},
-			types.WorkflowGraphRunRequest{WorkflowID: new(workflowID), RaiseOnPendingApproval: &raise, Fallback: gate}))
+			types.WorkflowGraphRunRequest{WorkflowID: workflowID, RaiseOnPendingApproval: &raise, Fallback: gate}))
 	}
 	defaulted := runSequence("u_errors_pending_default", false)
 	raised := runSequence("u_errors_pending_raise", true)
@@ -396,7 +396,7 @@ func eventBusWait() any {
 		time.Sleep(100 * time.Millisecond)
 		cancellation.Cancel()
 	}()
-	_, err = events.PollWith(subscription, types.EventsPollRequest{WaitMs: ref(10000), Cancellation: cancellation})
+	_, err = events.PollWith(subscription, types.EventsPollRequest{WaitMs: 10000, Cancellation: cancellation})
 	<-cancelled
 	_ = events.Close()
 	return map[string]any{"code": errorCode(err)}

@@ -300,6 +300,56 @@ pub unsafe extern "C" fn ish_ffi_error_details(
     answer_text(json!({"ok": true, "data": {"details": typed}}))
 }
 
+/// The failure envelope of a host-side error the catalogue defines (`host_codes` in `schemas/error-codes.json`):
+/// `{"ok":false,"error":<the code's message template with every {name} replaced by the details member of that name>,
+/// "code":<code>,"details":<details>}`. `details_json` is a JSON object (NULL or `null` mean none). An unknown code, a
+/// code the catalogue does not list under `host_codes`, details that are not an object, or a template member the details
+/// lack is the failure `invalid_argument`. The host opens the answer through its normal envelope path, so no SDK keeps
+/// a message table of its own. The failures that happen before the library loads (`library_not_found`,
+/// `library_load_failed`, `library_symbol_missing`) cannot call this and stay with each loader. Release the answer with
+/// ish_ffi_free.
+///
+/// # Safety
+/// `code` and `details_json` must each be null or a valid NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn ish_ffi_host_error(
+    code: *const c_char,
+    details_json: *const c_char,
+) -> *mut c_char {
+    let answer = (|| -> Result<Value, String> {
+        if code.is_null() {
+            return Err(super::invalid_argument(
+                "ish_ffi_host_error requires a code",
+            ));
+        }
+        let code = CStr::from_ptr(code).to_string_lossy();
+        let details = if details_json.is_null() {
+            json!({})
+        } else {
+            let raw = CStr::from_ptr(details_json).to_string_lossy();
+            match serde_json::from_str::<Value>(&raw) {
+                Ok(Value::Null) => json!({}),
+                Ok(value @ Value::Object(_)) => value,
+                Ok(_) => {
+                    return Err(super::invalid_argument(
+                        "ish_ffi_host_error details must be a JSON object",
+                    ))
+                }
+                Err(error) => {
+                    return Err(super::invalid_argument(format!(
+                        "ish_ffi_host_error details are not valid JSON: {error}"
+                    )))
+                }
+            }
+        };
+        super::host_failure::checked_host_code_envelope(&code, details)
+    })();
+    match answer {
+        Ok(envelope) => answer_text(envelope),
+        Err(error) => ffi_error(error),
+    }
+}
+
 /// Pass operation and payload as UTF-8, NUL-terminated strings. The return
 /// value is a JSON envelope: {"ok":true,"data":...} or {"ok":false,"error":"..."}.
 /// Release every non-null response with ish_ffi_free.
@@ -550,7 +600,8 @@ pub unsafe extern "C" fn ish_ffi_workflow_graph_run_cancelable(
         let request_text = CStr::from_ptr(request_json)
             .to_str()
             .map_err(|error| format!("request_json is invalid UTF-8: {error}"))?;
-        let request: serde_json::Value = super::parse_request_json(request_text)?;
+        let request: serde_json::Value =
+            super::extra_members::parse_entry_request("ish_ffi_workflow_graph_run", request_text)?;
         // The graph is the handle of a graph being built (`workflow.graph.create`); Rust builds it.
         // A `graph` beside it, or instead of it, is refused: a graph is run one way.
         let graph_json = super::workflow_graph::graph_from_handle(
@@ -679,7 +730,10 @@ pub unsafe extern "C" fn ish_ffi_workflow_sequence_run(
         let request_text = CStr::from_ptr(request_json)
             .to_str()
             .map_err(|error| format!("request_json is invalid UTF-8: {error}"))?;
-        let request: serde_json::Value = super::parse_request_json(request_text)?;
+        let request: serde_json::Value = super::extra_members::parse_entry_request(
+            "ish_ffi_workflow_sequence_run",
+            request_text,
+        )?;
         let handle = request
             .get("handle")
             .and_then(serde_json::Value::as_str)
@@ -882,7 +936,10 @@ pub unsafe extern "C" fn ish_ffi_workflow_callback_step_run(
         let request_text = CStr::from_ptr(request_json)
             .to_str()
             .map_err(|error| format!("request_json is invalid UTF-8: {error}"))?;
-        let request: serde_json::Value = super::parse_request_json(request_text)?;
+        let request: serde_json::Value = super::extra_members::parse_entry_request(
+            "ish_ffi_workflow_callback_step_run",
+            request_text,
+        )?;
         let get_str = |name: &str| {
             request
                 .get(name)
@@ -1011,7 +1068,10 @@ pub unsafe extern "C" fn ish_ffi_transactional_side_effect_run(
         let request_text = CStr::from_ptr(request_json)
             .to_str()
             .map_err(|error| format!("request_json is invalid UTF-8: {error}"))?;
-        let request: serde_json::Value = super::parse_request_json(request_text)?;
+        let request: serde_json::Value = super::extra_members::parse_entry_request(
+            "ish_ffi_transactional_side_effect_run",
+            request_text,
+        )?;
         let get_str = |name: &str| {
             request
                 .get(name)
@@ -1400,8 +1460,15 @@ pub unsafe extern "C" fn ish_ffi_persistence_open_connector(
             let text = CStr::from_ptr(options_json)
                 .to_str()
                 .map_err(|error| format!("options_json is invalid UTF-8: {error}"))?;
-            serde_json::from_str::<serde_json::Value>(text)
-                .map_err(|error| format!("options_json is invalid JSON: {error}"))?
+            {
+                let mut options = serde_json::from_str::<serde_json::Value>(text)
+                    .map_err(|error| format!("options_json is invalid JSON: {error}"))?;
+                super::extra_members::fold_entry(
+                    "ish_ffi_persistence_open_connector",
+                    &mut options,
+                )?;
+                options
+            }
         };
         if options
             .get("workflow_adapter")
@@ -1746,9 +1813,10 @@ unsafe fn agent_run_response(
                 .to_str()
                 .map_err(|error| format!("Invalid UTF-8 payload: {error}"))?
         };
-        let args = super::parse_request_json(payload).inspect_err(|_| {
-            super::stream::abandon_unattached_in(payload);
-        })?;
+        let args =
+            super::extra_members::parse_entry_request("agent.run", payload).inspect_err(|_| {
+                super::stream::abandon_unattached_in(payload);
+            })?;
         let context = user_data as usize;
         // `stream_handle`: the run streams into a Rust pull stream (see `stream`), under a token
         // that closing the stream cancels.
@@ -3048,8 +3116,12 @@ unsafe fn open_fleet_envelope(
             let text = CStr::from_ptr(options_json)
                 .to_str()
                 .map_err(|error| format!("options_json is invalid UTF-8: {error}"))?;
-            serde_json::from_str::<serde_json::Value>(text)
-                .map_err(|error| format!("options_json is invalid JSON: {error}"))?
+            {
+                let mut options = serde_json::from_str::<serde_json::Value>(text)
+                    .map_err(|error| format!("options_json is invalid JSON: {error}"))?;
+                super::extra_members::fold_entry("ish_ffi_async_jobs_open_fleet", &mut options)?;
+                options
+            }
         };
         if !options.is_object() {
             return Err("options_json must be a JSON object".into());
@@ -3162,8 +3234,12 @@ unsafe fn open_host_callback_envelope(
             let text = CStr::from_ptr(options_json)
                 .to_str()
                 .map_err(|error| format!("options_json is invalid UTF-8: {error}"))?;
-            serde_json::from_str::<serde_json::Value>(text)
-                .map_err(|error| format!("options_json is invalid JSON: {error}"))?
+            {
+                let mut options = serde_json::from_str::<serde_json::Value>(text)
+                    .map_err(|error| format!("options_json is invalid JSON: {error}"))?;
+                super::extra_members::fold_entry("ish_ffi_host_callback_open", &mut options)?;
+                options
+            }
         };
         let field = |name: &str| {
             options
@@ -3327,8 +3403,12 @@ unsafe fn open_http_server_envelope(
             let text = CStr::from_ptr(options_json)
                 .to_str()
                 .map_err(|error| format!("options_json is invalid UTF-8: {error}"))?;
-            serde_json::from_str::<serde_json::Value>(text)
-                .map_err(|error| format!("options_json is invalid JSON: {error}"))?
+            {
+                let mut options = serde_json::from_str::<serde_json::Value>(text)
+                    .map_err(|error| format!("options_json is invalid JSON: {error}"))?;
+                super::extra_members::fold_entry("ish_ffi_http_server_open", &mut options)?;
+                options
+            }
         };
         let callbacks = callbacks()?;
         super::http_listener::open(&options, callbacks.clone()).inspect_err(|_| {
@@ -3394,12 +3474,13 @@ pub unsafe extern "C" fn ish_ffi_call_with_handlers(
                 super::host_ops::HOST_OPERATIONS.join(", ")
             ));
         }
-        let payload = request.get("payload").cloned().unwrap_or_else(|| json!({}));
+        let mut payload = request.get("payload").cloned().unwrap_or_else(|| json!({}));
         if !payload.is_object() {
             return Err("payload must be an object".into());
         }
         let on_handler = on_handler.ok_or("host handler callback is required")?;
         let release = release_result.ok_or("host handler result-free callback is required")?;
+        super::extra_members::fold(operation, &mut payload)?;
         super::required_members::require(operation, &payload)?;
         super::trace_abi_operation(operation, &payload.to_string());
         if super::abi_fault_injected(operation) {
@@ -3445,7 +3526,7 @@ fn completion_host(
         token: token.map(|token| token.token.clone()),
         timeout: (timeout_ms > 0).then(|| std::time::Duration::from_millis(timeout_ms)),
         closed: tokio_util::sync::CancellationToken::new(),
-        inflight: parking_lot::Mutex::default(),
+        inflight: super::completion::Inflight::default(),
     }
 }
 
@@ -3533,7 +3614,7 @@ pub unsafe extern "C" fn ish_ffi_call_with_completion_handlers(
             }));
             return Ok(serde_json::Value::Null);
         }
-        let payload = request.get("payload").cloned().unwrap_or_else(|| json!({}));
+        let mut payload = request.get("payload").cloned().unwrap_or_else(|| json!({}));
         if !payload.is_object() {
             return Err("payload must be an object".into());
         }
@@ -3544,6 +3625,7 @@ pub unsafe extern "C" fn ish_ffi_call_with_completion_handlers(
                 .as_u64()
                 .ok_or("callback_timeout_ms must be a non-negative integer")?,
         };
+        super::extra_members::fold(operation, &mut payload)?;
         super::required_members::require(operation, &payload)?;
         super::trace_abi_operation(operation, &payload.to_string());
         if super::abi_fault_injected(operation) {
@@ -6899,6 +6981,463 @@ mod c_fleet_and_server_tests {
         assert_eq!(refused["ok"], false);
         invoke("handle.close", json!({"handle": handle}));
         assert_eq!(host.closed.load(Ordering::SeqCst), 1);
+    }
+
+    unsafe extern "C" fn no_storage(
+        _request: *const c_char,
+        _response: *mut *const c_char,
+        _user_data: *mut c_void,
+    ) -> i32 {
+        1
+    }
+
+    unsafe extern "C" fn no_storage_free(_response: *const c_char, _user_data: *mut c_void) {}
+
+    unsafe extern "C" fn no_close(_user_data: *mut c_void) {}
+
+    /// The exported functions of the C header that take a request (`payload_json`, `request_json`, `options_json`) are
+    /// found in `ish.h`, not listed by hand: each must reach, through the functions its body calls, a function that
+    /// folds `extra` (a call into `extra_members`). A new `ish_ffi_*` variant that parses its own request without the
+    /// fold fails here.
+    #[test]
+    fn every_exported_request_function_reaches_the_fold() {
+        let header = include_str!("../../../../sdks/c/include/ish.h");
+        let mut plain = String::new();
+        let mut rest = header;
+        while let Some(start) = rest.find("/*") {
+            plain.push_str(&rest[..start]);
+            rest = &rest[start..];
+            let end = rest.find("*/").map_or(rest.len(), |end| end + 2);
+            rest = &rest[end..];
+        }
+        plain.push_str(rest);
+        let mut required = Vec::new();
+        for declaration in plain.split(';') {
+            let Some(open) = declaration.find("ish_ffi_") else {
+                continue;
+            };
+            let name: String = declaration[open..]
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            let arguments = declaration[open + name.len()..].to_string();
+            if arguments.trim_start().starts_with('(')
+                && ["payload_json", "request_json", "options_json"]
+                    .iter()
+                    .any(|member| arguments.contains(member))
+            {
+                required.push(name);
+            }
+        }
+        assert!(required.len() > 40, "{required:?}");
+        // Bodies of every top-level function and constant of the entry sources.
+        let sources = [
+            include_str!("c_api.rs"),
+            include_str!("pump.rs"),
+            include_str!("../../src/ffi.rs"),
+        ];
+        let mut bodies: std::collections::BTreeMap<String, &str> = Default::default();
+        for source in sources {
+            for marker in ["fn ", "const ", "static "] {
+                let mut from = 0;
+                while let Some(found) = source[from..].find(marker) {
+                    let begin = from + found;
+                    from = begin + marker.len();
+                    // Top-level items only: nothing but modifiers (`pub`, `unsafe`, `extern "C"`) before the keyword
+                    // on a line that starts in column 0 (methods and nested items are indented).
+                    let line = source[..begin].rsplit('\n').next().unwrap_or("");
+                    if line.starts_with(char::is_whitespace)
+                        || line.contains(['(', '=', '{', ';'])
+                        || line.ends_with(char::is_alphanumeric)
+                    {
+                        continue;
+                    }
+                    let name: String = source[from..]
+                        .chars()
+                        .take_while(|c| c.is_alphanumeric() || *c == '_')
+                        .collect();
+                    if name.is_empty() {
+                        continue;
+                    }
+                    let end = source[begin..]
+                        .find("\n}\n")
+                        .or_else(|| source[begin..].find(";\n"))
+                        .map_or(source.len(), |end| begin + end);
+                    bodies.entry(name).or_insert(&source[begin..end]);
+                }
+            }
+        }
+        let folds = |body: &str| body.contains("extra_members::");
+        for entry in required {
+            let mut seen = std::collections::BTreeSet::new();
+            let mut queue = vec![entry.clone()];
+            let mut found = false;
+            while let Some(name) = queue.pop() {
+                if !seen.insert(name.clone()) {
+                    continue;
+                }
+                let Some(body) = bodies.get(&name) else {
+                    continue;
+                };
+                if folds(body) {
+                    found = true;
+                    break;
+                }
+                // The spawn entry dispatches by name through the table of its entries.
+                if body.contains("SPAWN_ENTRIES") {
+                    queue.extend(super::SPAWN_ENTRIES.iter().map(|name| name.to_string()));
+                }
+                // The functions it calls: an identifier directly followed by `(`.
+                for (at, _) in body.match_indices('(') {
+                    let word: String = body[..at]
+                        .chars()
+                        .rev()
+                        .take_while(|c| c.is_alphanumeric() || *c == '_')
+                        .collect::<Vec<_>>()
+                        .into_iter()
+                        .rev()
+                        .collect();
+                    if bodies.contains_key(&word) && !seen.contains(&word) {
+                        queue.push(word);
+                    }
+                }
+            }
+            assert!(
+                found,
+                "{entry} takes a request and never reaches the extra fold"
+            );
+        }
+    }
+
+    /// Every request entry of host-callbacks.json (and `ish_invoke_json`) folds `extra` through `fold_entry`. The
+    /// table names each entry's way in; the check against the spec makes an entry without a row fail the test, and a
+    /// row whose entry never reaches the fold fail too.
+    #[test]
+    fn every_request_entry_point_folds_extra_members() {
+        let spec: Value =
+            serde_json::from_str(include_str!("../../schemas/host-callbacks.json")).unwrap();
+        let entries: std::collections::BTreeSet<String> = spec["entry_points"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        let operation = super::super::host_ops::HOST_OPERATIONS[0];
+        let wrapper =
+            CString::new(json!({"operation": operation, "payload": {}}).to_string()).unwrap();
+        let empty = CString::new("{}").unwrap();
+        let none = std::ptr::null_mut::<c_void>();
+        type Way<'a> = Box<dyn Fn() -> *mut c_char + 'a>;
+        let table: Vec<(&str, &str, Way)> = vec![
+            (
+                "ish_ffi_workflow_graph_run",
+                "ish_ffi_workflow_graph_run",
+                Box::new(|| unsafe {
+                    ish_ffi_workflow_graph_run(
+                        empty.as_ptr(),
+                        Some(no_tool),
+                        Some(no_tool_free),
+                        none,
+                    )
+                }),
+            ),
+            (
+                "ish_ffi_workflow_callback_step_run",
+                "ish_ffi_workflow_callback_step_run",
+                Box::new(|| unsafe {
+                    ish_ffi_workflow_callback_step_run(
+                        empty.as_ptr(),
+                        Some(no_tool),
+                        Some(no_tool_free),
+                        none,
+                        std::ptr::null(),
+                    )
+                }),
+            ),
+            (
+                "ish_ffi_transactional_side_effect_run",
+                "ish_ffi_transactional_side_effect_run",
+                Box::new(|| unsafe {
+                    ish_ffi_transactional_side_effect_run(
+                        empty.as_ptr(),
+                        Some(no_tool),
+                        Some(no_tool_free),
+                        none,
+                    )
+                }),
+            ),
+            (
+                "ish_ffi_persistence_open_connector",
+                "ish_ffi_persistence_open_connector",
+                Box::new(|| unsafe {
+                    ish_ffi_persistence_open_connector(
+                        empty.as_ptr(),
+                        Some(no_storage),
+                        Some(no_storage_free),
+                        Some(no_close),
+                        none,
+                    )
+                }),
+            ),
+            (
+                "ish_ffi_async_jobs_open_fleet",
+                "ish_ffi_async_jobs_open_fleet",
+                Box::new(|| unsafe {
+                    ish_ffi_async_jobs_open_fleet(
+                        empty.as_ptr(),
+                        Some(no_tool),
+                        Some(no_tool_free),
+                        Some(no_close),
+                        none,
+                    )
+                }),
+            ),
+            (
+                "ish_ffi_http_server_open",
+                "ish_ffi_http_server_open",
+                Box::new(|| unsafe {
+                    ish_ffi_http_server_open(
+                        empty.as_ptr(),
+                        Some(no_tool),
+                        Some(no_tool_free),
+                        Some(no_close),
+                        none,
+                    )
+                }),
+            ),
+            (
+                "ish_ffi_host_callback_open",
+                "ish_ffi_host_callback_open",
+                Box::new(|| unsafe {
+                    ish_ffi_host_callback_open(
+                        empty.as_ptr(),
+                        Some(no_tool),
+                        Some(no_tool_free),
+                        Some(no_close),
+                        none,
+                    )
+                }),
+            ),
+            // The wrapper entry folds the payload as the operation it names.
+            (
+                "ish_ffi_call_with_handlers",
+                operation,
+                Box::new(|| unsafe {
+                    ish_ffi_call_with_handlers(
+                        wrapper.as_ptr(),
+                        Some(no_tool),
+                        Some(no_tool_free),
+                        none,
+                        std::ptr::null(),
+                    )
+                }),
+            ),
+        ];
+        let covered: std::collections::BTreeSet<String> =
+            table.iter().map(|(entry, ..)| entry.to_string()).collect();
+        assert_eq!(
+            covered, entries,
+            "every entry point of host-callbacks.json needs a row"
+        );
+        for (entry, folded_as, way) in &table {
+            super::super::extra_members::FOLDED.with(|log| log.borrow_mut().clear());
+            let raw = way();
+            let text = unsafe { CStr::from_ptr(raw).to_str().unwrap().to_owned() };
+            unsafe { ish_ffi_free(raw) };
+            // An opener that opened something: close it again.
+            let answer: Value = serde_json::from_str(&text).unwrap();
+            if let Some(handle) = answer["data"]["handle"].as_str() {
+                let closed =
+                    ish_invoke_json("handle.close", &json!({"handle": handle}).to_string());
+                assert!(closed.contains("\"ok\":true"), "{entry}: {closed}");
+            }
+            let log = super::super::extra_members::FOLDED.with(|log| log.borrow().clone());
+            assert!(
+                log.iter().any(|name| name == folded_as),
+                "{entry} did not fold extra: {log:?}"
+            );
+        }
+        // The agent entries fold as `agent.run`; ish_invoke_json folds as the operation it runs.
+        super::super::extra_members::FOLDED.with(|log| log.borrow_mut().clear());
+        let raw = unsafe {
+            ish_ffi_agent_run_with_tools(empty.as_ptr(), Some(no_tool), Some(no_tool_free), none)
+        };
+        unsafe { ish_ffi_free(raw) };
+        let _ = ish_invoke_json("scratchpad.create", "{}");
+        let log = super::super::extra_members::FOLDED.with(|log| log.borrow().clone());
+        assert!(log.iter().any(|name| name == "agent.run"), "{log:?}");
+        assert!(
+            log.iter().any(|name| name == "scratchpad.create"),
+            "{log:?}"
+        );
+    }
+
+    fn host_error(code: &str, details: Option<&str>) -> Value {
+        let code = CString::new(code).unwrap();
+        let details = details.map(|text| CString::new(text).unwrap());
+        let raw = unsafe {
+            ish_ffi_host_error(
+                code.as_ptr(),
+                details
+                    .as_ref()
+                    .map_or(std::ptr::null(), |text| text.as_ptr()),
+            )
+        };
+        let text = unsafe { CStr::from_ptr(raw).to_str().unwrap().to_owned() };
+        unsafe { ish_ffi_free(raw) };
+        serde_json::from_str(&text).unwrap()
+    }
+
+    /// Every `host_codes` entry of the catalogue renders: its template filled from the details, the code and the
+    /// details as given; no `{name}` is left over.
+    #[test]
+    fn host_error_renders_every_catalogue_code() {
+        let catalogue: Value =
+            serde_json::from_str(include_str!("../../schemas/error-codes.json")).unwrap();
+        let codes = catalogue["host_codes"].as_object().unwrap();
+        assert!(codes.len() >= 12);
+        for (code, entry) in codes {
+            let mut details = serde_json::Map::new();
+            for name in entry["required"].as_array().into_iter().flatten() {
+                let name = name.as_str().unwrap();
+                let kind = entry["details"][name]["type"].as_str().unwrap_or("string");
+                details.insert(
+                    name.to_string(),
+                    if kind == "integer" {
+                        json!(7)
+                    } else {
+                        json!(format!("v-{name}"))
+                    },
+                );
+            }
+            let out = host_error(code, Some(&Value::Object(details.clone()).to_string()));
+            assert_eq!(out["ok"], false, "{code}: {out}");
+            assert_eq!(out["code"], json!(code), "{code}: {out}");
+            assert_eq!(
+                out["details"],
+                Value::Object(details.clone()),
+                "{code}: {out}"
+            );
+            let message = out["error"].as_str().unwrap();
+            assert!(
+                !message.contains('{') && !message.is_empty(),
+                "{code}: {out}"
+            );
+            let mut expected = entry["message"].as_str().unwrap().to_string();
+            for (name, value) in &details {
+                let text = value
+                    .as_str()
+                    .map_or_else(|| value.to_string(), str::to_owned);
+                expected = expected.replace(&format!("{{{name}}}"), &text);
+            }
+            assert_eq!(message, expected, "{code}");
+            // No details at all is the empty object, and refused only when the code requires members.
+            let bare = host_error(code, None);
+            if entry["required"]
+                .as_array()
+                .is_none_or(|required| required.is_empty())
+            {
+                assert_eq!(bare["code"], json!(code), "{code}: {bare}");
+                assert_eq!(bare["details"], json!({}), "{code}: {bare}");
+            } else {
+                assert_eq!(bare["code"], "invalid_argument", "{code}: {bare}");
+            }
+        }
+    }
+
+    #[test]
+    fn host_error_refuses_what_it_cannot_render() {
+        let unknown = host_error("no_such_code", Some("{}"));
+        assert_eq!(unknown["code"], "invalid_argument", "{unknown}");
+        assert!(
+            unknown["error"].as_str().unwrap().contains("no_such_code"),
+            "{unknown}"
+        );
+        // A Rust-side code is not a host code.
+        assert_eq!(
+            host_error("invalid_argument", None)["code"],
+            "invalid_argument"
+        );
+        assert!(host_error("invalid_argument", None)["error"]
+            .as_str()
+            .unwrap()
+            .contains("does not know"));
+        for bad in ["[1]", "3", "\"x\"", "{not json"] {
+            let out = host_error("native_null", Some(bad));
+            assert_eq!(out["code"], "invalid_argument", "{bad}: {out}");
+        }
+        assert_eq!(
+            host_error("native_null", Some("null"))["code"],
+            "native_null"
+        );
+        // A missing required member is refused, naming it.
+        let missing = host_error("spawn_failed", Some("{}"));
+        assert_eq!(missing["code"], "invalid_argument");
+        assert!(
+            missing["error"].as_str().unwrap().contains("status"),
+            "{missing}"
+        );
+        let none = unsafe { ish_ffi_host_error(std::ptr::null(), std::ptr::null()) };
+        let text = unsafe { CStr::from_ptr(none).to_str().unwrap().to_owned() };
+        unsafe { ish_ffi_free(none) };
+        assert!(text.contains("invalid_argument"), "{text}");
+    }
+
+    unsafe extern "C" fn no_tool(
+        _tool: *const c_char,
+        _arguments: *const c_char,
+        _result: *mut *const c_char,
+        _user_data: *mut c_void,
+    ) -> i32 {
+        1
+    }
+
+    unsafe extern "C" fn no_tool_free(_result: *const c_char, _user_data: *mut c_void) {}
+
+    unsafe extern "C" fn no_events(_event: *const c_char, _user_data: *mut c_void) {}
+
+    /// `extra` is folded at the one point every request entry passes through, so each agent entry refuses a key of
+    /// `extra` that is already a member of the request, by name, before it does anything else.
+    #[test]
+    fn every_agent_entry_folds_extra_members() {
+        let colliding = CString::new(r#"{"name":"a","extra":{"name":"b"}}"#).unwrap();
+        let answer = |raw: *mut c_char| -> Value {
+            let text = unsafe { CStr::from_ptr(raw).to_str().unwrap().to_owned() };
+            unsafe { ish_ffi_free(raw) };
+            serde_json::from_str(&text).unwrap()
+        };
+        let runs = [
+            ("ish_ffi_agent_run_with_tools", unsafe {
+                ish_ffi_agent_run_with_tools(
+                    colliding.as_ptr(),
+                    Some(no_tool),
+                    Some(no_tool_free),
+                    std::ptr::null_mut(),
+                )
+            }),
+            ("ish_ffi_agent_stream", unsafe {
+                ish_ffi_agent_stream(colliding.as_ptr(), Some(no_events), std::ptr::null_mut())
+            }),
+        ];
+        for (entry, raw) in runs {
+            let out = answer(raw);
+            assert_eq!(out["code"], "invalid_argument", "{entry}: {out}");
+            assert!(
+                out["error"].as_str().unwrap().contains("'name'"),
+                "{entry}: {out}"
+            );
+        }
+        // A non-colliding extra key is merged and the run goes on to its own checks (no model here).
+        let fine = CString::new(r#"{"name":"a","extra":{"vendor":1}}"#).unwrap();
+        let out = answer(unsafe {
+            ish_ffi_agent_run_with_tools(
+                fine.as_ptr(),
+                Some(no_tool),
+                Some(no_tool_free),
+                std::ptr::null_mut(),
+            )
+        });
+        assert!(!out.to_string().contains("collides"), "{out}");
     }
 }
 

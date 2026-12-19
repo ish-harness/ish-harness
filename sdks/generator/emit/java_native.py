@@ -18,7 +18,7 @@ CORE = ("ish_ffi_abi_version", "ish_ffi_abi_check", "ish_ffi_call", "ish_ffi_fre
         "ish_ffi_callback_fail", "ish_ffi_callback_reject_async", "ish_ffi_callback_chunk", "ish_ffi_cancellation_token_create",
         "ish_ffi_cancellation_token_cancel_id", "ish_ffi_cancellation_token_release", "ish_ffi_union_variant",
         "ish_ffi_cancellation_token_is_cancelled_id", "ish_ffi_cancellation_token_live_count",
-        "ish_ffi_envelope_normalize", "ish_ffi_error_details")
+        "ish_ffi_envelope_normalize", "ish_ffi_error_details", "ish_ffi_host_error")
 LAYOUT = {"const char *": "A", "char *": "A", "uint64_t": "ValueLayout.JAVA_LONG", "uint32_t": "ValueLayout.JAVA_INT", "int32_t": "ValueLayout.JAVA_INT",
           "ish_completion_callback": "A", "ish_stream_callback": "A", "void *": "A", "void": None}
 
@@ -110,6 +110,7 @@ public final class Native {
   private final MethodHandle tokenIsCancelled;
   private final MethodHandle tokenLiveCount;
   private final MethodHandle unionVariant;
+  private final MethodHandle hostError;
   private final MethodHandle envelopeNormalize;
   private final MethodHandle errorDetails;
   private final Map<String, MethodHandle> opens;
@@ -156,6 +157,7 @@ public final class Native {
     tokenIsCancelled = {bind('ish_ffi_cancellation_token_is_cancelled_id')};
     tokenLiveCount = {bind('ish_ffi_cancellation_token_live_count')};
     unionVariant = {bind('ish_ffi_union_variant')};
+    hostError = {bind('ish_ffi_host_error')};
     opens = Map.ofEntries(
         {open_rows});
     notifier = upcall();
@@ -245,7 +247,7 @@ public final class Native {
     }
   }
 
-  /** The ABI version the library reports (major << 16 | minor). */
+  /** The ABI version the library reports ({@code major << 16 | minor}). */
   public long abiVersion() {
     return Integer.toUnsignedLong((int) invoke(abiVersion));
   }
@@ -259,6 +261,13 @@ public final class Native {
   public String unionVariant(String unionName, String valueJson) {
     try (Arena scope = Arena.ofConfined()) {
       return answered((MemorySegment) invoke(unionVariant, cString(scope, unionName), cString(scope, valueJson)));
+    }
+  }
+
+  /** The failure envelope of a host-side error: Rust fills the catalogue's message template from `detailsJson` (`ish_ffi_host_error`). */
+  public String hostError(String code, String detailsJson) {
+    try (Arena scope = Arena.ofConfined()) {
+      return answered((MemorySegment) invoke(hostError, cString(scope, code), cString(scope, detailsJson)));
     }
   }
 

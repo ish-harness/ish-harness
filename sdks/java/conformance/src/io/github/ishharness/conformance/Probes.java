@@ -193,7 +193,7 @@ public final class Probes {
 
   /** A host error without a code (`Error::new(None, message)`). */
   static IshError hostError(String message) {
-    return new IshError(message);
+    return new IshError(message, null, null, null);
   }
 
   // ---- workflow probes ------------------------------------------------------------------------------------------
@@ -1786,77 +1786,59 @@ public final class Probes {
     return obj;
   }
 
-  public static List<JsonNode> buildSubagentsJson(JsonNode testCase, String mockUrl) {
-    String kind = s(g(testCase, "kind"));
-    if (kind.equals("portable_subagent") || kind.equals("portable_subagent_tool_allowlist") || kind.equals("portable_subagent_defaults")) {
-      ObjectNode childModel = obj("provider", "openai_chat", "name", "child-test-model", "base_url", mockUrl,
-          "api_key", "conformance-test-key");
-      JsonNode extra = testCase.get("child_model_options");
-      if (extra != null && extra.isObject()) {
-        extra.fields().forEachRemaining(entry -> childModel.set(entry.getKey(), entry.getValue().deepCopy()));
-      }
-      JsonNode tools = testCase.get("child_tool_names");
-      List<JsonNode> out = new ArrayList<>();
-      out.add(obj(
-          "name", "reviewer",
-          "description", "Review source evidence",
-          "instructions", "Review the source evidence.",
-          "model", childModel,
-          "tools", tools == null ? arr() : tools.deepCopy(),
-          "return_direct", true));
+  private static SubagentDefinition subagentDefinitionOf(JsonNode item) {
+    SubagentDefinition def = new SubagentDefinition();
+    if (item.hasNonNull("name")) {
+      def.withName(item.get("name").asText());
+    }
+    if (item.hasNonNull("description")) {
+      def.withDescription(item.get("description").asText());
+    }
+    if (item.hasNonNull("instructions")) {
+      def.withInstructions(item.get("instructions").asText());
+    }
+    if (item.hasNonNull("model")) {
+      def.withModel(Host.typed(ModelConfig.class, item.get("model")));
+    }
+    if (item.hasNonNull("tools")) {
+      List<String> tools = new ArrayList<>();
+      item.get("tools").forEach(t -> tools.add(t.asText()));
+      def.withTools(tools);
+    }
+    if (item.hasNonNull("max_turns")) {
+      def.withMaxTurns(item.get("max_turns").asLong());
+    }
+    if (item.hasNonNull("max_depth")) {
+      def.withMaxDepth(item.get("max_depth").asLong());
+    }
+    if (item.hasNonNull("pass_by_reference")) {
+      def.withPassByReference(item.get("pass_by_reference").asBoolean());
+    }
+    if (item.hasNonNull("return_direct")) {
+      def.withReturnDirect(item.get("return_direct").asBoolean());
+    }
+    if (item.hasNonNull("subagents")) {
+      List<Object> children = new ArrayList<>();
+      item.get("subagents").forEach(child -> children.add(subagentDefinitionOf(child)));
+      def.withSubagents(children);
+    }
+    return def;
+  }
+
+  /** The case's `subagent_definitions` (the one source of the children Rust runs itself), with the mock model's address filled in. */
+  public static List<SubagentDefinition> buildSubagents(JsonNode testCase, String mockUrl) {
+    JsonNode definitions = testCase.get("subagent_definitions");
+    List<SubagentDefinition> out = new ArrayList<>();
+    if (definitions == null || !definitions.isArray()) {
       return out;
     }
-    if (kind.equals("portable_subagent_nested") || kind.equals("portable_subagent_depth")) {
-      ObjectNode verifier = obj(
-          "name", "verifier",
-          "description", "Verify invoice records",
-          "instructions", "Verify invoice records.",
-          "model", obj("provider", "openai_chat", "name", "grandchild-test-model", "base_url", mockUrl,
-              "api_key", "conformance-test-key"),
-          "tools", arr(),
-          "return_direct", true);
-      JsonNode value = testCase.get("verifier_max_depth");
-      if (value != null && !value.isNull()) {
-        verifier.set("max_depth", value.deepCopy());
-      }
-      value = testCase.get("verifier_pass_by_reference");
-      if (value != null && !value.isNull()) {
-        verifier.set("pass_by_reference", value.deepCopy());
-      }
-      if (kind.equals("portable_subagent_depth")) {
-        JsonNode auditorModel = testCase.get("auditor_model");
-        verifier.set("subagents", arr(obj(
-            "name", "auditor",
-            "description", "Audit invoice records",
-            "instructions", "Audit invoice records.",
-            "model", obj("provider", "openai_chat",
-                "name", auditorModel != null && auditorModel.isTextual() ? auditorModel.asText() : "auditor-test-model",
-                "base_url", mockUrl, "api_key", "conformance-test-key"),
-            "tools", arr(),
-            "return_direct", true)));
-      }
-      ObjectNode reviewer = obj(
-          "name", "reviewer",
-          "description", "Review source evidence",
-          "instructions", "Review source evidence.",
-          "model", obj("provider", "openai_chat", "name", "child-test-model", "base_url", mockUrl,
-              "api_key", "conformance-test-key"),
-          "tools", arr(),
-          "return_direct", true,
-          "subagents", arr(verifier));
-      value = testCase.get("reviewer_max_depth");
-      if (value != null && !value.isNull()) {
-        reviewer.set("max_depth", value.deepCopy());
-      }
-      value = testCase.get("reviewer_pass_by_reference");
-      if (value != null && !value.isNull()) {
-        reviewer.set("pass_by_reference", value.deepCopy());
-      }
-      List<JsonNode> out = new ArrayList<>();
-      out.add(reviewer);
-      return out;
+    try {
+      JsonNode filled = new com.fasterxml.jackson.databind.ObjectMapper().readTree(definitions.toString().replace("$env:ISH_CONFORMANCE_MOCK_URL", mockUrl));
+      filled.forEach(item -> out.add(subagentDefinitionOf(item)));
+    } catch (java.io.IOException error) {
+      throw new IllegalStateException(error);
     }
-    return new ArrayList<>();
+    return out;
   }
 
   // ---- operation sequence ---------------------------------------------------------------------------------------
@@ -2002,7 +1984,7 @@ public final class Probes {
       InvokeError error = null;
       JsonNode answer = null;
       try {
-        answer = invoke(operation, payload);
+        answer = step.path("raw").asBoolean(false) ? Host.invokeRaw(operation, payload) : invoke(operation, payload);
       } catch (InvokeError failed) {
         error = failed;
       }

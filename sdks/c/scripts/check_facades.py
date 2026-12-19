@@ -43,7 +43,7 @@ HANDLE_KIND_KEYS = {"creator", "creator_entry", "close", "owned_prefix", "reques
 CLASS_KEYS = {"kind", "internal", "prefixes", "handle_kind", "methods", "internal_methods", "excluded", "uses_handle", "carried", "properties",
               "internal_properties", "creator_entry", "creator_alternatives", "constructible", "close", "value", "doc"}
 METHOD_KEYS = {"name", "op", "entry", "call", "fixed", "functions", "static", "returns", "ack", "durable_op", "requires_variant",
-               "graph_member", "graph_class", "positional_skip", "callback", "reserved", "handlers", "form", "omit", "stored_functions"}
+               "graph_member", "graph_class", "positional_skip", "callback", "reserved", "handlers", "form", "omit", "stored_functions", "result_member"}
 FUNCTION_KINDS = {"function", "tools", "subagents", "functions_by_name"}
 CALL_KINDS = {"operation", "handlers", "callback", "connector", "graph_run", "self_request", "agent_run", "agent_stream"}
 # Public names that read as a builtin, a keyword or a reserved word in at least one SDK language.
@@ -271,6 +271,8 @@ def check_facades(spec: dict, operations: list[str], schemas: dict, entries: dic
                     err(f"{mwhere}: returns class {rc!r} is not a class of the spec")
                 elif m["returns"].get("field") and m["returns"]["field"] not in props(res(op) if op else entries[entry].get("response_schema", {})):
                     err(f"{mwhere}: returns field {m['returns']['field']!r} is not a response member")
+            if m.get("result_member") and m["result_member"] not in props(res(op) if op else entries[entry].get("response_schema", {})):
+                err(f"{mwhere}: result_member {m['result_member']!r} is not a response member")
             if op and not c.get("internal") and m in methods:
                 if op in seen_public_ops and (name, mname, op) not in ONE_HOME_EXCEPTIONS:
                     err(f"{mwhere}: operation {op} is already public as {seen_public_ops[op]} (one place per operation, rule 8)")

@@ -31,8 +31,7 @@ public final class Cancellation {
   public Cancellation() {}
 
   /** The cancellation a handler receives: its own token (fired by the notice of its request) and the token of its call. */
-  Cancellation(Native lib, long parent, boolean blocking) {
-    this.lib = lib;
+  Cancellation(long parent, boolean blocking) {
     this.parent = parent;
     this.blocking = blocking;
   }
@@ -45,9 +44,7 @@ public final class Cancellation {
   /** The id of the Rust token, created on first use. */
   synchronized long tokenId() {
     if (id == 0) {
-      if (lib == null) {
-        lib = Kernel.load();
-      }
+      lib = Kernel.load();
       id = lib.tokenCreate();
       cleanable = CLEANER.register(this, new Release(lib, id));
     }

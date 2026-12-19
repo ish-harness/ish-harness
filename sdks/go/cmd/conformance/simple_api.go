@@ -89,7 +89,7 @@ func simpleToolOf(entry map[string]any, calls *simpleCalls) ish.Tool {
 	result := entry["result"]
 	isAsync, _ := entry["is_async"].(bool)
 	return ish.Tool{
-		Name:        new(asString(entry["name"])),
+		Name:        asString(entry["name"]),
 		Description: asString(entry["description"]),
 		Parameters:  asString(entry["parameters"]),
 		Run: func(map[string]any, *ish.Cancellation) (any, error) {
@@ -262,6 +262,9 @@ func simpleKindResults(client *IshClient, testCase map[string]any) map[string]an
 }
 
 var simpleKinds = map[string]func(*IshClient, map[string]any) (map[string]any, error){
+	"agent_run_options":          runOptionsCoverage,
+	"fleet_drains_to_completed":  fleetCoverage,
+	"wasi_module_bytes":          wasiBytesCoverage,
 	"stream_result_early":        simpleStreamResultEarly,
 	"agent_run_forms":            simpleAgentRunForms,
 	"agent_stream_definition":    simpleAgentStreamDefinition,
@@ -316,7 +319,7 @@ func simpleNoClient(testCase map[string]any) (map[string]any, error) {
 		return nil, err
 	}
 	formatted, err := ish.Trace.Format(types.TraceParentFields{TraceID: parsed.Traceparent.TraceID, ParentID: parsed.Traceparent.ParentID,
-		TraceFlags: parsed.Traceparent.TraceFlags})
+		TraceFlags: new(parsed.Traceparent.TraceFlags)})
 	if err != nil {
 		return nil, err
 	}
@@ -411,7 +414,7 @@ func simpleAgentRunForms(_ *IshClient, testCase map[string]any) (map[string]any,
 	for _, raw := range asSlice(definition["tools"]) {
 		entry := asMap(raw)
 		result := entry["result"]
-		tools = append(tools, ish.Tool{Name: new(asString(entry["name"])), Description: asString(entry["description"]), Parameters: asString(entry["parameters"]),
+		tools = append(tools, ish.Tool{Name: asString(entry["name"]), Description: asString(entry["description"]), Parameters: asString(entry["parameters"]),
 			Run: func(map[string]any, *ish.Cancellation) (any, error) { return result, nil }})
 	}
 	before = len(simpleTraceRows())
@@ -561,7 +564,7 @@ func simpleAgentSkillPaths(_ *IshClient, testCase map[string]any) (map[string]an
 }
 
 func simpleSandboxOf(testCase map[string]any) *ish.Sandbox {
-	return &ish.Sandbox{RootDir: simpleStorage(testCase)}
+	return &ish.Sandbox{RootDir: new(simpleStorage(testCase))}
 }
 
 func simpleFacadeRequiredPositional(_ *IshClient, testCase map[string]any) (map[string]any, error) {
@@ -1023,7 +1026,7 @@ func simpleFirstUseError(_ *IshClient, testCase map[string]any) (map[string]any,
 	}
 	index := &ish.DocumentIndex{}
 	_, indexErr := index.Search("install")
-	sandbox := &ish.Sandbox{RootDir: notADirectory}
+	sandbox := &ish.Sandbox{RootDir: new(notADirectory)}
 	_, sandboxErr := sandbox.WriteFile("a.txt", "x")
 	agent := ish.Agent{Model: "openai:gpt-4o", ModelConfig: new(any(map[string]any{"provider": "openai_chat", "name": "gpt-4o"}))}
 	agentErr := agent.Validate()

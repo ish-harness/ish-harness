@@ -275,6 +275,34 @@ def test_http_server_options_are_sent_nested_under_options(monkeypatch):
     assert "port" not in sent[0]
 
 
+def _spy_on_requests(monkeypatch):
+    sent = []
+    original = _kernel.native_call
+
+    def spy(operation, payload, session=None):
+        sent.append((operation, json.loads(payload)))
+        return original(operation, payload, session)
+
+    monkeypatch.setattr(_kernel, "native_call", spy)
+    return sent
+
+
+def test_an_extra_member_of_the_options_reaches_rusts_request_as_given(monkeypatch):
+    sent = _spy_on_requests(monkeypatch)
+    ish.Scratchpad(node_id="n1", extra={"caller_member": 7})._handle()
+    request = next(payload for operation, payload in sent if operation == "scratchpad.create")
+    assert request["node_id"] == "n1"
+    assert request["extra"] == {"caller_member": 7}
+
+
+def test_an_extra_member_of_a_nested_value_reaches_rusts_request_as_given(monkeypatch):
+    sent = _spy_on_requests(monkeypatch)
+    plan = ish.Plan()
+    plan.update_steps([{"id": "s1", "title": "t", "extra": {"caller_member": 7}}])
+    request = next(payload for operation, payload in sent if operation == "plan.update")
+    assert request["steps"][0]["extra"] == {"caller_member": 7}
+
+
 def test_a_persistence_with_a_storage_function_stores_its_records_in_the_host():
     store = ish.Persistence(storage=lambda request: {})
     assert isinstance(store, ish.Persistence)
@@ -283,9 +311,12 @@ def test_a_persistence_with_a_storage_function_stores_its_records_in_the_host():
 
 def test_a_member_rust_resolves_is_readable_once_the_handle_exists():
     sandbox = ish.Sandbox()
-    assert sandbox.root_dir
+    assert sandbox.root_dir()
     sandbox.close()
-    assert ish.Sandbox(root_dir="./work").root_dir == "./work"
+    given = ish.Sandbox(root_dir="./work")
+    assert given.root_dir() == _kernel.created_response(given).root_dir
+    assert given.root_dir() != "./work"
+    given.close()
 
 
 def test_validate_reports_rusts_refusal_early():
@@ -309,3 +340,13 @@ def test_a_code_outside_the_catalogue_is_the_catalogues_malformed_envelope():
     assert caught.value.code == "envelope_malformed"
     known = IshError._from_envelope({"error": "x", "code": "invalid_argument", "details": {}})
     assert known.code == "invalid_argument" and known.message == "x"
+
+
+def test_a_keyword_a_method_does_not_declare_is_refused():
+    endpoint = ish.A2aRouter()
+    with pytest.raises(TypeError, match="unexpected keyword argument 'bogus'"):
+        endpoint.register_endpoint("x", bogus=1)  # type: ignore[call-arg]
+    with pytest.raises(TypeError, match="unexpected keyword argument 'bogus'"):
+        asyncio.run(endpoint.register_endpoint_async("x", bogus=1))  # type: ignore[call-arg]
+    with pytest.raises(TypeError, match="unexpected keyword argument 'bogus'"):
+        Agent().run("hi", bogus=1)  # type: ignore[call-arg]

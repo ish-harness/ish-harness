@@ -158,6 +158,12 @@ pub(super) fn plan_agent_request(
                 "Each agent tool requires a non-empty 'name' field",
             ));
         }
+        if tool_name.starts_with(super::RESERVED_TOOL_PREFIX) {
+            return Err(super::invalid_argument(format!(
+                "Tool names beginning '{}' are reserved for Rust-defined invocations: {tool_name}",
+                super::RESERVED_TOOL_PREFIX
+            )));
+        }
         if !user_names.insert(tool_name.to_string()) {
             return Err(format!("Duplicate tool name: {tool_name}"));
         }
@@ -860,6 +866,26 @@ mod tests {
                 "Portable subagents reserve the model-facing tool name 'task'"
             )
         );
+    }
+
+    #[test]
+    fn a_host_tool_cannot_take_a_name_rust_reserves_for_its_own_invocations() {
+        let registry = registry();
+        for name in ["__ish_host_subagent", "__ish_host_persistence", "__ish_x"] {
+            let error =
+                plan_agent_request(&json!({"tools": [{"name": name}]}), &registry).unwrap_err();
+            assert_eq!(
+                error,
+                super::super::invalid_argument(format!(
+                    "Tool names beginning '__ish_' are reserved for Rust-defined invocations: {name}"
+                )),
+            );
+        }
+        assert!(plan_agent_request(
+            &json!({"tools": [{"name": "ish_tool"}, {"name": "_ish_"}]}),
+            &registry
+        )
+        .is_ok());
     }
 
     #[test]

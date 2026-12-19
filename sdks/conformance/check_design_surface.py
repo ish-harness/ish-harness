@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+API = ROOT / "sdks/generator/describe/api.json"
 DOC = ROOT / "docs/design/simple-api-before-after.md"
 LOCK = ROOT / "sdks/generator/api/python.txt"
 # Classes of 0.1.8 that no longer exist at all, whatever the document's headings say.
@@ -267,6 +268,28 @@ def params_match(doc_params: str, decl_params: str) -> bool:
     return True
 
 
+def options_names(cls: str, member: str) -> list[str] | None:
+    """The names of the options of the described method `cls.member` (api.json `options.names`), or None when it is no described method."""
+    import json
+    base = member[: -len("_async")] if member.endswith("_async") else member
+    api = json.loads(API.read_text(encoding="utf-8"))
+    for me in api["classes"].get(cls, {}).get("methods", []):
+        if me["name"] == base:
+            names = list(me["options"]["names"])
+            if api["types"].get(me.get("request") or "", {}).get("extra") == "send":
+                names.append("extra")  # contract section 23: an open request the caller builds takes unknown members as `extra`
+            return names
+    return None
+
+
+def lock_options(lock_text: str, params: str) -> set[str] | None:
+    """The keys of the TypedDict a declaration's `**x: Unpack[types.T]` names (private `_<Request>Options` or a public request), from the lock."""
+    m = re.search(r"\*\*\w+: Unpack\[(?:types\.)?(\w+)\]", params)
+    if m is None:
+        return None
+    return set(re.findall(rf"^[\w.]+: field {m.group(1)}\.(\w+):", lock_text, re.M))
+
+
 def result_match(doc_result: str | None, decl_result: str) -> bool:
     if doc_result is None:
         return True
@@ -343,6 +366,15 @@ def check(spec: Spec, lock_text: str) -> list[str]:
                 if not any(params_match(row.params or "", d.params) and result_match(row.result, d.result) for d in decls):
                     have = "; ".join(d.text.split(": ", 1)[1] for d in decls)
                     missing(row, f"{row.cls}.{row.member or '__init__'} differs.\n        wanted {row.after}\n        lock   {have}")
+                elif row.member and re.search(r"\*\*(?:options|overrides)\b", row.params or ""):
+                    # the options value is compared by its members against api.json `options.names`, not by the name of its type
+                    want = options_names(row.cls, row.member)
+                    for d in decls:
+                        got = lock_options(lock_text, d.params)
+                        if want is not None and got is not None and got != set(want):
+                            missing(row, f"{row.cls}.{row.member}: the options value has keys {sorted(got)}, api.json options.names is {sorted(want)} "
+                                         f"(missing {sorted(set(want) - got)}, extra {sorted(got - set(want))})")
+                            break
         elif row.kind == "removed":
             m = re.match(r"^([A-Za-z_]\w*)\.([A-Za-z_]\w*)", row.before)
             if m is not None:
@@ -380,6 +412,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--quiet", action="store_true", help="print only the count")
     args = parser.parse_args(argv)
     spec = parse_spec(args.doc.read_text(encoding="utf-8"))
+    if not any(row.kind != "unparsed" for row in spec.rows):
+        raise ValueError(f"no judged design rows in {args.doc}")
     outstanding = check(spec, args.lock.read_text(encoding="utf-8"))
     judged = sum(1 for r in spec.rows if r.kind != "unparsed")
     if not args.quiet:

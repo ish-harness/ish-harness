@@ -17,7 +17,7 @@
 
 use super::host_ops::HostCall;
 use super::IshCompletionCallback;
-use parking_lot::{Condvar, Mutex};
+use parking_lot::{Condvar, Mutex, RwLock};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::ffi::CString;
@@ -238,11 +238,27 @@ pub(crate) struct CompletionHost {
     /// Cancelled when the native call that owns this host returns: a Rust thread that outlived
     /// the call (an abandoned model or tool request) stops waiting at once.
     pub(crate) closed: CancellationToken,
-    /// Ids of this host's requests still waiting for a completion. Whoever removes an id (its
-    /// waiting thread, or [`CompletionHost::close`]) sends its `__ish_cancel`, so the host gets one
-    /// notice for every request Rust abandons, also when the call returns before the waiting thread
-    /// noticed the cancellation.
-    pub(crate) inflight: Mutex<std::collections::HashSet<u64>>,
+    /// The requests of this host still waiting for a completion, and the gate that keeps `notify`
+    /// from being called once [`CompletionHost::close`] returned.
+    pub(crate) inflight: Inflight,
+}
+
+/// The requests of one [`CompletionHost`] still waiting for a completion.
+///
+/// Whoever removes an id (its waiting thread, or [`CompletionHost::close`]) sends its `__ish_cancel`,
+/// so the host gets one notice for every request Rust abandons, also when the call returns before
+/// the waiting thread noticed the cancellation.
+///
+/// Every call of `notify` by a request is made while `closing` is read-held and false; `close` sets
+/// it under the write lock before it takes the remaining ids. A request that checked the host was
+/// open therefore finishes its call of `notify` before `close` returns, and a request that comes
+/// later sees the host closed and never calls it: the host may release `notify` and its `user_data`
+/// as soon as the owning call returned.
+#[derive(Default)]
+pub(crate) struct Inflight {
+    /// Set once `close` started: no request calls `notify` again.
+    closing: RwLock<bool>,
+    ids: Mutex<std::collections::HashSet<u64>>,
 }
 
 /// Allocations that Rust threads detached from a finished native call may still read for a
@@ -269,7 +285,12 @@ impl CompletionHost {
     /// Close the host when its native call returns: every request still waiting gets its
     /// `__ish_cancel` notice first (the host's `notify` is still valid), then waiting threads stop.
     pub(crate) fn close(&self) {
-        let pending: Vec<u64> = self.inflight.lock().drain().collect();
+        // Waits for every request that is calling `notify` now; none calls it after this.
+        let pending: Vec<u64> = {
+            let mut closing = self.inflight.closing.write();
+            *closing = true;
+            self.inflight.ids.lock().drain().collect()
+        };
         for id in pending {
             let notice = json!({"id": id, "reason": "cancelled"}).to_string();
             let _ = self.send(0, CANCEL_NOTICE, &notice);
@@ -344,11 +365,27 @@ impl CompletionHost {
             ..Slot::default()
         });
         registry.pending.lock().insert(id, slot.clone());
-        self.inflight.lock().insert(id);
-        if let Err(error) = self.send(id, name, &args.to_string()) {
-            registry.pending.lock().remove(&id);
-            self.inflight.lock().remove(&id);
-            return Err(error);
+        let sent = {
+            // Recursive: a host may issue another request from inside `notify` while `close` waits.
+            let closing = self.inflight.closing.read_recursive();
+            if !*closing {
+                self.inflight.ids.lock().insert(id);
+                Some(self.send(id, name, &args.to_string()))
+            } else {
+                None
+            }
+        };
+        match sent {
+            Some(Ok(())) => {}
+            Some(Err(error)) => {
+                registry.pending.lock().remove(&id);
+                self.inflight.ids.lock().remove(&id);
+                return Err(error);
+            }
+            None => {
+                registry.pending.lock().remove(&id);
+                return Err(CANCELLED.into());
+            }
         }
         let deadline = self.timeout.map(|timeout| Instant::now() + timeout);
         let mut cancel_sent = false;
@@ -364,7 +401,7 @@ impl CompletionHost {
                 if let Some(outcome) = result.take() {
                     drop(result);
                     registry.pending.lock().remove(&id);
-                    self.inflight.lock().remove(&id);
+                    self.inflight.ids.lock().remove(&id);
                     if outcome.is_err() && slot.host_failed.load(Ordering::SeqCst) {
                         // The callback this thread reports next is request `id`.
                         super::host_failure::mark_pending(id);
@@ -375,7 +412,11 @@ impl CompletionHost {
             if awaited && !cancel_sent && request_cancelled() && !cancelled() {
                 // The host cancels its handler and still completes the request; keep waiting.
                 cancel_sent = true;
-                if self.inflight.lock().contains(&id) {
+                let closing = self.inflight.closing.read_recursive();
+                if !*closing
+                    && !self.closed.is_cancelled()
+                    && self.inflight.ids.lock().contains(&id)
+                {
                     let notice = json!({"id": id, "reason": "cancelled"}).to_string();
                     let _ = self.send(0, CANCEL_NOTICE, &notice);
                 }
@@ -390,16 +431,22 @@ impl CompletionHost {
             if let Some(reason) = reason {
                 // After removal nobody can complete the id; a completion that raced in first wins.
                 registry.pending.lock().remove(&id);
-                let notify_host = self.inflight.lock().remove(&id);
-                if let Some(outcome) = slot.result.lock().take() {
-                    return outcome;
-                }
                 // Once the owning call has returned the host may have released `notify` (koffi
                 // invalidates it when its environment is torn down): a closed host is never called.
-                // `close` already sent the notice of an id it removed.
-                if notify_host && !self.closed.is_cancelled() {
+                // `close` sends the notice of an id it removed; an id removed here while the host
+                // is open gets its notice before `close` can return.
+                let closing = self.inflight.closing.read_recursive();
+                let notify_host = self.inflight.ids.lock().remove(&id)
+                    && !*closing
+                    && !self.closed.is_cancelled();
+                let outcome = slot.result.lock().take();
+                if outcome.is_none() && notify_host {
                     let notice = json!({"id": id, "reason": reason}).to_string();
                     let _ = self.send(0, CANCEL_NOTICE, &notice);
+                }
+                drop(closing);
+                if let Some(outcome) = outcome {
+                    return outcome;
                 }
                 return Err(if reason == "cancelled" {
                     CANCELLED.to_string()
@@ -495,7 +542,7 @@ pub(super) fn send_notice(notify: IshCompletionCallback, user_data: usize, name:
         token: None,
         timeout: None,
         closed: CancellationToken::new(),
-        inflight: Mutex::default(),
+        inflight: Inflight::default(),
     };
     let _ = host.send(0, name, "{}");
 }
@@ -791,7 +838,7 @@ mod tests {
             token,
             timeout,
             closed: CancellationToken::new(),
-            inflight: Mutex::default(),
+            inflight: Inflight::default(),
         }
     }
 
@@ -1022,6 +1069,59 @@ mod tests {
             names,
             ["cl_wait"],
             "a closed host must not receive __ish_cancel"
+        );
+    }
+
+    /// Set once `close` returned: the host's `notify` may then be gone, so a call after it is a use after free.
+    static CLOSE_RETURNED: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
+    /// Calls `notify` received after `close` returned.
+    static LATE_CALLS: AtomicUsize = AtomicUsize::new(0);
+
+    unsafe extern "C" fn answer_unless_closed(
+        id: u64,
+        _: *const c_char,
+        _: *const c_char,
+        _: *mut c_void,
+    ) {
+        if CLOSE_RETURNED.load(Ordering::SeqCst) {
+            LATE_CALLS.fetch_add(1, Ordering::SeqCst);
+        }
+        if id != 0 {
+            finish(id, Ok("null".into()));
+        }
+    }
+
+    #[test]
+    fn a_closed_host_is_never_called_by_a_request_that_raced_its_close() {
+        let _serial = SERIAL.lock();
+        LATE_CALLS.store(0, Ordering::SeqCst);
+        for _ in 0..300 {
+            CLOSE_RETURNED.store(false, Ordering::SeqCst);
+            let host = Arc::new(CompletionHost {
+                notify: answer_unless_closed,
+                ..host(None, None)
+            });
+            // Rust threads that outlived their call keep issuing requests while the call returns.
+            let requesters: Vec<_> = (0..2)
+                .map(|_| {
+                    let host = host.clone();
+                    std::thread::spawn(
+                        move || while host.request_text("race", &json!({})).is_ok() {},
+                    )
+                })
+                .collect();
+            std::thread::yield_now();
+            host.close();
+            CLOSE_RETURNED.store(true, Ordering::SeqCst);
+            for requester in requesters {
+                requester.join().unwrap();
+            }
+        }
+        assert_eq!(
+            LATE_CALLS.load(Ordering::SeqCst),
+            0,
+            "notify was called after close returned"
         );
     }
 

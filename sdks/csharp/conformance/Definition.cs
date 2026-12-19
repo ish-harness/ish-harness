@@ -172,6 +172,9 @@ internal static class Definition
             return kind switch
             {
                 "agent_run_forms" => RunForms(testCase),
+                "agent_run_options" => Coverage020.RunOptions(testCase),
+                "fleet_drains_to_completed" => Coverage020.FleetDrain(testCase),
+                "wasi_module_bytes" => Coverage020.Wasi(testCase),
                 "agent_stream_definition" => StreamDefinition(testCase),
                 "async_tool_blocking_run" => AsyncToolBlockingRun(testCase),
                 "agent_borrows_context" => BorrowsContext(testCase),

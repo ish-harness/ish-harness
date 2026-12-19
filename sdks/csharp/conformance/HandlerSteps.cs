@@ -263,7 +263,7 @@ internal static class HandlerSteps
     private static AgentStream OpenStream(bool failing) =>
         Bridge.Stream(Host.AgentRequest(Js.Obj(("user_prompt", "go"))), new AgentHandlers
         {
-            Model = Host.ModelHandlerOf(_ => failing ? throw new IshException("model failed", "ambiguity") : Js.Obj(("content", "done"))),
+            Model = Host.ModelHandlerOf(_ => failing ? throw new IshException("model failed", "ambiguity", null, null) : Js.Obj(("content", "done"))),
         }, null);
 
     private static JsonNode TokenRelease(JsonNode spec)

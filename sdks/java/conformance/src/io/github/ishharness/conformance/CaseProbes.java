@@ -35,6 +35,7 @@ public final class CaseProbes {
     kernelIsolation(c);
     sandboxWeb(c);
     protocolAdapters(c);
+    mcpServerHostTools(c);
     protocolEvents(c);
     skillCatalog(c);
     skillLimits(c);
@@ -373,6 +374,44 @@ public final class CaseProbes {
                 && Boolean.FALSE.equals(bool(at(procRes, "timed_out"))),
             "process_sandbox_exit_zero", "sandbox-mode-parity-ok".equals(str(at(procSbRes, "stdout"))) && Long.valueOf(0).equals(i64(at(procSbRes, "exit_code")))
                 && Boolean.FALSE.equals(bool(at(procSbRes, "timed_out")))));
+  }
+
+  // ---- mcp server host tools ----
+
+  /** An McpServer given host tools through the SDK's public surface: Rust keeps the catalog, so the tools are listed
+   * and one is run. */
+  static void mcpServerHostTools(Ctx c) {
+    if (!flag(c.testCase, "mcp_server_host_tools")) {
+      return;
+    }
+    List<Tool> tools = List.of(
+        new Tool("add", "Add two integers.", "a: integer, b: integer",
+            (args, cancellation) -> args.get("a").asLong() + args.get("b").asLong()),
+        new Tool("echo", "Echo the text.", "text: string", (args, cancellation) -> args.get("text").asText()));
+    JsonNode listing = o("jsonrpc", "2.0", "id", 1, "method", "tools/list");
+    JsonNode listed;
+    JsonNode called;
+    JsonNode again;
+    try (McpServer server = new McpServer().withServerName("host-tools").withServerVersion("1.0.0")) {
+      listed = j(server.handle(listing, tools));
+      called = j(server.handle(o("jsonrpc", "2.0", "id", 2, "method", "tools/call",
+          "params", o("name", "add", "arguments", o("a", 40, "b", 2))), tools));
+      again = j(server.handle(listing, tools));
+    }
+    c.protocolResults = o("mcp_server_host_tools", o(
+        "listed", names(arr(at(listed, "result", "tools"))),
+        "descriptions", pluckField(arr(at(listed, "result", "tools")), "description"),
+        "called", at(called, "result", "content", 0, "text"),
+        "call_is_error", at(called, "result", "isError"),
+        "listed_after_second_call", names(arr(at(again, "result", "tools")))));
+  }
+
+  private static List<JsonNode> pluckField(List<JsonNode> items, String field) {
+    List<JsonNode> out = new ArrayList<>();
+    for (JsonNode item : items) {
+      out.add(at(item, field));
+    }
+    return out;
   }
 
   // ---- protocol adapters ----
@@ -1546,7 +1585,7 @@ public final class CaseProbes {
             return at(payload, "absent");
           }
           default:
-            throw new IshError("unknown workflow adapter callback " + method);
+            throw new IshError("unknown workflow adapter callback " + method, null, null, null);
         }
       }
     };
@@ -1801,24 +1840,29 @@ public final class CaseProbes {
   }
 
   static JsonNode subagentConfigValidation(Ctx c) {
-    Function<JsonNode, String> probeErr = def -> {
-      ObjectNode sub = o("name", "reviewer");
-      if (def.isObject()) {
-        def.fields().forEachRemaining(field -> sub.set(field.getKey(), field.getValue().deepCopy()));
+    ModelConfig model = new ModelConfig()
+        .withProvider("openai_chat")
+        .withName("gpt-4.1")
+        .withBaseUrl(c.mockUrl)
+        .withApiKey("conformance-test-key");
+    Function<SubagentDefinition, String> probeErr = sub -> {
+      try {
+        new Agent()
+            .withName("validation-probe")
+            .withModelConfig(model)
+            .withInstructions("Validate subagent configuration.")
+            .withSubagentDefinitions(List.of(sub))
+            .run("Probe.");
+        return "";
+      } catch (IshError error) {
+        return error.getMessage() == null ? "" : error.getMessage();
       }
-      String message = errMsg("agent.run", Host.definition(o(
-          "agent_name", "validation-probe",
-          "model", o("provider", "openai_chat", "name", "gpt-4.1", "base_url", c.mockUrl, "api_key", "conformance-test-key"),
-          "system_prompt", "Validate subagent configuration.",
-          "user_prompt", "Probe.",
-          "subagents", a(sub))));
-      return message == null ? "" : message;
     };
     return o(
-        "max_turns_zero_rejected", probeErr.apply(o("max_turns", 0)).contains("max_turns must be a positive integer"),
-        "max_depth_negative_rejected", probeErr.apply(o("max_depth", -1)).contains("max_depth must be a non-negative integer"),
-        "unknown_tool_rejected", probeErr.apply(o("tools", a("missing"))).contains("unknown tool 'missing'"),
-        "task_tool_rejected", probeErr.apply(o("tools", a("task"))).contains("cannot use 'task' as a regular tool"));
+        "max_turns_zero_rejected", probeErr.apply(new SubagentDefinition().withName("reviewer").withMaxTurns(0L)).contains("max_turns must be a positive integer"),
+        "max_depth_negative_rejected", probeErr.apply(new SubagentDefinition().withName("reviewer").withMaxDepth(-1L)).contains("max_depth must be a non-negative integer"),
+        "unknown_tool_rejected", probeErr.apply(new SubagentDefinition().withName("reviewer").withTools(List.of("missing"))).contains("unknown tool 'missing'"),
+        "task_tool_rejected", probeErr.apply(new SubagentDefinition().withName("reviewer").withTools(List.of("task"))).contains("cannot use 'task' as a regular tool"));
   }
 
   // ---- evaluation ----

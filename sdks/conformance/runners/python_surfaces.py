@@ -95,11 +95,11 @@ def workflow_callback_step_probe(state: WorkflowCallbackStepProbeState) -> ToolH
 
     def handler(name: str, _input: Any) -> Any:
         if name != "callback_lifecycle":
-            raise IshError("unexpected workflow callback name", "host_callback_failed")
+            raise IshError("unexpected workflow callback name", "host_callback_failed", {})
         with state.lock:
             state.calls += 1
             if state.calls == 1:
-                raise IshError("retry once", "host_callback_failed")
+                raise IshError("retry once", "host_callback_failed", {})
         return {"answer": 42}
 
     return tool_handler(handler)
@@ -126,11 +126,16 @@ def workflow_graph_probe_step(state: WorkflowGraphProbeState) -> ToolHandler:
     return tool_handler(handler)
 
 
+def typed_graph_run(request: Any) -> Any:
+    """The request as the SDK type: its `graph` member is a Graph object in the type, and the case sends a literal there (Rust refuses it)."""
+    return {**typed(T.WorkflowGraphRunRequest, {key: value for key, value in request.items() if key != "graph"}), **{key: value for key, value in request.items() if key == "graph"}}
+
+
 def graph_run(request: Any, probe: WorkflowGraphProbeState) -> Any:
     """One DurableWorkflow.run_graph of `request` (its handle member names the store) with the probe's host steps."""
     workflow = python_host.workflow_over(handle_text(request))
     try:
-        typed_request = typed(T.WorkflowGraphRunRequest, request)
+        typed_request = typed_graph_run(request)
     except IshError as error:
         raise InvokeError.from_error(error) from error
     try:
@@ -153,7 +158,7 @@ def facade_step_probe(probe: FacadeStepProbe) -> ToolHandler:
         with probe.lock:
             probe.calls += 1
         if probe.output is None:
-            raise IshError("boom", "host_callback_failed")
+            raise IshError("boom", "host_callback_failed", {})
         return probe.output
 
     return tool_handler(handler)
@@ -169,7 +174,7 @@ def facade_entry(graph: bool, request: Any, probe: FacadeStepProbe) -> Any:
     workflow = python_host.workflow_over(handle_text(request))
     handler = facade_step_probe(probe)
     try:
-        typed_request = typed(T.WorkflowGraphRunRequest if graph else T.WorkflowCallbackStepRunRequest, request)
+        typed_request = typed_graph_run(request) if graph else typed(T.WorkflowCallbackStepRunRequest, request)
     except IshError as error:
         raise InvokeError.from_error(error) from error
     try:
@@ -339,7 +344,7 @@ def invoke_with_engine(policy: str, op: str, payload: Any, engine: EngineProbe |
             return to_json(python_host.policy_engine_call(policy, op, typed(T.DataPolicyEngineSanitizeRequest, payload), handler, None))
         if op == "data_policy.engine.unmask":
             return to_json(python_host.policy_engine_call(policy, op, typed(T.DataPolicyEngineUnmaskRequest, payload), handler, None))
-        raise IshError(f"not a policy engine operation: {op}", "host_callback_failed")
+        raise IshError(f"not a policy engine operation: {op}", "host_callback_failed", {})
     except IshError as error:
         raise InvokeError.from_error(error) from error
 

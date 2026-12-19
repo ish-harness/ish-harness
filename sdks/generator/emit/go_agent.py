@@ -12,6 +12,85 @@ from go_util import BANNER, camel_words, doc, pascal_words
 MODULE = "github.com/ish-harness/ish-harness/sdks/go"
 
 
+COMPOSE_HEAD = '''// pick is what the run sets (a non-empty list or map, a function) else what the agent carries.
+func pick[T any](override, definition T) T {
+	if reflect.ValueOf(override).IsZero() {
+		return definition
+	}
+	return override
+}
+
+type composeReply struct {
+	PrimitiveOrder []string        `json:"primitive_order"`
+	Request        json.RawMessage `json:"request"`
+}
+
+// hostFunctions is the host functions of a run: the routes serving them, the facts reported to `agent.request.compose`, the primitives
+// (tools, workflows, subagents) with their routes in order, and the handler mask.
+type hostFunctions struct {
+	routes         map[string]core.Route
+	facts          map[string]any
+	primitives     []any
+	table          []core.Route
+	modelArguments []any
+	subagents      int
+	mask           uint32
+}
+
+func newHostFunctions() *hostFunctions {
+	return &hostFunctions{routes: map[string]core.Route{}, facts: map[string]any{"persistence_hooks": []string{}}, primitives: []any{}, table: []core.Route{}, modelArguments: []any{}}
+}
+
+'''
+
+COMPOSE_TAIL = '''// serve is the routes of the run once Rust named the primitives in order: a tool or a workflow is served under its name, a subagent through the
+// one callback that selects it by name.
+func (h *hostFunctions) serve(order []string) map[string]core.Route {
+	tools := len(h.primitives) - h.subagents
+	hosted := map[string]core.Route{}
+	for index, name := range order[:min(len(order), len(h.table))] {
+		if index < tools {
+			h.routes[name] = h.table[index]
+		} else {
+			hosted[name] = h.table[index]
+		}
+	}
+	_ = core.Offer(h.routes, nil, []core.Offered{{Name: SUBAGENT_CALLBACK, Given: core.Set(hosted), Route: core.SelectedHosted(hosted, SUBAGENT_SELECT, "subagent")}})
+	return h.routes
+}
+
+// layered lays the agent, the run's request and the prompt over each other through Rust (`agent.request.layer`).
+func (a Agent) layered(prompt string, options types.AgentRunRequest) (any, error) {
+	definition, err := core.OwnMembers(a, a.objects)
+	if err != nil {
+		return nil, err
+	}
+	run, err := core.OwnMembers(options, func() (map[string]any, error) { return optionObjects(options) })
+	if err != nil {
+		return nil, err
+	}
+	return core.Layer(definition, run, map[string]any{PROMPT_KEY: prompt})
+}
+
+// compose lays the agent, the run's request and the prompt over each other through Rust, reports the host functions of the run to
+// `agent.request.compose`, and returns the request Rust composed, the routes serving the host functions and their handler mask.
+func (a Agent) compose(prompt string, options types.AgentRunRequest) (json.RawMessage, map[string]core.Route, uint32, error) {
+	layered, err := a.layered(prompt, options)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	h := newHostFunctions()
+HOST_CALLS	reply, err := core.Call[composeReply]("agent.request.compose", map[string]any{"request": layered, "host": h.host(layered)})
+	if err != nil {
+		return nil, nil, h.mask, err
+	}
+	return reply.Request, h.serve(reply.PrimitiveOrder), h.mask, nil
+}
+
+'''
+
+
+
 class AgentMixin:
     def agent_class(self) -> dict:
         return self.classes()["Agent"]
@@ -34,40 +113,49 @@ class AgentMixin:
             if not h:
                 continue
             field = f"o.{pascal_words(m['name'])}"
-            if h.get("list"):
-                lines.append(f"\tif core.Set({field}) {{\n\t\tids := make([]string, 0, len({field}))\n\t\tfor _, item := range {field} {{\n\t\t\tid, err := item.{h['class']}Handle()\n"
-                             f"\t\t\tif err != nil {{\n\t\t\t\treturn nil, err\n\t\t\t}}\n\t\t\tids = append(ids, id)\n\t\t}}\n\t\tobjects[{json.dumps(m['key'])}] = ids\n\t}}\n")
-            else:
-                lines.append(f"\tif {field} != nil {{\n\t\tid, err := {field}.{h['class']}Handle()\n\t\tif err != nil {{\n\t\t\treturn nil, err\n\t\t}}\n\t\tobjects[{json.dumps(m['key'])}] = id\n\t}}\n")
+            add = "Objects" if h.get("list") else "Object"
+            lines.append(f"\tcore.{add}(objects, {json.dumps(m['key'])}, {field}, {self.handle_getter(h['class'], receiver_type.startswith('types.'))})\n")
         return (f"// objects is the handle id of every object member of the {receiver_type} that is set, under its wire key (an object that has no handle yet creates it).\n"
-                f"func (o {receiver_type}) objects() (map[string]any, error) {{\n\tobjects := map[string]any{{}}\n{''.join(lines)}\treturn objects, nil\n}}\n\n")
+                f"func (o {receiver_type}) objects() (map[string]any, error) {{\n\tobjects := core.NewExtra()\n{''.join(lines)}\treturn objects.Done()\n}}\n\n")
+
+    @staticmethod
+    def handle_getter(cls: str, interface: bool) -> str:
+        """The method expression answering the handle id of an object member: of the class itself, or of its interface in core (a member of a types struct)."""
+        return f"core.{cls}.{cls}Handle" if interface else f"(*{cls}).{cls}Handle"
 
     # ---- host functions ----
-    def agent_host_blocks(self) -> str:
-        """The statements of `compose` that collect the host functions of the run: primitives (tools, workflows, subagents), persistence hooks and callbacks."""
-        out = []
+    def agent_host_methods(self) -> tuple[str, str]:
+        """The methods of `hostFunctions` that collect the host functions of the run, one per runtime member (primitives: tools, workflows,
+        subagents; persistence hooks; callbacks), and the statements of `compose` calling them."""
+        methods, calls = [], []
         for member in self.agent_runtime()["members"]:
             name = member["name"]
             field = pascal_words(name)
             kind = member["kind"]
             pick = f"pick(options.{field}, a.{field})"
             if kind in ("tools", "subagents"):
-                out.append(self.primitive_block(member, field, pick))
+                body = self.primitive_block(member, field, pick)
             elif kind == "functions_by_name":
-                out.append(f"\tif hooks := {pick}; core.Set(hooks) {{\n\t\ttable := map[string]core.Route{{}}\n\t\tnames := make([]string, 0, len(hooks))\n"
-                           f"\t\tfor name, hook := range hooks {{\n\t\t\ttable[name] = {self.function_route(member['signature'], 'hook')}\n\t\t\tnames = append(names, name)\n\t\t}}\n"
-                           f"\t\troutes[{json.dumps(member['callback'])}] = core.SelectedRoute(table, {json.dumps(member['select'])}, \"host_persistence\")\n"
-                           f"\t\tfacts[{json.dumps(member['fact_field'])}] = names\n\t}}\n")
+                fn = self.function_ty(member["signature"], "types.")
+                body = (f"\tif hooks := {pick}; core.Set(hooks) {{\n"
+                        f"\t\th.routes[{json.dumps(member['callback'])}] = core.SelectedRoute(hooks, func(hook {fn}) core.Route {{\n"
+                        f"\t\t\treturn {self.function_route(member['signature'], 'hook')}\n\t\t}}, {json.dumps(member['select'])}, \"host_persistence\")\n"
+                        f"\t\th.facts[{json.dumps(member['fact_field'])}] = core.Names(hooks)\n\t}}\n")
             elif kind == "function":
-                out.append(self.callback_block(member, field, pick))
-        return "".join(out)
+                body = self.callback_block(member, field, pick)
+            else:
+                continue
+            methods.append(f"// add{field} collects the host functions of the run's {name}.\n"
+                           f"func (h *hostFunctions) add{field}(a Agent, options types.AgentRunRequest) {{\n{body}}}\n\n")
+            calls.append(f"\th.add{field}(a, options)\n")
+        return "".join(methods), "".join(calls)
 
     def primitive_block(self, member: dict, field: str, pick: str) -> str:
         fact = member["fact"]
         add = (f"\t\tprimitive := map[string]any{{\"kind\": {json.dumps(fact)}, \"has_executor\": item.Run != nil, \"descriptor\": item}}\n"
-               f"\t\tcore.SetMember(primitive, \"name\", {self.item_name()})\n\t\tprimitives = append(primitives, primitive)\n"
-               f"\t\ttable = append(table, core.FunctionRoute(item.Run, item.IsAsync))\n")
-        return f"\tfor _, item := range {pick} {{\n{add}\t}}\n" if member["kind"] == "tools" else f"\tfor _, item := range {pick} {{\n{add}\t\tsubagents++\n\t}}\n"
+               f"\t\tcore.SetMember(primitive, \"name\", {self.item_name()})\n\t\th.primitives = append(h.primitives, primitive)\n"
+               f"\t\th.table = append(h.table, core.FunctionRoute(item.Run, item.IsAsync))\n")
+        return f"\tfor _, item := range {pick} {{\n{add}\t}}\n" if member["kind"] == "tools" else f"\tfor _, item := range {pick} {{\n{add}\t\th.subagents++\n\t}}\n"
 
     def callback_block(self, member: dict, field: str, pick: str) -> str:
         sig = member["signature"]
@@ -76,8 +164,8 @@ class AgentMixin:
         extra = ""
         if member["handler_kind"] == "model":
             provider = "draft_model_provider" if "draft" in member["name"] else "model_provider"
-            extra = f"\t\tmodelArguments = append(modelArguments, map[string]any{{\"field\": {json.dumps(provider)}, \"host_provider\": true}})\n"
-        return (f"\tif function := {pick}; function != nil {{\n\t\troutes[{json.dumps(member['callback'])}] = {route}\n\t\tmask |= {member['mask']}\n{extra}\t}}\n")
+            extra = f"\t\th.modelArguments = append(h.modelArguments, map[string]any{{\"field\": {json.dumps(provider)}, \"host_provider\": true}})\n"
+        return (f"\tif function := {pick}; function != nil {{\n\t\th.routes[{json.dumps(member['callback'])}] = {route}\n\t\th.mask |= {member['mask']}\n{extra}\t}}\n")
 
     def function_route(self, signature: str, expr: str, asynchronous: bool = False) -> str:
         fn = self.d["runtime"]["functions"]["kinds"][signature]
@@ -107,7 +195,7 @@ class AgentMixin:
             source = fact["from"]
             if "|" in source or source in host_members:
                 continue
-            out += f"\tif value, ok := core.LayeredMember(layered, {json.dumps(source)}); ok {{\n\t\tfacts[{json.dumps(name)}] = value\n\t}}\n"
+            out += f"\tcore.CopyLayered(h.facts, {json.dumps(name)}, layered, {json.dumps(source)})\n"
         return out
 
     # ---- the agent ----
@@ -126,74 +214,15 @@ class AgentMixin:
         return "".join(out)
 
     def compose_go(self) -> str:
-        return ('''// pick is what the run sets (a non-empty list or map, a function) else what the agent carries.
-func pick[T any](override, definition T) T {
-	if reflect.ValueOf(override).IsZero() {
-		return definition
-	}
-	return override
-}
-
-type composeReply struct {
-	PrimitiveOrder []string        `json:"primitive_order"`
-	Request        json.RawMessage `json:"request"`
-}
-
-// compose lays the agent, the run's request and the prompt over each other through Rust, reports the host functions of the run to
-// `agent.request.compose`, and returns the request Rust composed, the routes serving the host functions and their handler mask.
-func (a Agent) compose(prompt string, options types.AgentRunRequest) (json.RawMessage, map[string]core.Route, uint32, error) {
-	var mask uint32
-	own, err := a.objects()
-	if err != nil {
-		return nil, nil, mask, err
-	}
-	definition, err := core.WithMembers(a, own)
-	if err != nil {
-		return nil, nil, mask, err
-	}
-	overridden, err := optionObjects(options)
-	if err != nil {
-		return nil, nil, mask, err
-	}
-	run, err := core.WithMembers(options, overridden)
-	if err != nil {
-		return nil, nil, mask, err
-	}
-	layered, err := core.Layer(definition, run, map[string]any{''' + json.dumps(self.run_method("run")["call"].get("prompt_key", "user_prompt")) + ''': prompt})
-	if err != nil {
-		return nil, nil, mask, err
-	}
-	routes := map[string]core.Route{}
-	facts := map[string]any{}
-	primitives, table, modelArguments, subagents := []any{}, []core.Route{}, []any{}, 0
-''' + self.agent_host_blocks() + '''	facts["primitives"] = primitives
-	facts["model_arguments"] = modelArguments
-''' + self.request_facts_go() + '''	if _, ok := facts["persistence_hooks"]; !ok {
-		facts["persistence_hooks"] = []string{}
-	}
-	reply, err := core.Call[composeReply]("agent.request.compose", map[string]any{"request": layered, "host": facts})
-	if err != nil {
-		return nil, nil, mask, err
-	}
-	tools := len(primitives) - subagents
-	named, hosted := map[string]core.Route{}, map[string]core.Route{}
-	for index, name := range reply.PrimitiveOrder[:min(len(reply.PrimitiveOrder), len(table))] {
-		if index < tools {
-			named[name] = table[index]
-		} else {
-			hosted[name] = table[index]
-		}
-	}
-	for name, route := range named {
-		routes[name] = route
-	}
-	if core.Set(hosted) {
-		routes[''' + json.dumps(next(m for m in self.agent_runtime()["members"] if m["kind"] == "subagents")["callback"]) + '''] = core.SelectedRoute(hosted, ''' + json.dumps(next(m for m in self.agent_runtime()["members"] if m["kind"] == "subagents")["select"]) + ''', "subagent")
-	}
-	return reply.Request, routes, mask, nil
-}
-
-''')
+        methods, calls = self.agent_host_methods()
+        subagents = next(m for m in self.agent_runtime()["members"] if m["kind"] == "subagents")
+        prompt_key = json.dumps(self.run_method("run")["call"].get("prompt_key", "user_prompt"))
+        return (COMPOSE_HEAD + methods
+                + "// host is the facts reported to `agent.request.compose` about the run whose request Rust layered.\n"
+                + "func (h *hostFunctions) host(layered any) map[string]any {\n\th.facts[\"primitives\"] = h.primitives\n\th.facts[\"model_arguments\"] = h.modelArguments\n"
+                + self.request_facts_go() + "\treturn h.facts\n}\n\n"
+                + COMPOSE_TAIL.replace("SUBAGENT_CALLBACK", json.dumps(subagents["callback"])).replace("SUBAGENT_SELECT", json.dumps(subagents["select"]))
+                .replace("PROMPT_KEY", prompt_key).replace("HOST_CALLS", calls))
 
     def agent_call_go(self, m: dict) -> str:
         name = m["name"]
@@ -225,6 +254,7 @@ func (a Agent) compose(prompt string, options types.AgentRunRequest) (json.RawMe
         pointer = event_ty.startswith("*")
         stream_key = lambda struct: self.fname(struct, "stream")  # noqa: E731
         n_field = self.fname("AgentStreamDemandRequest", "n")
+        n_value = "n" if self.plain_member(self.struct_field("AgentStreamDemandRequest", "n")) else "core.Ptr(n)"
         ev = "types.StreamEvent"
         nxt = (f"\tif response.{event_name} == nil {{\n\t\ts.ended.Store(true)\n\t\treturn nil, nil\n\t}}\n\treturn response.{event_name}, nil\n" if pointer
                else f"\treturn &response.{event_name}, nil\n")
@@ -242,6 +272,15 @@ type AgentStream struct {{
 	ended   atomic.Bool
 }}
 
+// streamPayload is the run's request with the stream it runs on, as JSON text.
+func streamPayload(payload json.RawMessage, id string) (string, error) {{
+	members, err := core.WithMembers(payload, map[string]any{{"stream_handle": id}})
+	if err != nil {{
+		return "", err
+	}}
+	return core.Encode(members)
+}}
+
 // openStream opens the stream (`agent.stream.open`), starts the run on it and returns at once: the run starts with the first pull.
 func openStream(payload json.RawMessage, routes map[string]core.Route, mask uint32, cancellation *core.Cancellation, allowAsync bool, entry string) (*AgentStream, error) {{
 	opened, err := core.Call[types.AgentStreamOpenResponse]("agent.stream.open", types.AgentStreamOpenRequest{{}})
@@ -249,11 +288,7 @@ func openStream(payload json.RawMessage, routes map[string]core.Route, mask uint
 		return nil, err
 	}}
 	id := {opened_stream}
-	members, err := core.WithMembers(payload, map[string]any{{"stream_handle": id}})
-	if err != nil {{
-		return nil, err
-	}}
-	text, err := core.Encode(members)
+	text, err := streamPayload(payload, id)
 	if err != nil {{
 		return nil, err
 	}}
@@ -286,12 +321,20 @@ func (s *AgentStream) NextAsync() *Future[*{ev}] {{
 func (s *AgentStream) Events() iter.Seq[{ev}] {{
 	return func(yield func({ev}) bool) {{
 		for !s.ended.Load() {{
-			event, err := s.Next()
-			if err != nil || event == nil || !yield(*event) {{
+			if !yielded(s.Next, yield) {{
 				return
 			}}
 		}}
 	}}
+}}
+
+// yielded is whether the next event was taken and the consumer wants more: false at the end, on an error or when the consumer stops.
+func yielded(next func() (*{ev}, error), yield func({ev}) bool) bool {{
+	event, err := next()
+	if err != nil || event == nil {{
+		return false
+	}}
+	return yield(*event)
 }}
 
 // Demand adds n to the outstanding demand (`agent.stream.demand`).
@@ -300,7 +343,7 @@ func (s *AgentStream) Demand(n int) (types.AgentStreamDemandResponse, error) {{
 	if err != nil {{
 		return types.AgentStreamDemandResponse{{}}, err
 	}}
-	return core.Call[types.AgentStreamDemandResponse]("agent.stream.demand", types.AgentStreamDemandRequest{{{stream_key("AgentStreamDemandRequest")}: {sval("AgentStreamDemandRequest")}, {n_field}: core.Ptr(n)}})
+	return core.Call[types.AgentStreamDemandResponse]("agent.stream.demand", types.AgentStreamDemandRequest{{{stream_key("AgentStreamDemandRequest")}: {sval("AgentStreamDemandRequest")}, {n_field}: {n_value}}})
 }}
 
 // DemandAsync is the async form of Demand.

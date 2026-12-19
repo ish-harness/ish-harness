@@ -263,13 +263,49 @@ public static class SdkTests
         Check.That(!response.ToString().Contains("hsecret"), "not in ToString");
         Check.That(!System.Text.Json.JsonSerializer.Serialize(response).Contains("hsecret"), "not in a caller's serialisation");
         Check.That(Codec.Encode(response).Contains("hsecret"), "still in what the SDK sends");
+        var fleet = Codec.Decode<Ish.Harness.Types.AsyncJobsOpenFleetResponse>(Codec.Parse("""{"handle":"fleet1","store_handle":"store1"}"""));
+        Check.That(fleet.Handle == "fleet1" && fleet.StoreHandle == "store1", "every filled member of a type is read, not only the first");
     }
 
     [Test]
-    public static void ATypedErrorWithoutDetailsHasNoDetails()
+    public static void AnAnswersUnknownMemberIsKeptButNotShown()
     {
-        var err = new ApprovalRequiredError("msg", null);
-        Check.That(err.Details is null, "Rust sent no details, so there are none");
+        var response = Codec.Decode<Ish.Harness.Types.A2aMessageRouteResponse>(Codec.Parse("""{"error":"x","future_member":"kept-value"}"""));
+        Check.That(!response.ToString().Contains("kept-value"), "not in ToString");
+        Check.That(Codec.Encode(response).Contains("kept-value"), "round-trips through the SDK's codec");
+    }
+
+    [Test]
+    public static void ARequestsExtraIsSentAsTheExtraMemberAndRustRefusesACollision()
+    {
+        var request = new Ish.Harness.Types.ScratchpadSetRequest { Key = "k", Extra = new() { ["value"] = Codec.Parse("2") } };
+        Check.That(Codec.Encode(request).Contains("\"extra\":{\"value\":2}"), "extra is one member, exactly as given");
+        using var pad = new Scratchpad();
+        var error = Check.Throws<InvalidArgumentError>(() => Core.Call<object>("scratchpad.set", new Dictionary<string, object?> { ["handle"] = pad.Handle(), ["key"] = "k", ["value"] = 1, ["extra"] = new Dictionary<string, object?> { ["value"] = 2 } }), "collision");
+        Check.That(error.Message.Contains("value"), "Rust names the key");
+    }
+
+    [Test]
+    public static void AHostErrorIsBuiltByRustWithTheCataloguesMessage()
+    {
+        var error = HostErrors.Make("state_unexpected", null, ("subject", "the stream"), ("state", "closed"));
+        Check.Equal("state_unexpected", error.Code, "the catalogue's code");
+        Check.That(error.Message.Contains("the stream") && error.Message.Contains("closed"), "Rust filled the template: " + error.Message);
+    }
+
+    [Test]
+    public static void AHandleMemberOfARequestIsTheObjectOnTheCallerSideAndItsIdOnTheWire()
+    {
+        using var persistence = new Persistence();
+        var request = new Ish.Harness.Types.ContextCreateRequest { Persistence = persistence };
+        Check.That(Codec.Encode(request).Contains("\"persistence_handle\":\"" + persistence.Handle() + "\""), "the wire carries the handle id");
+    }
+
+    [Test]
+    public static void ATypedErrorTakesItsDetails()
+    {
+        var err = new ApprovalRequiredError("msg", new ApprovalRequiredDetails());
+        Check.Equal("approval_required", err.Code, "the class's own code");
         Check.Equal("msg", err.Message, "message");
     }
 

@@ -87,7 +87,7 @@ fn a_failing_host_tool_reports_its_own_message() {
             Err(Error::new(
                 "the tool failed",
                 Some("tool_failed"),
-                None,
+                serde_json::Map::new(),
                 None,
             ))
         },
@@ -125,7 +125,12 @@ fn an_agent_stream_iterates_events_and_returns_the_result() {
 
 #[test]
 fn an_error_is_its_class_with_typed_details() {
-    let error = Error::new("over budget", Some("budget_exceeded"), None, None);
+    let error = Error::new(
+        "over budget",
+        Some("budget_exceeded"),
+        serde_json::Map::new(),
+        None,
+    );
     assert!(matches!(error, Error::BudgetExceeded(_)));
     assert_eq!(error.code(), Some("budget_exceeded"));
     assert_eq!(error.message(), "over budget");
@@ -133,7 +138,7 @@ fn an_error_is_its_class_with_typed_details() {
 
 #[test]
 fn a_code_outside_the_catalogue_is_the_catalogues_malformed_envelope() {
-    let error = Error::new("other", Some("no_such_code"), None, None);
+    let error = Error::new("other", Some("no_such_code"), serde_json::Map::new(), None);
     assert_eq!(error.code(), Some("envelope_malformed"));
     assert_eq!(
         error.message(),
@@ -215,4 +220,68 @@ fn a_filled_member_is_never_shown_by_debug_or_serialisation() {
     assert!(!serde_json::to_string(&status)
         .unwrap()
         .contains("control_plane_secret"));
+}
+
+#[test]
+fn a_member_the_class_carries_reaches_the_call_when_the_request_does_not_set_it() {
+    // the url is the class's: the call must reach the remote (and fail there), not refuse the request for lacking a url
+    let remote = RemoteAgent::new().url("http://127.0.0.1:1/");
+    let error = remote.run("hello").expect_err("nothing listens there");
+    assert!(
+        !error.message().contains("requires url"),
+        "the class's url was not sent: {}",
+        error.message()
+    );
+}
+
+#[test]
+fn an_extra_key_is_sent_as_given_and_reaches_rusts_request() {
+    use ish_harness::types::ScratchpadSetRequest;
+    let scratch = Scratchpad::new();
+    // `extra` is sent as a member of the request: Rust writes its keys beside the known ones and refuses a collision
+    let mut request = ScratchpadSetRequest::new();
+    request.extra.insert("key".into(), json!("collides"));
+    let error = scratch
+        .set_with("k", json!(1), request)
+        .expect_err("a key of extra that is a known member is refused");
+    assert_eq!(error.code(), Some("invalid_argument"));
+}
+
+#[test]
+fn members_no_type_member_knows_become_the_requests_extra_and_are_sent_nested() {
+    use ish_harness::types::ContextToolActionRequest;
+    let request: ContextToolActionRequest =
+        serde_json::from_value(json!({"tool": "get", "key": "k", "value": 1})).unwrap();
+    assert_eq!(request.extra.get("key"), Some(&json!("k")));
+    let sent = serde_json::to_value(&request).unwrap();
+    assert_eq!(sent["extra"], json!({"key": "k", "value": 1}));
+    assert!(sent.get("key").is_none());
+}
+
+#[test]
+fn the_host_members_of_a_request_are_unset_until_given() {
+    let request = AgentRunRequest::new();
+    assert!(request.tools.is_none());
+    assert!(request.subagents.is_none());
+    assert!(request.workflows.is_none());
+    assert!(request.persistence_hooks.is_none());
+    let tool = Tool::new("echo", "Echo.", "text: string", echo);
+    assert_eq!(
+        AgentRunRequest::new().tools([&tool]).tools.map(|t| t.len()),
+        Some(1)
+    );
+}
+
+#[test]
+fn an_async_tool_and_an_async_subagent_are_async() {
+    assert!(AsyncTool.is_async());
+    assert!(AsyncSubagent.is_async());
+}
+
+#[test]
+fn the_ish_error_takes_the_message_code_details_and_cause_like_the_error() {
+    let error = ish_harness::errors::IshError::new("plain", None, serde_json::Map::new(), None);
+    assert_eq!(error.message(), "plain");
+    assert_eq!(error.code(), None);
+    assert!(error.raw_details().is_empty());
 }

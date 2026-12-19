@@ -1332,13 +1332,15 @@
         {
           "op": "workflow.graph.add_node",
           "name": "add_node",
+          "result_member": "index",
           "functions": [
             {
               "name": "function",
               "kind": "function",
               "signature": "tool",
               "required": true,
-              "stored_name_member": "name"
+              "stored_name_member": "name",
+              "stored_under_response_member": "handler"
             }
           ]
         },
@@ -1557,7 +1559,11 @@
             {
               "name": "tools",
               "kind": "tools",
-              "required": true
+              "required": true,
+              "registers": {
+                "op": "mcp.server.register",
+                "kind": "tool"
+              }
             }
           ]
         },
@@ -1568,7 +1574,11 @@
             {
               "name": "tools",
               "kind": "tools",
-              "required": true
+              "required": true,
+              "registers": {
+                "op": "mcp.server.register",
+                "kind": "tool"
+              }
             }
           ]
         }

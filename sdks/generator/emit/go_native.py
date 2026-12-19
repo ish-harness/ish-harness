@@ -17,6 +17,7 @@ PLAIN = {
     "ish_ffi_union_variant": "UnionVariant",
     "ish_ffi_envelope_normalize": "EnvelopeNormalize",
     "ish_ffi_error_details": "ErrorDetails",
+    "ish_ffi_host_error": "HostError",
     "ish_ffi_call": "Call",
     "ish_ffi_callback_complete": "CallbackComplete",
     "ish_ffi_callback_fail": "CallbackFail",
@@ -77,6 +78,7 @@ def native_files(d: dict, header_text: str) -> dict[str, str]:
         "ish_ffi_union_variant": ("char *ish_go_union_variant(IshLib *lib, const char *union_name, const char *value_json)", "return lib->ish_ffi_union_variant(union_name, value_json);"),
         "ish_ffi_envelope_normalize": ("char *ish_go_envelope_normalize(IshLib *lib, const char *raw)", "return lib->ish_ffi_envelope_normalize(raw);"),
         "ish_ffi_error_details": ("char *ish_go_error_details(IshLib *lib, const char *code, const char *details_json)", "return lib->ish_ffi_error_details(code, details_json);"),
+        "ish_ffi_host_error": ("char *ish_go_host_error(IshLib *lib, const char *code, const char *details_json)", "return lib->ish_ffi_host_error(code, details_json);"),
         "ish_ffi_call": ("char *ish_go_call(IshLib *lib, const char *operation, const char *payload)", "return lib->ish_ffi_call(operation, payload);"),
         "ish_ffi_callback_complete": ("int32_t ish_go_callback_complete(IshLib *lib, uint64_t id, const char *result)", "return lib->ish_ffi_callback_complete(id, result);"),
         "ish_ffi_callback_fail": ("int32_t ish_go_callback_fail(IshLib *lib, uint64_t id, const char *text)", "return lib->ish_ffi_callback_fail(id, text);"),
@@ -93,7 +95,7 @@ def native_files(d: dict, header_text: str) -> dict[str, str]:
     for name in PLAIN:
         _ret, params = funcs[name]
         # the wrapper bodies above must agree with ish.h: the arity of every bound function is checked
-        expect = {"ish_ffi_abi_version": 0, "ish_ffi_abi_check": 2, "ish_ffi_union_variant": 2, "ish_ffi_envelope_normalize": 1, "ish_ffi_error_details": 2,
+        expect = {"ish_ffi_abi_version": 0, "ish_ffi_abi_check": 2, "ish_ffi_union_variant": 2, "ish_ffi_envelope_normalize": 1, "ish_ffi_error_details": 2, "ish_ffi_host_error": 2,
                                    "ish_ffi_call": 2, "ish_ffi_callback_complete": 2, "ish_ffi_callback_fail": 2, "ish_ffi_callback_reject_async": 1,
                   "ish_ffi_callback_chunk": 2, "ish_ffi_cancellation_token_create": 0, "ish_ffi_cancellation_token_cancel_id": 1,
                   "ish_ffi_cancellation_token_release": 1, "ish_ffi_cancellation_token_is_cancelled_id": 1, "ish_ffi_cancellation_token_live_count": 0, "ish_ffi_spawn_completion": 8}[name]
@@ -260,6 +262,11 @@ void ish_go_free(IshLib *lib, char *response) {{
             go_methods.append("// ErrorDetails wraps ish_ffi_error_details.\nfunc (l *Lib) ErrorDetails(code, detailsJSON string) (string, bool) {\n"
                               "\tcCode, cDetails := C.CString(code), C.CString(detailsJSON)\n\tdefer C.free(unsafe.Pointer(cCode))\n\tdefer C.free(unsafe.Pointer(cDetails))\n"
                               "\treturn l.take(C.ish_go_error_details(l.p, cCode, cDetails))\n}\n\n")
+        elif name == "ish_ffi_host_error":
+            go_methods.append("// HostError wraps ish_ffi_host_error: the catalogue's failure envelope of a host-side code, its message template filled from the details.\n"
+                              "func (l *Lib) HostError(code, detailsJSON string) (string, bool) {\n"
+                              "\tcCode, cDetails := C.CString(code), C.CString(detailsJSON)\n\tdefer C.free(unsafe.Pointer(cCode))\n\tdefer C.free(unsafe.Pointer(cDetails))\n"
+                              "\treturn l.take(C.ish_go_host_error(l.p, cCode, cDetails))\n}\n\n")
         elif name == "ish_ffi_call":
             go_methods.append("// Call wraps ish_ffi_call: the answer envelope, false for a NULL answer.\nfunc (l *Lib) Call(operation, payload string) (string, bool) {\n"
                               "\tcOperation, cPayload := C.CString(operation), C.CString(payload)\n\tdefer C.free(unsafe.Pointer(cOperation))\n\tdefer C.free(unsafe.Pointer(cPayload))\n"

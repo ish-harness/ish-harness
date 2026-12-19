@@ -328,7 +328,7 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 			{"anthropic", types.ModelConfigRequest{Provider: new(types.ModelProviderKind("anthropic")), Model: new("claude-sonnet-4-5"), MaxOutputTokens: ref(256)}},
 			{"gemini", types.ModelConfigRequest{Provider: new(types.ModelProviderKind("gemini")), Model: new("gemini-2.5-flash"), Temperature: ref(0.5)}},
 			{"openai_chat", types.ModelConfigRequest{Provider: new(types.ModelProviderKind("openai_chat")), Model: new("gpt-4.1-mini"), RetryAttempts: ref(2)}},
-			{"openai_responses", types.ModelConfigRequest{Provider: new(types.ModelProviderKind("openai_responses")), Model: new("gpt-4.1"), Store: false}},
+			{"openai_responses", types.ModelConfigRequest{Provider: new(types.ModelProviderKind("openai_responses")), Model: new("gpt-4.1"), Store: new(false)}},
 			{"openai_compatible", types.ModelConfigRequest{Provider: new(types.ModelProviderKind("openai_compatible")), Model: new("llama3"), BaseURL: "http://localhost:11434/v1"}},
 			{"resolved_anthropic", types.ModelConfigRequest{Model: new("claude-3-5-haiku")}},
 			{"resolved_gemini", types.ModelConfigRequest{Model: new("gemini-2.0-flash")}},

@@ -32,11 +32,11 @@ class AgentStream:
         """The async version of `next`."""
         return await in_thread(self.next)
 
-    def demand(self, n: int) -> types.AgentStreamDemandResponse:
+    def demand(self, n: int, /) -> types.AgentStreamDemandResponse:
         """Adds `n` to the outstanding demand (`agent.stream.demand`)."""
         return decode(types.AgentStreamDemandResponse, native_call(_ops.AGENT_STREAM_DEMAND, encode({"stream": self._stream.id(), "n": n})))
 
-    async def demand_async(self, n: int) -> types.AgentStreamDemandResponse:
+    async def demand_async(self, n: int, /) -> types.AgentStreamDemandResponse:
         """The async version of `demand`."""
         return await in_thread(self.demand, n)
 

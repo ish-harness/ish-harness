@@ -158,6 +158,15 @@ def build() -> dict:
             for f in t["fields"]:
                 f["plain"] = False
 
+    # Unknown members (`extra`), decided from the schema alone: only an open type (additionalProperties not false) carries them.
+    #  "send": a type the caller builds (request or both) -> `extra` is a member of the value and of its signature (a map of any JSON, plain: empty = none);
+    #  "keep": a type only Rust sends (response) -> unknown members are kept so the value round-trips; `extra` is not a signature member and is never
+    #          printed (shown only when non-empty);
+    #  None:   a closed type has no `extra` in any SDK.
+    for t in M.types.values():
+        if t["kind"] == "struct":
+            t["extra"] = None if not t.get("open") else ("keep" if t.get("direction") == "response" else "send")
+
     M.types["AbiVersion"] = {"kind": "struct", "name": "AbiVersion", "doc": "The ABI version of the native core.", "open": False, "root": None,
                              "string_shorthand": None, "all_optional": False, "direction": "response",
                              "fields": [{"key": "major", "name": "major", "type": {"k": "integer"}, "required": True, "nullable": False, "doc": "", "plain": False},
@@ -269,7 +278,7 @@ def build() -> dict:
             if f.get("host"):
                 f["render"] = "optional"
             elif t.get("direction") == "request":
-                f["render"] = "plain" if f.get("plain") else ("required" if f["required"] and not f["nullable"] else "optional")
+                f["render"] = "required" if f["required"] and not f["nullable"] else ("plain" if f.get("plain") else "optional")
             else:
                 f["render"] = "required" if f["required"] and not f["nullable"] else "optional"
 
@@ -281,10 +290,10 @@ def build() -> dict:
     def member_render(m: dict) -> str:
         if m.get("host") or m.get("handle"):
             return "optional"  # host functions and class-valued members (an optional object)
-        if m.get("plain"):
-            return "plain"
-        # Not plain (zero is not "absent") but the schema requires it and it is not nullable: always sent, never omitted ("required").
-        return "required" if m.get("required") and not m.get("nullable") else "optional"
+        # A schema-required, non-nullable member is always sent (empty/zero included): `required`. `plain` only for a member that may be left out.
+        if m.get("required") and not m.get("nullable"):
+            return "required"
+        return "plain" if m.get("plain") else "optional"
 
     for c in classes.values():
         for m in c["members"]:
@@ -297,6 +306,59 @@ def build() -> dict:
                     o["render"] = member_render(o)
                 for o in me["options"]["host"]:
                     o["render"] = "optional"
+    # Handle options on request types (contract-description.md section 26): a request member that carries a handle is named after the option the
+    # caller writes (`persistence`, not `handle` / `persistence_handle`) and typed as the class; its wire key stays `key` and the id it holds is the
+    # class's handle (`wire_type`). Read from the methods whose request is the type, so the type, the class member and the option agree.
+    for c in classes.values():
+        for lst in ("methods", "internal_methods"):
+            for me in c[lst]:
+                req = M.types.get(me.get("request") or "")
+                if not req:
+                    continue
+                for o in [*me["params"], *me["options"]["members"]]:
+                    h = o.get("handle")
+                    f = next((g for g in req["fields"] if g.get("key") == o.get("key")), None) if h else None
+                    if f is not None and f.get("render") != "filled":
+                        f["name"] = o["name"]
+                        f.setdefault("wire_type", f["type"])
+                        cls = {"k": "class", "name": h["class"]}
+                        f["type"] = {"k": "list", "of": cls} if h.get("list") else cls
+    # every other handle member (a creator's request: ContextCreateRequest.persistence, the agent's members typed as on Agent)
+    for t in M.types.values():
+        for f in t.get("fields", []) if t["kind"] == "struct" else []:
+            h = f.get("handle")
+            if not (h and f.get("render") != "filled" and f["type"].get("k") != "class" and f["type"] != {"k": "list", "of": {"k": "class", "name": h["class"]}}):
+                continue
+            f.setdefault("wire_type", f["type"])
+            cls = {"k": "class", "name": h["class"]}
+            f["type"] = {"k": "list", "of": cls} if h.get("list") else cls
+
+    # The exact options member list of every method (public and internal): request - positional - carried - host - handle - fixed - filled, in
+    # schema order, plus the members a class flattens. Every SDK builds its options value from this list; the options TYPE is private or unnamed
+    # (what is compared is the member names, not a type name). `names` excludes the host members (cancellation, functions) which are parameters of their own.
+    for c in classes.values():
+        for lst in ("methods", "internal_methods"):
+            for me in c[lst]:
+                me["options"]["names"] = [o["name"] for o in me["options"]["members"]]
+
+    # Carried members: a request member the method does not take (not a positional parameter, option, host member, handle or fixed value) because the
+    # CLASS holds it (RemoteAgent.url, Workflow.workflow_id, AguiEvent.event_type, Model.model, ...). The class value is sent as is: the method never
+    # takes it, so no SDK layers a per-call value over it. `required` is the request schema's: Rust refuses the call when the class holds no value.
+    for c in classes.values():
+        cm = {m["key"]: m["name"] for m in c["members"] if m.get("key")}
+        for lst in ("methods", "internal_methods"):
+            for me in c[lst]:
+                req = M.types.get(me.get("request")) if me.get("request") else None
+                carried = []
+                if req and c["kind"] != "static":
+                    have = {p.get("key") for p in me["params"]} | {o.get("key") for o in me["options"]["members"]} | {o.get("key") for o in me["options"]["host"]} \
+                        | {me["call"].get("handle_field")} | set(me["call"].get("fixed", {}))
+                    for f in req["fields"]:
+                        if f["key"] in have or f.get("host") or f.get("render") == "filled" or f["key"] not in cm:
+                            continue
+                        carried.append({"key": f["key"], "member": cm[f["key"]], "required": bool(f["required"] and not f["nullable"])})
+                me["carried"] = carried
+
     # SDK-filled members: handle-derived members (`handle`, `handles`, `registered_handlers`, `*_handle`) that no public call, option or
     # class member exposes are filled by the SDK from the class that holds the handle / the host functions it registered. They are never
     # caller-facing, in all six SDKs: `render: "filled"` (the type does not carry them; the call sends them).

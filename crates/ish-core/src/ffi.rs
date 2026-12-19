@@ -251,11 +251,20 @@ mod host_callback_thread_tests {
     }
 }
 
+/// Tool names that begin so are the names Rust gives its own host invocations (`__ish_host_subagent`, `__ish_host_persistence`, ...): a host
+/// tool never has one, so a host can serve both without a name meaning two things.
+pub(crate) const RESERVED_TOOL_PREFIX: &str = "__ish_";
+
 pub fn validate_unique_tool_names(tools: &[Value]) -> Result<(), String> {
     let mut names = HashSet::new();
     for tool in tools {
         ish_data_plane::tool_backend::normalize_tool_execution_metadata(tool)?;
         let name = tool.get("name").and_then(Value::as_str).unwrap_or("");
+        if name.starts_with(RESERVED_TOOL_PREFIX) {
+            return Err(invalid_argument(format!(
+                "Tool names beginning '{RESERVED_TOOL_PREFIX}' are reserved for Rust-defined invocations: {name}"
+            )));
+        }
         if !name.is_empty() && !names.insert(name) {
             return Err(format!("Duplicate tool name: {name}"));
         }
@@ -295,6 +304,7 @@ mod control_plane;
 mod envelope;
 mod eval;
 mod events;
+mod extra_members;
 pub mod handles;
 mod host_argument_checks;
 mod host_failure;
@@ -2379,6 +2389,45 @@ mod host_tool_callback_tests {
         assert!(!tool.available_to_model());
     }
 
+    /// The text the model reads from `read_skill` is the operation's own data: an unknown skill answers `{"content":null}` with its
+    /// unset member as `null` (0.1.8), while a host calling `skills.get` through the ABI gets the response with unset members left out.
+    #[tokio::test]
+    async fn read_skill_of_an_unknown_skill_keeps_its_null_content_for_the_model() {
+        let created: Value = serde_json::from_str(&ish_invoke_json("skills.create", "{}"))
+            .expect("skills.create returns JSON");
+        let handle = created["data"]["handle"].as_str().unwrap();
+        let tools: Value = serde_json::from_str(&ish_invoke_json(
+            "skills.agent_tools",
+            &json!({"handle": handle}).to_string(),
+        ))
+        .unwrap();
+        let spec = tools["data"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == "read_skill")
+            .unwrap()
+            .clone();
+        let tool = json_operation_tool(&spec, &[]).unwrap();
+        assert_eq!(
+            tool.call(json!({"name": "missing", "file_path": "SKILL.md"}))
+                .await
+                .unwrap(),
+            r#"{"content":null}"#
+        );
+        let abi: Value = serde_json::from_str(&ish_invoke_json(
+            "skills.get",
+            &json!({"handle": handle, "name": "missing", "file_path": "SKILL.md"}).to_string(),
+        ))
+        .unwrap();
+        assert_eq!(
+            abi["data"].get("content"),
+            None,
+            "the ABI response leaves the unset member out: {abi}"
+        );
+        let _ = ish_invoke_json("handle.close", &json!({"handle": handle}).to_string());
+    }
+
     #[tokio::test]
     async fn rust_operation_tool_returns_configured_text_field_verbatim() {
         let created: Value = serde_json::from_str(&ish_invoke_json("memory.create", "{}"))
@@ -2516,9 +2565,11 @@ impl JsonOperationTool {
             self.arguments_field.as_deref(),
             arguments,
         );
-        let response: Value =
-            serde_json::from_str(&ish_invoke_json(&self.operation, &payload.to_string()))
-                .map_err(|e| (format!("Invalid core operation response: {e}"), None))?;
+        let response: Value = serde_json::from_str(&ish_invoke_json_as_tool(
+            &self.operation,
+            &payload.to_string(),
+        ))
+        .map_err(|e| (format!("Invalid core operation response: {e}"), None))?;
         if response.get("ok").and_then(Value::as_bool) == Some(true) {
             let data = response.get("data").cloned().unwrap_or(Value::Null);
             operation_tool_result_text(self.result_text_field.as_deref(), &data)
@@ -4448,7 +4499,17 @@ pub fn trace_abi_response(op: &str, response_json: &str) {
 /// Operations are added here when they can be expressed across language boundaries;
 /// host callbacks and language-specific transports belong in the binding layer.
 pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
-    let response = ish_invoke_json_unmutated(op, payload_json);
+    invoke_json(op, payload_json, true)
+}
+
+/// `ish_invoke_json` for an operation served to the model as an agent tool: the answer is the operation's own data, so an unset member
+/// stays `null` exactly as the handler wrote it (the model reads that text; it is not a response a host decodes).
+fn ish_invoke_json_as_tool(op: &str, payload_json: &str) -> String {
+    invoke_json(op, payload_json, false)
+}
+
+fn invoke_json(op: &str, payload_json: &str, omit_unset: bool) -> String {
+    let response = ish_invoke_json_unmutated(op, payload_json, omit_unset);
     trace_abi_response(op, &response);
     if abi_response_mutated(op) {
         let mutated = mutate_abi_response(&response);
@@ -4558,7 +4619,7 @@ fn mutate_abi_response(response: &str) -> String {
     envelope.to_string()
 }
 
-fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
+fn ish_invoke_json_unmutated(op: &str, payload_json: &str, omit_unset: bool) -> String {
     trace_abi_operation(op, payload_json);
     if abi_fault_injected(op) {
         return error_envelope(format!(
@@ -4597,7 +4658,7 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
         ))
         .to_string();
     }
-    let args: Value = match parse_request_json(payload_json) {
+    let mut args: Value = match parse_request_json(payload_json) {
         Ok(value) => value,
         Err(error) => {
             if op == "agent.run" {
@@ -4622,6 +4683,9 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
                 .to_string();
             }
         }
+    }
+    if let Err(error) = extra_members::fold(op, &mut args) {
+        return error_envelope(error).to_string();
     }
     if let Err(error) = required_members::require(op, &args) {
         return error_envelope(error).to_string();
@@ -7238,7 +7302,7 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
                 Ok(json!({"sha256": crate::crypto::hash_sha256(data.as_bytes())}))
             }
             "crypto.info" => crate::crypto::info_from_args(&args),
-            "model.decide" => ish_models::decide_from_args(&args),
+            "model.decide" => run_on_shared_ffi_runtime(ish_models::decide_from_args_async(&args))?,
             "handle.close" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
                 if let Some(stopped) = http_listener::close(handle) {
@@ -7254,7 +7318,9 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
     match res {
         Ok(mut val) => {
             agent_definition::tool_descriptors_carry_schema(op, &mut val);
-            unset_members::omit(op, &mut val);
+            if omit_unset {
+                unset_members::omit(op, &mut val);
+            }
             json!({"ok": true, "data": val}).to_string()
         }
         Err(err) => error_envelope(err).to_string(),

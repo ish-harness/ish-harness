@@ -28,15 +28,13 @@ NEW_INTRO = f"""0.2.0 replaces the client and request API of 0.1.8 with a surfac
 `ClientOptions`, an `Agent`, a `Tool` or a `Sandbox` is built from its members, tools are plain functions, and the request,
 response and error types move to `types` and `errors`. There is no compatibility layer: every old name below is gone.
 
-This guide lists every public symbol of the 0.1.8 Python SDK and what it becomes. Python is shown; the other five SDKs
+This guide maps the 0.1.8 Python API to the 0.2.0 surface. Python is shown; the other five SDKs
 (TypeScript, Go, C#, Java and the Rust crate) change identically, spelled per the
-[host-ergonomics table]({BLOB}/sdks/README.md#host-ergonomics-layer-the-only-allowed-differences). The numbered rules
-are those of the [design document]({BLOB}/docs/design/simple-agent-api.md), and the
-[tour]({BLOB}/docs/design/simple-api-tour.md) writes one program per language that uses every new symbol.
+[host-ergonomics table](https://github.com/ish-harness/ish-harness/blob/main/sdks/README.md#host-ergonomics-layer-the-only-allowed-differences). The numbered rules
+are those of the [design document](https://github.com/ish-harness/ish-harness/blob/main/docs/design/simple-agent-api.md), and the
+[tour](https://github.com/ish-harness/ish-harness/blob/main/docs/design/simple-api-tour.md) writes one program per language that uses every new symbol.
 
-Sections 1-4 are written by hand. Sections 5 and 6 are generated from the SDK description and the 0.1.8 API lock: they
-cover every facade method and every `IshClient` method of 0.1.8. Async forms (`*_async`) and context-manager methods are
-left out; each `_async` method changes exactly like its blocking twin.
+Sections 1–4 describe the main changes. Sections 5 and 6 map old classes and operations to their new homes. Async forms follow the blocking forms. Signatures below use Python spelling.
 
 """
 

@@ -83,6 +83,41 @@ internal abstract class UnionConverter<T> : JsonConverter<T> where T : class
     public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) => JsonSerializer.Serialize(writer, value, value.GetType(), options);
 }
 
+/// <summary>A handle member of a request is typed as the object that holds the handle; on the wire it is that object's handle id.</summary>
+internal sealed class HandleConverter<T> : JsonConverter<T> where T : class
+{
+    public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        HostErrors.Raise<T>("decode_failed", null);
+
+    internal static string Id(T value) =>
+        (string)typeof(T).GetMethod("Handle", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!.Invoke(value, null)!;
+
+    public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) => writer.WriteStringValue(Id(value));
+}
+
+/// <summary>A list of handle members: the handle ids of the objects.</summary>
+internal sealed class HandleListConverter<T> : JsonConverter<IReadOnlyList<T>> where T : class
+{
+    public override IReadOnlyList<T> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        NotRead();
+
+    private static IReadOnlyList<T> NotRead()
+    {
+        HostErrors.Fail("decode_failed", null);
+        return default!;
+    }
+
+    public override void Write(Utf8JsonWriter writer, IReadOnlyList<T> value, JsonSerializerOptions options)
+    {
+        writer.WriteStartArray();
+        foreach (var item in value)
+        {
+            writer.WriteStringValue(HandleConverter<T>.Id(item));
+        }
+        writer.WriteEndArray();
+    }
+}
+
 /// <summary>A JSON member that was never set is a JSON null, as it is in every other SDK.</summary>
 internal sealed class JsonValueConverter : JsonConverter<JsonElement>
 {
@@ -246,14 +281,20 @@ internal static class Codec
     /// printed or serialised form a caller makes of the value has them.</summary>
     private static void AddWireOnlyMembers(JsonTypeInfo info)
     {
-        if (info.Kind != JsonTypeInfoKind.Object || info.Type.Namespace != "Ish.Harness.Types") return;
-        foreach (var member in info.Type.GetProperties(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic))
+        if (WireOnly.Kept.TryGetValue(info.Type, out var kept))
         {
-            var key = member.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name;
-            if (key is null || member.GetMethod is null || member.SetMethod is null) continue;
-            var property = info.CreateJsonPropertyInfo(member.PropertyType, key);
-            property.Get = owner => member.GetValue(owner);
-            property.Set = (owner, value) => member.SetValue(owner, value);
+            var extra = info.CreateJsonPropertyInfo(typeof(Dictionary<string, JsonElement>), "Extra");
+            extra.IsExtensionData = true;
+            extra.Get = kept.Get;
+            extra.Set = kept.Set;
+            info.Properties.Add(extra);
+        }
+        if (!WireOnly.Members.TryGetValue(info.Type, out var members)) return;
+        foreach (var (key, type, get, set) in members)
+        {
+            var property = info.CreateJsonPropertyInfo(type, key);
+            property.Get = get;
+            property.Set = set;
             info.Properties.Add(property);
         }
     }
@@ -271,32 +312,42 @@ internal static class Codec
     /// <summary>Records, in a value decoded from `element`, the known members that arrived as an explicit null (and those of the values inside it).</summary>
     private static void DecodeNulls(object? value, JsonElement element)
     {
-        if (value is null) return;
         if (element.ValueKind == JsonValueKind.Array && value is System.Collections.IList list)
         {
-            var index = 0;
-            foreach (var item in element.EnumerateArray())
-            {
-                if (index < list.Count) DecodeNulls(list[index], item);
-                index++;
-            }
+            DecodeNullsOfList(list, element);
             return;
         }
-        if (element.ValueKind != JsonValueKind.Object || value.GetType().Namespace != "Ish.Harness.Types") return;
-        var info = Options.GetTypeInfo(value.GetType());
+        var info = DecodedInfo(value, element);
+        if (info is not null) DecodeNullsOfMembers(info, value!, element);
+    }
+
+    private static JsonTypeInfo? DecodedInfo(object? value, JsonElement element) =>
+        value is not null && element.ValueKind == JsonValueKind.Object && value.GetType().Namespace == "Ish.Harness.Types" ? Options.GetTypeInfo(value.GetType()) : null;
+
+    private static void DecodeNullsOfList(System.Collections.IList list, JsonElement element)
+    {
+        var index = 0;
+        foreach (var item in element.EnumerateArray())
+        {
+            if (index < list.Count) DecodeNulls(list[index], item);
+            index++;
+        }
+    }
+
+    private static void DecodeNullsOfMembers(JsonTypeInfo info, object value, JsonElement element)
+    {
         foreach (var member in element.EnumerateObject())
         {
-            var property = info.Properties.FirstOrDefault(p => p.Name == member.Name);
-            if (property?.Get is null) continue;
-            if (member.Value.ValueKind == JsonValueKind.Null)
-            {
-                if (property.Get(value) is null) Nulls.GetOrCreateValue(value).Add(member.Name);
-            }
-            else
-            {
-                DecodeNulls(property.Get(value), member.Value);
-            }
+            DecodeNullsOfMember(info, value, member);
         }
+    }
+
+    private static void DecodeNullsOfMember(JsonTypeInfo info, object value, JsonProperty member)
+    {
+        var property = info.Properties.FirstOrDefault(p => p.Name == member.Name);
+        if (property?.Get is null) return;
+        if (member.Value.ValueKind != JsonValueKind.Null) DecodeNulls(property.Get(value), member.Value);
+        else if (property.Get(value) is null) Nulls.GetOrCreateValue(value).Add(member.Name);
     }
 
     internal static JsonElement Parse(string? text)
@@ -483,7 +534,7 @@ internal static class Runtime
         return envelope.Ok == true ? envelope.Data ?? Codec.Null : ErrorTable.Raise<JsonElement>(ErrorTable.FromEnvelope(envelope, session));
     }
 
-    private static Envelope ReadEnvelope(string? text)
+    internal static Envelope ReadEnvelope(string? text)
     {
         if (text is null) return HostErrors.Raise<Envelope>("native_null", null);
         try

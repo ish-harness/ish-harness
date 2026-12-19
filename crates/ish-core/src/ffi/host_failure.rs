@@ -478,6 +478,31 @@ pub(crate) fn host_code_envelope(code: &str, details: Value) -> Value {
     json!({"ok": false, "error": message, "code": code, "details": details})
 }
 
+/// [`host_code_envelope`] for a code a host names: refused as `invalid_argument` when the catalogue's `host_codes` do
+/// not list it, or when the details lack a member the code requires (the template could not be filled).
+pub(crate) fn checked_host_code_envelope(code: &str, details: Value) -> Result<Value, String> {
+    let catalogue: Value = serde_json::from_str(include_str!("../../schemas/error-codes.json"))
+        .expect("error-codes.json is JSON");
+    let Some(entry) = catalogue["host_codes"].get(code) else {
+        return Err(super::invalid_argument(format!(
+            "ish_ffi_host_error does not know the host error code '{code}'"
+        )));
+    };
+    for name in entry["required"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        if details.get(name).is_none_or(Value::is_null) {
+            return Err(super::invalid_argument(format!(
+                "ish_ffi_host_error {code} requires the details member {name}"
+            )));
+        }
+    }
+    Ok(host_code_envelope(code, details))
+}
+
 /// The error-code catalogue (`schemas/error-codes.json`) lists every code Rust emits.
 #[cfg(test)]
 mod catalogue_tests {

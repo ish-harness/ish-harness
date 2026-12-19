@@ -59,7 +59,7 @@ public final class Kernel {
     }
   }
 
-  /** The library bytes at <java.io.tmpdir>/ish-harness/<abi>-<sha256>/<name>: the path depends only on the content, so every JVM
+  /** The library bytes at {@code <java.io.tmpdir>/ish-harness/<abi>-<sha256>/<name>}: the path depends only on the content, so every JVM
    * and every call gets the same file and nothing is created per process; an intact file is reused as it is (a loaded Windows DLL
    * can be neither replaced nor deleted), a missing or damaged one is written to a temporary file and renamed into place
    * (concurrent JVMs are safe: a lost race finds the same bytes already there). */

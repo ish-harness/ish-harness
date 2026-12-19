@@ -53,6 +53,9 @@ def prototypes(header_text: str) -> tuple[list[str], dict[str, str]]:
 def native_ts(d: dict, header_text: str) -> str:
     abi = d["abi"]
     callbacks, protos = prototypes(header_text)
+    host = d["errors"]["host"]
+    loader = "".join("  %s: %s,\n" % (json.dumps(code), json.dumps(host[code]["message"]))
+                     for code in ("nul_byte", "library_not_found", "library_load_failed", "library_symbol_missing"))
     cb = ",\n".join(f'  "{c}"' for c in callbacks)
     pr = ",\n".join(f'  {name}: "{sig}"' for name, sig in sorted(protos.items()))
     return BANNER + f'''// The library lookup, the ABI check and the koffi binding of libish_core.
@@ -60,7 +63,8 @@ def native_ts(d: dict, header_text: str) -> str:
 import koffi from "koffi";
 import {{ statSync }} from "node:fs";
 import {{ fileURLToPath }} from "node:url";
-import {{ hostError, openText }} from "./error-core.js";
+import * as core from "./error-core.js";
+import {{ fromEnvelope, openText }} from "./error-core.js";
 
 /** The ABI major of libish_core, and the minimum minor. */
 export const ABI_MAJOR = {abi["major"]};
@@ -76,6 +80,16 @@ const CALLBACKS = [
 const PROTOS: {{ [name: string]: string }} = {{
 {pr}
 }};
+
+/** The failure of the loader, which runs before there is a library to ask (every other host error is Rust's, `core.hostError`): the catalogue's error of one of the loader's codes (the three of the library, and a NUL byte in the path, as in the Go and Python loaders)
+ * (error-codes.json host_codes), its message the catalogue's template with the details filled in. */
+const LOADER_MESSAGES: {{ [code: string]: string }} = {{
+{loader}}};
+
+function hostError(code: string, details: {{ [name: string]: string }}, cause?: unknown) {{
+  const error = (LOADER_MESSAGES[code] as string).replace(/\\{{(\\w+)\\}}/g, (_, name: string) => details[name] as string);
+  return fromEnvelope({{ error, code, details }}, cause);
+}}
 
 /** A bound entry point of ish.h; an owned `char *` result is returned as a string (null for NULL) and released. */
 export type NativeFn = (...args: any[]) => any;
@@ -95,7 +109,7 @@ function isFile(path: string): boolean {{
 }}
 
 function mustBeFile(path: string): string {{
-  if (path.includes("\\0")) throw hostError("nul_byte");
+  if (path.includes("\\0")) throw hostError("nul_byte", {{}});
   if (!isFile(path)) throw hostError("library_not_found", {{ path }});
   return path;
 }}
@@ -139,7 +153,7 @@ function bind(lib: ReturnType<typeof koffi.load>, name: string): NativeFn {{
     throw hostError("library_symbol_missing", {{ symbol: name }});
   }}
   return (...args) => {{
-    if (args.some((arg) => String(arg).includes("\\0"))) throw hostError("nul_byte");
+    if (args.some((arg) => String(arg).includes("\\0"))) throw core.hostError("nul_byte");
     return native(...args);
   }};
 }}

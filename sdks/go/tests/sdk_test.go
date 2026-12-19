@@ -145,7 +145,7 @@ func hostModel(calls *atomic.Int64) func(types.HostModelRequest, *ish.ModelChunk
 }
 
 func echoTool(f func(arguments map[string]any) (any, error)) ish.Tool {
-	return ish.Tool{Name: new("echo"), Description: "Echo", Parameters: "text: string",
+	return ish.Tool{Name: "echo", Description: "Echo", Parameters: "text: string",
 		Run: func(arguments map[string]any, _ *ish.Cancellation) (any, error) { return f(arguments) }}
 }
 
@@ -341,5 +341,37 @@ func TestStreamErrorPreservesHostCause(t *testing.T) {
 	cause := errors.Unwrap(streamErr)
 	if cause == nil || !strings.Contains(cause.Error(), "model boom") {
 		t.Fatalf("expected host cause 'model boom', got %v (err=%v)", cause, streamErr)
+	}
+}
+
+// A carried member comes from the class as it is (api.json methods[].carried): the run request's own url, which Rust always receives, neither
+// replaces nor is needed beside the class's.
+func TestACarriedMemberIsTheClassesOwnAndTheRequestsIsNeverSent(t *testing.T) {
+	load(t)
+	address := "http://127.0.0.1:1/agent"
+	_, err := ish.RemoteAgent{URL: &address}.Run("hello")
+	if err == nil || strings.Contains(err.Error(), "requires url") {
+		t.Fatalf("the class's url was not sent: %v", err)
+	}
+	_, err = ish.RemoteAgent{URL: &address}.RunWith("hello", types.RemoteAgentRunRequest{URL: "http://127.0.0.1:1/other"})
+	if err == nil || !strings.Contains(err.Error(), "127.0.0.1:1/agent") {
+		t.Fatalf("the class's url did not stand: %v", err)
+	}
+	_, err = ish.RemoteAgent{}.Run("hello")
+	if err == nil || !strings.Contains(err.Error(), "requires url") {
+		t.Fatalf("a class without a url must be refused by Rust: %v", err)
+	}
+}
+
+// `extra` is sent as given and Rust folds it beside the known members: an unknown key reaches Rust's request (which accepts it), and a key that
+// is already a member is Rust's invalid_argument (the SDK does not merge).
+func TestExtraIsSentAsGivenAndRustRefusesACollision(t *testing.T) {
+	load(t)
+	if _, err := ish.Evaluation.CaseIDWith("hello", types.EvalCaseIdRequest{Extra: map[string]any{"unknown_member": 1}}); err != nil {
+		t.Fatalf("an unknown extra member must be accepted: %v", err)
+	}
+	_, err := ish.Evaluation.CaseIDWith("hello", types.EvalCaseIdRequest{ID: "a", Extra: map[string]any{"id": "b"}})
+	if err == nil || codeOf(t, err) != "invalid_argument" {
+		t.Fatalf("a colliding extra member must be refused by Rust: %v", err)
 	}
 }

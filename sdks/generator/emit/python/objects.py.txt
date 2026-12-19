@@ -8,10 +8,12 @@ it; Rust checks it. Functions are plain callables `(arguments, cancellation)`; t
 from __future__ import annotations
 
 import asyncio
+import functools
+import inspect
 import threading
 from typing import Any, Callable, Mapping, cast
 
-_OPEN = threading.RLock()
+_LOCKS = threading.RLock()  # held only to give an object its own lock, never across a call into Rust
 
 
 class Object:
@@ -23,15 +25,21 @@ class Object:
 
     def _handle(self) -> str:
         """The handle of this object, created by the first call that needs it."""
-        with _OPEN:
-            if self._cell is None:
-                self._open()
-            cell = cast(HandleCell, self._cell)
+        cell = self._cell
+        if cell is None:
+            # The creating call runs under this object's own lock only: Rust may call back into the host (another thread using
+            # another object) while it creates, so no lock shared between objects is held across it.
+            with _LOCKS:
+                if "_open_lock" not in vars(self):
+                    vars(self)["_open_lock"] = threading.RLock()
+                lock = vars(self)["_open_lock"]
+            with lock:
+                if self._cell is None:
+                    self._open()
+                cell = cast(HandleCell, self._cell)
         return cell.id()
 
-    def _open(self) -> None:
-        """Runs the creator with the members of this value (generated per class)."""
-        raise NotImplementedError
+    _open: Callable[[], None]  # runs the creator with the members of this value (generated per class)
 
     def _own(self, handle: str, created: Any = None) -> None:
         self._cell, self._created = HandleCell(handle, True, type(self).__name__), created
@@ -73,19 +81,25 @@ def wire_members(members: Mapping[str, object], renames: dict[str, str]) -> dict
     return {renames[name] if name in renames else name: wire_value(value) for name, value in members.items() if value is not None}
 
 
+def request_rows(rows: list[tuple[str, Any]]) -> dict[str, Any]:
+    """The request of one call from its (wire key, value) rows: a member that is set (None is absent), objects as handle ids."""
+    return {key: wire_value(value) for key, value in rows if value is not None}
+
+
+@functools.cache
+def declared_keywords(allowed: tuple[str, ...]) -> inspect.Signature:
+    return inspect.Signature([inspect.Parameter(name, inspect.Parameter.KEYWORD_ONLY, default=None) for name in allowed])
+
+
+def reject_unknown(options: Mapping[str, object], allowed: tuple[str, ...]) -> None:
+    """A keyword the method does not declare is refused by Python itself (`TypeError`), as for any function."""
+    declared_keywords(allowed).bind(**options)
+
+
 def built_request(owner: Any, params: dict[str, Any], options: Mapping[str, object], shape: dict[str, Any]) -> dict[str, Any]:
-    """One request: the members the object carries, under the named options, under the positional parameters, over the constants of the
-    method; the object's own handle fills `handle_field`."""
-    renames = shape["renames"]
-    request: dict[str, Any] = {}
-    request.update(wire_members(shape["carried"], renames))
-    request.update(wire_members(options, renames))
-    request.update(wire_members(params, renames))
-    request.update(shape["fixed"])
-    field = shape["handle_field"]
-    if field is not None:
-        request[field] = owner._handle()
-    return request
+    """The request of one call: the literal the description wrote for the method."""
+    reject_unknown(options, shape["allowed"])
+    return shape["request"]()
 
 
 def send(owner: Any, operation: str, params: dict[str, Any], options: Mapping[str, object], host: dict[str, Any], shape: dict[str, Any], cancel: Cancellation | None, loop: Any) -> Any:
@@ -106,28 +120,27 @@ async def call_async(owner: Any, operation: str, params: dict[str, Any], options
     return decode(response, await offload(host.get("cancellation"), send, owner, operation, params, options, host, shape))
 
 
+def chosen_alternative(members: dict[str, Any], alternatives: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
+    return next((alt for name, alt in alternatives.items() if members.get(name) is not None), None)
+
+
+def open_created(operation: str, response: Any, members: dict[str, Any], plain: dict[str, Any], renames: dict[str, str], alternatives: dict[str, dict[str, Any]]) -> tuple[Any, Any]:
+    chosen = chosen_alternative(members, alternatives)
+    return open_store(chosen, members, plain, renames) if chosen else open_plain(operation, response, plain, renames)
+
+
 def open_operation(owner: Object, operation: str, members: dict[str, Any], response: Any, renames: dict[str, str],
-                   refresh: dict[str, str], functions: tuple[str, ...], alternatives: dict[str, dict[str, Any]]) -> None:
+                   functions: tuple[str, ...], alternatives: dict[str, dict[str, Any]]) -> None:
     """The creator of a class: sends its members, keeps the handle Rust answers (and the answer, for the properties). A member that picks an
-    alternative creator (Persistence `storage`) opens that one instead; `refresh` fills members the caller left unset from the answer."""
+    alternative creator (Persistence `storage`) opens that one instead."""
     plain = {name: value for name, value in members.items() if name not in functions}
-    chosen = next((alt for name, alt in alternatives.items() if members.get(name) is not None), None)
-    data, created = open_store(chosen, members, plain, renames) if chosen else open_plain(operation, response, plain, renames)
+    data, created = open_created(operation, response, members, plain, renames, alternatives)
     owner._own(created_handle(data), created)
-    for name, attribute in refresh.items():
-        if owner._members.get(name) is None:
-            owner._members[name] = getattr(created, attribute)
 
 
 def open_plain(operation: str, response: Any, plain: dict[str, Any], renames: dict[str, str]) -> tuple[Any, Any]:
     data = native_call(operation, encode(wire_members(plain, renames)))
     return data, decode(response, data)
-
-
-def resolved_member(owner: Object, name: str) -> Any:
-    """A member that Rust may resolve (Sandbox `root_dir`): the creator runs first, then the member is read."""
-    owner._handle()
-    return owner._members.get(name)
 
 
 def created_response(owner: Object) -> Any:

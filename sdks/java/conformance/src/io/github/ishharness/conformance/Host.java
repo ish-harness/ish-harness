@@ -53,7 +53,7 @@ public final class Host {
 
   /** An error with a message and no code, as a host function raises it. */
   public static IshError hostError(String message) {
-    return new IshError(message);
+    return new IshError(message, null, null, null);
   }
 
   /** The code of an SDK error (null when Rust sent none). */
@@ -73,9 +73,9 @@ public final class Host {
   /** A persistence store whose records the host stores: the connector members of Persistence set from a JSON object. */
   public static Persistence connector(java.util.function.Function<StorageRequest, Object> storage, JsonNode options) {
     Persistence store = new Persistence().withStorage(storage);
-    if (options.has("mode")) store.withMode(options.get("mode").asText());
+    if (options.has("mode")) store.withMode(WalMode.of(options.get("mode").asText()));
     if (options.has("capacity")) store.withCapacity(options.get("capacity").asLong());
-    if (options.has("overflow_policy")) store.withOverflowPolicy(options.get("overflow_policy").asText());
+    if (options.has("overflow_policy")) store.withOverflowPolicy(WalOverflowPolicy.of(options.get("overflow_policy").asText()));
     if (options.has("workflow_adapter")) store.withWorkflowAdapter(options.get("workflow_adapter").asBoolean());
     if (options.has("connector_methods")) {
       List<StorageMethod> methods = new ArrayList<>();
@@ -249,6 +249,15 @@ public final class Host {
   }
 
   /** A call whose SDK error is an InvokeError. */
+  /** One operation as the wire has it: the payload goes to Rust as written, below the typed request (a step with `raw: true`). */
+  public static JsonNode invokeRaw(String operation, JsonNode payload) {
+    try {
+      return Raw.nativeCall(operation, payload);
+    } catch (IshError error) {
+      throw InvokeError.from(error);
+    }
+  }
+
   public static JsonNode invoke(String operation, JsonNode payload) {
     try {
       return call(operation, payload);
@@ -286,7 +295,7 @@ public final class Host {
     if (request instanceof ObjectNode object) {
       return object;
     }
-    throw new IshError("agent request must be a JSON object", "invalid_argument");
+    throw new IshError("agent request must be a JSON object", "invalid_argument", null, null);
   }
 
   /** A runner-built agent request in the 0.2.0 definition member names (Rust refuses the 0.1 names): `agent_name` is `name`,
@@ -453,7 +462,7 @@ public final class Host {
     String handle = opened.data().path("handle").asText(null);
     if (handle == null) {
       opened.session().release();
-      throw new IshError("the open call answered no handle", "no_handle");
+      throw new IshError("the open call answered no handle", "no_handle", null, null);
     }
     return new Over(handle, prefix, opened.data(), opened.session());
   }
@@ -752,7 +761,7 @@ public final class Host {
         case "delete":
           return F.booleanNode(rows.remove(slot(collection, key)) != null);
         default:
-          throw new IshError("unsupported storage operation " + operation, "host_callback_failed");
+          throw new IshError("unsupported storage operation " + operation, "host_callback_failed", null, null);
       }
     }
   }

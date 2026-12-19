@@ -71,8 +71,11 @@ def run_target(target, spec, check: bool, files: dict[str, str] | None = None) -
             if not check:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(text, encoding="utf-8")
-    # Only the committed outputs are compared with git; the rest is rewritten by every run and ignored by git.
-    stale = [r for r in stale if r in committed] if check else stale
+    # A committed output that differs is stale, and so is a generated file that exists on disk but differs from what the emitter writes now
+    # (the tree was not regenerated after an emitter or Rust change). A generated file that is absent is not stale: output is git-ignored and
+    # not written until the first run.
+    if check:
+        stale = [r for r in stale if r in committed or (target.OUT / r).exists()]
     # files that are no longer generated must not linger
     owned = {p.relative_to(target.OUT).as_posix() for d in target.OWNED_DIRS for p in (target.OUT / d).glob("*") if p.is_file()}
     owned -= set(getattr(target, "HAND_WRITTEN", ()))  # a kernel file kept in an owned directory (same package)
@@ -82,7 +85,7 @@ def run_target(target, spec, check: bool, files: dict[str, str] | None = None) -
         stale += [f"{r} (no longer generated)" for r in lingering]
         stale += [f"{r} (not written by the generator: an SDK source file must be generated, byte for byte)" for r in unknown]
         if stale:
-            print(f"{label}: committed output differs from the generator, or a source file is not generated; run sdks/generator/generate.py:", *stale, sep="\n  ", file=sys.stderr)
+            print(f"{label}: an output differs from the generator (committed or on disk), or a source file is not generated; run sdks/generator/generate.py:", *stale, sep="\n  ", file=sys.stderr)
             return 1
         print(f"{label}: generator ran cleanly ({len(files)} files); committed output matches ({len(committed)} file(s))")
         return 0

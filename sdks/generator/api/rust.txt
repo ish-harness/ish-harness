@@ -21,8 +21,8 @@ async fn ish.Agent::stream_async(&self, prompt: impl Into<String>) -> Result<Age
 async fn ish.Agent::stream_with_async(&self, prompt: impl Into<String>, request: AgentRunRequest) -> Result<AgentStream, Error>
 async fn ish.Agent::validate_async(&self) -> Result<(), Error>
 async fn ish.AgentStream::close_async(&self) -> Result<(), Error>
+async fn ish.AgentStream::demand_async(&self, n: i64) -> Result<AgentStreamDemandResponse, Error>
 async fn ish.AgentStream::next_async(&self) -> Result<Option<StreamEvent>, Error>
-async fn ish.AgentStream::request_async(&self, n: i64) -> Result<(), Error>
 async fn ish.AgentStream::result_async(&self) -> Result<AgentRunResponse, Error>
 async fn ish.AgentsMd::append_async(&self, content: impl Into<String>) -> Result<(), Error>
 async fn ish.AgentsMd::append_pitfall_async(&self, pitfall: impl Into<String>) -> Result<(), Error>
@@ -323,6 +323,7 @@ async fn ish.Plan::close_async(&self) -> Result<(), Error>
 async fn ish.Plan::markdown_async(&self) -> Result<PlanMarkdownResponse, Error>
 async fn ish.Plan::steps_async(&self) -> Result<Vec<PlanStep>, Error>
 async fn ish.Plan::update_steps_async(&self, steps: impl IntoIterator<Item = impl Into<PlanStepUpdate>>) -> Result<String, Error>
+async fn ish.RemoteAgent::close_async(&self) -> Result<(), Error>
 async fn ish.RemoteAgent::run_async(&self, prompt: impl Into<String>) -> Result<Json, Error>
 async fn ish.RemoteAgent::run_with_async(&self, prompt: impl Into<String>, request: RemoteAgentRunRequest) -> Result<Json, Error>
 async fn ish.Sandbox::assess_profile_async(&self, profile: impl Into<Json>, capabilities: impl Into<Json>) -> Result<SandboxAssessResponse, Error>
@@ -540,7 +541,6 @@ const ish.types.HandlerOperation::MCP_SERVER_SERVE_STDIO: HandlerOperation
 const ish.types.HostEntityType::MODEL: HostEntityType
 const ish.types.HostEntityType::TOOL: HostEntityType
 const ish.types.HostOptionKind::HOST_SUBAGENT: HostOptionKind
-const ish.types.HostOptionKind::LINKED_CLIENT: HostOptionKind
 const ish.types.HostOptionKind::PRIMITIVE: HostOptionKind
 const ish.types.HostOptionKind::SUBAGENT: HostOptionKind
 const ish.types.HostOptionKind::SUBAGENT_DEFINITION: HostOptionKind
@@ -555,7 +555,6 @@ const ish.types.HostState::MISSING: HostState
 const ish.types.HostState::NOT_IMPLEMENTED: HostState
 const ish.types.HostState::NOT_REGISTERED: HostState
 const ish.types.HostState::UNKNOWN: HostState
-const ish.types.HostSubject::CLIENT: HostSubject
 const ish.types.HostSubject::HANDLE: HostSubject
 const ish.types.HostSubject::HANDLER: HostSubject
 const ish.types.HostSubject::HOST_PERSISTENCE: HostSubject
@@ -826,7 +825,7 @@ field ish.Agent.guardrails: GuardrailSet
 field ish.Agent.host_warnings: Vec<String>
 field ish.Agent.inherited_source_data: BTreeMap<String, String>
 field ish.Agent.initial_source_data: BTreeMap<String, String>
-field ish.Agent.instructions: String
+field ish.Agent.instructions: Option<String>
 field ish.Agent.known_secrets: Vec<String>
 field ish.Agent.lifecycle_observers: Vec<LifecycleObserver>
 field ish.Agent.max_active_skills: Option<i64>
@@ -842,7 +841,7 @@ field ish.Agent.mcp_servers: Vec<String>
 field ish.Agent.memory: Option<Memory>
 field ish.Agent.model: String
 field ish.Agent.model_config: Json
-field ish.Agent.name: String
+field ish.Agent.name: Option<String>
 field ish.Agent.object_table: Option<ObjectTable>
 field ish.Agent.on_budget_exceeded: Option<BudgetExitPolicy>
 field ish.Agent.pass_by_reference: bool
@@ -852,7 +851,7 @@ field ish.Agent.preset: String
 field ish.Agent.prompt_cost_per_million_tokens: Option<f64>
 field ish.Agent.reasoning_effort: Option<String>
 field ish.Agent.registered_tools: Vec<String>
-field ish.Agent.resolve_source_data_in_rust: bool
+field ish.Agent.resolve_source_data_in_rust: Option<bool>
 field ish.Agent.sandbox: Option<Sandbox>
 field ish.Agent.sanitize_literal_arguments: bool
 field ish.Agent.secret_masker: Option<SecretMasker>
@@ -863,26 +862,26 @@ field ish.Agent.skills: Option<Skills>
 field ish.Agent.skip_rust_deref: bool
 field ish.Agent.sovereign: bool
 field ish.Agent.speculative_draft_model: ModelConfig
-field ish.Agent.speculative_gate: String
+field ish.Agent.speculative_gate: Option<String>
 field ish.Agent.structured_output_retries: Option<i64>
 field ish.Agent.structured_output_schema: Json
-field ish.Agent.subagents: Vec<Subagent>
+field ish.Agent.subagent_definitions: Vec<SubagentDefinition>
+field ish.Agent.subagents: Option<Vec<Subagent>>
 field ish.Agent.timeout: Option<f64>
 field ish.Agent.tombstone_observations: bool
 field ish.Agent.tombstone_threshold: Option<i64>
 field ish.Agent.tool_errors: Option<ToolErrorPolicy>
-field ish.Agent.tools: Vec<Tool>
+field ish.Agent.tools: Option<Vec<Tool>>
 field ish.Agent.virtualize_threshold: Option<i64>
 field ish.Agent.web: bool
 field ish.Agent.worker_id: Option<i64>
-field ish.Agent.workflows: Vec<Tool>
+field ish.Agent.workflows: Option<Vec<Tool>>
 field ish.AgentRunResponse.completion_tokens: i64
 field ish.AgentRunResponse.content: String
 field ish.AgentRunResponse.cost_estimate_complete: bool
 field ish.AgentRunResponse.cost_is_estimate: Option<bool>
 field ish.AgentRunResponse.data: Option<Json>
 field ish.AgentRunResponse.duration_ms: f64
-field ish.AgentRunResponse.extra: BTreeMap<String, Json>
 field ish.AgentRunResponse.history: Vec<ChatMessage>
 field ish.AgentRunResponse.model_usages: Option<Vec<ModelUsage>>
 field ish.AgentRunResponse.prompt_tokens: i64
@@ -905,7 +904,7 @@ field ish.ApprovalSession.persistence: Option<Persistence>
 field ish.ApprovalSession.snapshot_id: Option<String>
 field ish.BlobTable.cache_capacity_bytes: Option<i64>
 field ish.BlobTable.directory: String
-field ish.Context.blackboard_only: Option<bool>
+field ish.Context.blackboard_only: bool
 field ish.Context.document_full_read_chars: Option<i64>
 field ish.Context.document_max_output_chars: Option<i64>
 field ish.Context.document_max_read_lines: Option<i64>
@@ -915,10 +914,10 @@ field ish.Context.storage_dir: String
 field ish.ControlPlaneServer.admin_api_key: String
 field ish.ControlPlaneServer.blob_dir: String
 field ish.ControlPlaneServer.cors_origin: String
-field ish.ControlPlaneServer.database_path: String
+field ish.ControlPlaneServer.database_path: Option<String>
 field ish.ControlPlaneServer.decisions_rate_limit: Option<i64>
 field ish.ControlPlaneServer.default_rate_limit: Option<i64>
-field ish.ControlPlaneServer.host: String
+field ish.ControlPlaneServer.host: Option<String>
 field ish.ControlPlaneServer.max_body_bytes: Option<i64>
 field ish.ControlPlaneServer.port: i64
 field ish.ControlPlaneServer.provider_api_keys: BTreeMap<String, String>
@@ -928,7 +927,7 @@ field ish.ControlPlaneServer.workspace: String
 field ish.CycleDetector.max_repeated_calls: Option<i64>
 field ish.CycleDetector.window_size: Option<i64>
 field ish.DataPolicy.custom_patterns: Vec<Vec<String>>
-field ish.DataPolicy.default_mode: String
+field ish.DataPolicy.default_mode: Option<String>
 field ish.DataPolicy.mask_pii: bool
 field ish.DataPolicy.mask_secrets: bool
 field ish.DataPolicy.rules: Vec<RegisterAccessRule>
@@ -936,14 +935,14 @@ field ish.DocumentIndex.format_hint: String
 field ish.DocumentIndex.full_read_chars: Option<i64>
 field ish.DocumentIndex.max_output_chars: Option<i64>
 field ish.DocumentIndex.max_read_lines: Option<i64>
-field ish.DocumentIndex.source: String
+field ish.DocumentIndex.source: Option<String>
 field ish.EventBus.diagnostic_capacity: Option<i64>
 field ish.EventBus.grammar: String
 field ish.EventBus.subscription_buffer: Option<i64>
 field ish.Fleet.db_path: String
 field ish.Fleet.max_concurrency: Option<i64>
 field ish.Fleet.sqlite_synchronous: String
-field ish.Fleet.subagents: Vec<Subagent>
+field ish.Fleet.subagents: Option<Vec<Subagent>>
 field ish.Graph.compensate_on_failure: bool
 field ish.Graph.entry: Option<String>
 field ish.Graph.max_steps: Option<i64>
@@ -959,7 +958,7 @@ field ish.HttpServer.port: Option<i64>
 field ish.HttpServer.public_base_url: String
 field ish.HttpServer.request_timeout_seconds: Option<f64>
 field ish.HttpServer.stream_events: Option<bool>
-field ish.HttpServer.tools: Vec<Tool>
+field ish.HttpServer.tools: Option<Vec<Tool>>
 field ish.HttpServer.webhook_max_redirects: Option<i64>
 field ish.HttpServer.webhook_timeout_seconds: Option<f64>
 field ish.HttpServer.webhook_url: String
@@ -984,7 +983,7 @@ field ish.McpServer.catalog_page_size: Option<i64>
 field ish.McpServer.instructions: String
 field ish.McpServer.server_name: String
 field ish.McpServer.server_version: String
-field ish.Memory.default_scope: String
+field ish.Memory.default_scope: Option<String>
 field ish.Memory.namespace: Option<String>
 field ish.Memory.persistence: Option<Persistence>
 field ish.Model.messages: Vec<ChatMessage>
@@ -1029,7 +1028,7 @@ field ish.OtelExporter.preset: String
 field ish.OtelExporter.secret_key: String
 field ish.OtelExporter.service_name: String
 field ish.OtelExporter.trace_export_data: String
-field ish.Permissions.default_mode: String
+field ish.Permissions.default_mode: Option<String>
 field ish.Permissions.rules: Vec<PermissionRule>
 field ish.Persistence.capacity: Option<i64>
 field ish.Persistence.connector_methods: Vec<StorageMethod>
@@ -1051,14 +1050,14 @@ field ish.Sandbox.max_cpu_seconds: Option<i64>
 field ish.Sandbox.max_memory_bytes: Option<i64>
 field ish.Sandbox.network: bool
 field ish.Sandbox.process_sandbox: bool
-field ish.Sandbox.root_dir: String
+field ish.Sandbox.root_dir: Option<String>
 field ish.Sandbox.strict_cpu: Option<bool>
 field ish.Sandbox.strict_memory: Option<bool>
 field ish.Scratchpad.node_id: String
 field ish.SecretMasker.default_ttl_secs: Option<f64>
 field ish.SecretMasker.known_secrets: Vec<String>
 field ish.SecretMasker.session_id: String
-field ish.SecretMasker.tenant_id: String
+field ish.SecretMasker.tenant_id: Option<String>
 field ish.SideEffect.persistence: Option<Persistence>
 field ish.StreamEvent.data: Json
 field ish.StreamEvent.event_id: Option<String>
@@ -1067,13 +1066,13 @@ field ish.StreamEvent.sequence: Option<i64>
 field ish.StreamEvent.session_id: Option<String>
 field ish.StreamEvent.tool_call_id: Option<String>
 field ish.StreamEvent.trace_id: Option<String>
-field ish.Subagent.description: String
+field ish.Subagent.description: Option<String>
 field ish.Subagent.name: Option<String>
 field ish.Subagent.requires_approval: bool
 field ish.Subagent.return_direct: bool
 field ish.Tool.arguments_field: String
 field ish.Tool.base_payload: Json
-field ish.Tool.description: String
+field ish.Tool.description: Option<String>
 field ish.Tool.entity_type: String
 field ish.Tool.exposed_to_model: Option<bool>
 field ish.Tool.input_schema: Json
@@ -1082,7 +1081,7 @@ field ish.Tool.name: Option<String>
 field ish.Tool.operation: Option<String>
 field ish.Tool.output_schema: Json
 field ish.Tool.parallel_safe: Option<bool>
-field ish.Tool.parameters: String
+field ish.Tool.parameters: Option<String>
 field ish.Tool.raw_handles: bool
 field ish.Tool.read_only: Option<bool>
 field ish.Tool.requires_approval: bool
@@ -1101,7 +1100,7 @@ field ish.Workflow.overflow_policy: Option<WalOverflowPolicy>
 field ish.Workflow.path: String
 field ish.Workflow.sqlite_busy_timeout_ms: Option<i64>
 field ish.Workflow.sqlite_synchronous: String
-field ish.Workflow.workflow_id: String
+field ish.Workflow.workflow_id: Option<String>
 field ish.errors.AmbiguityDetails.error_class: String
 field ish.errors.AmbiguityDetails.kind: String
 field ish.errors.AmbiguityDetails.message: String
@@ -1109,7 +1108,7 @@ field ish.errors.AmbiguityDetails.reference: String
 field ish.errors.AmbiguityDetails.resolution: String
 field ish.errors.AmbiguityDetails.sources: Vec<Json>
 field ish.errors.AmbiguityError.details: AmbiguityDetails
-field ish.errors.ApprovalRequiredDetails.action: ToolInvocation
+field ish.errors.ApprovalRequiredDetails.action: Option<ToolInvocation>
 field ish.errors.ApprovalRequiredDetails.history: Vec<Json>
 field ish.errors.ApprovalRequiredDetails.inherited_source_data: BTreeMap<String, Json>
 field ish.errors.ApprovalRequiredDetails.kind: String
@@ -1249,17 +1248,14 @@ field ish.errors.TraceError.details: TraceDetails
 field ish.errors.UnclassifiedError.details: serde_json::Map<String, Json>
 field ish.errors.UnimplementedError.details: serde_json::Map<String, Json>
 field ish.types.A2aClearResponse.cleared: bool
-field ish.types.A2aClearResponse.extra: BTreeMap<String, Json>
 field ish.types.A2aCreateRequest.max_bytes: Option<i64>
 field ish.types.A2aCreateRequest.max_messages: Option<i64>
 field ish.types.A2aEndpointRegisterRequest.extra: BTreeMap<String, Json>
-field ish.types.A2aEndpointRegisterRequest.has_handler: bool
+field ish.types.A2aEndpointRegisterRequest.has_handler: Option<bool>
 field ish.types.A2aEndpointRegisterRequest.name: String
-field ish.types.A2aEndpointRegisterResponse.extra: BTreeMap<String, Json>
 field ish.types.A2aEndpointRegisterResponse.registered: bool
 field ish.types.A2aEndpointUnregisterRequest.extra: BTreeMap<String, Json>
 field ish.types.A2aEndpointUnregisterRequest.name: String
-field ish.types.A2aEndpointUnregisterResponse.extra: BTreeMap<String, Json>
 field ish.types.A2aEndpointUnregisterResponse.removed: bool
 field ish.types.A2aHistoryRequest.correlation_id: String
 field ish.types.A2aHistoryRequest.limit: Option<i64>
@@ -1275,13 +1271,13 @@ field ish.types.A2aMessage.sender: String
 field ish.types.A2aMessage.timestamp: f64
 field ish.types.A2aMessageAppendRequest.message: A2aMessageInput
 field ish.types.A2aMessageAppendResponse.appended: bool
-field ish.types.A2aMessageCreateRequest.action: String
+field ish.types.A2aMessageCreateRequest.action: Option<String>
 field ish.types.A2aMessageCreateRequest.correlation_id: String
 field ish.types.A2aMessageCreateRequest.payload: Json
 field ish.types.A2aMessageCreateRequest.recipient: String
 field ish.types.A2aMessageCreateRequest.sender: String
 field ish.types.A2aMessageCreateResponse.message: A2aMessage
-field ish.types.A2aMessageInput.action: String
+field ish.types.A2aMessageInput.action: Option<String>
 field ish.types.A2aMessageInput.correlation_id: String
 field ish.types.A2aMessageInput.message_id: String
 field ish.types.A2aMessageInput.payload: Json
@@ -1291,7 +1287,6 @@ field ish.types.A2aMessageInput.timestamp: Option<f64>
 field ish.types.A2aMessageRouteRequest.extra: BTreeMap<String, Json>
 field ish.types.A2aMessageRouteRequest.message: A2aMessageInput
 field ish.types.A2aMessageRouteResponse.error: Option<String>
-field ish.types.A2aMessageRouteResponse.extra: BTreeMap<String, Json>
 field ish.types.A2aMessageRouteResponse.status: Option<A2aDispatchStatus>
 field ish.types.A2aMessageSendRequest.cancellation: Option<Cancellation>
 field ish.types.A2aMessageSendRequest.message: A2aMessageInput
@@ -1307,7 +1302,6 @@ field ish.types.AbiSchemaResponse.abi_version: String
 field ish.types.AbiSchemaResponse.coverage: Option<String>
 field ish.types.AbiSchemaResponse.covered_operation_count: Option<i64>
 field ish.types.AbiSchemaResponse.enforcement: Option<String>
-field ish.types.AbiSchemaResponse.extra: BTreeMap<String, Json>
 field ish.types.AbiSchemaResponse.operation: Option<String>
 field ish.types.AbiSchemaResponse.operations: Option<Json>
 field ish.types.AbiSchemaResponse.schema: Option<Json>
@@ -1331,7 +1325,6 @@ field ish.types.AcpCompleteTurnResponse.jsonrpc: String
 field ish.types.AcpCompleteTurnResponse.result: Option<AcpTurnResult>
 field ish.types.AcpError.code: i64
 field ish.types.AcpError.data: Option<Json>
-field ish.types.AcpError.extra: BTreeMap<String, Json>
 field ish.types.AcpError.message: String
 field ish.types.AcpHandleRpcRequest.request: String
 field ish.types.AcpHandleRpcResponse.id: Json
@@ -1344,11 +1337,10 @@ field ish.types.AcpServeRpcRequest.request: String
 field ish.types.AcpServeRpcResponse.response: Json
 field ish.types.AcpSessionStatusRequest.session_id: String
 field ish.types.AcpSessionStatusResponse.status: Option<String>
-field ish.types.AcpTurnResult.extra: BTreeMap<String, Json>
 field ish.types.AcpTurnResult.response: Option<Json>
 field ish.types.AcpTurnResult.session_id: Option<String>
 field ish.types.ActionResult.content: String
-field ish.types.ActionResult.id: Option<String>
+field ish.types.ActionResult.id: String
 field ish.types.AgentHostRunnerPrepareRequest.artifact_barrier: bool
 field ish.types.AgentHostRunnerPrepareRequest.config: Json
 field ish.types.AgentHostRunnerPrepareRequest.config_text: String
@@ -1430,7 +1422,7 @@ field ish.types.AgentRunRequest.history: Vec<ChatMessage>
 field ish.types.AgentRunRequest.host_warnings: Vec<String>
 field ish.types.AgentRunRequest.inherited_source_data: BTreeMap<String, String>
 field ish.types.AgentRunRequest.initial_source_data: BTreeMap<String, String>
-field ish.types.AgentRunRequest.instructions: String
+field ish.types.AgentRunRequest.instructions: Option<String>
 field ish.types.AgentRunRequest.known_secrets: Vec<String>
 field ish.types.AgentRunRequest.lifecycle_observers: Vec<LifecycleObserver>
 field ish.types.AgentRunRequest.max_active_skills: Option<i64>
@@ -1447,7 +1439,7 @@ field ish.types.AgentRunRequest.memory: Memory
 field ish.types.AgentRunRequest.model: String
 field ish.types.AgentRunRequest.model_config: Json
 field ish.types.AgentRunRequest.model_handler: Option<ModelHandler>
-field ish.types.AgentRunRequest.name: String
+field ish.types.AgentRunRequest.name: Option<String>
 field ish.types.AgentRunRequest.object_table: ObjectTable
 field ish.types.AgentRunRequest.on_budget_exceeded: Option<BudgetExitPolicy>
 field ish.types.AgentRunRequest.on_event: Option<StreamHandler>
@@ -1455,14 +1447,14 @@ field ish.types.AgentRunRequest.on_lifecycle: Option<LifecycleHandler>
 field ish.types.AgentRunRequest.on_tool_stage: Option<ToolHandler>
 field ish.types.AgentRunRequest.pass_by_reference: bool
 field ish.types.AgentRunRequest.persistence: Persistence
-field ish.types.AgentRunRequest.persistence_hooks: BTreeMap<String, ToolHandler>
+field ish.types.AgentRunRequest.persistence_hooks: Option<BTreeMap<String, ToolHandler>>
 field ish.types.AgentRunRequest.plan: Plan
 field ish.types.AgentRunRequest.policy_handler: Option<PolicyDecisionHandler>
 field ish.types.AgentRunRequest.preset: String
 field ish.types.AgentRunRequest.prompt_cost_per_million_tokens: Option<f64>
 field ish.types.AgentRunRequest.reasoning_effort: Option<String>
 field ish.types.AgentRunRequest.registered_tools: Vec<String>
-field ish.types.AgentRunRequest.resolve_source_data_in_rust: bool
+field ish.types.AgentRunRequest.resolve_source_data_in_rust: Option<bool>
 field ish.types.AgentRunRequest.resume_checkpoint: bool
 field ish.types.AgentRunRequest.sandbox: Sandbox
 field ish.types.AgentRunRequest.sanitize_literal_arguments: bool
@@ -1474,30 +1466,30 @@ field ish.types.AgentRunRequest.skills: Skills
 field ish.types.AgentRunRequest.skip_rust_deref: bool
 field ish.types.AgentRunRequest.sovereign: bool
 field ish.types.AgentRunRequest.speculative_draft_model: ModelConfig
-field ish.types.AgentRunRequest.speculative_gate: String
+field ish.types.AgentRunRequest.speculative_gate: Option<String>
 field ish.types.AgentRunRequest.stream_handle: String
 field ish.types.AgentRunRequest.structured_output_retries: Option<i64>
 field ish.types.AgentRunRequest.structured_output_schema: Json
-field ish.types.AgentRunRequest.subagents: Vec<Subagent>
+field ish.types.AgentRunRequest.subagent_definitions: Vec<SubagentDefinition>
+field ish.types.AgentRunRequest.subagents: Option<Vec<Subagent>>
 field ish.types.AgentRunRequest.timeout: Option<f64>
 field ish.types.AgentRunRequest.tombstone_observations: bool
 field ish.types.AgentRunRequest.tombstone_threshold: Option<i64>
 field ish.types.AgentRunRequest.tool_errors: Option<ToolErrorPolicy>
-field ish.types.AgentRunRequest.tools: Vec<Tool>
+field ish.types.AgentRunRequest.tools: Option<Vec<Tool>>
 field ish.types.AgentRunRequest.trace_context: TraceContext
 field ish.types.AgentRunRequest.trace_id: String
 field ish.types.AgentRunRequest.user_prompt: String
 field ish.types.AgentRunRequest.virtualize_threshold: Option<i64>
 field ish.types.AgentRunRequest.web: bool
 field ish.types.AgentRunRequest.worker_id: Option<i64>
-field ish.types.AgentRunRequest.workflows: Vec<Tool>
+field ish.types.AgentRunRequest.workflows: Option<Vec<Tool>>
 field ish.types.AgentRunResponse.completion_tokens: i64
 field ish.types.AgentRunResponse.content: String
 field ish.types.AgentRunResponse.cost_estimate_complete: bool
 field ish.types.AgentRunResponse.cost_is_estimate: Option<bool>
 field ish.types.AgentRunResponse.data: Option<Json>
 field ish.types.AgentRunResponse.duration_ms: f64
-field ish.types.AgentRunResponse.extra: BTreeMap<String, Json>
 field ish.types.AgentRunResponse.history: Vec<ChatMessage>
 field ish.types.AgentRunResponse.model_usages: Option<Vec<ModelUsage>>
 field ish.types.AgentRunResponse.prompt_tokens: i64
@@ -1515,7 +1507,7 @@ field ish.types.AgentStreamAdvanceResponse.pending: Option<i64>
 field ish.types.AgentStreamCloseRequest.failure: StreamFailure
 field ish.types.AgentStreamCloseRequest.stream: String
 field ish.types.AgentStreamCloseResponse.closed: bool
-field ish.types.AgentStreamDemandRequest.n: Option<i64>
+field ish.types.AgentStreamDemandRequest.n: i64
 field ish.types.AgentStreamDemandRequest.stream: String
 field ish.types.AgentStreamDemandResponse.pending: i64
 field ish.types.AgentStreamDemandResponse.requested: i64
@@ -1529,7 +1521,6 @@ field ish.types.AgentStreamResultResponse.cost_estimate_complete: bool
 field ish.types.AgentStreamResultResponse.cost_is_estimate: Option<bool>
 field ish.types.AgentStreamResultResponse.data: Option<Json>
 field ish.types.AgentStreamResultResponse.duration_ms: f64
-field ish.types.AgentStreamResultResponse.extra: BTreeMap<String, Json>
 field ish.types.AgentStreamResultResponse.history: Vec<ChatMessage>
 field ish.types.AgentStreamResultResponse.model_usages: Option<Vec<ModelUsage>>
 field ish.types.AgentStreamResultResponse.prompt_tokens: i64
@@ -1540,8 +1531,8 @@ field ish.types.AgentStreamResultResponse.total_tokens: i64
 field ish.types.AgentStreamResultResponse.trace_id: String
 field ish.types.AgentStreamResultResponse.verification: RunVerification
 field ish.types.AgentStreamResultResponse.warnings: Option<Vec<String>>
-field ish.types.AgentSubagentRequireExecutorRequest.agent: Option<bool>
-field ish.types.AgentSubagentRequireExecutorRequest.execute: Option<bool>
+field ish.types.AgentSubagentRequireExecutorRequest.agent: bool
+field ish.types.AgentSubagentRequireExecutorRequest.execute: bool
 field ish.types.AgentSubagentRequireExecutorResponse.agent: bool
 field ish.types.AgentSubagentRequireExecutorResponse.execute: bool
 field ish.types.AgentsMdAppendPitfallRequest.context: String
@@ -1561,12 +1552,12 @@ field ish.types.AggregateDelta.total: f64
 field ish.types.AggregateDelta.total_cost_usd: f64
 field ish.types.AggregateDelta.total_tokens: f64
 field ish.types.AguiEventSseRequest.data: Json
-field ish.types.AguiEventSseRequest.event_type: Option<AguiEventType>
+field ish.types.AguiEventSseRequest.event_type: AguiEventType
 field ish.types.AguiEventSseRequest.timestamp: Option<f64>
 field ish.types.AguiEventSseResponse.sse: Option<String>
 field ish.types.AguiEventSseResponse.timestamp: Option<f64>
 field ish.types.AguiEventValidateRequest.data: Json
-field ish.types.AguiEventValidateRequest.event_type: Option<AguiEventType>
+field ish.types.AguiEventValidateRequest.event_type: AguiEventType
 field ish.types.AguiEventValidateRequest.timestamp: Option<f64>
 field ish.types.AguiEventValidateResponse.timestamp: Option<f64>
 field ish.types.AguiEventValidateResponse.valid: bool
@@ -1575,7 +1566,7 @@ field ish.types.AguiReceivedEvent.event_type: AguiEventType
 field ish.types.AguiReceivedEvent.timestamp: f64
 field ish.types.AguiStreamCloseResponse.closed: bool
 field ish.types.AguiStreamEmitRequest.data: Json
-field ish.types.AguiStreamEmitRequest.event_type: Option<AguiEventType>
+field ish.types.AguiStreamEmitRequest.event_type: AguiEventType
 field ish.types.AguiStreamEmitRequest.timestamp: Option<f64>
 field ish.types.AguiStreamEmitResponse.timestamp: f64
 field ish.types.AguiStreamReceiveRequest.timeout_ms: i64
@@ -1594,13 +1585,13 @@ field ish.types.ApprovalRequest.snapshot_id: String
 field ish.types.ApprovalResumeBeginRequest.approved: Option<bool>
 field ish.types.ApprovalResumeBeginRequest.expected_revision: Option<i64>
 field ish.types.ApprovalResumeBeginRequest.feedback: String
-field ish.types.ApprovalResumeBeginRequest.snapshot_id: Option<String>
+field ish.types.ApprovalResumeBeginRequest.snapshot_id: String
 field ish.types.ApprovalResumeBeginResponse.claim_token: String
 field ish.types.ApprovalResumeBeginResponse.plan: Json
 field ish.types.ApprovalResumeBeginResponse.revision: i64
 field ish.types.ApprovalResumeBeginResponse.snapshot: Json
-field ish.types.ApprovalResumeFinishRequest.claim_token: Option<String>
-field ish.types.ApprovalResumeFinishRequest.snapshot_id: Option<String>
+field ish.types.ApprovalResumeFinishRequest.claim_token: String
+field ish.types.ApprovalResumeFinishRequest.snapshot_id: String
 field ish.types.ApprovalResumeFinishRequest.status: Json
 field ish.types.ApprovalResumeFinishResponse.finished: bool
 field ish.types.ApprovalResumeHistoryRequest.action_results: Vec<ActionResult>
@@ -1608,11 +1599,10 @@ field ish.types.ApprovalResumeHistoryRequest.actions: Vec<PendingAction>
 field ish.types.ApprovalResumeHistoryRequest.extra: BTreeMap<String, Json>
 field ish.types.ApprovalResumeHistoryRequest.history: Vec<ChatMessage>
 field ish.types.ApprovalResumeHistoryRequest.warning: String
-field ish.types.ApprovalResumeHistoryResponse.extra: BTreeMap<String, Json>
 field ish.types.ApprovalResumeHistoryResponse.history: Vec<ChatMessage>
 field ish.types.ApprovalResumeInspectRequest.base_dir: String
 field ish.types.ApprovalResumeInspectRequest.on_drift: Json
-field ish.types.ApprovalResumeInspectRequest.snapshot_id: Option<String>
+field ish.types.ApprovalResumeInspectRequest.snapshot_id: String
 field ish.types.ApprovalResumeInspectRequest.verify_environment: Option<bool>
 field ish.types.ApprovalResumeInspectResponse.blocked: bool
 field ish.types.ApprovalResumeInspectResponse.drift: BTreeMap<String, Vec<String>>
@@ -1620,20 +1610,20 @@ field ish.types.ApprovalResumeInspectResponse.revision: i64
 field ish.types.ApprovalResumeInspectResponse.snapshot: Json
 field ish.types.ApprovalResumeInspectResponse.warning: Option<String>
 field ish.types.ApprovalResumePersistReapprovalRequest.action: IdentifiedToolInvocation
-field ish.types.ApprovalResumePersistReapprovalRequest.claim_token: Option<String>
+field ish.types.ApprovalResumePersistReapprovalRequest.claim_token: String
 field ish.types.ApprovalResumePersistReapprovalRequest.history: Vec<ChatMessage>
 field ish.types.ApprovalResumePersistReapprovalRequest.inherited_source_data: Json
-field ish.types.ApprovalResumePersistReapprovalRequest.previous_snapshot_id: Option<String>
+field ish.types.ApprovalResumePersistReapprovalRequest.previous_snapshot_id: String
 field ish.types.ApprovalResumePersistReapprovalRequest.snapshot_id: String
 field ish.types.ApprovalResumePersistReapprovalRequest.source_data: Json
 field ish.types.ApprovalResumePersistReapprovalRequest.trace_id: String
 field ish.types.ApprovalResumePersistReapprovalResponse.saved: Json
 field ish.types.ApprovalResumePersistReapprovalResponse.snapshot_id: String
 field ish.types.ApprovalResumeSaveProgressRequest.approved: Option<bool>
-field ish.types.ApprovalResumeSaveProgressRequest.claim_token: Option<String>
-field ish.types.ApprovalResumeSaveProgressRequest.expected_revision: Option<i64>
+field ish.types.ApprovalResumeSaveProgressRequest.claim_token: String
+field ish.types.ApprovalResumeSaveProgressRequest.expected_revision: i64
 field ish.types.ApprovalResumeSaveProgressRequest.history: Vec<ChatMessage>
-field ish.types.ApprovalResumeSaveProgressRequest.snapshot_id: Option<String>
+field ish.types.ApprovalResumeSaveProgressRequest.snapshot_id: String
 field ish.types.ApprovalResumeSaveProgressResponse.revision: Option<i64>
 field ish.types.ApprovalResumeSaveProgressResponse.saved: bool
 field ish.types.ApprovalResumeSaveProgressResponse.snapshot: Option<Json>
@@ -1641,7 +1631,7 @@ field ish.types.ApprovalResumeSessionBeginRequest.approved: Option<bool>
 field ish.types.ApprovalResumeSessionBeginRequest.expected_revision: Option<i64>
 field ish.types.ApprovalResumeSessionBeginRequest.feedback: String
 field ish.types.ApprovalResumeSessionBeginRequest.persistence: Persistence
-field ish.types.ApprovalResumeSessionBeginRequest.snapshot_id: Option<String>
+field ish.types.ApprovalResumeSessionBeginRequest.snapshot_id: String
 field ish.types.ApprovalResumeSessionBeginResponse.claim_token: String
 field ish.types.ApprovalResumeSessionBeginResponse.finished: bool
 field ish.types.ApprovalResumeSessionBeginResponse.plan: Json
@@ -1650,7 +1640,7 @@ field ish.types.ApprovalResumeSessionBeginResponse.snapshot: Json
 field ish.types.ApprovalResumeSessionBeginResponse.snapshot_id: String
 field ish.types.ApprovalResumeSessionFinishRequest.status: Option<ResumeFinishStatus>
 field ish.types.ApprovalResumeSessionFinishResponse.finished: bool
-field ish.types.ApprovalResumeSessionInspectRequest.base_dir: String
+field ish.types.ApprovalResumeSessionInspectRequest.base_dir: Option<String>
 field ish.types.ApprovalResumeSessionInspectRequest.on_drift: Option<DriftPolicy>
 field ish.types.ApprovalResumeSessionInspectRequest.verify_environment: Option<bool>
 field ish.types.ApprovalResumeSessionInspectResponse.blocked: bool
@@ -1666,11 +1656,10 @@ field ish.types.ApprovalResumeSessionSettleRequest.action: ToolInvocation
 field ish.types.ApprovalResumeSessionSettleRequest.history: Vec<ChatMessage>
 field ish.types.ApprovalResumeSessionSettleRequest.inherited_source_data: Json
 field ish.types.ApprovalResumeSessionSettleRequest.next_snapshot_id: String
-field ish.types.ApprovalResumeSessionSettleRequest.outcome: Option<ResumeOutcome>
+field ish.types.ApprovalResumeSessionSettleRequest.outcome: ResumeOutcome
 field ish.types.ApprovalResumeSessionSettleRequest.previous_snapshot_id: String
 field ish.types.ApprovalResumeSessionSettleRequest.source_data: Json
 field ish.types.ApprovalResumeSessionSettleRequest.trace_id: String
-field ish.types.ApprovalResumeSessionSettleResponse.extra: BTreeMap<String, Json>
 field ish.types.ApprovalResumeSessionSettleResponse.settled: bool
 field ish.types.ApprovalResumeSessionSettleResponse.snapshot_id: Option<String>
 field ish.types.ApprovalResumeSessionSettleResponse.status: Option<String>
@@ -1686,12 +1675,11 @@ field ish.types.ApprovalResumeSettleRequest.extra: BTreeMap<String, Json>
 field ish.types.ApprovalResumeSettleRequest.history: Vec<ChatMessage>
 field ish.types.ApprovalResumeSettleRequest.inherited_source_data: Json
 field ish.types.ApprovalResumeSettleRequest.next_snapshot_id: String
-field ish.types.ApprovalResumeSettleRequest.outcome: Option<ResumeOutcome>
+field ish.types.ApprovalResumeSettleRequest.outcome: ResumeOutcome
 field ish.types.ApprovalResumeSettleRequest.previous_snapshot_id: String
 field ish.types.ApprovalResumeSettleRequest.snapshot_id: String
 field ish.types.ApprovalResumeSettleRequest.source_data: Json
 field ish.types.ApprovalResumeSettleRequest.trace_id: String
-field ish.types.ApprovalResumeSettleResponse.extra: BTreeMap<String, Json>
 field ish.types.ApprovalResumeSettleResponse.settled: bool
 field ish.types.ApprovalResumeSettleResponse.snapshot_id: Option<String>
 field ish.types.ApprovalResumeSettleResponse.status: Option<String>
@@ -1699,11 +1687,9 @@ field ish.types.ApprovalSnapshotPrepareRequest.action: ToolInvocation
 field ish.types.ApprovalSnapshotPrepareRequest.extra: BTreeMap<String, Json>
 field ish.types.ApprovalSnapshotPrepareRequest.history: Vec<ChatMessage>
 field ish.types.ApprovalSnapshotPrepareRequest.snapshot_id: String
-field ish.types.ApprovalSnapshotPrepareResponse.extra: BTreeMap<String, Json>
 field ish.types.AsyncFleetCancelRequest.job_id: String
 field ish.types.AsyncFleetCancelResponse.action: JobAction
 field ish.types.AsyncFleetCancelResponse.cancel_callback: Option<bool>
-field ish.types.AsyncFleetCancelResponse.extra: BTreeMap<String, Json>
 field ish.types.AsyncFleetCancelResponse.job: Option<Json>
 field ish.types.AsyncFleetCancelResponse.text: String
 field ish.types.AsyncFleetCloseResponse.cancelled: i64
@@ -1723,16 +1709,14 @@ field ish.types.AsyncFleetRegisterSubagentResponse.registered: bool
 field ish.types.AsyncFleetRegisterSubagentResponse.subagents: Vec<String>
 field ish.types.AsyncFleetToolActionRequest.arguments: Json
 field ish.types.AsyncFleetToolActionRequest.extra: BTreeMap<String, Json>
-field ish.types.AsyncFleetToolActionRequest.tool_name: Option<String>
+field ish.types.AsyncFleetToolActionRequest.tool_name: String
 field ish.types.AsyncFleetToolActionResponse.action: JobAction
 field ish.types.AsyncFleetToolActionResponse.cancel_callback: Option<bool>
-field ish.types.AsyncFleetToolActionResponse.extra: BTreeMap<String, Json>
 field ish.types.AsyncFleetToolActionResponse.job: Option<Json>
 field ish.types.AsyncFleetToolActionResponse.text: String
 field ish.types.AsyncFleetToolDefinitionsResponse.tools: Vec<OperationToolDescriptor>
 field ish.types.AsyncJob.completed_at: Option<f64>
 field ish.types.AsyncJob.error: Option<String>
-field ish.types.AsyncJob.extra: BTreeMap<String, Json>
 field ish.types.AsyncJob.job_id: String
 field ish.types.AsyncJob.prompt: String
 field ish.types.AsyncJob.result: Option<String>
@@ -1764,24 +1748,19 @@ field ish.types.AsyncJobsCallbackResultResponse.updated: bool
 field ish.types.AsyncJobsCancelClaimedRequest.claim_token: String
 field ish.types.AsyncJobsCancelClaimedRequest.job_id: String
 field ish.types.AsyncJobsCancelClaimedRequest.worker_id: String
-field ish.types.AsyncJobsCancelClaimedResponse.extra: BTreeMap<String, Json>
 field ish.types.AsyncJobsCancelClaimedResponse.job: Json
 field ish.types.AsyncJobsCancelRequest.job_id: String
-field ish.types.AsyncJobsCancelResponse.extra: BTreeMap<String, Json>
 field ish.types.AsyncJobsCancelResponse.job: Option<AsyncJob>
-field ish.types.AsyncJobsClaimRequest.lease_seconds: Option<f64>
+field ish.types.AsyncJobsClaimRequest.lease_seconds: f64
 field ish.types.AsyncJobsClaimRequest.worker_id: String
-field ish.types.AsyncJobsClaimResponse.extra: BTreeMap<String, Json>
 field ish.types.AsyncJobsClaimResponse.job: Option<Json>
 field ish.types.AsyncJobsCompleteClaimedRequest.claim_token: String
 field ish.types.AsyncJobsCompleteClaimedRequest.job_id: String
 field ish.types.AsyncJobsCompleteClaimedRequest.result: String
 field ish.types.AsyncJobsCompleteClaimedRequest.worker_id: String
-field ish.types.AsyncJobsCompleteClaimedResponse.extra: BTreeMap<String, Json>
 field ish.types.AsyncJobsCompleteClaimedResponse.job: Json
 field ish.types.AsyncJobsCompleteRequest.job_id: String
 field ish.types.AsyncJobsCompleteRequest.result: String
-field ish.types.AsyncJobsCompleteResponse.extra: BTreeMap<String, Json>
 field ish.types.AsyncJobsCompleteResponse.job: Option<AsyncJob>
 field ish.types.AsyncJobsCreateRequest.db_path: String
 field ish.types.AsyncJobsCreateRequest.sqlite_synchronous: String
@@ -1790,20 +1769,15 @@ field ish.types.AsyncJobsFailClaimedRequest.claim_token: String
 field ish.types.AsyncJobsFailClaimedRequest.error: String
 field ish.types.AsyncJobsFailClaimedRequest.job_id: String
 field ish.types.AsyncJobsFailClaimedRequest.worker_id: String
-field ish.types.AsyncJobsFailClaimedResponse.extra: BTreeMap<String, Json>
 field ish.types.AsyncJobsFailClaimedResponse.job: Json
 field ish.types.AsyncJobsFailRequest.error: String
 field ish.types.AsyncJobsFailRequest.job_id: String
-field ish.types.AsyncJobsFailResponse.extra: BTreeMap<String, Json>
 field ish.types.AsyncJobsFailResponse.job: Option<AsyncJob>
 field ish.types.AsyncJobsGetRequest.job_id: String
-field ish.types.AsyncJobsGetResponse.extra: BTreeMap<String, Json>
 field ish.types.AsyncJobsGetResponse.job: Option<AsyncJob>
 field ish.types.AsyncJobsLaunchRequest.prompt: String
 field ish.types.AsyncJobsLaunchRequest.subagent_name: String
-field ish.types.AsyncJobsLaunchResponse.extra: BTreeMap<String, Json>
 field ish.types.AsyncJobsLaunchResponse.job: Option<AsyncJob>
-field ish.types.AsyncJobsListResponse.extra: BTreeMap<String, Json>
 field ish.types.AsyncJobsListResponse.jobs: Vec<AsyncJob>
 field ish.types.AsyncJobsOpenFleetRequest.db_path: String
 field ish.types.AsyncJobsOpenFleetRequest.max_concurrency: Option<i64>
@@ -1812,23 +1786,20 @@ field ish.types.AsyncJobsOpenFleetRequest.subagents: Vec<String>
 field ish.types.AsyncJobsOpenFleetResponse.max_concurrency: Option<i64>
 field ish.types.AsyncJobsReconcileRequest.detail: String
 field ish.types.AsyncJobsReconcileRequest.job_id: String
-field ish.types.AsyncJobsReconcileRequest.outcome: Option<TerminalStatus>
-field ish.types.AsyncJobsReconcileResponse.extra: BTreeMap<String, Json>
+field ish.types.AsyncJobsReconcileRequest.outcome: TerminalStatus
 field ish.types.AsyncJobsReconcileResponse.job: Option<AsyncJob>
 field ish.types.AsyncJobsReleaseRequest.claim_token: String
 field ish.types.AsyncJobsReleaseRequest.job_id: String
 field ish.types.AsyncJobsReleaseRequest.worker_id: String
-field ish.types.AsyncJobsReleaseResponse.extra: BTreeMap<String, Json>
 field ish.types.AsyncJobsReleaseResponse.released: bool
 field ish.types.AsyncJobsRenewRequest.claim_token: String
 field ish.types.AsyncJobsRenewRequest.job_id: String
-field ish.types.AsyncJobsRenewRequest.lease_seconds: Option<f64>
+field ish.types.AsyncJobsRenewRequest.lease_seconds: f64
 field ish.types.AsyncJobsRenewRequest.worker_id: String
-field ish.types.AsyncJobsRenewResponse.extra: BTreeMap<String, Json>
 field ish.types.AsyncJobsRenewResponse.job: Json
 field ish.types.AsyncJobsToolActionRequest.arguments: Json
 field ish.types.AsyncJobsToolActionRequest.subagents: Vec<String>
-field ish.types.AsyncJobsToolActionRequest.tool_name: Option<SubagentToolName>
+field ish.types.AsyncJobsToolActionRequest.tool_name: SubagentToolName
 field ish.types.AsyncJobsToolActionResponse.action: JobAction
 field ish.types.AsyncJobsToolActionResponse.cancel_callback: Option<bool>
 field ish.types.AsyncJobsToolActionResponse.job: Option<Json>
@@ -1837,11 +1808,9 @@ field ish.types.AsyncJobsUpdateClaimedRequest.claim_token: String
 field ish.types.AsyncJobsUpdateClaimedRequest.job_id: String
 field ish.types.AsyncJobsUpdateClaimedRequest.message: String
 field ish.types.AsyncJobsUpdateClaimedRequest.worker_id: String
-field ish.types.AsyncJobsUpdateClaimedResponse.extra: BTreeMap<String, Json>
 field ish.types.AsyncJobsUpdateClaimedResponse.job: Json
 field ish.types.AsyncJobsUpdateRequest.job_id: String
 field ish.types.AsyncJobsUpdateRequest.message: String
-field ish.types.AsyncJobsUpdateResponse.extra: BTreeMap<String, Json>
 field ish.types.AsyncJobsUpdateResponse.job: Option<AsyncJob>
 field ish.types.BlobMetadata.filename: Option<String>
 field ish.types.BlobMetadata.mime_type: String
@@ -1878,9 +1847,8 @@ field ish.types.CacheControl.type: String
 field ish.types.CacheableBlock.cache_control: CacheControl
 field ish.types.CacheableBlock.text: String
 field ish.types.CacheableBlock.type: String
-field ish.types.CallWithHandlersRequest.operation: Option<HandlerOperation>
+field ish.types.CallWithHandlersRequest.operation: HandlerOperation
 field ish.types.CallWithHandlersRequest.payload: Json
-field ish.types.CallWithHandlersResponse.extra: BTreeMap<String, Json>
 field ish.types.CallbackPlan.callback_id: String
 field ish.types.CallbackPlan.handler_label: String
 field ish.types.CaseCapture.extra: BTreeMap<String, Json>
@@ -1921,28 +1889,26 @@ field ish.types.ContextAgentToolsRequest.default_key: String
 field ish.types.ContextAgentToolsRequest.specs_only_with_artifacts: Option<bool>
 field ish.types.ContextAgentToolsRequest.storage_dir: String
 field ish.types.ContextAgentToolsResponse.tools: Vec<OperationToolDescriptor>
-field ish.types.ContextAppendRequest.author: String
+field ish.types.ContextAppendRequest.author: Option<String>
 field ish.types.ContextAppendRequest.content: String
 field ish.types.ContextAppendRequest.expected_rev: Option<i64>
 field ish.types.ContextAppendRequest.key: String
 field ish.types.ContextAppendResponse.revision: i64
 field ish.types.ContextBinding.key: String
 field ish.types.ContextBinding.value: String
-field ish.types.ContextBlackboardActionRequest.action: Option<BlackboardAction>
+field ish.types.ContextBlackboardActionRequest.action: BlackboardAction
 field ish.types.ContextBlackboardActionRequest.agent_name: String
 field ish.types.ContextBlackboardActionRequest.extra: BTreeMap<String, Json>
 field ish.types.ContextBlackboardActionResponse.output: String
 field ish.types.ContextCheckStoragePathRequest.filename: String
 field ish.types.ContextCheckStoragePathRequest.storage_dir: String
-field ish.types.ContextCheckStoragePathResponse.extra: BTreeMap<String, Json>
 field ish.types.ContextCheckStoragePathResponse.path: String
 field ish.types.ContextClearResponse.cleared: Json
-field ish.types.ContextClearResponse.extra: BTreeMap<String, Json>
 field ish.types.ContextCompactMessagesRequest.keep_first: Option<i64>
 field ish.types.ContextCompactMessagesRequest.keep_last: Option<i64>
 field ish.types.ContextCompactMessagesRequest.max_messages: Option<i64>
 field ish.types.ContextCompactMessagesRequest.messages: Vec<ChatMessage>
-field ish.types.ContextCreateRequest.blackboard_only: Option<bool>
+field ish.types.ContextCreateRequest.blackboard_only: bool
 field ish.types.ContextCreateRequest.document_full_read_chars: Option<i64>
 field ish.types.ContextCreateRequest.document_max_output_chars: Option<i64>
 field ish.types.ContextCreateRequest.document_max_read_lines: Option<i64>
@@ -1954,7 +1920,7 @@ field ish.types.ContextCreateResponse.document_max_output_chars: Option<i64>
 field ish.types.ContextCreateResponse.document_max_read_lines: Option<i64>
 field ish.types.ContextCreateResponse.storage_dir: Option<String>
 field ish.types.ContextDeleteRequest.expected_rev: Option<i64>
-field ish.types.ContextDeleteRequest.key: Option<String>
+field ish.types.ContextDeleteRequest.key: String
 field ish.types.ContextDeleteRequest.require_existing: bool
 field ish.types.ContextDeleteRequest.snapshot: Json
 field ish.types.ContextDeleteResponse.deleted: bool
@@ -1964,7 +1930,6 @@ field ish.types.ContextDocumentCompareRequest.limit_each: Option<i64>
 field ish.types.ContextDocumentCompareRequest.queries: Vec<DocumentQuery>
 field ish.types.ContextDocumentCompareResponse.output: String
 field ish.types.ContextDocumentInspectRequest.key: String
-field ish.types.ContextDocumentInspectResponse.extra: BTreeMap<String, Json>
 field ish.types.ContextDocumentInspectResponse.output: String
 field ish.types.ContextDocumentReadRequest.end_line: Option<i64>
 field ish.types.ContextDocumentReadRequest.full: bool
@@ -1977,7 +1942,6 @@ field ish.types.ContextDocumentSearchRequest.limit: Option<i64>
 field ish.types.ContextDocumentSearchRequest.query: String
 field ish.types.ContextDocumentSearchResponse.output: String
 field ish.types.ContextDocumentStatsRequest.key: String
-field ish.types.ContextDocumentStatsResponse.extra: BTreeMap<String, Json>
 field ish.types.ContextDocumentStatsResponse.format: String
 field ish.types.ContextDocumentStatsResponse.full_read_calls: i64
 field ish.types.ContextDocumentStatsResponse.full_read_characters: i64
@@ -2024,9 +1988,8 @@ field ish.types.ContextOffloadOutputRequest.max_bytes: Option<i64>
 field ish.types.ContextOffloadOutputRequest.output: String
 field ish.types.ContextOffloadOutputRequest.preview_chars: Option<i64>
 field ish.types.ContextOffloadOutputRequest.span_id: String
-field ish.types.ContextOffloadOutputResponse.extra: BTreeMap<String, Json>
 field ish.types.ContextOffloadOutputResponse.offloaded: Option<String>
-field ish.types.ContextPatchRequest.author: String
+field ish.types.ContextPatchRequest.author: Option<String>
 field ish.types.ContextPatchRequest.content: Json
 field ish.types.ContextPatchRequest.expected_rev: Option<i64>
 field ish.types.ContextPatchRequest.key: String
@@ -2045,21 +2008,21 @@ field ish.types.ContextReadBytesRequest.limit: Option<i64>
 field ish.types.ContextReadBytesRequest.offset: i64
 field ish.types.ContextReadBytesResponse.slice: Option<ByteSlice>
 field ish.types.ContextReadFormattedRequest.end_line: Option<i64>
-field ish.types.ContextReadFormattedRequest.key: Option<String>
+field ish.types.ContextReadFormattedRequest.key: String
 field ish.types.ContextReadFormattedRequest.start_line: Option<i64>
 field ish.types.ContextReadFormattedResponse.output: String
 field ish.types.ContextReadLinesRequest.end_line: Option<i64>
 field ish.types.ContextReadLinesRequest.key: String
 field ish.types.ContextReadLinesRequest.start_line: Option<i64>
 field ish.types.ContextReadLinesResponse.slice: Option<LineSlice>
-field ish.types.ContextReplaceLinesRequest.author: String
+field ish.types.ContextReplaceLinesRequest.author: Option<String>
 field ish.types.ContextReplaceLinesRequest.end_line: Option<i64>
 field ish.types.ContextReplaceLinesRequest.expected_rev: Option<i64>
 field ish.types.ContextReplaceLinesRequest.key: String
 field ish.types.ContextReplaceLinesRequest.replacement: String
 field ish.types.ContextReplaceLinesRequest.start_line: Option<i64>
 field ish.types.ContextReplaceLinesResponse.revision: i64
-field ish.types.ContextSearchFormattedRequest.key: Option<String>
+field ish.types.ContextSearchFormattedRequest.key: String
 field ish.types.ContextSearchFormattedRequest.max_matches: Option<i64>
 field ish.types.ContextSearchFormattedRequest.query: String
 field ish.types.ContextSearchFormattedRequest.use_regex: bool
@@ -2074,24 +2037,24 @@ field ish.types.ContextSectionsResponse.output: String
 field ish.types.ContextSetRequest.author: String
 field ish.types.ContextSetRequest.description: String
 field ish.types.ContextSetRequest.expected_rev: Option<i64>
-field ish.types.ContextSetRequest.key: Option<String>
+field ish.types.ContextSetRequest.key: String
 field ish.types.ContextSetRequest.timestamp: Option<f64>
 field ish.types.ContextSetRequest.value: Json
 field ish.types.ContextSetResponse.revision: i64
 field ish.types.ContextSetResponse.stored: Json
-field ish.types.ContextStorageCreateRequest.storage_dir: Option<String>
+field ish.types.ContextStorageCreateRequest.storage_dir: String
 field ish.types.ContextStorageCreateResponse.path: String
 field ish.types.ContextToolActionRequest.agent_name: String
 field ish.types.ContextToolActionRequest.extra: BTreeMap<String, Json>
-field ish.types.ContextToolActionRequest.tool: Option<ContextToolName>
+field ish.types.ContextToolActionRequest.tool: ContextToolName
 field ish.types.ContextToolActionResponse.output: String
 field ish.types.ControlPlaneStartRequest.admin_api_key: String
 field ish.types.ControlPlaneStartRequest.blob_dir: String
 field ish.types.ControlPlaneStartRequest.cors_origin: String
-field ish.types.ControlPlaneStartRequest.database_path: String
+field ish.types.ControlPlaneStartRequest.database_path: Option<String>
 field ish.types.ControlPlaneStartRequest.decisions_rate_limit: Option<i64>
 field ish.types.ControlPlaneStartRequest.default_rate_limit: Option<i64>
-field ish.types.ControlPlaneStartRequest.host: String
+field ish.types.ControlPlaneStartRequest.host: Option<String>
 field ish.types.ControlPlaneStartRequest.max_body_bytes: Option<i64>
 field ish.types.ControlPlaneStartRequest.port: i64
 field ish.types.ControlPlaneStartRequest.provider_api_keys: BTreeMap<String, String>
@@ -2137,42 +2100,32 @@ field ish.types.CycleDetectorBeforeToolRequest.action: String
 field ish.types.CycleDetectorBeforeToolRequest.extra: BTreeMap<String, Json>
 field ish.types.CycleDetectorBeforeToolRequest.payload: Json
 field ish.types.CycleDetectorBeforeToolRequest.tool_name: String
-field ish.types.CycleDetectorBeforeToolResponse.extra: BTreeMap<String, Json>
 field ish.types.CycleDetectorCreateRequest.max_repeated_calls: Option<i64>
 field ish.types.CycleDetectorCreateRequest.window_size: Option<i64>
-field ish.types.CycleDetectorCreateResponse.extra: BTreeMap<String, Json>
 field ish.types.CycleDetectorHistoryResponse.cycles: Vec<CycleRecord>
-field ish.types.CycleDetectorHistoryResponse.extra: BTreeMap<String, Json>
 field ish.types.CycleDetectorRecordRequest.payload: Json
 field ish.types.CycleDetectorRecordRequest.tool_name: String
 field ish.types.CycleDetectorRecordResponse.cycle: bool
-field ish.types.CycleDetectorRecordResponse.extra: BTreeMap<String, Json>
 field ish.types.CycleDetectorRecordResponse.record: Option<CycleRecord>
 field ish.types.CycleDetectorRecordResponse.repeated_calls: i64
 field ish.types.CycleRecord.count: i64
-field ish.types.CycleRecord.extra: BTreeMap<String, Json>
 field ish.types.CycleRecord.payload: Json
 field ish.types.CycleRecord.timestamp: f64
 field ish.types.CycleRecord.tool_name: String
 field ish.types.DataBlobCacheStatsRequest.extra: BTreeMap<String, Json>
 field ish.types.DataBlobCacheStatsResponse.cache_capacity_bytes: i64
 field ish.types.DataBlobCacheStatsResponse.cached_bytes: i64
-field ish.types.DataBlobCacheStatsResponse.extra: BTreeMap<String, Json>
 field ish.types.DataBlobClearCacheResponse.cleared: bool
 field ish.types.DataBlobClearRequest.extra: BTreeMap<String, Json>
 field ish.types.DataBlobClearResponse.cleared: bool
-field ish.types.DataBlobClearResponse.extra: BTreeMap<String, Json>
 field ish.types.DataBlobContainsRequest.extra: BTreeMap<String, Json>
 field ish.types.DataBlobContainsRequest.reference: String
 field ish.types.DataBlobContainsResponse.contains: bool
-field ish.types.DataBlobContainsResponse.extra: BTreeMap<String, Json>
 field ish.types.DataBlobCreateRequest.cache_capacity_bytes: Option<i64>
 field ish.types.DataBlobCreateRequest.directory: String
 field ish.types.DataBlobCreateRequest.extra: BTreeMap<String, Json>
-field ish.types.DataBlobCreateResponse.extra: BTreeMap<String, Json>
 field ish.types.DataBlobDeleteRequest.reference: String
 field ish.types.DataBlobDeleteResponse.deleted: bool
-field ish.types.DataBlobDeleteResponse.extra: BTreeMap<String, Json>
 field ish.types.DataBlobGetRequest.reference: String
 field ish.types.DataBlobGetResponse.data: Vec<u8>
 field ish.types.DataBlobGetResponse.text: Option<String>
@@ -2181,21 +2134,18 @@ field ish.types.DataBlobMetadataRequest.reference: String
 field ish.types.DataBlobMetadataResponse.metadata: Option<BlobMetadata>
 field ish.types.DataBlobPathRequest.extra: BTreeMap<String, Json>
 field ish.types.DataBlobPathRequest.reference: String
-field ish.types.DataBlobPathResponse.extra: BTreeMap<String, Json>
 field ish.types.DataBlobPathResponse.path: String
 field ish.types.DataBlobStoreRequest.data: Vec<u8>
 field ish.types.DataBlobStoreRequest.filename: String
-field ish.types.DataBlobStoreRequest.mime_type: String
+field ish.types.DataBlobStoreRequest.mime_type: Option<String>
 field ish.types.DataBlobStoreRequest.text: String
 field ish.types.DataBlobStoreResponse.metadata: Option<BlobMetadata>
 field ish.types.DataBlobStoreResponse.reference: String
 field ish.types.DataObjectClearRequest.extra: BTreeMap<String, Json>
 field ish.types.DataObjectClearResponse.cleared: bool
-field ish.types.DataObjectClearResponse.extra: BTreeMap<String, Json>
 field ish.types.DataObjectContainsRequest.extra: BTreeMap<String, Json>
 field ish.types.DataObjectContainsRequest.reference: String
 field ish.types.DataObjectContainsResponse.contains: bool
-field ish.types.DataObjectContainsResponse.extra: BTreeMap<String, Json>
 field ish.types.DataObjectCreateRequest.capacity_bytes: Option<i64>
 field ish.types.DataObjectCreateResponse.capacity_bytes: i64
 field ish.types.DataObjectDeleteRequest.reference: String
@@ -2203,24 +2153,21 @@ field ish.types.DataObjectDeleteResponse.deleted: bool
 field ish.types.DataObjectGetRequest.extra: BTreeMap<String, Json>
 field ish.types.DataObjectGetRequest.reference: String
 field ish.types.DataObjectGetResponse.data: Option<Vec<u8>>
-field ish.types.DataObjectGetResponse.extra: BTreeMap<String, Json>
 field ish.types.DataObjectGetResponse.text: Option<String>
 field ish.types.DataObjectGetStrRequest.extra: BTreeMap<String, Json>
 field ish.types.DataObjectGetStrRequest.reference: String
-field ish.types.DataObjectGetStrResponse.extra: BTreeMap<String, Json>
 field ish.types.DataObjectGetStrResponse.text: Option<String>
 field ish.types.DataObjectLenRequest.extra: BTreeMap<String, Json>
 field ish.types.DataObjectLenResponse.count: i64
-field ish.types.DataObjectLenResponse.extra: BTreeMap<String, Json>
 field ish.types.DataObjectStoreRequest.data: Vec<u8>
 field ish.types.DataObjectStoreRequest.text: String
 field ish.types.DataObjectStoreResponse.reference: String
-field ish.types.DataPolicyCheckRequest.agent_name: String
+field ish.types.DataPolicyCheckRequest.agent_name: Option<String>
 field ish.types.DataPolicyCheckRequest.source_tool: String
 field ish.types.DataPolicyCheckRequest.target_tool: String
 field ish.types.DataPolicyCheckResponse.allowed: bool
 field ish.types.DataPolicyCreateRequest.custom_patterns: Vec<Vec<String>>
-field ish.types.DataPolicyCreateRequest.default_mode: String
+field ish.types.DataPolicyCreateRequest.default_mode: Option<String>
 field ish.types.DataPolicyCreateRequest.mask_pii: bool
 field ish.types.DataPolicyCreateRequest.mask_secrets: bool
 field ish.types.DataPolicyCreateRequest.rules: Vec<RegisterAccessRule>
@@ -2229,7 +2176,7 @@ field ish.types.DataPolicyDescribeResponse.default_mode: String
 field ish.types.DataPolicyDescribeResponse.mask_pii: bool
 field ish.types.DataPolicyDescribeResponse.mask_secrets: bool
 field ish.types.DataPolicyDescribeResponse.rules: Vec<RegisterAccessRule>
-field ish.types.DataPolicyEngineCheckRequest.agent_name: String
+field ish.types.DataPolicyEngineCheckRequest.agent_name: Option<String>
 field ish.types.DataPolicyEngineCheckRequest.cancellation: Option<Cancellation>
 field ish.types.DataPolicyEngineCheckRequest.engine: Option<ToolHandler>
 field ish.types.DataPolicyEngineCheckRequest.payload: String
@@ -2237,23 +2184,23 @@ field ish.types.DataPolicyEngineCheckRequest.source_tool: String
 field ish.types.DataPolicyEngineCheckRequest.target_tool: String
 field ish.types.DataPolicyEngineCheckResponse.allowed: bool
 field ish.types.DataPolicyEngineCheckResponse.reason: Option<String>
-field ish.types.DataPolicyEngineSanitizeRequest.agent_name: String
+field ish.types.DataPolicyEngineSanitizeRequest.agent_name: Option<String>
 field ish.types.DataPolicyEngineSanitizeRequest.cancellation: Option<Cancellation>
 field ish.types.DataPolicyEngineSanitizeRequest.engine: Option<ToolHandler>
 field ish.types.DataPolicyEngineSanitizeRequest.payload: String
-field ish.types.DataPolicyEngineSanitizeRequest.source_tool: String
-field ish.types.DataPolicyEngineSanitizeRequest.target_tool: String
+field ish.types.DataPolicyEngineSanitizeRequest.source_tool: Option<String>
+field ish.types.DataPolicyEngineSanitizeRequest.target_tool: Option<String>
 field ish.types.DataPolicyEngineSanitizeResponse.sanitized: String
 field ish.types.DataPolicyEngineUnmaskRequest.argument_path: String
 field ish.types.DataPolicyEngineUnmaskRequest.cancellation: Option<Cancellation>
 field ish.types.DataPolicyEngineUnmaskRequest.engine: Option<ToolHandler>
 field ish.types.DataPolicyEngineUnmaskRequest.fail_closed: bool
 field ish.types.DataPolicyEngineUnmaskRequest.masker: SecretMasker
-field ish.types.DataPolicyEngineUnmaskRequest.principal: String
-field ish.types.DataPolicyEngineUnmaskRequest.target_tool: String
+field ish.types.DataPolicyEngineUnmaskRequest.principal: Option<String>
+field ish.types.DataPolicyEngineUnmaskRequest.target_tool: Option<String>
 field ish.types.DataPolicyEngineUnmaskRequest.value: Json
 field ish.types.DataPolicyEngineUnmaskResponse.value: Json
-field ish.types.DataPolicyNormalizeCallbackResultRequest.action: Option<PolicyCallbackAction>
+field ish.types.DataPolicyNormalizeCallbackResultRequest.action: PolicyCallbackAction
 field ish.types.DataPolicyNormalizeCallbackResultRequest.result: Json
 field ish.types.DataPolicyPayloadLengthRequest.payload: String
 field ish.types.DataPolicyPayloadLengthResponse.payload_length: i64
@@ -2264,14 +2211,13 @@ field ish.types.DataPolicySanitizeRequest.payload: String
 field ish.types.DataPolicySanitizeResponse.sanitized: String
 field ish.types.DecisionAnswer.answer: Json
 field ish.types.DecisionAnswer.confidence: Option<f64>
-field ish.types.DecisionAnswer.extra: BTreeMap<String, Json>
 field ish.types.DecisionAnswer.name: String
 field ish.types.DecisionAnswer.probabilities: Option<Json>
 field ish.types.DecisionQuestion.choices: Vec<String>
 field ish.types.DecisionQuestion.instructions: String
 field ish.types.DecisionQuestion.levels: Vec<String>
 field ish.types.DecisionQuestion.name: String
-field ish.types.DecisionQuestion.type: Option<QuestionType>
+field ish.types.DecisionQuestion.type: QuestionType
 field ish.types.DelegationState.chain: Vec<String>
 field ish.types.DelegationState.depth: i64
 field ish.types.DelegationState.max_depth: Option<i64>
@@ -2286,30 +2232,24 @@ field ish.types.Diagnostic.operation: String
 field ish.types.Diagnostic.timestamp: f64
 field ish.types.DocumentIndexCompareRequest.limit_each: Option<i64>
 field ish.types.DocumentIndexCompareRequest.queries: Vec<DocumentQuery>
-field ish.types.DocumentIndexCompareResponse.extra: BTreeMap<String, Json>
 field ish.types.DocumentIndexCompareResponse.output: String
 field ish.types.DocumentIndexCreateRequest.format_hint: String
 field ish.types.DocumentIndexCreateRequest.full_read_chars: Option<i64>
 field ish.types.DocumentIndexCreateRequest.max_output_chars: Option<i64>
 field ish.types.DocumentIndexCreateRequest.max_read_lines: Option<i64>
 field ish.types.DocumentIndexCreateRequest.source: String
-field ish.types.DocumentIndexCreateResponse.extra: BTreeMap<String, Json>
 field ish.types.DocumentIndexCreateResponse.full_read_chars: i64
 field ish.types.DocumentIndexCreateResponse.max_output_chars: i64
 field ish.types.DocumentIndexCreateResponse.max_read_lines: i64
-field ish.types.DocumentIndexInspectResponse.extra: BTreeMap<String, Json>
 field ish.types.DocumentIndexInspectResponse.output: String
 field ish.types.DocumentIndexReadRequest.end_line: Json
 field ish.types.DocumentIndexReadRequest.full: bool
 field ish.types.DocumentIndexReadRequest.path: String
 field ish.types.DocumentIndexReadRequest.start_line: Option<i64>
-field ish.types.DocumentIndexReadResponse.extra: BTreeMap<String, Json>
 field ish.types.DocumentIndexReadResponse.output: String
 field ish.types.DocumentIndexSearchRequest.limit: Option<i64>
 field ish.types.DocumentIndexSearchRequest.query: String
-field ish.types.DocumentIndexSearchResponse.extra: BTreeMap<String, Json>
 field ish.types.DocumentIndexSearchResponse.output: String
-field ish.types.DocumentIndexStatsResponse.extra: BTreeMap<String, Json>
 field ish.types.DocumentIndexStatsResponse.format: String
 field ish.types.DocumentIndexStatsResponse.full_read_calls: i64
 field ish.types.DocumentIndexStatsResponse.full_read_characters: i64
@@ -2320,7 +2260,7 @@ field ish.types.DocumentIndexStatsResponse.returned_characters: i64
 field ish.types.DocumentIndexStatsResponse.search_calls: i64
 field ish.types.DocumentIndexStatsResponse.search_no_hits: i64
 field ish.types.DocumentIndexStatsResponse.source_characters: i64
-field ish.types.DocumentQuery.label: String
+field ish.types.DocumentQuery.label: Option<String>
 field ish.types.DocumentQuery.query: String
 field ish.types.DurableStepOptions.backoff_factor: Option<f64>
 field ish.types.DurableStepOptions.backoff_seconds: Option<f64>
@@ -2334,7 +2274,7 @@ field ish.types.DurableStepOptions.step_key: Option<String>
 field ish.types.DurableStepOptions.step_name: String
 field ish.types.EnvFingerprintRequest.base_dir: String
 field ish.types.EnvFingerprintRequest.max_files: Option<i64>
-field ish.types.EnvVerifyRequest.base_dir: String
+field ish.types.EnvVerifyRequest.base_dir: Option<String>
 field ish.types.EnvVerifyRequest.file_hashes: Json
 field ish.types.EnvVerifyResponse.drift: Json
 field ish.types.EnvironmentFingerprint.file_hashes: BTreeMap<String, String>
@@ -2426,7 +2366,6 @@ field ish.types.EvalCaseResponse.cost_usd: Option<f64>
 field ish.types.EvalCaseResponse.duration_ms: Option<f64>
 field ish.types.EvalCaseResponse.execution_error: Option<String>
 field ish.types.EvalCaseResponse.expected: Option<Json>
-field ish.types.EvalCaseResponse.extra: BTreeMap<String, Json>
 field ish.types.EvalCaseResponse.failure_reasons: Option<Vec<String>>
 field ish.types.EvalCaseResponse.observed: Option<Json>
 field ish.types.EvalCaseResponse.output: Option<String>
@@ -2482,7 +2421,7 @@ field ish.types.EvalResult.tokens: i64
 field ish.types.EvalResult.tools_called: Vec<String>
 field ish.types.EvalResult.turns: i64
 field ish.types.EvalRunClaimRequest.claimed_at: Option<f64>
-field ish.types.EvalRunClaimRequest.run_id: Option<String>
+field ish.types.EvalRunClaimRequest.run_id: String
 field ish.types.EvalRunClaimResponse.claimed: bool
 field ish.types.EvalRunClaimResponse.run_id: String
 field ish.types.EvalRunFinishRequest.capture_artifact: bool
@@ -2490,19 +2429,18 @@ field ish.types.EvalRunFinishRequest.capture_inputs: Option<bool>
 field ish.types.EvalRunFinishRequest.captures: Vec<Json>
 field ish.types.EvalRunFinishRequest.cases: Vec<Json>
 field ish.types.EvalRunFinishRequest.extra: BTreeMap<String, Json>
-field ish.types.EvalRunFinishRequest.handle: Persistence
+field ish.types.EvalRunFinishRequest.persistence: Persistence
 field ish.types.EvalRunFinishRequest.run_id: String
 field ish.types.EvalRunFinishRequest.status: Option<TerminalStatus>
-field ish.types.EvalRunFinishResponse.extra: BTreeMap<String, Json>
 field ish.types.EvalRunFinishResponse.finished: bool
 field ish.types.EvalRunFinishResponse.released: Option<bool>
 field ish.types.EvalRunFinishResponse.result: Option<EvalSuiteResult>
 field ish.types.EvalRunFinishResponse.status: TerminalStatus
-field ish.types.EvalRunGetRequest.handle: Option<Persistence>
-field ish.types.EvalRunGetRequest.run_id: Option<String>
+field ish.types.EvalRunGetRequest.persistence: Persistence
+field ish.types.EvalRunGetRequest.run_id: String
 field ish.types.EvalRunGetResponse.artifact: Option<EvalArtifact>
-field ish.types.EvalRunListRequest.handle: Option<Persistence>
 field ish.types.EvalRunListRequest.limit: Option<i64>
+field ish.types.EvalRunListRequest.persistence: Persistence
 field ish.types.EvalRunListResponse.runs: Vec<EvalRunSummary>
 field ish.types.EvalRunPrepareRequest.capture_artifact: bool
 field ish.types.EvalRunPrepareRequest.capture_inputs: Option<bool>
@@ -2510,7 +2448,7 @@ field ish.types.EvalRunPrepareRequest.cases: Vec<EvalCase>
 field ish.types.EvalRunPrepareRequest.claimed_at: Option<f64>
 field ish.types.EvalRunPrepareRequest.concurrency: Option<i64>
 field ish.types.EvalRunPrepareRequest.extra: BTreeMap<String, Json>
-field ish.types.EvalRunPrepareRequest.handle: Persistence
+field ish.types.EvalRunPrepareRequest.persistence: Persistence
 field ish.types.EvalRunPrepareRequest.run_id: String
 field ish.types.EvalRunPrepareResponse.assignments: Vec<RunAssignment>
 field ish.types.EvalRunPrepareResponse.capture_artifact: bool
@@ -2518,7 +2456,6 @@ field ish.types.EvalRunPrepareResponse.capture_inputs: bool
 field ish.types.EvalRunPrepareResponse.cases: Vec<EvalCase>
 field ish.types.EvalRunPrepareResponse.claimed: bool
 field ish.types.EvalRunPrepareResponse.concurrency: i64
-field ish.types.EvalRunPrepareResponse.extra: BTreeMap<String, Json>
 field ish.types.EvalRunPrepareResponse.run_id: Option<String>
 field ish.types.EvalRunRecordCaseRequest.agent_result: Json
 field ish.types.EvalRunRecordCaseRequest.assignment_id: String
@@ -2529,23 +2466,22 @@ field ish.types.EvalRunRecordCaseRequest.start_timer: bool
 field ish.types.EvalRunRecordCaseRequest.timer_handle: String
 field ish.types.EvalRunRecordCaseResponse.capture: Option<CaseCapture>
 field ish.types.EvalRunRecordCaseResponse.completed: Option<bool>
-field ish.types.EvalRunRecordCaseResponse.extra: BTreeMap<String, Json>
 field ish.types.EvalRunRecordCaseResponse.id: Option<String>
 field ish.types.EvalRunRecordCaseResponse.next_assignment: Option<Json>
 field ish.types.EvalRunRecordCaseResponse.result: Option<EvalResult>
-field ish.types.EvalRunReleaseRequest.run_id: Option<String>
+field ish.types.EvalRunReleaseRequest.run_id: String
 field ish.types.EvalRunReleaseResponse.released: bool
 field ish.types.EvalRunReleaseResponse.run_id: String
 field ish.types.EvalRunSaveClaimedRequest.artifact: EvalArtifact
 field ish.types.EvalRunSaveClaimedRequest.created_at: Option<f64>
-field ish.types.EvalRunSaveClaimedRequest.run_id: Option<String>
+field ish.types.EvalRunSaveClaimedRequest.run_id: String
 field ish.types.EvalRunSaveClaimedResponse.artifact: EvalArtifact
 field ish.types.EvalRunSaveClaimedResponse.run_id: String
 field ish.types.EvalRunSaveClaimedResponse.saved: bool
 field ish.types.EvalRunSaveRequest.artifact: EvalArtifact
 field ish.types.EvalRunSaveRequest.created_at: Option<f64>
-field ish.types.EvalRunSaveRequest.handle: Option<Persistence>
-field ish.types.EvalRunSaveRequest.run_id: Option<String>
+field ish.types.EvalRunSaveRequest.persistence: Persistence
+field ish.types.EvalRunSaveRequest.run_id: String
 field ish.types.EvalRunSaveResponse.run_id: String
 field ish.types.EvalRunSaveResponse.saved: bool
 field ish.types.EvalRunSummary.created_at: f64
@@ -2608,7 +2544,6 @@ field ish.types.EventsCallbackUnregisterRequest.registration_id: String
 field ish.types.EventsCallbackUnregisterResponse.unregistered: bool
 field ish.types.EventsClearFailuresResponse.cleared: bool
 field ish.types.EventsClearHistoryResponse.cleared: bool
-field ish.types.EventsClearHistoryResponse.extra: BTreeMap<String, Json>
 field ish.types.EventsCreateRequest.diagnostic_capacity: Option<i64>
 field ish.types.EventsCreateRequest.grammar: String
 field ish.types.EventsCreateRequest.subscription_buffer: Option<i64>
@@ -2616,7 +2551,7 @@ field ish.types.EventsCreateResponse.diagnostic_capacity: Option<i64>
 field ish.types.EventsCreateResponse.grammar: TopicGrammar
 field ish.types.EventsCreateResponse.subscription_buffer: Option<i64>
 field ish.types.EventsDurableMailboxAckRequest.lease_token: String
-field ish.types.EventsDurableMailboxAckRequest.seq: Option<i64>
+field ish.types.EventsDurableMailboxAckRequest.seq: i64
 field ish.types.EventsDurableMailboxAckResponse.acknowledged: bool
 field ish.types.EventsDurableMailboxClaimRequest.lease_seconds: Option<f64>
 field ish.types.EventsDurableMailboxClaimResponse.claim: Option<MailboxClaim>
@@ -2652,21 +2587,20 @@ field ish.types.EventsMailboxTelemetryTagsRequest.status: String
 field ish.types.EventsMailboxTelemetryTagsResponse.tags: TelemetryTags
 field ish.types.EventsMatchesTopicRequest.pattern: String
 field ish.types.EventsMatchesTopicRequest.topic: String
-field ish.types.EventsMatchesTopicResponse.extra: BTreeMap<String, Json>
 field ish.types.EventsMatchesTopicResponse.matches: bool
 field ish.types.EventsPollRequest.cancellation: Option<Cancellation>
 field ish.types.EventsPollRequest.limit: Option<i64>
 field ish.types.EventsPollRequest.subscription: String
-field ish.types.EventsPollRequest.wait_ms: Option<i64>
+field ish.types.EventsPollRequest.wait_ms: i64
 field ish.types.EventsPollResponse.lagged: i64
 field ish.types.EventsPollResponse.messages: Vec<String>
 field ish.types.EventsPublishBatchRequest.events: Vec<EventDraft>
-field ish.types.EventsPublishBatchRequest.source: String
+field ish.types.EventsPublishBatchRequest.source: Option<String>
 field ish.types.EventsPublishBatchResponse.delivered: i64
 field ish.types.EventsPublishBatchResponse.events: Vec<BusEvent>
 field ish.types.EventsPublishRequest.payload: Json
 field ish.types.EventsPublishRequest.payload_text: String
-field ish.types.EventsPublishRequest.source: String
+field ish.types.EventsPublishRequest.source: Option<String>
 field ish.types.EventsPublishRequest.topic: String
 field ish.types.EventsPublishResponse.delivered: i64
 field ish.types.EventsPublishResponse.event: BusEvent
@@ -2690,8 +2624,8 @@ field ish.types.ExecutionClaim.step_name: String
 field ish.types.ExecutionClaim.updated_at: f64
 field ish.types.ExecutionClaim.workflow_id: String
 field ish.types.ExecutorSupport.accepts_context: bool
-field ish.types.ExecutorSupport.agent: Option<bool>
-field ish.types.ExecutorSupport.execute: Option<bool>
+field ish.types.ExecutorSupport.agent: bool
+field ish.types.ExecutorSupport.execute: bool
 field ish.types.FleetSubagentRequest.job_id: String
 field ish.types.FleetSubagentRequest.prompt: String
 field ish.types.FunctionSignature.doc: String
@@ -2717,23 +2651,20 @@ field ish.types.GuardrailCheckAllRequest.guardrails: Vec<Guardrail>
 field ish.types.GuardrailCheckAllRequest.stage: Option<GuardrailStage>
 field ish.types.GuardrailCheckAllResponse.violation: Option<StageViolation>
 field ish.types.GuardrailCheckRequest.payload: String
-field ish.types.GuardrailCheckResponse.extra: BTreeMap<String, Json>
 field ish.types.GuardrailCheckResponse.violation: Option<GuardrailViolation>
 field ish.types.GuardrailCreateRequest.blocked_keywords: Vec<String>
 field ish.types.GuardrailCreateRequest.denied_commands: Vec<String>
-field ish.types.GuardrailCreateResponse.extra: BTreeMap<String, Json>
 field ish.types.GuardrailRules.blocked_keywords: Vec<String>
 field ish.types.GuardrailRules.denied_commands: Vec<String>
 field ish.types.GuardrailSet.input: Vec<GuardrailRules>
 field ish.types.GuardrailSet.output: Vec<GuardrailRules>
 field ish.types.GuardrailSet.tool_input: Vec<GuardrailRules>
 field ish.types.GuardrailSet.tool_output: Vec<GuardrailRules>
-field ish.types.GuardrailViolation.extra: BTreeMap<String, Json>
 field ish.types.GuardrailViolation.message: String
 field ish.types.GuardrailViolation.type: GuardrailErrorType
 field ish.types.HandleCloseResponse.closed: bool
-field ish.types.HostCallbackOpenRequest.handler: Option<String>
-field ish.types.HostCallbackOpenRequest.owner: Option<String>
+field ish.types.HostCallbackOpenRequest.handler: String
+field ish.types.HostCallbackOpenRequest.owner: String
 field ish.types.HostCallbackOpenResponse.handler: String
 field ish.types.HostCallbackOpenResponse.owner: String
 field ish.types.HostContextStore.handle: String
@@ -2757,14 +2688,14 @@ field ish.types.HostEntryPreview.preview: String
 field ish.types.HostHandlersAddRequest.names: Vec<String>
 field ish.types.HostHandlersAddRequest.table: Vec<String>
 field ish.types.HostHandlersAddResponse.table: Vec<String>
-field ish.types.HostModelArgument.config: Option<bool>
+field ish.types.HostModelArgument.config: bool
 field ish.types.HostModelArgument.field: String
-field ish.types.HostModelArgument.host_provider: Option<bool>
+field ish.types.HostModelArgument.host_provider: bool
 field ish.types.HostModelRequest.messages: Vec<ChatMessage>
 field ish.types.HostModelRequest.options: Json
 field ish.types.HostModelRequest.output_schema: Option<Json>
 field ish.types.HostModelRequest.tools: Vec<Json>
-field ish.types.HostOptionsValidateRequest.kind: Option<HostOptionKind>
+field ish.types.HostOptionsValidateRequest.kind: HostOptionKind
 field ish.types.HostOptionsValidateRequest.options: Vec<String>
 field ish.types.HostOptionsValidateRequest.values: BTreeMap<String, String>
 field ish.types.HostOptionsValidateResponse.kind: String
@@ -2796,11 +2727,11 @@ field ish.types.HostPrimitive.descriptor: Json
 field ish.types.HostPrimitive.function_name: String
 field ish.types.HostPrimitive.has_agent: Option<bool>
 field ish.types.HostPrimitive.has_executor: Option<bool>
-field ish.types.HostPrimitive.kind: Option<HostPrimitiveKind>
+field ish.types.HostPrimitive.kind: HostPrimitiveKind
 field ish.types.HostPrimitive.name: String
 field ish.types.HostStateRequireRequest.name: String
-field ish.types.HostStateRequireRequest.state: Option<HostState>
-field ish.types.HostStateRequireRequest.subject: Option<HostSubject>
+field ish.types.HostStateRequireRequest.state: HostState
+field ish.types.HostStateRequireRequest.subject: HostSubject
 field ish.types.HostSubagentRequest.context: Option<String>
 field ish.types.HostSubagentRequest.delegation: Option<DelegationState>
 field ish.types.HostSubagentRequest.prepared_prompt: String
@@ -2808,7 +2739,7 @@ field ish.types.HostSubagentRequest.prompt: String
 field ish.types.HostSubagentRequest.source_data: BTreeMap<String, String>
 field ish.types.HostSubagentRequest.subagent_name: String
 field ish.types.HostValueRequireRequest.kind: String
-field ish.types.HostValueRequireRequest.matches: bool
+field ish.types.HostValueRequireRequest.matches: Option<bool>
 field ish.types.HostValueRequireRequest.name: String
 field ish.types.HostValueRequireRequest.rule: String
 field ish.types.HostValueRequireResponse.kind: String
@@ -2863,7 +2794,6 @@ field ish.types.IdGenerateResponse.id: String
 field ish.types.IdentifiedToolInvocation.arguments: Json
 field ish.types.IdentifiedToolInvocation.id: String
 field ish.types.IdentifiedToolInvocation.name: String
-field ish.types.JsonlCase.extra: BTreeMap<String, Json>
 field ish.types.JsonlCase.input: String
 field ish.types.LifecycleContext.duration_ms: Option<f64>
 field ish.types.LifecycleContext.ended_at_unix_ms: Option<i64>
@@ -2906,23 +2836,21 @@ field ish.types.MailboxQuota.max_queue_messages: i64
 field ish.types.MailboxQuota.max_tenant_backlog_bytes: i64
 field ish.types.McpClientCatalogContinueRequest.max_catalog_pages: Option<i64>
 field ish.types.McpClientCatalogContinueRequest.next_cursor: String
-field ish.types.McpClientCatalogContinueRequest.pages_returned: Option<i64>
+field ish.types.McpClientCatalogContinueRequest.pages_returned: i64
 field ish.types.McpClientCatalogContinueRequest.seen_cursors: Vec<String>
 field ish.types.McpClientCatalogContinueResponse.continue: bool
-field ish.types.McpClientCatalogPageRequest.kind: Option<CatalogKind>
+field ish.types.McpClientCatalogPageRequest.kind: CatalogKind
 field ish.types.McpClientCatalogPageRequest.result: Json
 field ish.types.McpClientCatalogPageResponse.items: Vec<Json>
 field ish.types.McpClientCatalogPageResponse.next_cursor: Option<String>
-field ish.types.McpClientCatalogRequest.kind: Option<CatalogKind>
+field ish.types.McpClientCatalogRequest.kind: CatalogKind
 field ish.types.McpClientCatalogRequest.result: Json
-field ish.types.McpClientCatalogResponse.extra: BTreeMap<String, Json>
 field ish.types.McpClientNotificationRequest.method: String
 field ish.types.McpClientNotificationRequest.params: Json
-field ish.types.McpClientNotificationResponse.extra: BTreeMap<String, Json>
 field ish.types.McpClientNotificationResponse.jsonrpc: String
 field ish.types.McpClientNotificationResponse.method: Option<String>
 field ish.types.McpClientNotificationResponse.params: Json
-field ish.types.McpClientRequestRequest.client_name: String
+field ish.types.McpClientRequestRequest.client_name: Option<String>
 field ish.types.McpClientRequestRequest.client_version: String
 field ish.types.McpClientRequestRequest.id: Json
 field ish.types.McpClientRequestRequest.method: String
@@ -2936,15 +2864,13 @@ field ish.types.McpClientResultRequest.expected_id: Json
 field ish.types.McpClientResultRequest.response: Json
 field ish.types.McpClientRouteResponseRequest.response: Json
 field ish.types.McpClientRouteResponseResponse.error: Option<String>
-field ish.types.McpClientRouteResponseResponse.extra: BTreeMap<String, Json>
 field ish.types.McpClientRouteResponseResponse.id: Json
 field ish.types.McpClientRouteResponseResponse.result: Option<Json>
 field ish.types.McpClientToolTextRequest.result: Json
-field ish.types.McpClientToolTextResponse.extra: BTreeMap<String, Json>
 field ish.types.McpClientToolTextResponse.text: Option<String>
 field ish.types.McpClientToolsRequest.result: Json
 field ish.types.McpClientToolsResponse.tools: Vec<OperationToolDescriptor>
-field ish.types.McpResultAction.action: Option<McpResultActionKind>
+field ish.types.McpResultAction.action: McpResultActionKind
 field ish.types.McpResultAction.arguments: Json
 field ish.types.McpResultAction.callback_id: String
 field ish.types.McpResultAction.extra: BTreeMap<String, Json>
@@ -2966,18 +2892,16 @@ field ish.types.McpServerCompleteResultRequest.resource_uri: String
 field ish.types.McpServerCompleteResultRequest.result: Json
 field ish.types.McpServerCompleteResultRequest.server_name: String
 field ish.types.McpServerCompleteResultRequest.server_version: String
-field ish.types.McpServerCompleteResultResponse.extra: BTreeMap<String, Json>
 field ish.types.McpServerCompleteToolRequest.id: Json
 field ish.types.McpServerCompleteToolRequest.is_error: bool
 field ish.types.McpServerCompleteToolRequest.modern: bool
 field ish.types.McpServerCompleteToolRequest.output_schema: Json
-field ish.types.McpServerCompleteToolRequest.server_name: String
+field ish.types.McpServerCompleteToolRequest.server_name: Option<String>
 field ish.types.McpServerCompleteToolRequest.server_version: String
 field ish.types.McpServerCompleteToolRequest.text: String
 field ish.types.McpServerCompleteToolRequest.tool_error: McpToolError
 field ish.types.McpServerCompleteToolRequest.tool_result: Json
 field ish.types.McpServerCompleteToolRequest.tool_value: Json
-field ish.types.McpServerCompleteToolResponse.extra: BTreeMap<String, Json>
 field ish.types.McpServerConfigureRequest.catalog_page_size: Option<i64>
 field ish.types.McpServerConfigureRequest.instructions: String
 field ish.types.McpServerConfigureRequest.server_name: String
@@ -2995,17 +2919,15 @@ field ish.types.McpServerDispatchRequest.resources: Vec<Json>
 field ish.types.McpServerDispatchRequest.server_name: String
 field ish.types.McpServerDispatchRequest.server_version: String
 field ish.types.McpServerDispatchRequest.tools: Vec<Json>
-field ish.types.McpServerDispatchResponse.extra: BTreeMap<String, Json>
 field ish.types.McpServerErrorRequest.code: Option<i64>
 field ish.types.McpServerErrorRequest.failure_kind: Option<McpFailureKind>
 field ish.types.McpServerErrorRequest.id: Json
 field ish.types.McpServerErrorRequest.message: String
-field ish.types.McpServerErrorResponse.extra: BTreeMap<String, Json>
 field ish.types.McpServerHandleRequest.cancellation: Option<Cancellation>
 field ish.types.McpServerHandleRequest.request: Json
 field ish.types.McpServerHandleResponse.response: Option<Json>
 field ish.types.McpServerRegisterRequest.descriptor: Json
-field ish.types.McpServerRegisterRequest.has_handler: Option<bool>
+field ish.types.McpServerRegisterRequest.has_handler: bool
 field ish.types.McpServerRegisterRequest.kind: String
 field ish.types.McpServerRegisterResponse.added: bool
 field ish.types.McpServerRegisterResponse.handler: String
@@ -3016,26 +2938,25 @@ field ish.types.McpToolError.kind: Json
 field ish.types.McpToolError.message: String
 field ish.types.McpTransportAgentToolsRequest.cancellation: Option<Cancellation>
 field ish.types.McpTransportAgentToolsResponse.tools: Vec<OperationToolDescriptor>
-field ish.types.McpTransportCallRequest.action: Option<McpTransportAction>
+field ish.types.McpTransportCallRequest.action: McpTransportAction
 field ish.types.McpTransportCallRequest.cancellation: Option<Cancellation>
 field ish.types.McpTransportCallRequest.params: Json
-field ish.types.McpTransportCallResponse.extra: BTreeMap<String, Json>
 field ish.types.McpTransportCallToolRequest.arguments: Json
-field ish.types.McpTransportCallToolRequest.name: Option<String>
+field ish.types.McpTransportCallToolRequest.name: String
 field ish.types.McpTransportCallToolResponse.text: String
 field ish.types.McpTransportGetPromptRequest.arguments: BTreeMap<String, String>
-field ish.types.McpTransportGetPromptRequest.name: Option<String>
+field ish.types.McpTransportGetPromptRequest.name: String
 field ish.types.McpTransportGetPromptResponse.prompt: Json
 field ish.types.McpTransportListPromptsResponse.prompts: Vec<Json>
 field ish.types.McpTransportListResourcesResponse.resources: Vec<Json>
 field ish.types.McpTransportListToolsResponse.tools: Vec<Json>
 field ish.types.McpTransportNotifyRequest.cancellation: Option<Cancellation>
-field ish.types.McpTransportNotifyRequest.method: Option<String>
+field ish.types.McpTransportNotifyRequest.method: String
 field ish.types.McpTransportNotifyRequest.params: Json
 field ish.types.McpTransportNotifyResponse.sent: bool
-field ish.types.McpTransportReadResourceRequest.uri: Option<String>
+field ish.types.McpTransportReadResourceRequest.uri: String
 field ish.types.McpTransportReadResourceResponse.resource: Json
-field ish.types.McpTransportRequestRequest.method: Option<String>
+field ish.types.McpTransportRequestRequest.method: String
 field ish.types.McpTransportRequestRequest.params: Json
 field ish.types.McpTransportRequestResponse.result: Json
 field ish.types.McpTransportStartHttpRequest.client_name: String
@@ -3043,7 +2964,7 @@ field ish.types.McpTransportStartHttpRequest.client_version: String
 field ish.types.McpTransportStartHttpRequest.headers: BTreeMap<String, String>
 field ish.types.McpTransportStartHttpRequest.max_catalog_pages: Option<i64>
 field ish.types.McpTransportStartHttpRequest.timeout: Option<f64>
-field ish.types.McpTransportStartHttpRequest.url: Option<String>
+field ish.types.McpTransportStartHttpRequest.url: String
 field ish.types.McpTransportStartHttpResponse.max_catalog_pages: Option<i64>
 field ish.types.McpTransportStartRequest.client_name: String
 field ish.types.McpTransportStartRequest.client_version: String
@@ -3066,7 +2987,7 @@ field ish.types.McpTransportStartStdioRequest.timeout: Option<f64>
 field ish.types.McpTransportStartStdioResponse.max_catalog_pages: Option<i64>
 field ish.types.MemoryAgentToolsResponse.tools: Vec<OperationToolDescriptor>
 field ish.types.MemoryClearResponse.cleared: Json
-field ish.types.MemoryCreateRequest.default_scope: String
+field ish.types.MemoryCreateRequest.default_scope: Option<String>
 field ish.types.MemoryCreateRequest.namespace: Option<String>
 field ish.types.MemoryCreateRequest.persistence: Option<Persistence>
 field ish.types.MemoryCreateResponse.default_scope: String
@@ -3086,9 +3007,8 @@ field ish.types.MemorySearchResponse.prompt_block: String
 field ish.types.MemorySearchResponse.results: Vec<MemoryEntry>
 field ish.types.MemoryStoreRequest.content: String
 field ish.types.MemoryStoreRequest.key: String
-field ish.types.MemoryStoreRequest.scope: String
+field ish.types.MemoryStoreRequest.scope: Option<String>
 field ish.types.MemoryStoreResponse.ok: bool
-field ish.types.MetricsCreateResponse.extra: BTreeMap<String, Json>
 field ish.types.MetricsObserverRequest.entity_types: Vec<ObservedEntityType>
 field ish.types.MetricsObserverRequest.events: Vec<ObservedEvent>
 field ish.types.MetricsObserverResponse.observer: LifecycleObserver
@@ -3096,17 +3016,14 @@ field ish.types.MetricsOnLifecycleRequest.request: Json
 field ish.types.MetricsOnLifecycleResponse.recorded: bool
 field ish.types.MetricsRecordCallRequest.duration_ms: Option<f64>
 field ish.types.MetricsRecordCallRequest.entity_type: String
-field ish.types.MetricsRecordCallResponse.extra: BTreeMap<String, Json>
 field ish.types.MetricsRecordCallResponse.recorded: bool
-field ish.types.MetricsRecordErrorResponse.extra: BTreeMap<String, Json>
 field ish.types.MetricsRecordErrorResponse.recorded: bool
 field ish.types.MetricsSnapshotResponse.calls: Json
 field ish.types.MetricsSnapshotResponse.errors: i64
-field ish.types.MetricsSnapshotResponse.extra: BTreeMap<String, Json>
 field ish.types.MetricsSnapshotResponse.total_duration_ms: f64
-field ish.types.ModelArgumentCheckRequest.config: Option<bool>
-field ish.types.ModelArgumentCheckRequest.field: Option<ModelArgumentField>
-field ish.types.ModelArgumentCheckRequest.host_provider: Option<bool>
+field ish.types.ModelArgumentCheckRequest.config: bool
+field ish.types.ModelArgumentCheckRequest.field: ModelArgumentField
+field ish.types.ModelArgumentCheckRequest.host_provider: bool
 field ish.types.ModelArgumentCheckResponse.field: String
 field ish.types.ModelCacheableTextRequest.content: String
 field ish.types.ModelCacheableTextResponse.block: CacheableBlock
@@ -3137,7 +3054,7 @@ field ish.types.ModelConfig.store: Option<bool>
 field ish.types.ModelConfig.stream_options_include_usage: Option<bool>
 field ish.types.ModelConfig.temperature: Option<f64>
 field ish.types.ModelConfig.timeout: Option<f64>
-field ish.types.ModelConfigRequest.anthropic_prompt_caching: bool
+field ish.types.ModelConfigRequest.anthropic_prompt_caching: Option<bool>
 field ish.types.ModelConfigRequest.api_key: String
 field ish.types.ModelConfigRequest.base_url: String
 field ish.types.ModelConfigRequest.cache_write_cost_per_million_tokens: Option<f64>
@@ -3155,7 +3072,7 @@ field ish.types.ModelConfigRequest.retry_attempts: Option<i64>
 field ish.types.ModelConfigRequest.retry_backoff_base: Option<f64>
 field ish.types.ModelConfigRequest.retry_backoff_max: Option<f64>
 field ish.types.ModelConfigRequest.sse_max_line_bytes: Option<i64>
-field ish.types.ModelConfigRequest.store: bool
+field ish.types.ModelConfigRequest.store: Option<bool>
 field ish.types.ModelConfigRequest.stream_options_include_usage: Option<bool>
 field ish.types.ModelConfigRequest.temperature: Option<f64>
 field ish.types.ModelConfigRequest.timeout: Option<f64>
@@ -3166,8 +3083,8 @@ field ish.types.ModelDecideRequest.base_url: String
 field ish.types.ModelDecideRequest.connect_timeout: Option<f64>
 field ish.types.ModelDecideRequest.extra_headers: Json
 field ish.types.ModelDecideRequest.max_tokens: Option<i64>
-field ish.types.ModelDecideRequest.model: String
-field ish.types.ModelDecideRequest.provider: String
+field ish.types.ModelDecideRequest.model: Option<String>
+field ish.types.ModelDecideRequest.provider: Option<String>
 field ish.types.ModelDecideRequest.questions: Vec<DecisionQuestion>
 field ish.types.ModelDecideRequest.retry_attempts: Option<i64>
 field ish.types.ModelDecideRequest.retry_backoff_base: Option<f64>
@@ -3177,7 +3094,6 @@ field ish.types.ModelDecideRequest.text: String
 field ish.types.ModelDecideRequest.timeout: Option<f64>
 field ish.types.ModelDecideResponse.answers: Vec<DecisionAnswer>
 field ish.types.ModelDecideResponse.duration_ms: f64
-field ish.types.ModelDecideResponse.extra: BTreeMap<String, Json>
 field ish.types.ModelDecideResponse.input_tokens: i64
 field ish.types.ModelDecideResponse.model: String
 field ish.types.ModelDecideResponse.output_tokens: i64
@@ -3194,7 +3110,6 @@ field ish.types.ModelGenerateResponse.cached_prompt_tokens: Option<i64>
 field ish.types.ModelGenerateResponse.completion_tokens: Option<i64>
 field ish.types.ModelGenerateResponse.content: Option<String>
 field ish.types.ModelGenerateResponse.estimated_cost_usd: Option<f64>
-field ish.types.ModelGenerateResponse.extra: BTreeMap<String, Json>
 field ish.types.ModelGenerateResponse.latency_ms: Option<f64>
 field ish.types.ModelGenerateResponse.model: Option<String>
 field ish.types.ModelGenerateResponse.prompt_tokens: Option<i64>
@@ -3243,7 +3158,6 @@ field ish.types.ModelProviderNormalizeResponse.cached_prompt_cost_per_million_to
 field ish.types.ModelProviderNormalizeResponse.completion_cost_per_million_tokens: Option<f64>
 field ish.types.ModelProviderNormalizeResponse.connect_timeout: Option<f64>
 field ish.types.ModelProviderNormalizeResponse.defer_runtime_validation: Option<bool>
-field ish.types.ModelProviderNormalizeResponse.extra: BTreeMap<String, Json>
 field ish.types.ModelProviderNormalizeResponse.max_output_tokens: Option<i64>
 field ish.types.ModelProviderNormalizeResponse.model: String
 field ish.types.ModelProviderNormalizeResponse.prompt_cost_per_million_tokens: Option<f64>
@@ -3276,7 +3190,6 @@ field ish.types.ModelSupportsTemperatureRequest.model: String
 field ish.types.ModelSupportsTemperatureResponse.supported: bool
 field ish.types.ModelUsage.cost_rate_provenance: Option<CostRateProvenance>
 field ish.types.ModelUsage.estimated_cost_usd: Option<f64>
-field ish.types.ModelUsage.extra: BTreeMap<String, Json>
 field ish.types.OpenAiFunction.description: Option<String>
 field ish.types.OpenAiFunction.name: String
 field ish.types.OpenAiFunction.parameters: Option<Json>
@@ -3285,20 +3198,19 @@ field ish.types.OpenAiTool.type: String
 field ish.types.OperationResultTool.base_payload: Json
 field ish.types.OperationResultTool.extra: BTreeMap<String, Json>
 field ish.types.OperationResultTool.name: String
-field ish.types.OperationResultTool.operation: Option<String>
+field ish.types.OperationResultTool.operation: String
 field ish.types.OperationResultTool.result_text_field: String
 field ish.types.OperationTool.arguments_field: String
 field ish.types.OperationTool.base_payload: Json
 field ish.types.OperationTool.extra: BTreeMap<String, Json>
 field ish.types.OperationTool.name: String
-field ish.types.OperationTool.operation: Option<String>
+field ish.types.OperationTool.operation: String
 field ish.types.OperationTool.result_text_field: String
 field ish.types.OperationToolDescriptor.arguments_field: Option<String>
 field ish.types.OperationToolDescriptor.base_payload: Option<Json>
 field ish.types.OperationToolDescriptor.description: String
 field ish.types.OperationToolDescriptor.entity_type: Option<String>
 field ish.types.OperationToolDescriptor.exposed_to_model: Option<bool>
-field ish.types.OperationToolDescriptor.extra: BTreeMap<String, Json>
 field ish.types.OperationToolDescriptor.input_schema: Option<Json>
 field ish.types.OperationToolDescriptor.mutates: Option<bool>
 field ish.types.OperationToolDescriptor.name: String
@@ -3318,18 +3230,17 @@ field ish.types.OperationToolDescriptor.unfold_strategy: Option<UnfoldStrategy>
 field ish.types.OperationToolDescriptor.unfoldable: Option<bool>
 field ish.types.OtelBuildSpanRequest.attributes: Json
 field ish.types.OtelBuildSpanRequest.duration_ms: Option<f64>
-field ish.types.OtelBuildSpanRequest.entity_name: String
-field ish.types.OtelBuildSpanRequest.entity_type: String
+field ish.types.OtelBuildSpanRequest.entity_name: Option<String>
+field ish.types.OtelBuildSpanRequest.entity_type: Option<String>
 field ish.types.OtelBuildSpanRequest.error: String
-field ish.types.OtelBuildSpanRequest.mode: String
+field ish.types.OtelBuildSpanRequest.mode: Option<String>
 field ish.types.OtelBuildSpanRequest.now_ns: Option<i64>
 field ish.types.OtelBuildSpanRequest.parent_span_id: String
-field ish.types.OtelBuildSpanRequest.service_name: String
-field ish.types.OtelBuildSpanRequest.span_id: String
-field ish.types.OtelBuildSpanRequest.trace_id: String
+field ish.types.OtelBuildSpanRequest.service_name: Option<String>
+field ish.types.OtelBuildSpanRequest.span_id: Option<String>
+field ish.types.OtelBuildSpanRequest.trace_id: Option<String>
 field ish.types.OtelBuildSpanResponse.attributes: Vec<SpanAttribute>
 field ish.types.OtelBuildSpanResponse.end_time_unix_nano: String
-field ish.types.OtelBuildSpanResponse.extra: BTreeMap<String, Json>
 field ish.types.OtelBuildSpanResponse.kind: i64
 field ish.types.OtelBuildSpanResponse.name: String
 field ish.types.OtelBuildSpanResponse.parent_span_id: String
@@ -3337,7 +3248,7 @@ field ish.types.OtelBuildSpanResponse.span_id: String
 field ish.types.OtelBuildSpanResponse.start_time_unix_nano: String
 field ish.types.OtelBuildSpanResponse.status: SpanStatus
 field ish.types.OtelBuildSpanResponse.trace_id: String
-field ish.types.OtelExportPayloadRequest.service_name: String
+field ish.types.OtelExportPayloadRequest.service_name: Option<String>
 field ish.types.OtelExportPayloadRequest.spans: Vec<Json>
 field ish.types.OtelExportPayloadResponse.resource_spans: Vec<Json>
 field ish.types.OtelExporterCreateRequest.api_key: String
@@ -3355,7 +3266,6 @@ field ish.types.OtelExporterCreateResponse.disabled: bool
 field ish.types.OtelExporterCreateResponse.endpoint: String
 field ish.types.OtelExporterCreateResponse.export_timeout: f64
 field ish.types.OtelExporterCreateResponse.export_to_memory: bool
-field ish.types.OtelExporterCreateResponse.extra: BTreeMap<String, Json>
 field ish.types.OtelExporterCreateResponse.genai: bool
 field ish.types.OtelExporterCreateResponse.headers: BTreeMap<String, String>
 field ish.types.OtelExporterCreateResponse.preset: Option<String>
@@ -3374,22 +3284,20 @@ field ish.types.OtelExporterObserverRequest.entity_types: Vec<ObservedEntityType
 field ish.types.OtelExporterObserverRequest.events: Vec<ObservedEvent>
 field ish.types.OtelExporterObserverResponse.observer: LifecycleObserver
 field ish.types.OtelExporterOnLifecycleRequest.request: Json
-field ish.types.OtelExporterOnLifecycleResponse.extra: BTreeMap<String, Json>
 field ish.types.OtelExporterOnLifecycleResponse.recorded: Option<bool>
 field ish.types.OtelExporterOnLifecycleResponse.spans: Option<Vec<Json>>
-field ish.types.OtelExporterSpansResponse.extra: BTreeMap<String, Json>
 field ish.types.OtelExporterSpansResponse.recorded: Option<bool>
 field ish.types.OtelExporterSpansResponse.spans: Vec<Json>
-field ish.types.OtelHexRequest.length: Option<i64>
+field ish.types.OtelHexRequest.length: i64
 field ish.types.OtelHexRequest.value: String
 field ish.types.OtelHexResponse.hex: String
 field ish.types.OtelLifecycleSpanRequest.attributes: Json
 field ish.types.OtelLifecycleSpanRequest.context: Json
 field ish.types.OtelLifecycleSpanRequest.extra: BTreeMap<String, Json>
 field ish.types.OtelLifecycleSpanRequest.genai: bool
-field ish.types.OtelLifecycleSpanRequest.mode: String
+field ish.types.OtelLifecycleSpanRequest.mode: Option<String>
 field ish.types.OtelLifecycleSpanRequest.now_ns: Option<i64>
-field ish.types.OtelLifecycleSpanRequest.service_name: String
+field ish.types.OtelLifecycleSpanRequest.service_name: Option<String>
 field ish.types.OtelLifecycleSpanResponse.attributes: Vec<Json>
 field ish.types.OtelLifecycleSpanResponse.end_time_unix_nano: Option<String>
 field ish.types.OtelLifecycleSpanResponse.kind: Option<i64>
@@ -3400,7 +3308,7 @@ field ish.types.OtelLifecycleSpanResponse.start_time_unix_nano: Option<String>
 field ish.types.OtelLifecycleSpanResponse.status: Json
 field ish.types.OtelLifecycleSpanResponse.trace_id: String
 field ish.types.OtelProjectRequest.extra: BTreeMap<String, Json>
-field ish.types.OtelProjectRequest.mode: String
+field ish.types.OtelProjectRequest.mode: Option<String>
 field ish.types.OtelProjectRequest.value: Json
 field ish.types.OtelProjectResponse.projected: Json
 field ish.types.OtelResolveExporterRequest.api_key: String
@@ -3414,21 +3322,20 @@ field ish.types.OtelResolveExporterResponse.endpoint: String
 field ish.types.OtelResolveExporterResponse.headers: BTreeMap<String, String>
 field ish.types.OtlpScalar.bool_value: Option<bool>
 field ish.types.OtlpScalar.double_value: Option<f64>
-field ish.types.OtlpScalar.extra: BTreeMap<String, Json>
 field ish.types.OtlpScalar.int_value: Option<String>
 field ish.types.OtlpScalar.string_value: Option<String>
 field ish.types.OutputExtractStructuredJsonRequest.content: String
 field ish.types.OutputExtractStructuredJsonResponse.value: Json
 field ish.types.PendingAction.extra: BTreeMap<String, Json>
-field ish.types.PendingAction.id: Option<String>
-field ish.types.PendingAction.name: Option<String>
+field ish.types.PendingAction.id: String
+field ish.types.PendingAction.name: String
 field ish.types.PermissionRule.mode: Option<String>
 field ish.types.PermissionRule.operations: Option<Vec<String>>
 field ish.types.PermissionRule.paths: Option<Vec<String>>
 field ish.types.PermissionsCheckFileToolRequest.path: String
 field ish.types.PermissionsCheckFileToolRequest.tool_name: String
 field ish.types.PermissionsCheckFileToolResponse.decision: Option<Json>
-field ish.types.PermissionsCheckRequest.operation: String
+field ish.types.PermissionsCheckRequest.operation: Option<String>
 field ish.types.PermissionsCheckRequest.path: String
 field ish.types.PermissionsCheckResponse.allowed: bool
 field ish.types.PermissionsCheckResponse.matched_pattern: Option<String>
@@ -3440,15 +3347,14 @@ field ish.types.PermissionsCheckResponse.target_path: String
 field ish.types.PermissionsCheckToolCallRequest.extra: BTreeMap<String, Json>
 field ish.types.PermissionsCheckToolCallRequest.input_payload: Json
 field ish.types.PermissionsCheckToolCallRequest.tool_name: String
-field ish.types.PermissionsCheckToolCallResponse.extra: BTreeMap<String, Json>
-field ish.types.PermissionsCreateRequest.default_mode: String
+field ish.types.PermissionsCreateRequest.default_mode: Option<String>
 field ish.types.PermissionsCreateRequest.rules: Vec<PermissionRule>
 field ish.types.PermissionsDescribeResponse.default_mode: String
 field ish.types.PermissionsDescribeResponse.rules: Vec<PermissionRule>
-field ish.types.PersistenceArgumentCheckRequest.argument: Option<ArgumentSlot>
-field ish.types.PersistenceArgumentCheckRequest.kind: Option<ArgumentKind>
+field ish.types.PersistenceArgumentCheckRequest.argument: ArgumentSlot
+field ish.types.PersistenceArgumentCheckRequest.kind: ArgumentKind
 field ish.types.PersistenceArgumentCheckResponse.argument: String
-field ish.types.PersistenceAwaitDurableAckRequest.seq: Option<i64>
+field ish.types.PersistenceAwaitDurableAckRequest.seq: i64
 field ish.types.PersistenceAwaitDurableAckRequest.timeout_ms: Option<f64>
 field ish.types.PersistenceAwaitDurableAckResponse.acknowledged: bool
 field ish.types.PersistenceAwaitDurableAckResponse.seq: i64
@@ -3468,18 +3374,15 @@ field ish.types.PersistenceIntentClaimIrreversibleRequest.intent: SideEffectInte
 field ish.types.PersistenceIntentClaimIrreversibleResponse.claimed: bool
 field ish.types.PersistenceIntentClaimIrreversibleResponse.completed_result: Option<Json>
 field ish.types.PersistenceIntentGetByKeyRequest.idempotency_key: String
-field ish.types.PersistenceIntentGetByKeyResponse.extra: BTreeMap<String, Json>
 field ish.types.PersistenceIntentGetByKeyResponse.intent: Option<StoredSideEffectIntent>
 field ish.types.PersistenceIntentGetRequest.intent_id: String
-field ish.types.PersistenceIntentGetResponse.extra: BTreeMap<String, Json>
 field ish.types.PersistenceIntentGetResponse.intent: Option<StoredSideEffectIntent>
 field ish.types.PersistenceIntentSaveRequest.intent: SideEffectIntent
-field ish.types.PersistenceIntentSaveResponse.extra: BTreeMap<String, Json>
 field ish.types.PersistenceIntentSaveResponse.sequence: i64
 field ish.types.PersistenceIntentUpdateRequest.error: String
 field ish.types.PersistenceIntentUpdateRequest.intent_id: String
 field ish.types.PersistenceIntentUpdateRequest.result: Json
-field ish.types.PersistenceIntentUpdateRequest.status: Option<SideEffectStatus>
+field ish.types.PersistenceIntentUpdateRequest.status: SideEffectStatus
 field ish.types.PersistenceIntentUpdateResponse.sequence: i64
 field ish.types.PersistenceLatencySamplesResponse.samples: Vec<f64>
 field ish.types.PersistenceOpenConnectorRequest.capacity: Option<i64>
@@ -3491,7 +3394,6 @@ field ish.types.PersistenceOpenConnectorRequest.workflow_adapter: bool
 field ish.types.PersistencePlanRunSpansRequest.extra: BTreeMap<String, Json>
 field ish.types.PersistencePlanRunSpansRequest.history: Vec<ChatMessage>
 field ish.types.PersistencePlanRunSpansRequest.model_usages: Vec<Json>
-field ish.types.PersistencePlanRunSpansResponse.extra: BTreeMap<String, Json>
 field ish.types.PersistenceResolveRequest.capacity: Option<i64>
 field ish.types.PersistenceResolveRequest.mode: Option<WalMode>
 field ish.types.PersistenceResolveRequest.overflow_policy: Option<WalOverflowPolicy>
@@ -3513,7 +3415,7 @@ field ish.types.PersistenceSessionGetMessagesResponse.messages: Vec<StoredMessag
 field ish.types.PersistenceSessionSaveMessageRequest.content: String
 field ish.types.PersistenceSessionSaveMessageRequest.created_at: Option<f64>
 field ish.types.PersistenceSessionSaveMessageRequest.name: String
-field ish.types.PersistenceSessionSaveMessageRequest.role: String
+field ish.types.PersistenceSessionSaveMessageRequest.role: Option<String>
 field ish.types.PersistenceSessionSaveMessageRequest.session_id: String
 field ish.types.PersistenceSessionSaveMessageRequest.tool_call_id: String
 field ish.types.PersistenceSessionSaveMessageRequest.tool_calls: Json
@@ -3534,12 +3436,12 @@ field ish.types.PersistenceSideEffectResolveStatusResponse.action: SideEffectAct
 field ish.types.PersistenceSideEffectResolveStatusResponse.intent_id: String
 field ish.types.PersistenceSideEffectResolveStatusResponse.result: Option<Json>
 field ish.types.PersistenceSnapshotClaimResumeRequest.claim_token: String
-field ish.types.PersistenceSnapshotClaimResumeRequest.expected_revision: Option<i64>
+field ish.types.PersistenceSnapshotClaimResumeRequest.expected_revision: i64
 field ish.types.PersistenceSnapshotClaimResumeRequest.snapshot_id: String
 field ish.types.PersistenceSnapshotClaimResumeResponse.claimed: bool
 field ish.types.PersistenceSnapshotFinishResumeRequest.claim_token: String
 field ish.types.PersistenceSnapshotFinishResumeRequest.snapshot_id: String
-field ish.types.PersistenceSnapshotFinishResumeRequest.status: Option<ResumeFinishStatus>
+field ish.types.PersistenceSnapshotFinishResumeRequest.status: ResumeFinishStatus
 field ish.types.PersistenceSnapshotFinishResumeResponse.finished: bool
 field ish.types.PersistenceSnapshotGetRequest.snapshot_id: String
 field ish.types.PersistenceSnapshotGetResponse.payload: Option<Json>
@@ -3547,13 +3449,13 @@ field ish.types.PersistenceSnapshotGetResponse.payload_text: Option<String>
 field ish.types.PersistenceSnapshotGetResponse.revision: Option<i64>
 field ish.types.PersistenceSnapshotGetResumeClaimRequest.snapshot_id: String
 field ish.types.PersistenceSnapshotGetResumeClaimResponse.claim: Option<ResumeClaim>
-field ish.types.PersistenceSnapshotReconcileResumeRequest.process_stopped: Option<bool>
-field ish.types.PersistenceSnapshotReconcileResumeRequest.resolution: Option<ResumeResolution>
+field ish.types.PersistenceSnapshotReconcileResumeRequest.process_stopped: bool
+field ish.types.PersistenceSnapshotReconcileResumeRequest.resolution: ResumeResolution
 field ish.types.PersistenceSnapshotReconcileResumeRequest.safe_to_retry: bool
 field ish.types.PersistenceSnapshotReconcileResumeRequest.snapshot_id: String
 field ish.types.PersistenceSnapshotReconcileResumeResponse.reconciled: bool
 field ish.types.PersistenceSnapshotSaveClaimedRequest.claim_token: String
-field ish.types.PersistenceSnapshotSaveClaimedRequest.expected_revision: Option<i64>
+field ish.types.PersistenceSnapshotSaveClaimedRequest.expected_revision: i64
 field ish.types.PersistenceSnapshotSaveClaimedRequest.payload: Json
 field ish.types.PersistenceSnapshotSaveClaimedRequest.payload_text: String
 field ish.types.PersistenceSnapshotSaveClaimedRequest.snapshot_id: String
@@ -3566,16 +3468,16 @@ field ish.types.PersistenceSnapshotSaveRequest.snapshot_id: String
 field ish.types.PersistenceSnapshotSaveRequest.updated_at: Option<f64>
 field ish.types.PersistenceSnapshotSaveResponse.saved: bool
 field ish.types.PersistenceSpanListAllResponse.traces: Vec<TraceSpans>
-field ish.types.PersistenceSpanListRequest.trace_id: Option<String>
+field ish.types.PersistenceSpanListRequest.trace_id: String
 field ish.types.PersistenceSpanListResponse.spans: Vec<Span>
 field ish.types.PersistenceSpanLogRequest.duration_ms: Option<f64>
 field ish.types.PersistenceSpanLogRequest.entity_type: String
-field ish.types.PersistenceSpanLogRequest.name: Option<String>
+field ish.types.PersistenceSpanLogRequest.name: String
 field ish.types.PersistenceSpanLogRequest.output: Json
 field ish.types.PersistenceSpanLogRequest.output_text: String
 field ish.types.PersistenceSpanLogRequest.parent_span_id: String
-field ish.types.PersistenceSpanLogRequest.span_id: Option<String>
-field ish.types.PersistenceSpanLogRequest.trace_id: Option<String>
+field ish.types.PersistenceSpanLogRequest.span_id: String
+field ish.types.PersistenceSpanLogRequest.trace_id: String
 field ish.types.PersistenceSpanLogResponse.logged: bool
 field ish.types.PersistenceStepGetRequest.snapshot_id: String
 field ish.types.PersistenceStepGetResponse.step: Option<StepRecord>
@@ -3589,12 +3491,12 @@ field ish.types.PersistenceStepSaveRequest.error: String
 field ish.types.PersistenceStepSaveRequest.input: Json
 field ish.types.PersistenceStepSaveRequest.output: Json
 field ish.types.PersistenceStepSaveRequest.snapshot_id: String
-field ish.types.PersistenceStepSaveRequest.status: String
+field ish.types.PersistenceStepSaveRequest.status: Option<String>
 field ish.types.PersistenceStepSaveRequest.step_key: String
 field ish.types.PersistenceStepSaveRequest.step_name: String
 field ish.types.PersistenceStepSaveRequest.workflow_id: String
 field ish.types.PersistenceStepSaveResponse.snapshot_id: String
-field ish.types.PersistenceTelemetryRequest.action: Option<TelemetryAction>
+field ish.types.PersistenceTelemetryRequest.action: TelemetryAction
 field ish.types.PersistenceTelemetryRequest.diagnostic_capacity: Option<i64>
 field ish.types.PersistenceTelemetryRequest.elapsed_ms: Option<f64>
 field ish.types.PersistenceTelemetryRequest.error_type: String
@@ -3605,18 +3507,17 @@ field ish.types.PersistenceTelemetryResponse.cleared: Option<bool>
 field ish.types.PersistenceTelemetryResponse.configured: Option<bool>
 field ish.types.PersistenceTelemetryResponse.count: Option<i64>
 field ish.types.PersistenceTelemetryResponse.diagnostics: Option<Vec<Diagnostic>>
-field ish.types.PersistenceTelemetryResponse.extra: BTreeMap<String, Json>
 field ish.types.PersistenceTelemetryResponse.p50: Option<f64>
 field ish.types.PersistenceTelemetryResponse.p95: Option<f64>
 field ish.types.PersistenceTelemetryResponse.p99: Option<f64>
 field ish.types.PersistenceTelemetryResponse.recorded: Option<bool>
 field ish.types.PersistenceTraceFinishRequest.end_time: Option<f64>
-field ish.types.PersistenceTraceFinishRequest.status: String
+field ish.types.PersistenceTraceFinishRequest.status: Option<String>
 field ish.types.PersistenceTraceFinishRequest.trace_id: String
 field ish.types.PersistenceTraceFinishResponse.finished: bool
 field ish.types.PersistenceTraceListRequest.limit: Option<i64>
 field ish.types.PersistenceTraceListResponse.traces: Vec<TraceSummary>
-field ish.types.PersistenceTraceStartRequest.agent_name: String
+field ish.types.PersistenceTraceStartRequest.agent_name: Option<String>
 field ish.types.PersistenceTraceStartRequest.input_prompt: String
 field ish.types.PersistenceTraceStartRequest.start_time: Option<f64>
 field ish.types.PersistenceTraceStartRequest.trace_id: String
@@ -3679,13 +3580,12 @@ field ish.types.RemoteAgentRunRequest.api_key: String
 field ish.types.RemoteAgentRunRequest.cancellation: Option<Cancellation>
 field ish.types.RemoteAgentRunRequest.prompt: String
 field ish.types.RemoteAgentRunRequest.timeout: Option<f64>
-field ish.types.RemoteAgentRunRequest.url: Option<String>
+field ish.types.RemoteAgentRunRequest.url: String
 field ish.types.RemoteAgentRunResponse.result: Json
 field ish.types.ResumeClaim.status: String
 field ish.types.ResumeClaim.updated_at: f64
 field ish.types.RunAssignment.assignment_id: String
 field ish.types.RunAssignment.case: EvalCase
-field ish.types.RunAssignment.extra: BTreeMap<String, Json>
 field ish.types.RunAssignment.index: i64
 field ish.types.RunVerification.expected_artifacts: Vec<String>
 field ish.types.RunVerification.missing_artifacts: Vec<String>
@@ -3695,11 +3595,11 @@ field ish.types.RunVerification.structured_output_validated: bool
 field ish.types.RunnerCheckpointFingerprintRequest.execution_fingerprint: String
 field ish.types.RunnerCheckpointFingerprintRequest.model_config: Json
 field ish.types.RunnerCheckpointFingerprintResponse.fingerprint: String
-field ish.types.RunnerCheckpointGetRequest.run_id: Option<String>
+field ish.types.RunnerCheckpointGetRequest.run_id: String
 field ish.types.RunnerCheckpointGetResponse.checkpoint: Option<Json>
-field ish.types.RunnerCheckpointReconcileRequest.expected_revision: Option<i64>
-field ish.types.RunnerCheckpointReconcileRequest.run_id: Option<String>
-field ish.types.RunnerCheckpointReconcileRequest.sequence: Option<i64>
+field ish.types.RunnerCheckpointReconcileRequest.expected_revision: i64
+field ish.types.RunnerCheckpointReconcileRequest.run_id: String
+field ish.types.RunnerCheckpointReconcileRequest.sequence: i64
 field ish.types.RunnerCheckpointReconcileRequest.state: Json
 field ish.types.RunnerCheckpointReconcileResponse.checkpoint: Option<Json>
 field ish.types.RunnerCheckpointValidateControlsRequest.checkpoint_run_id: String
@@ -3712,21 +3612,21 @@ field ish.types.RunnerOptionsValidateResponse.valid: bool
 field ish.types.RunnerOptionsValidateResponse.worker_id: Option<i64>
 field ish.types.RunnerRegistersCreateRequest.inherited: Json
 field ish.types.RunnerRegistersCreateRequest.source: Json
-field ish.types.RunnerRegistersDeferRequest.key: Option<String>
+field ish.types.RunnerRegistersDeferRequest.key: String
 field ish.types.RunnerRegistersDeferRequest.value: Json
 field ish.types.RunnerRegistersDeferResponse.pending: i64
-field ish.types.RunnerRegistersFinishRequest.key: Option<String>
-field ish.types.RunnerRegistersFinishRequest.publish: Option<bool>
+field ish.types.RunnerRegistersFinishRequest.key: String
+field ish.types.RunnerRegistersFinishRequest.publish: bool
 field ish.types.RunnerRegistersFinishRequest.worker_id: Option<i64>
 field ish.types.RunnerRegistersFinishResponse.published: bool
-field ish.types.RunnerRegistersGetRequest.register: Option<RegisterScope>
+field ish.types.RunnerRegistersGetRequest.register: RegisterScope
 field ish.types.RunnerRegistersGetRequest.worker_id: Option<i64>
 field ish.types.RunnerRegistersGetResponse.value: Json
-field ish.types.RunnerRegistersPublishRequest.key: Option<String>
+field ish.types.RunnerRegistersPublishRequest.key: String
 field ish.types.RunnerRegistersPublishRequest.value: Json
 field ish.types.RunnerRegistersPublishRequest.worker_id: Option<i64>
 field ish.types.RunnerRegistersPublishResponse.count: i64
-field ish.types.RunnerRegistersSetRequest.register: Option<RegisterScope>
+field ish.types.RunnerRegistersSetRequest.register: RegisterScope
 field ish.types.RunnerRegistersSetRequest.value: Json
 field ish.types.RunnerRegistersSetRequest.worker_id: Option<i64>
 field ish.types.RunnerTranscriptAfterPersistedPrefixRequest.caller_history: Vec<Json>
@@ -3745,7 +3645,6 @@ field ish.types.SandboxAssessRequest.capabilities: Json
 field ish.types.SandboxAssessRequest.profile: Json
 field ish.types.SandboxAssessResponse.accepted: bool
 field ish.types.SandboxAssessResponse.backend: Option<String>
-field ish.types.SandboxAssessResponse.extra: BTreeMap<String, Json>
 field ish.types.SandboxAssessResponse.isolation_level: String
 field ish.types.SandboxAssessResponse.profile: Json
 field ish.types.SandboxAssessResponse.unsupported: Vec<String>
@@ -3755,7 +3654,7 @@ field ish.types.SandboxCreateRequest.max_cpu_seconds: Option<i64>
 field ish.types.SandboxCreateRequest.max_memory_bytes: Option<i64>
 field ish.types.SandboxCreateRequest.network: bool
 field ish.types.SandboxCreateRequest.process_sandbox: bool
-field ish.types.SandboxCreateRequest.root_dir: String
+field ish.types.SandboxCreateRequest.root_dir: Option<String>
 field ish.types.SandboxCreateRequest.strict_cpu: Option<bool>
 field ish.types.SandboxCreateRequest.strict_memory: Option<bool>
 field ish.types.SandboxCreateResponse.default_timeout: f64
@@ -3783,14 +3682,14 @@ field ish.types.SandboxExecuteRequest.strict_cpu: Option<bool>
 field ish.types.SandboxExecuteRequest.strict_memory: Option<bool>
 field ish.types.SandboxExecuteRequest.timeout: Option<f64>
 field ish.types.SandboxExecuteResponse.output: String
-field ish.types.SandboxGlobRequest.path: String
-field ish.types.SandboxGlobRequest.pattern: String
+field ish.types.SandboxGlobRequest.path: Option<String>
+field ish.types.SandboxGlobRequest.pattern: Option<String>
 field ish.types.SandboxGlobResponse.output: String
 field ish.types.SandboxGrepRequest.case_sensitive: Option<bool>
-field ish.types.SandboxGrepRequest.path: String
+field ish.types.SandboxGrepRequest.path: Option<String>
 field ish.types.SandboxGrepRequest.query: String
 field ish.types.SandboxGrepResponse.output: String
-field ish.types.SandboxLsRequest.path: String
+field ish.types.SandboxLsRequest.path: Option<String>
 field ish.types.SandboxLsResponse.output: String
 field ish.types.SandboxProcessExecuteRequest.command: String
 field ish.types.SandboxProcessExecuteRequest.cpu_time_seconds: Option<i64>
@@ -3812,7 +3711,6 @@ field ish.types.SandboxProcessFormatRequest.stdout: String
 field ish.types.SandboxProcessFormatRequest.style: String
 field ish.types.SandboxProcessFormatRequest.timed_out: bool
 field ish.types.SandboxProcessFormatRequest.timeout_seconds: Option<f64>
-field ish.types.SandboxProcessFormatResponse.extra: BTreeMap<String, Json>
 field ish.types.SandboxProcessOptionsRequest.default_timeout: Option<f64>
 field ish.types.SandboxProcessOptionsRequest.extra: BTreeMap<String, Json>
 field ish.types.SandboxProcessOptionsRequest.max_cpu_seconds: Option<i64>
@@ -3823,7 +3721,6 @@ field ish.types.SandboxProcessOptionsResponse.apply_memory_limit: bool
 field ish.types.SandboxProcessOptionsResponse.default_timeout: f64
 field ish.types.SandboxProcessOptionsResponse.disable_cpu_limit: bool
 field ish.types.SandboxProcessOptionsResponse.disable_memory_limit: bool
-field ish.types.SandboxProcessOptionsResponse.extra: BTreeMap<String, Json>
 field ish.types.SandboxProcessOptionsResponse.max_cpu_seconds: i64
 field ish.types.SandboxProcessOptionsResponse.max_memory_bytes: i64
 field ish.types.SandboxProcessOptionsResponse.timeout_ms: i64
@@ -3839,7 +3736,7 @@ field ish.types.SandboxWasmExecuteRequest.args: Vec<String>
 field ish.types.SandboxWasmExecuteRequest.env: BTreeMap<String, String>
 field ish.types.SandboxWasmExecuteRequest.fuel_limit: Option<i64>
 field ish.types.SandboxWasmExecuteRequest.module: Vec<u8>
-field ish.types.SandboxWasmExecuteRequest.profile: Json
+field ish.types.SandboxWasmExecuteRequest.profile: Option<Json>
 field ish.types.SandboxWasmExecuteRequest.stdin: Vec<u8>
 field ish.types.SandboxWasmExecuteResponse.exit_code: Option<i64>
 field ish.types.SandboxWasmExecuteResponse.output_truncated: bool
@@ -3854,33 +3751,26 @@ field ish.types.SchemaMinifyResponse.schema: Json
 field ish.types.SchemaProviderNormalizeRequest.extra: BTreeMap<String, Json>
 field ish.types.SchemaProviderNormalizeRequest.minify: bool
 field ish.types.SchemaProviderNormalizeRequest.schema: Json
-field ish.types.SchemaProviderNormalizeResponse.extra: BTreeMap<String, Json>
 field ish.types.ScratchpadCreateRequest.extra: BTreeMap<String, Json>
 field ish.types.ScratchpadCreateRequest.node_id: String
-field ish.types.ScratchpadCreateResponse.extra: BTreeMap<String, Json>
 field ish.types.ScratchpadCreateResponse.node_id: String
 field ish.types.ScratchpadExportRequest.extra: BTreeMap<String, Json>
-field ish.types.ScratchpadExportResponse.extra: BTreeMap<String, Json>
 field ish.types.ScratchpadGetRequest.extra: BTreeMap<String, Json>
 field ish.types.ScratchpadGetRequest.key: String
 field ish.types.ScratchpadGetResponse.exists: bool
-field ish.types.ScratchpadGetResponse.extra: BTreeMap<String, Json>
 field ish.types.ScratchpadGetResponse.value: Json
 field ish.types.ScratchpadMergeRequest.entries: Json
 field ish.types.ScratchpadMergeRequest.extra: BTreeMap<String, Json>
 field ish.types.ScratchpadMergeRequest.node_id: String
 field ish.types.ScratchpadMergeResponse.applied: BTreeMap<String, bool>
-field ish.types.ScratchpadMergeResponse.extra: BTreeMap<String, Json>
 field ish.types.ScratchpadMergeResponse.merged: i64
 field ish.types.ScratchpadNormalizeEntriesRequest.entries: Json
 field ish.types.ScratchpadNormalizeEntriesRequest.extra: BTreeMap<String, Json>
 field ish.types.ScratchpadNormalizeEntriesRequest.node_id: String
-field ish.types.ScratchpadNormalizeEntriesResponse.extra: BTreeMap<String, Json>
 field ish.types.ScratchpadSetRequest.extra: BTreeMap<String, Json>
 field ish.types.ScratchpadSetRequest.key: String
 field ish.types.ScratchpadSetRequest.timestamp: Option<f64>
 field ish.types.ScratchpadSetRequest.value: Json
-field ish.types.ScratchpadSetResponse.extra: BTreeMap<String, Json>
 field ish.types.ScratchpadSetResponse.stored: Json
 field ish.types.SecurityCheckDomainRequest.allowed_domains: Vec<String>
 field ish.types.SecurityCheckDomainRequest.default_allow: bool
@@ -3892,44 +3782,41 @@ field ish.types.SecurityFindForgedSecretResponse.path: Option<String>
 field ish.types.SecurityMaskerCreateRequest.default_ttl_secs: Option<f64>
 field ish.types.SecurityMaskerCreateRequest.known_secrets: Vec<String>
 field ish.types.SecurityMaskerCreateRequest.session_id: String
-field ish.types.SecurityMaskerCreateRequest.tenant_id: String
+field ish.types.SecurityMaskerCreateRequest.tenant_id: Option<String>
 field ish.types.SecurityMaskerHasRequest.token: String
 field ish.types.SecurityMaskerHasResponse.has_token: bool
 field ish.types.SecurityMaskerInfoResponse.default_ttl_secs: f64
 field ish.types.SecurityMaskerInfoResponse.session_id: String
 field ish.types.SecurityMaskerInfoResponse.tenant_id: String
-field ish.types.SecurityMaskerMaskRequest.provenance: String
+field ish.types.SecurityMaskerMaskRequest.provenance: Option<String>
 field ish.types.SecurityMaskerMaskRequest.text: String
-field ish.types.SecurityMaskerMaskResponse.extra: BTreeMap<String, Json>
 field ish.types.SecurityMaskerMaskResponse.text: String
 field ish.types.SecurityMaskerRegisterCapabilityRequest.allowed_argument_paths: Vec<String>
 field ish.types.SecurityMaskerRegisterCapabilityRequest.allowed_targets: Vec<String>
-field ish.types.SecurityMaskerRegisterCapabilityRequest.calling_principal: String
-field ish.types.SecurityMaskerRegisterCapabilityRequest.provenance: String
+field ish.types.SecurityMaskerRegisterCapabilityRequest.calling_principal: Option<String>
+field ish.types.SecurityMaskerRegisterCapabilityRequest.provenance: Option<String>
 field ish.types.SecurityMaskerRegisterCapabilityRequest.secret: String
 field ish.types.SecurityMaskerRegisterCapabilityRequest.ttl_secs: Option<f64>
-field ish.types.SecurityMaskerRegisterCapabilityResponse.extra: BTreeMap<String, Json>
 field ish.types.SecurityMaskerRegisterCapabilityResponse.reference: String
-field ish.types.SecurityMaskerRegisterRequest.provenance: String
+field ish.types.SecurityMaskerRegisterRequest.provenance: Option<String>
 field ish.types.SecurityMaskerRegisterRequest.secret: String
 field ish.types.SecurityMaskerRegisterResponse.reference: String
-field ish.types.SecurityMaskerResolveRequest.argument_path: String
+field ish.types.SecurityMaskerResolveRequest.argument_path: Option<String>
 field ish.types.SecurityMaskerResolveRequest.policy: DataPolicy
-field ish.types.SecurityMaskerResolveRequest.principal: String
-field ish.types.SecurityMaskerResolveRequest.target_tool: String
+field ish.types.SecurityMaskerResolveRequest.principal: Option<String>
+field ish.types.SecurityMaskerResolveRequest.target_tool: Option<String>
 field ish.types.SecurityMaskerResolveRequest.token: String
 field ish.types.SecurityMaskerResolveResponse.secret: String
 field ish.types.SecurityMaskerRevokeRequest.token: String
-field ish.types.SecurityMaskerRevokeResponse.extra: BTreeMap<String, Json>
 field ish.types.SecurityMaskerRevokeResponse.revoked: bool
 field ish.types.SecurityMaskerUnmaskNestedHostRequest.argument_path: String
 field ish.types.SecurityMaskerUnmaskNestedHostRequest.fail_closed: bool
 field ish.types.SecurityMaskerUnmaskNestedHostRequest.host_sanitize: bool
 field ish.types.SecurityMaskerUnmaskNestedHostRequest.opaque_paths: Vec<Vec<Json>>
-field ish.types.SecurityMaskerUnmaskNestedHostRequest.principal: String
+field ish.types.SecurityMaskerUnmaskNestedHostRequest.principal: Option<String>
 field ish.types.SecurityMaskerUnmaskNestedHostRequest.secret_input_paths: Vec<String>
 field ish.types.SecurityMaskerUnmaskNestedHostRequest.skip_plain_policy_sanitization: bool
-field ish.types.SecurityMaskerUnmaskNestedHostRequest.target_tool: String
+field ish.types.SecurityMaskerUnmaskNestedHostRequest.target_tool: Option<String>
 field ish.types.SecurityMaskerUnmaskNestedHostRequest.tool_schema: Json
 field ish.types.SecurityMaskerUnmaskNestedHostRequest.value: Json
 field ish.types.SecurityMaskerUnmaskNestedHostResponse.host_sanitize_paths: Vec<Vec<Json>>
@@ -3938,24 +3825,22 @@ field ish.types.SecurityMaskerUnmaskNestedRequest.argument_path: String
 field ish.types.SecurityMaskerUnmaskNestedRequest.fail_closed: bool
 field ish.types.SecurityMaskerUnmaskNestedRequest.opaque_paths: Vec<Vec<Json>>
 field ish.types.SecurityMaskerUnmaskNestedRequest.policy: DataPolicy
-field ish.types.SecurityMaskerUnmaskNestedRequest.principal: String
+field ish.types.SecurityMaskerUnmaskNestedRequest.principal: Option<String>
 field ish.types.SecurityMaskerUnmaskNestedRequest.secret_input_paths: Vec<String>
 field ish.types.SecurityMaskerUnmaskNestedRequest.skip_plain_policy_sanitization: bool
-field ish.types.SecurityMaskerUnmaskNestedRequest.target_tool: String
+field ish.types.SecurityMaskerUnmaskNestedRequest.target_tool: Option<String>
 field ish.types.SecurityMaskerUnmaskNestedRequest.tool_schema: Json
 field ish.types.SecurityMaskerUnmaskNestedRequest.value: Json
 field ish.types.SecurityMaskerUnmaskRequest.policy: DataPolicy
-field ish.types.SecurityMaskerUnmaskRequest.principal: String
-field ish.types.SecurityMaskerUnmaskRequest.target_tool: String
+field ish.types.SecurityMaskerUnmaskRequest.principal: Option<String>
+field ish.types.SecurityMaskerUnmaskRequest.target_tool: Option<String>
 field ish.types.SecurityMaskerUnmaskRequest.text: String
-field ish.types.SecurityMaskerUnmaskResponse.extra: BTreeMap<String, Json>
 field ish.types.SecurityMaskerUnmaskResponse.text: String
 field ish.types.SecurityMaskerValidRequest.token: String
 field ish.types.SecurityMaskerValidResponse.valid: bool
 field ish.types.SecuritySanitizeRequest.mask_pii: Option<bool>
 field ish.types.SecuritySanitizeRequest.mask_secrets: Option<bool>
 field ish.types.SecuritySanitizeRequest.payload: String
-field ish.types.SecuritySanitizeResponse.extra: BTreeMap<String, Json>
 field ish.types.SecuritySanitizeResponse.sanitized: String
 field ish.types.ServerConfigureWebhooksRequest.max_in_flight: Option<i64>
 field ish.types.ServerConfigureWebhooksResponse.in_flight: i64
@@ -3975,7 +3860,7 @@ field ish.types.ServerNotifyWebhookRequest.reason: String
 field ish.types.ServerNotifyWebhookRequest.snapshot_id: String
 field ish.types.ServerNotifyWebhookRequest.timeout_seconds: Option<f64>
 field ish.types.ServerNotifyWebhookRequest.timestamp: Option<f64>
-field ish.types.ServerNotifyWebhookRequest.url: Option<String>
+field ish.types.ServerNotifyWebhookRequest.url: String
 field ish.types.ServerNotifyWebhookResponse.accepted: bool
 field ish.types.ServerNotifyWebhookResponse.reason: Option<String>
 field ish.types.ServerNotifyWebhookResponse.resume_url: Option<String>
@@ -4005,7 +3890,7 @@ field ish.types.ServerSseFrameRequest.data: Json
 field ish.types.ServerSseFrameRequest.event_type: String
 field ish.types.ServerSseFrameRequest.extra: BTreeMap<String, Json>
 field ish.types.ServerSseFrameResponse.frame: String
-field ish.types.ServerStreamPlanRequest.format: Option<StreamFormat>
+field ish.types.ServerStreamPlanRequest.format: StreamFormat
 field ish.types.ServerStreamPlanResponse.cache_control: String
 field ish.types.ServerStreamPlanResponse.connection: ConnectionMode
 field ish.types.ServerStreamPlanResponse.content_type: StreamContentType
@@ -4016,12 +3901,12 @@ field ish.types.ServerStreamRecordRequest.comment: String
 field ish.types.ServerStreamRecordRequest.data: Json
 field ish.types.ServerStreamRecordRequest.event_source: Option<StreamEventSource>
 field ish.types.ServerStreamRecordRequest.event_type: String
-field ish.types.ServerStreamRecordRequest.format: Option<StreamFormat>
+field ish.types.ServerStreamRecordRequest.format: StreamFormat
 field ish.types.ServerStreamRecordResponse.record: String
 field ish.types.ServerValidateBindRequest.extra: BTreeMap<String, Json>
 field ish.types.ServerValidateBindRequest.handler_timeout_ms: Option<i64>
 field ish.types.ServerValidateBindRequest.has_auth_token: bool
-field ish.types.ServerValidateBindRequest.host: String
+field ish.types.ServerValidateBindRequest.host: Option<String>
 field ish.types.ServerValidateBindRequest.keepalive_seconds: Option<f64>
 field ish.types.ServerValidateBindRequest.max_body_bytes: Option<i64>
 field ish.types.ServerValidateBindRequest.port: Option<i64>
@@ -4076,7 +3961,6 @@ field ish.types.SkillActivation.content: String
 field ish.types.SkillActivation.description: String
 field ish.types.SkillActivation.evicted: Vec<String>
 field ish.types.SkillActivation.name: String
-field ish.types.SkillBinding.extra: BTreeMap<String, Json>
 field ish.types.SkillBinding.requires_skill: String
 field ish.types.SkillLoadResult.diagnostics: Vec<Vec<String>>
 field ish.types.SkillLoadResult.loaded: Vec<String>
@@ -4093,7 +3977,6 @@ field ish.types.SkillsActivateStatelessResponse.active_skills: Vec<String>
 field ish.types.SkillsActivateStatelessResponse.content: String
 field ish.types.SkillsActivateStatelessResponse.description: String
 field ish.types.SkillsActivateStatelessResponse.evicted: Vec<String>
-field ish.types.SkillsActivateStatelessResponse.extra: BTreeMap<String, Json>
 field ish.types.SkillsActivateStatelessResponse.name: String
 field ish.types.SkillsActivationFormatRequest.content: String
 field ish.types.SkillsActivationFormatRequest.include_content: Option<bool>
@@ -4116,7 +3999,7 @@ field ish.types.SkillsAgentToolsResponse.tools: Vec<OperationToolDescriptor>
 field ish.types.SkillsAttachPromptRequest.catalog_prompt: String
 field ish.types.SkillsAttachPromptRequest.prompt: String
 field ish.types.SkillsAttachPromptResponse.prompt: String
-field ish.types.SkillsBindToolRequest.skill_name: Option<String>
+field ish.types.SkillsBindToolRequest.skill_name: String
 field ish.types.SkillsBindToolRequest.tool: Json
 field ish.types.SkillsBindToolResponse.tool: SkillBinding
 field ish.types.SkillsDeactivateRequest.name: String
@@ -4129,7 +4012,7 @@ field ish.types.SkillsGetResponse.content: Option<String>
 field ish.types.SkillsGetResponse.record: Option<SkillRecord>
 field ish.types.SkillsGetResponse.references: Option<Vec<String>>
 field ish.types.SkillsListFilesRequest.skill_dir: String
-field ish.types.SkillsListFilesRequest.subdir: String
+field ish.types.SkillsListFilesRequest.subdir: Option<String>
 field ish.types.SkillsListFilesResponse.files: Vec<String>
 field ish.types.SkillsListRequest.records: bool
 field ish.types.SkillsListResponse.records: Option<Vec<SkillRecord>>
@@ -4163,13 +4046,10 @@ field ish.types.Span.parent_span_id: Option<String>
 field ish.types.Span.span_id: String
 field ish.types.Span.status: Option<SpanState>
 field ish.types.Span.trace_id: String
-field ish.types.SpanAttribute.extra: BTreeMap<String, Json>
 field ish.types.SpanAttribute.key: String
 field ish.types.SpanAttribute.value: OtlpScalar
 field ish.types.SpanStatus.code: i64
-field ish.types.SpanStatus.extra: BTreeMap<String, Json>
 field ish.types.SqliteDsnParseRequest.dsn: String
-field ish.types.SqliteDsnParseResponse.extra: BTreeMap<String, Json>
 field ish.types.SqliteDsnParseResponse.path: Option<String>
 field ish.types.SqliteDsnParseResponse.scheme: String
 field ish.types.SqlitePathIsMemoryRequest.path: String
@@ -4179,7 +4059,6 @@ field ish.types.StageViolation.stage: String
 field ish.types.StageViolation.violation_type: String
 field ish.types.StatisticsPercentilesRequest.values: Vec<f64>
 field ish.types.StatisticsPercentilesResponse.count: i64
-field ish.types.StatisticsPercentilesResponse.extra: BTreeMap<String, Json>
 field ish.types.StatisticsPercentilesResponse.p50: f64
 field ish.types.StatisticsPercentilesResponse.p95: f64
 field ish.types.StatisticsPercentilesResponse.p99: f64
@@ -4194,7 +4073,6 @@ field ish.types.StepRecord.step_name: String
 field ish.types.StepRecord.workflow_id: String
 field ish.types.StepResultRecord.duration_ms: Option<f64>
 field ish.types.StepResultRecord.error: Option<String>
-field ish.types.StepResultRecord.extra: BTreeMap<String, Json>
 field ish.types.StepResultRecord.input: Json
 field ish.types.StepResultRecord.output: Json
 field ish.types.StepResultRecord.snapshot_id: String
@@ -4228,7 +4106,6 @@ field ish.types.StorageQuery.filters: Json
 field ish.types.StorageQuery.limit: Option<i64>
 field ish.types.StorageQuery.op: String
 field ish.types.StorageQuery.order_by: Option<String>
-field ish.types.StorageRecord.extra: BTreeMap<String, Json>
 field ish.types.StorageRecord.revision: Option<i64>
 field ish.types.StorageScan.collection: String
 field ish.types.StorageScan.op: String
@@ -4252,7 +4129,7 @@ field ish.types.StoredSideEffectIntent.status: SideEffectStatus
 field ish.types.StoredSideEffectIntent.step_id: String
 field ish.types.StoredSideEffectIntent.tool_name: String
 field ish.types.StoredSideEffectIntent.updated_at: f64
-field ish.types.StreamDemandValidateRequest.demand: Option<i64>
+field ish.types.StreamDemandValidateRequest.demand: i64
 field ish.types.StreamDemandValidateResponse.demand: i64
 field ish.types.StreamEvent.data: Json
 field ish.types.StreamEvent.event_id: Option<String>
@@ -4269,7 +4146,7 @@ field ish.types.SubagentDefinition.instructions: String
 field ish.types.SubagentDefinition.max_depth: Option<i64>
 field ish.types.SubagentDefinition.max_turns: Option<i64>
 field ish.types.SubagentDefinition.model: Json
-field ish.types.SubagentDefinition.name: Option<String>
+field ish.types.SubagentDefinition.name: String
 field ish.types.SubagentDefinition.pass_by_reference: bool
 field ish.types.SubagentDefinition.return_direct: bool
 field ish.types.SubagentDefinition.subagents: Vec<Json>
@@ -4277,10 +4154,10 @@ field ish.types.SubagentDefinition.tools: Vec<String>
 field ish.types.SubagentDefinitionNormalizeRequest.definition: Json
 field ish.types.SubagentDefinitionNormalizeResponse.definition: Json
 field ish.types.SubagentGuardCheckRequest.chain: Vec<String>
-field ish.types.SubagentGuardCheckRequest.depth: Option<i64>
+field ish.types.SubagentGuardCheckRequest.depth: i64
 field ish.types.SubagentGuardCheckRequest.enforce: bool
-field ish.types.SubagentGuardCheckRequest.max_depth: Option<i64>
-field ish.types.SubagentGuardCheckRequest.target_agent: Option<String>
+field ish.types.SubagentGuardCheckRequest.max_depth: i64
+field ish.types.SubagentGuardCheckRequest.target_agent: String
 field ish.types.SubagentGuardCheckResponse.allowed: bool
 field ish.types.SubagentGuardCheckResponse.chain: Vec<String>
 field ish.types.SubagentGuardCheckResponse.depth: i64
@@ -4295,7 +4172,6 @@ field ish.types.SubagentTaskFormatReportRequest.agent: String
 field ish.types.SubagentTaskFormatReportRequest.extra: BTreeMap<String, Json>
 field ish.types.SubagentTaskFormatReportRequest.key: String
 field ish.types.SubagentTaskFormatReportRequest.report: String
-field ish.types.SubagentTaskFormatReportResponse.extra: BTreeMap<String, Json>
 field ish.types.SubagentTaskNormalizeRequest.arguments: Json
 field ish.types.SubagentTaskNormalizeRequest.standalone: bool
 field ish.types.SubagentTaskNormalizeResponse.context: Option<String>
@@ -4324,7 +4200,6 @@ field ish.types.SubagentTaskVirtualizationPlanResponse.virtualize: bool
 field ish.types.SubagentTaskVirtualizedReferenceRequest.chars: i64
 field ish.types.SubagentTaskVirtualizedReferenceRequest.extra: BTreeMap<String, Json>
 field ish.types.SubagentTaskVirtualizedReferenceRequest.key: String
-field ish.types.SubagentTaskVirtualizedReferenceResponse.extra: BTreeMap<String, Json>
 field ish.types.SubagentTool.description: String
 field ish.types.SubagentTool.name: String
 field ish.types.SubagentTool.parameters: Json
@@ -4356,7 +4231,7 @@ field ish.types.ToolNamesValidateRequest.tools: Vec<Json>
 field ish.types.ToolNamesValidateResponse.valid: bool
 field ish.types.ToolOpenaiToolRequest.description: String
 field ish.types.ToolOpenaiToolRequest.minify: Option<bool>
-field ish.types.ToolOpenaiToolRequest.name: Option<String>
+field ish.types.ToolOpenaiToolRequest.name: String
 field ish.types.ToolOpenaiToolRequest.parameters_schema: Json
 field ish.types.ToolOpenaiToolResponse.tool: OpenAiTool
 field ish.types.ToolOperationRequestRequest.arguments: Json
@@ -4367,12 +4242,11 @@ field ish.types.ToolOperationResultRequest.data: Json
 field ish.types.ToolOperationResultRequest.tool: OperationResultTool
 field ish.types.ToolOperationResultResponse.text: Option<String>
 field ish.types.ToolParameters.additional_properties: Option<bool>
-field ish.types.ToolParameters.extra: BTreeMap<String, Json>
 field ish.types.ToolParameters.properties: Option<Json>
 field ish.types.ToolParameters.required: Option<Vec<String>>
 field ish.types.ToolParameters.type: Option<String>
 field ish.types.ToolSchemaFromSignatureRequest.description: String
-field ish.types.ToolSchemaFromSignatureRequest.entity_type: String
+field ish.types.ToolSchemaFromSignatureRequest.entity_type: Option<String>
 field ish.types.ToolSchemaFromSignatureRequest.function: FunctionSignature
 field ish.types.ToolSchemaFromSignatureRequest.name: String
 field ish.types.ToolSchemaFromSignatureRequest.parameters_schema: Json
@@ -4386,12 +4260,11 @@ field ish.types.TraceContextChildRequest.parent: TraceContext
 field ish.types.TraceContextChildResponse.traceparent: TraceParent
 field ish.types.TraceContextChildResponse.tracestate: Option<String>
 field ish.types.TraceContextFormatRequest.context: TraceParentFields
-field ish.types.TraceContextFormatResponse.extra: BTreeMap<String, Json>
 field ish.types.TraceContextFormatResponse.traceparent: String
 field ish.types.TraceContextParseHeadersRequest.headers: Json
 field ish.types.TraceContextParseHeadersResponse.trace_context: Option<TraceContext>
 field ish.types.TraceContextParseHeadersResponse.trace_id: String
-field ish.types.TraceContextParseRequest.traceparent: Option<String>
+field ish.types.TraceContextParseRequest.traceparent: String
 field ish.types.TraceContextParseRequest.tracestate: String
 field ish.types.TraceContextParseResponse.traceparent: TraceParent
 field ish.types.TraceContextParseResponse.tracestate: Option<String>
@@ -4400,7 +4273,7 @@ field ish.types.TraceParent.trace_flags: String
 field ish.types.TraceParent.trace_id: String
 field ish.types.TraceParent.version: String
 field ish.types.TraceParentFields.parent_id: String
-field ish.types.TraceParentFields.trace_flags: String
+field ish.types.TraceParentFields.trace_flags: Option<String>
 field ish.types.TraceParentFields.trace_id: String
 field ish.types.TraceSpans.spans: Vec<Span>
 field ish.types.TraceSpans.trace_id: String
@@ -4412,40 +4285,40 @@ field ish.types.TraceSummary.status: String
 field ish.types.TraceSummary.trace_id: String
 field ish.types.TransactionalSideEffectRunRequest.arguments: Json
 field ish.types.TransactionalSideEffectRunRequest.cancellation: Option<Cancellation>
-field ish.types.TransactionalSideEffectRunRequest.capability_tier: Option<SideEffectCapabilityTier>
+field ish.types.TransactionalSideEffectRunRequest.capability_tier: SideEffectCapabilityTier
 field ish.types.TransactionalSideEffectRunRequest.idempotency_key: Option<String>
-field ish.types.TransactionalSideEffectRunRequest.intent_id: Option<String>
+field ish.types.TransactionalSideEffectRunRequest.intent_id: String
 field ish.types.TransactionalSideEffectRunRequest.status_lookup: Option<ToolHandler>
-field ish.types.TransactionalSideEffectRunRequest.step_id: Option<String>
-field ish.types.TransactionalSideEffectRunRequest.tool_name: Option<String>
+field ish.types.TransactionalSideEffectRunRequest.step_id: String
+field ish.types.TransactionalSideEffectRunRequest.tool_name: String
 field ish.types.WebFetchPageRequest.allow_private_hosts: bool
 field ish.types.WebFetchPageRequest.max_chars: Option<i64>
 field ish.types.WebFetchPageRequest.max_redirects: Option<i64>
 field ish.types.WebFetchPageRequest.max_response_bytes: Option<i64>
 field ish.types.WebFetchPageRequest.timeout_seconds: Option<f64>
-field ish.types.WebFetchPageRequest.url: Option<String>
+field ish.types.WebFetchPageRequest.url: String
 field ish.types.WebFetchPageRequest.user_agent: Option<String>
 field ish.types.WebFetchPageResponse.output: String
 field ish.types.WebToolsResponse.tools: Vec<OperationToolDescriptor>
 field ish.types.WorkflowApproveRequest.snapshot_id: String
 field ish.types.WorkflowApproveResponse.approved: bool
-field ish.types.WorkflowCallbackStepFinishRequest.duration_ms: Option<f64>
+field ish.types.WorkflowCallbackStepFinishRequest.duration_ms: f64
 field ish.types.WorkflowCallbackStepFinishRequest.error: String
 field ish.types.WorkflowCallbackStepFinishRequest.input: Json
 field ish.types.WorkflowCallbackStepFinishRequest.output: Json
 field ish.types.WorkflowCallbackStepFinishRequest.status: Json
-field ish.types.WorkflowCallbackStepFinishRequest.step_key: Option<String>
-field ish.types.WorkflowCallbackStepFinishRequest.step_name: Option<String>
-field ish.types.WorkflowCallbackStepFinishRequest.workflow_id: Option<String>
+field ish.types.WorkflowCallbackStepFinishRequest.step_key: String
+field ish.types.WorkflowCallbackStepFinishRequest.step_name: String
+field ish.types.WorkflowCallbackStepFinishRequest.workflow_id: String
 field ish.types.WorkflowCallbackStepFinishResponse.error: Option<String>
 field ish.types.WorkflowCallbackStepFinishResponse.output: Json
 field ish.types.WorkflowCallbackStepFinishResponse.snapshot_id: Option<String>
 field ish.types.WorkflowCallbackStepFinishResponse.status: Json
 field ish.types.WorkflowCallbackStepPrepareRequest.input: Json
 field ish.types.WorkflowCallbackStepPrepareRequest.requires_approval: bool
-field ish.types.WorkflowCallbackStepPrepareRequest.step_key: Option<String>
-field ish.types.WorkflowCallbackStepPrepareRequest.step_name: Option<String>
-field ish.types.WorkflowCallbackStepPrepareRequest.workflow_id: Option<String>
+field ish.types.WorkflowCallbackStepPrepareRequest.step_key: String
+field ish.types.WorkflowCallbackStepPrepareRequest.step_name: String
+field ish.types.WorkflowCallbackStepPrepareRequest.workflow_id: String
 field ish.types.WorkflowCallbackStepPrepareResponse.input: Option<Json>
 field ish.types.WorkflowCallbackStepPrepareResponse.output: Option<Json>
 field ish.types.WorkflowCallbackStepPrepareResponse.snapshot_id: Option<String>
@@ -4457,16 +4330,16 @@ field ish.types.WorkflowCallbackStepRunRequest.input: Json
 field ish.types.WorkflowCallbackStepRunRequest.position: Option<i64>
 field ish.types.WorkflowCallbackStepRunRequest.requires_approval: bool
 field ish.types.WorkflowCallbackStepRunRequest.retries: i64
-field ish.types.WorkflowCallbackStepRunRequest.step_key: Option<String>
-field ish.types.WorkflowCallbackStepRunRequest.step_name: Option<String>
-field ish.types.WorkflowCallbackStepRunRequest.workflow_id: Option<String>
+field ish.types.WorkflowCallbackStepRunRequest.step_key: String
+field ish.types.WorkflowCallbackStepRunRequest.step_name: String
+field ish.types.WorkflowCallbackStepRunRequest.workflow_id: String
 field ish.types.WorkflowCallbackStepRunResponse.error: Option<String>
 field ish.types.WorkflowCallbackStepRunResponse.output: Option<Json>
 field ish.types.WorkflowCallbackStepRunResponse.snapshot_id: Option<String>
 field ish.types.WorkflowCallbackStepRunResponse.status: String
 field ish.types.WorkflowConditionBuildRequest.condition: Json
 field ish.types.WorkflowConditionBuildRequest.conditions: Vec<Json>
-field ish.types.WorkflowConditionBuildRequest.op: Option<ConditionOperator>
+field ish.types.WorkflowConditionBuildRequest.op: ConditionOperator
 field ish.types.WorkflowConditionBuildRequest.path: Option<String>
 field ish.types.WorkflowConditionBuildRequest.value: Json
 field ish.types.WorkflowConditionBuildResponse.condition: Json
@@ -4479,11 +4352,11 @@ field ish.types.WorkflowGraph.nodes: Option<Vec<GraphNode>>
 field ish.types.WorkflowGraph.parallel_edges: Option<BTreeMap<String, Vec<String>>>
 field ish.types.WorkflowGraph.reducers: Option<BTreeMap<String, StateReducer>>
 field ish.types.WorkflowGraphAddConditionalRequest.branches: Vec<ConditionalBranch>
-field ish.types.WorkflowGraphAddConditionalRequest.default: Option<String>
-field ish.types.WorkflowGraphAddConditionalRequest.source: Option<String>
+field ish.types.WorkflowGraphAddConditionalRequest.default: String
+field ish.types.WorkflowGraphAddConditionalRequest.source: String
 field ish.types.WorkflowGraphAddConditionalResponse.branches: i64
-field ish.types.WorkflowGraphAddEdgeRequest.source: Option<String>
-field ish.types.WorkflowGraphAddEdgeRequest.target: Option<String>
+field ish.types.WorkflowGraphAddEdgeRequest.source: String
+field ish.types.WorkflowGraphAddEdgeRequest.target: String
 field ish.types.WorkflowGraphAddEdgeResponse.targets: i64
 field ish.types.WorkflowGraphAddNodeRequest.compensate: String
 field ish.types.WorkflowGraphAddNodeRequest.handler: Option<String>
@@ -4492,11 +4365,12 @@ field ish.types.WorkflowGraphAddNodeRequest.join: bool
 field ish.types.WorkflowGraphAddNodeRequest.kind: Option<NodeKind>
 field ish.types.WorkflowGraphAddNodeRequest.max_concurrency: Option<i64>
 field ish.types.WorkflowGraphAddNodeRequest.max_visits: Option<i64>
-field ish.types.WorkflowGraphAddNodeRequest.name: Option<String>
+field ish.types.WorkflowGraphAddNodeRequest.name: String
 field ish.types.WorkflowGraphAddNodeRequest.output_key: String
 field ish.types.WorkflowGraphAddNodeRequest.requires_approval: bool
+field ish.types.WorkflowGraphAddNodeResponse.handler: String
 field ish.types.WorkflowGraphAddNodeResponse.index: i64
-field ish.types.WorkflowGraphAddParallelRequest.source: Option<String>
+field ish.types.WorkflowGraphAddParallelRequest.source: String
 field ish.types.WorkflowGraphAddParallelRequest.targets: Vec<String>
 field ish.types.WorkflowGraphBuildResponse.graph: WorkflowGraph
 field ish.types.WorkflowGraphBuildResponse.handlers: Vec<String>
@@ -4508,48 +4382,44 @@ field ish.types.WorkflowGraphCreateRequest.entry: Option<String>
 field ish.types.WorkflowGraphCreateRequest.max_steps: Option<i64>
 field ish.types.WorkflowGraphRunRequest.cancellation: Option<Cancellation>
 field ish.types.WorkflowGraphRunRequest.fallback: Option<ToolHandler>
-field ish.types.WorkflowGraphRunRequest.graph: Option<Graph>
+field ish.types.WorkflowGraphRunRequest.graph: Graph
 field ish.types.WorkflowGraphRunRequest.initial_state: Json
 field ish.types.WorkflowGraphRunRequest.raise_on_pending_approval: Option<bool>
 field ish.types.WorkflowGraphRunRequest.state_overrides: Json
-field ish.types.WorkflowGraphRunRequest.workflow_id: Option<String>
+field ish.types.WorkflowGraphRunRequest.workflow_id: String
 field ish.types.WorkflowGraphRunResponse.approval: Option<ApprovalRequest>
 field ish.types.WorkflowGraphRunResponse.executed_steps: i64
 field ish.types.WorkflowGraphRunResponse.node_id: Option<String>
 field ish.types.WorkflowGraphRunResponse.snapshot_id: Option<String>
 field ish.types.WorkflowGraphRunResponse.state: Json
 field ish.types.WorkflowGraphRunResponse.status: GraphRunStatus
-field ish.types.WorkflowGraphSetReducerRequest.field: Option<String>
-field ish.types.WorkflowGraphSetReducerRequest.reducer: Option<StateReducer>
+field ish.types.WorkflowGraphSetReducerRequest.field: String
+field ish.types.WorkflowGraphSetReducerRequest.reducer: StateReducer
 field ish.types.WorkflowGraphValidateResponse.max_steps: i64
 field ish.types.WorkflowGraphValidateResponse.node_count: i64
 field ish.types.WorkflowGraphValidateResponse.valid: bool
 field ish.types.WorkflowPositionsCreateRequest.extra: BTreeMap<String, Json>
-field ish.types.WorkflowPositionsCreateResponse.extra: BTreeMap<String, Json>
 field ish.types.WorkflowPositionsNextRequest.extra: BTreeMap<String, Json>
 field ish.types.WorkflowPositionsNextRequest.step_name: String
-field ish.types.WorkflowPositionsNextResponse.extra: BTreeMap<String, Json>
 field ish.types.WorkflowPositionsNextResponse.position: i64
 field ish.types.WorkflowReconcileClaimRequest.output: Json
 field ish.types.WorkflowReconcileClaimRequest.process_stopped: bool
-field ish.types.WorkflowReconcileClaimRequest.resolution: Option<ReconcileResolution>
+field ish.types.WorkflowReconcileClaimRequest.resolution: ReconcileResolution
 field ish.types.WorkflowReconcileClaimRequest.safe_to_retry: bool
-field ish.types.WorkflowReconcileClaimRequest.step_key: Option<String>
-field ish.types.WorkflowReconcileClaimRequest.step_name: Option<String>
-field ish.types.WorkflowReconcileClaimRequest.workflow_id: Option<String>
+field ish.types.WorkflowReconcileClaimRequest.step_key: String
+field ish.types.WorkflowReconcileClaimRequest.step_name: String
+field ish.types.WorkflowReconcileClaimRequest.workflow_id: String
 field ish.types.WorkflowReconcileClaimResponse.resolution: ReconcileResolution
 field ish.types.WorkflowReconcileClaimResponse.resolved: bool
 field ish.types.WorkflowReconcileClaimResponse.snapshot_id: Option<String>
 field ish.types.WorkflowRejectRequest.feedback: String
 field ish.types.WorkflowRejectRequest.snapshot_id: String
-field ish.types.WorkflowRejectResponse.extra: BTreeMap<String, Json>
 field ish.types.WorkflowRejectResponse.rejected: bool
 field ish.types.WorkflowRetryPolicyRequest.backoff_factor: Option<f64>
 field ish.types.WorkflowRetryPolicyRequest.backoff_seconds: Option<f64>
 field ish.types.WorkflowRetryPolicyRequest.failed_attempt: Option<i64>
 field ish.types.WorkflowRetryPolicyRequest.retries: i64
 field ish.types.WorkflowRetryPolicyResponse.delay_after_failure: Option<f64>
-field ish.types.WorkflowRetryPolicyResponse.extra: BTreeMap<String, Json>
 field ish.types.WorkflowRetryPolicyResponse.max_attempts: i64
 field ish.types.WorkflowRunStepRequest.backoff_factor: Option<f64>
 field ish.types.WorkflowRunStepRequest.backoff_seconds: Option<f64>
@@ -4561,10 +4431,9 @@ field ish.types.WorkflowRunStepRequest.position: i64
 field ish.types.WorkflowRunStepRequest.requires_approval: bool
 field ish.types.WorkflowRunStepRequest.retries: i64
 field ish.types.WorkflowRunStepRequest.step_key: String
-field ish.types.WorkflowRunStepRequest.step_name: String
+field ish.types.WorkflowRunStepRequest.step_name: Option<String>
 field ish.types.WorkflowRunStepRequest.workflow_id: String
 field ish.types.WorkflowRunStepResponse.error: Option<String>
-field ish.types.WorkflowRunStepResponse.extra: BTreeMap<String, Json>
 field ish.types.WorkflowRunStepResponse.output: Json
 field ish.types.WorkflowRunStepResponse.snapshot_id: Option<String>
 field ish.types.WorkflowRunStepResponse.status: String
@@ -4578,7 +4447,6 @@ field ish.types.WorkflowStepDecisionRequest.status: String
 field ish.types.WorkflowStepDecisionRequest.stored_input: Json
 field ish.types.WorkflowStepDecisionRequest.stored_output: Json
 field ish.types.WorkflowStepDecisionResponse.decision: StepDecision
-field ish.types.WorkflowStepDecisionResponse.extra: BTreeMap<String, Json>
 field ish.types.WorkflowStepDecisionResponse.output: Option<Json>
 field ish.types.WorkflowStepDecisionResponse.status: Option<String>
 field ish.types.WorkflowStepInputMatchesRequest.current: Json
@@ -4587,7 +4455,6 @@ field ish.types.WorkflowStepInputMatchesResponse.matches: bool
 field ish.types.WorkflowStepKeyRequest.input: Json
 field ish.types.WorkflowStepKeyRequest.position: i64
 field ish.types.WorkflowStepKeyRequest.step_name: String
-field ish.types.WorkflowStepKeyResponse.extra: BTreeMap<String, Json>
 field ish.types.WorkflowStepKeyResponse.step_key: String
 field ish.types.WorkflowSummary.step_count: i64
 field ish.types.WorkflowSummary.workflow_id: String
@@ -4673,7 +4540,7 @@ fn ish.Agent::on_lifecycle(mut self, function: impl Fn(LifecycleRequest) -> Resu
 fn ish.Agent::on_tool_stage(mut self, function: impl Fn(Map<String, Json>, Cancellation) -> Result<impl Serialize + 'static, Error> + Send + Sync + 'static) -> Agent
 fn ish.Agent::pass_by_reference(mut self, value: impl Into<bool>) -> Agent
 fn ish.Agent::persistence(mut self, value: impl Into<Persistence>) -> Agent
-fn ish.Agent::persistence_hook(mut self, name: impl Into<String>, function: impl Fn(Map<String, Json>, Cancellation) -> Result<impl Serialize + 'static, Error> + Send + Sync + 'static) -> Agent
+fn ish.Agent::persistence_hooks(mut self, hooks: impl IntoIterator<Item = (impl Into<String>, crate::handlers::ToolHandler)>) -> Agent
 fn ish.Agent::plan(mut self, value: impl Into<Plan>) -> Agent
 fn ish.Agent::policy_handler(mut self, function: impl Fn(Json) -> Result<impl Serialize + 'static, Error> + Send + Sync + 'static) -> Agent
 fn ish.Agent::preset(mut self, value: impl Into<String>) -> Agent
@@ -4698,6 +4565,7 @@ fn ish.Agent::stream(&self, prompt: impl Into<String>) -> Result<AgentStream, Er
 fn ish.Agent::stream_with(&self, prompt: impl Into<String>, request: AgentRunRequest) -> Result<AgentStream, Error>
 fn ish.Agent::structured_output_retries(mut self, value: impl Into<i64>) -> Agent
 fn ish.Agent::structured_output_schema(mut self, value: impl Into<Json>) -> Agent
+fn ish.Agent::subagent_definitions(mut self, value: impl IntoIterator<Item = impl Into<SubagentDefinition>>) -> Agent
 fn ish.Agent::subagents(mut self, value: impl IntoIterator<Item = impl Into<Subagent>>) -> Agent
 fn ish.Agent::timeout(mut self, value: impl Into<f64>) -> Agent
 fn ish.Agent::tombstone_observations(mut self, value: impl Into<bool>) -> Agent
@@ -4727,8 +4595,8 @@ fn ish.AgentRunResponse::trace_id(mut self, value: impl Into<String>) -> AgentRu
 fn ish.AgentRunResponse::verification(mut self, value: impl Into<RunVerification>) -> AgentRunResponse
 fn ish.AgentRunResponse::warnings(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> AgentRunResponse
 fn ish.AgentStream::close(&self) -> Result<(), Error>
+fn ish.AgentStream::demand(&self, n: i64) -> Result<AgentStreamDemandResponse, Error>
 fn ish.AgentStream::next(&self) -> Result<Option<StreamEvent>, Error>
-fn ish.AgentStream::request(&self, n: i64) -> Result<(), Error>
 fn ish.AgentStream::result(&self) -> Result<AgentRunResponse, Error>
 fn ish.AgentsMd::append(&self, content: impl Into<String>) -> Result<(), Error>
 fn ish.AgentsMd::append_pitfall(&self, pitfall: impl Into<String>) -> Result<(), Error>
@@ -4769,7 +4637,9 @@ fn ish.ApprovalSession::settle(&self, outcome: impl Into<ResumeOutcome>) -> Resu
 fn ish.ApprovalSession::settle_with(&self, outcome: impl Into<ResumeOutcome>, request: ApprovalResumeSessionSettleRequest) -> Result<ApprovalResumeSessionSettleResponse, Error>
 fn ish.ApprovalSession::snapshot_id(mut self, value: impl Into<String>) -> ApprovalSession
 fn ish.ApprovalSession::state(&self) -> Result<ApprovalResumeSessionStateResponse, Error>
+fn ish.AsyncSubagent::is_async(&self) -> bool
 fn ish.AsyncSubagent::new(name: impl Into<String>, description: impl Into<String>, function: impl Fn(Map<String, Json>, Cancellation) -> impl std::future::Future<Output = Result<R, Error>> + Send + 'static + Send + Sync + 'static) -> Subagent
+fn ish.AsyncTool::is_async(&self) -> bool
 fn ish.AsyncTool::new(name: impl Into<String>, description: impl Into<String>, parameters: impl Into<String>, function: impl Fn(Map<String, Json>, Cancellation) -> impl std::future::Future<Output = Result<R, Error>> + Send + 'static + Send + Sync + 'static) -> Tool
 fn ish.BlobTable::cache_capacity_bytes(mut self, value: impl Into<i64>) -> BlobTable
 fn ish.BlobTable::clear(&self) -> Result<(), Error>
@@ -5228,6 +5098,7 @@ fn ish.Plan::steps(&self) -> Result<Vec<PlanStep>, Error>
 fn ish.Plan::update_steps(&self, steps: impl IntoIterator<Item = impl Into<PlanStepUpdate>>) -> Result<String, Error>
 fn ish.ProviderKind::as_str(&self) -> &str
 fn ish.RemoteAgent::api_key(mut self, value: impl Into<String>) -> RemoteAgent
+fn ish.RemoteAgent::close(&self) -> Result<(), Error>
 fn ish.RemoteAgent::new() -> RemoteAgent
 fn ish.RemoteAgent::run(&self, prompt: impl Into<String>) -> Result<Json, Error>
 fn ish.RemoteAgent::run_with(&self, prompt: impl Into<String>, request: RemoteAgentRunRequest) -> Result<Json, Error>
@@ -5406,65 +5277,261 @@ fn ish.Workflow::step_key(&self, step_name: impl Into<String>) -> Result<String,
 fn ish.Workflow::step_key_with(&self, step_name: impl Into<String>, request: WorkflowStepKeyRequest) -> Result<String, Error>
 fn ish.Workflow::steps(&self) -> Result<PersistenceWorkflowStepsResponse, Error>
 fn ish.Workflow::workflow_id(mut self, value: impl Into<String>) -> Workflow
+fn ish.errors.AmbiguityError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.AmbiguityError::code(&self) -> Option<&str>
+fn ish.errors.AmbiguityError::message(&self) -> &str
 fn ish.errors.AmbiguityError::new(message: impl Into<String>, details: AmbiguityDetails) -> AmbiguityError
+fn ish.errors.AmbiguityError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.ApprovalRequiredError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.ApprovalRequiredError::code(&self) -> Option<&str>
+fn ish.errors.ApprovalRequiredError::message(&self) -> &str
 fn ish.errors.ApprovalRequiredError::new(message: impl Into<String>, details: ApprovalRequiredDetails) -> ApprovalRequiredError
+fn ish.errors.ApprovalRequiredError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.AsyncHandlerInSyncCallError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.AsyncHandlerInSyncCallError::code(&self) -> Option<&str>
+fn ish.errors.AsyncHandlerInSyncCallError::message(&self) -> &str
 fn ish.errors.AsyncHandlerInSyncCallError::new(message: impl Into<String>) -> AsyncHandlerInSyncCallError
+fn ish.errors.AsyncHandlerInSyncCallError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.BlobNotFoundError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.BlobNotFoundError::code(&self) -> Option<&str>
+fn ish.errors.BlobNotFoundError::message(&self) -> &str
 fn ish.errors.BlobNotFoundError::new(message: impl Into<String>) -> BlobNotFoundError
+fn ish.errors.BlobNotFoundError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.BudgetExceededError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.BudgetExceededError::code(&self) -> Option<&str>
+fn ish.errors.BudgetExceededError::message(&self) -> &str
 fn ish.errors.BudgetExceededError::new(message: impl Into<String>, details: BudgetExceededDetails) -> BudgetExceededError
+fn ish.errors.BudgetExceededError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.CancelledError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.CancelledError::code(&self) -> Option<&str>
+fn ish.errors.CancelledError::message(&self) -> &str
 fn ish.errors.CancelledError::new(message: impl Into<String>) -> CancelledError
+fn ish.errors.CancelledError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.CheckpointError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.CheckpointError::code(&self) -> Option<&str>
+fn ish.errors.CheckpointError::message(&self) -> &str
 fn ish.errors.CheckpointError::new(message: impl Into<String>, details: CheckpointDetails) -> CheckpointError
+fn ish.errors.CheckpointError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.CircularDelegationError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.CircularDelegationError::code(&self) -> Option<&str>
+fn ish.errors.CircularDelegationError::message(&self) -> &str
 fn ish.errors.CircularDelegationError::new(message: impl Into<String>, details: CircularDelegationDetails) -> CircularDelegationError
+fn ish.errors.CircularDelegationError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.CodecError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.CodecError::code(&self) -> Option<&str>
+fn ish.errors.CodecError::message(&self) -> &str
 fn ish.errors.CodecError::new(message: impl Into<String>) -> CodecError
+fn ish.errors.CodecError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.ContextKeyNotFoundError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.ContextKeyNotFoundError::code(&self) -> Option<&str>
+fn ish.errors.ContextKeyNotFoundError::message(&self) -> &str
 fn ish.errors.ContextKeyNotFoundError::new(message: impl Into<String>, details: ContextKeyNotFoundDetails) -> ContextKeyNotFoundError
+fn ish.errors.ContextKeyNotFoundError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.CostConfigurationError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.CostConfigurationError::code(&self) -> Option<&str>
+fn ish.errors.CostConfigurationError::message(&self) -> &str
 fn ish.errors.CostConfigurationError::new(message: impl Into<String>, details: CostConfigurationDetails) -> CostConfigurationError
+fn ish.errors.CostConfigurationError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.DataPlanePolicyError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.DataPlanePolicyError::code(&self) -> Option<&str>
+fn ish.errors.DataPlanePolicyError::message(&self) -> &str
 fn ish.errors.DataPlanePolicyError::new(message: impl Into<String>, details: DataPlanePolicyDetails) -> DataPlanePolicyError
+fn ish.errors.DataPlanePolicyError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.DataPlanePolicyViolationError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.DataPlanePolicyViolationError::code(&self) -> Option<&str>
+fn ish.errors.DataPlanePolicyViolationError::message(&self) -> &str
 fn ish.errors.DataPlanePolicyViolationError::new(message: impl Into<String>, details: DataPlanePolicyViolationDetails) -> DataPlanePolicyViolationError
+fn ish.errors.DataPlanePolicyViolationError::raw_details(&self) -> &serde_json::Map<String, Json>
 fn ish.errors.Error::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
 fn ish.errors.Error::code(&self) -> Option<&str>
 fn ish.errors.Error::message(&self) -> &str
-fn ish.errors.Error::new(message: impl Into<String>, code: Option<&str>, details: Option<serde_json::Map<String, Json>>, cause: Option<Cause>) -> Error
+fn ish.errors.Error::new(message: impl Into<String>, code: Option<&str>, details: serde_json::Map<String, Json>, cause: Option<Cause>) -> Error
 fn ish.errors.Error::raw_details(&self) -> &serde_json::Map<String, Json>
-fn ish.errors.Failure::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
-fn ish.errors.Failure::code(&self) -> Option<&str>
-fn ish.errors.Failure::message(&self) -> &str
-fn ish.errors.Failure::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.FeatureDisabledError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.FeatureDisabledError::code(&self) -> Option<&str>
+fn ish.errors.FeatureDisabledError::message(&self) -> &str
 fn ish.errors.FeatureDisabledError::new(message: impl Into<String>) -> FeatureDisabledError
+fn ish.errors.FeatureDisabledError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.FileNotFoundError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.FileNotFoundError::code(&self) -> Option<&str>
+fn ish.errors.FileNotFoundError::message(&self) -> &str
 fn ish.errors.FileNotFoundError::new(message: impl Into<String>, details: FileNotFoundDetails) -> FileNotFoundError
+fn ish.errors.FileNotFoundError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.GuardrailConfigurationError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.GuardrailConfigurationError::code(&self) -> Option<&str>
+fn ish.errors.GuardrailConfigurationError::message(&self) -> &str
 fn ish.errors.GuardrailConfigurationError::new(message: impl Into<String>, details: GuardrailConfigurationDetails) -> GuardrailConfigurationError
+fn ish.errors.GuardrailConfigurationError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.GuardrailViolationError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.GuardrailViolationError::code(&self) -> Option<&str>
+fn ish.errors.GuardrailViolationError::message(&self) -> &str
 fn ish.errors.GuardrailViolationError::new(message: impl Into<String>, details: GuardrailViolationDetails) -> GuardrailViolationError
+fn ish.errors.GuardrailViolationError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.HandleClosedError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.HandleClosedError::code(&self) -> Option<&str>
+fn ish.errors.HandleClosedError::message(&self) -> &str
 fn ish.errors.HandleClosedError::new(message: impl Into<String>) -> HandleClosedError
+fn ish.errors.HandleClosedError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.HandlerTimeoutError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.HandlerTimeoutError::code(&self) -> Option<&str>
+fn ish.errors.HandlerTimeoutError::message(&self) -> &str
 fn ish.errors.HandlerTimeoutError::new(message: impl Into<String>) -> HandlerTimeoutError
+fn ish.errors.HandlerTimeoutError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.HostCallbackFailedError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.HostCallbackFailedError::code(&self) -> Option<&str>
+fn ish.errors.HostCallbackFailedError::message(&self) -> &str
 fn ish.errors.HostCallbackFailedError::new(message: impl Into<String>, details: HostCallbackFailedDetails) -> HostCallbackFailedError
+fn ish.errors.HostCallbackFailedError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.HostCallbackNotRegisteredError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.HostCallbackNotRegisteredError::code(&self) -> Option<&str>
+fn ish.errors.HostCallbackNotRegisteredError::message(&self) -> &str
 fn ish.errors.HostCallbackNotRegisteredError::new(message: impl Into<String>) -> HostCallbackNotRegisteredError
+fn ish.errors.HostCallbackNotRegisteredError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.InvalidArgumentError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.InvalidArgumentError::code(&self) -> Option<&str>
+fn ish.errors.InvalidArgumentError::message(&self) -> &str
 fn ish.errors.InvalidArgumentError::new(message: impl Into<String>) -> InvalidArgumentError
+fn ish.errors.InvalidArgumentError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.InvalidDelegationError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.InvalidDelegationError::code(&self) -> Option<&str>
+fn ish.errors.InvalidDelegationError::message(&self) -> &str
 fn ish.errors.InvalidDelegationError::new(message: impl Into<String>, details: InvalidDelegationDetails) -> InvalidDelegationError
+fn ish.errors.InvalidDelegationError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.InvalidTypeError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.InvalidTypeError::code(&self) -> Option<&str>
+fn ish.errors.InvalidTypeError::message(&self) -> &str
 fn ish.errors.InvalidTypeError::new(message: impl Into<String>, details: InvalidTypeDetails) -> InvalidTypeError
-fn ish.errors.IshError::new(message: impl Into<String>) -> IshError
+fn ish.errors.InvalidTypeError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.IshError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.IshError::code(&self) -> Option<&str>
+fn ish.errors.IshError::message(&self) -> &str
+fn ish.errors.IshError::new(message: impl Into<String>, code: Option<&str>, details: serde_json::Map<String, Json>, cause: Option<Cause>) -> IshError
+fn ish.errors.IshError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.LifecycleHookFailedError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.LifecycleHookFailedError::code(&self) -> Option<&str>
+fn ish.errors.LifecycleHookFailedError::message(&self) -> &str
 fn ish.errors.LifecycleHookFailedError::new(message: impl Into<String>, details: LifecycleHookFailedDetails) -> LifecycleHookFailedError
+fn ish.errors.LifecycleHookFailedError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.ManualReconciliationRequiredError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.ManualReconciliationRequiredError::code(&self) -> Option<&str>
+fn ish.errors.ManualReconciliationRequiredError::message(&self) -> &str
 fn ish.errors.ManualReconciliationRequiredError::new(message: impl Into<String>) -> ManualReconciliationRequiredError
+fn ish.errors.ManualReconciliationRequiredError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.McpCatalogError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.McpCatalogError::code(&self) -> Option<&str>
+fn ish.errors.McpCatalogError::message(&self) -> &str
 fn ish.errors.McpCatalogError::new(message: impl Into<String>) -> McpCatalogError
+fn ish.errors.McpCatalogError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.MissingHandleError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.MissingHandleError::code(&self) -> Option<&str>
+fn ish.errors.MissingHandleError::message(&self) -> &str
 fn ish.errors.MissingHandleError::new(message: impl Into<String>, details: MissingHandleDetails) -> MissingHandleError
+fn ish.errors.MissingHandleError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.ModelFailureError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.ModelFailureError::code(&self) -> Option<&str>
+fn ish.errors.ModelFailureError::message(&self) -> &str
 fn ish.errors.ModelFailureError::new(message: impl Into<String>, details: ModelFailureDetails) -> ModelFailureError
+fn ish.errors.ModelFailureError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.ModelUsageError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.ModelUsageError::code(&self) -> Option<&str>
+fn ish.errors.ModelUsageError::message(&self) -> &str
 fn ish.errors.ModelUsageError::new(message: impl Into<String>, details: ModelUsageDetails) -> ModelUsageError
+fn ish.errors.ModelUsageError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.NativeCallError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.NativeCallError::code(&self) -> Option<&str>
+fn ish.errors.NativeCallError::message(&self) -> &str
 fn ish.errors.NativeCallError::new(message: impl Into<String>, details: NativeCallDetails) -> NativeCallError
+fn ish.errors.NativeCallError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.NativeLibraryError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.NativeLibraryError::code(&self) -> Option<&str>
+fn ish.errors.NativeLibraryError::message(&self) -> &str
 fn ish.errors.NativeLibraryError::new(message: impl Into<String>, details: NativeLibraryDetails) -> NativeLibraryError
+fn ish.errors.NativeLibraryError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.PermissionDeniedError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.PermissionDeniedError::code(&self) -> Option<&str>
+fn ish.errors.PermissionDeniedError::message(&self) -> &str
 fn ish.errors.PermissionDeniedError::new(message: impl Into<String>, details: PermissionDeniedDetails) -> PermissionDeniedError
+fn ish.errors.PermissionDeniedError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.RecursionDepthExceededError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.RecursionDepthExceededError::code(&self) -> Option<&str>
+fn ish.errors.RecursionDepthExceededError::message(&self) -> &str
 fn ish.errors.RecursionDepthExceededError::new(message: impl Into<String>, details: RecursionDepthExceededDetails) -> RecursionDepthExceededError
+fn ish.errors.RecursionDepthExceededError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.RevisionConflictError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.RevisionConflictError::code(&self) -> Option<&str>
+fn ish.errors.RevisionConflictError::message(&self) -> &str
 fn ish.errors.RevisionConflictError::new(message: impl Into<String>) -> RevisionConflictError
+fn ish.errors.RevisionConflictError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.RunnerClosedError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.RunnerClosedError::code(&self) -> Option<&str>
+fn ish.errors.RunnerClosedError::message(&self) -> &str
 fn ish.errors.RunnerClosedError::new(message: impl Into<String>) -> RunnerClosedError
+fn ish.errors.RunnerClosedError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.SecurityPolicyError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.SecurityPolicyError::code(&self) -> Option<&str>
+fn ish.errors.SecurityPolicyError::message(&self) -> &str
 fn ish.errors.SecurityPolicyError::new(message: impl Into<String>, details: SecurityPolicyDetails) -> SecurityPolicyError
+fn ish.errors.SecurityPolicyError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.SessionPersistenceError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.SessionPersistenceError::code(&self) -> Option<&str>
+fn ish.errors.SessionPersistenceError::message(&self) -> &str
 fn ish.errors.SessionPersistenceError::new(message: impl Into<String>, details: SessionPersistenceDetails) -> SessionPersistenceError
+fn ish.errors.SessionPersistenceError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.StatusLookupNotProvidedError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.StatusLookupNotProvidedError::code(&self) -> Option<&str>
+fn ish.errors.StatusLookupNotProvidedError::message(&self) -> &str
 fn ish.errors.StatusLookupNotProvidedError::new(message: impl Into<String>) -> StatusLookupNotProvidedError
+fn ish.errors.StatusLookupNotProvidedError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.StreamClosedError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.StreamClosedError::code(&self) -> Option<&str>
+fn ish.errors.StreamClosedError::message(&self) -> &str
 fn ish.errors.StreamClosedError::new(message: impl Into<String>) -> StreamClosedError
+fn ish.errors.StreamClosedError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.StreamHandlerFailedError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.StreamHandlerFailedError::code(&self) -> Option<&str>
+fn ish.errors.StreamHandlerFailedError::message(&self) -> &str
 fn ish.errors.StreamHandlerFailedError::new(message: impl Into<String>) -> StreamHandlerFailedError
+fn ish.errors.StreamHandlerFailedError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.StreamNotFinishedError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.StreamNotFinishedError::code(&self) -> Option<&str>
+fn ish.errors.StreamNotFinishedError::message(&self) -> &str
 fn ish.errors.StreamNotFinishedError::new(message: impl Into<String>) -> StreamNotFinishedError
+fn ish.errors.StreamNotFinishedError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.StreamNotOpenError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.StreamNotOpenError::code(&self) -> Option<&str>
+fn ish.errors.StreamNotOpenError::message(&self) -> &str
 fn ish.errors.StreamNotOpenError::new(message: impl Into<String>) -> StreamNotOpenError
+fn ish.errors.StreamNotOpenError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.StructuredOutputConfigurationError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.StructuredOutputConfigurationError::code(&self) -> Option<&str>
+fn ish.errors.StructuredOutputConfigurationError::message(&self) -> &str
 fn ish.errors.StructuredOutputConfigurationError::new(message: impl Into<String>, details: StructuredOutputConfigurationDetails) -> StructuredOutputConfigurationError
+fn ish.errors.StructuredOutputConfigurationError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.ToolDispatchError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.ToolDispatchError::code(&self) -> Option<&str>
+fn ish.errors.ToolDispatchError::message(&self) -> &str
 fn ish.errors.ToolDispatchError::new(message: impl Into<String>, details: ToolDispatchDetails) -> ToolDispatchError
+fn ish.errors.ToolDispatchError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.ToolExecutionError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.ToolExecutionError::code(&self) -> Option<&str>
+fn ish.errors.ToolExecutionError::message(&self) -> &str
 fn ish.errors.ToolExecutionError::new(message: impl Into<String>, details: ToolExecutionDetails) -> ToolExecutionError
+fn ish.errors.ToolExecutionError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.TraceError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.TraceError::code(&self) -> Option<&str>
+fn ish.errors.TraceError::message(&self) -> &str
 fn ish.errors.TraceError::new(message: impl Into<String>, details: TraceDetails) -> TraceError
+fn ish.errors.TraceError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.UnclassifiedError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.UnclassifiedError::code(&self) -> Option<&str>
+fn ish.errors.UnclassifiedError::message(&self) -> &str
 fn ish.errors.UnclassifiedError::new(message: impl Into<String>) -> UnclassifiedError
+fn ish.errors.UnclassifiedError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.UnimplementedError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.UnimplementedError::code(&self) -> Option<&str>
+fn ish.errors.UnimplementedError::message(&self) -> &str
 fn ish.errors.UnimplementedError::new(message: impl Into<String>) -> UnimplementedError
+fn ish.errors.UnimplementedError::raw_details(&self) -> &serde_json::Map<String, Json>
 fn ish.types.A2aClearRequest::new() -> types.A2aClearRequest
 fn ish.types.A2aClearResponse::cleared(mut self, value: impl Into<bool>) -> types.A2aClearResponse
 fn ish.types.A2aClearResponse::new() -> types.A2aClearResponse
@@ -5714,7 +5781,7 @@ fn ish.types.AgentRunRequest::on_lifecycle(mut self, function: impl Fn(Lifecycle
 fn ish.types.AgentRunRequest::on_tool_stage(mut self, function: impl Fn(Map<String, Json>, Cancellation) -> Result<impl Serialize + 'static, Error> + Send + Sync + 'static) -> types.AgentRunRequest
 fn ish.types.AgentRunRequest::pass_by_reference(mut self, value: impl Into<bool>) -> types.AgentRunRequest
 fn ish.types.AgentRunRequest::persistence(mut self, value: impl Into<Persistence>) -> types.AgentRunRequest
-fn ish.types.AgentRunRequest::persistence_hook(mut self, name: impl Into<String>, function: impl Fn(Map<String, Json>, Cancellation) -> Result<impl Serialize + 'static, Error> + Send + Sync + 'static) -> types.AgentRunRequest
+fn ish.types.AgentRunRequest::persistence_hooks(mut self, hooks: impl IntoIterator<Item = (impl Into<String>, crate::handlers::ToolHandler)>) -> types.AgentRunRequest
 fn ish.types.AgentRunRequest::plan(mut self, value: impl Into<Plan>) -> types.AgentRunRequest
 fn ish.types.AgentRunRequest::policy_handler(mut self, function: impl Fn(Json) -> Result<impl Serialize + 'static, Error> + Send + Sync + 'static) -> types.AgentRunRequest
 fn ish.types.AgentRunRequest::preset(mut self, value: impl Into<String>) -> types.AgentRunRequest
@@ -5737,6 +5804,7 @@ fn ish.types.AgentRunRequest::speculative_gate(mut self, value: impl Into<String
 fn ish.types.AgentRunRequest::stream_handle(mut self, value: impl Into<String>) -> types.AgentRunRequest
 fn ish.types.AgentRunRequest::structured_output_retries(mut self, value: impl Into<i64>) -> types.AgentRunRequest
 fn ish.types.AgentRunRequest::structured_output_schema(mut self, value: impl Into<Json>) -> types.AgentRunRequest
+fn ish.types.AgentRunRequest::subagent_definitions(mut self, value: impl IntoIterator<Item = impl Into<SubagentDefinition>>) -> types.AgentRunRequest
 fn ish.types.AgentRunRequest::subagents(mut self, value: impl IntoIterator<Item = impl Into<Subagent>>) -> types.AgentRunRequest
 fn ish.types.AgentRunRequest::timeout(mut self, value: impl Into<f64>) -> types.AgentRunRequest
 fn ish.types.AgentRunRequest::tombstone_observations(mut self, value: impl Into<bool>) -> types.AgentRunRequest
@@ -6302,13 +6370,13 @@ fn ish.types.ConditionCompare::new() -> types.ConditionCompare
 fn ish.types.ConditionCompare::op(mut self, value: impl Into<CompareOperator>) -> types.ConditionCompare
 fn ish.types.ConditionCompare::path(mut self, value: impl Into<String>) -> types.ConditionCompare
 fn ish.types.ConditionCompare::value(mut self, value: impl Into<Json>) -> types.ConditionCompare
-fn ish.types.ConditionNot::new() -> types.ConditionNot
+fn ish.types.ConditionNot::new(not: impl Into<Condition>) -> types.ConditionNot
 fn ish.types.ConditionNot::not(mut self, value: impl Into<Condition>) -> types.ConditionNot
 fn ish.types.ConditionOperator::as_str(&self) -> &str
 fn ish.types.ConditionUnary::new() -> types.ConditionUnary
 fn ish.types.ConditionUnary::op(mut self, value: impl Into<UnaryOperator>) -> types.ConditionUnary
 fn ish.types.ConditionUnary::path(mut self, value: impl Into<String>) -> types.ConditionUnary
-fn ish.types.ConditionalBranch::new() -> types.ConditionalBranch
+fn ish.types.ConditionalBranch::new(when: impl Into<Condition>, to: impl Into<String>) -> types.ConditionalBranch
 fn ish.types.ConditionalBranch::to(mut self, value: impl Into<String>) -> types.ConditionalBranch
 fn ish.types.ConditionalBranch::when(mut self, value: impl Into<Condition>) -> types.ConditionalBranch
 fn ish.types.ConditionalEdges::branches(mut self, value: impl IntoIterator<Item = impl Into<ConditionalBranch>>) -> types.ConditionalEdges
@@ -6734,6 +6802,7 @@ fn ish.types.DataPolicyDescribeResponse::rules(mut self, value: impl IntoIterato
 fn ish.types.DataPolicyEngineCheckRequest::agent_name(mut self, value: impl Into<String>) -> types.DataPolicyEngineCheckRequest
 fn ish.types.DataPolicyEngineCheckRequest::cancellation(mut self, value: impl Into<Cancellation>) -> types.DataPolicyEngineCheckRequest
 fn ish.types.DataPolicyEngineCheckRequest::engine(mut self, function: impl Fn(Map<String, Json>, Cancellation) -> Result<impl Serialize + 'static, Error> + Send + Sync + 'static) -> types.DataPolicyEngineCheckRequest
+fn ish.types.DataPolicyEngineCheckRequest::engine_async(mut self, function: impl Fn(Map<String, Json>, Cancellation) -> impl std::future::Future<Output = Result<R, Error>> + Send + 'static + Send + Sync + 'static) -> types.DataPolicyEngineCheckRequest
 fn ish.types.DataPolicyEngineCheckRequest::new() -> types.DataPolicyEngineCheckRequest
 fn ish.types.DataPolicyEngineCheckRequest::payload(mut self, value: impl Into<String>) -> types.DataPolicyEngineCheckRequest
 fn ish.types.DataPolicyEngineCheckRequest::source_tool(mut self, value: impl Into<String>) -> types.DataPolicyEngineCheckRequest
@@ -6744,6 +6813,7 @@ fn ish.types.DataPolicyEngineCheckResponse::reason(mut self, value: impl Into<St
 fn ish.types.DataPolicyEngineSanitizeRequest::agent_name(mut self, value: impl Into<String>) -> types.DataPolicyEngineSanitizeRequest
 fn ish.types.DataPolicyEngineSanitizeRequest::cancellation(mut self, value: impl Into<Cancellation>) -> types.DataPolicyEngineSanitizeRequest
 fn ish.types.DataPolicyEngineSanitizeRequest::engine(mut self, function: impl Fn(Map<String, Json>, Cancellation) -> Result<impl Serialize + 'static, Error> + Send + Sync + 'static) -> types.DataPolicyEngineSanitizeRequest
+fn ish.types.DataPolicyEngineSanitizeRequest::engine_async(mut self, function: impl Fn(Map<String, Json>, Cancellation) -> impl std::future::Future<Output = Result<R, Error>> + Send + 'static + Send + Sync + 'static) -> types.DataPolicyEngineSanitizeRequest
 fn ish.types.DataPolicyEngineSanitizeRequest::new() -> types.DataPolicyEngineSanitizeRequest
 fn ish.types.DataPolicyEngineSanitizeRequest::payload(mut self, value: impl Into<String>) -> types.DataPolicyEngineSanitizeRequest
 fn ish.types.DataPolicyEngineSanitizeRequest::source_tool(mut self, value: impl Into<String>) -> types.DataPolicyEngineSanitizeRequest
@@ -6753,6 +6823,7 @@ fn ish.types.DataPolicyEngineSanitizeResponse::sanitized(mut self, value: impl I
 fn ish.types.DataPolicyEngineUnmaskRequest::argument_path(mut self, value: impl Into<String>) -> types.DataPolicyEngineUnmaskRequest
 fn ish.types.DataPolicyEngineUnmaskRequest::cancellation(mut self, value: impl Into<Cancellation>) -> types.DataPolicyEngineUnmaskRequest
 fn ish.types.DataPolicyEngineUnmaskRequest::engine(mut self, function: impl Fn(Map<String, Json>, Cancellation) -> Result<impl Serialize + 'static, Error> + Send + Sync + 'static) -> types.DataPolicyEngineUnmaskRequest
+fn ish.types.DataPolicyEngineUnmaskRequest::engine_async(mut self, function: impl Fn(Map<String, Json>, Cancellation) -> impl std::future::Future<Output = Result<R, Error>> + Send + 'static + Send + Sync + 'static) -> types.DataPolicyEngineUnmaskRequest
 fn ish.types.DataPolicyEngineUnmaskRequest::fail_closed(mut self, value: impl Into<bool>) -> types.DataPolicyEngineUnmaskRequest
 fn ish.types.DataPolicyEngineUnmaskRequest::masker(mut self, value: impl Into<SecretMasker>) -> types.DataPolicyEngineUnmaskRequest
 fn ish.types.DataPolicyEngineUnmaskRequest::new() -> types.DataPolicyEngineUnmaskRequest
@@ -7046,8 +7117,8 @@ fn ish.types.EvalRunFinishRequest::capture_artifact(mut self, value: impl Into<b
 fn ish.types.EvalRunFinishRequest::capture_inputs(mut self, value: impl Into<bool>) -> types.EvalRunFinishRequest
 fn ish.types.EvalRunFinishRequest::captures(mut self, value: impl IntoIterator<Item = impl Into<Json>>) -> types.EvalRunFinishRequest
 fn ish.types.EvalRunFinishRequest::cases(mut self, value: impl IntoIterator<Item = impl Into<Json>>) -> types.EvalRunFinishRequest
-fn ish.types.EvalRunFinishRequest::handle(mut self, value: impl Into<Persistence>) -> types.EvalRunFinishRequest
 fn ish.types.EvalRunFinishRequest::new() -> types.EvalRunFinishRequest
+fn ish.types.EvalRunFinishRequest::persistence(mut self, value: impl Into<Persistence>) -> types.EvalRunFinishRequest
 fn ish.types.EvalRunFinishRequest::run_id(mut self, value: impl Into<String>) -> types.EvalRunFinishRequest
 fn ish.types.EvalRunFinishRequest::status(mut self, value: impl Into<TerminalStatus>) -> types.EvalRunFinishRequest
 fn ish.types.EvalRunFinishResponse::finished(mut self, value: impl Into<bool>) -> types.EvalRunFinishResponse
@@ -7055,14 +7126,14 @@ fn ish.types.EvalRunFinishResponse::new() -> types.EvalRunFinishResponse
 fn ish.types.EvalRunFinishResponse::released(mut self, value: impl Into<bool>) -> types.EvalRunFinishResponse
 fn ish.types.EvalRunFinishResponse::result(mut self, value: impl Into<EvalSuiteResult>) -> types.EvalRunFinishResponse
 fn ish.types.EvalRunFinishResponse::status(mut self, value: impl Into<TerminalStatus>) -> types.EvalRunFinishResponse
-fn ish.types.EvalRunGetRequest::handle(mut self, value: impl Into<Persistence>) -> types.EvalRunGetRequest
 fn ish.types.EvalRunGetRequest::new() -> types.EvalRunGetRequest
+fn ish.types.EvalRunGetRequest::persistence(mut self, value: impl Into<Persistence>) -> types.EvalRunGetRequest
 fn ish.types.EvalRunGetRequest::run_id(mut self, value: impl Into<String>) -> types.EvalRunGetRequest
 fn ish.types.EvalRunGetResponse::artifact(mut self, value: impl Into<EvalArtifact>) -> types.EvalRunGetResponse
 fn ish.types.EvalRunGetResponse::new() -> types.EvalRunGetResponse
-fn ish.types.EvalRunListRequest::handle(mut self, value: impl Into<Persistence>) -> types.EvalRunListRequest
 fn ish.types.EvalRunListRequest::limit(mut self, value: impl Into<i64>) -> types.EvalRunListRequest
 fn ish.types.EvalRunListRequest::new() -> types.EvalRunListRequest
+fn ish.types.EvalRunListRequest::persistence(mut self, value: impl Into<Persistence>) -> types.EvalRunListRequest
 fn ish.types.EvalRunListResponse::new() -> types.EvalRunListResponse
 fn ish.types.EvalRunListResponse::runs(mut self, value: impl IntoIterator<Item = impl Into<EvalRunSummary>>) -> types.EvalRunListResponse
 fn ish.types.EvalRunPrepareRequest::capture_artifact(mut self, value: impl Into<bool>) -> types.EvalRunPrepareRequest
@@ -7070,8 +7141,8 @@ fn ish.types.EvalRunPrepareRequest::capture_inputs(mut self, value: impl Into<bo
 fn ish.types.EvalRunPrepareRequest::cases(mut self, value: impl IntoIterator<Item = impl Into<EvalCase>>) -> types.EvalRunPrepareRequest
 fn ish.types.EvalRunPrepareRequest::claimed_at(mut self, value: impl Into<f64>) -> types.EvalRunPrepareRequest
 fn ish.types.EvalRunPrepareRequest::concurrency(mut self, value: impl Into<i64>) -> types.EvalRunPrepareRequest
-fn ish.types.EvalRunPrepareRequest::handle(mut self, value: impl Into<Persistence>) -> types.EvalRunPrepareRequest
 fn ish.types.EvalRunPrepareRequest::new() -> types.EvalRunPrepareRequest
+fn ish.types.EvalRunPrepareRequest::persistence(mut self, value: impl Into<Persistence>) -> types.EvalRunPrepareRequest
 fn ish.types.EvalRunPrepareRequest::run_id(mut self, value: impl Into<String>) -> types.EvalRunPrepareRequest
 fn ish.types.EvalRunPrepareResponse::assignments(mut self, value: impl IntoIterator<Item = impl Into<RunAssignment>>) -> types.EvalRunPrepareResponse
 fn ish.types.EvalRunPrepareResponse::capture_artifact(mut self, value: impl Into<bool>) -> types.EvalRunPrepareResponse
@@ -7109,8 +7180,8 @@ fn ish.types.EvalRunSaveClaimedResponse::run_id(mut self, value: impl Into<Strin
 fn ish.types.EvalRunSaveClaimedResponse::saved(mut self, value: impl Into<bool>) -> types.EvalRunSaveClaimedResponse
 fn ish.types.EvalRunSaveRequest::artifact(mut self, value: impl Into<EvalArtifact>) -> types.EvalRunSaveRequest
 fn ish.types.EvalRunSaveRequest::created_at(mut self, value: impl Into<f64>) -> types.EvalRunSaveRequest
-fn ish.types.EvalRunSaveRequest::handle(mut self, value: impl Into<Persistence>) -> types.EvalRunSaveRequest
 fn ish.types.EvalRunSaveRequest::new() -> types.EvalRunSaveRequest
+fn ish.types.EvalRunSaveRequest::persistence(mut self, value: impl Into<Persistence>) -> types.EvalRunSaveRequest
 fn ish.types.EvalRunSaveRequest::run_id(mut self, value: impl Into<String>) -> types.EvalRunSaveRequest
 fn ish.types.EvalRunSaveResponse::new() -> types.EvalRunSaveResponse
 fn ish.types.EvalRunSaveResponse::run_id(mut self, value: impl Into<String>) -> types.EvalRunSaveResponse
@@ -9581,6 +9652,7 @@ fn ish.types.TransactionalSideEffectRunRequest::idempotency_key(mut self, value:
 fn ish.types.TransactionalSideEffectRunRequest::intent_id(mut self, value: impl Into<String>) -> types.TransactionalSideEffectRunRequest
 fn ish.types.TransactionalSideEffectRunRequest::new() -> types.TransactionalSideEffectRunRequest
 fn ish.types.TransactionalSideEffectRunRequest::status_lookup(mut self, function: impl Fn(Map<String, Json>, Cancellation) -> Result<impl Serialize + 'static, Error> + Send + Sync + 'static) -> types.TransactionalSideEffectRunRequest
+fn ish.types.TransactionalSideEffectRunRequest::status_lookup_async(mut self, function: impl Fn(Map<String, Json>, Cancellation) -> impl std::future::Future<Output = Result<R, Error>> + Send + 'static + Send + Sync + 'static) -> types.TransactionalSideEffectRunRequest
 fn ish.types.TransactionalSideEffectRunRequest::step_id(mut self, value: impl Into<String>) -> types.TransactionalSideEffectRunRequest
 fn ish.types.TransactionalSideEffectRunRequest::tool_name(mut self, value: impl Into<String>) -> types.TransactionalSideEffectRunRequest
 fn ish.types.UnaryOperator::as_str(&self) -> &str
@@ -9685,6 +9757,7 @@ fn ish.types.WorkflowGraphAddNodeRequest::name(mut self, value: impl Into<String
 fn ish.types.WorkflowGraphAddNodeRequest::new() -> types.WorkflowGraphAddNodeRequest
 fn ish.types.WorkflowGraphAddNodeRequest::output_key(mut self, value: impl Into<String>) -> types.WorkflowGraphAddNodeRequest
 fn ish.types.WorkflowGraphAddNodeRequest::requires_approval(mut self, value: impl Into<bool>) -> types.WorkflowGraphAddNodeRequest
+fn ish.types.WorkflowGraphAddNodeResponse::handler(mut self, value: impl Into<String>) -> types.WorkflowGraphAddNodeResponse
 fn ish.types.WorkflowGraphAddNodeResponse::index(mut self, value: impl Into<i64>) -> types.WorkflowGraphAddNodeResponse
 fn ish.types.WorkflowGraphAddNodeResponse::new() -> types.WorkflowGraphAddNodeResponse
 fn ish.types.WorkflowGraphAddParallelRequest::new() -> types.WorkflowGraphAddParallelRequest
@@ -9707,6 +9780,7 @@ fn ish.types.WorkflowGraphCreateRequest::new() -> types.WorkflowGraphCreateReque
 fn ish.types.WorkflowGraphCreateResponse::new() -> types.WorkflowGraphCreateResponse
 fn ish.types.WorkflowGraphRunRequest::cancellation(mut self, value: impl Into<Cancellation>) -> types.WorkflowGraphRunRequest
 fn ish.types.WorkflowGraphRunRequest::fallback(mut self, function: impl Fn(Map<String, Json>, Cancellation) -> Result<impl Serialize + 'static, Error> + Send + Sync + 'static) -> types.WorkflowGraphRunRequest
+fn ish.types.WorkflowGraphRunRequest::fallback_async(mut self, function: impl Fn(Map<String, Json>, Cancellation) -> impl std::future::Future<Output = Result<R, Error>> + Send + 'static + Send + Sync + 'static) -> types.WorkflowGraphRunRequest
 fn ish.types.WorkflowGraphRunRequest::graph(mut self, value: impl Into<Graph>) -> types.WorkflowGraphRunRequest
 fn ish.types.WorkflowGraphRunRequest::initial_state(mut self, value: impl Into<Json>) -> types.WorkflowGraphRunRequest
 fn ish.types.WorkflowGraphRunRequest::new() -> types.WorkflowGraphRunRequest
@@ -10101,14 +10175,11 @@ impl ish.types.CatalogFormat: Default
 impl ish.types.CatalogKind: Default
 impl ish.types.ChatMessage: Default
 impl ish.types.CompareOperator: Default
-impl ish.types.Condition: Default
 impl ish.types.ConditionAll: Default
 impl ish.types.ConditionAny: Default
 impl ish.types.ConditionCompare: Default
-impl ish.types.ConditionNot: Default
 impl ish.types.ConditionOperator: Default
 impl ish.types.ConditionUnary: Default
-impl ish.types.ConditionalBranch: Default
 impl ish.types.ConditionalEdges: Default
 impl ish.types.ConnectionMode: Default
 impl ish.types.ContextAgentToolsRequest: Default
@@ -10954,7 +11025,6 @@ impl ish.types.StoragePut: Default
 impl ish.types.StoragePutIf: Default
 impl ish.types.StorageQuery: Default
 impl ish.types.StorageRecord: Default
-impl ish.types.StorageRequest: Default
 impl ish.types.StorageResultKind: Default
 impl ish.types.StorageScan: Default
 impl ish.types.StorageWorkflowAdapter: Default
@@ -11163,7 +11233,6 @@ struct ish.errors.DataPlanePolicyDetails
 struct ish.errors.DataPlanePolicyError
 struct ish.errors.DataPlanePolicyViolationDetails
 struct ish.errors.DataPlanePolicyViolationError
-struct ish.errors.Failure
 struct ish.errors.FeatureDisabledError
 struct ish.errors.FileNotFoundDetails
 struct ish.errors.FileNotFoundError

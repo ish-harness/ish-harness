@@ -44,7 +44,7 @@ BINDINGS = {
     "typescript": ("sdks/typescript/src/native.ts",),
     "go": ("sdks/go/internal/native/native.go",),
     "csharp": ("sdks/csharp/native/Native.g.cs",),
-    "java": ("sdks/java/src/main/java/io/github/ishharness/Native.java",),
+    "java": ("sdks/java/src/main/java/io/github/ishharness/internal/Native.java",),
     "rust": ("crates/ish-harness/src/runtime.rs",),
 }
 ENTRY = "ish_ffi_call"
@@ -64,6 +64,8 @@ def rust_spelled() -> dict[str, str]:
 
 def main() -> int:
     manifest = set(json.loads(MANIFEST.read_text(encoding="utf-8"))["operations"])
+    if not manifest:
+        raise ValueError("source ownership requires a nonempty operation manifest")
     described = json.loads(DESCRIPTION.read_text(encoding="utf-8"))["operations"]
     internal = {op for op, spec in described.items() if spec["internal"]}
     rust = rust_spelled()

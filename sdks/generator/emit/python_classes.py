@@ -13,7 +13,7 @@ import pprint
 from python_util import BANNER, docstring, ident
 
 BUILTIN_TYPES = frozenset({"list", "dict", "set", "tuple", "str", "int", "float", "bool", "bytes", "type"})
-HOST_ANNOTATIONS = {"cancellation": "Cancellation", "function": "Callable", "tools": "list[Tool]", "subagents": "list[Subagent]"}
+HOST_ANNOTATIONS = {"cancellation": "Cancellation", "function": "Callable", "functions_by_name": "dict[str, Callable]", "tools": "list[Tool]", "subagents": "list[Subagent]"}
 
 
 class ClassesMixin:
@@ -58,11 +58,13 @@ class ClassesMixin:
         """The keyword-only host options, then the `**options` of the request's optional members."""
         ordered = sorted(m["options"]["host"], key=lambda h: h["kind"] == "cancellation")  # the document lists the functions, then the cancellation
         host = [f"{ident(h['name'])}: {self.ann(h, True)} = None" for h in ordered]
-        rest = [f"**options: Unpack[types.{request}]"] if m["options"]["members"] else []
+        rest = [f"**options: Unpack[types.{self.options_name(request, m["options"]["names"])}]"] if m["options"]["members"] else []
         return (["*"] + host if host else []) + rest
 
     def signature(self, m: dict, name: str, is_async: bool, static: bool) -> str:
-        params = ([] if static else ["self"]) + self.positional(m) + self.named(m, m.get("request"))
+        positional = self.positional(m)
+        slash = ["/"] if positional else []  # positional-only: the design lists `/` after every positional parameter
+        params = ([] if static else ["self"]) + positional + slash + self.named(m, m.get("request"))
         return f"def {name}({', '.join(params)}) -> {self.return_ty(m)}"
 
     def return_ty(self, m: dict) -> str:
@@ -80,13 +82,17 @@ class ClassesMixin:
     def shape(self, c: dict, m: dict, static: bool) -> str:
         """The keyword arguments of `call`: what the kernel needs to build the request beyond the parameters."""
         call, rq = m["call"], m.get("request")
-        carried = [f'{json.dumps(x["key"])}: self._members.get({json.dumps(x["name"])})' for x in c.get("members", []) if (x.get("carried") or call["kind"] == "self_request") and self.has_key(rq, x["key"])]
-        renames = {x["name"]: x["key"] for x in m["options"]["members"] if x["name"] != x["key"]}
         handle_field = None if static else call.get("handle_field")
         fixed = call["fixed"] if "fixed" in call else {}
+        # The request of the call is one literal, written from the description: the members it carries, its options, its positional
+        # parameters, its constants and its own handle, each under its wire key (the description keeps those keys apart).
+        rows = ([f'({json.dumps(x["key"])}, self._members.get({json.dumps(x["member"])}))' for x in m["carried"]]
+                + [f'({json.dumps(x["key"])}, options.get({json.dumps(x["name"])}))' for x in m["options"]["members"]]
+                + [f'({json.dumps(p["key"])}, {ident(p["name"])})' for p in m["params"] if p["kind"] == "member"]
+                + [f"({json.dumps(k)}, {v!r})" for k, v in fixed.items()]
+                + ([] if handle_field is None else [f"({json.dumps(handle_field)}, self._handle())"]))
         # Every key of the shape is written for every call: the kernel reads `shape[key]` and supplies nothing.
-        parts = ["carried={" + ", ".join(carried) + "}", f"fixed={fixed!r}", f"renames={json.dumps(renames)}",
-                 f"handle_field={handle_field!r}", f"cancellable={bool(m['cancellable'])}"]
+        parts = [f"request=lambda: request_rows([{', '.join(rows)}])", f"allowed={tuple(m['options']['names'])!r}", f"cancellable={bool(m['cancellable'])}"]
         return "".join(", " + p for p in parts)
 
     def operation_call(self, c: dict, m: dict, static: bool, awaited: bool) -> str:
@@ -128,17 +134,20 @@ class ClassesMixin:
         host = "{" + ", ".join(f'{json.dumps(h["name"])}: {ident(h["name"])}' for h in entries) + "}"
         functions = {h["name"]: (h.get("handler") or h.get("reserved"), h["signature"]) for h in entries if h["kind"] == "function" and not h.get("stored")}
         stored = any(h.get("stored") for h in entries)
+        under = next((h["stored_under_response_member"] for h in entries if h.get("stored_under_response_member")), None)
         via = "store" if stored else "handlers" if kind in ("handlers", "operation") else {"callback": "callback", "graph_run": "graph"}[kind]
         tools = [h["name"] for h in entries if h["kind"] == "tools"]
         register = next((h["register_field"] for h in entries if h.get("register_field")), None)
+        register_omitted = any(h.get("register_omitted_when_given") for h in entries)
+        registers = next((h["registers"] for h in entries if h.get("registers")), None)
         owner_functions = bool(m.get("stored_functions")) and kind == "operation"
         if owner_functions:
             register = "registered_handlers"
         by = self.d["entries"][call["entry"].removeprefix("ish_ffi_")]["dispatch"]["by"] if kind == "callback" else None
         stored_member = next(h["stored_name_member"] for h in entries if h.get("stored_name_member")) if stored else None
         # Every key of a host call's shape is written, None or an empty table where the call has none: the kernel supplies nothing.
-        extra = [f"via={via!r}", f"functions={functions!r}", f"tools={(tools[0] if tools else None)!r}", f"register={register!r}", f"by={by!r}",
-                 f"graph={('graph_handle' if kind == 'graph_run' else None)!r}", f"owner_functions={owner_functions}", f"stored={stored_member!r}",
+        extra = [f"via={via!r}", f"functions={functions!r}", f"tools={(tools[0] if tools else None)!r}", f"registers={((registers['op'], registers['kind']) if registers else None)!r}", f"register={register!r}", f"register_omitted={register_omitted}", f"by={by!r}",
+                 f"graph={('graph_handle' if kind == 'graph_run' else None)!r}", f"owner_functions={owner_functions}", f"stored={stored_member!r}", f"stored_under={under!r}",
                  f"completion={(call['completion_entry'] if kind == 'graph_run' else None)!r}"]
         target = call["entry"] if kind in ("callback", "graph_run") else call["op"]
         fn = "await call_host_async" if awaited else "call_host"
@@ -172,12 +181,6 @@ class ClassesMixin:
         return (f"    def {ident(p['name'])}(self) -> {text}:\n        \"\"\"The `{p['field']}` Rust answered when it created the handle.\"\"\"\n"
                 f"        return created_response(self).{field}\n")
 
-    def shadowed_py(self, c: dict, p: dict) -> str:
-        member = next(m for m in c["members"] if m["name"] == p["name"])
-        return (f"    @property\n    def {ident(p['name'])}(self) -> {self.ann(member, True)}:\n"
-                f"        \"\"\"The `{p['name']}` member: the value given, else the one Rust resolved when it created the handle.\"\"\"\n"
-                f"        return resolved_member(self, {json.dumps(p['name'])})\n")
-
     # ---- classes ----
     def class_init(self, c: dict) -> str:
         """`Cls(positional, **options)`: the value is its members; Rust is not called (rule 19)."""
@@ -192,11 +195,11 @@ class ClassesMixin:
             given = [f'{json.dumps(m["name"])}: {ident(m["name"])}' for m in members if not m.get("host")]
             return f"    def __init__({', '.join(params + loose)}) -> None:\n        self._members: dict[str, Any] = {{{', '.join(given)}}}\n"
         if options and request:
-            params.append(f"**options: Unpack[types.{request}]")
+            params += (["/"] if len(params) > 1 else []) + [f"**options: Unpack[types.{self.options_name(request, [m["name"] for m in members if not m.get("positional")])}]"]
         given = [f'{json.dumps(m["name"])}: {ident(m["name"])}' for m in positional] + (["**options"] if options and request else [])
         # `**options` is already this call's own dict: the members of a value are the keywords it was given, as they are.
         built, typed = ("options", "Any") if given == ["**options"] else ("{" + ", ".join(given) + "}", "dict[str, Any]")
-        store = "        self._functions: dict[str, Any] = {}\n" if any(p.get("stored") for m in c["methods"] for p in m["params"]) else ""
+        store = "        self._functions: dict[str, Any] = {}\n" if any(p.get("stored") or p.get("registers") for m in c["methods"] for p in m["params"]) else ""
         return f"    def __init__({', '.join(params)}) -> None:\n        self._members: {typed} = {built}\n{store}"
 
     def open_method(self, c: dict) -> str:
@@ -204,13 +207,12 @@ class ClassesMixin:
         kind = creator["kind"]
         renames = {m["name"]: m["key"] for m in c.get("members", []) if m.get("key") and m["name"] != m["key"]}
         if kind == "operation":
-            shadowed = {p["name"]: ident(self.member(creator["response"], p["field"])["name"]) for p in c.get("shadowed_properties", [])}
             functions = tuple(m["name"] for m in c.get("members", []) if m.get("host") and m["host"]["kind"] == "function")
             alternatives = {a["when_member"]: {"entry": a["completion_entry"], "response": "types." + a["response"], "closed": a["close_notice"]}
                             for a in creator.get("alternatives", [])}
             alt = "{" + ", ".join(f"{k!r}: {{'entry': {v['entry']!r}, 'response': {v['response']}, 'closed': {v['closed']!r}}}" for k, v in alternatives.items()) + "}"
             return (f"\n    def _open(self) -> None:\n        open_operation(self, {json.dumps(creator['op'])}, self._members, types.{creator['response']}, "
-                    f"{renames!r}, {shadowed!r}, {functions!r}, {alt})\n")
+                    f"{renames!r}, {functions!r}, {alt})\n")
         if kind == "borrowed":
             return f"\n    def _handle(self) -> str:\n        return self._members[{json.dumps(creator['member'])}]._handle()\n"
         if kind == "entry":
@@ -224,19 +226,19 @@ class ClassesMixin:
     def class_py(self, c: dict) -> str:
         n = c["name"]
         static = c["kind"] == "static"
-        owns = c["kind"] == "handle" or (c.get("creator") or {}).get("kind") == "borrowed"
+        owns = c["kind"] == "handle" or ((c.get("creator") or {}).get("kind") == "borrowed" and bool(c.get("close")))
         head = f"\n\nclass {n}{'(Object)' if owns else ''}:\n" + docstring(c["doc"] or f"The {n} class.", "    ")
         parts = []
         if not static:
             parts.append(self.class_init(c))
-        if owns:
+        if owns or (c.get("creator") or {}).get("kind") == "borrowed":
             parts.append(self.open_method(c))
         if owns and c.get("close"):
             parts.append("    def close(self) -> None:\n        \"\"\"Releases the Rust handle, when there is one. Idempotent; a later call fails with Rust's `handle_closed` error.\"\"\"\n        Object.close(self)\n")
         elif c.get("close"):
-            parts.append("    def close(self) -> None:\n        \"\"\"Releases nothing: this class holds no Rust handle.\"\"\"\n        return None\n")
+            parts.append("    def close(self) -> None:\n        \"\"\"Releases nothing: this class holds no Rust handle.\"\"\"\n        return None\n\n    async def close_async(self) -> None:\n        \"\"\"The async version of `close`.\"\"\"\n        return None\n")
         parts += [self.property_py(c, p) for p in c.get("properties", [])]
-        parts += [self.shadowed_py(c, p) for p in c.get("shadowed_properties", [])]
+        parts += [self.property_py(c, p) for p in c.get("shadowed_properties", [])]
         # A method named like a builtin type (`list`) is defined after every other member of the class: an annotation `list[...]` below
         # its definition would name the method for the type checkers.
         methods = sorted(c["methods"], key=lambda m: ident(m["name"]) in BUILTIN_TYPES)
@@ -259,7 +261,7 @@ class ClassesMixin:
         classes = self.facade_classes()
         head = ("# ruff: noqa\nfrom __future__ import annotations\n\nfrom typing import TYPE_CHECKING, Any, Callable\n\n"
                 "from . import types\n"
-                "from ._kernel import Cancellation, Object, adopt_object, call, call_async, call_host, call_host_async, created_response, filled_member, in_thread, open_entry, open_operation, resolved_member\n\n"
+                "from ._kernel import Cancellation, Object, adopt_object, request_rows, call, call_async, call_host, call_host_async, created_response, filled_member, in_thread, open_entry, open_operation\n\n"
                 f"if TYPE_CHECKING:\n    from typing_extensions import Unpack\n\n    from .values import {self.value_names()}\n")
         return head + "".join(self.class_py(c) for c in sorted(classes, key=lambda c: c["name"]))
 
@@ -286,6 +288,13 @@ class ClassesMixin:
             out += [self.field_line(m, agent) for m in members]
             wire = ", ".join(f"({json.dumps(ident(m['name']))}, {json.dumps(m['key'])})" for m in members if not m.get("host") and m.get("key"))
             out.append(f"    _WIRE: ClassVar[tuple[tuple[str, str], ...]] = ({wire}{',' if wire else ''})\n")
+            if agent:
+                # Every Agent member and every other option of a run (history, approved_actions, ...: not Agent members) goes to Rust under its wire key.
+                members_by_name = {ident(m["name"]) for m in members if not m.get("host") and m.get("key")}
+                keys = [(ident(m["name"]), m["key"]) for m in members if not m.get("host") and m.get("key")]
+                keys += [(ident(o["name"]), o["key"]) for o in next(x for x in c["methods"] if x["name"] == "run")["options"]["members"]
+                         if not o.get("host") and ident(o["name"]) not in members_by_name]
+                out.append(f"    _OPTIONS: ClassVar[tuple[tuple[str, str], ...]] = ({', '.join(f'({json.dumps(n)}, {json.dumps(k)})' for n, k in keys)},)\n")
             if not agent:
                 out.append("    is_async: ClassVar[bool] = False\n")
         else:
@@ -300,8 +309,9 @@ class ClassesMixin:
             name = m["name"]
             first = [f"{ident(p['name'])}: {self.ann(p)}" for p in m["params"]]
             cancel = ["*", "cancellation: Cancellation | None = None"] if m["options"]["host"] else []
-            kwargs = [f"**overrides: Unpack[types.{m['request']}]"] if m["options"]["members"] else []
-            sig = ", ".join(["self"] + first + cancel + kwargs)
+            kwargs = [f"**overrides: Unpack[types.{self.options_name(m['request'], m['options']['names'])}]"] if m["options"]["members"] else []
+            slash = ["/"] if first else []
+            sig = ", ".join(["self"] + first + slash + cancel + kwargs)
             ret = self.return_ty(m)
             doc = m.get("doc") or f"Calls `{name}`."
             if name == "validate":

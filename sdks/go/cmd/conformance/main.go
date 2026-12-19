@@ -201,6 +201,7 @@ type agentCallbackState struct {
 	toolError             error
 	hostModelRequests     []map[string]any
 	hostSubagents         []AgentSubagent
+	subagentDefinitions   []types.SubagentDefinition
 	hostSubagentResults   map[string]any
 	streamSummary         []any
 	streamedContent       *string
@@ -553,6 +554,7 @@ func callAgentSDK(
 	req := AgentRunRequest{
 		Tools:                agentTools,
 		Subagents:            state.hostSubagents,
+		SubagentDefinitions:  state.subagentDefinitions,
 		AdditionalProperties: cloneMap(reqMap),
 	}
 	if effort, ok := req.AdditionalProperties["reasoning_effort"].(string); ok {
@@ -680,103 +682,24 @@ func normalizeProviderEntry(provider any, mockURL string) map[string]any {
 	return obj
 }
 
-func buildSubagentsJSON(testCase map[string]any, mockURL string) []any {
-	kind := asString(testCase["kind"])
-	switch kind {
-	case "portable_subagent", "portable_subagent_tool_allowlist", "portable_subagent_defaults":
-		childModel := map[string]any{
-			"provider": "openai_chat",
-			"name":     "child-test-model",
-			"base_url": mockURL,
-			"api_key":  "conformance-test-key",
-		}
-		if extra := asMap(testCase["child_model_options"]); extra != nil {
-			for k, v := range extra {
-				childModel[k] = cloneValue(v)
-			}
-		}
-		var childTools any = []any{}
-		if v, exists := testCase["child_tool_names"]; exists && v != nil {
-			childTools = cloneValue(v)
-		}
-		return []any{
-			map[string]any{
-				"name":          "reviewer",
-				"description":   "Review source evidence",
-				"instructions":  "Review the source evidence.",
-				"model":         childModel,
-				"tools":         childTools,
-				"return_direct": true,
-			},
-		}
-	case "portable_subagent_nested", "portable_subagent_depth":
-		verifier := map[string]any{
-			"name":         "verifier",
-			"description":  "Verify invoice records",
-			"instructions": "Verify invoice records.",
-			"model": map[string]any{
-				"provider": "openai_chat",
-				"name":     "grandchild-test-model",
-				"base_url": mockURL,
-				"api_key":  "conformance-test-key",
-			},
-			"tools":         []any{},
-			"return_direct": true,
-		}
-		if v, exists := testCase["verifier_max_depth"]; exists && v != nil {
-			verifier["max_depth"] = v
-		}
-		if v, exists := testCase["verifier_pass_by_reference"]; exists && v != nil {
-			verifier["pass_by_reference"] = v
-		}
-		if kind == "portable_subagent_depth" {
-			audModel := asString(testCase["auditor_model"])
-			if audModel == "" {
-				audModel = "auditor-test-model"
-			}
-			verifier["subagents"] = []any{
-				map[string]any{
-					"name":         "auditor",
-					"description":  "Audit invoice records",
-					"instructions": "Audit invoice records.",
-					"model": map[string]any{
-						"provider": "openai_chat",
-						"name":     audModel,
-						"base_url": mockURL,
-						"api_key":  "conformance-test-key",
-					},
-					"tools":         []any{},
-					"return_direct": true,
-				},
-			}
-		}
-		reviewer := map[string]any{
-			"name":         "reviewer",
-			"description":  "Review source evidence",
-			"instructions": "Review source evidence.",
-			"model": map[string]any{
-				"provider": "openai_chat",
-				"name":     "child-test-model",
-				"base_url": mockURL,
-				"api_key":  "conformance-test-key",
-			},
-			"tools":         []any{},
-			"return_direct": true,
-			"subagents":     []any{verifier},
-		}
-		if v, exists := testCase["reviewer_max_depth"]; exists && v != nil {
-			reviewer["max_depth"] = v
-		}
-		if v, exists := testCase["reviewer_pass_by_reference"]; exists && v != nil {
-			reviewer["pass_by_reference"] = v
-		}
-		return []any{reviewer}
-	default:
-		return []any{}
+// buildSubagentDefinitions builds the case's `subagent_definitions` (the one source of the children Rust runs itself) as typed SubagentDefinition values, with the mock model's address filled in.
+func buildSubagentDefinitions(testCase map[string]any, mockURL string) []types.SubagentDefinition {
+	definitions, ok := testCase["subagent_definitions"].([]any)
+	if !ok {
+		return nil
 	}
+	encoded, err := json.Marshal(definitions)
+	if err != nil {
+		return nil
+	}
+	var out []types.SubagentDefinition
+	if err := decodeJSON(strings.ReplaceAll(string(encoded), "$env:ISH_CONFORMANCE_MOCK_URL", mockURL), &out); err != nil {
+		return nil
+	}
+	return out
 }
 
-// sequenceRef resolves operation_sequence placeholders: "$ref:key.path" is an earlier step's
+// Resolves operation_sequence placeholders: "$ref:key.path" is an earlier step's
 // answer, "$case:field/suffix" a case field and "$env:NAME/suffix" an environment variable.
 func sequenceRef(value any, results map[string]any, testCase map[string]any) any {
 	switch typed := value.(type) {
@@ -848,7 +771,7 @@ func openSequenceFleet(client *IshClient, spec map[string]any) (*ish.Fleet, map[
 				return nil, errors.New("subagent failed")
 			}
 		}
-		fleet.Subagents = append(fleet.Subagents, ish.Subagent{Name: new(name), Run: run})
+		fleet.Subagents = append(fleet.Subagents, ish.Subagent{Name: name, Run: run})
 	}
 	handle, err := fleet.FleetHandle()
 	if err != nil {
@@ -906,7 +829,14 @@ func runOperationSequence(client *IshClient, testCase map[string]any) (any, erro
 		if flag, isBool := expect.(bool); isBool && !flag {
 			expect = nil
 		}
-		value, err := invoke(client, operation, payload)
+		var value any
+		var err error
+		if raw, _ := step["raw"].(bool); raw {
+			// One operation as the wire has it: the payload goes to Rust as written, below the typed request.
+			value, err = rawCall(operation, payload)
+		} else {
+			value, err = invoke(client, operation, payload)
+		}
 		var answer any = value
 		switch {
 		case err != nil && expect == nil:
@@ -1765,11 +1695,10 @@ func runCase() (_ map[string]any, closeErr error) {
 		}
 	}
 
-	rustSubagents := buildSubagentsJSON(testCase, mockURL)
+	rustSubagents := buildSubagentDefinitions(testCase, mockURL)
 	promptSubagents := make([][2]string, 0, len(rustSubagents)+1)
 	for _, item := range rustSubagents {
-		m := asMap(item)
-		promptSubagents = append(promptSubagents, [2]string{asString(m["name"]), asString(m["description"])})
+		promptSubagents = append(promptSubagents, [2]string{item.Name, item.Description})
 	}
 	if kind == "host_subagent_callback" {
 		promptSubagents = append(promptSubagents, [2]string{"reviewer", "Review source evidence"})
@@ -1852,9 +1781,6 @@ func runCase() (_ map[string]any, closeErr error) {
 	} else if checkpointHandle != "" {
 		agentReq["persistence_handle"] = checkpointHandle
 	}
-	if len(rustSubagents) > 0 {
-		agentReq["subagents"] = rustSubagents
-	}
 	if kind == "artifact_barrier" || kind == "artifact_barrier_complete" {
 		agentReq["artifact_barrier"] = true
 		agentReq["expected_artifacts"] = []any{testCase["artifact_path"]}
@@ -1865,6 +1791,7 @@ func runCase() (_ map[string]any, closeErr error) {
 	hasLifecycle := kind == "model_lifecycle" || kind == "tool_lifecycle" || kind == "before_model_failure" || kind == "provider_failure"
 
 	state := newAgentCallbackState(client, kind, toolFlags)
+	state.subagentDefinitions = rustSubagents
 	state.configureHostSubagents(kind, client, agentReq["model"])
 	agentTools := make([]AgentTool, 0, len(configuredSpecs))
 	for _, sp := range configuredSpecs {
@@ -2342,23 +2269,23 @@ func runCase() (_ map[string]any, closeErr error) {
 						return nil, err
 					}
 					// The resume claims have no Persistence method: they run as operations on the store's handle.
-					approvalClaimed, err := callOn[types.PersistenceSnapshotClaimResumeResponse]("persistence.snapshot.claim_resume", agentTraceHandle, types.PersistenceSnapshotClaimResumeRequest{SnapshotID: "connector-cas", ExpectedRevision: new(1), ClaimToken: "connector-owner"})
+					approvalClaimed, err := callOn[types.PersistenceSnapshotClaimResumeResponse]("persistence.snapshot.claim_resume", agentTraceHandle, types.PersistenceSnapshotClaimResumeRequest{SnapshotID: "connector-cas", ExpectedRevision: 1, ClaimToken: "connector-owner"})
 					if err != nil {
 						return nil, err
 					}
-					first, err := callOn[types.PersistenceSnapshotSaveClaimedResponse]("persistence.snapshot.save_claimed", agentTraceHandle, types.PersistenceSnapshotSaveClaimedRequest{SnapshotID: "connector-cas", ExpectedRevision: new(1), ClaimToken: "connector-owner", Payload: new(any(map[string]any{"value": 2})), UpdatedAt: new(updatedAt)})
+					first, err := callOn[types.PersistenceSnapshotSaveClaimedResponse]("persistence.snapshot.save_claimed", agentTraceHandle, types.PersistenceSnapshotSaveClaimedRequest{SnapshotID: "connector-cas", ExpectedRevision: 1, ClaimToken: "connector-owner", Payload: new(any(map[string]any{"value": 2})), UpdatedAt: new(updatedAt)})
 					if err != nil {
 						return nil, err
 					}
-					stale, err := callOn[types.PersistenceSnapshotSaveClaimedResponse]("persistence.snapshot.save_claimed", agentTraceHandle, types.PersistenceSnapshotSaveClaimedRequest{SnapshotID: "connector-cas", ExpectedRevision: new(1), ClaimToken: "stale-owner", Payload: new(any(map[string]any{"value": 3})), UpdatedAt: new(staleAt)})
+					stale, err := callOn[types.PersistenceSnapshotSaveClaimedResponse]("persistence.snapshot.save_claimed", agentTraceHandle, types.PersistenceSnapshotSaveClaimedRequest{SnapshotID: "connector-cas", ExpectedRevision: 1, ClaimToken: "stale-owner", Payload: new(any(map[string]any{"value": 3})), UpdatedAt: new(staleAt)})
 					if err != nil {
 						return nil, err
 					}
-					approvalDuplicate, err := callOn[types.PersistenceSnapshotClaimResumeResponse]("persistence.snapshot.claim_resume", agentTraceHandle, types.PersistenceSnapshotClaimResumeRequest{SnapshotID: "connector-cas", ExpectedRevision: new(2), ClaimToken: "approval-duplicate"})
+					approvalDuplicate, err := callOn[types.PersistenceSnapshotClaimResumeResponse]("persistence.snapshot.claim_resume", agentTraceHandle, types.PersistenceSnapshotClaimResumeRequest{SnapshotID: "connector-cas", ExpectedRevision: 2, ClaimToken: "approval-duplicate"})
 					if err != nil {
 						return nil, err
 					}
-					approvalFinished, err := callOn[types.PersistenceSnapshotFinishResumeResponse]("persistence.snapshot.finish_resume", agentTraceHandle, types.PersistenceSnapshotFinishResumeRequest{SnapshotID: "connector-cas", ClaimToken: "connector-owner", Status: new(types.ResumeFinishStatusCompleted)})
+					approvalFinished, err := callOn[types.PersistenceSnapshotFinishResumeResponse]("persistence.snapshot.finish_resume", agentTraceHandle, types.PersistenceSnapshotFinishResumeRequest{SnapshotID: "connector-cas", ClaimToken: "connector-owner", Status: types.ResumeFinishStatusCompleted})
 					if err != nil {
 						return nil, err
 					}

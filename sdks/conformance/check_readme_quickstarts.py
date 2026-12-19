@@ -20,7 +20,7 @@ Documents: the root README, ``sdks/README.md``, every ``sdks/*/README.md`` and `
      Rust        ``cargo clippy -D warnings`` (each block is an example of the ``ish-harness`` crate)
      C           ``cc -Wall -Wextra -Werror``
    A block is a whole program or a fragment; a fragment defines the context it needs, except the names the checker
-   supplies: Go ``client`` (an ``ish.IshClient``), C# ``ish`` (a ``IshClient``) and ``request`` (an ``AgentRunRequest``).
+   supplies: Go ``agent`` (an ``ish.Agent``), C# ``agent`` (an ``Agent``) and ``request`` (an ``AgentRunRequest``).
    A shell block that runs SDK code (``python -c "..."``) is checked as a Python block.
    ``--blocks-only`` runs layer 3 alone, ``--lang python`` (or ts, go, csharp, java, rust, c) narrows it.
 """
@@ -113,7 +113,8 @@ STDLIB = {
 PLACEHOLDERS = {"my_model", "my_tool", "ReviewAsync"}
 DECLARATION = {
     "go": r"(?:\bfunc\s+(?:\([^)]*\)\s*)?|\btype\s+|\bvar\s+|\bconst\s+)(\w+)|(\w+(?:\s*,\s*\w+)*)\s*:?=(?!=)",
-    "csharp": r"\b(?:class|record|struct|interface|enum|var|void|async\s+\w+)\s+(\w+)|\b\w+(?:<[^>]*>)?\??\s+(\w+)\s*(?:=|;|\))",
+    # a method or local function the snippet declares: a modifier, a return type, the name and `(` (`static Task<object> LookupPrice(`)
+    "csharp": r"\b(?:static|public|private|internal|async)\s+(?:[\w.]+(?:<[^>]*>)?\??(?:\[\])?\s+)+(\w+)\s*\(|\b(?:class|record|struct|interface|enum|var|void|async\s+\w+)\s+(\w+)|\b\w+(?:<[^>]*>)?\??\s+(\w+)\s*(?:=|;|\))",
     "java": r"\b(?:class|record|interface|enum|var|void)\s+(\w+)|\b\w+(?:<[^>]*>)?\s+(\w+)\s*(?:=|;|\)|:)",
     "python": r"\bdef\s+(\w+)\s*\(([^)]*)\)|\b(?:def|class)\s+(\w+)|^\s*(\w+(?:\s*,\s*\w+)*)\s*=(?!=)|\bfor\s+(\w+)|\bas\s+(\w+)|\bimport\s+(\w+)",
     "typescript": r"\b(?:const|let|var|function|class|interface|type)\s+(\w+)|\b(\w+)\s*=>|\(\s*(\w+)\s*(?::|\))",
@@ -752,7 +753,7 @@ def go_source(code: str) -> tuple[str, str]:
         imports = "import (\n" + "".join(f'\t"{name}"\n' for name in names) + ")" if names else ""
     body = body.strip()
     if not re.match(r"(func|type|var|const)\b", body):
-        params = "client ish.IshClient" if re.search(r"\bclient\b", body) and not re.search(r"\bclient\s*(?:,\s*\w+\s*)?:?=", body) else ""
+        params = "agent ish.Agent" if re.search(r"\bagent\b", body) and not re.search(r"\bagent\s*(?:,\s*\w+\s*)?:?=", body) else ""
         body = f"func readmeFragment({params}) {{\n{body}\n}}"
     return "readme", f"package readme\n\n{imports}\n\n{body}\n"
 
@@ -787,8 +788,8 @@ def csharp_source(index: int, code: str) -> str:
         usings.append(lines.pop(0))
     body = "\n".join(lines)
     context = ""
-    if re.search(r"\bish\b", body) and not re.search(r"\b(?:var|IshClient)\s+(?:ish\b)", body):
-        context += "        using var ish = IshClient.Open(new ClientOptions());\n"
+    if re.search(r"\bagent\b", body) and not re.search(r"\b(?:var|Agent)\s+agent\b", body):
+        context += "        var agent = new Agent { Model = \"openai:gpt-4o\" };\n"
     if re.search(r"\brequest\b", body) and not re.search(r"\b(?:var|AgentRunRequest)\s+request\b", body):
         context += "        var request = new AgentRunRequest { UserPrompt = \"go\" };\n"
     header = ["using System;", "using System.Threading;", "using System.Threading.Tasks;", "using Ish.Harness;"]
@@ -975,12 +976,17 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     snippets = {name: snippet_for(name) for name in
                 ("Rust", "Python", "TypeScript", "Go", "C#", "Java")}
-    require(snippets["Rust"], ("use ish_harness::{AgentHandlers, AgentRunRequest, ClientOptions, Error, IshClient, ModelConfig}", "IshClient::open(ClientOptions::default())", "ModelConfig::from_name(", "client.agent_run(request, AgentHandlers::default(), None)"), "Rust")
-    require(snippets["Python"], ("from ish import AgentHandlers, AgentRunRequest, ClientOptions, IshClient", 'ModelConfig.from_name(', "IshClient.open_async(ClientOptions())", "await client.agent_run_async(request, AgentHandlers())"), "Python")
-    require(snippets["TypeScript"], ('import { AgentHandlers, IshClient, ModelConfig } from "ish-harness"', "IshClient.open(", "ModelConfig.fromName(", "system_prompt:", "await client.agentRunAsync("), "TypeScript")
-    require(snippets["Go"], ("ish.NewIshClient(", "ish.ModelConfig{}.FromName(", "client.AgentRun(ish.AgentRunRequest{", "SystemPrompt:", "UserPrompt:", "ish.AgentHandlers{}, nil)"), "Go")
-    require(snippets["C#"], ("IshClient.Open(new ClientOptions())", "ModelConfig.FromName(", "client.AgentRun(new AgentRunRequest", "SystemPrompt ="), "C#")
-    require(snippets["Java"], ("IshClient.open(new ClientOptions())", "ModelConfig.fromName(", "ish.agentRun(request, new AgentHandlers(), null)", "io.github.ishharness.AgentHandlers"), "Java")
+    # 0.2.0 has no client: the quickstart builds an `Agent` from its members and runs it (design: simple-agent-api.md). Each SDK's
+    # quickstart keeps its own spelling of exactly that: the import, the construction with the same model string, and `run`.
+    require(snippets["Rust"], ("use ish_harness::Agent;", "Agent::new()", '.model("openai:gpt-4o")', ".run("), "Rust")
+    require(snippets["Python"], ("from ish import Agent", "Agent(", 'model="openai:gpt-4o"', ".run("), "Python")
+    require(snippets["TypeScript"], ('import { Agent } from "ish-harness"', "new Agent(", 'model: "openai:gpt-4o"', ".run("), "TypeScript")
+    require(snippets["Go"], ("ish.Agent{", 'Model: "openai:gpt-4o"', ".Run("), "Go")
+    require(snippets["C#"], ("new Agent", 'Model = "openai:gpt-4o"', ".Run("), "C#")
+    require(snippets["Java"], ("new Agent()", '.withModel("openai:gpt-4o")', ".run("), "Java")
+    for language, text in snippets.items():
+        if re.search(r"\bIshClient\b|\bClientOptions\b|\bAgentHandlers\b", text):
+            raise ValueError(f"README {language} quickstart names the removed client or handler table")
     compile_rust_quickstart(snippets["Rust"])
     compile(snippets["Python"], "README Python quickstart", "exec")
     compile_typescript_quickstart(snippets["TypeScript"])
@@ -989,12 +995,12 @@ def main(argv: list[str] | None = None) -> int:
     compile_java_quickstart(snippets["Java"])
 
     source_expectations = {
-        "sdks/csharp/ish/Agent.g.cs": ("public AgentRunResponse AgentRun(AgentRunRequest request, AgentHandlers handlers", "AgentStreamAsync("),
-        "sdks/java/src/main/java/io/github/ishharness/IshClient.java": ("public final class IshClient", "public AgentRunResponse agentRun(", "public AgentStream agentStream("),
-        "sdks/go/ish/agent.go": ("func (c IshClient) AgentRun(request AgentRunRequest, handlers AgentHandlers, cancellation *Cancellation)", "func (c IshClient) AgentStream("),
-        "sdks/go/ish/client.go": ("func NewIshClient(options ClientOptions)",),
-        "sdks/typescript/src/client.ts": ("export class IshClient", "async agentRunAsync(", "agentStream("),
-        "sdks/python/src/ish/client.py": ("class IshClient:", "async def agent_run_async(", "def agent_stream("),
+        "crates/ish-harness/src/agent.rs": ("pub struct Agent", "pub fn run(&self, prompt: impl Into<String>)", "pub fn stream(&self, prompt: impl Into<String>)"),
+        "sdks/csharp/ish/Agent.g.cs": ("public sealed class Agent", "public AgentRunResponse Run(string prompt", "RunAsync(string prompt", "public AgentStream Stream(string prompt"),
+        "sdks/java/src/main/java/io/github/ishharness/Agent.java": ("public final class Agent", "public AgentRunResponse run(String prompt)", "runAsync(String prompt)", "public AgentStream stream(String prompt)"),
+        "sdks/go/ish/agent.go": ("type Agent struct", "func (a Agent) Run(prompt string)", "func (a Agent) RunAsync(prompt string)", "func (a Agent) Stream(prompt string)"),
+        "sdks/typescript/src/classes.ts": ("export class Agent", "run(prompt: string", "async runAsync(prompt: string", "stream(prompt: string"),
+        "sdks/python/src/ish/values.py": ("class Agent:", "def run(self, prompt: str", "async def run_async(self, prompt: str", "def stream(self, prompt: str"),
     }
     for relative, symbols in source_expectations.items():
         source = (ROOT / relative).read_text()

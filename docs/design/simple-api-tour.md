@@ -575,13 +575,13 @@ func main() {
 
 	// ---- 2. The agent: one value; objects and strings are members -----------------------
 	context, memory, plan, events := &ish.Context{}, &ish.Memory{}, &ish.Plan{}, &ish.EventBus{}
-	sandbox := &ish.Sandbox{RootDir: "./work"}
+	sandbox := &ish.Sandbox{RootDir: new("./work")}
 	persistence := &ish.Persistence{Path: "ish.db"}
 
 	agent := ish.Agent{
-		Name:         "assistant",
+		Name:         new("assistant"),
 		Model:        "openai:gpt-4o",
-		Instructions: "You are a helpful assistant.",
+		Instructions: new("You are a helpful assistant."),
 		Tools:        []ish.Tool{weather, page},
 		Subagents: []ish.Subagent{
 			{Name: "researcher", Description: "Researches a topic.", Run: research},
@@ -605,10 +605,10 @@ func main() {
 
 	render(must(agent.RunAsync("Fetch https://example.com and summarise it.").Wait()).Content)
 
-	precise := ish.Agent{ModelConfig: &ish.ModelConfig{Provider: ish.ProviderKindOpenaiResponses, Name: "gpt-5", Timeout: new(180.0)}}
+	precise := ish.Agent{ModelConfig: &ish.ModelConfig{Provider: new(ish.ProviderKindOpenaiResponses), Name: new("gpt-5"), Timeout: new(180.0)}}
 	_ = precise
 	render(must(ish.Model{Model: "openai:gpt-4o"}.Generate("Say hello.")))
-	render(must(ish.RemoteAgent{URL: "https://agents.example.com/a2a"}.Run("Summarise today's tickets.")))
+	render(must(ish.RemoteAgent{URL: new("https://agents.example.com/a2a")}.Run("Summarise today's tickets.")))
 
 	// ---- 3. State the agent reads and writes --------------------------------------------
 	must(context.Set("plan", map[string]any{"steps": 3}))
@@ -649,7 +649,7 @@ func main() {
 	render(must(ish.CodeEvaluator.Eval("2 + 2")))
 
 	// ---- 6. Workflows, jobs and durable state --------------------------------------------
-	graph := &ish.Graph{Entry: "plan"}
+	graph := &ish.Graph{Entry: new("plan")}
 	must(graph.AddNode("plan", planStep))
 	must(graph.AddNodeWith("book", planStep, types.WorkflowGraphAddNodeRequest{RequiresApproval: true}))
 	must(graph.AddEdge("plan", "book"))
@@ -675,18 +675,18 @@ func main() {
 	mailbox := &ish.Mailbox{}
 	must(mailbox.Send("jobs", map[string]any{"id": 1}))
 	render(must(mailbox.Pop()))
-	durable := &ish.Mailbox{Path: "./mailbox.db"}
+	durable := &ish.Mailbox{Path: new("./mailbox.db")}
 	must(durable.Send("jobs", map[string]any{"id": 2}))
 	render(must(durable.Pop()))
 	router := &ish.A2aRouter{}
 	must(router.RegisterEndpoint("planner"))
 	planner := ish.Tool{Name: "planner", Description: "Plans a trip.", Run: func(map[string]any, *ish.Cancellation) (any, error) { return "planned", nil }}
-	render(must(router.Send(types.A2aMessageInput{Sender: "me", Recipient: "planner", Action: "plan", Payload: map[string]any{}},
+	render(must(router.Send(types.A2aMessageInput{Sender: "me", Recipient: "planner", Action: new("plan"), Payload: map[string]any{}},
 		[]ish.Tool{planner})))
 	render(must((&ish.AcpServer{}).ServeRpc(`{"jsonrpc": "2.0", "id": 1, "method": "initialize"}`, []ish.Tool{weather})))
 	render(must((&ish.McpServer{ServerName: "weather"}).ServeStdio([]ish.Tool{weather})))
-	render(must((&ish.McpClient{Command: "npx -y mcp-server-time"}).Tools()))
-	render(must(ish.AguiEvent{EventType: "token", Data: map[string]any{"text": "Hi"}}.Sse()))
+	render(must((&ish.McpClient{Command: new("npx -y mcp-server-time")}).Tools()))
+	render(must(ish.AguiEvent{EventType: new(types.AguiEventTypeToken), Data: map[string]any{"text": "Hi"}}.Sse()))
 	render(must((&ish.AguiStream{}).Emit("token")))
 	render(must(ish.Trace.Parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")))
 
@@ -1269,7 +1269,7 @@ async fn main() -> Result<(), Error> {
     render(agent.run_with("And tomorrow?", AgentRunRequest::new().history(&result.history))?.content);
 
     let cancellation = Cancellation::new();
-    let mut stream: AgentStream = agent.stream_with("Plan a trip to Oslo.", AgentRunRequest::new().cancellation(&cancellation))?;
+    let stream: AgentStream = agent.stream_with("Plan a trip to Oslo.", AgentRunRequest::new().cancellation(&cancellation))?;
     while let Some(event) = stream.next()? {
         let event: StreamEvent = event;
         render(event.event_type);

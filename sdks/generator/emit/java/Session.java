@@ -141,7 +141,7 @@ final class Session implements Native.Sink {
   }
 
   private void serve(long id, String name, String arguments) {
-    Cancellation cancel = new Cancellation(Ish.library(), callToken, !allowAsync);
+    Cancellation cancel = new Cancellation(callToken, !allowAsync);
     pending.put(id, cancel);
     try {
       answer(id, route(name).serve(name, Wire.parse(arguments), cancel, id), cancel);

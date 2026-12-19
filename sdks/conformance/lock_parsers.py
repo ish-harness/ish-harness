@@ -160,7 +160,7 @@ def ts_params(text: str) -> list:
 
 
 def parse_typescript(sdk: str, line: str) -> Decl:
-    rest = line[len("index: "):]
+    rest = line.split(": ", 1)[1]  # `index: ...` or `index.types: ...` (a declaration of the `types` / `errors` namespace)
     d = Decl(sdk, line)
     m = re.match(r"^export (?:declare )?(?:abstract )?(class|interface|type|function|const|enum|namespace) (\w+)(.*)$", rest)
     if m:
@@ -230,6 +230,9 @@ def go_params(text: str) -> list:
 
 def parse_go(sdk: str, line: str) -> Decl:
     d = Decl(sdk, line)
+    # 0.2.0 has three public packages: `ish` (the classes), `ish/types` (every request, response and enum) and `ish/errors`; a name is
+    # one name whichever package declares it (the `ish` package aliases the top-level types), so the models read them as one.
+    line = re.sub(r"^(\w+ (?:\(\*?)?)(?:types|errors)\.", r"\1ish.", line)
     m = re.match(r"^(?:func|type|field|method|embedded|const|var) (\w+)\.", line)
     if m and m.group(1) != "ish":
         d.kind = "?"  # a second public Go package
@@ -282,7 +285,7 @@ def brace_params(text: str) -> list:
     for p in split_top(text):
         p = re.sub(r"^(?:final |params |this |ref |out |in |scoped )+", "", p.strip())
         optional = "=" in p
-        m = re.match(r"^(.*\S)\s+(\w+)$", p.split("=")[0].strip())
+        m = re.match(r"^(.*\S)\s+@?(\w+)$", p.split("=")[0].strip())  # C# escapes a keyword-named parameter: `@case` is `case`
         if m:
             out.append(Param(m.group(2), m.group(1), optional or m.group(1).endswith("...")))
     return out
@@ -371,6 +374,19 @@ def load_decls(locks: Path) -> dict[str, list[Decl]]:
     for d in out["python"]:
         if d.kind == "skip" and d.ret == "__all__" and d.name not in declared:
             d.kind = "?"
+    # A Python enum is a `Literal[...]` alias (`name A2aDispatchStatus = Literal['dispatched', ...]`): the type, and one constant per value.
+    expanded: list[Decl] = []
+    for d in out["python"]:
+        values = re.findall(r"'([^']*)'|\"([^\"]*)\"", d.ret) if d.kind == "const" and not d.owner and d.ret.startswith("Literal[") else None
+        if values is None:
+            if d.kind == "const" and not d.owner and re.match(r"^[A-Z][a-z0-9]\w*$", d.name) and d.raw.split(": ", 1)[1].startswith("name "):
+                d.kind, d.type_kind = "type", "alias"  # a CamelCase module name is a type alias (a union, a functional TypedDict), a constant is UPPER_CASE
+            expanded.append(d)
+            continue
+        d.kind, d.type_kind, d.ret = "type", "enum", ""
+        expanded.append(d)
+        expanded += [Decl("python", d.raw, owner=d.name, name=a or b, kind="const") for a, b in values]
+    out["python"] = expanded
     return out
 
 

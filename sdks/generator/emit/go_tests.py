@@ -55,7 +55,8 @@ import (
 	"strings"
 	"testing"
 
-	"{MODULE}/internal/core"
+	"github.com/ish-harness/ish-harness/sdks/go/internal/core"
+	"github.com/ish-harness/ish-harness/sdks/go/internal/native"
 	"{MODULE}/ish"
 	isherrors "{MODULE}/ish/errors"
 	"{MODULE}/ish/types"
@@ -109,6 +110,20 @@ func TestACodeOutsideTheCatalogueIsTheCataloguesMalformedEnvelope(t *testing.T) 
 		if !errors.As(raised, &native) || native.Code() == nil || *native.Code() != "envelope_malformed" {{
 			t.Fatalf("code %v raised %T %v, want envelope_malformed", code, raised, raised)
 		}}
+	}}
+}}
+
+// TestLoaderNulByteWorksBeforeLibraryLoads verifies the loader renders nul_byte locally without a loaded library.
+func TestLoaderNulByteWorksBeforeLibraryLoads(t *testing.T) {{
+	const wantMessage = {json.dumps(self.d["errors"]["host"]["nul_byte"]["message"])}
+	_, failure := native.Locate("bad\\x00path")
+	if failure == nil || failure.Code != "nul_byte" {{
+		t.Fatalf("Locate with NUL = %v, want nul_byte", failure)
+	}}
+	raised := core.LoaderHostError(failure)
+	var typed *isherrors.NativeCallError
+	if !errors.As(raised, &typed) || typed.Code() == nil || *typed.Code() != "nul_byte" || typed.Message() != wantMessage {{
+		t.Fatalf("LoaderHostError(nul_byte) = %T (%v), want NativeCallError with code nul_byte and message %q", raised, raised, wantMessage)
 	}}
 }}
 ''')

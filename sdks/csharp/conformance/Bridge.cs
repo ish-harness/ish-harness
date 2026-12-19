@@ -98,7 +98,7 @@ internal static class Bridge
     public static Owned Create(string operation, JsonNode? request, string label = "object", string field = "handle")
     {
         var answer = Call(operation, request ?? new JsonObject());
-        return new Owned(Js.Str(Js.At(answer, field)) ?? throw new IshException($"{operation} answered no {field}"), label);
+        return new Owned(Js.Str(Js.At(answer, field)) ?? throw new IshException($"{operation} answered no {field}", null, null, null), label);
     }
 
     private static Dictionary<string, Route> Routes(IReadOnlyDictionary<string, ToolHandler>? table) =>

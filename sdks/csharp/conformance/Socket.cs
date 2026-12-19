@@ -41,7 +41,7 @@ internal static partial class Runner
                     return Js.El(
                         Js.Obj(("approval_required", Js.Obj(("reason", "needs review"), ("action", Js.Obj(("tool", "t")))))));
                 case "fail":
-                    throw new IshException("run failed");
+                    throw new IshException("run failed", null, null, null);
                 case "slow":
                     {
                         var deadline = Stopwatch.StartNew();
@@ -53,7 +53,7 @@ internal static partial class Runner
                         {
                             lock (host.Gate) host.Cancelled.Add(Js.Str(Js.At(args, "request_id")) ?? "");
                         }
-                        throw new IshException("cancelled");
+                        throw new IshException("cancelled", null, null, null);
                     }
                 case var prompt:
                     return Js.El(Js.Obj(("echo", prompt)));
@@ -78,7 +78,7 @@ internal static partial class Runner
                 {
                     return Js.Obj(("events", Js.Arr(Js.Obj(("n", 1)))), ("done", false));
                 }
-                throw new IshException("producer failed");
+                throw new IshException("producer failed", null, null, null);
             }
         });
         handlers["stream_close"] = Host.ToolHandlerOf((_name, args) =>

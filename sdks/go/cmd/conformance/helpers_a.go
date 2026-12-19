@@ -159,7 +159,7 @@ func a_hostPrimitives(request map[string]any, handlers *a_handlers, tool, subage
 				return invalid(err)
 			}
 			if asMap(descriptor)["operation"] == nil {
-				typed.Run, typed.IsAsync = tool.bound(deref(typed.Name)), tool.async
+				typed.Run, typed.IsAsync = tool.bound(typed.Name), tool.async
 			}
 			handlers.Tools = append(handlers.Tools, typed)
 		}
@@ -172,7 +172,7 @@ func a_hostPrimitives(request map[string]any, handlers *a_handlers, tool, subage
 			if err != nil {
 				return invalid(err)
 			}
-			typed.Run, typed.IsAsync = tool.bound(deref(typed.Name)), tool.async
+			typed.Run, typed.IsAsync = tool.bound(typed.Name), tool.async
 			handlers.Workflows = append(handlers.Workflows, typed)
 		}
 	}
@@ -183,7 +183,7 @@ func a_hostPrimitives(request map[string]any, handlers *a_handlers, tool, subage
 			if err != nil {
 				return invalid(err)
 			}
-			typed.Run, typed.IsAsync = subagent.bound(deref(typed.Name)), subagent.async
+			typed.Run, typed.IsAsync = subagent.bound(typed.Name), subagent.async
 			handlers.Subagents = append(handlers.Subagents, typed)
 		}
 	}

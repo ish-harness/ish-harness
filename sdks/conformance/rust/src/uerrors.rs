@@ -2,13 +2,13 @@
 //! returns the `<kind>_results` value of its case kind. They drive Rust through the SDK's agent calls
 //! with a scripted host model and host tool, so they need no mock server.
 
-use crate::host::{self, tool_handler};
-use ish_harness::conformance::{AgentHandlers, DurableWorkflow, StreamHandler, ToolHandler};
+use crate::host;
+use crate::host::{AgentHandlers, StreamHandler, ToolHandler};
 use ish_harness::errors::{ApprovalRequiredDetails, ApprovalRequiredError, Error};
 use ish_harness::Cancellation;
 use parking_lot::Mutex;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -99,19 +99,17 @@ fn call(op: &str, payload: Value) -> Value {
 
 /// The typed details of a raised ApprovalRequired error as the probes compare them across SDKs.
 fn approval_details(error: Option<&Error>) -> Value {
-    let details = error
-        .and_then(|error| match error {
-            Error::ApprovalRequired(approval) => Some(approval.details.clone()),
-            _ => None,
-        });
+    let details = error.and_then(|error| match error {
+        Error::ApprovalRequired(approval) => Some(approval.details.clone()),
+        _ => None,
+    });
     let Some(details) = details else {
         return Value::Null;
     };
-    let action = &details.action;
     json!({
         "reason": details.reason,
         "snapshot_id_present": !details.snapshot_id.is_empty(),
-        "action": if action.name.is_empty() && action.id.is_none() { Value::Null } else { json!({"name": action.name, "id": action.id, "arguments": action.arguments}) },
+        "action": details.action.as_ref().map_or(Value::Null, |action| json!({"name": action.name, "id": action.id, "arguments": action.arguments})),
     })
 }
 
@@ -188,7 +186,7 @@ pub fn host_failure_codes() -> Value {
     ];
     let mut results = serde_json::Map::new();
     for (name, via, code, message) in scenarios {
-        let failure = move || Error::new(message, code, None, None);
+        let failure = move || Error::new(message, code, serde_json::Map::new(), None);
         let probe = Probe::new(
             tool_call_script("lookup"),
             Box::new(move |_, _| Err(failure())),
@@ -274,7 +272,7 @@ pub fn stream_pull() -> Value {
                 .pop_front()
                 .unwrap_or_else(|| json!({"content": "done"})))
         }));
-        ish_harness::conformance::agent_stream(host::agent_request(request)?, handlers, None, false)
+        host::open_stream(request, handlers, None)
     };
     let probe = Probe::new(
         tool_call_script("lookup"),
@@ -321,10 +319,10 @@ pub fn stream_pull() -> Value {
     let lazy = stream_request(&lazy_probe).expect("open the agent stream");
     std::thread::sleep(Duration::from_millis(100));
     let model_calls_before_result = lazy_probe.model_calls.load(Ordering::SeqCst);
+    // result() before the end fails with stream_not_finished (it never returns an empty value) and does not start the run.
     let result_before_pull = match lazy.result() {
-        Err(_) => Value::Null,
-        Ok(response) if host::to_json(&response).ok() == host::to_json(ish_harness::types::AgentRunResponse::default()).ok() => Value::Null,
-        _ => json!("unexpected"),
+        Err(error) => json!(error.code()),
+        Ok(_) => json!("unexpected"),
     };
     std::thread::sleep(Duration::from_millis(200));
     let model_calls_after_result_before_pull = lazy_probe.model_calls.load(Ordering::SeqCst);
@@ -360,7 +358,7 @@ pub fn cancel_code() -> Value {
                     return Err(Error::new(
                         "operation cancelled",
                         Some("stream_cancelled"),
-                        None,
+                        serde_json::Map::new(),
                         None,
                     ));
                 }
@@ -409,13 +407,11 @@ pub fn cancel_code() -> Value {
 /// `workflow_pending_raise`: a durable step needing approval, by default and with
 /// `raise_on_pending_approval`.
 pub fn workflow_pending_raise() -> Value {
-    let created = call("persistence.create", json!({"mode": "Memory"}));
+    let created = call("persistence.create", json!({"mode": "memory"}));
     let handle = created["data"]["handle"]
         .as_str()
         .unwrap_or_default()
         .to_string();
-    let workflow =
-        DurableWorkflow::borrow(handle.clone());
     let run_sequence = |workflow_id: &str, raise: bool| -> Value {
         let request = json!({
             "workflow_id": workflow_id, "initial_state": {"n": 0},
@@ -424,16 +420,12 @@ pub fn workflow_pending_raise() -> Value {
                       "edges": {"gate": ["END"]}},
             "raise_on_pending_approval": raise,
         });
-        let outcome = host::typed(request).and_then(|request| {
-            workflow
-                .run_graph(
-                    request,
-                    BTreeMap::new(),
-                    Some(tool_handler(|_name, input| Ok(input.clone()))),
-                    None,
-                )
-                .and_then(host::to_json)
-        });
+        let outcome = crate::wf::run_graph(
+            &handle,
+            &request,
+            crate::wf::Handlers::Steps(crate::wf::step(|_name, input| Ok(input.clone()))),
+            None,
+        );
         host::envelope(outcome)
     };
     let default = run_sequence("u_errors_pending_default", false);
@@ -453,7 +445,8 @@ pub fn workflow_pending_raise() -> Value {
 /// token its `cancellation_token` member names (the typed request carries the raw token id).
 pub fn event_bus_wait() -> Value {
     let bus = call("events.create", json!({}))["data"]["handle"].clone();
-    let subscription = call("events.subscribe", json!({"handle": bus}))["data"]["subscription"]
+    let subscription = call("events.subscribe", json!({"handle": bus, "pattern": "n"}))["data"]
+        ["subscription"]
         .as_str()
         .map(str::to_string);
     let cancel = Cancellation::new();
@@ -462,12 +455,13 @@ pub fn event_bus_wait() -> Value {
         std::thread::sleep(Duration::from_millis(100));
         trigger.cancel();
     });
-    let polled = ish_harness::conformance::attach_event_bus(bus.as_str().unwrap_or_default()).poll_with(
-        subscription.unwrap_or_default(),
-        ish_harness::types::EventsPollRequest::new()
-            .wait_ms(10_000)
-            .cancellation(cancel.clone()),
-    );
+    let polled = ish_harness::conformance::attach_event_bus(bus.as_str().unwrap_or_default())
+        .poll_with(
+            subscription.unwrap_or_default(),
+            ish_harness::types::EventsPollRequest::new()
+                .wait_ms(10_000)
+                .cancellation(cancel.clone()),
+        );
     let _ = canceller.join();
     call("handle.close", json!({"handle": bus}));
     json!({"code": polled.err().and_then(|error| error.code().map(str::to_string))})
@@ -495,7 +489,7 @@ pub fn cancellation_wait(test_case: &Value) -> Value {
                 trigger.cancel();
             })
         });
-        let decided = ish_harness::conformance::wait_milliseconds(timeout);
+        let decided = host::wait_milliseconds(timeout);
         let outcome = match cancellation.wait(timeout) {
             Ok(cancelled) => {
                 json!({"cancelled": cancelled, "waited": decided.map(|ms| ms > 0).unwrap_or(false), "code": null, "message": null})
@@ -535,8 +529,9 @@ pub fn json_numbers(test_case: &Value) -> Value {
         test_case["numbers"]["fraction"].clone(),
     );
     let bus = call("events.create", json!({}))["data"]["handle"].clone();
-    let subscription =
-        call("events.subscribe", json!({"handle": bus}))["data"]["subscription"].clone();
+    let subscription = call("events.subscribe", json!({"handle": bus, "pattern": "n"}))["data"]
+        ["subscription"]
+        .clone();
     call(
         "events.publish",
         json!({"handle": bus, "topic": "n", "payload": members}),
@@ -568,7 +563,8 @@ pub fn json_numbers(test_case: &Value) -> Value {
     if let Some(typed_integers) = test_case["numbers"]["typed_integers"].as_object() {
         for (name, text) in typed_integers {
             let worker_id = text.as_str().unwrap_or_default().parse::<i64>().unwrap();
-            let resp = host::call("runner.options.validate", json!({"worker_id": worker_id})).unwrap();
+            let resp =
+                host::call("runner.options.validate", json!({"worker_id": worker_id})).unwrap();
             typed_round_trip.insert(
                 name.clone(),
                 Value::String(resp["worker_id"].as_i64().unwrap().to_string()),
@@ -624,6 +620,7 @@ pub fn wire_contract() -> Value {
         json!({"handle": handle, "message": message}),
     )
     .unwrap_or_default();
+    // Rust fills message_id and timestamp (the append succeeds); a message without sender or recipient is refused.
     let no_id = attempt(
         "a2a.message.append",
         json!({"handle": handle, "message": without("message_id")}),
@@ -632,12 +629,20 @@ pub fn wire_contract() -> Value {
         "a2a.message.append",
         json!({"handle": handle, "message": without("timestamp")}),
     );
+    let no_sender = attempt(
+        "a2a.message.append",
+        json!({"handle": handle, "message": without("sender")}),
+    );
+    let no_recipient = attempt(
+        "a2a.message.append",
+        json!({"handle": handle, "message": without("recipient")}),
+    );
     let history = attempt("a2a.history", json!({"handle": handle})).unwrap_or_default();
     let unknown = attempt("a2a.history", json!({"handle": "no-such-handle"}));
     let _ = attempt("handle.close", json!({"handle": handle}));
     let entries = history["messages"].as_array().cloned().unwrap_or_default();
-    let run = ish_harness::conformance::agent_run(
-        host::agent_request(json!({"user_prompt": "go"})).expect("request"),
+    let run: ish_harness::AgentRunResponse = host::from_json(host::run_agent(
+        json!({"user_prompt": "go"}),
         AgentHandlers {
             model: Some(host::model_handler(|_| {
                 Ok(json!({"content": "done", "prompt_tokens": 5, "completion_tokens": 2, "reasoning_tokens": 3}))
@@ -645,21 +650,27 @@ pub fn wire_contract() -> Value {
             ..Default::default()
         },
         None,
-        false,
     )
-    .expect("typed run");
+    .expect("typed run"))
+    .expect("typed response");
     let paused = ApprovalRequiredError::new(
         "Approval required: sign-off",
         ApprovalRequiredDetails {
             reason: "sign-off".into(),
-            action: ish_harness::types::ToolInvocation::new()
-                .name("ship")
-                .arguments(json!({"x": 1}).as_object().cloned().unwrap_or_default())
-                .id("c1"),
+            action: Some(
+                ish_harness::types::ToolInvocation::new()
+                    .name("ship")
+                    .arguments(json!({"x": 1}).as_object().cloned().unwrap_or_default())
+                    .id("c1"),
+            ),
             ..Default::default()
         },
     );
-    let action = paused.details.action.clone();
+    let action = paused
+        .details
+        .action
+        .clone()
+        .expect("the action the error was built with");
     let approves = host::call(
         "approval.actions.validate",
         json!({"approved_actions": [action.clone()]}),
@@ -671,9 +682,10 @@ pub fn wire_contract() -> Value {
         "approval_action": {"name": action.name, "id": action.id, "arguments": action.arguments, "approves": approves},
         "appended": appended["appended"],
         "refused": {
-            "without_message_id": or_not_refused(no_id),
-            "without_timestamp": or_not_refused(no_timestamp),
+            "without_sender": or_not_refused(no_sender),
+            "without_recipient": or_not_refused(no_recipient),
         },
+        "filled": {"without_message_id": no_id.is_ok(), "without_timestamp": no_timestamp.is_ok()},
         "history_count": entries.len(),
         "history_ids_are_text": entries.iter().all(|entry| entry["message_id"].as_str().is_some_and(|id| !id.is_empty())),
         "unknown_handle": or_not_refused(unknown),

@@ -4,8 +4,7 @@
 //! `<kind>_results` value of its case kind. They drive Rust through the same C entry point every
 //! SDK uses, with a scripted host model, host tools and host policy, so they need no mock server.
 
-use crate::host::{self, tool_handler};
-use ish_harness::conformance::{AgentHandlers, HostTool, ToolHandler};
+use crate::host::{self, tool_handler, AgentHandlers, HostTool, ToolHandler};
 use ish_harness::errors::Error;
 use parking_lot::Mutex;
 use serde_json::{json, Value};
@@ -157,7 +156,7 @@ pub fn agent_workflows() -> Value {
 /// process stopped mid-resume) leaves a `running` claim, which `reconcile_resume` authorizes for a
 /// retry; a snapshot that does not exist is not reconciled.
 pub fn agent_resume_claim() -> Value {
-    let store = call("persistence.create", json!({"mode": "Memory"}))["data"]["handle"].clone();
+    let store = call("persistence.create", json!({"mode": "memory"}))["data"]["handle"].clone();
     call(
         "persistence.snapshot.save",
         json!({"handle": store, "snapshot_id": "snap_claim", "payload": {

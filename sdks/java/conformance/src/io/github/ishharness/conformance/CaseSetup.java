@@ -240,10 +240,9 @@ public final class CaseSetup {
       c.modelValue = m;
     }
 
-    // ContextStore setup (shared or implicit)
+    // ContextStore setup (shared or implicit); portable_subagent_* builds Context on Agent directly
     c.sharedContextHandle = null;
-    if (kind.equals("portable_subagent_nested") || kind.equals("portable_subagent_depth")
-        || kind.equals("context_result_publication") || kind.equals("implicit_context")) {
+    if (kind.equals("context_result_publication") || kind.equals("implicit_context")) {
       String h = handleOf(Host.invoke("context.create", obj()));
       c.ownedHandles.add(h);
       if (!kind.equals("implicit_context")) {
@@ -637,10 +636,10 @@ public final class CaseSetup {
       }
     }
 
-    c.rustSubagents = Probes.buildSubagentsJson(testCase, mockUrl);
+    c.rustSubagents = Probes.buildSubagents(testCase, mockUrl);
     c.promptSubagents = new ArrayList<>();
-    for (JsonNode s : c.rustSubagents) {
-      c.promptSubagents.add(new AbstractMap.SimpleEntry<>(str(idx(s, "name")), str(idx(s, "description"))));
+    for (SubagentDefinition s : c.rustSubagents) {
+      c.promptSubagents.add(new AbstractMap.SimpleEntry<>(s.getName() == null ? "" : s.getName(), s.getDescription() == null ? "" : s.getDescription()));
     }
     if (kind.equals("host_subagent_callback")) {
       c.promptSubagents.add(new AbstractMap.SimpleEntry<>("reviewer", "Review source evidence"));
@@ -709,9 +708,6 @@ public final class CaseSetup {
     String persistenceHandle = c.agentTraceHandle != null ? c.agentTraceHandle : c.checkpointHandle;
     if (persistenceHandle != null) {
       agentReq.put("persistence_handle", persistenceHandle);
-    }
-    if (!c.rustSubagents.isEmpty()) {
-      agentReq.set("subagents", arrOf(c.rustSubagents));
     }
     if (kind.equals("artifact_barrier") || kind.equals("artifact_barrier_complete")) {
       agentReq.put("artifact_barrier", true);
@@ -873,6 +869,8 @@ public final class CaseSetup {
         if (SimpleApi.hasDefinition(testCase)) {
           // The simple API: Agent(agent_definition).run(user_prompt) through the public surface, against the mock.
           res = SimpleApi.baseRun(testCase, c.modelValue);
+        } else if (!c.rustSubagents.isEmpty()) {
+          res = runWithSubagentDefinitions(c);
         } else {
           res = callAgent(runReq, false, c.hasPolicy, c.hasLifecycle, c.isHostModel, c.state);
         }
@@ -1190,6 +1188,60 @@ public final class CaseSetup {
 
   private static Probes.AgentCallbackState newState(String kind, ObjectNode toolFlags) {
     return new Probes.AgentCallbackState(kind, toolFlags);
+  }
+
+  /** Runs a `subagent_definitions` case through the public `Agent` with typed `SubagentDefinition` values. */
+  private static JsonNode runWithSubagentDefinitions(Ctx c) {
+    JsonNode testCase = c.testCase;
+    Agent agent = new Agent()
+        .withName(c.agentName)
+        .withModelConfig(c.modelValue)
+        .withInstructions(c.systemPrompt)
+        .withSubagentDefinitions(c.rustSubagents);
+    if (testCase.hasNonNull("max_turns")) {
+      agent.withMaxTurns(testCase.get("max_turns").asLong());
+    }
+    if (testCase.hasNonNull("max_depth")) {
+      agent.withMaxDepth(testCase.get("max_depth").asLong());
+    }
+    if (testCase.hasNonNull("pass_by_reference")) {
+      agent.withPassByReference(testCase.get("pass_by_reference").asBoolean());
+    }
+    if (testCase.hasNonNull("initial_source_data")) {
+      Map<String, String> sourceData = new java.util.LinkedHashMap<>();
+      testCase.get("initial_source_data").fields().forEachRemaining(entry -> sourceData.put(entry.getKey(), entry.getValue().asText()));
+      agent.withInitialSourceData(sourceData);
+    }
+    if (!c.configuredTools.isEmpty()) {
+      List<Tool> tools = new ArrayList<>();
+      for (JsonNode entry : c.configuredTools) {
+        String name = entry.path("name").asText();
+        String description = entry.path("description").asText("");
+        Object schema = Host.MAPPER.convertValue(entry.path("parameters"), Object.class);
+        tools.add(new Tool(name, description, "", (args, cancel) -> Probes.toolCall(c.state, name, args)).withSchema(schema));
+      }
+      agent.withTools(tools);
+    }
+    Context context = null;
+    if (c.kind.equals("portable_subagent_nested") || c.kind.equals("portable_subagent_depth")) {
+      context = new Context();
+      JsonNode initial = testCase.get("initial_source_data");
+      if (initial != null && initial.isObject()) {
+        for (Iterator<Map.Entry<String, JsonNode>> it = initial.fields(); it.hasNext();) {
+          Map.Entry<String, JsonNode> e = it.next();
+          context.set(e.getKey(), Host.MAPPER.convertValue(e.getValue(), Object.class));
+        }
+      }
+      agent.withContext(context);
+    }
+    String prompt = strOr(testCase.get("user_prompt"), "Return the expected response.");
+    try {
+      return Host.toJson(agent.run(prompt));
+    } finally {
+      if (context != null) {
+        context.close();
+      }
+    }
   }
 
   /** call_agent; an SDK error that escapes Probes still reaches the caller as the InvokeError Rust's Result carries. */

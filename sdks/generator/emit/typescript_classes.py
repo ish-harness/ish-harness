@@ -54,9 +54,18 @@ class ClassesMixin(AgentMixin):
         """One member's assignment into `request`: required ones always, optional ones when given."""
         value = self.convert(m, src, is_async)
         parent = m.get("wire_parent")
-        line = (f"((request[{lit(parent)}] ??= {{}}) as JsonObject)[{lit(m['key'])}] = {value};" if parent
+        line = (f"((request[{lit(parent)}] ??= {{}}) as JsonObject)[{lit(m['key'])}] = {value}; // disjoint: nested-parents" if parent
                 else self.set_request(m["key"], value))
         return f"{indent}{line}\n" if required else f"{indent}if ({src} !== undefined) {line}\n"
+
+    def assign_group(self, members: list[dict], root: str, is_async: bool) -> str:
+        """The optional members of `root` that need no conversion, set in one call (`setGiven`: the members that are given, by name and
+        wire key); the others one by one."""
+        plain = [o for o in members if not o.get("handle")]
+        rows = ", ".join(f"[{lit(o['name'])}, {lit(o['key'])}" + (f", {lit(o['wire_parent'])}" if o.get("wire_parent") else "") + "]" for o in plain)
+        out = f"    setGiven(request, {root}, [{rows}]);\n" if plain else ""
+        return out + "".join(self.assign_member(o, f"{root}?.{prop(o['name'])}" if root == "options" else f"{root}.{prop(o['name'])}", is_async, False)
+                             for o in members if o.get("handle"))
 
     def host_param_ty(self, p: dict) -> str:
         kind = p["kind"]
@@ -157,7 +166,7 @@ class ClassesMixin(AgentMixin):
         names = [n for n, c in self.d["classes"].items() if not c["internal"]]
         body = "".join(self.class_ts(self.d["classes"][n]) for n in self._ordered(names))
         head = (BANNER + "import {\n  CELL, Cancellation, DESCRIPTOR, HANDLE, HANDLERS, HANDLER, HANDLE_ASYNC, HandleCell, ModelChunks, Session, StreamPump, adopted, callEntry, callEntryAsync, callOp, callOpAsync,\n"
-                "  callWithHandlers, callWithHandlersAsync, construct, core, decodeShape, fireAndForget, filled, handleOf, itemsOf, layer, makeCall, namesOf, offload, openEnvelope, retain,\n"
+                "  callWithHandlers, callWithHandlersAsync, construct, core, decodeShape, fireAndForget, filled, handleOf, itemsOf, layer, pick, rejectUnknown, setGiven, setHandles, setHandlesAsync, makeCall, namesOf, offload, openEnvelope, retain,\n"
                 "  routed, routeOf, selectedRoute, spawn, tableRoute, tokenIdOf, withMember,\n"
                 '  type Call, type Handlers, type JsonObject, type Routable,\n} from "./runtime.js";\n'
                 'import { ToolHandler, StreamHandler, LifecycleHandler, ModelHandler, PolicyDecisionHandler, StorageHandler, StorageCloseHandler } from "./handlers.js";\n'
@@ -225,9 +234,8 @@ class ClassesMixin(AgentMixin):
         call = m["call"]
         out = ["    const request: JsonObject = {};\n"]
         if call["kind"] == "self_request":
-            for cm in c.get("members", []):
-                if not cm.get("host") and cm.get("key") and cm["name"] != call.get("prompt_key"):
-                    out.append(self.assign_member(cm, self.src(c, cm), is_async, False))
+            out.append(self.assign_group([cm for cm in c.get("members", []) if not cm.get("host") and cm.get("key") and cm["name"] != call.get("prompt_key")],
+                                         "this.m" if c["kind"] == "handle" else "this", is_async))
         if call.get("handle_field") and not m.get("static"):
             out.append(f"    request[{lit(call['handle_field'])}] = {self.self_handle(c, is_async)};\n")
         for key, value in (call.get("fixed") or {}).items():
@@ -235,17 +243,27 @@ class ClassesMixin(AgentMixin):
         for p in m["params"]:
             if p["kind"] == "member":
                 out.append(self.assign_member(p, self.ident(p["name"]), is_async, True))
-        for o in (m.get("options") or {}).get("members", []):
-            out.append(self.assign_member(o, f"options?.{prop(o['name'])}", is_async, False))
+        opts = m.get("options") or {}
+        allowed = [o["name"] for o in opts.get("host", [])] + [o["name"] for o in opts.get("members", [])]
+        if allowed:
+            out.append(f"    rejectUnknown(options, [{', '.join(lit(n) for n in allowed)}]);\n")
+        out.append(self.assign_group(opts.get("members", []), "options", is_async))
         out.append(self.carried_lines(c, m, is_async))
         return "".join(out)
 
     def carried_lines(self, c: dict, m: dict, is_async: bool) -> str:
+        """The members the class holds and the method does not take (the description's per-method `carried`): sent as the class has them."""
+        held = {cm["name"]: cm for cm in c.get("members", [])}
+        carried = [(held[x["member"]], x["key"]) for x in m.get("carried", [])]
+        root = "this.m" if c["kind"] == "handle" else "this"
         out = []
-        for cm in c.get("members", []):
-            if cm.get("carried") and not cm.get("host") and self.has_key(m.get("request"), cm["key"]):
+        plain = [(cm, key) for cm, key in carried if not cm.get("handle")]
+        if plain:
+            out.append(f"    setGiven(request, {root}, [{', '.join('[' + lit(cm['name']) + ', ' + lit(key) + ']' for cm, key in plain)}]);\n")
+        for cm, key in carried:
+            if cm.get("handle"):
                 src = self.src(c, cm)
-                out.append(f"    if (request[{lit(cm['key'])}] === undefined && {src} !== undefined) {self.set_request(cm['key'], self.convert(cm, src, is_async))}\n")
+                out.append(f"    if ({src} !== undefined) {self.set_request(key, self.convert(cm, src, is_async))}\n")
         return "".join(out)
 
     def cancellation_arg(self, m: dict) -> str:
@@ -279,10 +297,10 @@ class ClassesMixin(AgentMixin):
         bind = "" if ack else "const response = "
         stored = next((p for p in m["params"] if p["kind"] == "function" and p.get("stored")), None)
         if kind == "operation" and stored is not None:
-            key = self.ident(stored["stored_name_member"])
-            opts = "options?.handler ?? " if any(o["name"] == "handler" for o in m["options"]["members"]) else ""
-            return (head + f"    this.functions.set({opts}{key}, {self.ident(stored['name'])});\n"
-                    f"    {bind}{aw}callOp{suffix}({lit(call['op'])}, request, {cancel});\n" + self.result_tail(m))
+            # Rust names the handler (the node id, or the one given): the function is kept under the name it answers.
+            under = stored["stored_under_response_member"]
+            return (head + f"    const response = {aw}callOp{suffix}({lit(call['op'])}, request, {cancel}) as {{ {prop(under)}: string }};\n"
+                    f"    this.functions.set(response.{prop(under)}, {self.ident(stored['name'])});\n" + self.result_tail(m))
         if kind == "operation" and m.get("stored_functions"):
             handlers = f"this[HANDLERS]({'true' if is_async else 'false'}) as Handlers"
             return head + f"    {bind}{aw}callWithHandlers{suffix}({lit(call['op'])}, request, {handlers}, {cancel});\n" + self.result_tail(m)
@@ -309,9 +327,16 @@ class ClassesMixin(AgentMixin):
         aw = "await " if is_async else ""
         suffix = "Async" if is_async else ""
         call = m["call"]
-        entries, stores = [], []
+        entries, stores, prelude = [], [], ""
         for p, src in self.host_params(m):
-            if p["kind"] == "tools":
+            if p["kind"] == "tools" and p.get("registers"):
+                # Rust keeps the server's catalog: each tool is registered first and served under the handler name Rust answers (the server keeps the handler of the registration Rust says was added).
+                reg = p["registers"]
+                prelude += (f"    const registered: [string, ToolHandler][] = [];\n    for (const tool of {src}) {{\n"
+                            f"      const entry = {aw}callOp{suffix}({lit(reg['op'])}, {{ handle: request[\"handle\"], kind: {lit(reg['kind'])}, descriptor: tool[DESCRIPTOR](), has_handler: true }}, undefined) as {{ handler: string; added: boolean }};\n"
+                            f"      if (entry.added) this.served.set(entry.handler, tool[HANDLER]());\n      registered.push([entry.handler, this.served.get(entry.handler) as ToolHandler]);\n    }}\n")
+                entries.append("...registered")
+            elif p["kind"] == "tools":
                 entries.append(f"...{src}.map((tool): [string, ToolHandler] => [tool.name, tool[HANDLER]()])")
             elif p["kind"] == "function" and p.get("stored"):
                 stores.append((p, src))
@@ -321,11 +346,11 @@ class ClassesMixin(AgentMixin):
                 entries.append(f"[{lit(key)}, {wrapped}]" if p.get("required") else f"...({src} === undefined ? [] : [[{lit(key)}, {wrapped}]])")
         if stores:
             p, src = stores[0]
-            first = self.ident(p["stored_name_member"])
-            return head + f"    this.functions.set(options?.handler ?? ({first}), {src});\n" \
-                   + f"    {bind}{aw}callOp{suffix}({lit(call['op'])}, request, {cancel});\n" + self.result_tail(m)
+            under = p["stored_under_response_member"]
+            return (head + f"    const response = {aw}callOp{suffix}({lit(call['op'])}, request, {cancel}) as {{ {prop(under)}: string }};\n"
+                    f"    this.functions.set(response.{prop(under)}, {src});\n" + self.result_tail(m))
         table = "Object.fromEntries([" + ", ".join(entries) + "] as [string, ToolHandler | StorageHandler][])"
-        return (head + f"    const handlers = {table} as Handlers;\n"
+        return (head + prelude + f"    const handlers = {table} as Handlers;\n"
                 f"    {bind}{aw}callWithHandlers{suffix}({lit(call['op'])}, request, handlers, {cancel});\n" + self.result_tail(m))
 
     def completion(self, entry_name: str) -> str:
@@ -361,9 +386,13 @@ class ClassesMixin(AgentMixin):
         register = (fb_p or {}).get("register_field", "registered_handlers")
         gname = g["member"]
         prep = f"    const handlers = {self.ident(gname)}[HANDLERS]({'true' if is_async else 'false'}) as Handlers;\n"
-        if fallback:
+        if fallback and fb_p.get("register_omitted_when_given"):
+            # the description's flag: with the function given, the names are not sent (Rust serves the unnamed calls with it)
             prep += f"    const fallback = {fallback} === undefined ? undefined : {self.wrap_function(fb_p, fallback, is_async)};\n"
             prep += f"    if (fallback === undefined) request[{lit(register)}] = namesOf(handlers);\n"
+        elif fallback:
+            prep += f"    const fallback = {fallback} === undefined ? undefined : {self.wrap_function(fb_p, fallback, is_async)};\n"
+            prep += f"    request[{lit(register)}] = namesOf(handlers);\n"
         else:
             prep += f"    const fallback = undefined;\n    request[{lit(register)}] = namesOf(handlers);\n"
         return (head + prep + f"    {bind}{aw}callEntry{suffix}({lit(self.completion(call['entry']))}, request, handlers, fallback, {cancel});\n" + self.result_tail(m))
@@ -419,7 +448,7 @@ class ClassesMixin(AgentMixin):
         if rest:
             iface = (f"export interface {self.init_name(n)} {{\n" + "".join(doc(m.get("doc", ""), "  ") + f"  {prop(m['name'])}?: {self.member_ty(m)};\n" for m in rest) + "}\n\n")
             plist += f"{', ' if pos else ''}options?: {self.init_name(n)}"
-            stored = f"{stored}{', ' if stored else ''}...options"
+            stored = ", ".join([x for x in [stored] if x] + [f"{prop(m['name'])}: options?.[{lit(m['name'])}]" for m in rest])
         return iface, plist, "{ " + stored + " }" if stored else "{}"
 
     def members_type(self, c: dict) -> str:
@@ -428,11 +457,7 @@ class ClassesMixin(AgentMixin):
 
     def creator_request(self, c: dict, is_async: bool) -> str:
         lines = ["    const request: JsonObject = {};\n"]
-        for m in c.get("members", []):
-            if m.get("host") or m.get("carried_only"):
-                continue
-            src = f"this.m.{prop(m['name'])}"
-            lines.append(self.assign_member(m, src, is_async, False))
+        lines.append(self.assign_group([m for m in c.get("members", []) if not (m.get("host") or m.get("carried_only"))], "this.m", is_async))
         return "".join(lines)
 
     def create_methods(self, c: dict) -> str:
@@ -471,16 +496,20 @@ class ClassesMixin(AgentMixin):
         cr = c["creator"] or {"kind": "none"}
         iface, plist, stored = self.constructor_parts(c)
         borrowed = cr["kind"] == "borrowed"
-        props = c.get("properties", [])
+        props = c.get("properties", []) + c.get("shadowed_properties", [])  # a shadowed member is read only from the creator's answer (issues-checkers.md section 24)
         out = [iface]
         out.append(doc(c.get("doc", "")) + f"export class {n} {{\n")
         out.append("  \n  readonly [CELL]: HandleCell;\n")
         out.append(f"  private readonly m: {self.members_type(c)};\n")
         if cr["kind"] in ("operation", "entry") and c.get("constructible", True):
             out.append(f"  private created: {cr['response']} | undefined = undefined;\n")
+        if any(p.get("registers") for m in c["methods"] for p in m["params"]):
+            out.append("  private readonly served = new Map<string, ToolHandler>();\n")
         out.append("\n")
         if c.get("constructible", True):
-            out.append(f"  constructor({plist}) {{\n    this.m = {stored};\n    this[CELL] = new HandleCell({lit(n)}, () => this.create(), () => this.createAsync(), \"handle\");\n  }}\n\n")
+            known = ", ".join(lit(m["name"]) for m in c.get("members", []) if not m.get("positional"))
+            refuse = f"    rejectUnknown(options, [{known}]);\n" if known else ""
+            out.append(f"  constructor({plist}) {{\n{refuse}    this.m = {stored};\n    this[CELL] = new HandleCell({lit(n)}, () => this.create(), () => this.createAsync(), \"handle\");\n  }}\n\n")
         else:
             out.append(f"  private constructor() {{\n    this.m = {{}};\n    this[CELL] = new HandleCell({lit(n)}, undefined, undefined, \"handle\");\n  }}\n\n")
         if borrowed:

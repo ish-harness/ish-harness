@@ -397,9 +397,50 @@ internal static partial class Runner
                 ("process_sandbox_exit_zero", Js.Str(Js.At(procSbRes, "stdout")) == "sandbox-mode-parity-ok" && Js.I64(Js.At(procSbRes, "exit_code")) == 0L && Js.Bool(Js.At(procSbRes, "timed_out")) == false))));
     }
 
+    /// <summary>An McpServer given host tools through the SDK's public surface: Rust keeps the catalog, so the tools are listed and one is run.</summary>
+    private static JsonNode McpServerHostTools()
+    {
+        var tools = new List<Ish.Harness.Tool>
+        {
+            new Ish.Harness.Tool("add", "Add two integers.", "a: integer, b: integer",
+                (arguments, _) => (Js.I64(Js.At(arguments, "a")) ?? 0L) + (Js.I64(Js.At(arguments, "b")) ?? 0L)),
+            new Ish.Harness.Tool("echo", "Echo the text.", "text: string",
+                (arguments, _) => Js.Str(Js.At(arguments, "text")) ?? ""),
+        };
+        JsonNode? Node(object? value) => value is null ? null : JsonSerializer.SerializeToNode(value);
+        var listing = Js.Obj(("jsonrpc", "2.0"), ("id", 1), ("method", "tools/list"));
+        JsonNode? listed, called, again;
+        using (var server = new Ish.Harness.McpServer(serverName: "host-tools", serverVersion: "1.0.0"))
+        {
+            listed = Node(server.Handle(listing, tools));
+            called = Node(server.Handle(
+                Js.Obj(("jsonrpc", "2.0"), ("id", 2), ("method", "tools/call"),
+                    ("params", Js.Obj(("name", "add"), ("arguments", Js.Obj(("a", 40), ("b", 2)))))), tools));
+            again = Node(server.Handle(Js.Obj(("jsonrpc", "2.0"), ("id", 1), ("method", "tools/list")), tools));
+        }
+        JsonArray Field(JsonNode? response, string field)
+        {
+            var array = new JsonArray();
+            foreach (var t in Js.AsArray(Js.Get(response, "result", "tools")) ?? new JsonArray()) array.Add(Js.Clone(Js.At(t, field)));
+            return array;
+        }
+        var result = Js.Get(called, "result");
+        return Js.Obj(("mcp_server_host_tools", Js.Obj(
+            ("listed", Field(listed, "name")),
+            ("descriptions", Field(listed, "description")),
+            ("called", Js.Clone(Js.At(Js.At(Js.At(result, "content"), 0), "text"))),
+            ("call_is_error", Js.Clone(Js.At(result, "isError"))),
+            ("listed_after_second_call", Field(again, "name")))));
+    }
+
     private static void Phase3ProtocolAdapters(Ctx c)
     {
         c.ProtocolResults = null;
+        if (Js.Bool(Js.At(c.TestCase, "mcp_server_host_tools")) == true)
+        {
+            c.ProtocolResults = McpServerHostTools();
+            return;
+        }
         if (!(Js.Bool(Js.At(c.TestCase, "protocol_adapters")) ?? false)) return;
 
         var serverCfg = Js.Obj(

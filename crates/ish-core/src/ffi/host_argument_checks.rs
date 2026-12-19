@@ -59,8 +59,6 @@ const OPTION_KINDS: &[(&str, &[&str])] = &[
             "parameters",
         ],
     ),
-    // A client of an SDK that links the core in process (the Rust crate) has no native library to name: it takes no option.
-    ("linked_client", &[]),
 ];
 
 /// The model arguments given as wire values (a model name or configuration) and the host provider each is paired with.
@@ -145,8 +143,6 @@ const VALUE_RULES: &[(&str, Judge, &str, &str)] = &[
         "an ObjectTable",
     ),
     ("blob_table", Judge::HostType, "blob_table", "a BlobTable"),
-    // The client a facade or primitive was given (an `IshClient`); the host reports whether it is one.
-    ("client", Judge::HostType, "client", "an IshClient"),
     // What a host tool returned: any JSON value (null included); a function, handle or other host object
     // cannot be completed as a tool result.
     (
@@ -335,7 +331,7 @@ const STATE_RULES: &[StateRule] = &[
     },
 ];
 
-/// `host.state.require`: the host reports a state it found (a closed client, runner or stream, a handler or
+/// `host.state.require`: the host reports a state it found (a closed runner or stream, a handler or
 /// subagent that is not registered, a hook the host object does not implement, a stream that is not open) and
 /// Rust raises the error: the coded failure with Rust's text, the same in every SDK. The operation always
 /// fails; a pair Rust has no error for is `invalid_argument`.
@@ -439,13 +435,8 @@ fn run(op: &str, args: &Value) -> Result<Value, String> {
                     let mut names = allowed.to_vec();
                     names.sort_unstable();
                     return Err(super::invalid_argument(format!(
-                        "unknown option '{key}'; options are [{}]{}",
+                        "unknown option '{key}'; options are [{}]",
                         names.join(", "),
-                        if kind == "linked_client" {
-                            " (this SDK links the core in-process and loads no native library)"
-                        } else {
-                            ""
-                        }
                     )));
                 }
             }
@@ -558,40 +549,29 @@ mod tests {
             json!({"kind": "workflow", "options": ["name", "parameters"]})
         )
         .is_ok());
-        let error = call(
-            "host.options.validate",
-            json!({"kind": "linked_client", "options": ["native_library"]}),
-        )
-        .unwrap_err();
-        assert!(
-            error.contains("unknown option 'native_library'; options are []"),
-            "{error}"
-        );
-        assert!(error.contains("links the core in-process"), "{error}");
         for blank in ["", "   ", "\t\n"] {
             assert!(
                 call(
                     "host.options.validate",
-                    json!({"kind": "linked_client", "options": ["native_library"], "values": {"native_library": blank}})
+                    json!({"kind": "host_subagent", "options": ["return_direct", "bogus"], "values": {"bogus": blank}})
                 )
                 .is_ok(),
                 "{blank:?}"
             );
         }
-        assert!(call(
+        let error = call(
             "host.options.validate",
-            json!({"kind": "linked_client", "options": ["native_library"], "values": {"native_library": "/opt/libish_core.so"}})
+            json!({"kind": "linked_client", "options": []}),
         )
-        .is_err());
-        assert!(call(
-            "host.options.validate",
-            json!({"kind": "linked_client", "options": []})
-        )
-        .is_ok());
+        .unwrap_err();
+        assert!(
+            error.contains("does not know the options kind linked_client"),
+            "{error}"
+        );
     }
 
     #[test]
-    fn a_client_and_a_tool_result_are_judged_by_rust() {
+    fn a_tool_result_is_judged_by_rust_and_the_client_rule_is_gone() {
         let require = |rule: &str, kind: &str, matches: Option<bool>, name: Option<&str>| {
             let mut args = json!({"rule": rule, "kind": kind});
             if let Some(matches) = matches {
@@ -602,19 +582,10 @@ mod tests {
             }
             call("host.value.require", args)
         };
-        // client: the host reports whether the value is its client class.
-        assert!(require("client", "object", Some(true), None).is_ok());
-        assert!(require("client", "null", Some(false), None)
+        // The client rule is gone with the client: an unknown rule is refused.
+        assert!(require("client", "object", Some(true), None)
             .unwrap_err()
-            .contains("client is required"));
-        let error = require("client", "string", Some(false), None).unwrap_err();
-        assert!(
-            error.contains("client must be an IshClient, not string"),
-            "{error}"
-        );
-        assert!(require("client", "object", None, None)
-            .unwrap_err()
-            .contains("boolean matches"));
+            .contains("does not know the rule client"));
         // tool_result: every JSON value completes a tool call; a function or host object does not.
         for kind in ["null", "bool", "number", "string", "array", "object"] {
             assert!(
@@ -777,6 +748,10 @@ mod tests {
             (
                 json!({"subject": "nothing", "state": "closed"}),
                 "does not know the subject",
+            ),
+            (
+                json!({"subject": "client", "state": "closed"}),
+                "does not know the subject 'client'",
             ),
             (json!({"state": "closed"}), "requires subject"),
             (json!({"subject": "runner"}), "requires state"),

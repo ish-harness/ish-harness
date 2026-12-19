@@ -752,3 +752,230 @@ fn the_http_server_options_declare_the_defaults_server_validate_bind_does() {
         );
     }
 }
+
+#[test]
+fn an_absent_has_handler_is_not_false() {
+    let log = data("a2a.create", json!({}));
+    // false is the host saying it has no handler: refused. Absent says nothing: accepted.
+    let refused = call(
+        "a2a.endpoint.register",
+        json!({"handle": log["handle"], "name": "w", "has_handler": false}),
+    );
+    assert_eq!(refused["code"], "invalid_argument", "{refused}");
+    assert_eq!(
+        data(
+            "a2a.endpoint.register",
+            json!({"handle": log["handle"], "name": "w"})
+        )["registered"],
+        true
+    );
+    assert_eq!(
+        declared_default("a2a.endpoint.register", "has_handler"),
+        None
+    );
+}
+
+#[test]
+fn an_explicit_empty_default_scope_is_not_absent() {
+    let named = |args: Value| data("memory.create", args)["default_scope"].clone();
+    assert_eq!(named(json!({})), "agent");
+    assert_eq!(named(json!({"default_scope": ""})), "");
+    assert_eq!(
+        declared_default("memory.create", "default_scope"),
+        Some(json!("agent"))
+    );
+}
+
+/// A server that answers every request with a small 200 and then stops accepting.
+fn one_answer_server() -> String {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().take(8) {
+            let Ok(mut stream) = stream else { break };
+            let mut buffer = [0u8; 4096];
+            let _ = stream.read(&mut buffer);
+            let body = "{}";
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    format!("http://{address}")
+}
+
+/// An operation that blocks the calling thread must not start a runtime of its own: called from inside a running
+/// runtime (the Rust SDK under `#[tokio::main]`) that panics. Each of these runs from inside both runtime flavours.
+#[test]
+fn blocking_operations_work_from_inside_a_running_runtime() {
+    let base = one_answer_server();
+    let calls = |base: &str| -> Vec<(&'static str, Value)> {
+        vec![
+            (
+                "model.decide",
+                json!({
+                    "model": "m", "provider": "openai", "base_url": base, "api_key": "k",
+                    "text": "hi", "retry_attempts": 1,
+                    "questions": [{"type": "predicate", "name": "q", "instructions": "yes?"}],
+                }),
+            ),
+            (
+                "web.fetch_page",
+                json!({"url": format!("{base}/page"), "allow_private_hosts": true}),
+            ),
+            ("remote_agent.run", json!({"url": base, "prompt": "hi"})),
+        ]
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let sandbox = data("sandbox.create", json!({"root": dir.path()}));
+    let sandbox = sandbox["handle"].as_str().unwrap().to_string();
+    for multi in [false, true] {
+        let mut builder = if multi {
+            tokio::runtime::Builder::new_multi_thread()
+        } else {
+            tokio::runtime::Builder::new_current_thread()
+        };
+        let runtime = builder.enable_all().build().unwrap();
+        runtime.block_on(async {
+            let mut all = calls(&base);
+            all.push((
+                "sandbox.execute",
+                json!({"handle": sandbox, "command": "echo hi", "kernel_isolation": false}),
+            ));
+            for (op, args) in all {
+                let out = call(op, args);
+                let text = out.to_string();
+                eprintln!(
+                    "PROBE {op} {multi}: {}",
+                    text.chars().take(200).collect::<String>()
+                );
+                assert!(
+                    !text.contains("runtime") && !text.contains("panicked"),
+                    "{op} (multi_thread {multi}) failed inside a runtime: {text}"
+                );
+            }
+        });
+    }
+}
+
+#[test]
+fn extra_members_reach_the_operation_beside_the_known_ones() {
+    let created = data("scratchpad.create", json!({}));
+    let handle = created["handle"].as_str().unwrap();
+    // `extra` keys are merged by Rust: an operation sees them as ordinary members.
+    let refused = call(
+        "scratchpad.set",
+        json!({"handle": handle, "key": "k", "value": 1, "extra": {"key": "again"}}),
+    );
+    assert_eq!(refused["code"], "invalid_argument", "{refused}");
+    assert!(
+        refused["error"].as_str().unwrap().contains("'key'"),
+        "{refused}"
+    );
+    let accepted = call(
+        "scratchpad.set",
+        json!({"handle": handle, "key": "k", "value": 1, "extra": {"vendor": true}}),
+    );
+    assert_eq!(accepted["ok"], true, "{accepted}");
+}
+
+#[test]
+fn host_value_require_matches_has_no_default_and_the_host_rules_need_it() {
+    let catalog: Value =
+        serde_json::from_str(include_str!("../../schemas/operation-schemas.json")).unwrap();
+    let matches =
+        &catalog["operations"]["host.value.require"]["request_schema"]["properties"]["matches"];
+    assert!(matches.get("default").is_none(), "{matches}");
+    for rule in [
+        "sandbox_or_path",
+        "subagent",
+        "runner_primitive",
+        "runner_persistence",
+        "object_table",
+        "blob_table",
+    ] {
+        let absent = call(
+            "host.value.require",
+            json!({"rule": rule, "kind": "object", "name": "x"}),
+        );
+        assert_eq!(absent["code"], "invalid_argument", "{rule}: {absent}");
+        assert!(
+            absent["error"]
+                .as_str()
+                .unwrap()
+                .contains("boolean matches"),
+            "{rule}: {absent}"
+        );
+        let given = call(
+            "host.value.require",
+            json!({"rule": rule, "kind": "object", "name": "x", "matches": true}),
+        );
+        assert_eq!(given["ok"], true, "{rule}: {given}");
+    }
+    // The other rules do not need it.
+    let present = call(
+        "host.value.require",
+        json!({"rule": "present", "kind": "object", "name": "x"}),
+    );
+    assert_eq!(present["ok"], true, "{present}");
+}
+
+/// The members a host reads back from a creator (`Sandbox.root_dir`, `AgentsMd.path`, `Scratchpad.node_id`, the OTel exporter's settings)
+/// are Rust's answer: the creator's response holds the EFFECTIVE value of every member the request carried (canonical, resolved or
+/// lower-cased as Rust decides), so a host reads that answer and keeps no precedence rule of its own between what it sent and what
+/// Rust resolved.
+#[test]
+fn a_creator_answers_the_effective_value_of_every_member_the_request_carried() {
+    let dir = tempfile::tempdir().unwrap();
+    let canonical = dir.path().canonicalize().unwrap();
+    let sandbox = data("sandbox.create", json!({"root_dir": dir.path()}));
+    assert_eq!(sandbox["root_dir"], json!(canonical.to_string_lossy()));
+    let unset = data("sandbox.create", json!({}));
+    assert!(
+        unset["root_dir"]
+            .as_str()
+            .is_some_and(|root| !root.is_empty()),
+        "{unset}"
+    );
+
+    let path = dir.path().join("AGENTS.md");
+    let agents = data("agents_md.create", json!({"path": path}));
+    assert!(
+        agents["path"]
+            .as_str()
+            .is_some_and(|resolved| resolved.ends_with("AGENTS.md")),
+        "{agents}"
+    );
+
+    assert_eq!(
+        data("scratchpad.create", json!({"node_id": "n1"}))["node_id"],
+        "n1"
+    );
+    assert_eq!(data("scratchpad.create", json!({}))["node_id"], "default");
+
+    let exporter = data(
+        "otel.exporter.create",
+        json!({"endpoint": "http://localhost:4318", "service_name": "svc", "trace_export_data": "FULL",
+               "export_to_memory": true, "disabled": true, "preset": "generic"}),
+    );
+    assert_eq!(exporter["service_name"], "svc");
+    assert_eq!(
+        exporter["trace_export_data"], "full",
+        "Rust lower-cases the mode and answers the lower-cased one"
+    );
+    assert_eq!(exporter["export_to_memory"], true);
+    assert_eq!(exporter["disabled"], true);
+    assert_eq!(exporter["preset"], "generic");
+    assert!(
+        exporter["endpoint"]
+            .as_str()
+            .is_some_and(|endpoint| endpoint.contains("localhost:4318")),
+        "{exporter}"
+    );
+    let defaults = data("otel.exporter.create", json!({}));
+    assert_eq!(defaults["service_name"], "ish-agent");
+    assert_eq!(defaults["trace_export_data"], "digest");
+}

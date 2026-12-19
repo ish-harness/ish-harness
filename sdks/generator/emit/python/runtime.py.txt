@@ -21,7 +21,7 @@ from typing import Any, Callable, cast
 
 from . import _native, _ops
 from .cancellation import Cancellation
-from .errors import IshError, _host_error
+from .errors import IshError
 
 Route = Callable[[str, Any, Cancellation, int], Any]
 
@@ -39,16 +39,16 @@ def _default(value: Any) -> Any:
 
 def _extra_members(obj: Any, plan: _Plan) -> dict[str, Any]:
     """The members an open struct carries beyond its schema."""
-    return obj.extra if plan.open else {}
+    return getattr(obj, plan.store, {}) if plan.store else {}
 
 
 def _struct_wire(obj: Any) -> dict[str, Any]:
     plan = _plan(cast(Any, type(obj)))
     wire: dict[str, Any] = {}
-    wire.update(_extra_members(obj, plan))
-    wire.update(getattr(obj, "_kept", {}))
+    wire.update(_extra_members(obj, plan))  # disjoint: struct-keys
+    wire.update(getattr(obj, "_kept", {}))  # disjoint: struct-keys
     nulls = getattr(obj, "_nulls", ())
-    wire.update({key: getattr(obj, attr) for attr, key, _hint in plan.fields if getattr(obj, attr) is not None or attr in nulls})
+    wire.update({key: getattr(obj, attr) for attr, key, _hint in plan.fields if getattr(obj, attr) is not None or attr in nulls})  # disjoint: struct-keys
     return wire
 
 
@@ -72,6 +72,14 @@ def parse(text: str) -> Any:
         raise _host_error("decode_failed", cause=error) from error
 
 
+def _host_error(code: str, details: dict[str, Any] | None = None, cause: BaseException | None = None) -> IshError:
+    """The error of a failure the SDK raises itself: Rust renders the catalogue's failure envelope (`ish_ffi_host_error`) and the SDK
+    opens it like every failure answer."""
+    library = native_library()
+    answer = _take(library, library.ish_ffi_host_error(code.encode(), None if details is None else _c_text(encode(details))))
+    return IshError._from_envelope(parse(str(answer)), cause)
+
+
 def _c_text(text: str) -> bytes:
     """The UTF-8 bytes of a string handed to the native library; a NUL cannot cross the C string ABI."""
     if "\0" in text:
@@ -82,7 +90,7 @@ def _c_text(text: str) -> bytes:
 @dataclasses.dataclass(frozen=True)
 class _Plan:
     fields: tuple
-    open: bool
+    store: str | None
     keys: frozenset
 
 
@@ -90,11 +98,17 @@ def _field_plan(f: dataclasses.Field, hint: Any) -> tuple:
     return (f.name, f.metadata.get("key", f.name), hint)
 
 
+def _store(cls: Any, hints: dict[str, Any]) -> str | None:
+    """Where an answer keeps the members this SDK version does not know: a hidden attribute (written back as Rust sent them). A type the
+    caller sends has `extra` as a member like any other; Rust writes it beside the known ones."""
+    return "_extra" if issubclass(cls, wire_types._Open) else None
+
+
 @functools.cache
 def _plan(cls: Any) -> _Plan:
     hints = _hints(cls)
     fields = tuple(_field_plan(f, hints[f.name]) for f in dataclasses.fields(cls))
-    return _Plan(fields, isinstance(getattr(cls, "extra", None), property), frozenset(key for _, key, _ in fields) | frozenset(getattr(cls, "_filled", ())))
+    return _Plan(fields, _store(cls, hints), frozenset(key for _, key, _ in fields) | frozenset(getattr(cls, "_filled", ())))
 
 
 def _relay(hint: Any, data: Any) -> Any:
@@ -149,15 +163,31 @@ def _decode_bytes(_hint: Any, data: Any) -> bytes:
         raise _host_error("decode_failed", cause=error) from error
 
 
+def _non_none(hint: Any) -> list[Any]:
+    return [arg for arg in typing.get_args(hint) if arg is not type(None)]
+
+
+def _fits_object(arg: Any) -> bool:
+    return arg is dict or typing.get_origin(arg) is dict or typing.is_typeddict(arg) or dataclasses.is_dataclass(arg)
+
+
+def _fits_text(arg: Any) -> bool:
+    return typing.get_origin(arg) is typing.Literal or str in getattr(arg, "__mro__", ())
+
+
+_FITS: dict[type, Callable[[Any], bool]] = {dict: _fits_object, str: _fits_text}
+
+
+def _fitting(options: list[Any], data: Any) -> list[Any]:
+    fits = _FITS.get(type(data))
+    return options if fits is None else [arg for arg in options if fits(arg)]
+
+
 def _decode_alternatives(hint: Any, data: Any) -> Any:
     """A union of alternatives (`X | None`, an enum's `Literal | Enum`, a string shorthand `Config | str`): the one that fits the JSON value."""
-    options = [arg for arg in typing.get_args(hint) if arg is not type(None)]
     if data is None:
         return None
-    if isinstance(data, dict):
-        options = [arg for arg in options if arg is dict or typing.get_origin(arg) is dict or typing.is_typeddict(arg) or dataclasses.is_dataclass(arg)]
-    elif isinstance(data, str):
-        options = [arg for arg in options if arg is str or typing.get_origin(arg) is typing.Literal or (isinstance(arg, type) and issubclass(arg, str))]
+    options = _fitting(_non_none(hint), data)
     return decode(options[0], data) if options else data
 
 
@@ -180,20 +210,38 @@ def _hints(cls: type) -> dict[str, Any]:
     return typing.get_type_hints(cls, localns={"Cancellation": Cancellation, **vars(facades), **vars(values), **vars(wire_types), **vars(wire_internal)})
 
 
+def _decoded_members(plan: _Plan, data: dict[str, Any]) -> dict[str, Any]:
+    return {attr: decode(hint, data[key]) for attr, key, hint in plan.fields if key in data}
+
+
+def _remember(decoded: Any, name: str, value: Any) -> None:
+    if value:
+        object.__setattr__(decoded, name, value)
+
+
+def _keep_unknown(decoded: Any, plan: _Plan, data: dict[str, Any]) -> None:
+    if plan.store:
+        object.__setattr__(decoded, plan.store, {key: value for key, value in data.items() if key not in plan.keys})
+
+
+def _keep_filled(decoded: Any, cls: type, data: dict[str, Any]) -> None:
+    # the members the SDK fills (handles) are not shown, and are written back as Rust sent them
+    _remember(decoded, "_kept", {key: data[key] for key in getattr(cls, "_filled", ()) if key in data})
+
+
+def _keep_nulls(decoded: Any, plan: _Plan, data: dict[str, Any]) -> None:
+    # Rust sent these members as an explicit null: they are written back as one
+    _remember(decoded, "_nulls", frozenset(attr for attr, key, _hint in plan.fields if key in data and data[key] is None))
+
+
 def _decode_struct(cls: type, data: Any) -> Any:
     if not isinstance(data, dict):
         raise _host_error("decode_failed")
     plan = _plan(cls)
-    values = {attr: decode(hint, data[key]) for attr, key, hint in plan.fields if key in data}
-    decoded = cls(**values)
-    if plan.open:
-        decoded.extra.update({key: value for key, value in data.items() if key not in plan.keys})
-    nulls = frozenset(attr for attr, key, _hint in plan.fields if key in data and data[key] is None)
-    kept = {key: data[key] for key in getattr(cls, "_filled", ()) if key in data}
-    if kept:
-        object.__setattr__(decoded, "_kept", kept)  # the members the SDK fills (handles) are not shown, and are written back as Rust sent them
-    if nulls:
-        object.__setattr__(decoded, "_nulls", nulls)  # Rust sent these members as an explicit null: they are written back as one
+    decoded = cls(**_decoded_members(plan, data))
+    _keep_unknown(decoded, plan, data)
+    _keep_filled(decoded, cls, data)
+    _keep_nulls(decoded, plan, data)
     return decoded
 
 

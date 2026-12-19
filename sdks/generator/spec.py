@@ -129,6 +129,7 @@ COMPLETION_MODE_ENTRY_POINTS = {
     "ish_ffi_client_require_open",
     "ish_ffi_envelope_normalize",
     "ish_ffi_error_details",
+    "ish_ffi_host_error",
 }
 
 

@@ -439,6 +439,14 @@ func runConformanceSections(
 		out.protocolResults = pa
 	}
 
+	if v, ok := asBool(testCase["mcp_server_host_tools"]); ok && v {
+		hostTools, err := mcpServerHostTools()
+		if err != nil {
+			return out, err
+		}
+		out.protocolResults = hostTools
+	}
+
 	peFlag, _ := asBool(testCase["protocol_event_wire_state_probes"])
 	if asString(testCase["id"]) == "protocol_event_wire_state_boundaries" || peFlag {
 		pep, err := runProtocolEventProbesSection(client)
@@ -1689,10 +1697,10 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 
 	// A2A: the worker endpoint is a host endpoint, so a dispatched message is answered by the host.
 	router := &gen.A2aRouter{}
-	if _, err := router.RegisterEndpointWith("worker", types.A2aEndpointRegisterRequest{HasHandler: true}); err != nil {
+	if _, err := router.RegisterEndpointWith("worker", types.A2aEndpointRegisterRequest{HasHandler: new(true)}); err != nil {
 		return nil, err
 	}
-	a2aEndpoints := []gen.Tool{{Name: new("worker"), Run: func(message map[string]any, _ *gen.Cancellation) (any, error) {
+	a2aEndpoints := []gen.Tool{{Name: "worker", Run: func(message map[string]any, _ *gen.Cancellation) (any, error) {
 		return "received: " + asString(asMap(message["payload"])["task"]), nil
 	}}}
 	a2aRequest := func(target *gen.A2aRouter, recipient, task string) (map[string]any, error) {
@@ -1741,7 +1749,7 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 		return nil, err
 	}
 	limited := &gen.A2aRouter{MaxMessages: ref(1)}
-	if _, err := limited.RegisterEndpointWith("worker", types.A2aEndpointRegisterRequest{HasHandler: true}); err != nil {
+	if _, err := limited.RegisterEndpointWith("worker", types.A2aEndpointRegisterRequest{HasHandler: new(true)}); err != nil {
 		return nil, err
 	}
 	for _, task := range []string{"first", "second"} {
@@ -1761,7 +1769,7 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 	// ACP: session/prompt needs the host's agent turn, which the host completes through the agent_prompt handler.
 	acp := &gen.AcpServer{}
 	acpServe := func(line string) (map[string]any, error) {
-		turn := []gen.Tool{{Name: new("agent_prompt"), Run: func(arguments map[string]any, _ *gen.Cancellation) (any, error) {
+		turn := []gen.Tool{{Name: "agent_prompt", Run: func(arguments map[string]any, _ *gen.Cancellation) (any, error) {
 			return "handled: " + asString(arguments["prompt"]), nil
 		}}}
 		served, err := acp.ServeRpc(line, turn)
@@ -1963,37 +1971,16 @@ const protocolStdioInput = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\r
 func protocolHostProbes(client *IshClient) (_ map[string]any, closeErr error) {
 	server := &gen.McpServer{}
 	defer closeInto(&closeErr, server)
-	serverHandle, err := server.McpServerHandle()
-	if err != nil {
-		return nil, err
+	// first registration wins: the server keeps the function of the registration Rust added, and serves the later ones of that name by it
+	dup := func(description string) gen.Tool {
+		return gen.Tool{Name: "dup", Description: description, Run: func(map[string]any, *gen.Cancellation) (any, error) { return description, nil }}
 	}
-	names := map[string]struct{}{}
 	for _, description := range []string{"first", "second"} {
-		// mcp.server.register has no class method: it runs through the operation layer on the server's handle.
-		registered, err := invoke(client, "mcp.server.register", map[string]any{
-			"handle":      serverHandle,
-			"kind":        "tool",
-			"descriptor":  map[string]any{"name": "dup", "description": description, "inputSchema": map[string]any{"type": "object"}},
-			"has_handler": true,
-		})
-		if err != nil {
+		if _, err := server.Handle(map[string]any{"jsonrpc": "2.0", "id": 0, "method": "ping"}, []gen.Tool{dup(description)}); err != nil {
 			return nil, err
 		}
-		names[asString(registered["handler"])] = struct{}{}
 	}
-	// first registration wins: the host table holds the first handler for tool:dup
-	tools := func() []gen.Tool {
-		table := []gen.Tool{}
-		for name := range names {
-			table = append(table, gen.Tool{Name: new(name), Run: func(map[string]any, *gen.Cancellation) (any, error) {
-				if name == "tool:dup" {
-					return "first", nil
-				}
-				return nil, fmt.Errorf("unexpected handler %s", name)
-			}})
-		}
-		return table
-	}
+	tools := func() []gen.Tool { return []gen.Tool{dup("second")} }
 	listed, err := server.Handle(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, tools())
 	if err != nil {
 		return nil, err
@@ -2010,24 +1997,29 @@ func protocolHostProbes(client *IshClient) (_ map[string]any, closeErr error) {
 	if content := asSlice(asMap(asMap(plain(called))["result"])["content"]); len(content) > 0 {
 		calledText = asMap(content[0])["text"]
 	}
-	stdioHandlers := func(written *strings.Builder) []gen.Tool {
-		var mu sync.Mutex
-		input := base64.StdEncoding.EncodeToString([]byte(protocolStdioInput))
-		table := tools()
-		table = append(table, gen.Tool{Name: new("__ish_stdio_read"), Run: func(map[string]any, *gen.Cancellation) (any, error) {
-			mu.Lock()
-			defer mu.Unlock()
-			out := input
-			input = ""
-			return out, nil
-		}})
-		table = append(table, gen.Tool{Name: new("__ish_stdio_write"), Run: func(arguments map[string]any, _ *gen.Cancellation) (any, error) {
-			mu.Lock()
-			defer mu.Unlock()
-			written.WriteString(asString(arguments["data"]))
-			return nil, nil
-		}})
-		return table
+	// The stdio loop's host callbacks are Rust's reserved names (`__ish_stdio_read`, `__ish_stdio_write`), listed as handler names beside the
+	// catalog tool's `tool:dup`: this is the handler-table call itself, not a tool registration.
+	var mu sync.Mutex
+	input := base64.StdEncoding.EncodeToString([]byte(protocolStdioInput))
+	var output strings.Builder
+	read := func(map[string]any, *gen.Cancellation) (any, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		out := input
+		input = ""
+		return out, nil
+	}
+	write := func(arguments map[string]any, _ *gen.Cancellation) (any, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		output.WriteString(asString(arguments["data"]))
+		return nil, nil
+	}
+	dupTool := func(map[string]any, *gen.Cancellation) (any, error) { return "first", nil }
+	stdioRoutes := map[string]core.Route{
+		"__ish_stdio_read":  core.FunctionRoute(read, false),
+		"__ish_stdio_write": core.FunctionRoute(write, false),
+		"tool:dup":          core.FunctionRoute(dupTool, false),
 	}
 	decode := func(text string) []any {
 		responses := []any{}
@@ -2044,16 +2036,73 @@ func protocolHostProbes(client *IshClient) (_ map[string]any, closeErr error) {
 		}
 		return responses
 	}
-	var output strings.Builder
-	handled, err := server.ServeStdio(stdioHandlers(&output))
+	serverHandle, err := server.McpServerHandle()
 	if err != nil {
 		return nil, err
 	}
+	served, err := core.CallHandlers[types.McpServerServeStdioResponse](nil, "mcp.server.serve_stdio", "registered_handlers", map[string]any{"handle": serverHandle},
+		stdioRoutes, []string{"__ish_stdio_read", "__ish_stdio_write", "tool:dup"}, false)
+	if err != nil {
+		return nil, err
+	}
+	handled := served.Messages
 	return map[string]any{
 		"mcp_duplicate_tools": map[string]any{"listed": descriptions, "called": calledText},
 		"mcp_stdio":           map[string]any{"handled": handled, "responses": decode(output.String())},
 		"mcp_stdio_async":     map[string]any{"handled": handled, "responses": decode(output.String())},
 	}, nil
+}
+
+// mcpServerHostTools: McpServer.Handle registers the Tool values it is given, so tools/list shows them and tools/call runs them.
+func mcpServerHostTools() (_ map[string]any, closeErr error) {
+	server := &gen.McpServer{ServerName: "host-tools", ServerVersion: "1.0.0"}
+	defer closeInto(&closeErr, server)
+	tools := []gen.Tool{
+		{Name: "add", Description: "Add two integers.", Parameters: "a: integer, b: integer", Run: func(arguments map[string]any, _ *gen.Cancellation) (any, error) {
+			a, _ := asFloat64(arguments["a"])
+			b, _ := asFloat64(arguments["b"])
+			return fmt.Sprint(int64(a) + int64(b)), nil
+		}},
+		{Name: "echo", Description: "Echo the text.", Parameters: "text: string", Run: func(arguments map[string]any, _ *gen.Cancellation) (any, error) {
+			return asString(arguments["text"]), nil
+		}},
+	}
+	listNames := func(response any) []any {
+		names := []any{}
+		for _, item := range asSlice(asMap(asMap(plain(response))["result"])["tools"]) {
+			names = append(names, asMap(item)["name"])
+		}
+		return names
+	}
+	listed, err := server.Handle(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, tools)
+	if err != nil {
+		return nil, err
+	}
+	descriptions := []any{}
+	for _, item := range asSlice(asMap(asMap(plain(listed))["result"])["tools"]) {
+		descriptions = append(descriptions, asMap(item)["description"])
+	}
+	called, err := server.Handle(map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": map[string]any{"name": "add", "arguments": map[string]any{"a": 40, "b": 2}}}, tools)
+	if err != nil {
+		return nil, err
+	}
+	var calledText any
+	callResult := asMap(asMap(plain(called))["result"])
+	if content := asSlice(callResult["content"]); len(content) > 0 {
+		calledText = asMap(content[0])["text"]
+	}
+	isError, _ := asBool(callResult["isError"])
+	again, err := server.Handle(map[string]any{"jsonrpc": "2.0", "id": 3, "method": "tools/list"}, tools)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"mcp_server_host_tools": map[string]any{
+		"listed":                   listNames(listed),
+		"descriptions":             descriptions,
+		"called":                   calledText,
+		"call_is_error":            isError,
+		"listed_after_second_call": listNames(again),
+	}}, nil
 }
 
 func runProtocolEventProbesSection(client *IshClient) (any, error) {
@@ -3749,31 +3798,29 @@ func runWorkflowSubagentPortableOpsSection(client *IshClient) (any, error) {
 	}, nil
 }
 
-func runSubagentConfigValidationSection(client *IshClient, mockURL string) any {
-	probeErr := func(def map[string]any) string {
-		sub := map[string]any{"name": "reviewer"}
-		for k, v := range def {
-			sub[k] = v
-		}
-		_, err := b_agentRun(client, map[string]any{
-			"name": "validation-probe",
-			"model": map[string]any{
-				"provider": "openai_chat", "name": "gpt-4.1", "base_url": mockURL, "api_key": "conformance-test-key",
+func runSubagentConfigValidationSection(_ *IshClient, mockURL string) any {
+	probeErr := func(def types.SubagentDefinition) string {
+		_, err := gen.Agent{
+			Name: new("validation-probe"),
+			ModelConfig: types.ModelConfig{
+				Provider: new(types.ProviderKindOpenaiChat),
+				Name:     new("gpt-4.1"),
+				BaseURL:  new(mockURL),
+				ApiKey:   new("conformance-test-key"),
 			},
-			"instructions": "Validate subagent configuration.",
-			"user_prompt":  "Probe.",
-			"subagents":    []any{sub},
-		})
+			Instructions:        new("Validate subagent configuration."),
+			SubagentDefinitions: []types.SubagentDefinition{def},
+		}.Run("Probe.")
 		if err != nil {
 			return err.Error()
 		}
 		return ""
 	}
 	return map[string]any{
-		"max_turns_zero_rejected":     strings.Contains(probeErr(map[string]any{"max_turns": 0}), "max_turns must be a positive integer"),
-		"max_depth_negative_rejected": strings.Contains(probeErr(map[string]any{"max_depth": -1}), "max_depth must be a non-negative integer"),
-		"unknown_tool_rejected":       strings.Contains(probeErr(map[string]any{"tools": []string{"missing"}}), "unknown tool 'missing'"),
-		"task_tool_rejected":          strings.Contains(probeErr(map[string]any{"tools": []string{"task"}}), "cannot use 'task' as a regular tool"),
+		"max_turns_zero_rejected":     strings.Contains(probeErr(types.SubagentDefinition{Name: "reviewer", MaxTurns: ref(0)}), "max_turns must be a positive integer"),
+		"max_depth_negative_rejected": strings.Contains(probeErr(types.SubagentDefinition{Name: "reviewer", MaxDepth: ref(-1)}), "max_depth must be a non-negative integer"),
+		"unknown_tool_rejected":       strings.Contains(probeErr(types.SubagentDefinition{Name: "reviewer", Tools: []string{"missing"}}), "unknown tool 'missing'"),
+		"task_tool_rejected":          strings.Contains(probeErr(types.SubagentDefinition{Name: "reviewer", Tools: []string{"task"}}), "cannot use 'task' as a regular tool"),
 	}
 }
 
@@ -4471,7 +4518,7 @@ func connectorStore(storage func(types.StorageRequest) (any, error)) *gen.Persis
 // this opens the server through the internal layer exactly as the class does; the caller stops and closes the handle.
 func openHttpServerDefaults(run gen.Tool) (string, types.HttpServerOpenResponse, error) {
 	var zero types.HttpServerOpenResponse
-	payload, err := core.WithMembers(types.HttpServerOpenRequest{}, map[string]any{"handlers": []string{deref(run.Name)}})
+	payload, err := core.WithMembers(types.HttpServerOpenRequest{}, map[string]any{"handlers": []string{run.Name}})
 	if err != nil {
 		return "", zero, err
 	}
@@ -4479,7 +4526,7 @@ func openHttpServerDefaults(run gen.Tool) (string, types.HttpServerOpenResponse,
 	if err != nil {
 		return "", zero, err
 	}
-	routes := map[string]core.Route{deref(run.Name): core.FunctionRoute(run.Run, run.IsAsync)}
+	routes := map[string]core.Route{run.Name: core.FunctionRoute(run.Run, run.IsAsync)}
 	session := core.NewSession(nil, routes, nil, true, []string{"__ish_http_server_closed"})
 	raw, err := core.OpenOn[core.Raw](library.HttpServerOpen, payload, session)
 	if err != nil {
@@ -4553,7 +4600,7 @@ func httpSocketResults(client *IshClient, spec map[string]any) (_ map[string]any
 	}
 	tools := []gen.Tool{}
 	for _, name := range []string{"run", "stream", "stream_next", "stream_close"} {
-		tools = append(tools, gen.Tool{Name: new(name), Run: handlers[name]})
+		tools = append(tools, gen.Tool{Name: name, Run: handlers[name]})
 	}
 	latin1 := func(s string) []byte {
 		out := make([]byte, 0, len(s))
@@ -4576,7 +4623,7 @@ func httpSocketResults(client *IshClient, spec map[string]any) (_ map[string]any
 		return strings.ToValidUTF8(string(data), "�"), nil
 	}
 
-	defaultHandle, defaultBind, err := openHttpServerDefaults(gen.Tool{Name: new("run"), Run: handlers["run"]})
+	defaultHandle, defaultBind, err := openHttpServerDefaults(gen.Tool{Name: "run", Run: handlers["run"]})
 	if err != nil {
 		return nil, err
 	}

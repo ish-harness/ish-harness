@@ -44,7 +44,7 @@ import os
 
 import pytest
 
-from ish import _kernel
+from ish import _kernel, _loader
 from ish.errors import IshError
 
 MESSAGE = {_message(description)!r}
@@ -80,6 +80,10 @@ def test_the_lookup_outcome_is_the_same_in_every_sdk(name, configured, outcome, 
         assert refused.value.code == "library_not_found"
         assert refused.value.details.path == text
         assert refused.value.message == MESSAGE.replace("{{path}}", text)
+    elif kind == "nul_byte":
+        with pytest.raises(IshError) as refused:
+            _kernel.locate(configured)
+        assert refused.value.code == "nul_byte"
     elif kind == "path":
         assert _kernel.locate(configured) == text
     else:
@@ -91,26 +95,18 @@ def test_the_bundled_copy_path_comes_from_the_one_platform_table(system, machine
     assert _kernel.bundled_relative(system, machine) == path
 
 
-def test_a_nul_byte_in_a_path_is_the_catalogue_nul_byte():
-    with pytest.raises(IshError) as refused:
-        _kernel.locate("a\\0b")
-    assert refused.value.code == "nul_byte"
-
-
 def test_a_library_that_fails_the_abi_check_is_unloaded_and_one_that_passes_is_not(monkeypatch):
     path = _kernel.locate(os.environ.get(_kernel.ENV))
     unloaded = []
-    monkeypatch.setattr(_kernel, "_unload", unloaded.append)
+    monkeypatch.setattr(_loader, "_unload", unloaded.append)
 
     def refuse(opened):
-        raise IshError("the ABI check refused the library")
+        raise IshError("the ABI check refused the library", None, {{}})
 
-    monkeypatch.setattr(_kernel, "_check_abi", refuse)
     with pytest.raises(IshError):
-        _kernel._open(path)
+        _loader._open(path, refuse)
     assert len(unloaded) == 1
-    monkeypatch.setattr(_kernel, "_check_abi", lambda opened: None)
-    opened = _kernel._open(path)
+    opened = _loader._open(path, lambda opened: None)
     assert opened is not None and len(unloaded) == 1
 '''
 
@@ -156,6 +152,8 @@ for (const [name, configured, outcome] of CASES) {{
           JSON.stringify(error.details) === JSON.stringify({{ path: text }}) &&
           error.message === MESSAGE.replace("{{path}}", text),
       );
+    }} else if (kind === "nul_byte") {{
+      assert.throws(() => locateLibrary(fill(configured)), (error) => error instanceof IshError && error.code === "nul_byte");
     }} else if (kind === "path") {{
       assert.equal(locateLibrary(fill(configured)), text);
     }} else {{
@@ -224,6 +222,10 @@ func TestTheLookupOutcomeIsTheSameInEverySDK(t *testing.T) {{
 				if !ok || !errors.As(refused, &root) || codeOf(refused.Code()) != "library_not_found" || refused.Message() != strings.ReplaceAll(message, "{{path}}", text) || len(root.Details) != 1 || root.Details["path"] != text {{
 					t.Fatalf("Locate(%q) refused with %v", configured, refused)
 				}}
+			case "nul_byte":
+				if failure == nil || failure.Code != "nul_byte" {{
+					t.Fatalf("Locate(%q) = %q, %v, want nul_byte", configured, path, failure)
+				}}
 			case "path":
 				if failure != nil || path != text {{
 					t.Fatalf("Locate(%q) = %q, %v, want %q", configured, path, failure, text)
@@ -234,16 +236,6 @@ func TestTheLookupOutcomeIsTheSameInEverySDK(t *testing.T) {{
 				}}
 			}}
 		}})
-	}}
-}}
-
-// A NUL byte in the configured path is the catalogue's nul_byte (invalid_argument), never an operating-system error.
-func TestANulByteInAPathIsNulByte(t *testing.T) {{
-	for _, configured := range []string{{"a\\x00b", "  \\x00"}} {{
-		_, failure := native.Locate(configured)
-		if failure == nil || failure.Code != "nul_byte" {{
-			t.Fatalf("Locate(%q) = %v, want nul_byte", configured, failure)
-		}}
 	}}
 }}
 
@@ -371,6 +363,19 @@ public static class GeneratedLibraryLookupTests
                 return;
             }}
             Check.That(false, "Locate answered; want library_not_found for " + text);
+        }}
+        else if (kind == "nul_byte")
+        {{
+            try
+            {{
+                Library.Locate(configured);
+            }}
+            catch (IshException refused)
+            {{
+                Check.That(refused.Code == "nul_byte", "code " + refused.Code);
+                return;
+            }}
+            Check.That(false, "Locate answered; want nul_byte");
         }}
         else if (kind == "path") Check.That(Library.Locate(configured) == text, "Locate answered another path than " + text);
         else Check.That(Files.Contains(Path.GetFileName(Library.Locate(configured))), "Locate answered no platform file name");

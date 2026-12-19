@@ -32,7 +32,7 @@ internal sealed partial class Ctx
     public bool OmitSys;
     public List<string> BaseParts = new();
     public string BaseInstructions = "";
-    public List<JsonNode?> RustSubagents = new();
+    public List<SubagentDefinition> RustSubagents = new();
     public List<(string, string)> PromptSubagents = new();
     public string? ContextBlock;
     public string? SystemPrompt;

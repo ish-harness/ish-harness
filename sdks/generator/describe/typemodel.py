@@ -229,6 +229,8 @@ class TypeModel:
         """The schema gives "" a meaning other than "absent": minLength >= 1, a pattern that does not match it, or an enum/const without it."""
         branches = [ps] + [b for k in ("anyOf", "oneOf") for b in ps.get(k, []) if isinstance(b, dict)]
         for b in branches:
+            if isinstance(b.get("default"), str) and b["default"] != "":  # absent means that default, so an explicit "" is a real value
+                return True
             if b.get("minLength", 0) >= 1:
                 return True
             if "pattern" in b and re.search(b["pattern"], "") is None:
@@ -288,6 +290,9 @@ class TypeModel:
             plain = False
         if plain and base["k"] == "type" and self.types.get(base["name"], {}).get("kind") == "enum" \
                 and "" not in {v["value"] for v in self.types[base["name"]]["values"]}:
+            plain = False
+        # Any member whose schema default is not its zero value: absent means the default, so the zero value is a real value that must be sendable.
+        if plain and "default" in ps and ps["default"] not in (0, 0.0, False, "", [], {}, None):
             plain = False
         field["plain"] = bool(plain) and direction != "response"
 

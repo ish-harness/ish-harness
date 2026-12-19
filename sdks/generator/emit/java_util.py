@@ -81,11 +81,11 @@ def setter(name: str) -> str:
 
 
 def constructors(name: str, comps: list[tuple[str, str, str, str | None]], positional: list[str] | None = None, indent: str = "  ",
-                 value_semantics: bool = True, setter_return: str | None = None, enums: frozenset[str] = frozenset(), nonnull: frozenset[str] = frozenset()) -> str:
+                 value_semantics: bool = True, setter_return: str | None = None, enums: frozenset[str] = frozenset(), nonnull: frozenset[str] = frozenset(), aside: bool = False, answered: dict[str, str] | None = None) -> str:
     """The members and construction of a generated class: private members (null: not set, and not sent) and
     - a public constructor taking the `positional` members (a class whose required members are positional, rule 4), or the no-argument one;
     - `withX(value)` for every other member: it sets the member on the same object and returns it (Java has no named arguments);
-    - `getX()` for every member (null when not set);
+    - `getX()` for every member (null when not set; for a member in `answered`, the Java expression of the creator's answer it reads instead);
     - equals, hashCode and toString over the members when `value_semantics` (a plain data value; a class that owns a handle compares by identity).
     `comps` holds (type, name, doc, empty): `empty` is the Java expression a collection member starts as (or "null"/None)."""
     positional = positional or []
@@ -101,7 +101,9 @@ def constructors(name: str, comps: list[tuple[str, str, str, str | None]], posit
 
     by_name = {n: (t, d) for t, n, d, _ in comps}
     prim = {"Long": "long", "Double": "double", "Boolean": "boolean"}
-    out = "".join(f"{indent}private {t} {n}" + ("" if e in (None, "null") else f" = {e}") + ";\n" for t, n, _, e in comps) + "\n"
+    out = "".join(f"{indent}private {t} {n}" + ("" if e in (None, "null") else f" = {e}") + ";\n" for t, n, _, e in comps)
+    # what the codec keeps beside a decoded value (explicit nulls, members the SDK fills): private, never a member, never shown
+    out += (f"{indent}private final Wire.Beside aside = new Wire.Beside();\n" if aside else "") + "\n"
     if positional:
         head = ", ".join(f"{prim.get(by_name[n][0], by_name[n][0])} {n}" for n in positional)
         sets = "".join(f"{indent}  this.{n} = {n};\n" for n in positional)
@@ -114,14 +116,18 @@ def constructors(name: str, comps: list[tuple[str, str, str, str | None]], posit
         out += (f"{indent}/**\n{indent} * Sets {n} on this {name}." + (f" {_esc(d)}" if _esc(d) else "") + f"\n{indent} * @param value the new {n}\n"
                 f"{indent} * @return this {name}\n{indent} */\n{indent}public {ret} {setter(n)}({t} value) {{\n"
                 f"{indent}  this.{n} = value;\n{indent}  return this;\n{indent}}}\n\n")
-        if t in prim:
-            out += (f"{indent}/** Sets {n} from a plain number or flag (an int literal widens). */\n{indent}public {ret} {setter(n)}({prim[t]} value) {{\n"
-                    f"{indent}  this.{n} = value;\n{indent}  return this;\n{indent}}}\n\n")
         if t in enums:
             out += (f"{indent}/** Sets {n} from its text (any text is accepted; Rust validates it). */\n{indent}public {ret} {setter(n)}(String value) {{\n"
                     f"{indent}  this.{n} = {t}.of(value);\n{indent}  return this;\n{indent}}}\n\n")
+        if t in prim:
+            out += (f"{indent}/** Sets {n} from a plain number or flag (an int literal widens). */\n{indent}public {ret} {setter(n)}({prim[t]} value) {{\n"
+                    f"{indent}  this.{n} = value;\n{indent}  return this;\n{indent}}}\n\n")
     for t, n, d, _ in comps:
         mark = f"{indent}@NonNull\n" if n in nonnull else ""
+        if answered and n in answered:
+            out += (f"{indent}/** The {n} Rust's answer holds when it makes the handle (the effective value, whatever this member was set to). */\n{mark}{indent}public {t} {getter(n)}() {{\n"
+                    f"{indent}  cell.id();\n{indent}  JsonNode data = created;\n{indent}  return data == null ? null : {answered[n]};\n{indent}}}\n\n")
+            continue
         out += f"{indent}/** The {n} member (null when not set). */\n{mark}{indent}public {t} {getter(n)}() {{\n{indent}  return {n};\n{indent}}}\n\n"
     if value_semantics:
         parts = ", ".join(n for _, n, _, _ in comps)

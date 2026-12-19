@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.NullNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.ishharness.errors.IshError;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -120,7 +121,11 @@ public final class Wire {
   }
 
   public static <T> Function<List<T>, JsonNode> listOf(Function<T, JsonNode> encoder) {
-    return list -> list.stream().map(encoder).collect(NODES::arrayNode, (array, node) -> array.add(node), (left, right) -> left.addAll(right));
+    return list -> {
+      ArrayNode array = NODES.arrayNode();
+      list.forEach(item -> array.add(encoder.apply(item)));
+      return array;
+    };
   }
 
   public static <T> Function<Map<String, T>, JsonNode> mapOf(Function<T, JsonNode> encoder) {
@@ -138,73 +143,115 @@ public final class Wire {
     }
   }
 
-  /** Sets a member of a class (a carried member) when the request did not set it and the class has a value for it. */
-  public static <T> void putIfAbsent(ObjectNode object, String key, T value, Function<T, JsonNode> encoder) {
-    if (value != null && !object.has(key)) {
-      object.set(key, encoder.apply(value));
-    }
-  }
-
-  /** A copy of `base` whose members are replaced by those of `over` (null: none). */
-  public static ObjectNode merge(ObjectNode base, ObjectNode over) {
-    ObjectNode merged = base.deepCopy();
-    if (over != null) {
-      merged.setAll(over);
-    }
-    return merged;
-  }
-
-  // What lives beside a decoded value, keyed by identity, so no generated class gains a member for it: the members that arrived as explicit
+  // What lives beside a decoded value, in a private field of its class that is no member of the type: the members that arrived as explicit
   // null (an optional member keeps three states: absent, null, set) and the members the SDK fills itself (handles). A codec records them on
   // decode and writes them back on encode while the member stays unset.
-  private static final class Beside {
-    final Set<String> nulls = new java.util.LinkedHashSet<>();
-    final Map<String, JsonNode> kept = new LinkedHashMap<>();
+  public static final class Beside {
+    private final Set<String> nulls = new java.util.LinkedHashSet<>();
+    private final Map<String, JsonNode> kept = new LinkedHashMap<>();
+    private final Map<String, JsonNode> extras = new LinkedHashMap<>();
   }
 
-  private static final Map<Integer, List<java.util.AbstractMap.SimpleEntry<java.lang.ref.WeakReference<Object>, Beside>>> ASIDE = new java.util.HashMap<>();
+  /** The error table's way to build the class of a code: the class's own package-private constructor (message, code, details). */
+  static Errors.Maker maker(Class<? extends IshError> type) {
+    return (message, code, details) -> {
+      try {
+        java.lang.reflect.Constructor<? extends IshError> constructor = type.getDeclaredConstructor(String.class, String.class, Map.class);
+        constructor.setAccessible(true);
+        return constructor.newInstance(message, code, details);
+      } catch (ReflectiveOperationException error) {
+        throw HostErrors.raise("envelope_malformed", Map.of(), error);
+      }
+    };
+  }
 
   private static Beside beside(Object value) {
-    ASIDE.values().forEach(list -> list.removeIf(entry -> entry.getKey().get() == null));
-    List<java.util.AbstractMap.SimpleEntry<java.lang.ref.WeakReference<Object>, Beside>> list = ASIDE.computeIfAbsent(System.identityHashCode(value), id -> new java.util.ArrayList<>());
-    Beside present = list.stream().filter(entry -> entry.getKey().get() == value).map(java.util.AbstractMap.SimpleEntry::getValue).findFirst().orElse(null);
-    Beside made = present == null ? new Beside() : present;
-    Optional.ofNullable(present).ifPresentOrElse(known -> { }, () -> list.add(new java.util.AbstractMap.SimpleEntry<>(new java.lang.ref.WeakReference<>(value), made)));
-    return made;
-  }
-
-  private static Stream<Beside> found(Object value) {
-    return Optional.ofNullable(ASIDE.get(System.identityHashCode(value))).stream().flatMap(List::stream).filter(entry -> entry.getKey().get() == value).map(java.util.AbstractMap.SimpleEntry::getValue);
+    java.lang.reflect.Field field = Arrays.stream(value.getClass().getDeclaredFields()).filter(candidate -> candidate.getType() == Beside.class).findFirst().orElseThrow(() -> mismatch(null));
+    field.setAccessible(true);
+    try {
+      return (Beside) field.get(value);
+    } catch (IllegalAccessException error) {
+      throw HostErrors.raise("decode_failed", Map.of(), error);
+    }
   }
 
   /** Records the members of `value` that `object` carried as explicit null. */
   public static void recordNulls(Object value, JsonNode object, Set<String> known) {
-    synchronized (ASIDE) {
-      object.fields().forEachRemaining(entry -> Optional.of(entry).filter(e -> e.getValue().isNull() && known.contains(e.getKey())).ifPresent(e -> beside(value).nulls.add(e.getKey())));
+    Beside aside = beside(value);
+    synchronized (aside) {
+      object.fields().forEachRemaining(entry -> Optional.of(entry).filter(e -> e.getValue().isNull() && known.contains(e.getKey())).ifPresent(e -> aside.nulls.add(e.getKey())));
     }
   }
 
   /** Writes back, as null, the members `value` was decoded with as explicit null and that the object does not carry (they are still unset). */
   public static void writeNulls(Object value, ObjectNode object) {
-    synchronized (ASIDE) {
-      found(value).forEach(aside -> aside.nulls.stream().filter(key -> !object.has(key)).forEach(object::putNull));
+    Beside aside = beside(value);
+    synchronized (aside) {
+      aside.nulls.stream().filter(key -> !object.has(key)).forEach(object::putNull);
     }
   }
 
   /** Keeps a member the SDK fills (a handle) beside the value it was decoded into: it is not a member of the type, and it is sent back as it came. */
   public static void keep(Object value, String key, JsonNode member) {
     Optional.ofNullable(member).ifPresent(given -> {
-      synchronized (ASIDE) {
-        beside(value).kept.put(key, given);
+      Beside aside = beside(value);
+      synchronized (aside) {
+        aside.kept.put(key, given);
       }
     });
   }
 
+  /** Keeps the members `object` carries that the type does not declare (Rust's unknown members) beside the value: the value round-trips, the type shows none. */
+  public static void keepExtra(Object value, JsonNode object, Set<String> known) {
+    Beside aside = beside(value);
+    synchronized (aside) {
+      aside.extras.putAll(extra(object, known)); // disjoint: struct-keys (the extras are exactly the keys the type does not declare)
+    }
+  }
+
+  /** Writes the kept unknown members back into the object the value is sent as. */
+  public static void writeExtra(Object value, ObjectNode object) {
+    Beside aside = beside(value);
+    synchronized (aside) {
+      aside.extras.forEach(object::set);
+    }
+  }
+
   /** Writes a kept member back into the object the value is sent as. */
   public static void writeKept(Object value, ObjectNode object, String key) {
-    synchronized (ASIDE) {
-      found(value).forEach(aside -> Optional.ofNullable(aside.kept.get(key)).ifPresent(given -> object.set(key, given)));
+    Beside aside = beside(value);
+    synchronized (aside) {
+      Optional.ofNullable(aside.kept.get(key)).ifPresent(given -> object.set(key, given));
     }
+  }
+
+  /** What `getter` reads from the options, null when there are none. */
+  public static <T, R> R from(T options, Function<T, R> getter) {
+    return Optional.ofNullable(options).map(getter).orElse(null);
+  }
+
+  /** The request object of the options (an empty one when there are none). */
+  public static <T> ObjectNode bodyOf(T options, Function<T, JsonNode> encoder) {
+    if (options == null) {
+      return object();
+    }
+    return body(encoder.apply(options));
+  }
+
+  /** The options, or a new empty set of them when there are none. */
+  public static <T> T orNew(T options, java.util.function.Supplier<T> empty) {
+    if (options == null) {
+      return empty.get();
+    }
+    return options;
+  }
+
+  /** The names of a table of functions (none when there is no table). */
+  public static List<String> namesOf(Map<String, ?> table) {
+    if (table == null) {
+      return List.of();
+    }
+    return List.copyOf(table.keySet());
   }
 
   /** Sets a member under the object `parent` (made on first use) when the value is set. */
@@ -214,10 +261,9 @@ public final class Wire {
     }
   }
 
-  public static void putAll(ObjectNode object, Map<String, JsonNode> extra) {
-    if (extra != null) {
-      extra.forEach(object::set);
-    }
+  /** Sends the members the type does not declare as its `extra` member (Rust folds them into the request); none when there are none. */
+  public static void putExtra(ObjectNode object, Map<String, JsonNode> extra) {
+    Optional.ofNullable(extra).filter(given -> given.size() > 0).ifPresent(given -> put(object, "extra", given, mapOf(Wire::same)));
   }
 
   /** Sets a facade option's value on a layer when the facade has one. */
@@ -324,7 +370,7 @@ public final class Wire {
     try {
       return java.util.Base64.getDecoder().decode(asString(node));
     } catch (IllegalArgumentException error) {
-      throw mismatch(node);
+      throw HostErrors.raise("decode_failed", Map.of(), error);
     }
   }
 
@@ -339,6 +385,14 @@ public final class Wire {
   /** The members of an object that a struct does not declare, kept as given. */
   public static Map<String, JsonNode> extra(JsonNode node, Set<String> known) {
     return node.properties().stream().filter(entry -> !known.contains(entry.getKey())).collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (first, second) -> second, LinkedHashMap::new));
+  }
+
+  /** The `extra` of a type a caller builds, from JSON: the members the type does not declare plus the members of a wire member named `extra` (which must be an object). */
+  public static Map<String, JsonNode> extraOf(JsonNode node, Set<String> known) {
+    Map<String, JsonNode> all = new LinkedHashMap<>(extra(node, known));
+    all.remove("extra");
+    Optional.ofNullable(get(node, "extra", readMap(Wire::same))).ifPresent(all::putAll);
+    return all;
   }
 
   /** A union value from JSON: Rust names the variant (`ish_ffi_union_variant`), the table of the union decodes it; a name the table lacks is the catalogue's decode_failed. */

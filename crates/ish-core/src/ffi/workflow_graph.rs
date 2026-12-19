@@ -425,8 +425,10 @@ pub(super) fn dispatch(
                 }
                 // The node's position in the graph (the order nodes were added).
                 let index = draft.nodes.len();
+                // The name Rust calls for this node: `handler` when the call gave one, else the node's `name`.
+                let handler = node["handler"].clone();
                 draft.nodes.push(node);
-                Ok(json!({"index": index}))
+                Ok(json!({"index": index, "handler": handler}))
             })
         }
         "workflow.graph.add_edge" => {
@@ -589,11 +591,13 @@ mod tests {
             "workflow.graph.add_node",
             json!({"name": "a", "output_key": null}),
         );
-        assert_eq!(added, json!({"index": 0}));
-        ok(
+        assert_eq!(added, json!({"index": 0, "handler": "a"}));
+        // A given handler wins over the name; the node keeps its name as id.
+        let named = ok(
             "workflow.graph.add_node",
             json!({"name": "b", "handler": "shared", "kind": "map_fan_out", "items_path": "xs", "output_key": "ys", "max_concurrency": 2}),
         );
+        assert_eq!(named, json!({"index": 1, "handler": "shared"}));
         ok(
             "workflow.graph.add_node",
             json!({"name": "c", "handler": "shared", "join": true}),

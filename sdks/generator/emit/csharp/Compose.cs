@@ -14,7 +14,7 @@ internal sealed class AgentHosts
 {
     internal List<Primitive> Primitives { get; } = new();
 
-    internal Dictionary<string, ToolHandler> Persistence { get; } = new();
+    internal Dictionary<string, ToolHandler> Persistence { get; set; } = new();
 
     internal List<(uint Mask, string Callback, Route? Route)> Callbacks { get; } = new();
 

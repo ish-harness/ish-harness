@@ -6,7 +6,7 @@ import { types } from "node:util";
 import { MessageChannel, type MessagePort } from "node:worker_threads";
 import { hostError, IshError, openText } from "./error-core.js";
 import { loadNative, registerCallback, type Native } from "./native.js";
-import { OPERATIONS, SHAPES, UNIONS, type Ref, type StructShape } from "./shapes.js";
+import { OPERATIONS, SHAPES, UNIONS, UNION_SHAPES, type Ref, type StructShape } from "./shapes.js";
 
 /** A JSON object. */
 export type JsonObject = { [key: string]: unknown };
@@ -92,17 +92,29 @@ function decodeError(): never {
   throw hostError("decode_failed");
 }
 
+function encodeBytes(value: unknown): unknown {
+  return value instanceof Uint8Array ? Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString("base64") : value;
+}
+
+/** The encoder of each scalar kind of the shape table; a kind with no entry is written as it is. */
+const ENCODE_SCALARS: { [kind: string]: (value: unknown) => unknown } = { y: encodeBytes };
+
+function asItIs(value: unknown): unknown {
+  return value;
+}
+
 export function encodeShape(value: unknown, ref: Ref): unknown {
-  if (ref === "y") return value instanceof Uint8Array ? Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString("base64") : value;
-  return ref === 0 || typeof ref === "string" ? value : encodeWalk(value, ref);
+  return typeof ref === "object" ? encodeWalk(value, ref) : (ENCODE_SCALARS[ref] ?? asItIs)(value);
 }
 
 function encodeWalk(value: unknown, ref: Exclude<Ref, 0 | string>): unknown {
   return typeof value === "object" && value !== null ? (ENCODE_WALKS[ref[0]] as Walk)(value as never, ref[1] as never) : value;
 }
 
+/** The members a `keep` type did not know when it was decoded, written back as they were. A `send` type's `extra` is a member like the
+ * others: it goes to Rust as given, and Rust writes it beside the known members (or refuses it). */
 function encodeExtra(value: JsonObject, shape: StructShape): JsonObject {
-  return shape.open && codecIsRecord(value.extra) ? { ...value.extra } : {};
+  return shape.keep ? { ...extraOf(value) } : {};
 }
 
 /** The members Rust sent as an explicit null: kept off the value's public members, written back as a null while they stay unset. */
@@ -118,14 +130,19 @@ function encodeKnownField(out: JsonObject, key: string, item: unknown, ref: Ref)
 
 function encodeField(out: JsonObject, key: string, item: unknown, shape: StructShape): void {
   if (key in shape.fields) encodeKnownField(out, key, item, shape.fields[key]!);
-  else if (!shape.open || key !== "extra") out[key] = item;
+  else out[key] = item;
 }
 
 function encodeStructFields(value: JsonObject, shape: StructShape): JsonObject {
   const out = encodeExtra(value, shape);
   for (const [key, item] of Object.entries(value)) encodeField(out, key, item, shape);
   for (const [key, item] of Object.entries(hiddenOf(value))) encodeKnownField(out, key, item, shape.fields[key]!);
-  for (const key of itemsOf(nullsOf(value))) if (key in shape.fields && (value[key] === null || value[key] === undefined)) out[key] = null;
+  return encodeNulls(out, value, shape);
+}
+
+/** The members Rust sent as an explicit null and that are still unset, written back as null. */
+function encodeNulls(out: JsonObject, value: JsonObject, shape: StructShape): JsonObject {
+  for (const key of itemsOf(nullsOf(value))) if (key in shape.fields && value[key] == null) out[key] = null;
   return out;
 }
 
@@ -134,8 +151,7 @@ function encodeStruct(value: JsonObject, name: string): JsonObject {
 }
 
 function encodeUnion(value: JsonObject, name: string): JsonObject {
-  const fields = Object.assign({}, ...UNIONS[name]!.map((v) => SHAPES[v]!.fields));
-  return encodeStructFields(value, { open: false, fields });
+  return encodeStructFields(value, UNION_SHAPES[name]!);
 }
 
 function encodeList(value: unknown[], of: Ref): unknown[] {
@@ -169,13 +185,15 @@ function decodeTyped(value: unknown, ref: Exclude<Ref, 0>): unknown {
   return typeof ref === "string" ? decodeScalar(value, ref) : (DECODE_WALKS[ref[0]] as Walk)(value as never, ref[1] as never);
 }
 
+function noteNull(out: JsonObject, key: string): void {
+  const nulls = nullsOf(out) ?? new Set<string>();
+  Object.defineProperty(out, NULLS, { value: nulls, enumerable: false, configurable: true });
+  nulls.add(key);
+}
+
 function decodeKnownMember(out: JsonObject, key: string, item: unknown, ref: Ref): void {
-  if (item !== null && item !== undefined) out[key] = decodeShape(item, ref);
-  else if (item === null) {
-    const nulls = nullsOf(out) ?? new Set<string>();
-    Object.defineProperty(out, NULLS, { value: nulls, enumerable: false, configurable: true });
-    nulls.add(key);
-  }
+  if (item === null) noteNull(out, key);
+  else if (item !== undefined) out[key] = decodeShape(item, ref);
 }
 
 /** The members a type does not show (the ones the SDK fills, such as a handle): kept off the value's public members, so no print or
@@ -183,20 +201,53 @@ function decodeKnownMember(out: JsonObject, key: string, item: unknown, ref: Ref
 const HIDDEN = Symbol("ish.hidden");
 
 export function hiddenOf(value: unknown): JsonObject {
-  return (typeof value === "object" && value !== null ? (value as { [HIDDEN]?: JsonObject })[HIDDEN] : undefined) ?? {};
+  const kept = typeof value === "object" && value !== null ? (value as { [HIDDEN]?: JsonObject })[HIDDEN] : undefined;
+  return kept === undefined ? NO_MEMBERS : kept;
 }
+
+const NO_MEMBERS: JsonObject = Object.freeze(Object.create(null));
+
+function hiddenStore(out: JsonObject): JsonObject {
+  const held = (out as { [HIDDEN]?: JsonObject })[HIDDEN];
+  if (held !== undefined) return held;
+  const made: JsonObject = {};
+  Object.defineProperty(out, HIDDEN, { value: made, enumerable: false, configurable: true });
+  return made;
+}
+
+function decodeHidden(out: JsonObject, key: string, item: unknown, shape: StructShape): void {
+  const kept = hiddenStore(out);
+  if (item !== null && item !== undefined) kept[key] = decodeShape(item, shape.fields[key]!);
+}
+
+type MemberDecoder = (out: JsonObject, extra: JsonObject, key: string, item: unknown, shape: StructShape) => void;
+
+/** How each kind of member of a struct is decoded: the shape table says which kind a member is (`route`), a member it does not list is
+ * an unknown one (`extra` when the type keeps those, `drop` when it is closed). */
+const DECODE_MEMBERS: { [route: string]: MemberDecoder } = {
+  known: (out, _extra, key, item, shape) => decodeKnownMember(out, key, item, shape.fields[key]!),
+  hidden: (out, _extra, key, item, shape) => decodeHidden(out, key, item, shape),
+  extra: (_out, extra, key, item) => { extra[key] = item; },
+  drop: () => undefined,
+};
 
 function decodeMember(out: JsonObject, extra: JsonObject, key: string, item: unknown, shape: StructShape): void {
-  if (shape.hidden?.includes(key)) {
-    const kept = (out as { [HIDDEN]?: JsonObject })[HIDDEN] ?? {};
-    Object.defineProperty(out, HIDDEN, { value: kept, enumerable: false, configurable: true });
-    if (item !== null && item !== undefined) kept[key] = decodeShape(item, shape.fields[key]!);
-  } else if (key in shape.fields) decodeKnownMember(out, key, item, shape.fields[key]!);
-  else if (shape.open) extra[key] = item;
+  DECODE_MEMBERS[Object.hasOwn(shape.route, key) ? shape.route[key]! : shape.open ? "extra" : "drop"]!(out, extra, key, item, shape);
 }
 
-function decodeAttachExtra(out: JsonObject, extra: JsonObject, open: boolean): JsonObject {
-  if (open && Object.keys(extra).length > 0) out.extra = extra;
+/** The members a `keep` type does not know: kept to round-trip, and not a member of the value (nothing prints or serialises them). */
+const EXTRA = Symbol("ish.extra");
+
+export function extraOf(value: unknown): JsonObject {
+  const kept = typeof value === "object" && value !== null ? (value as { [EXTRA]?: JsonObject })[EXTRA] : undefined;
+  return kept === undefined ? NO_MEMBERS : kept;
+}
+
+function decodeAttachExtra(out: JsonObject, extra: JsonObject, shape: StructShape): JsonObject {
+  if (shape.open && Object.keys(extra).length > 0) {
+    if (shape.keep) Object.defineProperty(out, EXTRA, { value: extra, enumerable: false, configurable: true });
+    else out.extra = extra;
+  }
   return out;
 }
 
@@ -206,7 +257,7 @@ function decodeStruct(value: unknown, name: string): JsonObject {
   const out: JsonObject = {};
   const extra: JsonObject = {};
   for (const [key, item] of Object.entries(value)) decodeMember(out, extra, key, item, shape);
-  return decodeAttachExtra(out, extra, shape.open);
+  return decodeAttachExtra(out, extra, shape);
 }
 
 function decodeSum(value: unknown, name: string): JsonObject {
@@ -514,18 +565,23 @@ export function hostFor(): Host {
   return (shared ??= new Host(native));
 }
 
-async function valueOf(session: Session, name: string, argsText: string, id: Id): Promise<unknown> {
-  const work = session.work(name, decode(argsText), id);
-  return work.later === undefined ? work.value : work.later();
-}
-
-async function serve(host: Host, session: Session, id: Id, name: string, argsText: string): Promise<void> {
+/**
+ * One request served on the event loop. A value that is ready is answered at once (a blocking call that has already ended
+ * leaves no event-loop turn to run a later step); only a promise is awaited.
+ */
+function serve(host: Host, session: Session, id: Id, name: string, argsText: string): void {
+  const end = (): void => session.settle(id);
   try {
-    host.complete(id, await valueOf(session, name, argsText, id));
+    const work = session.work(name, decode(argsText), id);
+    if (work.later === undefined) {
+      host.complete(id, work.value);
+      end();
+      return;
+    }
+    work.later().then((value) => host.complete(id, value)).catch((error: unknown) => host.fail(session, id, error)).finally(end);
   } catch (error) {
     host.fail(session, id, error);
-  } finally {
-    session.settle(id);
+    end();
   }
 }
 
@@ -866,15 +922,19 @@ export class HandleCell {
     return id;
   }
 
+  private assertOpen(): void {
+    if (this.state === "closed") requireState(core().native, this.subject, "closed", this.label || undefined);
+  }
+
   /** The handle id; created on first use; Rust's `handle_closed` error once the class is closed. */
   id(): string {
-    if (this.state === "closed") return requireState(core().native, this.subject, "closed", this.label || undefined);
+    this.assertOpen();
     return this.owned?.id ?? this.adopt(this.create!());
   }
 
   /** The asynchronous counterpart of `id`. */
   async idAsync(): Promise<string> {
-    if (this.state === "closed") return requireState(core().native, this.subject, "closed", this.label || undefined);
+    this.assertOpen();
     if (this.owned !== undefined) return this.owned.id;
     this.pending ??= this.createAsync!().then((id) => (this.owned?.id ?? this.adopt(id)), (error) => { this.pending = undefined; throw error; });
     return this.pending;
@@ -953,9 +1013,7 @@ export function layer<T extends object>(request: T, base: JsonObject | null, pin
 
 /** `request` with the one member the call names itself (the registered handler names, the stream handle). */
 export function withMember<T extends object>(request: T, key: string, value: unknown): T {
-  const copy = Object.assign({}, request) as Record<string, unknown>;
-  copy[key] = value;
-  return copy as T;
+  return layered(request, { [key]: value }) as T;
 }
 
 // ---- calls that serve handlers ---------------------------------------------------------------------------------------
@@ -1043,6 +1101,48 @@ export function fireAndForget(core: Core, handler: Routable | undefined): void {
 /** The items of a list that may be absent: an absent list has no items (nothing is supplied in its place). */
 export function itemsOf<T>(list: Iterable<T> | undefined): T[] {
   return list === undefined ? Array.from<T>({ length: 0 }) : Array.from(list);
+}
+
+/** A call's options: an option the method does not declare is refused (Rust's `state_unexpected` words it), never dropped. */
+export function rejectUnknown(options: object | undefined, allowed: readonly string[]): void {
+  if (options === undefined) return;
+  for (const key of Object.keys(options)) {
+    if (!allowed.includes(key)) throw hostError("state_unexpected", { subject: `option ${key}`, state: "unknown" });
+  }
+}
+
+/** The members of `from` that are given (not undefined), set in `request` under their wire key, inside `parent` when the row names one. */
+export function setGiven(request: JsonObject, from: object | undefined, members: readonly (readonly [name: string, key: string, parent?: string])[]): void {
+  for (const [name, key, parent] of members) {
+    const value = (from as JsonObject | undefined)?.[name];
+    if (value !== undefined) holderOf(request, parent)[key] = value;
+  }
+}
+
+/** A member of a run: the run's own value when it gives one, the agent's otherwise. */
+export function pick(options: object | undefined, agent: object, name: string): unknown {
+  return (options as JsonObject | undefined)?.[name] ?? (agent as JsonObject)[name];
+}
+
+/** The handle members of `from` that are given, set in `request` as the ids of their objects (a list as a list of ids). */
+export function setHandles(request: JsonObject, from: object | undefined, members: readonly (readonly [name: string, key: string, list: boolean])[]): void {
+  for (const [name, key, list] of members) {
+    const value = (from as JsonObject | undefined)?.[name] as ({ [HANDLE](): string } | { [HANDLE](): string }[]) | undefined;
+    if (value !== undefined) request[key] = list ? (value as { [HANDLE](): string }[]).map((item) => item[HANDLE]()) : (value as { [HANDLE](): string })[HANDLE]();
+  }
+}
+
+/** The asynchronous counterpart of `setHandles`: an object that has no handle yet is created first. */
+export async function setHandlesAsync(request: JsonObject, from: object | undefined, members: readonly (readonly [name: string, key: string, list: boolean])[]): Promise<void> {
+  for (const [name, key, list] of members) {
+    const value = (from as JsonObject | undefined)?.[name] as ({ [HANDLE_ASYNC](): Promise<string> } | { [HANDLE_ASYNC](): Promise<string> }[]) | undefined;
+    if (value !== undefined) request[key] = list ? await Promise.all((value as { [HANDLE_ASYNC](): Promise<string> }[]).map((item) => item[HANDLE_ASYNC]())) : await (value as { [HANDLE_ASYNC](): Promise<string> })[HANDLE_ASYNC]();
+  }
+}
+
+function holderOf(request: JsonObject, parent: string | undefined): JsonObject {
+  // disjoint: nested-parents
+  return parent === undefined ? request : ((request[parent] ??= {}) as JsonObject);
 }
 
 /** A member the SDK fills (a handle): types never show it, the SDK reads it from the response. */

@@ -106,7 +106,7 @@ def handler_cancel_poll(spec: dict) -> dict:
         while time.monotonic() < deadline and not cancel.is_cancelled():
             pass
         seen.append(cancel.is_cancelled())
-        raise IshError("operation cancelled", "stream_cancelled")
+        raise IshError("operation cancelled", "stream_cancelled", {})
 
     handlers = {"poll": ToolHandler.blocking(poll), "after": python_host.tool_handler(lambda _name, _args: {"ok": 1})}
     workflow, request = _workflow(), _two_step_graph("cancel_poll", "poll", "after")

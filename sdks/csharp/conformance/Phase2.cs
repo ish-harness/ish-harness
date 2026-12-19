@@ -2,6 +2,7 @@
 // provider defaults, checkpoints, OTel exporters, model decisions, streaming, implicit context, trace context) and the
 // context result publication.
 using System.Text.Json.Nodes;
+using Ish.Harness;
 using Ish.Harness.Errors;
 using Ish.Harness.Types;
 
@@ -392,7 +393,9 @@ internal static partial class Runner
             {
                 res = Js.At(c.TestCase, "agent_definition") is JsonObject
                     ? Definition.BaseRun(c.TestCase, Js.At(c.AgentReq, "model"))
-                    : CallAgent(runReq, false, c.HasPolicy, c.HasLifecycle, c.IsHostModel, c.State);
+                    : c.RustSubagents.Count != 0
+                        ? RunWithSubagentDefinitions(c)
+                        : CallAgent(runReq, false, c.HasPolicy, c.HasLifecycle, c.IsHostModel, c.State);
                 ok = true;
             }
             catch (InvokeError err)
@@ -546,6 +549,60 @@ internal static partial class Runner
                     ("value", Js.At(entry, "value")),
                     ("author", Js.At(entry, "author")));
             }
+        }
+    }
+
+    private static JsonNode? RunWithSubagentDefinitions(Ctx c)
+    {
+        var testCase = c.TestCase;
+        var modelConfig = Js.At(c.AgentReq, "model") is { } m ? Codec.Decode<ModelConfig>(Js.El(m)) : null;
+        List<Tool>? tools = null;
+        if (c.ConfiguredTools.Count != 0)
+        {
+            tools = new List<Tool>();
+            foreach (var entry in c.ConfiguredTools)
+            {
+                var toolName = Js.Str(Js.At(entry, "name")) ?? "";
+                var description = Js.Str(Js.At(entry, "description")) ?? "";
+                var schema = Js.Clone(Js.At(entry, "parameters"));
+                tools.Add(new Tool(toolName, description, "", (args, _) => ToolCall(c.State, toolName, args), schema: schema));
+            }
+        }
+        Context? context = null;
+        if (c.Kind is "portable_subagent_nested" or "portable_subagent_depth")
+        {
+            context = new Context();
+            if (Js.AsObject(Js.At(testCase, "initial_source_data")) is { } initial)
+            {
+                foreach (var (k, v) in initial)
+                {
+                    if (v is not null) context.Set(k, v.DeepClone());
+                }
+            }
+        }
+        var agent = new Agent(
+            name: c.AgentName,
+            modelConfig: modelConfig,
+            instructions: c.SystemPrompt,
+            tools: tools,
+            subagentDefinitions: c.RustSubagents,
+            maxTurns: Js.At(testCase, "max_turns")?.GetValue<long>(),
+            maxDepth: Js.At(testCase, "max_depth")?.GetValue<long>(),
+            passByReference: Js.Bool(Js.At(testCase, "pass_by_reference")),
+            initialSourceData: Js.AsObject(Js.At(testCase, "initial_source_data"))?.ToDictionary(item => item.Key, item => Js.Str(item.Value) ?? ""),
+            context: context);
+        var prompt = Js.Str(Js.At(testCase, "user_prompt")) ?? "Return the expected response.";
+        try
+        {
+            return Host.ToJson(agent.Run(prompt));
+        }
+        catch (IshException error)
+        {
+            throw InvokeError.From(error);
+        }
+        finally
+        {
+            context?.Dispose();
         }
     }
 }

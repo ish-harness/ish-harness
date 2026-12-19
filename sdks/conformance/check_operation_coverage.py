@@ -36,6 +36,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import generated_sdks  # noqa: E402
 MANIFEST = ROOT / "sdks/c/abi/operations.json"
 SCHEMAS = ROOT / "crates/ish-core/schemas/operation-schemas.json"
 EXPOSURE = HERE / "operation_exposure.json"
@@ -61,11 +63,14 @@ def read_sources(sdk: str) -> str:
         for path in sorted((ROOT / rel).rglob("*")):
             if path.is_file() and path.suffix in suffixes and not EXCLUDED_PARTS & set(path.relative_to(ROOT).parts):
                 chunks.append(path.read_text(encoding="utf-8", errors="ignore"))
+    if not chunks:
+        raise ValueError(f"{sdk}: no SDK source files in {SDK_SOURCES[sdk]}")
     return "\n".join(chunks)
 
 
 def referenced(text: str, operation: str, sdk: str = "") -> bool:
-    return any(f"{q}{operation}{q}" in text for q in QUOTES)
+    # An entry-only operation (agent.run) is named by the completion entry point runtime.json declares for it.
+    return any(f"{q}{operation}{q}" in text for q in QUOTES) or generated_sdks.spells_entry(text, operation)
 
 
 def load_exposure() -> dict:

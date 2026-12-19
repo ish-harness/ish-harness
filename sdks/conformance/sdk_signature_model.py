@@ -5,7 +5,7 @@ can compare *signatures*, not names. The only differences it erases are the ones
 ALLOWED below, kept small and explicit:
 
   casing       every name compares by its lower-case alphanumerics (snake_case, camelCase, PascalCase and UPPER_SNAKE of one
-               name are one name); Go drops the package name; Go/Rust `Error` is `IshError` (the client is `IshClient` in every SDK); a C# interface
+               name are one name); Go drops the package name; Go/Rust `Error` is `IshError`; a C# interface
                has an `I` prefix; `...Error` (Python, TypeScript, Go) and `...Exception` (C#, Java) are one error.
   async        a call's async form is `<name>Async` (`<name>_async`) returning the language's future (coroutine, Promise,
                *Future, Task/ValueTask, CompletableFuture); the future is unwrapped, the result type is what is compared.
@@ -40,15 +40,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lock_parsers as base  # noqa: E402  (only the lock parsers are used; none of the checkers' normalisations)
 
 ROOT = base.ROOT
-_RUNTIME = json.loads((ROOT / "sdks/generator/describe/runtime.json").read_text(encoding="utf-8"))
-_RUNTIME_CLIENT = _RUNTIME["client"]
-GO_DEFAULT_CTORS = {re.sub(r"[^0-9a-z]", "", _RUNTIME["agent_handlers"]["type"].lower()), "cancellation"}
+# 0.2.0 has no client and no handler table: every class is a value built from its members, so the only type Go builds with a
+# bare `NewX()` is the language's cancellation primitive.
+GO_DEFAULT_CTORS = {"cancellation"}
 # Rust is the sixth SDK: the crate `ish-harness`, generated from the same surface as the other five.
 SDKS = (*base.SDKS, "rust")
 LOCKS = base.LOCKS
 
 ALLOWED = {
-    "casing": "names compare by lower-case alphanumerics; Go drops its package prefix; Go/Rust Error is IshError (the client is IshClient in every SDK); "
+    "casing": "names compare by lower-case alphanumerics; Go drops its package prefix; Go/Rust Error is IshError; "
               "C# interfaces drop the I prefix; Error (Python, TypeScript, Go) and Exception (C#, Java) are one error suffix",
     "async": "<name>Async returns the language future; the future is unwrapped before comparison",
     "cancellation": "the cancellation parameter of each language is not an option",
@@ -149,7 +149,6 @@ def key(name: str) -> str:
     return re.sub(r"[^0-9a-z]", "", name.lower())
 
 
-CLIENT_KEY, OPTIONS_KEY = key(_RUNTIME_CLIENT["type"]), key(_RUNTIME_CLIENT["options_type"])
 
 
 def strip_async_name(sdk: str, name: str) -> tuple[str, bool]:
@@ -157,6 +156,10 @@ def strip_async_name(sdk: str, name: str) -> tuple[str, bool]:
     if m and m.group(1):
         return m.group(1), True
     return name, False
+
+
+API_CLASSES = json.loads((Path(__file__).resolve().parents[1] / "generator/describe/api.json").read_text(encoding="utf-8"))["classes"]
+GO_CLASS_NAMES = set(API_CLASSES)
 
 
 class Canon:
@@ -187,6 +190,9 @@ class Canon:
         if not t:
             return "void", False
         optional = False
+        if self.sdk == "python":  # a TypedDict key's `Required[X]` / `NotRequired[X]` wrapper is the key's requiredness, not part of its type
+            t = re.sub(r"^(?:typing\.)?(?:Not)?Required\[(.*)\]$", r"\1", t)
+            t = re.sub(r"^(?:typing\.)?ClassVar\[(.*)\]$", r"\1", t)  # a class-level attribute is how Python stores a constant member, not a type
         if self.sdk == "rust":
             t = re.sub(r"^&(?:mut\s+)?(?:'\w+\s+)?", "", t)
             t = re.sub(r"^(?:std::)?(?:sync::|rc::|boxed::|borrow::)?(?:Arc|Box|Rc|Cow)<(.*)>$", r"\1", t)
@@ -202,6 +208,9 @@ class Canon:
                 return self.cat(m.group(1))
             if re.match(r"^Into<(.*)>$", t):
                 return self.cat(t[5:-1])
+            m = re.match(r"^(?:Into)?(?:Iterator|Iterable)?(?:IntoIterator)<Item\s*=\s*(.*)>$", t)
+            if m:  # `impl IntoIterator<Item = impl Into<T>>` takes the list the other languages take (the design's `impl Into<T>` setters)
+                return "list<" + self.cat(m.group(1))[0] + ">", False
             if t.startswith("serde_json::"):
                 t = t[len("serde_json::"):]
             if t in ("Value", "Json"):
@@ -215,7 +224,8 @@ class Canon:
             if t.startswith("*Future"):
                 t = t[1:]
             elif t.startswith("*"):
-                optional = True
+                # a pointer is "may be absent" (design table, nullability), except a class value: a handle holder is always a pointer in Go
+                optional = not (self.sdk == "go" and t[1:].split("[")[0] in GO_CLASS_NAMES)
                 t = t[1:]
         # unions
         parts = base.split_top(t, "|")
@@ -245,6 +255,10 @@ class Canon:
             return inner, True
         t = re.sub(r"^(?:java\.util\.|java\.lang\.|System\.Collections\.Generic\.|System\.Text\.Json\.Nodes\.|System\.Text\.Json\.|"
                    r"typing\.|collections\.abc\.)", "", t)
+        if t == "byte[]":
+            return "bytes", optional
+        if self.sdk == "rust" and t == "[u8]":
+            return "bytes", optional
         # TypeScript arrays / tuples
         if t.endswith("[]") and not t.startswith("[]"):
             inner = t[:-2].strip()
@@ -268,7 +282,7 @@ class Canon:
         # callables (Java's nested functional interfaces of a handler type, `Blocking` and `Async`, are its callbacks)
         if self.sdk == "java" and t in ("Blocking", "Async", "Function"):
             return "callable", optional
-        if re.match(r"^(Callable|Func|Action|Function|java\.util\.function\.\w+|BiFunction|Supplier|Consumer|Predicate)\b", t) \
+        if re.match(r"^(Callable|Func|Action|Function|java\.util\.function\.\w+|BiFunction|Supplier|Consumer|Predicate|Runnable)\b", t) \
                 or re.match(r"^\(.*\)\s*=>", t) or t.startswith("func("):
             return "callable", optional
         # generics: Head<...> or Head[...]
@@ -281,6 +295,8 @@ class Canon:
                 v = self.cat(args[-1])[0]
                 return f"map<{k},{v}>", optional
             if LIST_HEADS.match(head):
+                if self.sdk == "rust" and head == "Vec" and len(args) == 1 and args[0].strip() == "u8":
+                    return "bytes", optional
                 return "list<" + self.cat(args[0])[0] + ">", optional
             if re.match(r"^(Literal)$", head):
                 return "string", optional
@@ -293,7 +309,8 @@ class Canon:
         low = t.lower()
         if low in JSON_NAMES or low == "jsonobject" and False:
             return "json", optional
-        if low == "jsonobject" or low == "jsonarray":
+        if low in ("jsonobject", "jsonarray", "objectnode", "arraynode"):
+            low = {"objectnode": "jsonobject", "arraynode": "jsonarray"}.get(low, low)
             return "map<string,json>" if low == "jsonobject" else "list<json>", optional
         if low == NUMBER:
             return NUMBER, optional
@@ -330,8 +347,10 @@ def unwrap_result(canon: Canon, ret: str) -> tuple[str, bool, bool]:
             return "void", False, True
         if r.startswith("(") and r.endswith(")"):
             parts = base.split_top(r[1:-1])
-            if parts and parts[-1].strip() == "error":
-                r = parts[0].strip() if len(parts) == 2 else ""
+            if parts and re.fullmatch(r"(?:\w+\s+)?error", parts[-1].strip()):  # `(T, error)` and the named form `(result T, err error)`
+                r = re.sub(r"^\w+\s+(?!\*|\[|map\b|chan\b|func\b|interface\b|struct\b)(?=\S)", "", parts[0].strip()) if len(parts) == 2 else ""
+                if len(parts) == 2 and re.match(r"^result\s+", parts[0].strip()):
+                    r = re.sub(r"^result\s+", "", parts[0].strip())
                 return (canon.cat(r)[0] if r else "void"), False, True
         m = re.match(r"^\*?Future\[(.*)\]$", r)
         if m:
@@ -357,8 +376,8 @@ def signature(canon: Canon, d, force_async: bool = False) -> Sig:
         cat, optional = canon.cat(p.type)
         optional = optional or bool(p.optional)
         name = p.name.lstrip("*")
-        if canon.sdk == "go" and p.type.startswith("*"):
-            optional = True
+        if canon.sdk == "go" and p.type.startswith("*") and p.type[1:].split("[")[0] not in GO_CLASS_NAMES:
+            optional = True  # a pointer is "may be absent" (design table, nullability); a class value (a handle holder) is always a pointer in Go and is not
         params.append((key(name) if name else "", cat, optional, p.name.startswith("*")))
     ret, is_future, _ = unwrap_result(canon, d.ret)
     return Sig(tuple(params), ret, is_future or d.is_async or force_async, cancellable, d.raw)
@@ -376,10 +395,11 @@ def field_optional(sdk: str, d) -> bool:
     """Whether the member can be left unset, read from its declared type only: an optional/nullable type, a pointer, an omit tag."""
     raw = d.raw
     if sdk == "typescript":
-        return bool(re.match(r"^\w+\.(?:(?:static|readonly|get|set|abstract|protected|async|override) )*(?:\[[^\]]*\]|\"[^\"]*\"|\w+)\?", raw[len("index: "):]))
+        return bool(re.match(r"^\w+\.(?:(?:static|readonly|get|set|abstract|protected|async|override) )*(?:\[[^\]]*\]|\"[^\"]*\"|\w+)\?", raw.split(": ", 1)[1]))
     if sdk == "go":  # a pointer, or a member tagged to be left out when unset, or a nil-able slice/map
         shape = d.ret.split("`")[0].strip()
-        return "omitzero" in raw or "omitempty" in raw or shape.startswith("*") or shape.startswith(("[]", "map["))
+        host_only = 'json:"-"' in raw and bool(re.match(r"^(?:func\(|\[\]|map\[|any$|interface\b|core\.[A-Z]\w*$)", shape))  # a member never sent (a host function or host list): nil is its absence
+        return "omitzero" in raw or "omitempty" in raw or shape.startswith("*") or host_only
     if sdk == "python":  # `| None` / Optional[...] or a defaulted field
         return bool(re.search(r"\|\s*None\b|Optional\[", d.ret)) or bool(d.default)
     if sdk == "csharp":  # `T?` or a property initialiser (`= ...`)
@@ -387,6 +407,18 @@ def field_optional(sdk: str, d) -> bool:
     if sdk == "rust":  # `Option<T>`
         return bool(re.match(r"^\s*Option<", d.ret))
     return bool(re.search(r"Optional<|@Nullable", d.ret)) or d.ret.strip().endswith("?")
+
+
+def typeddict_optional(sdk: str, owner, d) -> bool:
+    """A Python TypedDict key is optional when its class is `total=False` and the key is not wrapped in `Required[...]`, or is wrapped in
+    `NotRequired[...]` (the generated request and data types are `total=False` with `Required[...]` on the described required members)."""
+    if sdk != "python":
+        return False
+    ret = d.ret.strip()
+    if ret.startswith("NotRequired["):
+        return True
+    decl = getattr(owner, "decl", None)
+    return bool(decl is not None and "total=False" in getattr(decl, "raw", "") and not ret.startswith("Required["))
 
 
 class Model:
@@ -442,17 +474,40 @@ class Model:
             own = by_path.get(name, [])
             getters = {key(m.name[3:]): m for m in own if m.kind == "method" and not m.static and not m.params and re.match(r"^get[A-Z]\w*$", m.name)
                        and m.ret.strip() not in ("void", "")}
-            withs = {key(m.name[4:]): m for m in own if m.kind == "method" and not m.static and re.match(r"^with[A-Z]\w*$", m.name)}
+            all_withs = [m for m in own if m.kind == "method" and not m.static and re.match(r"^with[A-Z]\w*$", m.name)]
+            # a member may have several setters: the one that takes its type, and the string overload an enum member takes besides
+            # (design rule 18: enums take their strings); the one that takes the member's type is the one compared
+            getter_type = {key(m.name[3:]): canon.cat(m.ret)[0] for m in own if m.kind == "method" and not m.static and not m.params and re.match(r"^get[A-Z]\w*$", m.name)}
+            withs = {}
+            for m in all_withs:
+                k = key(m.name[4:])
+                if k not in withs or (len(m.params) == 1 and canon.cat(m.params[0].type)[0] == getter_type.get(k)):
+                    withs[k] = m
             statics = [m for m in own if m.kind == "method" and m.static and re.match(r"^with[A-Z]\w*$", m.name)]
             nested = [m for m in own if m.kind == "type"]
             ctors = [m for m in own if m.kind == "ctor"]
+            cls_spec = API_CLASSES.get(name)
+            pos_members = [m for m in cls_spec.get("members", []) if m.get("positional")] if cls_spec else []
+            pos_keys = {key(m["name"]) for m in pos_members}
             components[canon.type_key(name)] = {k: canon.cat(m.ret)[0] for k, m in getters.items()}
-            consumed.update(id(x) for x in (*ctors, *withs.values(), *statics, *nested))
-            if len(ctors) != 1 or ctors[0].params:
+            # API classes construct across all SDKs and keep their ctor for cross-SDK comparison; DTO ctors are Java-only builder entries.
+            consumed.update(id(x) for x in (*( () if cls_spec else ctors ), *all_withs, *statics, *nested))
+            if pos_members:
+                want_names = [key(m["name"]) for m in pos_members]
+                if len(ctors) != 1 or [key(p.name) for p in ctors[0].params] != want_names:
+                    self.construction.append(f"{name}: must have one constructor with positional members {want_names}, has {[c.raw for c in ctors]}")
+                else:
+                    for p in ctors[0].params:
+                        pk = key(p.name)
+                        if pk in getters and canon.cat(p.type)[0] != canon.cat(getters[pk].ret)[0]:
+                            self.construction.append(f"{name}: constructor parameter {p.name} type {p.type} does not match getter {getters[pk].ret}")
+            elif len(ctors) != 1 or ctors[0].params:
                 self.construction.append(f"{name}: must have exactly one public no-argument constructor, has {[c.raw for c in ctors]}")
             if statics or nested:
                 self.construction.append(f"{name}: declares staged construction {[x.raw for x in (*statics, *nested)]}: every member is set by with<Member>(T)")
             for k, g in getters.items():
+                if k in pos_keys:
+                    continue
                 w = withs.get(k)
                 if w is None:
                     self.construction.append(f"{name}: member {k} ({g.raw!r}) has no with<Member>(T) setter")
@@ -567,13 +622,18 @@ class Model:
                 cat, opt = canon.cat(d.ret)
                 m = owner.members.setdefault(mk, Member(key(name), "field", name, optional=False))
                 m.sigs.append(Sig((), cat, False, False, d.raw))
-                defaulted_container = sdk == "rust" and owner.has_default and bool(re.match(r"^(?:Vec|BTreeMap|HashMap)<", d.ret.strip()))
-                m.optional = m.optional or opt or defaulted_container or field_optional(sdk, d)
+                defaulted_container = False  # a Rust `Vec`/map is a plain value (an empty collection), not an optional member
+                m.optional = m.optional or opt or defaulted_container or field_optional(sdk, d) or typeddict_optional(sdk, owner, d)
                 m.static = d.static
                 m.raw.append(d.raw)
                 continue
             if d.kind in ("method", "function"):
-                base_name, has_suffix = strip_async_name(sdk, name)
+                # A parameterless `isAsync()` / `is_async()` returning `bool` (not a future) is the field `is_async`, not an async method `is`.
+                if d.kind == "method" and not d.static and not d.params and name in ("isAsync", "is_async") \
+                        and not unwrap_result(canon, d.ret)[1] and canon.cat(d.ret)[0] == "bool":
+                    base_name, has_suffix = name, False
+                else:
+                    base_name, has_suffix = strip_async_name(sdk, name)
                 sig = signature(canon, d)
                 is_async_form = has_suffix
                 mk = ("method", is_async_form, key(base_name if has_suffix else name))
@@ -583,19 +643,31 @@ class Model:
                 m.raw.append(d.raw)
                 continue
             self.problems.append(f"{sdk}: unparsed lock line {d.raw!r}")
+        self.merge_identical_signatures()
         self.collapse_java_overloads()
-        self.go_client_open()
         self.go_future_type()
         self.csharp_interface_iteration()
         self.accessors_are_fields()
+        self.java_getter_fields()
         self.normalise_protocol_results()
+
+    def merge_identical_signatures(self) -> None:
+        """Two declarations of one member whose canonical signatures are the same are one signature (Rust declares the root `Error`'s
+        `code()` and the typed `IshError`'s `code()` separately; the model reads both as the one root error)."""
+        for t in [*self.types.values(), self.module]:
+            for m in t.members.values():
+                seen: list = []
+                for sig in m.sigs:
+                    if not any((sig.params, sig.ret, sig.is_async, sig.cancellable) == (o.params, o.ret, o.is_async, o.cancellable) for o in seen):
+                        seen.append(sig)
+                m.sigs = seen
 
     def go_future_type(self) -> None:
         """Map Go's exported `Future[T any]` explicitly as Go's async type (must declare only `Wait() (T, error)`)."""
         if self.sdk != "go":
             return
         fut = self.types.get("future")
-        if fut is None or fut.decl is None or fut.decl.type_kind != "record" or "[T any]" not in fut.decl.raw:
+        if fut is None or fut.decl is None or fut.decl.type_kind not in ("record", "alias") or "[T any]" not in fut.decl.raw:
             return
         wait = fut.members.get(("method", False, "wait"))
         if set(fut.members) == {("method", False, "wait")} and wait is not None and len(wait.sigs) == 1 \
@@ -613,21 +685,18 @@ class Model:
                 if iface in bases and ("method", False, key(name)) not in t.members:
                     t.members[("method", False, key(name))] = Member(key(name), "method", name, sigs=[Sig((), "iteration", False, False, t.decl.raw)], raw=[t.decl.raw])
 
-    def go_client_open(self) -> None:
-        """Go has no static members: the client's `open(options)` is `New<Client>(options)` and `open_async(options)` is `New<Client>Async(options)`."""
-        if self.sdk != "go":
+    def java_getter_fields(self) -> None:
+        """A Java class's `getFoo()` that the parser kept as a field named `getfoo` is the field `foo`."""
+        if self.sdk != "java":
             return
-        client = self.types.get(CLIENT_KEY)
-        if client is None:
-            return
-        ctor = client.members.pop(("ctor", False, "new"), None)
-        if ctor is not None:
-            sigs = [Sig(s.params, client.key, False, s.cancellable, s.raw) for s in ctor.sigs]
-            client.members[("method", False, "open")] = Member("open", "method", "open", sigs=sigs, raw=ctor.raw, static=True)
-        asyn = self.module.members.pop(("method", True, f"new{CLIENT_KEY}"), None)
-        if asyn is not None:
-            sigs = [Sig(s.params, client.key, True, s.cancellable, s.raw) for s in asyn.sigs]
-            client.members[("method", True, "open")] = Member("open", "method", "open", sigs=sigs, raw=asyn.raw, static=True)
+        for t in [*self.types.values(), self.module]:
+            for mk in [k for k in t.members if k[0] == "field" and re.match(r"^get[a-z]", k[2]) and len(k[2]) > 3
+                       and re.search(r"\bget[A-Z]\w*\(\)", t.members[k].raw[0] if t.members[k].raw else "")]:
+                m = t.members.pop(mk)
+                fk = ("field", False, mk[2][3:])
+                if fk not in t.members:
+                    m.key = fk[2]
+                    t.members[fk] = m
 
     def accessors_are_fields(self) -> None:
         """A parameterless blocking method returning a value (Go `Code()`, Java `value()`) is the accessor of the field of that name."""
@@ -635,7 +704,8 @@ class Model:
             for mk in [k for k, m in t.members.items() if k[0] == "method" and not k[1] and ("method", True, k[2]) not in t.members and len(m.sigs) == 1
                        and not m.sigs[0].params and m.sigs[0].ret not in ("void", "generic") and not m.sigs[0].is_async]:
                 m = t.members.pop(mk)
-                fk = ("field", False, mk[2])
+                java_getter = self.sdk == "java" and re.match(r"^get[A-Z]", m.name)  # Java's `getFoo()` is the accessor of the field `foo`
+                fk = ("field", False, key(m.name[3:]) if java_getter else mk[2])
                 if fk not in t.members:
                     # the accessor's own result type says whether the property is optional (Java `Optional<T>`, Rust `Option<T>`, Go `*T`, Python `T | None`, TypeScript `T | undefined`, C# `T?`)
                     optional = m.raw[0] in self.java_nullable or bool(re.search(r"(?:->\s*(?:Result<\s*)?Option<|\bOptional<)", m.raw[0])) or (self.sdk == "go" and bool(re.search(r"\(\)\s+\*", m.raw[0]))) \
@@ -708,6 +778,9 @@ def parse_rust(line: str):
       impl ish.Owner: Iterator<Item = T>            the std protocol trait a type implements (iteration)
     """
     d = base.Decl("rust", line)
+    # the `types` and `errors` modules of the crate are one namespace with the crate root for the comparison
+    line = re.sub(r"\bish\.(?:types|errors)\.", "ish.", line)
+    line = re.sub(r"\b(?:types|errors)\.(?=[A-Z])", "", line)
     m = re.match(r"^(async )?fn ish\.(?:(\w+)::)?(\w+)\(", line)
     if m:  # `Owner::name` is a method of a type; no owner: a free function
         j = rust_close(line, m.end() - 1)
@@ -760,5 +833,75 @@ def load_models(locks: Path | None = None) -> dict[str, Model]:
     locks = locks or LOCKS
     decls = base.load_decls(locks)
     rust = locks / "rust.txt"
-    decls["rust"] = [parse_rust(line) for line in rust.read_text(encoding="utf-8").splitlines() if line.strip()] if rust.is_file() else []
+    if not rust.is_file():  # a missing lock is not an empty declaration list
+        raise FileNotFoundError(f"the Rust API lock is missing: {rust}")
+    decls["rust"] = [parse_rust(line) for line in rust.read_text(encoding="utf-8").splitlines() if line.strip()]
+    if not decls["rust"]:
+        raise ValueError(f"the Rust API lock holds no declaration: {rust}")
+    # Rust builds a request or option type with `X::new()` and one by-value setter per member (`fn X::member(mut self, value) -> X`):
+    # the setter is construction (ALLOWED["construction"]) and stands for the member it sets: a member the type holds as a field, or a
+    # host function it holds privately (a model function, a tool stage), is the field of that name.
+    fields = {(d.owner, d.name) for d in decls["rust"] if d.kind == "field"}
+    for d in decls["rust"]:
+        if d.kind == "method" and not d.static and not d.is_async and len(d.params) == 1 and d.ret.strip() == d.owner \
+                and re.search(r"\(mut self, \w+:", d.raw) and not d.name.startswith("with_"):
+            d.kind, d.ret = ("skip", "") if (d.owner, d.name) in fields else ("field", d.params[0].type)
+            d.params = []
     return {sdk: Model(sdk, decls[sdk]) for sdk in SDKS}
+
+
+def verified_private_options(lock_text: str, description: dict) -> tuple[set[str], list[str]]:
+    """The Python private `_<Request>Options` TypedDicts that are verified to be a method's (or constructor's) options value, and the problems
+    with the ones that are not. A private type qualifies when it is used only as the `**options: Unpack[types._X]` of described methods or
+    constructors, and its keys equal what api.json says those take: `options.names` (plus `extra` where the request type is `extra: "send"`),
+    for a constructor the request type's caller-facing members that are not positional. The name alone proves nothing."""
+    keys: dict[str, set[str]] = {}
+    for m in re.finditer(r"^[\w.]+: field (_\w+Options)\.(\w+):", lock_text, re.M):
+        keys.setdefault(m.group(1), set()).add(m.group(2))
+    classes = {m.group(1) for m in re.finditer(r"^[\w.]+: class (_\w+Options)\(", lock_text, re.M)}
+    ok: set[str] = set()
+    problems: list[str] = []
+    for name in sorted(classes):
+        uses = re.findall(rf"^[\w.]+: (?:@\w+ )*(?:async )?def (\w+)\.(\w+)\([^\n]*\*\*\w+: Unpack\[(?:types\.)?{name}\]", lock_text, re.M)
+        elsewhere = [l for l in lock_text.split("\n") if name in l and f"Unpack[types.{name}]" not in l and f"Unpack[{name}]" not in l
+                     and not re.match(rf"^[\w.]+: (?:class|field|__all__) {name}\b", l)]
+        if not uses:
+            problems.append(f"{name}: no described method or constructor takes it as its options")
+            continue
+        if elsewhere:
+            problems.append(f"{name}: used other than as an options value ({elsewhere[0].strip()[:80]})")
+            continue
+        wrong = []
+        for cls, member in uses:
+            want = expected_option_keys(description, cls, member)
+            if want is None:
+                wrong.append(f"{cls}.{member} is not a described method or constructor")
+            elif want != keys.get(name, set()):
+                wrong.append(f"{cls}.{member}: keys {sorted(keys.get(name, set()))} differ from api.json {sorted(want)}")
+        if wrong:
+            problems.append(f"{name}: " + "; ".join(wrong))
+        else:
+            ok.add(name)
+    return ok, problems
+
+
+def expected_option_keys(description: dict, cls: str, member: str) -> set[str] | None:
+    """The keys of the options value of the described `cls.member` (a constructor is `__init__`): api.json `options.names` plus `extra` for a
+    `send` request; a constructor's are the class's members that are not positional."""
+    base = member[: -len("_async")] if member.endswith("_async") else member
+    c = description["classes"].get(cls)
+    if c is None:
+        return None
+    if member == "__init__":
+        # the constructor's options are the class's own members that are not positional (api.json classes.<C>.members)
+        names = {m["name"] for m in c.get("members", []) if not m.get("positional")}
+        t = description["types"].get((c.get("creator") or {}).get("request") or "", {})
+    else:
+        me = next((m for m in c.get("methods", []) if m["name"] == base), None)
+        if me is None:
+            return None
+        names = set(me["options"]["names"])
+        t = description["types"].get(me.get("request") or "", {})
+    if t.get("extra") == "send":
+        names.add("extra")
+    return names

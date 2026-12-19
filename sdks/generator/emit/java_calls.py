@@ -156,8 +156,8 @@ class CallsMixin:
                 f"      return Wire.field(data, \"event\").map(node -> {decode_event});\n"
                 "    } catch (IshError error) {\n      session.withCause(error);\n      throw error;\n    }\n  }\n\n"
                 f"  /** The async counterpart of `next`: the asynchronous iteration. */\n  public CompletableFuture<Optional<{evt}>> nextAsync() {{\n    return Ish.async(this::next);\n  }}\n\n"
-                f"  /** Adds `n` to the outstanding demand (`agent.stream.demand`). */\n  public {demand} request(long n) {{\n    ObjectNode body = request();\n    body.put(\"n\", n);\n    return {self.dec_call({'k': 'type', 'name': demand}, 'Ish.call(\"agent.stream.demand\", body)')};\n  }}\n\n"
-                f"  /** The async counterpart of `request`. */\n  public CompletableFuture<{demand}> requestAsync(long n) {{\n    return Ish.async(() -> request(n));\n  }}\n\n"
+                f"  /** Adds `n` to the outstanding demand (`agent.stream.demand`). */\n  public {demand} demand(long n) {{\n    ObjectNode body = request();\n    body.put(\"n\", n);\n    return {self.dec_call({'k': 'type', 'name': demand}, 'Ish.call(\"agent.stream.demand\", body)')};\n  }}\n\n"
+                f"  /** The async counterpart of `demand`. */\n  public CompletableFuture<{demand}> demandAsync(long n) {{\n    return Ish.async(() -> demand(n));\n  }}\n\n"
                 "  /** Waits for the run and returns its response; Rust refuses it (`stream_not_finished`) before the stream ended (`agent.stream.result`). */\n  public AgentRunResponse result() {\n"
                 "    try {\n      JsonNode data = Ish.call(\"agent.stream.result\", request());\n"
                 f"      return {self.dec_call({'k': 'type', 'name': 'AgentRunResponse'}, 'data')};\n"
@@ -198,60 +198,62 @@ class CallsMixin:
         members = self.agent_members()
         fields = ", ".join(f"{self.agent_member_ty(m)} {ident(m['name'])}" for m in members)
         lists = [m for m in members if m["kind"] in ("tools", "subagents")]
-        prims = ""
+        listed = []
         for m in lists:
             n = ident(m["name"])
             item = m["item"]
             route = "Routes.tool(item)" if item == "Tool" else "Routes.subagent(item)"
             served = "true" if m["fact"] != "host_subagent" else "false"
-            prims += (f"    for ({item} item : host.{n}() == null ? List.<{item}>of() : host.{n}()) {{\n      primitives.add(primitive({lit(m['fact'])}, item.getName(), item.wire()));\n"
-                      f"      table.add({route});\n      served.add({served});\n    }}\n")
-        fn_routes, mask_expr = "", []
+            listed.append(f"      host -> Optional.ofNullable(host.{n}()).stream().flatMap(List::stream).map(item -> new Listed({lit(m['fact'])}, item.getName(), item.wire(), {route}, {served}))")
+        slots = []
         for m in members:
             if m["kind"] != "function":
                 continue
             n = ident(m["name"])
-            fn_routes += f"    if (host.{n}() != null) {{\n      routes.put({lit(m['callback'])}, {self.route_expr(m, f'host.{n}()')});\n    }}\n"
-            mask_expr.append(f"(host.{n}() == null ? 0 : {m['mask']})")
+            field = ("draft_model_provider" if m["name"].startswith("draft") else "model_provider") if m["signature"] == "model" else None
+            slots.append(f"      new Slot({lit(m['callback'])}, {m['mask']}, {lit(field) if field else 'null'}, Host::{n}, host -> {self.route_expr(m, f'host.{n}()')})")
         hooks = next(m for m in members if m["kind"] == "functions_by_name")
         hooks_n = ident(hooks["name"])
-        models = [m for m in members if m["kind"] == "function" and m["signature"] == "model"]
-        model_facts = ""
-        for m in models:
-            n = ident(m["name"])
-            field = "draft_model_provider" if m["name"].startswith("draft") else "model_provider"
-            model_facts += f"    if (host.{n}() != null) {{\n      models.add(provider({lit(field)}, config));\n    }}\n"
         sub = next(m for m in members if m["kind"] == "subagents")
-        return (head() + ALL_IMPORTS + javadoc("Reports the host's facts to `agent.request.compose` and builds the table of functions Rust's answer names.")
+        return (head() + ALL_IMPORTS + "import java.util.stream.IntStream;\nimport java.util.stream.Stream;\n\n" + javadoc("Reports the host's facts to `agent.request.compose` and builds the table of functions Rust's answer names.")
                 + "final class Agents {\n"
                 f"  /** The functions that serve one run: the agent's own, replaced member by member by those the run's options set. */\n  record Host({fields}) {{}}\n\n"
                 "  /** The composed request, the routes by callback name and the callback mask. */\n  record Composed(JsonNode request, Map<String, Session.Route> routes, int mask) {}\n\n"
+                "  /** One tool, workflow or subagent the host serves: what Rust is told and the route that serves it. */\n  private record Listed(String kind, String name, JsonNode descriptor, Session.Route route, boolean served) {}\n\n"
+                "  /** One host function member: its callback name, mask bit, the provider field it announces (a model) and how to read and serve it. */\n"
+                "  private record Slot(String callback, int mask, String provider, Function<Host, Object> value, Function<Host, Session.Route> route) {}\n\n"
+                "  private static final List<Function<Host, Stream<Listed>>> LISTS = List.of(\n" + ",\n".join(listed) + ");\n\n"
+                "  private static final List<Slot> SLOTS = List.of(\n" + ",\n".join(slots) + ");\n\n"
                 "  private Agents() {}\n\n"
-                "  private static ObjectNode primitive(String kind, String name, JsonNode descriptor) {\n    ObjectNode primitive = Wire.object();\n    primitive.put(\"kind\", kind);\n"
-                "    primitive.put(\"name\", name);\n    primitive.put(\"has_executor\", true);\n    primitive.set(\"descriptor\", descriptor);\n    return primitive;\n  }\n\n"
+                "  private static ObjectNode primitive(Listed item) {\n    ObjectNode primitive = Wire.object();\n    primitive.put(\"kind\", item.kind());\n"
+                "    primitive.put(\"name\", item.name());\n    primitive.put(\"has_executor\", true);\n    primitive.set(\"descriptor\", item.descriptor());\n    return primitive;\n  }\n\n"
                 "  private static ObjectNode provider(String field, JsonNode config) {\n    ObjectNode argument = Wire.object();\n    argument.put(\"field\", field);\n    argument.put(\"host_provider\", true);\n"
-                "    if (config != null) {\n      argument.set(\"config\", config);\n    }\n    return argument;\n  }\n\n"
+                "    Optional.ofNullable(config).ifPresent(given -> argument.set(\"config\", given));\n    return argument;\n  }\n\n"
                 "  /** Asks Rust to compose the request (`agent.request.compose`) from what the host serves, and serves exactly what Rust's answer names. */\n"
                 "  static Composed compose(JsonNode request, Host host, JsonNode config) {\n"
-                "    ObjectNode payload = Wire.object();\n    payload.set(\"request\", request);\n    ObjectNode facts = payload.putObject(\"host\");\n    ArrayNode primitives = facts.putArray(\"primitives\");\n"
-                "    List<Session.Route> table = new ArrayList<>();\n    List<Boolean> served = new ArrayList<>();\n" + prims
-                + f"    facts.set(\"persistence_hooks\", Wire.listOf(Wire::str).apply(host.{hooks_n}() == null ? List.<String>of() : List.copyOf(host.{hooks_n}().keySet())));\n"
-                "    ArrayNode models = facts.putArray(\"model_arguments\");\n" + model_facts
-                + "    JsonNode composed = Ish.call(\"agent.request.compose\", payload);\n"
+                "    ObjectNode payload = Wire.object();\n    payload.set(\"request\", request);\n    ObjectNode facts = payload.putObject(\"host\");\n"
+                "    ArrayNode primitives = facts.putArray(\"primitives\");\n    ArrayNode models = facts.putArray(\"model_arguments\");\n"
+                "    List<Listed> items = LISTS.stream().flatMap(list -> list.apply(host)).toList();\n"
+                "    items.forEach(item -> primitives.add(primitive(item)));\n"
+                f"    facts.set(\"persistence_hooks\", Wire.listOf(Wire::str).apply(Wire.namesOf(host.{hooks_n}())));\n"
+                "    SLOTS.stream().filter(slot -> slot.provider() != null && slot.value().apply(host) != null).forEach(slot -> models.add(provider(slot.provider(), config)));\n"
+                "    JsonNode composed = Ish.call(\"agent.request.compose\", payload);\n"
                 "    List<String> order = Wire.readList(Wire::asString).apply(composed.path(\"primitive_order\"));\n"
                 "    Map<String, Session.Route> routes = new HashMap<>();\n    Map<String, Session.Route> subagents = new HashMap<>();\n"
-                "    for (int index = 0; index < Math.min(order.size(), table.size()); index++) {\n      (served.get(index) ? routes : subagents).put(order.get(index), table.get(index));\n    }\n"
+                "    IntStream.range(0, Math.min(order.size(), items.size())).forEach(index -> (items.get(index).served() ? routes : subagents).put(order.get(index), items.get(index).route()));\n"
                 f"    routes.put({lit(sub['callback'])}, Routes.selected(subagents, {lit(sub['select'])}, \"subagent\"));\n"
-                f"    Map<String, Session.Route> hooks = new HashMap<>();\n    if (host.{hooks_n}() != null) {{\n      host.{hooks_n}().forEach((name, function) -> hooks.put(name, Routes.function(function)));\n    }}\n"
+                f"    Map<String, Session.Route> hooks = new HashMap<>();\n    Optional.ofNullable(host.{hooks_n}()).ifPresent(given -> given.forEach((name, function) -> hooks.put(name, Routes.function(function))));\n"
                 f"    routes.put({lit(hooks['callback'])}, Routes.selected(hooks, {lit(hooks['select'])}, \"host_persistence\"));\n"
-                + fn_routes + f"    return new Composed(composed.path(\"request\"), routes, {' | '.join(mask_expr)});\n  }}\n}}\n")
+                "    List<Slot> served = SLOTS.stream().filter(slot -> slot.value().apply(host) != null).toList();\n"
+                "    served.forEach(slot -> routes.put(slot.callback(), slot.route().apply(host)));\n"
+                "    return new Composed(composed.path(\"request\"), routes, served.stream().mapToInt(Slot::mask).reduce(0, (left, right) -> left | right));\n  }\n}\n")
 
     def agent_methods(self, c: dict, m: dict) -> str:
         name, call = m["name"], m["call"]
         members = self.agent_members()
-        picks = ",\n        ".join(f"pick(options == null ? null : options.{getter(ident(x['name']))}(), {ident(x['name'])})" for x in members)
+        picks = ",\n        ".join(f"pick(given.{getter(ident(x['name']))}(), {ident(x['name'])})" for x in members)
         has_config = any(x["name"] == "model_config" for x in c["members"])
-        config = ("pick(options == null ? null : options.getModelConfig(), modelConfig)" if has_config else "null")
+        config = ("pick(given.getModelConfig(), modelConfig)" if has_config else "null")
         prompt_key = call.get("prompt_key") or "user_prompt"
         entry = call["entry"]
         out = []
@@ -261,10 +263,11 @@ class CallsMixin:
                 "  private Agents.Composed compose(String prompt, AgentRunRequest options) {\n"
                 "    ObjectNode fixed = Wire.object();\n"
                 f"    fixed.put({lit(prompt_key)}, prompt);\n"
-                f"    JsonNode request = Ish.layer(wire(), options == null ? null : {self.encode_call({'k': 'type', 'name': 'AgentRunRequest'}, 'options')}, fixed);\n"
+                f"    AgentRunRequest given = Wire.orNew(options, AgentRunRequest::new);\n"
+                f"    JsonNode request = Ish.layer(wire(), {self.encode_call({'k': 'type', 'name': 'AgentRunRequest'}, 'given')}, fixed);\n"
                 "    Agents.Host host = new Agents.Host(\n        " + picks + ");\n"
                 f"    Object config = {config};\n"
-                "    return Agents.compose(request, host, config == null ? null : Wire.fromPlain(config));\n  }\n\n"
+                "    return Agents.compose(request, host, Optional.ofNullable(config).map(Wire::fromPlain).orElse(null));\n  }\n\n"
                 f"  private AgentRunResponse runWith(String prompt, AgentRunRequest options, Cancellation cancel, boolean allowAsync) {{\n"
                 "    Agents.Composed composed = compose(prompt, options);\n    Session session = new Session(composed.routes(), null, allowAsync, List.of());\n"
                 f"    return {self.dec_call({'k': 'type', 'name': 'AgentRunResponse'}, f'Calls.run({lit(entry)}, composed.request(), session, cancel, composed.mask())')};\n  }}\n\n"

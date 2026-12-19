@@ -51,13 +51,34 @@ class LexerTests(Case):
             self.assertEqual(found[0].origin, "emitter")
 
 
+    def test_generator_time_dedupe_merge_and_filtering_in_an_emitter_are_not_the_sdks_decisions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "python_x.py"
+            path.write_text(textwrap.dedent('''
+                def emit(classes, found, options):
+                    for c in classes:
+                        if c not in found:
+                            found[c] = []
+                        found.setdefault(c, []).extend(options)
+                    options.update({k: v for k, v in found.items() if v})
+                    return "def build(): return 1\\n"
+                '''), encoding="utf-8")
+            self.assertEqual(gate.scan_emitter("python", path, Path(directory)), [])
+            path.write_text(textwrap.dedent('''
+                def emit(name):
+                    return f"    routes.setdefault({name!r}, route)\\n"
+                '''), encoding="utf-8")
+            found = gate.scan_emitter("python", path, Path(directory))
+            self.assertIn("REWRITE", [f.rule for f in found], "the same shape inside the text an emitter writes is the SDK's code")
+
+
 class ErrTextTests(Case):
     def test_fires_for_a_text_the_sdk_words_in_every_language(self):
         self.fires("ERR-TEXT", "python", 'raise IshError._from_envelope({"error": "native call returned NULL"})')
         self.fires("ERR-TEXT", "typescript", 'throw fromEnvelope({ error: "native call returned NULL" });')
         self.fires("ERR-TEXT", "go", 'return nil, fromEnvelope("", "native call returned NULL", nil)')
         self.fires("ERR-TEXT", "csharp", 'var source = text ?? Errors.Host<string>(null, "native call returned NULL");')
-        self.fires("ERR-TEXT", "java", 'throw IshException.library("native call returned NULL");')
+        self.fires("ERR-TEXT", "java", 'body.put("error", "native call returned NULL");\nthrow Errors.fromEnvelope(body);')
         self.fires("ERR-TEXT", "rust", 'let text = text.ok_or_else(|| Error::library("native call returned NULL"))?;')
 
     def test_quiet_for_rusts_envelope_state_requests_and_the_catalogue(self):
@@ -65,10 +86,10 @@ class ErrTextTests(Case):
         self.quiet("ERR-TEXT", "typescript", "throw fromEnvelope(envelope, cause);")
         self.quiet("ERR-TEXT", "go", "return nil, fromEnvelope(parsed.Code, parsed.Error, details)")
         self.quiet("ERR-TEXT", "csharp", "Errors.Fail(code, message);")
-        self.quiet("ERR-TEXT", "java", 'throw client.require(subject, "closed", label);')
+        self.quiet("ERR-TEXT", "java", 'throw Ish.require(subject, "closed", label);')
         self.quiet("ERR-TEXT", "rust", "Error::from_envelope(&envelope)")
         self.quiet("ERR-TEXT", "python", 'raise host_error("native_null")')
-        self.quiet("ERR-TEXT", "java", 'throw HostErrors.of("native call returned NULL");')
+        self.quiet("ERR-TEXT", "java", 'throw HostErrors.raise("native_null", Map.of(), null);')
 
 
 class ErrCodeTests(Case):
@@ -123,7 +144,7 @@ class DefaultTests(Case):
 class ValidateTests(Case):
     def test_fires_outside_a_codec_function(self):
         self.fires("VALIDATE", "python", "def prepare(request):\n    if isinstance(request.name, str):\n        pass\n")
-        self.fires("VALIDATE", "typescript", 'function check(value) {\n  if (typeof value === "string") { return 1; }\n}\n')
+        self.fires("VALIDATE", "typescript", 'function check(value) {\n  if (typeof value === "string") { sink(value); }\n}\n')
         self.fires("VALIDATE", "go", "func check(name string) {\n\tif len(name) == 0 {\n\t}\n}\n")
         self.fires("VALIDATE", "csharp", 'class C { void Check(string name) {\n  if (name == "") { }\n} }\n')
         self.fires("VALIDATE", "java", "class C {\n  void check(String name) {\n    if (name.isEmpty()) { }\n  }\n}\n")
@@ -132,7 +153,7 @@ class ValidateTests(Case):
     def test_quiet_inside_a_codec_function_and_for_native_status_checks(self):
         self.quiet("VALIDATE", "python", "def decode(hint, data):\n    if isinstance(data, dict):\n        return data\n")
         self.quiet("VALIDATE", "typescript", 'function encode(value) {\n  return typeof value === "bigint" ? 1 : 2;\n}\n')
-        self.quiet("VALIDATE", "go", "func marshalOpen(x any) {\n\tif len(members) == 0 {\n\t}\n}\n")
+        self.quiet("VALIDATE", "go", "func marshalOpen(x any) any {\n\tif len(members) == 0 {\n\t}\n\treturn x\n}\n")
         self.quiet("VALIDATE", "go", "func spawn() {\n\tif status != 0 {\n\t}\n}\n")
         self.quiet("VALIDATE", "java", "class C {\n  boolean equals(Object other) {\n    return other instanceof C;\n  }\n}\n")
 
@@ -165,6 +186,204 @@ class RewriteTests(Case):
         self.fires("REWRITE", "java", "List<String> names = keys.stream().sorted().toList();")
         self.fires("REWRITE", "rust", "names.sort();")
 
+    def test_a_first_wins_dedupe_of_routes_or_handlers_is_found_in_every_language(self):
+        for lang, source in {
+            "python": "for item in given:\n    handler = answer(item)\n    if handler not in routes:\n        routes[handler] = item_route(item)\n",
+            "typescript": "for (const item of given) {\n  if (!routes.has(item.name)) {\n    routes.set(item.name, route(item));\n  }\n}\n",
+            "go": "for _, item := range given {\n\tif _, ok := routes[item.Name]; !ok {\n\t\troutes[item.Name] = route(item)\n\t}\n}\n",
+            "csharp": "foreach (var item in given)\n{\n    if (!routes.ContainsKey(item.Name))\n    {\n        routes[item.Name] = Route(item);\n    }\n}\n",
+            "java": "for (Tool item : given) {\n    if (!routes.containsKey(item.getName())) {\n        routes.put(item.getName(), route(item));\n    }\n}\n",
+            "rust": "for item in given {\n    if !routes.contains_key(&item.name) {\n        routes.insert(item.name.clone(), route(item));\n    }\n}\n",
+        }.items():
+            self.fires("REWRITE", lang, source)
+        for lang, source in {
+            "python": "routes.setdefault(handler, item_route(item))\n",
+            "typescript": "routes[name] ??= route(item);\n",
+            "csharp": "routes.TryAdd(name, Route(item));\n",
+            "java": "routes.putIfAbsent(name, route(item));\n",
+            "rust": "routes.entry(name).or_insert(route(item));\n",
+        }.items():
+            self.fires("REWRITE", lang, source)
+
+    def test_a_test_for_absence_that_does_not_insert_is_not_a_dedupe(self):
+        for lang, source in {
+            "python": "if handler not in routes:\n    raise_unknown(handler)\n",
+            "typescript": "if (!routes.has(name)) {\n  throw unknown(name);\n}\n",
+            "go": "if _, ok := routes[name]; !ok {\n\treturn unknown(name)\n}\n",
+            "csharp": "if (!routes.ContainsKey(name))\n{\n    throw Unknown(name);\n}\n",
+            "java": "if (!routes.containsKey(name)) {\n    throw unknown(name);\n}\n",
+            "rust": "if !routes.contains_key(&name) {\n    return Err(unknown(&name));\n}\n",
+        }.items():
+            self.quiet("REWRITE", lang, source)
+        self.quiet("REWRITE", "python", "if handler not in routes:\n    pass\nother[handler] = 1\n" + "\n" * 4)  # another container, out of the window
+        self.quiet("REWRITE", "python", "# routes.setdefault(a, b)\ntext = \"routes.update(x)\"\n")  # comments and strings are not code
+
+    def test_merging_route_tables_and_reversing_a_list_are_found_in_every_language(self):
+        for lang, source in {
+            "python": "routes.update(stored_routes(owner))\n",
+            "typescript": "Object.assign(routes, stored);\n",
+            "go": "maps.Copy(routes, stored)\n",
+            "csharp": "var all = tools.Concat(stored).ToList();\n",
+            "java": "routes.putAll(stored);\n",
+            "rust": "routes.extend(stored);\n",
+        }.items():
+            self.fires("REWRITE", lang, source)
+        self.fires("REWRITE", "typescript", "const merged = { ...tools };\n")
+        self.fires("REWRITE", "python", "order.reverse()\n")
+        self.fires("REWRITE", "rust", "let order: Vec<_> = names.iter().rev().collect();\n")
+        self.fires("REWRITE", "java", "Collections.reverse(names);\n")
+
+    def test_a_merge_the_description_proves_disjoint_is_quiet_and_an_unproved_claim_is_a_finding(self):
+        marked = {
+            "python": "# disjoint: request-keys\nrequest.update(wire_members(options))\n",
+            "typescript": "// disjoint: request-keys\nObject.assign(request, wireMembers(options));\n",
+            "go": "// disjoint: request-keys\nmaps.Copy(request, wireMembers(options))\n",
+            "csharp": "// disjoint: request-keys\nrequest.AddRange(WireMembers(options));\n",
+            "java": "request.putAll(wireMembers(options)); // disjoint: request-keys\n",
+            "rust": "request.extend(wire_members(options)); // disjoint: request-keys\n",
+        }
+        for lang, source in marked.items():
+            self.quiet("REWRITE", lang, source)
+            self.fires("REWRITE", lang, source.replace("request-keys", "no-such-proof"))
+            self.fires("REWRITE", lang, source.replace("disjoint: request-keys", "same as the others"))
+        # the proof is recomputed: when it stops holding the very same marked line is a finding again
+        saved = dict(gate._PROOFS)
+        try:
+            gate._PROOFS.clear()
+            gate._PROOFS.update({"request-keys": "2 method(s) write one key from two sources"})
+            for lang, source in marked.items():
+                self.fires("REWRITE", lang, source)
+        finally:
+            gate._PROOFS.clear()
+            gate._PROOFS.update(saved)
+
+    def test_the_proofs_hold_for_the_description_and_the_core_and_each_fails_on_an_overlap(self):
+        gate._PROOFS.clear()
+        proofs = gate.disjoint_proofs()
+        self.assertEqual(set(proofs), {"request-keys", "nested-parents", "reserved-names", "struct-keys", "callback-args"})
+        self.assertEqual({k: v for k, v in proofs.items() if v is not None}, {}, "every proof holds on the current description and core")
+        # non-vacuity: an overlap in a copy of the description is reported
+        import json
+        real = json.loads((gate.ROOT / "sdks/generator/describe/api.json").read_text(encoding="utf-8"))
+        method = next(m for c in real["classes"].values() for m in c["methods"] if m["params"] and any(p["kind"] == "member" for p in m["params"]))
+        key = next(p["key"] for p in method["params"] if p["kind"] == "member")
+        method["call"].setdefault("fixed", {})[key] = 1
+        original = gate.Path.read_text
+        text = json.dumps(real)
+        def patched(self, *a, **k):
+            return text if self.name == "api.json" else original(self, *a, **k)
+        gate.Path.read_text = patched
+        try:
+            gate._PROOFS.clear()
+            self.assertIsNotNone(gate.disjoint_proofs()["request-keys"])
+        finally:
+            gate.Path.read_text = original
+            gate._PROOFS.clear()
+
+    def test_literal_keys_written_out_are_not_a_merge_of_two_tables(self):
+        self.quiet("REWRITE", "python", "body.update(code=error.code, details=error.raw)\n")
+        self.fires("REWRITE", "python", "body.update(extra)\n")
+        self.quiet("REWRITE", "typescript", "Object.assign(body, { code: error.code, details: error.raw });\n")
+        self.fires("REWRITE", "typescript", "Object.assign(body, { ...extra, code: error.code });\n")
+        self.quiet("REWRITE", "java", "body.putAll(Map.of(\"code\", code));\n")
+
+    def test_a_slot_made_from_nothing_is_a_lazy_resource_and_one_read_from_a_source_is_a_finding(self):
+        quiet = {
+            "typescript": ["registerKoffi ??= (() => {\n  return koffi.disposable(\"a\", (ptr: unknown) => free(ptr));\n})();\n",
+                           "this.port ??= new MessageChannel().port1.on(\"m\", () => undefined);\n", "return (shared ??= new Host(native));\n",
+                           "this.pending ??= this.createAsync!().then((id) => id);\n", "this.items ??= [];\n"],
+            "csharp": ["return _cell ??= Create();\n", "_gate ??= new Lock();\n"],
+            "python": ["if self._cell is None:\n    self._cell = HandleCell(handle)\n", "if self._items is None:\n    self._items = {}\n"],
+            "go": ["if c.core == nil {\n\tc.core = &Core{}\n}\n", "if c.core == nil {\n\tc.core = NewCore()\n}\n", "if c.token == nil {\n\tc.token = c.mint()\n}\n",
+                   "if out == nil {\n\tout = map[string]bool{}\n}\n", "if c.done == nil {\n\tc.done = make(chan struct{})\n}\n"],
+            "java": ["if (core == null) {\n    core = new Core();\n}\n"],
+            "rust": ["let pull = slot.get_or_insert_with(|| {\n    let s = this.clone();\n    Box::pin(async move { s.next_async().await })\n});\n",
+                     "let rt = cell.get_or_init(|| Builder::new_multi_thread().build().unwrap());\n"],
+        }
+        fires = {
+            "typescript": ["registerKoffi ??= (() => {\n  return pick(answer.root);\n})();\n", "this.root ??= answer.root();\n", "this.root ??= answer.root;\n", "this.root ??= new Foo(answer.root);\n", "this.root ??= pick(given, answer);\n"],
+            "csharp": ["_root ??= answer.Root;\n"],
+            "python": ["if self.root is None:\n    self.root = created.root\n", "if self.root is None:\n    self.root = getattr(created, name)\n"],
+            "go": ["if root == nil {\n\troot = answer.Root\n}\n", "if err == nil {\n\terr = encodeErr\n}\n", "if c.token == nil {\n\tc.token = other.mint()\n}\n"],
+            "java": ["if (root == null) {\n    root = answer.getRoot();\n}\n"],
+            "rust": ["let r = slot.get_or_insert_with(|| {\n    answer.root.clone()\n});\n", "let r = slot.get_or_insert_with(|| answer.root.clone());\n"],
+        }
+        for lang, sources in quiet.items():
+            for source in sources:
+                self.quiet("REWRITE", lang, source)
+        for lang, sources in fires.items():
+            for source in sources:
+                self.fires("REWRITE", lang, source)
+
+    def test_an_indexed_get_or_create_needs_the_nested_parents_proof(self):
+        source = "return ((request[parent] ??= {}) as JsonObject);\n"
+        self.fires("REWRITE", "typescript", source)
+        self.quiet("REWRITE", "typescript", "// disjoint: nested-parents\n" + source)
+        self.fires("REWRITE", "typescript", "// disjoint: request-keys\n" + source)
+        saved = dict(gate._PROOFS)
+        try:
+            gate._PROOFS.clear()
+            gate._PROOFS.update({"nested-parents": "a wire parent is also a top-level member key"})
+            self.fires("REWRITE", "typescript", "// disjoint: nested-parents\n" + source)
+        finally:
+            gate._PROOFS.clear()
+            gate._PROOFS.update(saved)
+
+    def test_concatenating_text_is_not_a_merge_of_tables_but_concatenating_sequences_is(self):
+        self.quiet("REWRITE", "csharp", "var text = string.Concat(parts.Select(Escape));\n")
+        self.quiet("REWRITE", "csharp", "var text = String.Concat(parts);\n")
+        self.fires("REWRITE", "csharp", "var all = tools.Concat(stored).ToList();\n")
+
+    def test_a_method_named_merge_is_not_a_merge_of_data_and_a_copy_loop_is(self):
+        for lang, source in {
+            "go": "func (c *Scratchpad) mergeImpl(entries any) error {\n\treturn c.call(\"scratchpad.merge\", entries)\n}\n",
+            "python": "def merge(self, entries):\n    return call(self, 'scratchpad.merge', entries)\n",
+            "typescript": "merge(entries: unknown) {\n  return this.call(\"scratchpad.merge\", entries);\n}\n",
+            "csharp": "public void Merge(object entries) => Call(\"scratchpad.merge\", entries);\n",
+            "java": "public void merge(Object entries) {\n    call(\"scratchpad.merge\", entries);\n}\n",
+            "rust": "pub fn merge(&self, entries: Value) -> Result<(), Error> {\n    self.call(\"scratchpad.merge\", entries)\n}\n",
+        }.items():
+            self.quiet("REWRITE", lang, source)
+        self.quiet("REWRITE", "csharp", "foreach (var kv in stored)\n{\n    other[kv.Value] = 1;\n}\n")  # stores under no key of the loop
+        for lang, source in {
+            "go": "for k, v := range stored {\n\troutes[k] = v\n}\n",
+            "python": "for k, v in stored.items():\n    routes[k] = v\n",
+            "typescript": "for (const [k, v] of stored) {\n  routes[k] = v;\n}\n",
+            "csharp": "foreach (var kv in stored)\n{\n    routes[kv.Key] = kv.Value;\n}\n",
+            "java": "for (var k : stored.keySet()) {\n    routes.put(k, stored.get(k));\n}\n",
+            "rust": "for (k, v) in stored {\n    routes.insert(k, v);\n}\n",
+        }.items():
+            self.fires("REWRITE", lang, source)
+
+    def test_building_one_value_without_merging_tables_is_quiet(self):
+        for lang, source in {
+            "python": "routes = {item.name: item_route(item) for item in given}\n",
+            "typescript": "const routes = new Map(given.map((item) => [item.name, route(item)]));\n",
+            "go": "routes := map[string]Route{}\nfor _, item := range given {\n\troutes[item.Name] = route(item)\n}\n",
+            "csharp": "var routes = given.ToDictionary(item => item.Name, Route);\n",
+            "java": "var routes = new HashMap<String, Route>();\n",
+            "rust": "let routes: HashMap<String, Route> = given.into_iter().collect();\n",
+        }.items():
+            self.quiet("REWRITE", lang, source)
+
+    def test_dropping_members_by_truthiness_is_found_and_naming_the_absent_member_is_quiet(self):
+        for lang, source in {
+            "python": "request = {key: value for key, value in members.items() if value}\n",
+            "typescript": "const present = items.filter(Boolean);\n",
+            "csharp": "var kept = members.Where(m => !string.IsNullOrEmpty(m.Value));\n",
+            "java": "members.values().removeIf(Objects::isNull);\n",
+            "rust": "let kept: Vec<_> = members.iter().filter(|(_, v)| !v.is_empty()).collect();\n",
+        }.items():
+            self.fires("OMIT", lang, source)
+        self.fires("OMIT", "python", "present = list(filter(None, values))\n")
+        for lang, source in {
+            "python": "request = {key: wire_value(value) for key, value in members.items() if value is not None}\n",
+            "typescript": "const present = items.filter((item) => item !== undefined);\n",
+            "java": "var kept = members.stream().filter(m -> m != null).toList();\n",
+            "rust": "let kept: Vec<_> = members.iter().filter(|m| m.is_some()).collect();\n",
+        }.items():
+            self.quiet("OMIT", lang, source)
+
     def test_a_number_kind_is_rusts_answer_not_the_sdks_in_typescript_and_go(self):
         # the decision itself (the magnitude, the lexeme, a rename of the merge) is a finding, whatever it is named
         self.fires("REWRITE", "typescript", "if (!Number.isInteger(value) || source.includes(\".\")) return value;")
@@ -186,10 +405,7 @@ class RewriteTests(Case):
         self.fires("REWRITE", "go", "n, err := strconv.ParseInt(s, 10, 64)")
         self.fires("REWRITE", "go", "f, err := strconv.ParseFloat(s, 64)")
         self.fires("REWRITE", "go", "func bad(s string) *big.Int { w, _ := new(big.Int).SetString(s, 10); return w }")
-        self.fires("REWRITE", "go", "return mergeOpen(base, extra)")
-        self.fires("REWRITE", "go", "return mergeMembers(base, extra)")
-        self.fires("REWRITE", "go", "return combineOpen(base, extra)")
-        self.fires("REWRITE", "go", "return merge_open(base, extra)")
+        self.fires("REWRITE", "go", "maps.Copy(base, extra)")
         # number-kind decisions in the other four languages
         self.fires("REWRITE", "python", "if v.is_integer():\n    return int(v)")
         self.fires("REWRITE", "python", "return Decimal(s)")
@@ -320,14 +536,14 @@ CATALOGUE_USE = {
     "typescript": "\n".join(f'throw hostError("{k}");' for k in gate.HOST_KINDS),
     "go": "\n".join(f'return hostError("{k}")' for k in gate.HOST_KINDS),
     "csharp": "\n".join(f'HostErrors.Raise("{k}");' for k in gate.HOST_KINDS),
-    "java": "\n".join(f'throw HostErrors.of("{k}");' for k in gate.HOST_KINDS),
+    "java": "\n".join(f'throw HostErrors.raise("{k}", Map.of(), null);' for k in gate.HOST_KINDS),
     "rust": "\n".join(f'host_error("{k}");' for k in gate.HOST_KINDS),
 }
 
 
 HELPER_RAISE = {
     "python": 'raise _host_error("no_handle")', "typescript": 'throw hostError("no_handle");', "go": 'return hostError("no_handle", nil, nil)',
-    "csharp": 'HostErrors.Raise<string>("no_handle", null);', "java": 'throw IshException.hostError("no_handle", Map.of(), null);',
+    "csharp": 'HostErrors.Raise<string>("no_handle", null);', "java": 'throw HostErrors.raise("no_handle", Map.of(), null);',
     "rust": 'host_error("no_handle", None, None);',
 }
 
@@ -352,6 +568,14 @@ class PlumbingTests(Case):
         missing["go"] = missing["go"].replace('return hostError("spawn_failed")', "return nil")
         found = gate.plumbing_findings(sources(**missing))
         self.assertEqual([(f.sdk, f.text.split(":")[0]) for f in found], [("go", "spawn_failed")])
+
+    def test_go_host_error_on_is_the_catalogue_and_a_worded_text_beside_it_is_still_a_finding(self):
+        on = dict(CATALOGUE_USE)
+        on["go"] = "\n".join(f'return HostErrorOn(library, "{k}", nil, nil)' for k in gate.HOST_KINDS)
+        self.assertEqual(gate.plumbing_findings(sources(**on)), [])
+        on["go"] += '\nreturn errors.New("native call returned NULL")'
+        found = gate.plumbing_findings(sources(**on))
+        self.assertTrue(any(f.sdk == "go" and "native_null" in f.text for f in found), found)
 
     def test_the_rust_crate_has_no_loader_so_every_library_kind_does_not_apply_to_it(self):
         library = {k for k in gate.HOST_KINDS if k.startswith("library_")}
@@ -443,8 +667,8 @@ class PlumbingTests(Case):
     def test_the_six_texts_of_one_kind_must_be_the_catalogues(self):
         # the same kind worded differently in two SDKs is two findings, whatever the wording
         words = dict(CATALOGUE_USE)
-        words["java"] += '\nthrow IshException.library("libish_core is already loaded from " + a);'
-        words["go"] += '\nreturn fromEnvelope("", "library already loaded", nil)'
+        words["java"] += '\nbody.put("error", "could not load libish_core from " + a);\nthrow Errors.fromEnvelope(body);'
+        words["go"] += '\nreturn fromEnvelope("", "could not load the library", nil)'
         found = gate.plumbing_findings(sources(**words))
         self.assertEqual({f.sdk for f in found if f.rule == "PLUMBING"}, {"java", "go"})
 
@@ -477,12 +701,10 @@ class SurfaceTests(Case):
         self.assertEqual(surface({"sdks/go/internal/native/native.go": "package native\n", "sdks/typescript/src/agent.ts": "export function composeInput() {}\n"}), [])
 
     def test_go_package_functions_other_than_constructors_of_declared_types(self):
-        src = "package ish\ntype Error struct{}\nfunc NewError(m string) *Error { return nil }\nfunc OpenIshClient(o int) {}\nfunc CreateThing() {}\nfunc (c IshClient) Run() {}\nfunc helper() {}\n"
+        src = "package ish\ntype Error struct{}\nfunc NewError(m string) *Error { return nil }\nfunc OpenThing(o int) {}\nfunc CreateThing() {}\nfunc (c Thing) Run() {}\nfunc helper() {}\n"
         found = surface({"sdks/go/ish/client.go": src})
         self.assertEqual([f.rule for f in found], ["SURF-FUNC", "SURF-FUNC"])
         self.assertEqual(surface({"sdks/go/ish/client.go": "package ish\ntype Error struct{}\nfunc NewError(m string) *Error { return nil }\n"}), [])
-        # Positive: New<Type>Async is allowed when the description gives <Type> an async open.
-        self.assertEqual(surface({"sdks/go/ish/client.go": "package ish\ntype IshClient struct{}\nfunc NewIshClient(o int) {}\nfunc NewIshClientAsync(o int) {}\n"}), [])
         # Negative: New<Type>Async on a type without an async open in the description is still flagged.
         neg = surface({"sdks/go/ish/client.go": "package ish\ntype Error struct{}\nfunc NewErrorAsync(m string) {}\n"})
         self.assertEqual([f.rule for f in neg], ["SURF-FUNC"])
@@ -527,13 +749,13 @@ class SurfaceTests(Case):
 
 
 class HandlerContainerTests(Case):
-    """The AgentHandlers emitter's empty initialisers are exempt only for the string that spells one runtime-described member."""
+    """The Agent emitter's empty initialisers are exempt only for the string that spells one runtime-described member."""
 
     SOURCE = textwrap.dedent('''
-        def agent_handlers_py(self):
-            ah = self.d["runtime"]["agent_handlers"]
+        def agent_py(self):
+            ah = self.d["runtime"]["agent"]
             fields = []
-            for f in ah["fields"]:
+            for f in ah["members"]:
                 fields.append(f"    {f['name']}: list[X] = field(default_factory=list)\\n")
             other = f"    {self.unrelated}: list[X] = field(default_factory=list)\\n"
             outside = "    cache: dict = field(default_factory=dict)"
@@ -570,7 +792,116 @@ class TreeTests(Case):
             self.assertIn(("REWRITE", "emitter"), by_origin)
             self.assertIn(("DEFAULT", "generated"), by_origin)
             self.assertEqual(missing, [])
-            self.assertEqual(gate.scan_tree(root, ("go",))[1], ["go"])
+            self.assertEqual(gate.scan_tree(root, ("go",))[1], ["go templates", "go emitters", "go"])
+
+
+class FailClosedTests(Case):
+    def test_a_language_without_templates_emitters_or_generated_sources_is_missing_not_passed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            # directories exist but hold none of the expected inputs
+            for sub in ("sdks/generator/emit/python", "sdks/python/src/ish"):
+                (root / sub).mkdir(parents=True)
+            write(root, "sdks/generator/emit/python/notes.txt", "x\n")
+            write(root, "sdks/python/src/ish/readme.md", "x\n")
+            self.assertEqual(gate.scan_tree(root, ("python",))[1], ["python templates", "python emitters", "python"])
+            write(root, "sdks/generator/emit/python/runtime.py.txt", "x = 1\n")
+            self.assertEqual(gate.scan_tree(root, ("python",))[1], ["python emitters", "python"])
+            write(root, "sdks/generator/emit/python_x.py", 'def emit():\n    return "x = 1\\n"\n')
+            write(root, "sdks/python/src/ish/agent.py", "x = 1\n")
+            self.assertEqual(gate.scan_tree(root, ("python",))[1], [])
+
+
+class RustFindingsRulingTests(Case):
+    def found(self, rule: str, origin: str, source: str) -> bool:
+        return any(f.rule == rule for f in gate.line_findings("rust", gate.lex("rust", source), origin, "x.rs"))
+
+    def test_a_filter_next_to_its_complement_is_a_partition_not_a_drop(self):
+        both = "let a: Vec<_> = rows.iter().filter(|row| row.0).collect();\nlet b: Vec<_> = rows.iter().filter(|row| !row.0).collect();\n"
+        self.assertFalse(self.found("OMIT", "emitter", both))
+        self.assertTrue(self.found("OMIT", "emitter", "let a: Vec<_> = rows.iter().filter(|row| row.0).collect();\n"))
+        # complement of ANOTHER expression is no partition
+        self.assertTrue(self.found("OMIT", "emitter", "let a = rows.iter().filter(|row| row.0).collect();\nlet b = rows.iter().filter(|row| !row.1).collect();\n"))
+
+    def test_a_struct_update_zero_is_absent_only_in_a_class_without_a_required_member(self):
+        safe = next(iter(sorted(gate.zero_safe_classes())))
+        required = next(n for n in __import__("json").loads((gate.ROOT / "sdks/generator/describe/api.json").read_text())["classes"] if n not in gate.zero_safe_classes())
+        text = "impl {} {{\n    fn opened(handle: String) -> Self {{\n        Self {{ lazy: 1, ..Default::default() }}\n    }}\n}}\n"
+        self.assertFalse(self.found("DEFAULT", "generated", text.format(safe)))
+        self.assertTrue(self.found("DEFAULT", "generated", text.format(required)))
+        self.assertTrue(self.found("DEFAULT", "generated", text.format("NotAClass")))
+
+    def test_an_emitters_zero_value_is_judged_in_the_generated_code(self):
+        line = "Self { lazy: 1, ..Default::default() }\n"
+        self.assertFalse(self.found("DEFAULT", "emitter", line))
+
+    def test_filling_the_value_a_deserialize_impl_builds_is_the_decoders_step_and_nothing_else_is(self):
+        body = "impl<'de> Deserialize<'de> for T {\n    fn deserialize<D>(d: D) -> Result<Self, D::Error> {\n        let mut value = W::deserialize(raw)?;\n        value.extra.extend(raw.as_object().into_iter().flatten());\n        Ok(value)\n    }\n}\n"
+        self.assertFalse(self.found("REWRITE", "generated", body))
+        # the same statement outside a Deserialize impl, in a Serialize impl, or on another receiver is still a merge
+        self.assertTrue(self.found("REWRITE", "generated", body.replace("impl<'de> Deserialize<'de> for T", "impl Serialize for T")))
+        self.assertTrue(self.found("REWRITE", "generated", body.replace("impl<'de> Deserialize<'de> for T", "impl T")))
+        self.assertTrue(self.found("REWRITE", "generated", body.replace("value.extra.extend(", "routes.extend(")))
+        # the impl ends: a statement after its closing brace is outside
+        self.assertTrue(self.found("REWRITE", "generated", body + "fn later() {\n    value.extra.extend(other);\n}\n"))
+
+    def test_a_filter_and_its_complement_in_one_function_are_a_partition_however_far_apart(self):
+        far = "fn split(rows: &[R]) {\n    let a: Vec<_> = rows.iter().filter(|row| row.0).collect();\n" + "    let pad = 1;\n" * 8 + "    let b: Vec<_> = rows.iter().filter(|row| !row.0).collect();\n}\n"
+        self.assertFalse(self.found("OMIT", "generated", far))
+        other_fn = "fn one(rows: &[R]) {\n    let a: Vec<_> = rows.iter().filter(|row| row.0).collect();\n}\n" + "fn two(rows: &[R]) {\n    let b: Vec<_> = rows.iter().filter(|row| !row.0).collect();\n}\n"
+        self.assertTrue(self.found("OMIT", "generated", other_fn))
+
+    def test_a_marker_above_a_statement_split_over_lines_covers_all_its_lines(self):
+        split = "fn read(args: &str) {\n    // proven: callback-args\n    let id = parse(args)\n        .ok()\n        .and_then(|v| v[\"id\"].as_u64());\n}\n"
+        self.assertFalse(self.found("VALIDATE", "generated", split))
+        # a marker on an EARLIER statement does not carry over
+        earlier = "fn read(args: &str) {\n    // proven: callback-args\n    let a = 1;\n    let id = parse(args)\n        .ok()\n        .and_then(|v| v[\"id\"].as_u64());\n}\n"
+        self.assertTrue(self.found("VALIDATE", "generated", earlier))
+
+    def test_writing_a_null_into_a_slot_that_holds_none_is_not_a_first_wins_pick(self):
+        self.assertFalse(self.found("REWRITE", "template", "members.entry(*key).or_insert(Json::Null);\n"))
+        self.assertTrue(self.found("REWRITE", "template", "members.entry(*key).or_insert(other);\n"))
+
+    def test_the_blank_is_none_step_is_the_loaders_in_the_loaders_own_template_and_a_truthiness_filter_elsewhere_is_not(self):
+        line = "return Optional.ofNullable(value).map(String::strip).filter(stripped -> !stripped.isBlank());\n"
+        loader = gate.loader_template("java")
+        self.assertTrue(loader and loader.endswith("Kernel.java"))
+        def omit(path):
+            return any(f.rule == "OMIT" for f in gate.line_findings("java", gate.lex("java", "private static Optional<String> text(String value) {\n" + line + "}\n"), "template", path))
+        self.assertTrue(omit("sdks/generator/emit/java/Other.java"))
+        # the loader's template: `text` is a lookup callable, so the lambda inside it is lookup code too
+        self.assertFalse(omit(loader))
+
+    def test_a_filter_that_selects_nulls_is_not_a_truthiness_drop_but_one_on_the_value_is(self):
+        def omit(source):
+            return any(f.rule == "OMIT" for f in gate.line_findings("java", gate.lex("java", source), "template", "x.java"))
+        self.assertFalse(omit("entries.filter(e -> e.getValue().isNull() && known.contains(e.getKey()));\n"))
+        self.assertTrue(omit("entries.filter(e -> e.getValue());\n"))
+        self.assertTrue(omit("entries.filter(e -> !e.getValue().isEmpty());\n"))
+        self.assertTrue(omit("entries.filter(e -> !e.getValue().isBlank());\n"))
+
+    def test_a_read_of_a_member_the_contract_defines_for_a_message_rust_sends_is_excused_only_while_the_contract_says_so(self):
+        read = "let id = parse(args).and_then(|v| v[\"id\"].as_u64());\n"
+        self.assertTrue(self.found("VALIDATE", "template", read))
+        self.assertFalse(self.found("VALIDATE", "template", "// proven: callback-args\n" + read))
+        self.assertTrue(self.found("VALIDATE", "template", "// proven: no-such-proof\n" + read))
+        saved = dict(gate._PROOFS)
+        try:
+            gate._PROOFS.clear()
+            gate._PROOFS.update({"callback-args": "host-callbacks.json does not define these members"})
+            self.assertTrue(self.found("VALIDATE", "template", "// proven: callback-args\n" + read))
+        finally:
+            gate._PROOFS.clear()
+            gate._PROOFS.update(saved)
+
+    def test_the_callback_args_proof_holds_on_the_contract(self):
+        gate._PROOFS.clear()
+        self.assertIsNone(gate.disjoint_proofs()["callback-args"])
+
+    def test_what_a_conformance_runner_target_emits_is_not_sdk_code(self):
+        entries = gate.runner_entries()
+        self.assertIn("dispatch_rs", entries)
+        self.assertNotIn("class_rs", entries)
 
 
 class DeclaredExceptionTests(Case):
@@ -578,20 +909,20 @@ class DeclaredExceptionTests(Case):
 
     def test_handler_container_default_hides_only_an_empty_container_of_a_handler_member(self):
         for lang, source in {
-            "python": "class AgentHandlers:\n    tools: list = field(default_factory=list)\n",
-            "typescript": "export class AgentHandlers {\n  tools?: HostTool[] = [];\n}\n",
-            "csharp": "public sealed class AgentHandlers {\n  public IList<HostTool> Tools { get; set; } = [];\n}\n",
-            "java": "class AgentHandlers {\n  private List<HostTool> tools = new ArrayList<>();\n}\n",
+            "python": "class Agent:\n    tools: list = field(default_factory=list)\n",
+            "typescript": "export class Agent {\n  tools?: HostTool[] = [];\n}\n",
+            "csharp": "public sealed class Agent {\n  public IList<HostTool> Tools { get; set; } = [];\n}\n",
+            "java": "class Agent {\n  private List<HostTool> tools = new ArrayList<>();\n}\n",
         }.items():
             self.quiet("DEFAULT", lang, source)
-        # negative: a handler-named field OUTSIDE AgentHandlers, a non-handler container, and a handler member given a value
+        # negative: a host-member-named field OUTSIDE Agent, a non-handler container, and a handler member given a value
         self.fires("DEFAULT", "python", "class Options:\n    tools: list = field(default_factory=list)\n")
         self.fires("DEFAULT", "typescript", "export class Options {\n  tools?: HostTool[] = [];\n}\n")
         self.fires("DEFAULT", "csharp", "public sealed class Options {\n  public IList<HostTool> Tools { get; set; } = [];\n}\n")
         self.fires("DEFAULT", "java", "class Options {\n  private List<HostTool> tools = new ArrayList<>();\n}\n")
         self.fires("DEFAULT", "typescript", "export class Options {\n  names?: string[] = [];\n}\n")
-        self.fires("DEFAULT", "typescript", "export class AgentHandlers {\n  tools?: number = 5;\n}\n")
-        self.fires("DEFAULT", "java", "class AgentHandlers {\n  private int tools = 5;\n}\n")
+        self.fires("DEFAULT", "typescript", "export class Agent {\n  tools?: number = 5;\n}\n")
+        self.fires("DEFAULT", "java", "class Agent {\n  private int tools = 5;\n}\n")
         self.fires("DEFAULT", "csharp", "public IList<string> Names { get; set; } = [];")
         self.fires("DEFAULT", "python", "names: list = field(default_factory=list)")
 
@@ -610,18 +941,59 @@ class DeclaredExceptionTests(Case):
         self.quiet("POLICY", "python", facade["python"] + "\nasync def retry_policy_async(self, request):\n    return await in_thread(self.retry_policy, request)\n")
         self.quiet("POLICY", "csharp", facade["csharp"].replace("class F {", "class F {\n    public Task<R> RetryPolicyAsync(Q request) =>\n        Task.Run(() => RetryPolicy(request));"))
         # negative: the same name with no call of that operation, with another operation named, or with the literal in an adjacent unrelated function (even 2 lines away)
-        helpers = {
-            "python": "def retry_policy(self, request):\n    return request\n",
-            "typescript": "class F {\n  retryPolicy(request: Q): R {\n    return request;\n  }\n}\n",
-            "go": "func (f *F) RetryPolicy(request Q) (R, error) {\n\treturn request, nil\n}\n",
-            "csharp": "class F {\n    public R RetryPolicy(Q request)\n    {\n        return request;\n    }\n}\n",
-            "java": "class F {\n  public R retryPolicy(Q request) {\n    return request;\n  }\n}\n",
-            "rust": "impl F {\n    pub fn retry_policy(&self, request: Q) -> R {\n        request\n    }\n}\n",
+        helpers = {  # the same name with no call of that operation AND a body that chooses between values: a decision (a bare forwarder is not)
+            "python": "def retry_policy(self, request):\n    if request:\n        return 3\n    return request\n",
+            "typescript": "class F {\n  retryPolicy(request: Q): R {\n    if (request) { return 3; }\n    return request;\n  }\n}\n",
+            "go": "func (f *F) RetryPolicy(request Q) (R, error) {\n\tif request != nil {\n\t\treturn 3, nil\n\t}\n\treturn request, nil\n}\n",
+            "csharp": "class F {\n    public R RetryPolicy(Q request)\n    {\n        if (request != null) { return 3; }\n        return request;\n    }\n}\n",
+            "java": "class F {\n  public R retryPolicy(Q request) {\n    if (request != null) { return 3; }\n    return request;\n  }\n}\n",
+            "rust": "impl F {\n    pub fn retry_policy(&self, request: Q) -> R {\n        if request.is_some() { return 3; }\n        request\n    }\n}\n",
         }
         for lang, source in helpers.items():
             self.fires("POLICY", lang, source)
-        self.fires("POLICY", "python", 'def retry_policy(self, request):\n    return self._client._call("workflow.create", request, R)\n')
-        self.fires("POLICY", "python", 'x = self._call("workflow.retry_policy", r)\ndef retry_policy(self, request):\n    return request\n')
+        self.fires("POLICY", "python", 'def retry_policy(self, request):\n    if request:\n        return self._client._call("workflow.create", request, R)\n    return None\n')
+
+    def test_a_declaration_that_only_stores_or_forwards_is_not_a_policy_but_one_that_chooses_is(self):
+        stores = {
+            "python": "def retry_attempts(self, n):\n    self._retry = n\n    return self\n",
+            "typescript": "class B {\n  retryAttempts(n: number): B {\n    this.retry = n;\n    return this;\n  }\n}\n",
+            "go": "func (b *B) RetryAttempts(n int) *B {\n\tb.retry = n\n\treturn b\n}\n",
+            "rust": "impl B {\n    pub fn retry_attempts(mut self, n: u32) -> Self { self.retry = n; self }\n}\n",
+        }
+        for lang, source in stores.items():
+            self.quiet("POLICY", lang, source)
+        chooses = {  # the same position (a setter of the same name) whose body decides: clamps, branches or selects
+            "python": "def retry_attempts(self, n):\n    self._retry = min(n, 3)\n    return self\n",
+            "typescript": "class B {\n  retryAttempts(n: number): B {\n    this.retry = n > 3 ? 3 : n;\n    return this;\n  }\n}\n",
+            "go": "func (b *B) RetryAttempts(n int) *B {\n\tif n > 3 {\n\t\tn = 3\n\t}\n\tb.retry = n\n\treturn b\n}\n",
+            "rust": "impl B {\n    pub fn retry_attempts(mut self, n: u32) -> Self { self.retry = if n > 3 { 3 } else { n }; self }\n}\n",
+        }
+        for lang, source in chooses.items():
+            self.fires("POLICY", lang, source)
+        # a CALL of a retry helper is still a decision wherever it is
+        self.fires("POLICY", "python", "def go(self):\n    return retry_with_backoff(self.run)\n")
+
+    def test_a_zero_value_of_a_plain_member_is_not_a_default_but_the_same_line_for_any_other_member_is(self):
+        import json
+        api = json.loads((gate.ROOT / "sdks/generator/describe/api.json").read_text(encoding="utf-8"))
+        kind, plain, other = next((n, [f["name"] for f in t["fields"] if f.get("render") == "plain"][0], [f["name"] for f in t["fields"] if f.get("render") == "optional"][0])
+                                  for n, t in api["types"].items()
+                                  if any(f.get("render") == "plain" for f in t["fields"]) and any(f.get("render") == "optional" for f in t["fields"]))
+        self.assertIn(plain, gate.plain_members()[kind])
+        self.assertNotIn(other, gate.plain_members()[kind])
+        def source(member: str, value: str) -> str:
+            return f"impl {kind} {{\n    pub fn new() -> Self {{\n        Self {{\n            {member}: {value},\n        }}\n    }}\n}}\n"
+        self.quiet("DEFAULT", "rust", source(plain, "Default::default()"))   # zero means absent for a `plain` member: decides nothing
+        self.fires("DEFAULT", "rust", source(other, "Default::default()"))  # an `optional` member carries a real default: a decision
+        self.fires("DEFAULT", "rust", "impl Elsewhere {\n    pub fn new() -> Self {\n        Self {\n            %s: Default::default(),\n        }\n    }\n}\n" % plain)  # the type does not describe it as plain
+        def default_impl(member: str, value: str, type_name: str = kind) -> str:
+            return f"impl Default for {type_name} {{\n    fn default() -> Self {{\n        Self {{\n            {member}: {value},\n        }}\n    }}\n}}\n"
+        self.quiet("DEFAULT", "rust", default_impl(plain, "Default::default()"))  # `impl Default for <Type>` is read as the Type
+        self.quiet("DEFAULT", "rust", default_impl(plain, "String::new()"))
+        self.fires("DEFAULT", "rust", default_impl(other, "Default::default()"))  # a member that is not plain still carries a real default
+        self.fires("DEFAULT", "rust", default_impl(plain, "Default::default()", "Elsewhere"))  # a type that does not describe it as plain
+        self.fires("DEFAULT", "rust", "fn f(x: Option<u32>) -> u32 { x.unwrap_or(3) }\n")  # a real default in the same file position
+        self.fires("POLICY", "python", 'x = self._call("workflow.retry_policy", r)\ndef retry_policy(self, request):\n    if request:\n        return 3\n    return request\n')
 
     def test_doc_only_hides_a_rust_doc_attribute_and_no_other_text(self):
         text = "could not load the library"
@@ -666,6 +1038,192 @@ class DeclaredExceptionTests(Case):
             gate.OWN_KEYS[other] = {f["key"] for f in api[other]["fields"]}
         self.assertEqual(casing(f"export interface NotASchemaType {{\n  {camel}: string;\n}}\n").__len__(), 1)
 
+
+
+class OperationNameTests(Case):
+    def test_single_word_operation_method_is_not_a_policy_decision(self):
+        # `scratchpad.merge` has a single-word name; a method that names its operation in a literal is the operation's facade
+        source = """
+            func (s *Scratchpad) Retry() error {
+                return call("scratchpad.retry", nil)
+            }
+        """
+        self.quiet("POLICY", "go", source)
+
+    def test_impl_and_with_forms_inherit_the_operation_literal(self):
+        source = """
+            func (w *Workflow) RetryPolicy() error { return w.retryPolicyImpl() }
+            func (w *Workflow) retryPolicyImpl() error { return call("workflow.retry_policy", nil) }
+        """
+        self.quiet("POLICY", "go", source)
+
+    def test_a_retry_helper_without_an_operation_literal_is_still_policy(self):
+        self.fires("POLICY", "go", "func work() {\n\tfor attempt := 0; attempt < retries; attempt++ {\n\t}\n}\n")
+
+
+class LookupByFileTests(Case):
+    def test_loader_file_callables_not_calling_native_are_lookup_code(self):
+        names = gate.lookup_callables("go")
+        for name in ("readPath", "Locate"):
+            self.assertIn(name, names, f"{name} is pre-load lookup code of the Go loader file")
+        for lang in ("python", "typescript", "csharp", "java"):
+            self.assertTrue(gate.lookup_callables(lang), lang)
+
+
+
+# Non-vacuity: every per-SDK pattern table must match a known construct of that SDK's real error code, on the LEXED (string-blanked) line the gate
+# reads, so a renamed error class or a pattern that looks inside a blanked string can never silently disable a rule again.
+PATTERN_FIXTURES = {
+    "ERR_CALL": {
+        "python": 'raise IshError._from_envelope(envelope)', "typescript": 'throw fromEnvelope(envelope, cause);', "go": 'return fromEnvelope(code, text, nil)',
+        "csharp": 'return Errors.Fail(code, message);', "java": 'throw Ish.require(subject, "closed", label);', "rust": 'Err(Error::library("x"))',
+    },
+    "ENVELOPE_TEXT": {
+        "python": 'x = {"error": "native call returned NULL"}', "typescript": 'const x = { error: "native call returned NULL" };',
+        "go": 'return nil, fromEnvelope("", "text", nil)', "csharp": 'body["error"] = "native call returned NULL";',
+        "java": 'body.put("error", "native call returned NULL");', "rust": 'json!({"error": "native call returned NULL"})',
+    },
+    "CODE_COMPARE": {
+        "python": 'if error.code == "approval_required":', "typescript": 'if (error.code === "approval_required") {}', "go": 'if e.code == "approval_required" {}',
+        "csharp": 'if (error.Code == "approval_required") {}', "java": 'if (error.code().equals("approval_required")) {}', "rust": 'if error.code == "approval_required" {}',
+    },
+    "EMPTY_CODE_ARG": {
+        "python": '_from_envelope({"error": "text"})', "typescript": 'fromEnvelope({ error: "text" })', "go": 'fromEnvelope("", "text", nil)',
+        "csharp": 'Errors.Fail<string>(null, "text");', "java": 'throw HostErrors.raise(null, Map.of(), null);', "rust": 'Error::library("text")',
+    },
+    "NEW_ERROR": {
+        "python": 'raise IshError("x")', "typescript": 'throw new IshError("x");', "go": 'return errors.New("x")', "csharp": 'throw new IshException("x");',
+        "java": 'throw new IllegalStateException("x");', "rust": 'return Err(Error::library("x"));',
+    },
+}
+
+
+class NonVacuityTests(Case):
+    def matches(self, table: dict, lang: str, fixture: str) -> bool:
+        pattern = table[lang]
+        patterns = pattern if isinstance(pattern, list) else [pattern]
+        patterns = [p if isinstance(p, str) else p.pattern for p in patterns]
+        return any(re.search(p, line.code) for line in gate.lex(lang, fixture) for p in patterns)
+
+    def test_every_pattern_table_matches_a_real_construct_in_every_sdk(self):
+        for name, per_lang in PATTERN_FIXTURES.items():
+            table = getattr(gate, name)
+            self.assertEqual(set(per_lang), set(gate.SDK_ROOTS), f"{name}: a fixture for every SDK")
+            for lang, fixture in per_lang.items():
+                self.assertTrue(self.matches(table, lang, fixture), f"{name}[{lang}] matches nothing in a real construct: {fixture!r}")
+
+    def test_no_pattern_names_a_class_that_no_sdk_defines(self):
+        # a pattern naming an error class by name must name one the SDK defines (the Java IshException rename disabled four rules silently)
+        sources = {lang: "\n".join(p.read_text(errors="replace") for p in (gate.ROOT / gate.SDK_ROOTS[lang]).rglob("*")
+                                   if p.suffix in gate.SOURCE_SUFFIXES[lang] and not (set(p.parts) & gate.SKIPPED_DIRS)) for lang in ("java", "csharp")}
+        for name in PATTERN_FIXTURES:
+            for lang in ("java", "csharp"):
+                for cls in set(re.findall(r"\b([A-Z]\w*(?:Exception|Error)s?)\b", str(getattr(gate, name)[lang]))):
+                    self.assertRegex(sources[lang], rf"\b(?:class|record|interface|enum)\s+{cls}\b", f"{name}[{lang}] names {cls}, which the SDK does not define")
+
+    def test_every_rule_fires_on_a_real_construct_in_every_sdk(self):
+        fires = {
+            "ERR-TEXT": {"python": 'raise IshError._from_envelope({"error": "native call returned NULL"})', "typescript": 'throw fromEnvelope({ error: "native call returned NULL" });',
+                         "go": 'return nil, fromEnvelope("", "native call returned NULL", nil)', "csharp": 'return Errors.Host<string>(null, "native call returned NULL");',
+                         "java": 'body.put("error", "native call returned NULL");\nthrow Errors.fromEnvelope(body);', "rust": 'Err(Error::library("native call returned NULL"))'},
+            "ERR-CODE": {"python": 'if error.code == "approval_required":\n    pass', "typescript": 'if (error.code === "approval_required") {}',
+                         "go": 'return fromEnvelope("invalid_argument", text, nil)', "csharp": 'return Errors.Host<T>("invalid_argument", error.Message);',
+                         "java": 'if (error.code().equals("approval_required")) {}', "rust": 'if error.code == "approval_required" {}'},
+        }
+        for rule, per_lang in fires.items():
+            self.assertEqual(set(per_lang), set(gate.SDK_ROOTS), rule)
+            for lang, fixture in per_lang.items():
+                self.fires(rule, lang, fixture)
+
+
+
+# Non-vacuity of the list-valued tables: fixtures[table][sdk] are index-aligned with the table's patterns; each fixture is a construct of that SDK
+# that its pattern must match on the lexed (string-blanked) line, so no pattern can silently match nothing.
+LIST_FIXTURES = {
+    "DEFAULT": {
+        "python": ['x = options or {}', 'v = d.get("k", 0)', 'd.setdefault("k", [])', 'items: list = field(default_factory=list)'],
+        "typescript": ['const v = a ?? 0;', 'const v = a || "x";', 'function f(x: number = 5) {}', '  retries: number = 3;'],
+        "go": ['v := cmp.Or(a, b)', 'v := orElse(a, b)', 'v := coalesceInt(a, b)'],
+        "csharp": ['var v = a ?? 0;', 'public Dictionary<string, object> Extra { get; set; } = new Dictionary<string, object>();', 'var v = d.GetValueOrDefault("k");', 'var v = o.OrElse(1);'],
+        "java": ['var v = m.getOrDefault("k", 1);', 'var v = o.orElse(5);', 'var v = o.orElseGet(() -> 1);', 'var v = n.asText("x");', '  public int limit = 10;'],
+        "rust": ['let v = x.unwrap_or(0);', 'let v = x.unwrap_or_default();', 'let v = x.unwrap_or_else(|| 1);', '#[serde(rename = "a", default)]', 'let v = Default::default();'],
+    },
+    "VALIDATE": {
+        "python": ['if isinstance(x, str):', 'if len(x) == 0:', 'if x == "":', 'if not x.strip():'],
+        "typescript": ['if (typeof x === "string") {}', 'if (x instanceof Foo) {}', 'if (Array.isArray(x)) {}', 'if (x === "") {}', 'if (x.length === 0) {}'],
+        "go": ['switch v := x.(type) {', 'n := x.(string)', 'if x == "" {}', 'if len(x) == 0 {}'],
+        "csharp": ['if (x is string) {}', 'if (e.ValueKind == JsonValueKind.Null) {}', 'if (x == "") {}', 'if (string.IsNullOrEmpty(x)) {}', 'if (x.Length == 0) {}', 'if (x.Count == 0) {}'],
+        "java": ['if (x instanceof String) {}', 'if (n.isTextual()) {}', 'if (x.isEmpty()) {}', 'if (x.equals("a")) {}', 'if (x.length() == 0) {}'],
+        "rust": ['let v = x.as_str();', 'if x.is_string() {}', 'if x.is_empty() {}', 'if x == "" {}', 'if x.len() == 0 {}'],
+    },
+    "DEDUPE_REORDER": {
+        "python": ['d.setdefault(k, v)', 'x.reverse()'],
+        "typescript": ['const t = x.toSorted();'],
+        "go": ['slices.Reverse(x)'],
+        "csharp": ['d.TryAdd(k, v);', 'x.Reverse();', 'd.GetOrAdd(k, f);', 'd.AddOrUpdate(k, a, f);'],
+        "java": ['m.putIfAbsent(k, v);', 'm.computeIfAbsent(k, f);', 'Collections.reverse(x);', 'm.merge(k, v, f);'],
+        "rust": ['m.entry(k).or_insert(v);', 'x.iter().rev()', 'm.entry(k)'],
+    },
+    "SLOT_INIT": {
+        "python": [], "go": [], "java": [],
+        "typescript": ['x ??= v;'],
+        "csharp": ['x ??= v;'],
+        "rust": ['x.get_or_insert_with(f)', 'x.get_or_init(f)'],
+    },
+    "MERGE": {
+        "python": ['d.update(a)', 'd |= a', 'c = ChainMap(a, b)', 'd = dict(**a)', 'd = {**a, **b}'],
+        "typescript": ['Object.assign(d, a);', 'const m = { ...a };', 'const m = { ...a, b: 1 };', 'const l = [...a, ...b];', 'const m = new Map([...a, ...b]);', 'x.flatMap(f)'],
+        "go": ['maps.Copy(a, b)', 'x = append(a, b...)', 'x = slices.Concat(a, b)'],
+        "csharp": ['a.Concat(b)', 'a.Union(b)', 'a.UnionWith(b);', 'a.AddRange(b);', 'var c = a with { B = 1 };'],
+        "java": ['m.putAll(a);', 'l.addAll(a);', 'Stream.concat(a, b)'],
+        "rust": ['m.extend(a);', 'v.append(&mut w);'],
+    },
+    "REWRITE": {
+        "python": ['y = sorted(x)', 'x.sort()', 'for a in zip(x, y):', 'dict.fromkeys(x)', 'y = reversed(x)', 'x.is_integer()', 'math.floor(x)',
+                   'if int(x) == x:', 'if x == int(x):', 'if x % 1 == 0:', 'Decimal(x)', 'if n > 9007199254740991:'],
+        "typescript": ['x.sort()', 'x.slice(1)', 'x.splice(0, 1)', 'const u = [...new Set(x)];', 'x.reverse()', 'Number.isInteger(x)', 'isFraction(x)',
+                       'source.includes("e")', 'Math.floor(x)', 'if (x % 1 === 0) {}', 'if (/[eE]/.test(t)) {}', 'if (n > Number.MAX_SAFE_INTEGER) {}'],
+        "go": ['sort.Strings(x)', 'slices.Sort(x)', 'k := sortedKeys(m)', 'ok := n.IsInt64()', 'strings.ContainsAny(s, "eE")',
+               "strings.ContainsRune(s, 'c')", 'math.Trunc(x)', 'big.NewInt(1)', 'float64(int64(x))', 'if int64(x) == x {}', 'if n > 9007199254740991 {}'],
+        "csharp": ['var s = x.OrderBy(a => a);', 'x.Distinct()', 'x.Zip(y)', 'x.Sort();', 'x.Take(2)', 'x.Skip(1)', 'WriteFinite(w, x);',
+                   'Math.Floor(x)', 'if (x % 1 == 0) {}', 'e.TryGetInt64(out var v)', 'BigInteger.Parse(s)', 'if (n > 9007199254740991) {}'],
+        "java": ['x.stream().sorted()', 'Collections.sort(x);', 'x.stream().distinct()', 'x.stream().limit(2)', 'x.sort(null);', 'Math.floor(v)', 'n.isIntegralNumber()',
+                 'if (x % 1 == 0) {}', 'new BigInteger(s)', 'if (n > 9007199254740991L) {}'],
+        "rust": ['x.sort();', 'x.dedup();', 'x.truncate(2);', 'x.iter().zip(y)', 'x.retain(|a| a);', 'x.reverse()', 'x.fract()', 'n.is_i64()', 'i128::from_str(s)',
+                 'let v = s.parse::<i64>();', 'if n > 9007199254740991 {}'],
+    },
+}
+GLOBAL_LIST_FIXTURES = {
+    "VARIANT": [("python", "guards = []"), ("python", "x = FOO_GUARD"), ("python", "guarded = True"), ("typescript", "holdsGuards(x)"), ("typescript", "decodeVariant(x)"),
+                ("typescript", "decodeUnion(x)"), ("java", 'Json.firstOf("A", n, B::decode)'), ("typescript", "variantDecoder(x)"), ("rust", "pick::<A>(x)"),
+                ("rust", "try_variants(x)"), ("rust", "#[serde(untagged)]"), ("typescript", "onlyKnown(x)")],
+    "POLICY": [("python", "time.sleep(1)"), ("python", "for attempt in range(retries):"), ("python", "run(timeout=30)"), ("python", "Queue(maxsize=8)"),
+               ("go", "ch := make(chan int, 4)"), ("java", "new ArrayBlockingQueue<>(8);"), ("csharp", "Channel.CreateBounded<int>(8);"), ("rust", "let (a, b) = sync_channel(4);"),
+               ("java", "if (queue.size > 100) {}"), ("python", "if len(buffer) > 100:"), ("csharp", "var MaxDepth = 64;"), ("python", "max_depth = 64")],
+}
+
+
+class ListTableNonVacuityTests(Case):
+    def lexed(self, lang: str, fixture: str) -> list:
+        return [line.code for line in gate.lex(lang, fixture)]
+
+    def test_every_pattern_of_every_list_table_matches_its_fixture(self):
+        for table, per_lang in LIST_FIXTURES.items():
+            patterns_by_lang = getattr(gate, table)
+            self.assertEqual(set(per_lang), set(gate.SDK_ROOTS), f"{table}: a fixture list for every SDK")
+            for lang, fixtures in per_lang.items():
+                patterns = [p if isinstance(p, str) else p.pattern for p in patterns_by_lang[lang]]
+                self.assertEqual(len(fixtures), len(patterns), f"{table}[{lang}]: one fixture per pattern ({len(patterns)})")
+                for index, (pattern, fixture) in enumerate(zip(patterns, fixtures)):
+                    self.assertTrue(any(re.search(pattern, code) for code in self.lexed(lang, fixture)),
+                                    f"{table}[{lang}][{index}] {pattern!r} matches nothing in {fixture!r}")
+
+    def test_every_global_pattern_matches_a_construct_of_an_sdk(self):
+        for table, fixtures in GLOBAL_LIST_FIXTURES.items():
+            patterns = [p if isinstance(p, str) else p.pattern for p in getattr(gate, table)]
+            self.assertEqual(len(fixtures), len(patterns), f"{table}: one fixture per pattern")
+            for index, (pattern, (lang, fixture)) in enumerate(zip(patterns, fixtures)):
+                self.assertTrue(any(re.search(pattern, code) for code in self.lexed(lang, fixture)), f"{table}[{index}] {pattern!r} matches nothing in {lang}: {fixture!r}")
 
 if __name__ == "__main__":
     unittest.main()

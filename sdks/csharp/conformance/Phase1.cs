@@ -211,9 +211,9 @@ internal static partial class Runner
             c.ModelValue = m;
         }
 
-        // ContextStore setup (shared or implicit)
+        // ContextStore setup (shared or implicit); portable_subagent_* builds Context on Agent directly
         c.SharedContextHandle = null;
-        if (c.Kind is "portable_subagent_nested" or "portable_subagent_depth" or "context_result_publication" or "implicit_context")
+        if (c.Kind is "context_result_publication" or "implicit_context")
         {
             var h = Js.Str(Js.At(Host.Invoke("context.create", Js.Obj()), "handle")) ?? "";
             c.OwnedHandles.Add(h);
@@ -707,11 +707,9 @@ internal static partial class Runner
             }
         }
 
-        c.RustSubagents = BuildSubagentsJson(c.TestCase, c.MockUrl);
+        c.RustSubagents = BuildSubagents(c.TestCase, c.MockUrl);
         c.PromptSubagents = c.RustSubagents
-            .Select(s => (
-                Js.Str(Js.At(s, "name")) ?? "",
-                Js.Str(Js.At(s, "description")) ?? ""))
+            .Select(s => (s.Name, s.Description ?? ""))
             .ToList();
         if (c.Kind == "host_subagent_callback")
         {
@@ -796,10 +794,6 @@ internal static partial class Runner
         if ((c.AgentTraceHandle ?? c.CheckpointHandle) is { } h7)
         {
             c.AgentReq["persistence_handle"] = JsonValue.Create(h7);
-        }
-        if (c.RustSubagents.Count != 0)
-        {
-            c.AgentReq["subagents"] = Js.ArrOf(c.RustSubagents);
         }
         if (c.Kind is "artifact_barrier" or "artifact_barrier_complete")
         {

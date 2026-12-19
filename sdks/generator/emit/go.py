@@ -201,7 +201,7 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
     def handle_ty(self, f: dict) -> str:
         """The type of a member that holds an object: an interface of the types package (the classes live in ish, which imports types)."""
         h = f["handle"]
-        return ("[]" if h.get("list") else "") + h["class"] + "Handle"
+        return ("[]" if h.get("list") else "") + "core." + h["class"]
 
     def host_ty(self, f: dict, prefix: str = "") -> str:
         host = f["host"]
@@ -228,7 +228,7 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
         if t.get("k") == "cancellation":
             return "*core.Cancellation"
         if t.get("k") == "chunk_sink":
-            return "*core.ModelChunks"
+            return "*ModelChunks" if self.pkg_now == "types" else "*types.ModelChunks"
         ty = self.rty(t)
         return prefix + ty if t.get("k") == "type" else ty
 
@@ -284,7 +284,7 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
             else:
                 out.append(self.union_go(t))
         if public:
-            out.append(self.handle_interfaces_go())
+            out.append("// ModelChunks is the sink a host model streams its partial answers to: Send one text, the function's result is the final response.\ntype ModelChunks = core.ModelChunks\n\n")
             out.append(self.tool_values_go())
         self.pkg_now = "types"
         return "".join(out)
@@ -314,8 +314,8 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
     def handle_interfaces_go(self) -> str:
         out = []
         for cls in self.handle_classes():
-            out.append(f"// {cls}Handle is a {cls} (the class itself is in the ish package): what a member that holds a {cls} accepts.\n"
-                       f"type {cls}Handle interface {{\n\t// {cls}Handle is the handle id of the object, created first when it has none.\n\t{cls}Handle() (string, error)\n}}\n\n")
+            out.append(f"// {cls} is the handle interface of ish.{cls}, accepted by members of that type.\n"
+                       f"type {cls} interface {{\n\t// {cls}Handle is the handle id of the object, created first when it has none.\n\t{cls}Handle() (string, error)\n}}\n\n")
         return "".join(out)
 
     def enum_go(self, t: dict) -> str:
@@ -338,6 +338,15 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
                 out.append((f, shape))
         return out
 
+    def member_name(self, struct: str, f: dict) -> str:
+        """The Go field of a request member: a member that holds an object is named as the option that takes it (`persistence`), as the description's
+        `options.members` name it; every other member by its own name."""
+        if not hasattr(self, "_option_names"):
+            self._option_names = {(m["request"], o["key"]): o["name"]
+                                  for c in self.d["classes"].values() for m in c.get("methods", []) + c.get("internal_methods", []) if m.get("request")
+                                  for o in m["options"]["members"] if o.get("handle")}
+        return self.go_field(self._option_names.get((struct, f["key"]), f["name"]) if f.get("handle") else f["name"])
+
     def struct_go(self, t: dict) -> str:
         n = t["name"]
         lines = [doc(t["doc"]), f"type {n} struct {{\n"]
@@ -345,14 +354,17 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
             if f.get("render") == "filled":  # the SDK fills it from the class that holds the handle: the type does not carry it
                 continue
             ty, _ = self.field_ty(t, f)
-            lines.append(doc(f["doc"], "\t") + f"\t{self.go_field(f['name'])} {ty} {self.tag(t, f)}\n")
+            lines.append(doc(f["doc"], "\t") + f"\t{self.member_name(n, f)} {ty} {self.tag(t, f)}\n")
         for hname, hty in self.extra_host.get(n, {}).items():
             lines.append(f"\t// {pascal_words(hname)} is a host option of the call: it is never sent.\n\t{pascal_words(hname)} {hty} `json:\"-\"`\n")
         omittable = [f["key"] for f in t["fields"] if f.get("key") and f.get("render") != "filled" and "omitzero" in self.tag(t, f)]
         if omittable:
             lines.append("\t// nulls records the members Rust sent as an explicit null: they are written back as null while unset.\n\tnulls map[string]bool `json:\"-\"`\n")
         if t["open"] and not t.get("union_member"):
-            lines.append("\t// Extra holds the members this SDK version does not know, as given.\n\tExtra map[string]any `json:\"-\"`\n")
+            if t.get("extra") == "send":
+                lines.append("\t// Extra holds the members this SDK version does not know: the caller may send them beside the known ones.\n\tExtra map[string]any `json:\"-\"`\n")
+            else:
+                lines.append("\t// extra keeps the members this SDK version does not know, so the value round-trips; it is not a member of the type.\n\textra map[string]any `json:\"-\"`\n")
         lines.append("}\n\n")
         unions = self.union_fields(t)
         if omittable:
@@ -361,15 +373,22 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
         if t["open"] and not t.get("union_member"):
             if unions:
                 raise SystemExit(f"{n} is open and holds a union")
+            extra_field = "Extra" if t.get("extra") == "send" else "extra"
+            marshal = "MarshalOpen" if t.get("extra") == "send" else "MarshalKept"
             lines.append(f"var {self.lower_first(n)}Known = []string{{{keys}}}\n\n")
-            lines.append(f"func (v {n}) MarshalJSON() ([]byte, error) {{\n\ttype plain {n}\n\treturn core.MarshalOpen(plain(v), v.Extra)\n}}\n\n"
+            lines.append(f"func (v {n}) MarshalJSON() ([]byte, error) {{\n\ttype plain {n}\n\treturn core.{marshal}(plain(v), v.{extra_field})\n}}\n\n"
                          f"func (v *{n}) UnmarshalJSON(raw []byte) error {{\n\ttype plain {n}\n\tvar decoded plain\n\textra, err := core.UnmarshalOpen(raw, &decoded, {self.lower_first(n)}Known)\n"
-                         f"\t*v = {n}(decoded)\n\tv.Extra = extra\n" + (f"\tv.nulls = core.NullMembers(raw, {self.lower_first(n)}Omittable)\n" if omittable else "") + "\treturn err\n}\n\n")
+                         f"\t*v = {n}(decoded)\n\tv.{extra_field} = extra\n" + (f"\tv.nulls = core.NullMembers(raw, {self.lower_first(n)}Omittable)\n" if omittable else "") + "\treturn err\n}\n\n")
         elif unions:
             lines.append(self.union_member_decode(t, unions, omittable))
         elif omittable and not t["open"]:
             lines.append(f"func (v *{n}) UnmarshalJSON(raw []byte) error {{\n\ttype plain {n}\n\tif err := core.DecodeInto(raw, (*plain)(v)); err != nil {{\n\t\treturn err\n\t}}\n"
                          f"\tv.nulls = core.NullMembers(raw, {self.lower_first(n)}Omittable)\n\treturn nil\n}}\n\n")
+        if t.get("string_shorthand"):
+            member = self.go_field(t["string_shorthand"])
+            ty = next(self.field_ty(t, f)[0] for f in t["fields"] if f["name"] == t["string_shorthand"])
+            value = "core.Ptr(value)" if ty.startswith("*") else "value"
+            lines.append(f"// {n}FromName is the {n} that the string stands for (the string form of the member {member}).\nfunc {n}FromName(value string) {n} {{\n\treturn {n}{{{member}: {value}}}\n}}\n\n")
         if t.get("union_member"):
             lines.append(f"func ({n}) is{self.union_of[n]}() {{}}\n\n")
         return "".join(lines)
@@ -436,7 +455,7 @@ func NewCancellation() *Cancellation {{
 }}
 
 // ModelChunks is the sink a host model streams its partial answers to: Send one text, the function's result is the final response.
-type ModelChunks = core.ModelChunks
+type ModelChunks = types.ModelChunks
 
 // Future is the result of an asynchronous form (every `...Async` method returns one): it completes once, with a value or an error; Wait blocks until it has and returns both.
 type Future[T any] = core.Future[T]
@@ -504,6 +523,8 @@ def _render_files(description: dict, header_text: str) -> dict[str, str]:
         "internal/core/host_errors.go": host_errors_go(description),
         "ish/errors/errors.go": errors_go(description),
         "internal/core/ops.go": ops_go(description),
+        "internal/core/handles.go": f"{BANNER}\npackage core\n\n" + e.handle_interfaces_go(),
+        "ish/internal/ops/ops.go": typed_ops_go(description),
         "ish/types/types.go": e.types_go(),
         "internal/inner/inner.go": e.types_go(public=False),
         "ish/top.go": e.top_go(),
@@ -522,6 +543,33 @@ def ops_go(description: dict) -> str:
     """The name of every Rust operation as a constant: the templates and the generated code name an operation through these, never a string."""
     rows = "".join(f"\t// Op{pascal_words(name)} is the operation `{name}`.\n\tOp{pascal_words(name)} = {json.dumps(name)}\n" for name in sorted(description["operations"]))
     return f"{BANNER}\npackage core\n\nconst (\n{rows})\n"
+
+
+def typed_ops_go(description: dict) -> str:
+    """The internal typed operation layer: one function per operation of the Rust core, the request any JSON-encodable value, the answer typed.
+    It is not public (an internal package of ish); the classes and the conformance runner sit on the same calls."""
+    emitter = Emitter(description, "")
+    funcs = []
+    for m in description["operation_methods"]:
+        if description["operations"][m["op"]].get("entry_only"):
+            continue
+        response = emitter.ref_in("types", m["response"]) if m["response"] else "any"
+        name = pascal_words(m["name"])
+        funcs.append(f"// {name} calls `{m['op']}`.\nfunc {name}(request any) ({response}, error) {{\n\treturn core.Call[{response}]({json.dumps(m['op'])}, request)\n}}\n\n")
+    body = "".join(funcs)
+    inner_import = f'\t"{MODULE}/internal/inner"\n' if "inner." in body else ""
+    return (BANNER + f"""
+// Package ops is the typed operation layer: not public.
+package ops
+
+import (
+	"{MODULE}/internal/core"
+{inner_import}	"{MODULE}/ish/types"
+)
+
+var _ *types.AgentRunResponse
+
+""" + body)
 
 
 def render_files(description: dict, header_text: str) -> dict[str, str]:

@@ -23,6 +23,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
+from ish import Agent
 from ish import types as T
 from ish.errors import IshError
 from python_host import *
@@ -1765,6 +1766,8 @@ def run_case():
             },
         }
         protocol_results.update(protocol_host_probes())
+    if test_case.get("mcp_server_host_tools") is True:
+        protocol_results = mcp_server_host_tools()
 
     protocol_event_probes = None
     if test_case.get("id") == "protocol_event_wire_state_boundaries" or test_case.get("protocol_event_wire_state_probes") is True:
@@ -3082,7 +3085,7 @@ def run_case():
                     row["output"] = _c3_at(payload, "output_payload")
                     rows[key] = row
                     return _c3_at(payload, "absent")
-                raise IshError(f"unknown workflow adapter callback {method}", "host_callback_failed")
+                raise IshError(f"unknown workflow adapter callback {method}", "host_callback_failed", {})
 
         adapter = StorageHandler.blocking(_c3_adapter)
         adapter_store = open_persistence_connector(
@@ -3369,22 +3372,18 @@ def run_case():
         }
     elif kind == "subagent_config_validation":
         def _c3_probe_err(definition):
-            sub = {"name": "reviewer"}
+            sub: T.SubagentDefinition = {"name": "reviewer"}
             if isinstance(definition, dict):
-                for k, v in definition.items():
-                    sub[k] = v
+                sub.update(definition)  # type: ignore[typeddict-item]
+            probe = Agent(
+                name="validation-probe",
+                model_config={"provider": "openai_chat", "name": "gpt-4.1", "base_url": mock_url, "api_key": "conformance-test-key"},
+                instructions="Validate subagent configuration.",
+                subagent_definitions=[sub],
+            )
             try:
-                invoke(
-                    "agent.run",
-                    {
-                        "name": "validation-probe",
-                        "model_config": {"provider": "openai_chat", "name": "gpt-4.1", "base_url": mock_url, "api_key": "conformance-test-key"},
-                        "instructions": "Validate subagent configuration.",
-                        "user_prompt": "Probe.",
-                        "subagents": [sub],
-                    },
-                )
-            except InvokeError as e:
+                probe.run("Probe.")
+            except IshError as e:
                 return e.message
             return ""
 

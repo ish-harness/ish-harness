@@ -37,7 +37,7 @@ Every default lives in Rust, and every SDK exposes the same setting to override 
 - **HTTP server handler deadline.** Every SDK's agent HTTP server gets its default handler deadline from Rust
   (`server.validate_bind`): the request timeout, 15 s by default. A `run`, approval lookup or resume handler that fails
   after it is answered 500 `{"error":"context deadline exceeded"}`. Override it with the request timeout, or replace it
-  with a hard handler timeout (answered 504). Both are members of `HttpServerOptions`, which `HttpServerOpenRequest.options` carries into `HttpServer`
+  with a hard handler timeout (answered 504). Both are settings on `HttpServer`
   (`request_timeout_seconds` / `handler_timeout_ms` in Python, TypeScript and Rust,
   `RequestTimeoutSeconds` / `HandlerTimeoutMs` in Go and C#, `withRequestTimeoutSeconds` / `withHandlerTimeoutMs` in Java).
 
@@ -101,7 +101,7 @@ Conversation history, working context, and long-term memory are separate state s
 
 ### Persisting a store
 
-1. Pass an existing `Persistence` (`Persistence(path=...)`, or `Persistence.connect` for a host backend) and a non-empty namespace.
+1. Pass an existing `Persistence` (`Persistence(path=...)`, or `Persistence` with `storage` and optional `storage_close` members for a host backend) and a non-empty namespace.
 2. Reopen the store with the same backend and namespace to load its saved state.
 3. Choose separate namespaces for users, tenants, or projects.
 
@@ -117,7 +117,7 @@ Every SDK makes a store durable the same way: the `Persistence` object and the n
 | TypeScript | `new Context({ persistence, namespace: "user-42" })`, and the same for `Memory` |
 | Go | `&ish.Context{Persistence: persistence, Namespace: "user-42"}`, and the same for `Memory` |
 | C# | `new Context(persistence: persistence, @namespace: "user-42")`, and the same for `Memory` |
-| Java | `new Context(new ContextCreateRequest().withPersistence(persistence).withNamespace("user-42"))`, and the same for `Memory` |
+| Java | `new Context().withPersistence(persistence).withNamespace("user-42")`, and the same for `Memory` |
 | Rust | `Context::new().persistence(&persistence).namespace("user-42")`, and the same for `Memory` |
 
 ## Agent HTTP server
@@ -125,8 +125,7 @@ Every SDK makes a store durable the same way: the `Persistence` object and the n
 Every SDK exposes the same `HttpServer`: a value over the Rust agent HTTP server, built from the tools it serves
 (`HttpServer([weather])`, `new HttpServer([weather])`, `&ish.HttpServer{Tools: []ish.Tool{weather}}`,
 `new HttpServer([weather])`, `new HttpServer(List.of(weather))`, `HttpServer::new([&weather])`) and driven with `start`,
-`address` and `stop`. Its options are one `HttpServerOptions` whose every default (host `127.0.0.1`, port 8000, limits and
-timeouts) is Rust's. There is no client to open first.
+`address` and `stop`. Pass server settings as constructor members. Rust supplies the defaults, including host `127.0.0.1` and port 8000. There is no client to open first.
 
 Rust owns the socket: it binds, accepts, reads, admits, routes, keeps connections alive, times requests out, detects
 clients that leave, frames responses and event streams, and delivers the approval webhook. The SDK only runs the
@@ -149,20 +148,20 @@ same in all six SDKs, and the shared conformance suite checks them in every SDK.
 |---|---|---|---|---|---|---|---|
 | Async model | `async`/`await` (handlers return awaitables) | `Promise` | `*Future[T]` with `Wait()` (an asynchronous handler returns the function that awaits its result) | `Task<T>` | `CompletableFuture<T>` (handlers return `CompletionStage`) | `async fn` (Tokio) | Every async form runs the same Rust operation through the SDK's one generated async helper, with the same result and errors as the blocking form |
 | `Cancellation.wait` | blocks | returns a `Promise` (Node has one thread, so blocking would stop callbacks) | blocks | blocks | blocks | blocks | Rust decides the timeout (`WaitTimeout`) and the cancelled state; a pending wait keeps the process alive everywhere |
-| Error types | `IshError` subclasses | `IshError` subclasses (of `Error`) | `Error` and one wrapper struct per class, checked with `errors.As` | `IshException` subclasses | `IshException` subclasses | `Error` with a typed class per code (`TryFrom<Error>`) | The same catalogue code, message, details and cause in every SDK |
+| Error types | `IshError` subclasses | `IshError` subclasses (of `Error`) | `Error` and one wrapper struct per class, checked with `errors.As` | `IshException` subclasses | `IshError` subclasses | `Error` with a typed class per code (`TryFrom<Error>`) | The same catalogue code, message, details and cause in every SDK |
 | Value types | `int`, `None` | `number` up to 2^53 and exact `bigint` beyond, `undefined` | `int64` / `*big.Int`, `nil` pointer | `long` / `Number`, `null` | `Long` / `BigInteger`, `null` | `i64` / `Number`, `None` | The same value and wire JSON; Rust's `JsonNumber` decides each number's kind |
 | Name spelling | `snake_case` | `camelCase` methods, wire-name members | `PascalCase` | `PascalCase` | `camelCase` methods | `snake_case` | One name per operation, member and constant; only the case convention differs |
 | Member access | attributes | properties | struct fields | properties | `getX()` accessors and `withX(...)` setters (Java has no property syntax) | `pub` fields | The same members with the same values; an unset member reads as the language's absent value and is absent on the wire |
-| Optional and default parameters | required members are positional and optional members are keyword (named) arguments, typed `**options: Unpack[XRequest]` (for example `agent.run("And tomorrow?", history=result.history)`) | required members are positional and optional members are a trailing object literal, typed `Partial<XRequest>` (`agent.run("And tomorrow?", { history: result.history })`) | the `With` form takes the request as a struct literal (`agent.RunWith("And tomorrow?", types.AgentRunRequest{History: result.History})`) | generated optional named parameters, one per member (`agent.Run("And tomorrow?", history: result.History)`) | the request as the last argument, built with `with` setters (`agent.run("And tomorrow?", new AgentRunRequest().withHistory(result.getHistory()))`) | the `_with` form takes the request, built with chained setters (`agent.run_with("And tomorrow?", AgentRunRequest::new().history(&result.history))`) | The same parameters in the same order; the request type stays in `types` and is what is sent. Rust receives the same request however it was written, and an omitted member means what absent means on the wire |
+| Optional and default parameters | required members are positional and optional members are keyword (named) arguments, typed `name, /, **options: Unpack[XRequest]` with required members positional-only (for example `agent.run("And tomorrow?", history=result.history)`) | required members are positional and optional members are a trailing `options` object literal whose keys are the members of the method's request type (`agent.run("And tomorrow?", { history: result.history })`) | the `RunWith` form takes the request as a struct literal (`agent.RunWith("And tomorrow?", types.AgentRunRequest{History: result.History})`) | generated optional named parameters, one per member (`agent.Run("And tomorrow?", history: result.History)`) | the request as the last argument, built with `with` setters (`agent.run("And tomorrow?", new AgentRunRequest().withHistory(result.getHistory()))`) | the `_with` form takes the request, built with chained setters (`agent.run_with("And tomorrow?", AgentRunRequest::new().history(&result.history))`) | The same parameters in the same order; the request type stays in `types` and is what is sent. Rust receives the same request however it was written, and an omitted member means what absent means on the wire |
 | Keyword and clash escaping | trailing `_` (`from_`) | trailing `_` on locals and parameters; members keep the wire name | trailing `_` on a parameter named like a Go keyword; members are `PascalCase` | `@` prefix on a keyword parameter; a member named like its type or an `object` member gets a trailing `_` | trailing `_` on a reserved word, kept by the accessors (`withDefault_`, `getDefault_`) | raw identifier (`r#type`); `self`, `Self`, `crate` and `super` get a trailing `_` | The wire key is never changed; only the host name is escaped |
 | Construction syntax | keyword arguments (`Sandbox(root_dir="./work")`) | an object literal with optional fields (`new Sandbox({ root_dir: "./work" })`) | struct literals of plain values with `omitzero`; a member is a pointer, written `new(12)`, only where its zero value is a meaningful value distinct from absent: a number or bool whose schema default is not zero (or that has none), a string whose schema gives "" a meaning of its own (minLength >= 1, a pattern or enum that excludes it), and any member of a type Rust both receives and sends (`&ish.Sandbox{RootDir: "./work"}`) | object initializers and named arguments (`new Sandbox(rootDir: "./work")`) | `new T().withX(...)` (`new Sandbox().withRootDir("./work")`) | generated chained setters that take `impl Into<T>`, with no `.into()`, `Some(...)` or `..Default::default()` (`Sandbox::new().root_dir("./work")`) | An unset member is absent on the wire; Rust refuses a missing required member; a required member is positional in every SDK |
 | Tool kinds | `class AsyncTool(Tool)` | `class AsyncTool extends Tool` | `ish.Tool{..., IsAsync: true}` | `sealed class AsyncTool : Tool` | `final class AsyncTool extends Tool` | `AsyncTool::new(...)` returns `Tool` | One `Tool` value whose function is blocking or asynchronous; `tool.is_async` tells them apart in every SDK; the same wire bytes and the same refusal |
 | Nullability annotations | `T \| None` | `T?` | `*T` | `T?` | nullable getters, `Optional<T>` | `Option<T>` | Identical wire behaviour |
-| Stream iteration | `for` / `async for` | `for...of` / `for await` | `Iter()` / `AIter()` | `foreach` / `await foreach` | `Iterable` / `Flow.Publisher` | `Iterator` / `Stream` | The same pulls, events and errors |
+| Stream iteration | `for` / `async for` | `for...of` / `for await` | `Next()` / `NextAsync()` | `foreach` / `await foreach` | `Iterable` / `Flow.Publisher` | `Iterator` / `Stream` | The same pulls, events and errors |
 | Time and durations | `float` seconds | `number` seconds | `*float64` seconds | `double?` seconds | `Double` seconds | `Option<f64>` seconds | Rust validates the value and converts it to milliseconds (`WaitTimeout`) |
 | Map key order | insertion order | integer keys first | unordered | unordered | insertion order | sorted | JSON objects are unordered, so the wire meaning is the same |
 | Open enums | `str` subclass | string union and constants | `type X string` | `readonly struct` | `record` | `struct` over a string | The same wire strings, and unknown values are accepted the same way |
-| Native library file | bundled in the wheel | bundled in the npm package | embedded per-platform Go module, extracted to a cache file | bundled in the NuGet package | extracted from the jar to a cache file | linked into the crate | The same lookup order (explicit path, `ISH_NATIVE_LIBRARY`, bundled copy, system loader), errors and ABI check |
+| Native library file | bundled in the wheel | bundled in the npm package | embedded per-platform Go module, extracted to a cache file | bundled in the NuGet package | extracted from the jar to a cache file | linked into the crate | The same lookup order (`ISH_NATIVE_LIBRARY`, bundled copy, system loader), errors and ABI check |
 | Cleanup without `close` | finalizer | `FinalizationRegistry` | `runtime.AddCleanup` | finalizer | `Cleaner` | `Drop` | Calling `close` gives identical behaviour; only the timing of garbage-collected cleanup differs |
 | Blocking call inside a running event loop | blocks the loop (a handler awaiting that loop deadlocks) | blocks the event loop | blocks one goroutine | blocks one thread | blocks one thread | blocks the runtime thread (single-thread Tokio can deadlock) | Avoid it: use the async form. The Rust operation, result and errors are the same |
 | Process exit with async work in flight | exits when `main` returns | stays alive until in-flight async work finishes | exits when `main` returns | exits when `main` returns | exits when `main` returns | exits when `main` returns | Await or close your work before exiting; Rust behaviour is the same |
@@ -184,6 +183,14 @@ Agent tools may be implemented as Rust operations or host-language callbacks. Ru
 - An asynchronous function returns an awaitable in Python, a `Promise` in TypeScript, a `Task` in C#, a `CompletionStage` in Java and a future in Rust; in Go it starts the work and returns the function that awaits the result.
 - Cancellation stops later dispatches, but does not forcibly interrupt a host callback already running.
 
+### Agent runs
+
+Construct an `Agent` directly. Use `subagents` for host subagents and `subagent_definitions` for declarative definitions. Run and stream options include `approved_actions`, `history`, `trace_id`, `trace_context`, `checkpoint_run_id` and `resume_checkpoint`.
+
+`Graph.add_node` returns the node index. `McpServer` registers tools supplied to `handle` or `serve_stdio`. An unknown skill read returns `{"content": null}`. Tool names beginning with `__ish_` are reserved and refused.
+
+`ProviderKind` carries an open string value. Rust validates provider support. Typed errors take a message and, where applicable, a details record. The root error takes message, code, details and cause.
+
 ### Typed bindings
 
 | Facility | Bindings |
@@ -199,9 +206,9 @@ Rust owns the shared scoring, event state, quotas, sandbox filesystem behavior, 
 
 The `ProcessSandbox` profile defaults (15 CPU seconds and 512 MiB) are resolved in Rust and exposed as:
 
-- `Sandbox.execute_process(request)` (with `Sandbox.process_options(request)` for the resolved profile) in Python and Rust;
-- `Sandbox.executeProcess` / `Sandbox.processOptions` in TypeScript and Java;
-- `Sandbox.ExecuteProcess` / `Sandbox.ProcessOptions` in Go and C#;
+- `Sandbox.execute` (with `Sandbox.process_options` for the resolved profile) in Python and Rust;
+- `Sandbox.execute` / `Sandbox.processOptions` in TypeScript and Java;
+- `Sandbox.Execute` / `Sandbox.ProcessOptions` in Go and C#;
 - the `process_sandbox` member of `SandboxCreateRequest` selects the process profile.
 
 Security limits:
@@ -255,4 +262,4 @@ The methods are spelled `runStep` / `runGraph` in TypeScript and Java, `RunStep`
 
 The engine runs ordinary persisted steps and declarative fan-out/join, bounded map work, Rust-evaluated JSON conditions and loops, approval gates, and compensation. Rust owns routing, reducers, bounds, and WAL replay.
 
-To store WAL records in an existing backend, a host supplies a storage connector: `Persistence.connect(storage, storage_close)`, where `storage` is a plain function and `storage_close` is optional. It returns a `Persistence`, and each call has an async twin.
+To store WAL records in an existing backend, construct a `Persistence` with a `storage` function and an optional `storage_close` function.

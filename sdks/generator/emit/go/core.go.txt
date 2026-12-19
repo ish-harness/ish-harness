@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"reflect"
 	"context"
 	stderrors "errors"
@@ -20,9 +21,7 @@ import (
 
 // Raise builds the typed error of a failure: Rust's message, its code, its details and the host error that caused it. The errors package sets it; the runtime
 // raises every failure through it.
-var Raise = func(message string, code *string, details map[string]any, cause error) error {
-	return fmt.Errorf("%s", message)
-}
+var Raise func(message string, code *string, details map[string]any, cause error) error
 
 func init() { native.CompletionDispatch = Dispatch }
 
@@ -285,17 +284,17 @@ func OpenEnvelopeOn(library *native.Lib, text string, answered bool) ([]byte, er
 func openEnvelopeCause(library *native.Lib, text string, answered bool, s *Session) ([]byte, error) {
 	normalised, ok := library.EnvelopeNormalize(text, answered)
 	if !ok {
-		return nil, HostError("native_null", nil, nil)
+		return nil, HostErrorOn(library, "native_null", nil, nil)
 	}
-	return readEnvelope(normalised, s)
+	return readEnvelope(library, normalised, s)
 }
 
 // readEnvelope reads a normalised envelope: its data, the typed error of its failure, or envelope_malformed when it does not parse.
-func readEnvelope(text string, s *Session) ([]byte, error) {
+func readEnvelope(library *native.Lib, text string, s *Session) ([]byte, error) {
 	var answer Envelope
 	// The envelope is read without loading the library: it is read while a library is being adopted (its ABI check), when none is published yet.
 	if err := wire.DecodeInto([]byte(text), &answer); err != nil {
-		return nil, HostError("envelope_malformed", nil, err)
+		return nil, HostErrorOn(library, "envelope_malformed", nil, err)
 	}
 	if answer.Ok {
 		return OrNull(answer.Data), nil
@@ -350,7 +349,7 @@ func CheckAbi(library *native.Lib) error {
 
 // loaderHostError is the catalogue's error of a loader failure: its code, its details and the operating system's own text as the cause.
 func LoaderHostError(failure *native.Failure) error {
-	return HostError(failure.Code, failure.Details, failure.Cause)
+	return HostErrorOn(nil, failure.Code, failure.Details, failure.Cause)
 }
 
 func CallNative[R any](operation string, request any) (R, error) {
@@ -643,15 +642,22 @@ func IsAwaitable(value any) bool {
 	return later
 }
 
+// answer completes the request with the handler's value, or fails it with the handler's own error; a value is encoded only when the handler succeeded,
+// and a value that cannot be encoded fails the request with that encoding error. There is one error per request, never two to choose from.
 func (s *Session) answer(id uint64, value any, err error) {
-	text, encodeErr := Encode(value)
-	if err == nil {
-		err = encodeErr
-	}
-	if err == nil {
-		native.Loaded().CallbackComplete(id, text)
+	if err != nil {
+		s.fail(id, err)
 		return
 	}
+	text, encodeErr := Encode(value)
+	if encodeErr != nil {
+		s.fail(id, encodeErr)
+		return
+	}
+	native.Loaded().CallbackComplete(id, text)
+}
+
+func (s *Session) fail(id uint64, err error) {
 	s.remember(id, err)
 	native.Loaded().CallbackFail(id, FailureReport(err))
 }
@@ -688,6 +694,15 @@ func (s *Session) cause(details map[string]any) error {
 	if s == nil {
 		return nil
 	}
+	id := callbackID(details)
+	if id == nil {
+		return nil
+	}
+	return s.failure(*id)
+}
+
+// callbackID is the request a failure's details name (details.callback_id); nil for none.
+func callbackID(details map[string]any) *uint64 {
 	raw, err := EncodeMarked(details)
 	if err != nil {
 		return nil
@@ -695,10 +710,10 @@ func (s *Session) cause(details map[string]any) error {
 	var named struct {
 		CallbackID *uint64 `json:"callback_id"`
 	}
-	if err := DecodeInto(raw, &named); err != nil || named.CallbackID == nil {
+	if err := DecodeInto(raw, &named); err != nil {
 		return nil
 	}
-	return s.failure(*named.CallbackID)
+	return named.CallbackID
 }
 
 // runEntry runs a completion entry point to its end under the handlers of s.
@@ -922,6 +937,12 @@ func MarshalOpen(plain any, extra map[string]any) ([]byte, error) {
 	return out, lift(err)
 }
 
+// MarshalKept writes a value Rust sent as it was: its typed members and the unknown members it kept, side by side.
+func MarshalKept(plain any, kept map[string]any) ([]byte, error) {
+	out, err := wire.MarshalKept(plain, kept)
+	return out, lift(err)
+}
+
 // UnmarshalOpen decodes an open record: its typed members and the members it does not know.
 func UnmarshalOpen(raw []byte, plain any, known []string) (map[string]any, error) {
 	if err := ensureLoaded(); err != nil {
@@ -1005,21 +1026,51 @@ func FunctionRoute[A any](function func(A, *Cancellation) (any, error), isAsync 
 	}
 }
 
-// SelectedRoute serves a reserved callback whose requests name the function to run by the member `field` of their arguments.
-func SelectedRoute(table map[string]Route, field, subject string) Route {
+// selectedName is the text of the member `field` of a request's arguments; nil when it has none.
+func selectedName(raw []byte, field string) *string {
+	var members map[string]json.RawMessage
+	var key *string
+	if err := DecodeInto(raw, &members); err != nil {
+		return nil
+	}
+	if value, ok := members[field]; ok {
+		_ = DecodeInto(value, &key)
+	}
+	return key
+}
+
+// SelectedRoute serves a reserved callback whose requests name the function to run by the member `field` of their arguments; the functions are the
+// host's own table by name, each made a route when it is called.
+func SelectedRoute[F any](table map[string]F, route func(F) Route, field, subject string) Route {
 	return func(name string, raw []byte, id uint64, cancellation *Cancellation) Work {
-		var members map[string]json.RawMessage
-		var key *string
-		if err := DecodeInto(raw, &members); err == nil {
-			if value, ok := members[field]; ok {
-				_ = DecodeInto(value, &key)
-			}
-		}
-		if key == nil || table[*key] == nil {
+		key := selectedName(raw, field)
+		function, held := table[stringOf(key)]
+		if key == nil || !held {
 			return Done(nil, Require(subject, "not_registered", key))
 		}
-		return table[*key](*key, raw, id, cancellation)
+		return route(function)(*key, raw, id, cancellation)
 	}
+}
+
+// SelectedHosted is SelectedRoute over a table of routes.
+func SelectedHosted(table map[string]Route, field, subject string) Route {
+	return SelectedRoute(table, func(route Route) Route { return route }, field, subject)
+}
+
+func stringOf(key *string) string {
+	if key == nil {
+		return ""
+	}
+	return *key
+}
+
+// Names are the names of a table of host functions.
+func Names[F any](table map[string]F) []string {
+	names := make([]string, 0, len(table))
+	for name := range table {
+		names = append(names, name)
+	}
+	return names
 }
 
 // ---- the handle of a value class: created on first use ---------------------------------------------------------------------
@@ -1082,6 +1133,20 @@ func CallCancellable[R any](cancellation *Cancellation, operation string, reques
 
 // WithMembers is the request as a JSON object with the members of extra added (handle ids of object members, the names a call registers).
 func WithMembers(request any, extra map[string]any) (map[string]json.RawMessage, error) {
+	members, err := memberObject(request)
+	if err != nil {
+		return nil, err
+	}
+	for key, value := range extra {
+		if members[key], err = EncodeMarked(value); err != nil {
+			return nil, HostError("encode_failed", nil, err)
+		}
+	}
+	return members, nil
+}
+
+// memberObject is the request as a JSON object (none for a nil request).
+func memberObject(request any) (map[string]json.RawMessage, error) {
 	raw, err := EncodeMarked(request)
 	if err != nil {
 		return nil, HostError("encode_failed", nil, err)
@@ -1089,11 +1154,6 @@ func WithMembers(request any, extra map[string]any) (map[string]json.RawMessage,
 	members := map[string]json.RawMessage{}
 	if string(raw) != "null" {
 		if err := json.Unmarshal(raw, &members); err != nil {
-			return nil, HostError("encode_failed", nil, err)
-		}
-	}
-	for key, value := range extra {
-		if members[key], err = EncodeMarked(value); err != nil {
 			return nil, HostError("encode_failed", nil, err)
 		}
 	}
@@ -1134,6 +1194,35 @@ func CallRouted[R any](cancellation *Cancellation, operation string, payload any
 }
 
 // CallHandlers runs an operation with host functions registered under their names: the payload names them in its `field` member.
+// RegisterEntries registers each entry (a tool) on the handle's server, which keeps the catalog, and adds the route of each under the handler name
+// Rust answers; the object keeps the route of the registration Rust says was added.
+func RegisterEntries[T any](handle func() (string, error), operation, kind string, items []T, served *Routes, routes map[string]Route, names *[]string, route func(T) Route) error {
+	id, err := handle()
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		if err := registerEntry(id, operation, kind, item, served, routes, names, route); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func registerEntry[T any](id, operation, kind string, item T, served *Routes, routes map[string]Route, names *[]string, route func(T) Route) error {
+	answer, err := Call[struct {
+		Handler string `json:"handler"`
+		Added   bool   `json:"added"`
+	}](operation, map[string]any{"handle": id, "kind": kind, "descriptor": item, "has_handler": true})
+	if err != nil {
+		return err
+	}
+	*names = append(*names, answer.Handler)
+	served.AddIf(answer.Added, answer.Handler, route(item))
+	routes[answer.Handler] = served.Map()[answer.Handler]
+	return nil
+}
+
 func CallHandlers[R any](cancellation *Cancellation, operation, field string, payload any, routes map[string]Route, names []string, allowAsync bool) (R, error) {
 	var zero R
 	members, err := WithMembers(payload, map[string]any{field: names})
@@ -1165,19 +1254,24 @@ func CallCause[R any](s *Session, operation string, request any) (R, error) {
 	if err != nil {
 		return zero, err
 	}
-	if err = RefuseNul(operation, payload); err != nil {
-		return zero, err
-	}
-	library, err := LoadedLibrary()
-	if err != nil {
-		return zero, err
-	}
-	text, answered := library.Call(operation, payload)
-	data, err := openEnvelopeCause(library, text, answered, s)
+	data, err := nativeCallCause(operation, payload, s)
 	if err != nil {
 		return zero, err
 	}
 	return DecodeAs[R](data)
+}
+
+// nativeCallCause is NativeCall with the host error that caused a failure (the session's record of the request it names).
+func nativeCallCause(operation, payload string, s *Session) ([]byte, error) {
+	if err := RefuseNul(operation, payload); err != nil {
+		return nil, err
+	}
+	library, err := LoadedLibrary()
+	if err != nil {
+		return nil, err
+	}
+	text, answered := library.Call(operation, payload)
+	return openEnvelopeCause(library, text, answered, s)
 }
 
 // Launch starts a completion entry point on the session without waiting for it: the run is read through the stream's own calls.
@@ -1194,42 +1288,45 @@ func Deref[T any](value *T) T {
 	return *value
 }
 
-// Routes are the functions a class stored under their names (Graph.add_node): a later call that runs them registers them.
+// Routes are the functions a class stored under their names (Graph.add_node): a later call that runs them registers them. Every stored
+// function is kept in the order it was stored, with its name as given: whether a name may repeat is Rust's rule, answered when the call registers them.
 type Routes struct {
-	mu     sync.Mutex
-	routes map[string]Route
-	order  []string
+	mu    sync.Mutex
+	names []string
+	items []Route
 }
 
 // Add stores the route under the name.
 func (r *Routes) Add(name string, route Route) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.routes == nil {
-		r.routes = map[string]Route{}
-	}
-	if _, known := r.routes[name]; !known {
-		r.order = append(r.order, name)
-	}
-	r.routes[name] = route
+	r.names = append(r.names, name)
+	r.items = append(r.items, route)
 }
 
-// Map is a copy of the stored routes.
+// AddIf stores the route under the name when Rust added the entry (`added`).
+func (r *Routes) AddIf(added bool, name string, route Route) {
+	if added {
+		r.Add(name, route)
+	}
+}
+
+// Map is the stored routes by name.
 func (r *Routes) Map() map[string]Route {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	out := make(map[string]Route, len(r.routes))
-	for name, route := range r.routes {
-		out[name] = route
+	out := make(map[string]Route, len(r.items))
+	for index, name := range r.names {
+		out[name] = r.items[index]
 	}
 	return out
 }
 
-// Names are the stored names, in the order they were first added.
+// Names are the stored names, in the order they were stored.
 func (r *Routes) Names() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return append([]string{}, r.order...)
+	return append([]string{}, r.names...)
 }
 
 // Raw is Rust's answer as it came: a call whose answer holds a member the SDK alone uses (the handle id) reads that member with HandleField
@@ -1280,4 +1377,235 @@ func LayeredMember(layered any, key string) (any, bool) {
 	}
 	value, present := members[key]
 	return value, present && value != nil
+}
+
+// ---- the members a call adds to its request ------------------------------------------------------------------------
+
+// Extra is the members a call adds to its request: the handle ids of its object members, the names it registers, fixed members.
+// Its first failure is kept and every later step that could fail does nothing; Err, Done and the payload forms report it.
+type Extra struct {
+	Members map[string]any
+	err     error
+}
+
+// NewExtra is an empty Extra.
+func NewExtra() *Extra { return &Extra{Members: map[string]any{}} }
+
+// Set adds the member.
+func (e *Extra) Set(key string, value any) { e.Members[key] = value }
+
+// SetWhen adds the member when given is true.
+func (e *Extra) SetWhen(given bool, key string, value any) {
+	if given {
+		e.Members[key] = value
+	}
+}
+
+// ID adds the handle id handle answers under key (nothing after a failure).
+func (e *Extra) ID(key string, handle func() (string, error)) {
+	if e.err != nil {
+		return
+	}
+	id, err := handle()
+	e.record(key, id, err)
+}
+
+func (e *Extra) record(key string, value any, err error) {
+	if err != nil {
+		e.err = err
+		return
+	}
+	e.Members[key] = value
+}
+
+// Err is the first failure of the steps so far.
+func (e *Extra) Err() error { return e.err }
+
+// Done is the members, or the first failure.
+func (e *Extra) Done() (map[string]any, error) {
+	if e.err != nil {
+		return nil, e.err
+	}
+	return e.Members, nil
+}
+
+// Payload is the request as a JSON object with the members added (see WithMembers), or the first failure.
+func (e *Extra) Payload(request any) (map[string]json.RawMessage, error) {
+	if e.err != nil {
+		return nil, e.err
+	}
+	return WithMembers(request, e.Members)
+}
+
+// Carried lays the carried members of a value class (restricted to keys), the request and the members added over each other, or is the first failure.
+func (e *Extra) Carried(carried, request any, keys ...string) (any, error) {
+	if e.err != nil {
+		return nil, e.err
+	}
+	return layerCarried(carried, request, e.Members, keys)
+}
+
+func layerCarried(carried, request any, extra map[string]any, keys []string) (any, error) {
+	base, baseErr := Members(carried, keys...)
+	top, topErr := WithMembers(nil, extra)
+	given, givenErr := memberObject(request)
+	if err := errors.Join(baseErr, topErr, givenErr); err != nil {
+		return nil, err
+	}
+	for _, key := range keys {
+		delete(given, key) // a carried member is the class's own, as it is: the request never supplies it
+	}
+	return Layer(base, given, top)
+}
+
+// Object adds the handle id of an object member under key when the member is set (see Set).
+func Object[T any](e *Extra, key string, object T, handle func(T) (string, error)) {
+	if !Set(object) {
+		return
+	}
+	Handle(e, key, object, handle)
+}
+
+// Handle adds the handle id of an object under key.
+func Handle[T any](e *Extra, key string, object T, handle func(T) (string, error)) {
+	e.ID(key, func() (string, error) { return handle(object) })
+}
+
+// Objects adds the handle ids of a list of objects under key when the list is set (see Set).
+func Objects[T any](e *Extra, key string, objects []T, handle func(T) (string, error)) {
+	if !Set(objects) {
+		return
+	}
+	Handles(e, key, objects, handle)
+}
+
+// Handles adds the handle ids of a list of objects under key, in order.
+func Handles[T any](e *Extra, key string, objects []T, handle func(T) (string, error)) {
+	if e.err != nil {
+		return
+	}
+	ids, err := handleIDs(objects, handle)
+	e.record(key, ids, err)
+}
+
+func handleIDs[T any](objects []T, handle func(T) (string, error)) ([]string, error) {
+	ids := make([]string, 0, len(objects))
+	for _, item := range objects {
+		id, err := handle(item)
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
+// OwnMembers is a value class as a JSON object with the handle ids of its object members added.
+func OwnMembers(value any, objects func() (map[string]any, error)) (map[string]json.RawMessage, error) {
+	ids, err := objects()
+	if err != nil {
+		return nil, err
+	}
+	return WithMembers(value, ids)
+}
+
+// SelfPayload lays a value class's own members (under membersKey when it is not empty), the options (nil for none) and the top members over each other.
+func SelfPayload(value any, objects func() (map[string]any, error), membersKey string, options any, top map[string]any) (any, error) {
+	own, err := OwnMembers(value, objects)
+	if err != nil {
+		return nil, err
+	}
+	layer, err := optionsLayer(options)
+	if err != nil {
+		return nil, err
+	}
+	return Layer(nested(own, membersKey), layer, top)
+}
+
+func nested(own map[string]json.RawMessage, key string) any {
+	if key == "" {
+		return own
+	}
+	return map[string]any{key: own}
+}
+
+func optionsLayer(options any) (any, error) {
+	if options == nil {
+		return nil, nil
+	}
+	layer, err := WithMembers(options, nil)
+	return layer, err
+}
+
+// ---- routes ------------------------------------------------------------------------------------------------------------
+
+// Offered is a host function the caller may give: the callback name it serves, whether it was given, whether the registered names list it, and its route.
+type Offered struct {
+	Name   string
+	Given  bool
+	Listed bool
+	Route  Route
+}
+
+// Offer serves the callbacks of the table that were given, and returns names with the listed ones among them added, in order.
+func Offer(routes map[string]Route, names []string, table []Offered) []string {
+	for _, entry := range table {
+		if !entry.Given {
+			continue
+		}
+		routes[entry.Name] = entry.Route
+		if entry.Listed {
+			names = append(names, entry.Name)
+		}
+	}
+	return names
+}
+
+// RouteOr is route when given is true, else otherwise.
+func RouteOr(given bool, route, otherwise Route) Route {
+	if given {
+		return route
+	}
+	return otherwise
+}
+
+// SetOr is value when it is set (see Set), else otherwise.
+func SetOr[T any](value, otherwise T) T {
+	if Set(value) {
+		return value
+	}
+	return otherwise
+}
+
+// DerefOr is the value the pointer holds when it is set, else otherwise.
+func DerefOr[T any](value *T, otherwise T) T {
+	if value == nil {
+		return otherwise
+	}
+	return *value
+}
+
+// CopyLayered copies the member source of the request Rust layered to into[key] when it holds one (see LayeredMember).
+func CopyLayered(into map[string]any, key string, layered any, source string) {
+	if value, ok := LayeredMember(layered, source); ok {
+		into[key] = value
+	}
+}
+
+// Created is the handle id of a creator's answer (its member field); keep, when not nil, is where the full answer is decoded first.
+func Created(raw Raw, err error, keep func() any, field string) (string, error) {
+	if err != nil {
+		return "", err
+	}
+	if err := keepAnswer(raw, keep); err != nil {
+		return "", err
+	}
+	return HandleField(raw, field)
+}
+
+func keepAnswer(raw Raw, keep func() any) error {
+	if keep == nil {
+		return nil
+	}
+	return DecodeInto(raw, keep())
 }

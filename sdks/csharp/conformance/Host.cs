@@ -178,6 +178,19 @@ internal static class Host
         return Bridge.Call(operation, Js.Clone(payload), cancel);
     }
 
+    /// <summary>One operation as the wire has it: the payload goes to Rust as written, below the typed request (a step with `raw: true`).</summary>
+    public static JsonNode? InvokeRaw(string operation, JsonNode? payload)
+    {
+        try
+        {
+            return Bridge.Call(operation, Js.Clone(payload), null);
+        }
+        catch (IshException error)
+        {
+            throw InvokeError.From(error);
+        }
+    }
+
     /// <summary>`call`, with the error as the probes read it (throws InvokeError).</summary>
     public static JsonNode? Invoke(string operation, JsonNode? payload)
     {

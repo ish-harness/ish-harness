@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
+	"strings"
 
 	"github.com/ish-harness/ish-harness/sdks/go/internal/core"
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
@@ -126,6 +128,7 @@ type AgentRunRequest struct {
 	AgentName            string
 	Tools                []AgentTool
 	Subagents            []AgentSubagent
+	SubagentDefinitions  []types.SubagentDefinition
 	PolicyDecision       func(map[string]any) (any, error)
 	Lifecycle            func(context.Context, map[string]any) (any, bool, error)
 	ModelCallback        func(context.Context, map[string]any) (map[string]any, error)
@@ -184,11 +187,11 @@ func (r AgentRunRequest) toSDK() (types.AgentRunRequest, error) {
 	}
 	request.Tools = tools
 	for _, s := range r.Subagents {
-		request.Subagents = append(request.Subagents, ish.Subagent{Name: new(s.Name), Description: s.Description, ReturnDirect: val(s.ReturnDirect), RequiresApproval: val(s.RequiresApproval),
+		request.Subagents = append(request.Subagents, ish.Subagent{Name: s.Name, Description: s.Description, ReturnDirect: val(s.ReturnDirect), RequiresApproval: val(s.RequiresApproval),
 			Run: hostToolFunction(s.HostExecute)})
 	}
 	if r.AgentName != "" {
-		request.Name = r.AgentName
+		request.Name = new(r.AgentName)
 	}
 	if r.Model != nil {
 		request.ModelConfig = new(any(*r.Model))
@@ -222,11 +225,12 @@ func (c *IshClient) Run(ctx context.Context, req AgentRunRequest) (map[string]an
 	request.Cancellation = cancellationOf(ctx)
 	prompt := request.UserPrompt
 	request.UserPrompt = ""
+	agent := ish.Agent{SubagentDefinitions: req.SubagentDefinitions}
 	var response types.AgentRunResponse
 	if asyncRuns {
-		response, err = ish.Agent{}.RunWithAsync(prompt, request).Wait()
+		response, err = agent.RunWithAsync(prompt, request).Wait()
 	} else {
-		response, err = ish.Agent{}.RunWith(prompt, request)
+		response, err = agent.RunWith(prompt, request)
 	}
 	return decodeRunResponse(&response, err)
 }
@@ -241,15 +245,15 @@ func (c *IshClient) Stream(ctx context.Context, req AgentRunRequest, onEvent fun
 		return nil, undecodable(req, err)
 	}
 	request.Cancellation = cancellationOf(ctx)
-	return streamAgent(request, onEvent)
+	return streamAgent(ish.Agent{SubagentDefinitions: req.SubagentDefinitions}, request, onEvent)
 }
 
 // streamAgent pulls every event of a streamed run (onEvent sees each as it arrives) and returns the run's response.
-func streamAgent(request types.AgentRunRequest, onEvent func(map[string]any)) (map[string]any, error) {
+func streamAgent(agent ish.Agent, request types.AgentRunRequest, onEvent func(map[string]any)) (map[string]any, error) {
 	// The prompt is the run's own argument (the request's user_prompt member is the same prompt).
 	prompt := request.UserPrompt
 	request.UserPrompt = ""
-	stream, err := ish.Agent{}.StreamWith(prompt, request)
+	stream, err := agent.StreamWith(prompt, request)
 	if err != nil {
 		return nil, err
 	}
@@ -415,7 +419,7 @@ func typedAgentRequest(members map[string]any) (types.AgentRunRequest, error) {
 			handles[name] = handleID(id)
 		}
 	}
-	var mcpClients []types.McpClientHandle
+	var mcpClients []core.McpClient
 	for _, id := range asSlice(members["mcp_client_handles"]) {
 		if text, ok := id.(string); ok {
 			mcpClients = append(mcpClients, handleID(text))
@@ -425,14 +429,25 @@ func typedAgentRequest(members map[string]any) (types.AgentRunRequest, error) {
 	if err != nil {
 		return request, err
 	}
-	setHandles(&request, handles)
-	// host_persistence is a member the typed request fills from its PersistenceHooks functions, so decoding drops it; the
-	// case's member goes to Rust as given (as the Python runner's raw request sends it).
-	if persistence, ok := members["host_persistence"]; ok {
-		if request.Extra == nil {
-			request.Extra = map[string]any{}
+	if len(request.Extra) > 0 {
+		// a member the public request does not have is never smuggled to Rust through `extra`: the case needs a public member for it
+		names := make([]string, 0, len(request.Extra))
+		for name := range request.Extra {
+			names = append(names, name)
 		}
-		request.Extra["host_persistence"] = persistence
+		sort.Strings(names)
+		return request, fmt.Errorf("the request holds members with no public API member: %s", strings.Join(names, ", "))
+	}
+	setHandles(&request, handles)
+	// host_persistence names the hooks the host serves: through the public API that is the run's PersistenceHooks, one function per name
+	// (an empty list is an empty, non-nil map).
+	if persistence, ok := members["host_persistence"].(map[string]any); ok {
+		request.PersistenceHooks = map[string]func(map[string]any, *core.Cancellation) (any, error){}
+		for _, name := range asSlice(persistence["hooks"]) {
+			if text, ok := name.(string); ok {
+				request.PersistenceHooks[text] = func(map[string]any, *core.Cancellation) (any, error) { return nil, nil }
+			}
+		}
 	}
 	if len(mcpClients) > 0 {
 		request.McpClients = mcpClients

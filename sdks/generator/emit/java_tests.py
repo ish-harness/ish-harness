@@ -80,6 +80,8 @@ def lookup(description: dict) -> str:
            "    IshError refused = assertThrows(IshError.class, () -> Kernel.locate(fill(configured, root)));\n"
            '    assertEquals("library_not_found", refused.getCode());\n    assertEquals(1, refused.getRawDetails().size());\n    assertEquals(text, refused.getRawDetails().get("path").asText());\n'
            '    assertEquals(MESSAGE.replace("{path}", text), refused.getMessage());\n  }\n\n'
+           "  private static void nulByte(Path root, String configured) throws IOException {\n    prepare(root);\n"
+           '    IshError refused = assertThrows(IshError.class, () -> Kernel.locate(fill(configured, root)));\n    assertEquals("nul_byte", refused.getCode());\n  }\n\n'
            "  private static void located(Path root, String configured, String path) throws IOException {\n    prepare(root);\n    assertEquals(fill(path, root), Kernel.locate(fill(configured, root)));\n  }\n\n"
            "  private static void bundledOrSystem(Path root, String configured) throws IOException {\n    prepare(root);\n"
            "    assertTrue(FILES.contains(Path.of(Kernel.locate(fill(configured, root))).getFileName().toString()));\n  }\n"]
@@ -88,7 +90,7 @@ def lookup(description: dict) -> str:
         kind, _, rest = o.partition(":")
         configured = json.dumps(c) if c is not None else "null"
         call = (f"notFound(root, {configured}, {json.dumps(rest)})" if kind == "not_found" else f"located(root, {configured}, {json.dumps(rest)})" if kind == "path"
-                else f"bundledOrSystem(root, {configured})")
+                else f"nulByte(root, {configured})" if kind == "nul_byte" else f"bundledOrSystem(root, {configured})")
         out.append(f"\n  @Test\n  void {name}(@TempDir Path root) throws IOException {{\n    {call};\n  }}\n")
     for index, (s, m, p) in enumerate(lib.BUNDLED_CASES):
         want = f"Optional.of({json.dumps(p)})" if p else "Optional.empty()"

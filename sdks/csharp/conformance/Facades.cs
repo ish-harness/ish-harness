@@ -64,14 +64,14 @@ internal static partial class Runner
         {
             if (name != "callback_lifecycle")
             {
-                throw new IshException("unexpected workflow callback name");
+                throw new IshException("unexpected workflow callback name", null, null, null);
             }
             lock (state.Gate)
             {
                 state.Calls += 1;
                 if (state.Calls == 1)
                 {
-                    throw new IshException("retry once");
+                    throw new IshException("retry once", null, null, null);
                 }
             }
             return Js.Obj(("answer", 42));
@@ -118,7 +118,7 @@ internal static partial class Runner
             var output = Js.Clone(probe.Output);
             if (output is null)
             {
-                throw new IshException("boom");
+                throw new IshException("boom", null, null, null);
             }
             return output;
         });
@@ -384,7 +384,7 @@ internal static partial class Runner
         }
         try
         {
-            if (op is not ("data_policy.engine.check" or "data_policy.engine.sanitize" or "data_policy.engine.unmask")) throw new IshException($"not a policy engine operation: {op}");
+            if (op is not ("data_policy.engine.check" or "data_policy.engine.sanitize" or "data_policy.engine.unmask")) throw new IshException($"not a policy engine operation: {op}", null, null, null);
             return policy.Handlers(op, payload, table);
         }
         catch (IshException error)

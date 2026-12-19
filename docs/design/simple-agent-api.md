@@ -126,7 +126,8 @@ class Agent:
     model_config: ModelConfig | None = None   # the full form; Rust refuses an agent that sets both
     instructions: str | None = None
     tools: list[Tool] = []                    # Tool and AsyncTool values
-    subagents: list[Subagent] = []            # Subagent and AsyncSubagent values
+    subagents: list[Subagent] = []            # Subagent and AsyncSubagent values (the host runs them)
+    subagent_definitions: list[SubagentDefinition] = []  # children Rust runs itself: instructions, model, tools, depth (wire key `subagents`)
     workflows: list[Tool] = []
     model_handler: Callable | None = None     # a host-served model (tests, local models); a plain function (rule 12)
     context: Context | None = None            # objects are members (rule 10)
@@ -996,7 +997,9 @@ Gates and tests:
 
 **Version: 0.2.0.** Backward compatibility is not a goal of this release. Facades are renamed, facade methods take
 parameters and return bare results, `AgentRunRequest` loses its aliases and the facade options types go, with no old names
-kept. Code written against 0.1.8 has to be updated; the four sibling repositories are updated in the same release. The
+kept. Native subagent definitions stay public: 0.1.8's `AgentRunRequest.subagents: list[SubagentDefinition]` and
+`Agent.add_subagent(SubagentDefinition)` become the member `Agent.subagent_definitions` (and the same per-run option); `Agent.subagents` is the host-run
+`Subagent` list. Code written against 0.1.8 has to be updated; the four sibling repositories are updated in the same release. The
 client and the request API are not public any more (D1, D7); the kernel operations behind them keep their shape. The full list of what changes is in
 [simple-api-before-after.md](simple-api-before-after.md).
 

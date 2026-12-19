@@ -100,4 +100,27 @@ class SdkTest {
     CompletableFuture<AgentRunResponse> future = agent().runAsync("go", new AgentRunRequest().withCancellation(cancellation));
     assertThrows(Exception.class, future::get);
   }
+
+  @Test
+  void aPositionalArgumentReplacesTheMemberSetOnTheRequest() {
+    String masked = Security.sanitize("mail me at ann@example.com", new SecuritySanitizeRequest().withPayload("nothing to see").withMaskPii(true));
+    assertFalse(masked.contains("ann@example.com"));
+    assertFalse(masked.contains("nothing to see"));
+  }
+
+  @Test
+  void aCarriedMemberSetOnTheRequestIsStillSentAsTheClassValue() {
+    RemoteAgent remote = new RemoteAgent().withUrl("http://127.0.0.1:9/from-the-class");
+    IshError error = assertThrows(IshError.class, () -> remote.run("hi", new RemoteAgentRunRequest().withUrl("http://127.0.0.1:9/from-the-request")));
+    assertTrue(error.getMessage().contains("from-the-class"), error.getMessage());
+    assertFalse(error.getMessage().contains("from-the-request"));
+  }
+
+  @Test
+  void anExtraKeyReachesRustsRequest() {
+    Scratchpad pad = new Scratchpad();
+    pad.set("k", 1, new ScratchpadSetRequest().withExtra(Map.<String, com.fasterxml.jackson.databind.JsonNode>of("vendor_flag", com.fasterxml.jackson.databind.node.BooleanNode.TRUE)));
+    IshError error = assertThrows(IshError.class, () -> pad.set("k", 1, new ScratchpadSetRequest().withExtra(Map.<String, com.fasterxml.jackson.databind.JsonNode>of("key", com.fasterxml.jackson.databind.node.TextNode.valueOf("x")))));
+    assertEquals("invalid_argument", error.getCode());
+  }
 }

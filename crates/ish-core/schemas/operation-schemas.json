@@ -91,10 +91,11 @@
           },
           "has_handler": {
             "type": "boolean",
-            "default": false
+            "description": "The host fact: whether the SDK holds a handler for the endpoint. false is refused (invalid_argument \"endpoint handler is required\"); absent reports no fact and is accepted."
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -131,7 +132,8 @@
             "type": "string"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -353,10 +355,12 @@
             "type": "string"
           },
           "sender": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "recipient": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "action": {
             "type": "string",
@@ -718,7 +722,8 @@
         ],
         "properties": {
           "operation": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "payload": {}
         },
@@ -986,7 +991,8 @@
             "type": "string"
           },
           "session_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -3311,7 +3317,8 @@
         "type": "object",
         "properties": {
           "stream": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "failure": {
             "type": [
@@ -3363,7 +3370,8 @@
         "type": "object",
         "properties": {
           "stream": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "demanded": {
             "type": "boolean",
@@ -3439,7 +3447,8 @@
         "type": "object",
         "properties": {
           "stream": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -3533,7 +3542,8 @@
         "type": "object",
         "properties": {
           "stream": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -4286,7 +4296,8 @@
         ],
         "properties": {
           "tool_name": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "arguments": {},
           "approved_actions": {
@@ -5394,10 +5405,12 @@
             "type": "string"
           },
           "snapshot_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "claim_token": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "outcome": {
             "type": "string",
@@ -5661,7 +5674,8 @@
             "description": "Async delegation fleet handle from ish_ffi_async_jobs_open_fleet."
           },
           "job_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -5806,7 +5820,8 @@
             "description": "Async delegation fleet handle from ish_ffi_async_jobs_open_fleet."
           },
           "job_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -5890,7 +5905,8 @@
           },
           "subagent_name": {
             "type": "string",
-            "description": "One of the subagents given to ish_ffi_async_jobs_open_fleet."
+            "description": "One of the subagents given to ish_ffi_async_jobs_open_fleet.",
+            "minLength": 1
           },
           "prompt": {
             "type": "string"
@@ -6068,7 +6084,8 @@
           },
           "name": {
             "type": "string",
-            "description": "Subagent name to add to the running fleet; validated like the names given at open. The host callback must serve it."
+            "description": "Subagent name to add to the running fleet; validated like the names given at open. The host callback must serve it.",
+            "minLength": 1
           }
         },
         "required": [
@@ -6340,7 +6357,8 @@
         ],
         "properties": {
           "action": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "job_id": {
             "type": "string"
@@ -6576,7 +6594,8 @@
             "type": "string"
           },
           "job_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "result": {
             "type": "string"
@@ -6726,13 +6745,16 @@
             "type": "string"
           },
           "job_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "worker_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "claim_token": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "additionalProperties": false
@@ -6774,7 +6796,8 @@
             "type": "string"
           },
           "worker_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "lease_seconds": {
             "type": "number",
@@ -6904,13 +6927,16 @@
             "type": "string"
           },
           "job_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "worker_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "claim_token": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "result": {
             "type": "string"
@@ -7084,13 +7110,16 @@
             "type": "string"
           },
           "job_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "worker_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "claim_token": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "error": {
             "type": "string"
@@ -7380,7 +7409,8 @@
             "type": "string"
           },
           "job_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "outcome": {
             "type": "string",
@@ -7478,13 +7508,16 @@
             "type": "string"
           },
           "job_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "worker_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "claim_token": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "additionalProperties": false
@@ -7527,13 +7560,16 @@
             "type": "string"
           },
           "job_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "worker_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "claim_token": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "lease_seconds": {
             "type": "number",
@@ -7745,13 +7781,16 @@
             "type": "string"
           },
           "job_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "worker_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "claim_token": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "message": {
             "type": "string"
@@ -8185,7 +8224,8 @@
             "type": "string"
           },
           "key": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "content": {
             "type": "string"
@@ -8305,7 +8345,8 @@
             "description": "Overrides the handle's storage directory."
           },
           "filename": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -8659,7 +8700,8 @@
             "type": "string"
           },
           "key": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "queries": {
             "type": "array",
@@ -8723,7 +8765,8 @@
             "type": "string"
           },
           "key": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -8760,7 +8803,8 @@
             "type": "string"
           },
           "key": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "start_line": {
             "type": [
@@ -8823,7 +8867,8 @@
             "type": "string"
           },
           "key": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "query": {
             "type": "string"
@@ -8870,7 +8915,8 @@
             "type": "string"
           },
           "key": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -8957,7 +9003,8 @@
             "description": "Overrides the handle's storage directory."
           },
           "filename": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -9002,7 +9049,8 @@
             "description": "Overrides the handle's storage directory."
           },
           "filename": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "content": {
             "type": "string"
@@ -9122,7 +9170,8 @@
             "type": "string"
           },
           "key": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -9188,7 +9237,8 @@
             "type": "string"
           },
           "key": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "pattern": {
             "type": "string",
@@ -9273,7 +9323,8 @@
             "type": "string"
           },
           "key": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -9461,7 +9512,8 @@
             "type": "string"
           },
           "key": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "path": {
             "type": "string",
@@ -9519,7 +9571,8 @@
             "type": "string"
           },
           "key": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "path": {
             "type": "string"
@@ -9635,7 +9688,8 @@
             "type": "string"
           },
           "key": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "offset": {
             "type": [
@@ -9775,7 +9829,8 @@
             "type": "string"
           },
           "key": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "start_line": {
             "type": [
@@ -9867,7 +9922,8 @@
             "type": "string"
           },
           "key": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "start_line": {
             "type": [
@@ -9990,7 +10046,8 @@
             "type": "string"
           },
           "key": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "heading": {
             "type": [
@@ -10048,7 +10105,8 @@
             "type": "string"
           },
           "key": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -10600,7 +10658,8 @@
             "x-ish-type": "json"
           },
           "tool_name": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -10723,7 +10782,8 @@
             "type": "string"
           },
           "tool_name": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "payload": {
             "description": "The call payload: any JSON value (null when omitted); also the identity used for repeat detection."
@@ -10898,7 +10958,8 @@
             "type": "string"
           },
           "reference": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -10969,7 +11030,8 @@
             "type": "string"
           },
           "reference": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -11006,7 +11068,8 @@
             "type": "string"
           },
           "reference": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -11085,7 +11148,8 @@
             "type": "string"
           },
           "reference": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -11152,7 +11216,8 @@
             "type": "string"
           },
           "reference": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -11324,7 +11389,8 @@
             "type": "string"
           },
           "reference": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -11399,7 +11465,8 @@
             "type": "string"
           },
           "reference": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -11436,7 +11503,8 @@
             "type": "string"
           },
           "reference": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -11481,7 +11549,8 @@
             "type": "string"
           },
           "reference": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -11612,7 +11681,8 @@
             "type": "string"
           },
           "target_tool": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -11991,7 +12061,8 @@
             "description": "Largest source a read without a range returns whole; omitted/null keeps the Rust default (12000)."
           },
           "source": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "format_hint": {
             "type": "string"
@@ -17583,13 +17654,16 @@
             "type": "string"
           },
           "event_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "topic": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "handler_label": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -17631,7 +17705,8 @@
             "type": "string"
           },
           "topic": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -17686,7 +17761,8 @@
             "type": "string"
           },
           "callback_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "pattern": {
             "type": "string"
@@ -17729,7 +17805,8 @@
             "type": "string"
           },
           "registration_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -17896,7 +17973,8 @@
             "minimum": 0
           },
           "lease_token": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "additionalProperties": false
@@ -18128,7 +18206,8 @@
             "type": "string"
           },
           "agent": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "since_timestamp": {
             "type": [
@@ -18467,7 +18546,8 @@
             "description": "Handle returned by events.mailbox.create."
           },
           "topic": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "payload": {},
           "message_class": {
@@ -18668,7 +18748,8 @@
             "type": "string"
           },
           "topic": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "pattern": {
             "type": "string"
@@ -18712,7 +18793,8 @@
             "description": "Optional event bus handle; when set the subscription must belong to it."
           },
           "subscription": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "limit": {
             "type": [
@@ -18776,7 +18858,8 @@
             "type": "string"
           },
           "topic": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "payload": {},
           "source": {
@@ -19066,7 +19149,8 @@
             "type": "string"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "arguments": {
             "type": "object",
@@ -19119,7 +19203,8 @@
             "description": "Optional event bus handle; when set the subscription must belong to it."
           },
           "subscription": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "additionalProperties": false,
@@ -19419,8 +19504,7 @@
               "subagent_definition",
               "host_subagent",
               "workflow",
-              "subagent",
-              "linked_client"
+              "subagent"
             ],
             "description": "The primitive the options are for.",
             "title": "HostOptionKind"
@@ -21252,7 +21336,8 @@
             "type": "string"
           },
           "key": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "scope": {
             "type": [
@@ -21442,7 +21527,8 @@
             "minLength": 1
           },
           "key": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "content": {
             "type": "string"
@@ -21546,7 +21632,8 @@
             "type": "string"
           },
           "entity_type": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "duration_ms": {
             "type": "number",
@@ -22295,7 +22382,8 @@
             "description": "Longest server-sent-events line of a streaming response in bytes; omitted/null keeps the Rust default (16 MiB)."
           },
           "provider": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "model": {
             "type": [
@@ -22542,7 +22630,8 @@
         ],
         "properties": {
           "model": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "base_url": {
             "type": [
@@ -22588,7 +22677,8 @@
         ],
         "properties": {
           "model": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "additionalProperties": false
@@ -23341,7 +23431,8 @@
             "type": "string"
           },
           "tool_name": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "path": {
             "type": "string"
@@ -23385,7 +23476,8 @@
             "x-ish-type": "json"
           },
           "tool_name": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -23865,7 +23957,8 @@
             "description": "Persistence (WAL) handle from persistence.create"
           },
           "intent_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -23972,7 +24065,8 @@
             "description": "Persistence (WAL) handle from persistence.create"
           },
           "idempotency_key": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -24185,7 +24279,8 @@
             "description": "Persistence (WAL) handle from persistence.create"
           },
           "intent_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "status": {
             "type": "string",
@@ -24541,7 +24636,8 @@
             "description": "Persistence (WAL) handle from persistence.create"
           },
           "session_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -24619,7 +24715,8 @@
             "description": "Persistence (WAL) handle from persistence.create"
           },
           "session_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "role": {
             "type": "string",
@@ -24687,7 +24784,8 @@
             "type": "string"
           },
           "intent_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "result": {
             "description": "The result the side effect produced: any JSON value other than null; give exactly one of result and error."
@@ -24781,7 +24879,8 @@
             "type": "string"
           },
           "intent_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "result": {
             "description": "The result the provider reported: any JSON value other than null; omit it when the provider has none."
@@ -24840,10 +24939,12 @@
             "type": "string"
           },
           "snapshot_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "claim_token": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "expected_revision": {
             "type": "integer",
@@ -24889,10 +24990,12 @@
             "type": "string"
           },
           "snapshot_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "claim_token": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "status": {
             "type": "string",
@@ -24940,7 +25043,8 @@
             "type": "string"
           },
           "snapshot_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "additionalProperties": false
@@ -24992,7 +25096,8 @@
             "type": "string"
           },
           "snapshot_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "additionalProperties": false
@@ -25046,7 +25151,8 @@
             "type": "string"
           },
           "snapshot_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "resolution": {
             "type": "string",
@@ -25098,7 +25204,8 @@
             "description": "Persistence (WAL) handle from persistence.create"
           },
           "snapshot_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "payload": {
             "description": "The snapshot: a JSON object, stored JSON-encoded (null when absent). Any other JSON value is refused with invalid_type."
@@ -25169,14 +25276,16 @@
             "type": "string"
           },
           "snapshot_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "expected_revision": {
             "type": "integer",
             "minimum": 1
           },
           "claim_token": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "payload": {
             "description": "The snapshot: a JSON object or null, stored JSON-encoded. Any other JSON value is refused with invalid_type."
@@ -25495,7 +25604,8 @@
             "description": "Persistence (WAL) handle from persistence.create"
           },
           "snapshot_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -25580,10 +25690,12 @@
             "minLength": 1
           },
           "workflow_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "step_name": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "step_key": {
             "type": [
@@ -25676,10 +25788,12 @@
             "description": "Generated when omitted"
           },
           "workflow_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "step_name": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "step_key": {
             "type": "string"
@@ -25863,7 +25977,8 @@
             "description": "Persistence (WAL) handle from persistence.create"
           },
           "trace_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "end_time": {
             "type": "number",
@@ -25982,7 +26097,8 @@
             "description": "Persistence (WAL) handle from persistence.create"
           },
           "trace_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "agent_name": {
             "type": "string",
@@ -26087,7 +26203,8 @@
             "description": "Persistence (WAL) handle from persistence.create"
           },
           "workflow_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -28646,7 +28763,8 @@
             "type": "string"
           },
           "key": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         }
       },
@@ -28764,7 +28882,8 @@
             "type": "string"
           },
           "key": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "value": {},
           "timestamp": {
@@ -28798,7 +28917,8 @@
         "type": "object",
         "properties": {
           "url": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "allowed_domains": {
             "type": "array",
@@ -28940,7 +29060,8 @@
             "type": "string"
           },
           "token": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -29158,7 +29279,8 @@
             "type": "string"
           },
           "token": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "principal": {
             "type": "string",
@@ -29212,7 +29334,8 @@
             "type": "string"
           },
           "token": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -29495,7 +29618,8 @@
             "type": "string"
           },
           "token": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -29666,7 +29790,8 @@
             ]
           },
           "snapshot_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "reason": {
             "type": "string"
@@ -29868,7 +29993,8 @@
         ],
         "properties": {
           "method": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "target": {
             "type": "string"
@@ -30348,7 +30474,8 @@
             "type": "string"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "max_active": {
             "type": [
@@ -30416,7 +30543,8 @@
             "type": "string"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "active_skills": {
             "type": "array",
@@ -30482,7 +30610,8 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "content": {
             "type": "string"
@@ -30565,7 +30694,8 @@
             }
           },
           "skill_name": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "max_active": {
             "type": [
@@ -30935,7 +31065,8 @@
             "type": "string"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "additionalProperties": false
@@ -30975,7 +31106,8 @@
             "type": "string"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "file_path": {
             "type": "string",
@@ -31134,7 +31266,8 @@
         "type": "object",
         "properties": {
           "skill_dir": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "subdir": {
             "type": "string",
@@ -31266,13 +31399,16 @@
         "type": "object",
         "properties": {
           "skill_dir": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "skill_name": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "relative_path": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "additionalProperties": false,
@@ -31313,7 +31449,8 @@
             "description": "Handle returned by the matching create operation."
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "description": {
             "type": "string",
@@ -31360,7 +31497,8 @@
             "description": "Handle returned by the matching create operation."
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -33423,7 +33561,8 @@
             "description": "Persistence handle (workflow WAL)"
           },
           "snapshot_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -33822,7 +33961,8 @@
             "description": "Persistence handle (workflow WAL)"
           },
           "snapshot_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "feedback": {
             "type": [
@@ -33922,7 +34062,8 @@
           },
           "operation": {
             "type": "string",
-            "description": "ABI op to run as the step; agent.run and workflow.run_step are rejected"
+            "description": "ABI op to run as the step; agent.run and workflow.run_step are rejected",
+            "minLength": 1
           },
           "input": {
             "description": "Step input merged into the operation payload (object)"
@@ -33937,7 +34078,8 @@
             "default": "step"
           },
           "workflow_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "position": {
             "type": "integer",
@@ -34019,10 +34161,12 @@
         ],
         "properties": {
           "name": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "step_key": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "input": {
             "description": "The step input: any JSON value."
@@ -34156,7 +34300,8 @@
         "type": "object",
         "properties": {
           "step_name": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "position": {
             "type": "integer",
@@ -34209,7 +34354,8 @@
           },
           "kind": {
             "type": "string",
-            "description": "tool, resource, template or prompt; Rust refuses any other value."
+            "description": "tool, resource, template or prompt; Rust refuses any other value.",
+            "minLength": 1
           },
           "descriptor": {
             "description": "The entry's descriptor object; Rust requires a string name (tool, prompt), uri (resource) or uriTemplate (template). Rust keeps it in the server's catalog; the first descriptor of a key wins."
@@ -35296,7 +35442,8 @@
             "type": "string"
           },
           "target_tool": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "payload": {
             "type": [
@@ -36208,11 +36355,12 @@
         "properties": {
           "rule": {
             "type": "string",
-            "description": "What the value is for: present, callable, string, sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table, client or tool_result; Rust rejects any other rule."
+            "description": "What the value is for: present, callable, string, sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table or tool_result; Rust rejects any other rule."
           },
           "kind": {
             "type": "string",
-            "description": "The host fact, in Rust's neutral kinds, never a language type name: null, bool, number, string, array, object, callable, handle or other."
+            "description": "The host fact, in Rust's neutral kinds, never a language type name: null, bool, number, string, array, object, callable, handle or other.",
+            "minLength": 1
           },
           "name": {
             "type": "string",
@@ -36220,8 +36368,7 @@
           },
           "matches": {
             "type": "boolean",
-            "description": "The host fact for a value of the host's own classes (sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table, client rules): whether the value is one the rule accepts.",
-            "default": false
+            "description": "The host fact for a value of the host's own classes (the sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table and blob_table rules): whether the value is one the rule accepts. Required for those rules, which refuse a call without it (invalid_argument 'host.value.require needs a boolean matches'); ignored by the other rules."
           }
         },
         "additionalProperties": false
@@ -36306,7 +36453,8 @@
         ],
         "properties": {
           "stream": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "n": {
             "type": "integer",
@@ -36345,7 +36493,7 @@
       "request_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH host.state.require request payload",
-        "description": "The host reports a state it found and cannot proceed from; Rust raises the error with its code and text, the same in every SDK, and the operation always fails. closed: client (client_closed 'the ISH client is closed'), runner (runner_closed 'the runner is closed'), stream (stream_closed 'the stream is closed'), http_stream (stream_closed 'the HTTP stream is closed'), handle (handle_closed '<name> is closed'). missing: http_stream (stream_not_open 'no open stream for request <name>'), host_persistence (host_callback_not_registered 'no host persistence object is attached'). not_registered: handler ('no host handler for <name>'), tool ('no callback registered for tool <name>'), workflow_step ('no callback registered for workflow step <name>'), workflow_step_store ('no WorkflowStepStore is registered for this handle'), subagent ('host subagent <name> is not registered'), all host_callback_not_registered. not_implemented: host_persistence ('host persistence does not implement <name>'), storage_connector ('the connector does not implement <name>'), host_callback_not_registered. unknown: host_persistence ('unknown host persistence hook <name>'), storage_connector ('unknown storage connector operation <name>'), invalid_argument. Any other subject/state pair, or a missing name where the text names one, is invalid_argument.",
+        "description": "The host reports a state it found and cannot proceed from; Rust raises the error with its code and text, the same in every SDK, and the operation always fails. closed: runner (runner_closed 'the runner is closed'), stream (stream_closed 'the stream is closed'), http_stream (stream_closed 'the HTTP stream is closed'), handle (handle_closed '<name> is closed'). missing: http_stream (stream_not_open 'no open stream for request <name>'), host_persistence (host_callback_not_registered 'no host persistence object is attached'). not_registered: handler ('no host handler for <name>'), tool ('no callback registered for tool <name>'), workflow_step ('no callback registered for workflow step <name>'), workflow_step_store ('no WorkflowStepStore is registered for this handle'), subagent ('host subagent <name> is not registered'), all host_callback_not_registered. not_implemented: host_persistence ('host persistence does not implement <name>'), storage_connector ('the connector does not implement <name>'), host_callback_not_registered. unknown: host_persistence ('unknown host persistence hook <name>'), storage_connector ('unknown storage connector operation <name>'), invalid_argument. Any other subject/state pair, or a missing name where the text names one, is invalid_argument.",
         "type": "object",
         "required": [
           "subject",
@@ -36355,7 +36503,6 @@
           "subject": {
             "type": "string",
             "enum": [
-              "client",
               "runner",
               "stream",
               "http_stream",
@@ -36958,7 +37105,7 @@
           "name": {
             "type": "string",
             "minLength": 1,
-            "description": "The node id; also the handler name Rust calls unless handler is given."
+            "description": "The node id. It is also the handler name Rust calls, unless handler is given."
           },
           "kind": {
             "type": "string",
@@ -36972,7 +37119,7 @@
           "handler": {
             "type": "string",
             "minLength": 1,
-            "description": "Host handler name Rust calls for this node."
+            "description": "Host handler name Rust calls for this node. When given it wins over name as the handler; the node keeps name as its id."
           },
           "output_key": {
             "type": [
@@ -37034,10 +37181,16 @@
             "type": "integer",
             "minimum": 0,
             "description": "The node position in the graph (the order nodes were added)."
+          },
+          "handler": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The handler name Rust calls for this node: the request's handler when it gave one, else its name. A host that keeps the node's function under a registered name uses this name."
           }
         },
         "required": [
-          "index"
+          "index",
+          "handler"
         ],
         "additionalProperties": false
       },
@@ -37900,5 +38053,6 @@
       ],
       "internal": true
     }
-  }
+  },
+  "extra_members": "Every request object whose schema does not set additionalProperties false accepts an `extra` object, at any depth. Rust writes each key of `extra` beside the object's known members before the request is checked and drops `extra`; a key that is already a member is refused with invalid_argument naming it. SDKs send `extra` as given."
 }

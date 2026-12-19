@@ -216,8 +216,11 @@ class ClassesMixin:
         pr = self.fld(cr["response"], p["field"])
         ty = self.opt(self.host_ty(m["host"]) if m.get("host") else self.member_ty(m))
         field = "_" + camel(m["name"])
-        return (doc(m["doc"], "    ") + f"    public {ty} {pname}\n    {{\n        get\n        {{\n            if (_created is null && !_creating)\n            {{\n                Cell();\n            }}\n"
-                f"            return _created is null ? {field} : _created.{member(pr['name'], cr['response'])}{'' if pr.get('render') == 'required' else ' ?? ' + field};\n        }}\n        set => {field} = value;\n    }}\n\n"
+        shadow = p["name"] in {x["name"] for x in c.get("shadowed_properties", [])}
+        read = (f"_created?.{member(pr['name'], cr['response'])}" if shadow
+                else f"_created is null ? {field} : _created.{member(pr['name'], cr['response'])}{'' if pr.get('render') == 'required' else ' ?? ' + field}")
+        return (doc(m["doc"], "    ") + f"    public {ty} {pname}\n    {{\n        get\n        {{\n            CreateOnRead();\n"
+                f"            return {read};\n        }}\n        set => {field} = value;\n    }}\n\n"
                 f"    private {ty} {field};\n\n")
 
     def ctor_cs(self, name: str, c: dict, names: dict[str, str], mods: str = "public", base: str = "", skip_host: bool = False) -> str:
@@ -307,8 +310,9 @@ class ClassesMixin:
                 fv = next(v for v, q in items if q is stored)
                 key_member = stored["stored_name_member"]
                 name_v = next(v for v, q in items if q.get("key") == key_member)
-                key = f"handler ?? {name_v}" if any(v == "handler" for v, _ in items) else name_v
-                run += f"        _nodes[{key}] = {self.handler_expr(stored['signature'], fv, False)};\n"
+                answer = self.fld(resp, "handler") if self.has_key(resp, "handler") else None
+                key = f"reply_.{member(answer['name'], resp)}" if answer else (f"handler ?? {name_v}" if any(v == "handler" for v, _ in items) else name_v)
+                run += f"        _nodes[{key}] = {self.handler_expr(stored['signature'], fv, False)}.AsRoute();\n"
         else:
             raise SystemExit(f"{cname}.{m['name']}: call kind {kind!r} is emitted by method_entry_cs, not here")
         ret_stmt = "" if rt is None else f"        return {extract};\n"
@@ -359,12 +363,25 @@ class ClassesMixin:
             fdecl.append(f"{ty} {v}" if required else f"{self.opt(ty)} {v}")
             fargs.append(v)
         body = self.body_cs(cname, c, m, [(v, p) for v, p in items if p["kind"] == "member"], static, names)
-        lines = [body, "        var routes_ = new Dictionary<string, Route>();\n        var names_ = new List<string>();\n"]
+        graph_owner = camel(m["graph"]["member"]) if m["call"]["kind"] == "graph_run" else None
+        if graph_owner:  # the graph's own table is the run's: its nodes were registered under the names Rust answered, nothing is copied
+            lines = [body, f"        var routes_ = {graph_owner}.Nodes();\n        var names_ = routes_.Keys.ToList();\n"]
+        else:
+            lines = [body, "        var routes_ = new Dictionary<string, Route>();\n        var names_ = new List<string>();\n"]
         e, reg = self.handler_names(m)
         fallback = "null"
+        omit_when = None
         for v, p in items:
             k = p["kind"]
-            if k == "tools":
+            if p.get("register_omitted_when_given"):
+                omit_when = v
+            if k == "tools" and p.get("registers"):
+                # Rust keeps the server's catalog: each tool is registered first and served under the handler name Rust answers (the object keeps the route of the registration Rust says was added).
+                reg = p["registers"]
+                lines.append(f"        foreach (var tool_ in {v})\n        {{\n"
+                             f"            var entry_ = Core.Call<Ish.Harness.Types.McpServerRegisterResponse>({lit(reg['op'])}, new Dictionary<string, object?> {{ [\"handle\"] = Handle(), [\"kind\"] = {lit(reg['kind'])}, [\"descriptor\"] = tool_.Descriptor(), [\"has_handler\"] = true }});\n"
+                             "            names_.Add(entry_.Handler);\n            if (entry_.Added)\n            {\n                served_[entry_.Handler] = tool_.Handler().AsRoute();\n            }\n            routes_[entry_.Handler] = served_[entry_.Handler];\n        }\n")
+            elif k == "tools":
                 lines.append(f"        foreach (var tool_ in {v})\n        {{\n            routes_[tool_.Name] = tool_.Handler().AsRoute();\n            names_.Add(tool_.Name);\n        }}\n")
                 if p.get("request_member"):
                     lines.append(f"        body_[{lit(p['request_member'])}] = {v}.Select(tool_ => tool_.Descriptor()).ToList();\n")
@@ -391,13 +408,12 @@ class ClassesMixin:
             if reg and self.has_key(request, reg):
                 if by and self.has_key(request, by):
                     lines.append(f"        if (body_.TryGetValue({lit(by)}, out var primary_) && primary_ is not null)\n        {{\n            names_.Insert(0, primary_.ToString()!);\n        }}\n")
-                lines.append(f"        body_[{lit(reg)}] = names_;\n")
+                if omit_when:
+                    # the description's flag: with the function given, the names are not sent (Rust serves the unnamed calls with it)
+                    lines.append(f"        if ({omit_when} is null)\n        {{\n            body_[{lit(reg)}] = names_;\n        }}\n")
+                else:
+                    lines.append(f"        body_[{lit(reg)}] = names_;\n")
             payload = "Codec.Encode(body_)"
-        if kind == "graph_run":
-            gm = m["graph"]["member"]
-            gv = camel(gm)
-            lines.append(f"        foreach (var node in {gv}.Nodes())\n        {{\n            routes_[node.Key] = node.Value.AsRoute();\n            names_.Add(node.Key);\n        }}\n")
-            lines = [l for l in lines]
         lines.append(f"        return new Prepared({lit(entry)}, {payload}, routes_, {fallback}, 0);\n")
         mod = "private static" if static else "private"
         text = f"    {mod} Prepared {n}Prepare({', '.join(fdecl)})\n    {{\n{''.join(lines)}    }}\n\n"
@@ -461,6 +477,12 @@ class ClassesMixin:
 
     def creator_puts(self, c: dict, names: dict[str, str], request: str | None, skip_host: bool = True) -> str:
         out, nested = [], {}
+        shadowed = {x["name"] for x in c.get("shadowed_properties", [])}
+
+        def given(m):
+            """What the request carries: the value the caller gave (the backing field of a member the creator's answer shadows)."""
+            return "_" + camel(m["name"]) if m["name"] in shadowed else names[m["name"]]
+
         for m in c.get("members", []):
             if m.get("host") or m["name"] == "is_async":
                 continue
@@ -470,11 +492,11 @@ class ClassesMixin:
                 continue
             if not self.has_key(request, m["key"]):
                 continue
-            out.append(f"        Core.Put(body, {lit(m['key'])}, {self.value_expr({**m, 'required': False}, names[m['name']])});\n")
+            out.append(f"        Core.Put(body, {lit(m['key'])}, {self.value_expr({**m, 'required': False}, given(m))});\n")
         for parent, members in nested.items():
             var = f"{parent}_"
             for m in members:
-                out.append(f"        Core.PutIn(body, {lit(parent)}, {lit(m['key'])}, {self.value_expr({**m, 'required': False}, names[m['name']])});\n")
+                out.append(f"        Core.PutIn(body, {lit(parent)}, {lit(m['key'])}, {self.value_expr({**m, 'required': False}, given(m))});\n")
         return "".join(out)
 
     def handle_class_cs(self, name: str, c: dict) -> str:
@@ -491,13 +513,15 @@ class ClassesMixin:
         out = [doc(c["doc"]), f"{vis} sealed class {name}{ifaces}\n{{\n"]
         if has_handle and ckind != "borrowed":
             out.append("    private readonly object _gate = new();\n    private HandleCell? _cell;\n")
+            if any(p.get("registers") for m in c["methods"] for p in m["params"]):
+                out.append("    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Route> served_ = new();\n")
             if c.get("properties"):
                 out.append(f"    private {self.qn(cr['response'])}? _created;\n")
                 if {p["name"] for p in c["properties"]} & {m["name"] for m in c.get("members", [])}:
-                    out.append("    private bool _creating;\n")
+                    out.append("    private bool _creating;\n\n    private void CreateOnRead()\n    {\n        if (_created is null && !_creating)\n        {\n            Cell();\n        }\n    }\n")
             out.append("\n")
         if any(p.get("stored") for mm in c["methods"] for p in mm["params"]):
-            out.append("    private readonly Dictionary<string, ToolHandler> _nodes = new();\n\n    /// <summary>The functions the host serves as the nodes of the graph, by node name.</summary>\n    internal Dictionary<string, ToolHandler> Nodes() => _nodes;\n\n")
+            out.append("    private readonly Dictionary<string, Route> _nodes = new();\n\n    /// <summary>The functions the host serves as the nodes of the graph, by node name.</summary>\n    internal Dictionary<string, Route> Nodes() => _nodes;\n\n")
         if c.get("constructible") is not False:
             out.append(self.ctor_cs(name, c, names))
         if has_handle and ckind != "borrowed":
@@ -650,31 +674,33 @@ class AgentMixin:
         puts = "".join(f"        Core.Put(body, {lit(m['key'])}, {self.value_expr({**m, 'required': False}, names[m['name']])});\n" for m in members if not m.get("host"))
         out.append(f"    /// <summary>The members Rust receives (host members stay in the host).</summary>\n    internal Dictionary<string, object?> Wire()\n    {{\n        var body = new Dictionary<string, object?>();\n{puts}        return body;\n    }}\n\n")
         # the host members served for a run
-        lines = ["        var hosts = new AgentHosts();\n"]
+        calls, helpers = [], []
         for m in members:
             a = ra.get(m["name"])
             if not a:
                 continue
             prop = names[m["name"]]
-            eff = f"(over.{prop} ?? {prop})"
+            eff = f"over.{prop} ?? {prop}"
             kind = a["kind"]
             local = camel(m["name"]) + "_"
+            head = f"    private void Host{prop}(AgentHosts hosts, Agent over)\n    {{\n"
             if kind == "tools":
-                lines.append(f"        var {local} = {eff};\n        if ({local} is not null)\n        {{\n            foreach (var tool in {local})\n            {{\n                hosts.Primitives.Add(new Primitive({lit(a['fact'])}, tool.Name, tool.Descriptor(), tool.Handler()));\n            }}\n        }}\n")
+                body = f"        var {local} = {eff};\n        if ({local} is not null)\n        {{\n            foreach (var tool in {local})\n            {{\n                hosts.Primitives.Add(new Primitive({lit(a['fact'])}, tool.Name, tool.Descriptor(), tool.Handler()));\n            }}\n        }}\n"
             elif kind == "subagents":
-                lines.append(f"        var {local} = {eff};\n        if ({local} is not null)\n        {{\n            foreach (var subagent in {local})\n            {{\n                hosts.Primitives.Add(new Primitive({lit(a['fact'])}, subagent.Name, subagent.Descriptor(), subagent.Handler()));\n            }}\n        }}\n")
+                body = f"        var {local} = {eff};\n        if ({local} is not null)\n        {{\n            foreach (var subagent in {local})\n            {{\n                hosts.Primitives.Add(new Primitive({lit(a['fact'])}, subagent.Name, subagent.Descriptor(), subagent.Handler()));\n            }}\n        }}\n"
             elif kind == "functions_by_name":
-                lines.append(f"        var {local} = {eff};\n        if ({local} is not null)\n        {{\n            foreach (var hook in {local})\n            {{\n                hosts.Persistence[hook.Key] = {self.handler_expr(a['signature'], 'hook.Value', False)};\n            }}\n        }}\n")
+                body = f"        var {local} = {eff};\n        if ({local} is not null)\n        {{\n            hosts.Persistence = {local}.ToDictionary(hook => hook.Key, hook => {self.handler_expr(a['signature'], 'hook.Value', False)});\n        }}\n"
             else:
                 asyn = bool(a.get("async_function"))
                 var = camel(m['name'])
                 expr = self.handler_expr(a["signature"], var, asyn)
-                lines.append(f"        var {var} = {eff};\n        hosts.Callbacks.Add(({a['mask']}u, {lit(a['callback'])}, {var} is null ? null : {expr}.AsRoute()));\n")
+                body = f"        var {var} = {eff};\n        hosts.Callbacks.Add(({a['mask']}u, {lit(a['callback'])}, {var} is null ? null : {expr}.AsRoute()));\n"
                 if a["callback"] in ("__ish_model", "__ish_draft_model"):
                     field = "model_provider" if a["callback"] == "__ish_model" else "draft_model_provider"
-                    lines.append(f"        if ({camel(m['name'])} is not null)\n        {{\n            hosts.ModelFields.Add({lit(field)});\n        }}\n")
-        lines.append("        return hosts;\n")
-        out.append(f"    /// <summary>The host members a run serves: those of this agent, a run's own taking the place of the agent's.</summary>\n    internal AgentHosts Hosts(Agent over)\n    {{\n{''.join(lines)}    }}\n\n")
+                    body += f"        if ({var} is not null)\n        {{\n            hosts.ModelFields.Add({lit(field)});\n        }}\n"
+            calls.append(f"        Host{prop}(hosts, over);\n")
+            helpers.append(head + body + "    }\n\n")
+        out.append(f"    /// <summary>The host members a run serves: those of this agent, a run's own taking the place of the agent's.</summary>\n    internal AgentHosts Hosts(Agent over)\n    {{\n        var hosts = new AgentHosts();\n{''.join(calls)}        return hosts;\n    }}\n\n" + "".join(helpers))
         out.append(self.agent_methods_cs(c, names))
         return "".join(out).rstrip("\n") + "\n}\n\n"
 

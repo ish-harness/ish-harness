@@ -433,8 +433,7 @@
         "item": "Subagent",
         "wire": "host_subagents",
         "replaces": [
-          "host_subagents",
-          "subagents"
+          "host_subagents"
         ],
         "handler_kind": "tool",
         "fact": "host_subagent",
@@ -557,6 +556,9 @@
           "delegation": "DelegationState: an opaque value a host subagent invocation received; passed back unchanged to a nested run."
         }
       }
+    },
+    "renamed_members": {
+      "subagents": "subagent_definitions"
     }
   },
   "retained_sessions": {

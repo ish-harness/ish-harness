@@ -38,7 +38,7 @@ def test_api_lock_flags_removed_and_added_declarations(tmp_path: Path, capsys) -
 
 
 def _ensure_python_loader(tmp_path: Path) -> None:
-    loader = tmp_path / "sdks/python/src/ish/_kernel.py"
+    loader = tmp_path / "sdks/python/src/ish/_loader.py"
     loader.parent.mkdir(parents=True, exist_ok=True)
     if not loader.exists():
         loader.write_text("# placeholder loader for fixture\n", encoding="utf-8")
@@ -210,3 +210,25 @@ def test_glue_gate_checks_python_kernel_and_go_bridge_c(tmp_path: Path, capsys) 
     check_glue.SOURCES = {"go-c": (bridge_dir, ("bridge.c", "bridge.h"))}
     assert check_glue.main([]) == 1
     assert "sleep(" in capsys.readouterr().err
+
+
+def test_a_functional_typeddict_contributes_its_keys():
+    """`ConditionNot = TypedDict("ConditionNot", {"not": ...})` (a key that is a Python keyword) is a class with its keys, and its
+    `__doc__` assignment declares no name."""
+    api_lock = load("api_lock")
+    lines = api_lock.python_api(Path(__file__).resolve().parents[2] / "python/src/ish/types.py")
+    assert "ish.types: class ConditionNot(TypedDict, total=False)" in lines
+    assert "ish.types: field ConditionNot.not: Required[Condition]" in lines
+    assert "ish.types: name ConditionNot" not in lines
+
+
+def test_the_python_native_loader_is_a_kernel_module_like_every_other_sdks_loader() -> None:
+    """The loader holds the load-once lock (threading) and the ctypes binding: kernel plumbing, as the loader is in the five other SDKs. It is
+    counted as kernel (check_generated.KERNEL_FILES) and not scanned as schema-derived code; any other module that uses threading still is."""
+    check_glue = load("check_glue")
+    assert "_loader.py" in check_glue.PYTHON_HAND_WRITTEN
+    root = Path(__file__).resolve().parents[3]
+    generated = load("check_generated")
+    matched = {p.name for p in root.glob(generated.KERNEL_FILES["python"])}
+    assert {"_kernel.py", "_loader.py"} <= matched
+    assert "_ops.py" not in matched and "_operations.py" not in matched

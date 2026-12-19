@@ -112,7 +112,7 @@ async fn main() -> Result<(), Error> {
     render(agent.run_with("And tomorrow?", AgentRunRequest::new().history(&result.history))?.content);
 
     let cancellation = Cancellation::new();
-    let mut stream: AgentStream = agent.stream_with("Plan a trip to Oslo.", AgentRunRequest::new().cancellation(&cancellation))?;
+    let stream: AgentStream = agent.stream_with("Plan a trip to Oslo.", AgentRunRequest::new().cancellation(&cancellation))?;
     while let Some(event) = stream.next()? {
         let event: StreamEvent = event;
         render(event.event_type);

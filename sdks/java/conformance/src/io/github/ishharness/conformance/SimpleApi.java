@@ -611,7 +611,7 @@ final class SimpleApi {
   }
 
   private static JsonNode sideEffectIdempotency(JsonNode testCase) {
-    Persistence persistence = new Persistence().withMode("memory");
+    Persistence persistence = new Persistence().withMode(WalMode.of("memory"));
     SideEffect effect = new SideEffect(persistence);
     AtomicInteger calls = new AtomicInteger();
     BiFunction<ObjectNode, Cancellation, Object> send = (arguments, cancellation) -> {
@@ -855,6 +855,9 @@ final class SimpleApi {
   private static final Map<String, java.util.function.Function<JsonNode, JsonNode>> KINDS = Map.ofEntries(
       Map.entry("stream_result_early", SimpleApi::streamResultEarly),
       Map.entry("agent_run_forms", SimpleApi::agentRunForms),
+      Map.entry("agent_run_options", Coverage020::runOptions),
+      Map.entry("fleet_drains_to_completed", Coverage020::fleetDrain),
+      Map.entry("wasi_module_bytes", Coverage020::wasi),
       Map.entry("agent_stream_definition", SimpleApi::agentStreamDefinition),
       Map.entry("async_tool_blocking_run", SimpleApi::asyncToolBlockingRun),
       Map.entry("agent_borrows_context", SimpleApi::agentBorrowsContext),

@@ -13,10 +13,10 @@ import check_glue  # noqa: E402
 ROOT = check_glue.ROOT
 LOADER = check_glue.LOADER_FILES
 OTHER = {
-    "python": "sdks/python/src/ish/client.py",
-    "typescript": "sdks/typescript/src/facades.ts",
-    "go": "sdks/go/ish/client.go",
-    "csharp": "sdks/csharp/ish/Facades.g.cs",
+    "python": "sdks/python/src/ish/streams.py",
+    "typescript": "sdks/typescript/src/classes.ts",
+    "go": "sdks/go/ish/top.go",
+    "csharp": "sdks/csharp/ish/Classes.g.cs",
     "java": "sdks/java/src/main/java/io/github/ishharness/Json.java",
 }
 # One primitive per SDK that the lookup does not need: banned even inside the loader.
@@ -29,9 +29,9 @@ OUTSIDE_LOOKUP = {
 }
 # What each lookup does (is-regular-file, same-file identity, the environment variable): the allowed shape inside the lookup function.
 LOOKUP = {
-    "python": "def load_native():\n    ok = os.path.isfile(path) or os.path.samefile(a, b)\n    value = os.environ.get(ENV)\n",
+    "python": "def load_native():\n    ok = os.path.isfile(path)\n    value = os.environ.get(ENV)\n",
     "typescript": 'import { statSync } from "node:fs";\nfunction loadNative() {\n  const ok = statSync(path).isFile();\n  const v = process.env[ENV];\n}\n',
-    "go": 'import "os"\nfunc Load() {\n  info, err := os.Stat(path)\n  same := os.SameFile(x, y)\n  value := os.Getenv(Env)\n}\n',
+    "go": 'import "os"\nfunc Load() {\n  info, err := os.Stat(path)\n  value := os.Getenv(Env)\n}\n',
     "csharp": "class C {\n  public static void Load() {\n    var ok = new FileInfo(path).Exists;\n    var v = Environment.GetEnvironmentVariable(Env);\n  }\n}\n",
     "java": "class Kernel {\n  static void load() {\n    boolean ok = new File(path).isFile();\n    String v = System.getenv(ENV);\n  }\n}\n",
 }

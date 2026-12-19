@@ -69,7 +69,8 @@
         ],
         "properties": {
           "operation": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "payload": {}
         },
@@ -2002,13 +2003,16 @@
             "type": "string"
           },
           "job_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "worker_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "claim_token": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "additionalProperties": false
@@ -2050,7 +2054,8 @@
             "type": "string"
           },
           "worker_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "lease_seconds": {
             "type": "number",
@@ -2098,13 +2103,16 @@
             "type": "string"
           },
           "job_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "worker_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "claim_token": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "result": {
             "type": "string"
@@ -2196,13 +2204,16 @@
             "type": "string"
           },
           "job_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "worker_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "claim_token": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "error": {
             "type": "string"
@@ -2249,7 +2260,8 @@
             "type": "string"
           },
           "job_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "outcome": {
             "type": "string",
@@ -2347,13 +2359,16 @@
             "type": "string"
           },
           "job_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "worker_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "claim_token": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "additionalProperties": false
@@ -2396,13 +2411,16 @@
             "type": "string"
           },
           "job_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "worker_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "claim_token": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "lease_seconds": {
             "type": "number",
@@ -2452,13 +2470,16 @@
             "type": "string"
           },
           "job_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "worker_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "claim_token": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "message": {
             "type": "string"
@@ -6778,7 +6799,8 @@
             "minimum": 0
           },
           "lease_token": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "additionalProperties": false
@@ -7714,10 +7736,12 @@
             "type": "string"
           },
           "snapshot_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "claim_token": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "expected_revision": {
             "type": "integer",
@@ -7763,10 +7787,12 @@
             "type": "string"
           },
           "snapshot_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "claim_token": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "status": {
             "type": "string",
@@ -7814,7 +7840,8 @@
             "type": "string"
           },
           "snapshot_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "additionalProperties": false
@@ -7866,7 +7893,8 @@
             "type": "string"
           },
           "snapshot_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "additionalProperties": false
@@ -7920,7 +7948,8 @@
             "type": "string"
           },
           "snapshot_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "resolution": {
             "type": "string",
@@ -7978,14 +8007,16 @@
             "type": "string"
           },
           "snapshot_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "expected_revision": {
             "type": "integer",
             "minimum": 1
           },
           "claim_token": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "payload": {
             "description": "The snapshot: a JSON object or null, stored JSON-encoded. Any other JSON value is refused with invalid_type."

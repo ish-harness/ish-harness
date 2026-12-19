@@ -15,11 +15,15 @@ import (
 
 // Failure is a failure of the wire codec: the catalogue code of the host error it stands for and the error beneath it. The runtime turns it into the typed error.
 type Failure struct {
-	Code  string
-	Cause error
+	Code    string
+	Message string // Rust's text of the failure, when it gave one
+	Cause   error
 }
 
 func (f *Failure) Error() string {
+	if f.Message != "" {
+		return f.Code + ": " + f.Message
+	}
 	if f.Cause != nil {
 		return f.Code + ": " + f.Cause.Error()
 	}
@@ -142,6 +146,10 @@ func MarkedList(value reflect.Value, mark func(reflect.Value) any) any {
 	if value.Type().Elem().Kind() == reflect.Uint8 { // bytes travel as base64 text, as encoding/json writes them
 		return base64.StdEncoding.EncodeToString(value.Bytes())
 	}
+	return markedItems(value, mark)
+}
+
+func markedItems(value reflect.Value, mark func(reflect.Value) any) []any {
 	out := make([]any, value.Len())
 	for index := range out {
 		out[index] = mark(value.Index(index))
@@ -155,11 +163,19 @@ func MarkedStruct(value reflect.Value, mark func(reflect.Value) any) any {
 	for index := range value.NumField() {
 		if name, kept := JsonMember(value, index); kept {
 			out[name] = mark(value.Field(index))
-		} else if nulls.IsValid() && nulls.Kind() == reflect.Map && nulls.MapIndex(reflect.ValueOf(name)).IsValid() && value.Type().Field(index).IsExported() {
+		} else if sentNull(value, nulls, name, index) {
 			out[name] = nil // a member Rust sent as null and the host left unset goes back as null; an absent one stays absent
 		}
 	}
 	return out
+}
+
+// sentNull is whether field index (JSON name `name`) is exported and recorded in the struct's nulls map as sent null.
+func sentNull(value, nulls reflect.Value, name string, index int) bool {
+	if !nulls.IsValid() || nulls.Kind() != reflect.Map {
+		return false
+	}
+	return nulls.MapIndex(reflect.ValueOf(name)).IsValid() && value.Type().Field(index).IsExported()
 }
 
 // NullMembers is the members among keys that raw holds as an explicit null (the third state of an optional member: absent, null, set).
@@ -170,13 +186,23 @@ func NullMembers(raw []byte, keys []string) map[string]bool {
 	}
 	var out map[string]bool
 	for _, key := range keys {
-		if value, ok := members[key]; ok && bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
-			if out == nil {
-				out = map[string]bool{}
-			}
-			out[key] = true
+		if heldNull(members, key) {
+			out = withKey(out, key)
 		}
 	}
+	return out
+}
+
+func heldNull(members map[string]json.RawMessage, key string) bool {
+	value, ok := members[key]
+	return ok && bytes.Equal(bytes.TrimSpace(value), []byte("null"))
+}
+
+func withKey(out map[string]bool, key string) map[string]bool {
+	if out == nil {
+		out = map[string]bool{}
+	}
+	out[key] = true
 	return out
 }
 
@@ -358,29 +384,41 @@ func MarshalOpen(plain any, extra map[string]any) ([]byte, error) {
 	return WithOpenMembers(base, extra)
 }
 
-// withOpenMembers writes the typed members and the open members as one JSON object, as the other SDKs' serializers do: a typed member wins.
-func WithOpenMembers(base []byte, extra map[string]any) ([]byte, error) {
+// MarshalKept writes a value Rust sent back as it was: its typed members and the unknown members it kept, side by side (decode then encode loses
+// nothing). The kept members are, by construction, not members of the type.
+func MarshalKept(plain any, kept map[string]any) ([]byte, error) {
+	base, err := EncodeMarked(plain)
+	if err != nil || len(kept) == 0 {
+		return base, err
+	}
 	members := map[string]json.RawMessage{}
-	if err := json.Unmarshal(base, &members); err != nil {
+	if err = json.Unmarshal(base, &members); err != nil {
 		return nil, err
 	}
-	if err := AddOpenMembers(members, extra); err != nil {
-		return nil, err
-	}
-	return EncodePlain(members)
+	return EncodePlain(keptMembers(members, kept))
 }
 
-func AddOpenMembers(members map[string]json.RawMessage, extra map[string]any) error {
-	for key, value := range extra {
-		if _, typed := members[key]; !typed {
-			raw, err := EncodeMarked(value)
-			if err != nil {
-				return err
-			}
-			members[key] = raw
-		}
+// keptMembers is members with every kept member added as it was.
+func keptMembers(members map[string]json.RawMessage, kept map[string]any) map[string]json.RawMessage {
+	for key, value := range kept {
+		members[key], _ = EncodeMarked(value)
 	}
-	return nil
+	return members
+}
+
+// WithOpenMembers writes the typed members and the unknown members as given: the unknown ones under the member `extra`, which Rust folds beside the
+// known members (a name that is already a member is Rust's invalid_argument).
+func WithOpenMembers(base []byte, extra map[string]any) ([]byte, error) {
+	members := map[string]json.RawMessage{}
+	raw, err := EncodeMarked(extra)
+	if err == nil {
+		err = json.Unmarshal(base, &members)
+	}
+	if err != nil {
+		return nil, err
+	}
+	members["extra"] = raw
+	return EncodePlain(members)
 }
 
 func UnmarshalOpen(raw []byte, plain any, known []string) (map[string]any, error) {
@@ -444,10 +482,15 @@ func OpenData(library *native.Lib, text string, answered bool) ([]byte, error) {
 		return nil, &Failure{Code: "envelope_malformed", Cause: err}
 	}
 	if answer.Ok {
-		if answer.Data == nil {
-			return []byte("null"), nil
-		}
-		return answer.Data, nil
+		return OrNull(answer.Data), nil
 	}
-	return nil, &Failure{Code: answer.Code, Cause: fmt.Errorf("%s", answer.Error)}
+	return nil, &Failure{Code: answer.Code, Message: answer.Error}
+}
+
+// OrNull is the raw JSON, or the JSON null for none.
+func OrNull(raw json.RawMessage) []byte {
+	if raw == nil {
+		return []byte("null")
+	}
+	return raw
 }

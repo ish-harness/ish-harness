@@ -18,6 +18,7 @@ import json
 import os
 import re
 import socket
+import tempfile
 import threading
 import time
 from collections import deque
@@ -25,8 +26,8 @@ from pathlib import Path
 from typing import Any, Callable
 
 import ish
-from ish import (Agent, AsyncTool, BlobTable, Cancellation, Context, DataPolicy, DocumentIndex, Graph, Mailbox, ObjectTable, Persistence,
-                 Sandbox, SecretMasker, Security, SideEffect, Skills, Tool, Trace, Workflow)
+from ish import (Agent, AsyncTool, BlobTable, Cancellation, Context, DataPolicy, DocumentIndex, Fleet, Graph, Mailbox, ObjectTable, Persistence,
+                 Sandbox, SecretMasker, Security, SideEffect, Skills, Subagent, Tool, Trace, Workflow)
 from ish import _kernel, errors, values
 from ish.errors import ApprovalRequiredDetails, ApprovalRequiredError, IshError
 from ish.types import ToolInvocation
@@ -290,7 +291,7 @@ def cancel_code() -> dict:
         for _ in range(1000):
             if cancel.is_cancelled():
                 saw_cancel.set()
-                raise IshError("operation cancelled", "stream_cancelled")
+                raise IshError("operation cancelled", "stream_cancelled", {})
             time.sleep(0.01)
         return "never cancelled"
 
@@ -340,7 +341,7 @@ def host_failure_codes() -> dict:
     results = {}
     for name, via, code, message in scenarios:
         def fail(*_args: Any) -> Any:
-            raise IshError(message, code)
+            raise IshError(message, code, {})
 
         probe = _Probe(_tool_call_script("lookup"), fail)
         request = _tool_request("lookup")
@@ -1075,7 +1076,7 @@ def socket_handlers() -> dict[str, ToolHandler]:
         if prompt == "approve":
             return {"approval_required": {"reason": "needs review", "action": {"tool": "t"}}}
         if prompt == "fail":
-            raise IshError("run failed", "host_callback_failed")
+            raise IshError("run failed", "host_callback_failed", {})
         if prompt == "slow":
             deadline = time.monotonic() + 10
             while time.monotonic() < deadline and not cancel.is_cancelled():
@@ -1083,7 +1084,7 @@ def socket_handlers() -> dict[str, ToolHandler]:
             if cancel.is_cancelled():
                 with host_.lock:
                     host_.cancelled.add(_request_id(args))
-            raise IshError("cancelled", "host_callback_failed")
+            raise IshError("cancelled", "host_callback_failed", {})
         return {"echo": prompt}
 
     def stream(_name: str, args: Any) -> Any:
@@ -1100,7 +1101,7 @@ def socket_handlers() -> dict[str, ToolHandler]:
             count = host_.pulls[key]
         if count == 1:
             return {"events": [{"n": 1}], "done": False}
-        raise IshError("producer failed", "host_callback_failed")
+        raise IshError("producer failed", "host_callback_failed", {})
 
     def stream_close(_name: str, args: Any) -> Any:
         host_ = socket_host()
@@ -1421,7 +1422,7 @@ def _simple_agent_run_forms(test_case: dict) -> dict:
     run_options = dict(test_case.get("run_options") or {})
     public_model, form_model = _simple_Scripted(), _simple_Scripted()
     agent = _simple_agent_of(test_case, None, _simple_Invocations(), [], model_handler=public_model)
-    composed, _routes, _mask = _kernel.compose_agent(agent, _simple_prompt_of(test_case), {**run_options, "cancellation": None}, values._FIELDS)
+    composed, _routes, _mask = _kernel.compose_agent(agent, _simple_prompt_of(test_case), run_options, values._FIELDS)
     request, handlers = _simple_definition_request(test_case, run_options)
     handlers.model = host.ModelHandler.blocking(lambda model_request, chunks, _cancel: form_model(model_request, chunks))
     form_composed, _form_routes, _form_mask = host._compose(dict(request), handlers)
@@ -1799,9 +1800,89 @@ def _simple_filled_members(_test_case: dict) -> dict:
 
 
 # The kinds whose probe takes the case alone; _simple_stream_result_early also takes the mock model.
+def _wasi_bytes_coverage(test_case: dict) -> dict:
+    sandbox = Sandbox()
+    try:
+        result = sandbox.run_wasi_module(
+            bytes.fromhex(test_case["module_hex"]),
+            profile={"required_isolation": "runtime", "limits": {"wall_time_ms": 1000, "memory_bytes": 131072, "output_bytes": 64}},
+            fuel_limit=100000,
+        )
+        return {"exit_code": result.exit_code, "timed_out": result.timed_out,
+                "output_truncated": result.output_truncated, "stdout_hex": result.stdout.hex(), "stderr_hex": result.stderr.hex()}
+    finally:
+        sandbox.close()
+
+
+def _simple_agent_run_options(test_case: dict) -> dict:
+    """Every per-run option of the case's `run_options` goes through the typed `Agent.run(prompt, **options)`; the results are what Rust did with them."""
+    run_options = json.loads(json.dumps(test_case.get("run_options") or {}))
+    prompt = _simple_prompt_of(test_case)
+    directory = tempfile.mkdtemp(prefix="ish-run-options-")
+    tool_calls: list[str] = []
+
+    def make(name: str, seen: list[Any]) -> Agent:
+        def model(request: Any, _chunks: Any) -> Any:
+            seen.append(host.wire(request.messages))
+            answered = any(message.get("role") == "tool" for message in host.wire(request.messages))
+            return {"content": "done"} if answered else {"tool_calls": [{"id": "call-1", "name": "echo", "arguments": {"value": "approved"}}]}
+
+        def echo(args: Any, _cancellation: Any) -> str:
+            tool_calls.append(str(args["value"]))
+            return str(args["value"])
+
+        return Agent(name="assistant", model_handler=model, tools=[Tool("echo", "Execute an approved action.", "value: string", echo, requires_approval=True)],
+                     persistence=Persistence(path=os.path.join(directory, f"{name}.db")))
+
+    seen: list[Any] = []
+    first = make("first", seen).run(prompt, **run_options)
+    resumed_message = ""
+    try:
+        make("second", []).run(prompt, **run_options, resume_checkpoint=True)
+    except IshError as error:
+        resumed_message = error.message
+    roles = [f"{message.get('role')}:{message.get('content')}" for message in seen[0] if message.get("role") != "system"]
+    return {"content": first.content, "tool_calls": len(tool_calls), "tool_arguments": tool_calls, "provider_messages": roles,
+            "trace_id": first.trace_id, "resume_without_checkpoint_rejected": "has no checkpoint to resume" in resumed_message}
+
+
+def _simple_fleet_form(list_of_jobs: list[Any], drained: Any) -> dict:
+    return {"idle": drained.idle, "running": drained.running, "statuses": [job.status for job in list_of_jobs], "results": [job.result for job in list_of_jobs]}
+
+
+def _simple_fleet_drains_to_completed(test_case: dict) -> dict:
+    """One Fleet with one subagent whose function answers `Notes on <prompt>`: launch, drain, list; blocking forms, then asynchronous forms."""
+    prompt = _simple_prompt_of(test_case)
+
+    def research(args: Any, _cancellation: Any) -> str:
+        return f"Notes on {args['prompt']}"
+
+    blocking = Fleet([Subagent("researcher", "Researches a topic.", research)])
+    try:
+        blocking.launch("researcher", prompt)
+        drained = blocking.drain()
+        blocking_form = _simple_fleet_form(blocking.list(), drained)
+    finally:
+        blocking.close()
+
+    async def asynchronous_form() -> dict:
+        fleet = Fleet([Subagent("researcher", "Researches a topic.", research)])
+        try:
+            await fleet.launch_async("researcher", prompt)
+            async_drained = await fleet.drain_async()
+            return _simple_fleet_form(await fleet.list_async(), async_drained)
+        finally:
+            await fleet.close_async()
+
+    return {"blocking": blocking_form, "asynchronous": asyncio.run(asynchronous_form())}
+
+
 _simple_KINDS: dict[str, Callable[[dict], dict]] = {
+    "wasi_module_bytes": _wasi_bytes_coverage,
     "stream_result_early": _simple_stream_result_early,
     "agent_run_forms": _simple_agent_run_forms,
+    "agent_run_options": _simple_agent_run_options,
+    "fleet_drains_to_completed": _simple_fleet_drains_to_completed,
     "agent_stream_definition": _simple_agent_stream_definition,
     "async_tool_blocking_run": _simple_async_tool_blocking_run,
     "agent_borrows_context": _simple_agent_borrows_context,

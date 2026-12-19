@@ -15,10 +15,19 @@ use std::sync::OnceLock;
 /// What one operation's request must carry.
 #[derive(Debug, Default)]
 struct Requirements {
-    /// Members that must all be present: (name, null is a value).
-    all: Vec<(String, bool)>,
+    /// Members that must all be present.
+    all: Vec<Member>,
     /// Alternative groups: at least one group must be wholly present.
-    any_of: Vec<Vec<(String, bool)>>,
+    any_of: Vec<Vec<Member>>,
+}
+
+/// One required member: its name, whether null is a value, and the shortest string it accepts (an empty string
+/// is absent for a member whose schema says `minLength: 1`, so Rust and every SDK refuse it the same way).
+#[derive(Debug)]
+struct Member {
+    name: String,
+    null_is_value: bool,
+    min_length: u64,
 }
 
 fn nullable(property: Option<&Value>) -> bool {
@@ -34,7 +43,7 @@ fn nullable(property: Option<&Value>) -> bool {
     }
 }
 
-fn members(schema: &Value, required: &Value) -> Vec<(String, bool)> {
+fn members(schema: &Value, required: &Value) -> Vec<Member> {
     required
         .as_array()
         .into_iter()
@@ -43,7 +52,14 @@ fn members(schema: &Value, required: &Value) -> Vec<(String, bool)> {
         .filter(|name| *name != "handle")
         .map(|name| {
             let property = schema.get("properties").and_then(|p| p.get(name));
-            (name.to_string(), nullable(property))
+            Member {
+                name: name.to_string(),
+                null_is_value: nullable(property),
+                min_length: property
+                    .and_then(|p| p.get("minLength"))
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0),
+            }
         })
         .collect()
 }
@@ -82,10 +98,11 @@ fn catalog() -> &'static HashMap<String, Requirements> {
     })
 }
 
-fn present(args: &Value, (name, null_is_value): &(String, bool)) -> bool {
-    match args.get(name) {
+fn present(args: &Value, member: &Member) -> bool {
+    match args.get(&member.name) {
         None => false,
-        Some(Value::Null) => *null_is_value,
+        Some(Value::Null) => member.null_is_value,
+        Some(Value::String(text)) => text.chars().count() as u64 >= member.min_length,
         Some(_) => true,
     }
 }
@@ -106,7 +123,7 @@ pub(super) fn require(op: &str, args: &Value) -> Result<(), String> {
     {
         return Err(super::invalid_argument(format!(
             "{op} requires {}",
-            missing.0
+            missing.name
         )));
     }
     if !requirements.any_of.is_empty()
@@ -121,7 +138,7 @@ pub(super) fn require(op: &str, args: &Value) -> Result<(), String> {
             .map(|group| {
                 group
                     .iter()
-                    .map(|member| member.0.as_str())
+                    .map(|member| member.name.as_str())
                     .collect::<Vec<_>>()
                     .join(" and ")
             })
@@ -178,6 +195,34 @@ mod tests {
         let error = require("eval.diff", &json!({"before_cases": []})).unwrap_err();
         assert!(error.contains("before_cases and after_cases"), "{error}");
         assert!(require("eval.diff", &json!({"before_cases": [], "after_cases": []})).is_ok());
+    }
+
+    #[test]
+    fn an_empty_string_is_absent_where_the_schema_wants_at_least_one_character() {
+        for args in [json!({}), json!({"source": ""})] {
+            let error = require("document_index.create", &args).unwrap_err();
+            assert!(
+                error.contains("document_index.create requires source"),
+                "{error}"
+            );
+            assert_eq!(code(&error), "invalid_argument");
+        }
+        assert!(require("document_index.create", &json!({"source": "a"})).is_ok());
+        // An empty string that means something is not refused: "" is the in-memory database, "" is a source
+        // tool no rule names.
+        assert!(require("sqlite.dsn.parse", &json!({"dsn": ""})).is_ok());
+        assert!(require(
+            "data_policy.check",
+            &json!({"handle": "h", "source_tool": "", "target_tool": "t"})
+        )
+        .is_ok());
+        assert!(require(
+            "data_policy.check",
+            &json!({"handle": "h", "source_tool": "s", "target_tool": ""})
+        )
+        .is_err());
+        // A string that may be empty stays valid.
+        assert!(require("context.append", &json!({"key": "k", "content": ""})).is_ok());
     }
 
     #[test]

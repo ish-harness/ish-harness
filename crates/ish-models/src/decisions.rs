@@ -863,11 +863,29 @@ fn validate_answer_names(
     Ok(())
 }
 
-/// The `model.decide` operation: build a [`DecisionsClient`] from the request
-/// object, run the decision call on a private current-thread runtime and
-/// return the serialized [`DecisionResponse`]. Shared by ish-core's ABI dispatch
-/// and the standalone `ish-server` binary.
+/// The `model.decide` operation for a caller with no async context: it waits for
+/// [`decide_from_args_async`] on a worker thread with its own runtime, so it is safe to call from
+/// inside a running runtime too (a nested `block_on` on the caller's thread would panic).
 pub fn decide_from_args(args: &Value) -> Result<Value, String> {
+    std::thread::scope(|scope| {
+        scope
+            .spawn(|| {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .map_err(|e| format!("Failed to create async runtime: {e}"))?
+                    .block_on(decide_from_args_async(args))
+            })
+            .join()
+            .map_err(|_| "model.decide worker panicked".to_string())?
+    })
+}
+
+/// The `model.decide` operation: build a [`DecisionsClient`] from the request
+/// object, run the decision call and return the serialized [`DecisionResponse`].
+/// It creates no runtime, so ish-core runs it on its shared one; [`decide_from_args`] is the
+/// blocking form for the standalone `ish-server` binary.
+pub async fn decide_from_args_async(args: &Value) -> Result<Value, String> {
     let provider = args
         .get("provider")
         .and_then(Value::as_str)
@@ -991,11 +1009,7 @@ pub fn decide_from_args(args: &Value) -> Result<Value, String> {
             return Err("ModelConfigurationError: extra_headers must be a JSON object".into());
         }
     }
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| format!("Failed to create async runtime: {e}"))?;
-    let resp = rt.block_on(client.decide(input, &questions))?;
+    let resp = client.decide(input, &questions).await?;
     serde_json::to_value(resp).map_err(|e| e.to_string())
 }
 

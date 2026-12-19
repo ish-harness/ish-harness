@@ -79,6 +79,28 @@ def expected_states(api: dict) -> dict[tuple[str, str], tuple[str, bool]]:
     return out
 
 
+def member_names(api: dict) -> dict[tuple[str, str], str]:
+    """(type, wire key) -> the member's name, only where the wire key is ANOTHER member's name. Rust declares a field under the member's name
+    and renames it to the wire key for serde, so `subagent_definitions` (sent as `subagents`) beside the host list `subagents` must be found
+    by its name; looking it up by its key would read the host list's field. Everywhere else the key finds the member."""
+    out = {}
+    for name, t in api["types"].items():
+        if t["kind"] != "struct":
+            continue
+        taken = {f["name"] for f in t["fields"]}
+        out.update({(name, f["key"]): f["name"] for f in t["fields"] if f.get("key") and not f.get("host") and f["key"] != f["name"] and f["key"] in taken})
+    return out
+
+
+def class_member_names(api: dict) -> dict[tuple[str, str], str]:
+    """The same for the members of a class: (class, wire key) -> name where the key is another member's name."""
+    out = {}
+    for cname, c in api["classes"].items():
+        taken = {m["name"] for m in c["members"]}
+        out.update({(cname, m["key"]): m["name"] for m in c["members"] if m.get("key") and not m.get("host") and m["key"] != m["name"] and m["key"] in taken})
+    return out
+
+
 def lives_elsewhere(api: dict, tname: str, key: str) -> str | None:
     """A member the type source does not carry is rendered where the request is sent: as a positional parameter or option of a
     call, or as a member of the class the request creates. Returns where, or None. (Positional order and own-handle filling are
@@ -104,10 +126,19 @@ def lives_elsewhere(api: dict, tname: str, key: str) -> str | None:
     return None
 
 
+def carried_by(api: dict, tname: str, key: str) -> list[str]:
+    """The methods (`Class.method`) that do not take request member `key` because their class holds it (api.json methods[].carried, contract
+    section 24). A carried member is neither a parameter nor an option of the method, and stays a member of the request type."""
+    return [f"{cname}.{me['name']}" for cname, cls in api["classes"].items() for me in [*cls["methods"], *cls.get("internal_methods", [])]
+            if me.get("request") == tname and any(c["key"] == key for c in me.get("carried", []))]
+
+
 def absent_kind(api: dict, tname: str, key: str) -> str:
     """Why api.json lists a member the generated source does not render (for the report; every one still fails the gate)."""
     t = api["types"][tname]
     fl = next((f for f in t["fields"] if f.get("key") == key), {})
+    if carried_by(api, tname, key):
+        return "not rendered (carried member left out of the type: the class holds it, the request type still declares it)"
     if key in t.get("required_order", []):
         return "not rendered (positional member left out of the type)"
     if fl.get("handle") or re.search(r"handles?$|registered_handlers", key):
@@ -194,10 +225,11 @@ def scan_rust() -> dict:
     src = all_text("rust")
     wire = {}
     for m in re.finditer(r"^struct (\w+)Wire \{(.*?)^\}", src, re.S | re.M):
-        for fm in re.finditer(r"#\[serde\(((?:[^\]])*?)\)\]\s*(?:\w+|r#\w+): ", m.group(2), re.S):
+        for fm in re.finditer(r"#\[serde\(((?:[^\]])*?)\)\]\s*(?:r#)?(\w+): ", m.group(2), re.S):
             rename = re.search(r'rename = "(\w+)"', fm.group(1))
             if rename:
-                wire[(m.group(1), rename.group(1))] = "skip_serializing_if" in fm.group(1)
+                # keyed by the FIELD's name, which is the member's name: its wire key may be another member's name
+                wire[(m.group(1), fm.group(2))] = "skip_serializing_if" in fm.group(1)
     res = {}
     for m in re.finditer(r"^pub struct (\w+) \{(.*?)^\}", src, re.S | re.M):
         for fm in re.finditer(r"^    pub (?:r#)?(\w+): ([^,\n]+),", m.group(2), re.M):
@@ -304,6 +336,9 @@ def csharp_methods(api: dict) -> tuple[Counter, list]:
                 if got[1]:
                     c["required->optional"] += 1
                     bad.append((f"{cname}.{me['name']}", p["name"], "required", "optional"))
+            for cm in me.get("carried", []):
+                if cm["key"] in params:
+                    bad.append((f"{cname}.{me['name']}", "carried", f"held by the class ({cm['member']})", f"parameter {cm['key']}"))
             for o in [*me["options"]["members"], *me["options"]["host"]]:
                 got = params.get(o["name"])
                 if got is None:
@@ -334,6 +369,18 @@ def split_params(text: str) -> list[str]:
     return out
 
 
+PARSE_FAILURES: list[tuple[str, str, str]] = []  # (sdk, where, text): a parameter the scanner could not read is a finding, never a crash or a skip
+
+
+def param_name(sdk: str, where: str, part: str) -> str | None:
+    """The name a parameter declaration starts with; None (and a recorded finding) when it does not start with one."""
+    m = re.match(r"\w+", part)
+    if m is None:
+        PARSE_FAILURES.append((sdk, where, part))
+        return None
+    return m.group(0)
+
+
 RETS: dict[tuple, str] = {}  # (sdk, class, method) -> the declared return type text, filled by the signature scanners
 PAREN = r"((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)"
 
@@ -345,11 +392,13 @@ def _py(src: str) -> dict:
             RETS.setdefault(("python", m.group(1), fm.group(1)), (fm.group(3) or "").strip())
             names = []
             for part in split_params(fm.group(2)):
-                if part.startswith("*") or part == "self" or part == "cls":
-                    if part.startswith("*"):
-                        break
+                if part.startswith("*"):
+                    break
+                if part in ("self", "cls", "/"):  # `/` ends the positional-only members: it is the marker, not a parameter
                     continue
-                names.append(re.match(r"\w+", part).group(0))
+                n = param_name("python", f"{m.group(1)}.{fm.group(1)}", part)
+                if n is not None:
+                    names.append(n)
             res.setdefault((m.group(1), fm.group(1)), names)
     return res
 
@@ -368,7 +417,9 @@ def _ts(src: str) -> dict:
             RETS.setdefault(("typescript", m.group(1), snake(fm.group(1))), (fm.group(3) or "").strip())
             names = []
             for part in split_params(fm.group(2)):
-                n = re.match(r"\w+", part).group(0)
+                n = param_name("typescript", f"{m.group(1)}.{fm.group(1)}", part)
+                if n is None:
+                    continue
                 if n in ("options", "opts"):
                     break
                 names.append(n)
@@ -500,6 +551,10 @@ def check_positional(api: dict) -> dict[str, list[tuple]]:
                     continue
                 if [norm(n) for n in got] != [norm(n) for n in want]:
                     out[sdk].append((f"{cname}.{me['name']}", "positional", want, got))
+                # carried members are held by the class: the method has no parameter for them
+                for cm in me.get("carried", []):
+                    if norm(cm["key"]) in [norm(n) for n in got]:
+                        out[sdk].append((f"{cname}.{me['name']}", "carried", f"held by the class ({cm['member']})", f"parameter {cm['key']}"))
                 # handle members are filled by the owning class: the method must not ask the caller for them
                 req = api["types"].get(me.get("request") or "", {})
                 own = (me.get("call") or {}).get("handle_field")
@@ -633,10 +688,14 @@ def main(argv: list[str]) -> int:
     counts: dict[str, Counter] = {}
     for sdk in SDKS:
         rendered = SCANNERS[sdk]()
+        if not rendered:  # an existing but empty source (or an empty directory) read no member: that is not a pass
+            print(f"{sdk}: {SOURCES[sdk]} exists but no member was read from it", file=sys.stderr)
+            return 2
         c = Counter()
         bad = []
+        names = member_names(api)
         for key, (state, nullable) in expected.items():
-            got = rendered.get(key) or rendered.get((key[0], snake(key[1])))
+            got = (rendered.get((key[0], names[key])) if sdk == "rust" and key in names else None) or rendered.get(key) or rendered.get((key[0], snake(key[1])))
             if state == "filled":
                 # SDK-filled (handle-derived): the SDK sends it from the class / registered functions; it must NOT be caller-facing
                 if got is None:
@@ -667,10 +726,11 @@ def main(argv: list[str]) -> int:
     cexp = class_expected(api)
     crendered = scan_class_members()
     class_counts: dict[str, Counter] = {}
+    cnames = class_member_names(api)
     for sdk, got_map in crendered.items():
         c = Counter()
         for (cname, key, name), state in cexp.items():
-            got = got_map.get((cname, key)) or got_map.get((cname, name))
+            got = (got_map.get((cname, name)) if sdk == "rust" and (cname, key) in cnames else None) or got_map.get((cname, key)) or got_map.get((cname, name))
             if got is None:
                 c["not_rendered"] += 1
                 findings[sdk].append((f"class {cname}", name, "rendered", "not rendered"))
@@ -692,6 +752,8 @@ def main(argv: list[str]) -> int:
         findings[sdk] += bad
     cs_counts, cs_bad = csharp_methods(api)
     findings["csharp"] += cs_bad
+    for sdk, where, text in PARSE_FAILURES:
+        findings[sdk].append((where, "parameter", "a parameter name the scanner can read", f"unparsed `{text}`"))
     total = sum(len(v) for v in findings.values())
     for sdk in SDKS:
         c = counts[sdk]

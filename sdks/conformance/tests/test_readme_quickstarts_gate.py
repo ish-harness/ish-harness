@@ -60,10 +60,16 @@ def test_removed_imports_fail() -> None:
 
 
 def test_current_symbols_pass() -> None:
-    assert check("go", 'client, err := ish.NewIshClient(ish.ClientOptions{})\n_ = client\n_ = err') == []
-    assert check("csharp", "using var client = IshClient.Open(new ClientOptions());") == []
-    assert check("python", 'from ish import AgentRunRequest, ClientOptions, IshClient\nclient = IshClient.open(ClientOptions())\nclient.close()\n') == []
-    assert check("typescript", 'import { IshClient } from "ish-harness";\nconst client = IshClient.open({});\nclient.close();\n') == []
+    # 0.2.0 has no client: an agent is a value built from its members, and `run` is a method of it.
+    assert check("go", 'agent := ish.Agent{Model: "openai:gpt-4o"}\nresult, err := agent.Run("hi")\n_ = result\n_ = err') == []
+    assert check("csharp", 'var agent = new Agent { Model = "openai:gpt-4o" };\nvar result = agent.Run("hi");') == []
+    assert check("python", 'from ish import Agent\nagent = Agent(model="openai:gpt-4o")\nagent.run("hi")\n') == []
+    assert check("typescript", 'import { Agent } from "ish-harness";\nconst agent = new Agent({ model: "openai:gpt-4o" });\nagent.run("hi");\n') == []
+
+
+def test_the_removed_client_fails() -> None:
+    assert "unknown symbol `IshClient`" in check("csharp", "using var client = IshClient.Open(new ClientOptions());")
+    assert "unknown symbol `ClientOptions`" in check("python", "from ish import ClientOptions\n") or any("ClientOptions" in p for p in check("python", "from ish import ClientOptions\n"))
 
 
 def test_strings_comments_and_declarations_are_ignored() -> None:

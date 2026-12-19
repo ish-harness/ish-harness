@@ -2,7 +2,7 @@
 // (sdks/conformance/rust/src/*.rs) case for case: one shared client, the typed call of an operation from a JSON
 // payload (op name -> camelCase client method), the coded error shape every probe reads and the host handlers every
 // probe builds from a plain function. Only the public exports of the SDK are used.
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { connect, createServer } from "node:net";
 import { join } from "node:path";
@@ -18,7 +18,7 @@ import {
   ToolHandler, StreamHandler, LifecycleHandler, ModelHandler, PolicyDecisionHandler, PolicyCheckHandler, StorageHandler, StorageCloseHandler,
 } from "../../typescript/dist/handlers.js";
 import {
-  CELL, Cancellation, HandleCell, hiddenOf, unionAnswer, Session, callEntry, callEntryAsync, callOp, callWithHandlers, callWithHandlersAsync, core, handleOf, namesOf, retain, routeOf, tableRoute,
+  CELL, Cancellation, HandleCell, extraOf, hiddenOf, unionAnswer, Session, callEntry, callEntryAsync, callOp, callWithHandlers, callWithHandlersAsync, core, handleOf, namesOf, retain, routeOf, tableRoute,
 } from "../../typescript/dist/runtime.js";
 import { runWire, runWireAsync, streamWire } from "../../typescript/dist/classes.js";
 
@@ -319,7 +319,7 @@ class InvokeError extends Error {
 
 /** `Error::new(code, message)`: an SDK error raised by host code (a handler failure). */
 function sdk_error(code, message) {
-  return new IshError(message, code ?? "");
+  return new IshError(message, code ?? "", {});
 }
 
 /** The camelCase client method of an operation name ("a2a.endpoint.register" -> "a2aEndpointRegister"). */
@@ -345,7 +345,7 @@ function wire(value) {
   const proto = value !== null && typeof value === "object" ? Object.getPrototypeOf(value) : undefined;
   if (proto !== Object.prototype && proto !== null) return value;
   const { extra, ...named } = value;
-  return Object.fromEntries(Object.entries({ ...(extra ?? {}), ...named, ...hiddenOf(value) }).map(([key, item]) => [key, wire(item)]));
+  return Object.fromEntries(Object.entries({ ...(extra ?? {}), ...extraOf(value), ...named, ...hiddenOf(value) }).map(([key, item]) => [key, wire(item)]));
 }
 
 /** The typed call of one operation: the payload is the SDK's request object, the typed response comes back. Throws the SDK error. */
@@ -384,6 +384,15 @@ async function call_async(operation, payload = {}) {
 function invoke(operation, payload = {}) {
   try {
     return call(operation, payload);
+  } catch (error) {
+    throw InvokeError.from(error);
+  }
+}
+
+/** One operation as the wire has it: the payload goes to Rust as written, below the typed request (a step with `raw: true`). */
+async function invoke_raw(operation, payload = {}) {
+  try {
+    return wire(await core().callAsync(operation_alias(operation), payload, undefined, undefined));
   } catch (error) {
     throw InvokeError.from(error);
   }
@@ -789,6 +798,37 @@ function AgentCallbackState_new(kind, tool_flags = {}) {
  * CRLF framing, a blank line, a malformed line, a notification and a final line without a newline. */
 const PROTOCOL_STDIO_INPUT = '{"jsonrpc":"2.0","id":1,"method":"ping"}\r\n\n{bad\n{"jsonrpc":"2.0","method":"notifications/initialized"}\n{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"dup","arguments":{}}}';
 
+/** An McpServer given host tools through the SDK's public surface: Rust keeps the catalog, so the tools are listed and one is run. */
+function mcp_server_host_tools() {
+  const tools = [
+    new ish.Tool("add", "Add two integers.", "a: integer, b: integer", (args) => at(args, "a") + at(args, "b")),
+    new ish.Tool("echo", "Echo the text.", "text: string", (args) => at(args, "text")),
+  ];
+  const listing = { jsonrpc: "2.0", id: 1, method: "tools/list" };
+  const server = new ish.McpServer({ server_name: "host-tools", server_version: "1.0.0" });
+  let listed;
+  let called;
+  let again;
+  try {
+    listed = server.handle(listing, tools);
+    called = server.handle({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "add", arguments: { a: 40, b: 2 } } }, tools);
+    again = server.handle(listing, tools);
+  } finally {
+    server.close();
+  }
+  const listed_tools = at(at(listed, "result"), "tools") ?? [];
+  const result = at(called, "result");
+  return {
+    mcp_server_host_tools: {
+      listed: listed_tools.map((t) => at(t, "name")),
+      descriptions: listed_tools.map((t) => at(t, "description")),
+      called: at(at(at(result, "content"), 0), "text"),
+      call_is_error: at(result, "isError"),
+      listed_after_second_call: (at(at(again, "result"), "tools") ?? []).map((t) => at(t, "name")),
+    },
+  };
+}
+
 /** The protocol probes every SDK runs through its McpServer. The SDK has no A2A router or ACP server host method,
  * so only the MCP probes run here (as in the Rust runner). */
 function protocol_host_probes() {
@@ -1117,61 +1157,28 @@ function normalize_provider_entry(provider, mock_url) {
   return o;
 }
 
+/** Builds a typed `SubagentDefinition` from a case definition (including nested child `subagents`). */
+function build_subagent_definition(raw) {
+  const src = obj(raw);
+  const definition = { name: str(at(src, "name")) };
+  if (as_str(at(src, "description")) !== null) definition.description = src.description;
+  if (as_str(at(src, "instructions")) !== null) definition.instructions = src.instructions;
+  if (!is_null(at(src, "model"))) definition.model = clone(src.model);
+  if (as_array(at(src, "tools")) !== null) definition.tools = src.tools.map((item) => String(item));
+  if (as_num(at(src, "max_turns")) !== null) definition.max_turns = src.max_turns;
+  if (as_num(at(src, "max_depth")) !== null) definition.max_depth = src.max_depth;
+  if (as_bool(at(src, "pass_by_reference")) !== null) definition.pass_by_reference = src.pass_by_reference;
+  if (as_bool(at(src, "return_direct")) !== null) definition.return_direct = src.return_direct;
+  if (as_array(at(src, "subagents")) !== null) definition.subagents = src.subagents.map(build_subagent_definition);
+  return definition;
+}
+
+/** The case's `subagent_definitions` (the one source of the children Rust runs itself) as typed `SubagentDefinition` values. */
 function build_subagents_json(test_case, mock_url) {
-  const kind = str(at(test_case, "kind"));
-  if (["portable_subagent", "portable_subagent_tool_allowlist", "portable_subagent_defaults"].includes(kind)) {
-    const child_model = { provider: "openai_chat", name: "child-test-model", base_url: mock_url, api_key: "conformance-test-key" };
-    const extra = as_object(at(test_case, "child_model_options"));
-    if (extra) for (const [k, v] of Object.entries(extra)) child_model[k] = clone(v);
-    return [{
-      name: "reviewer",
-      description: "Review source evidence",
-      instructions: "Review the source evidence.",
-      model: child_model,
-      tools: at(test_case, "child_tool_names") !== null || Object.prototype.hasOwnProperty.call(test_case, "child_tool_names") ? clone(test_case.child_tool_names ?? null) : [],
-      return_direct: true,
-    }];
-  }
-  if (kind === "portable_subagent_nested" || kind === "portable_subagent_depth") {
-    const verifier = {
-      name: "verifier",
-      description: "Verify invoice records",
-      instructions: "Verify invoice records.",
-      model: { provider: "openai_chat", name: "grandchild-test-model", base_url: mock_url, api_key: "conformance-test-key" },
-      tools: [],
-      return_direct: true,
-    };
-    if (at(test_case, "verifier_max_depth") !== null) verifier.max_depth = clone(test_case.verifier_max_depth);
-    if (at(test_case, "verifier_pass_by_reference") !== null) verifier.pass_by_reference = clone(test_case.verifier_pass_by_reference);
-    if (kind === "portable_subagent_depth") {
-      verifier.subagents = [{
-        name: "auditor",
-        description: "Audit invoice records",
-        instructions: "Audit invoice records.",
-        model: {
-          provider: "openai_chat",
-          name: as_str(at(test_case, "auditor_model")) ?? "auditor-test-model",
-          base_url: mock_url,
-          api_key: "conformance-test-key",
-        },
-        tools: [],
-        return_direct: true,
-      }];
-    }
-    const reviewer = {
-      name: "reviewer",
-      description: "Review source evidence",
-      instructions: "Review source evidence.",
-      model: { provider: "openai_chat", name: "child-test-model", base_url: mock_url, api_key: "conformance-test-key" },
-      tools: [],
-      return_direct: true,
-      subagents: [verifier],
-    };
-    if (at(test_case, "reviewer_max_depth") !== null) reviewer.max_depth = clone(test_case.reviewer_max_depth);
-    if (at(test_case, "reviewer_pass_by_reference") !== null) reviewer.pass_by_reference = clone(test_case.reviewer_pass_by_reference);
-    return [reviewer];
-  }
-  return [];
+  const definitions = at(test_case, "subagent_definitions");
+  if (!Array.isArray(definitions)) return [];
+  const filled = JSON.parse(JSON.stringify(definitions).replaceAll("$env:ISH_CONFORMANCE_MOCK_URL", mock_url));
+  return Array.isArray(filled) ? filled.map(build_subagent_definition) : [];
 }
 
 /** Resolves operation_sequence placeholders: "$ref:key.path" is an earlier step's answer,
@@ -1376,7 +1383,7 @@ async function handler_step_token_release(spec) {
     try { for (const _event of stream); } catch { /* the run failed */ }
   } else {
     // There is no client to close first; closing the stream's native handle makes Rust's close fail the same way.
-    operations.handleClose({ handle: stream[CELL].id() });
+    operations.handleClose({ handle: stream.cell.id() });
     try { stream.close(); out.close_code = null; } catch (error) { out.close_code = error.code ?? null; }
     try { stream.close(); out.second_close_ok = true; } catch { out.second_close_ok = false; }
   }
@@ -1428,7 +1435,7 @@ async function run_operation_sequence(test_case) {
     const raw_expect = at(step, "expect_error");
     const expect = raw_expect === null || raw_expect === false ? null : raw_expect;
     let value;
-    const outcome = await attempt_async(() => invoke_async(operation, payload));
+    const outcome = await attempt_async(() => (at(step, "raw") === true ? invoke_raw(operation, payload) : invoke_async(operation, payload)));
     if (outcome.ok && expect === null) {
       value = outcome.value ?? null;
     } else if (outcome.ok) {
@@ -3523,6 +3530,7 @@ function definition_agent(test_case, extra = {}, probe = {}) {
       options.context = context;
       probe.context = context;
     } else if (key === "skill_paths") options.skill_paths = value.map((path) => path.replace("$case:storage_path", str(at(test_case, "storage_path"))));
+    else if (key === "subagent_definitions") options.subagent_definitions = value.map(build_subagent_definition);
     else options[key] = value;
   }
   return new ish.Agent({ ...options, ...extra });
@@ -3607,6 +3615,64 @@ async function simple_api_results(kind, test_case) {
         content_equal: at(sdk_run, "content") === at(form_run, "content"),
         provider_messages_equal: json_text(via_sdk.map((r) => at(r, "messages"))) === json_text(via_request.map((r) => at(r, "messages"))),
       };
+    }
+    case "wasi_module_bytes": {
+      const sandbox = new ish.Sandbox();
+      try {
+        const result = sandbox.runWasiModule(Buffer.from(str(at(test_case, "module_hex")), "hex"), {
+          profile: { required_isolation: "runtime", limits: { wall_time_ms: 1000, memory_bytes: 131072, output_bytes: 64 } },
+          fuel_limit: 100000,
+        });
+        return { exit_code: result.exit_code, timed_out: result.timed_out, output_truncated: result.output_truncated,
+          stdout_hex: Buffer.from(result.stdout).toString("hex"), stderr_hex: Buffer.from(result.stderr).toString("hex") };
+      } finally { sandbox.close(); }
+    }
+    case "agent_run_options": {
+      // Every per-run option of the case's `run_options` goes through the typed `Agent.run(prompt, options)`; the results are what Rust did with them.
+      const run_options = clone(obj(at(test_case, "run_options")));
+      const directory = mkdtempSync(join(tmpdir(), "ish-run-options-"));
+      const make = (name, seen, tool_calls) => new ish.Agent({
+        name: "assistant",
+        model_handler: (request) => {
+          seen.push(clone(request));
+          const answered = arr(at(request, "messages")).some((message) => at(message, "role") === "tool");
+          return answered ? { content: "done" } : { tool_calls: [{ id: "call-1", name: "echo", arguments: { value: "approved" } }] };
+        },
+        tools: [new ish.Tool("echo", "Execute an approved action.", "value: string", (args) => { tool_calls.push(String(args.value)); return String(args.value); }, { requires_approval: true })],
+        persistence: new ish.Persistence({ path: join(directory, `${name}.db`) }),
+      });
+      const seen = [];
+      const tool_calls = [];
+      const first = make("first", seen, tool_calls).run(prompt, { ...run_options, resume_checkpoint: undefined });
+      const resumed = caught(() => make("second", [], []).run(prompt, { ...run_options, resume_checkpoint: true }));
+      const roles = arr(at(seen[0], "messages")).filter((message) => at(message, "role") !== "system").map((message) => `${at(message, "role")}:${at(message, "content")}`);
+      return {
+        content: at(first, "content"),
+        tool_calls: tool_calls.length,
+        tool_arguments: tool_calls,
+        provider_messages: roles,
+        trace_id: at(first, "trace_id"),
+        resume_without_checkpoint_rejected: resumed !== null && resumed.message.includes("has no checkpoint to resume"),
+      };
+    }
+    case "fleet_drains_to_completed": {
+      // One Fleet with one subagent whose function answers `Notes on <prompt>`: launch, drain (blocking form, then asynchronous form), list.
+      const research = (args) => `Notes on ${args.prompt}`;
+      const form = (list, drained) => ({
+        idle: at(drained, "idle"),
+        running: at(drained, "running"),
+        statuses: list.map((job) => at(job, "status")),
+        results: list.map((job) => at(job, "result")),
+      });
+      const blocking = new ish.Fleet([new ish.Subagent("researcher", "Researches a topic.", research)]);
+      blocking.launch("researcher", prompt);
+      const blocking_drained = blocking.drain();
+      const blocking_form = form(blocking.list(), blocking_drained);
+      const asynchronous = new ish.Fleet([new ish.Subagent("researcher", "Researches a topic.", research)]);
+      await asynchronous.launchAsync("researcher", prompt);
+      const async_drained = await asynchronous.drainAsync();
+      const async_form = form(await asynchronous.listAsync(), async_drained);
+      return { blocking: blocking_form, asynchronous: async_form };
     }
     case "agent_stream_definition": {
       const agent = definition_agent(test_case, { model_handler: plain_host_model([]) });
@@ -3837,7 +3903,7 @@ async function simple_api_results(kind, test_case) {
       return undefined;
   }
 }
-const SIMPLE_API_KINDS = new Set(["no_client", "agent_run_forms", "agent_stream_definition", "async_tool_blocking_run", "agent_borrows_context", "agent_skill_paths", "facade_required_positional", "facade_bare_result", "mailbox_path", "side_effect_idempotency", "workflow_run_graph", "stream_result_early", "optional_function_option", "first_use_error", "filled_members"]);
+const SIMPLE_API_KINDS = new Set(["wasi_module_bytes", "no_client", "agent_run_forms", "agent_run_options", "fleet_drains_to_completed", "agent_stream_definition", "async_tool_blocking_run", "agent_borrows_context", "agent_skill_paths", "facade_required_positional", "facade_bare_result", "mailbox_path", "side_effect_idempotency", "workflow_run_graph", "stream_result_early", "optional_function_option", "first_use_error", "filled_members"]);
 
 async function run_case() {
   var case_json = process.env.ISH_CONFORMANCE_CASE_FILE
@@ -4010,8 +4076,15 @@ async function run_case() {
   }
 
   // ContextStore setup (shared or implicit)
+  var shared_context = null;
   var shared_context_handle = null;
-  if (["portable_subagent_nested", "portable_subagent_depth", "context_result_publication", "implicit_context"].includes(kind)) {
+  if (["portable_subagent_nested", "portable_subagent_depth"].includes(kind)) {
+    shared_context = new ish.Context();
+    const initial = as_object(at(test_case, "initial_source_data"));
+    if (initial) {
+      for (const [k, v] of Object.entries(initial)) shared_context.set(k, v);
+    }
+  } else if (["context_result_publication", "implicit_context"].includes(kind)) {
     const h = str(at(invoke("context.create", {}), "handle"));
     owned_handles.push(h);
     if (kind !== "implicit_context") {
@@ -4719,6 +4792,27 @@ async function run_case() {
       }
       const outcome = at(test_case, "agent_definition") !== null
         ? attempt(() => definition_agent(test_case, typeof model_value === "string" ? { model: model_value } : { model_config: model_value }).run(str(at(test_case, "user_prompt"))))
+        : rust_subagents.length > 0
+        ? attempt(() => {
+            const agent_options = {
+              name: agent_name,
+              ...(typeof model_value === "string" ? { model: model_value } : { model_config: model_value }),
+              subagent_definitions: rust_subagents,
+            };
+            if (!omit_sys) agent_options.instructions = base_instructions;
+            if (shared_context !== null) agent_options.context = shared_context;
+            if (configured_tools.length > 0) {
+              agent_options.tools = configured_tools.map((t) => new ish.Tool(
+                str(at(t, "name")),
+                str(at(t, "description")),
+                "",
+                (args) => sdk_text(() => tool_call(state, str(at(t, "name")), args)),
+                { schema: clone(at(t, "parameters")) },
+              ));
+            }
+            copy_agent_fields(test_case, agent_options);
+            return new ish.Agent(agent_options).run(as_str(at(test_case, "user_prompt")) ?? "Return the expected response.");
+          })
         : kind === "tool_metadata_batch"
         ? await attempt_async(() => call_agent_async(run_req, false, has_policy, has_lifecycle, is_host_model, state))
         : attempt(() => call_agent(run_req, false, has_policy, has_lifecycle, is_host_model, state));
@@ -5269,6 +5363,10 @@ async function run_case() {
       },
     };
     Object.assign(protocol_results, protocol_host_probes());
+  }
+
+  if (at(test_case, "mcp_server_host_tools") === true) {
+    protocol_results = mcp_server_host_tools();
   }
 
   var protocol_event_probes = null;
@@ -6471,16 +6569,13 @@ async function run_case() {
         };
     } else if (kind === "subagent_config_validation") {
         const probe_err = (def) => {
-            const sub = { name: "reviewer" };
-            const m = as_object(def);
-            if (m) for (const [k, v] of Object.entries(m)) sub[k] = clone(v);
-            const outcome = attempt(() => invoke("agent.run", {
-                agent_name: "validation-probe",
-                model: { provider: "openai_chat", name: "gpt-4.1", base_url: mock_url, api_key: "conformance-test-key" },
-                system_prompt: "Validate subagent configuration.",
-                user_prompt: "Probe.",
-                subagents: [sub],
-            }));
+            const sub = build_subagent_definition({ name: "reviewer", ...obj(def) });
+            const outcome = attempt(() => new ish.Agent({
+                name: "validation-probe",
+                model_config: { provider: "openai_chat", name: "gpt-4.1", base_url: mock_url, api_key: "conformance-test-key" },
+                instructions: "Validate subagent configuration.",
+                subagent_definitions: [sub],
+            }).run("Probe."));
             return outcome.ok ? "" : outcome.error.message;
         };
         workflow_results = {
@@ -6909,6 +7004,9 @@ async function run_case() {
         } catch {
             // best effort
         }
+    }
+    if (shared_context !== null) {
+        try { shared_context.close(); } catch { /* best effort */ }
     }
     // The stores a host connector backs leave scope here (the other SDKs release them as their facade objects die).
     for (const store of connector_stores) {

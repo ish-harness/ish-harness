@@ -24,20 +24,20 @@ class PortableAbiParityTests(unittest.TestCase):
             root = Path(directory)
             (root / "wrapper.py").write_text(
                 'def unused():\n    return "server.route"\n'
-                'def invoke_core(name):\n    return _kernel.call(name)\n'
+                'def invoke_core(name):\n    return native_call(name)\n'
                 'def route(client):\n    return invoke_core("server.route")\n'
             )
             self.assertTrue(checker.operation_reaches_binding("python", root, "server.route"))
             (root / "wrapper.py").write_text(
                 'def unused():\n    return "server.route"\n'
-                'def invoke_core(name):\n    return _kernel.call(name)\n'
+                'def invoke_core(name):\n    return native_call(name)\n'
             )
             self.assertFalse(checker.operation_reaches_binding("python", root, "server.route"))
 
     def test_go_generic_helper_call_is_followed_only_to_a_bridged_helper(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            helper = 'func runOp[R any](op string) R {\n\treturn runEntryAs[R](op)\n}\n'
+            helper = 'func runOp[R any](op string) R {\n\treturn core.Call[R](op)\n}\n'
             (root / "wrapper.go").write_text(
                 'package x\n' + helper + 'func Route() R {\n\treturn runOp[Resp]("server.route")\n}\n'
             )

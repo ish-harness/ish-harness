@@ -27,7 +27,7 @@ class ValuesMixin:
             vis = "pub(crate)" if s["host"] and s["kind"] in ("function", "functions_by_name") else "pub"
             attrs = ", ".join(s["attrs"])
             fields.append(doc(m.get("doc", ""), "    ") + f"    #[serde({attrs})]\n    {vis} {ident(m['name'])}: {s['ty']},\n")
-        return (doc(c["doc"]) + f"#[derive(Clone, Debug, Default, Serialize, Deserialize)]\n#[serde(default)]\npub struct {n} {{\n{''.join(fields)}}}\n\n")
+        return (doc(c["doc"]) + f"#[derive(Clone, Debug, Default, Serialize, Deserialize)]\npub struct {n} {{\n{''.join(fields)}}}\n\n")
 
     def value_setters(self, c: dict) -> str:
         out = []
@@ -64,13 +64,13 @@ class ValuesMixin:
         return "".join(out)
 
     def members_descriptor(self, c: dict) -> str:
-        offers = "".join(self.offer_stmt(m, f"self.{ident(m['name'])}") for m in c["members"] if not m.get("host"))
+        offers = self.fill_stmt("".join(self.row_expr(m, f"self.{ident(m['name'])}") for m in c["members"] if not m.get("host")))
         return (f"    /// The descriptor Rust receives for this value: its members without the function.\n    pub(crate) fn descriptor(&self) -> Result<Json, Error> {{\n"
                 f"        let {'mut ' if offers else ''}members = serde_json::Map::new();\n{offers}        Ok(Json::Object(members))\n    }}\n\n")
 
     def members_wire_fn(self, members: list[dict]) -> str:
         """`wire()`: the members a value gives Rust (those not host-side), the objects as their handle ids."""
-        offers = "".join(self.offer_stmt(m, f"self.{ident(m['name'])}") for m in members if not m.get("host"))
+        offers = self.fill_stmt("".join(self.row_expr(m, f"self.{ident(m['name'])}") for m in members if not m.get("host")))
         return (f"    /// The members this value gives Rust, the objects it holds as their handle ids.\n    pub(crate) fn wire(&self) -> Result<Json, Error> {{\n"
                 f"        let {'mut ' if offers else ''}members = serde_json::Map::new();\n{offers}        Ok(Json::Object(members))\n    }}\n\n")
 
@@ -91,14 +91,19 @@ class ValuesMixin:
         return (doc(c["doc"]) + f"#[derive(Debug, Clone, Copy)]\npub struct {n};\n\nimpl {n} {{\n"
                 f"    /// A {base} whose function does not hold a run thread: `is_async` is true.\n"
                 f"    pub fn new{gens}({pdecl}{', ' if pdecl else ''}function: impl Fn({fn['args']}) -> Fut + Send + Sync + 'static) -> {base} {{\n"
-                f"        {base}::with_handler({pargs}{', ' if pargs else ''}crate::handlers::{fn['wrap']}_async(function))\n    }}\n}}\n\n")
+                f"        {base}::with_handler({pargs}{', ' if pargs else ''}crate::handlers::{fn['wrap']}_async(function))\n    }}\n\n"
+                f"    /// Whether the function is asynchronous: always true for a {n}.\n    pub fn is_async(&self) -> bool {{\n        true\n    }}\n}}\n\n")
 
     def value_class_rs(self, c: dict) -> str:
         n = c["name"]
         if c.get("extends"):
             return self.async_value_rs(c)
         borrowed = self.borrowed_handle_fn(c["creator"]) if c.get("creator", {}).get("kind") == "borrowed" else ""
-        out = [self.value_struct(c), self.value_new(c), borrowed, self.methods_rs(c).rstrip(), "\n}\n\n",
+        closer = ""
+        if c.get("close") and not c.get("handle_kind"):
+            closer = ("\n\n    /// Releases the value: it holds nothing in Rust, so there is nothing to release. Idempotent.\n    pub fn close(&self) -> Result<(), Error> {\n        Ok(())\n    }\n\n"
+                      "    /// The asynchronous variant of `close`.\n    pub async fn close_async(&self) -> Result<(), Error> {\n        Ok(())\n    }")
+        out = [self.value_struct(c), self.value_new(c), borrowed, self.methods_rs(c).rstrip() + closer, "\n}\n\n",
                f"impl From<&{n}> for {n} {{\n    fn from(value: &{n}) -> Self {{\n        value.clone()\n    }}\n}}\n\n"]
         return "".join(out)
 

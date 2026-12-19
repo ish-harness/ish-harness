@@ -483,7 +483,7 @@ internal static partial class Runner
                         return Js.El(Js.Clone(Js.At(payload, "absent")));
                     }
                     default:
-                        throw new IshException($"unknown workflow adapter callback {method}");
+                        throw new IshException($"unknown workflow adapter callback {method}", null, null, null);
                 }
             }
         });
@@ -750,35 +750,35 @@ internal static partial class Runner
 
     private static void Phase5SubagentConfigValidation(Ctx c)
     {
-        string ProbeErr(JsonNode? def)
+        var model = new ModelConfig
         {
-            var sub = Js.Obj(("name", "reviewer"));
-            if (Js.AsObject(def) is { } m)
-            {
-                foreach (var (k, v) in m)
-                {
-                    sub[k] = Js.Clone(v);
-                }
-            }
+            Provider = "openai_chat",
+            Name = "gpt-4.1",
+            BaseUrl = c.MockUrl,
+            ApiKey = "conformance-test-key",
+        };
+        string ProbeErr(SubagentDefinition sub)
+        {
             try
             {
-                Inv5("agent.run", Js.Obj(
-                    ("name", "validation-probe"),
-                    ("model", Js.Obj(("provider", "openai_chat"), ("name", "gpt-4.1"), ("base_url", c.MockUrl), ("api_key", "conformance-test-key"))),
-                    ("instructions", "Validate subagent configuration."),
-                    ("user_prompt", "Probe."),
-                    ("subagents", Js.Arr(sub))));
+                new Agent
+                {
+                    Name = "validation-probe",
+                    ModelConfig = model,
+                    Instructions = "Validate subagent configuration.",
+                    SubagentDefinitions = [sub],
+                }.Run("Probe.");
                 return "";
             }
-            catch (InvokeError e)
+            catch (IshException e)
             {
                 return e.Message;
             }
         }
         c.WorkflowResults = Js.Obj(
-            ("max_turns_zero_rejected", ProbeErr(Js.Obj(("max_turns", 0))).Contains("max_turns must be a positive integer", StringComparison.Ordinal)),
-            ("max_depth_negative_rejected", ProbeErr(Js.Obj(("max_depth", -1))).Contains("max_depth must be a non-negative integer", StringComparison.Ordinal)),
-            ("unknown_tool_rejected", ProbeErr(Js.Obj(("tools", Js.Arr("missing")))).Contains("unknown tool 'missing'", StringComparison.Ordinal)),
-            ("task_tool_rejected", ProbeErr(Js.Obj(("tools", Js.Arr("task")))).Contains("cannot use 'task' as a regular tool", StringComparison.Ordinal)));
+            ("max_turns_zero_rejected", ProbeErr(new SubagentDefinition { Name = "reviewer", MaxTurns = 0 }).Contains("max_turns must be a positive integer", StringComparison.Ordinal)),
+            ("max_depth_negative_rejected", ProbeErr(new SubagentDefinition { Name = "reviewer", MaxDepth = -1 }).Contains("max_depth must be a non-negative integer", StringComparison.Ordinal)),
+            ("unknown_tool_rejected", ProbeErr(new SubagentDefinition { Name = "reviewer", Tools = ["missing"] }).Contains("unknown tool 'missing'", StringComparison.Ordinal)),
+            ("task_tool_rejected", ProbeErr(new SubagentDefinition { Name = "reviewer", Tools = ["task"] }).Contains("cannot use 'task' as a regular tool", StringComparison.Ordinal)));
     }
 }

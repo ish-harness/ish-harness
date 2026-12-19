@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
 
 func toolCall(name string, arguments map[string]any) map[string]any {
@@ -319,9 +320,9 @@ func agentRegistrationForms() any {
 	}
 	tools := []any{a_tool("echo", "Echo a value"), a_tool("lookup", "Look a value up")}
 	workflows := []any{a_tool("publish", "Publish a report")}
-	subagents := []any{map[string]any{"name": "helper", "description": "Helps", "instructions": "Help."}}
+	subagents := []types.SubagentDefinition{{Name: "helper", Description: "Helps", Instructions: "Help."}}
 	asLists := names(map[string]any{"user_prompt": "go", "tools": tools, "workflows": workflows, "subagents": subagents})
-	oneAtATime := map[string]any{"user_prompt": "go", "tools": []any{}, "workflows": []any{}, "subagents": []any{}}
+	oneAtATime := map[string]any{"user_prompt": "go", "tools": []any{}, "workflows": []any{}, "subagents": []types.SubagentDefinition{}}
 	for _, item := range tools {
 		oneAtATime["tools"] = append(oneAtATime["tools"].([]any), item)
 	}
@@ -329,7 +330,7 @@ func agentRegistrationForms() any {
 		oneAtATime["workflows"] = append(oneAtATime["workflows"].([]any), item)
 	}
 	for _, item := range subagents {
-		oneAtATime["subagents"] = append(oneAtATime["subagents"].([]any), item)
+		oneAtATime["subagents"] = append(oneAtATime["subagents"].([]types.SubagentDefinition), item)
 	}
 	single := names(oneAtATime)
 	// One request field in Rust: the Agent and the request builder, single and list adds, all build it.

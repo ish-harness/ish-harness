@@ -360,6 +360,14 @@ def call_typed(operation: str, payload: Any) -> Any:
     return getattr(client(), method)(payload)
 
 
+def invoke_raw(operation: str, payload: Any) -> Any:
+    """One operation as the wire has it: the payload goes to Rust as written, below the typed request (a step with `raw: true`)."""
+    try:
+        return _kernel.native_call(operation, encode(payload))
+    except IshError as error:
+        raise InvokeError.from_error(error) from error
+
+
 def invoke(operation: str, payload: Any) -> Any:
     """`call`, with an error as an InvokeError."""
     try:
@@ -628,7 +636,7 @@ class MemoryConnector:
             return self.query(collection, request)
         if operation == "delete":
             return self.rows.pop((collection, key), None) is not None
-        raise IshError(f"unsupported storage operation {operation}", "host_callback_failed")
+        raise IshError(f"unsupported storage operation {operation}", "host_callback_failed", {})
 
     def put_if(self, collection: str, key: str, request: dict) -> bool:
         slot = (collection, key)

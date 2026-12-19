@@ -200,34 +200,64 @@ func stringPointer(text string) *string {{
 
 
 def host_errors_go(d: dict) -> str:
-    """`core/host_errors.go`: the catalogue of the failures the SDK raises itself (error-codes.json host_codes)."""
+    """`core/host_errors.go`: the typed error of a failure the SDK raises itself. Rust writes it (`ish_ffi_host_error`: the catalogue's message with the
+    details filled in); only the failures that happen before the library loads keep their message here (the loader's four codes: the three of the
+    library and `nul_byte`)."""
     e = d["errors"]
-    messages = "".join(f"\t{json.dumps(code)}: {json.dumps(v['message'])},\n" for code, v in e["host"].items())
+    loader = ("library_not_found", "library_load_failed", "library_symbol_missing", "nul_byte")
+    messages = "".join(f"\t{json.dumps(code)}: {json.dumps(e['host'][code]['message'])},\n" for code in loader)
     return BANNER + f'''
 package core
 
 import (
 	"fmt"
 	"strings"
+
+	"github.com/ish-harness/ish-harness/sdks/go/internal/native"
+	"github.com/ish-harness/ish-harness/sdks/go/internal/wire"
 )
 
-var hostMessages = map[string]string{{
+// loaderMessages are the messages of the failures that happen before the library loads (it cannot be asked).
+var loaderMessages = map[string]string{{
 {messages}}}
 
-// HostError is the typed error of a failure the SDK raises itself: the catalogue's message with its details filled in; the host library's own text is only the cause.
+// HostError is the typed error of a failure the SDK raises itself: Rust fills the catalogue's message (`ish_ffi_host_error`); the host library's own text
+// is only the cause.
 func HostError(code string, details map[string]any, cause error) error {{
-	message := hostMessages[code]
-	for name, value := range details {{
-		message = strings.ReplaceAll(message, "{{"+name+"}}", fmt.Sprint(value))
-	}}
-	if details == nil {{
-		details = map[string]any{{}}
-	}}
-	return Raise(message, &code, details, cause)
+	return HostErrorOn(native.Loaded(), code, details, cause)
 }}
 
-// HostMessage is the catalogue's message of a host code, with no details filled in.
-func HostMessage(code string) string {{
-	return hostMessages[code]
+// HostErrorOn is HostError asking the given library (nil: the loaded one, loaded first when need be).
+func HostErrorOn(library *native.Lib, code string, details map[string]any, cause error) error {{
+	if library == nil {{
+		if template, early := loaderMessages[code]; early {{
+			return Raise(fillLoader(template, details), &code, details, cause)
+		}}
+		loaded, err := LoadedLibrary()
+		if err != nil {{
+			return err
+		}}
+		library = loaded
+	}}
+	return raiseFromRust(library, code, details, cause)
+}}
+
+// fillLoader writes the details into the message of a loader failure.
+func fillLoader(template string, details map[string]any) string {{
+	for name, value := range details {{
+		template = strings.ReplaceAll(template, "{{"+name+"}}", fmt.Sprint(value))
+	}}
+	return template
+}}
+
+// raiseFromRust is the failure Rust's `ish_ffi_host_error` answers for the code and details, raised with the cause. Rust normalises its own answer, so
+// it always has the shape of a failure; a code the errors package does not know is its envelope_malformed.
+func raiseFromRust(library *native.Lib, code string, details map[string]any, cause error) error {{
+	encoded, _ := wire.Encode(details)
+	text, answered := library.HostError(code, encoded)
+	normalised, _ := library.EnvelopeNormalize(text, answered)
+	var answer Envelope
+	_ = wire.DecodeInto([]byte(normalised), &answer)
+	return Raise(answer.Error, &answer.Code, answer.Details, cause)
 }}
 '''

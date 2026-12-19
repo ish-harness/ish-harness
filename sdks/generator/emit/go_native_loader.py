@@ -276,7 +276,7 @@ func open(path string) (*Lib, *Failure) {
 
 def go_loader(abi: dict, host_codes: dict, banner: str) -> tuple[str, str]:
     """(loader.go, the cgo functions native.go adds). The codes the loader raises must be catalogue codes with the details it reports."""
-    expected = {"library_not_found": ["path"], "library_load_failed": ["path"], "library_symbol_missing": ["symbol"]}
+    expected = {"library_not_found": ["path"], "library_load_failed": ["path"], "library_symbol_missing": ["symbol"], "nul_byte": []}
     for code, names in expected.items():
         if code not in host_codes or list(host_codes[code]["required"]) != names:
             raise SystemExit(f"error-codes.json host_codes {code} no longer has the details {names} the Go loader reports")

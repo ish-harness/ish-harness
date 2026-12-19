@@ -170,14 +170,68 @@ fn register_entry(args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, 
         .mcp_servers
         .get_mut(handle)
         .ok_or_else(|| super::invalid_argument(INVALID_SERVER_HANDLE))?;
+    let entry = if kind == "tool" {
+        mcp_tool_descriptor(descriptor)?
+    } else {
+        descriptor.clone()
+    };
     let list = server.list(kind);
     let added = !list
         .iter()
         .any(|entry| entry.get(*member).and_then(Value::as_str) == Some(key));
     if added {
-        list.push(descriptor.clone());
+        list.push(entry);
     }
     Ok(json!({"handler": format!("{kind}:{key}"), "added": added}))
+}
+
+/// The members an MCP `Tool` has (`tools/list` sends no other).
+const MCP_TOOL_MEMBERS: [&str; 9] = [
+    "name",
+    "title",
+    "description",
+    "inputSchema",
+    "outputSchema",
+    "annotations",
+    "_meta",
+    "icons",
+    "execution",
+];
+
+/// The MCP tool a host's tool descriptor stands for: its MCP members, with `inputSchema` built from the tool's own `inputSchema`, else from
+/// `input_schema`, `schema` or `parameters` (the short form `"city: string"` or a JSON Schema, expanded as an agent tool's are). A tool that
+/// names none has no `inputSchema` here; `tools/list` gives it the empty object schema. Members that are not MCP's (`parameters`, `schema`, `input_schema`) are not sent.
+fn mcp_tool_descriptor(descriptor: &Value) -> Result<Value, String> {
+    let mut source = descriptor.clone();
+    let own = source
+        .get("inputSchema")
+        .filter(|schema| schema.as_object().is_some_and(|object| !object.is_empty()))
+        .cloned();
+    if let Some(object) = source.as_object_mut() {
+        object.remove("inputSchema");
+        if let Some(schema) = object
+            .remove("input_schema")
+            .filter(|schema| !schema.is_null())
+        {
+            object.insert("schema".into(), schema);
+        }
+    }
+    let mut expanded = source.clone();
+    if own.is_none() {
+        super::agent_definition::expand_tool_parameters(&mut expanded, "mcp tool")?;
+    }
+    let input_schema = own.or_else(|| expanded.get("parameters").cloned());
+    let mut tool = serde_json::Map::new();
+    for member in MCP_TOOL_MEMBERS {
+        if member == "inputSchema" {
+            if let Some(schema) = &input_schema {
+                tool.insert(member.into(), schema.clone());
+            }
+        } else if let Some(value) = descriptor.get(member) {
+            tool.insert(member.into(), value.clone());
+        }
+    }
+    Ok(Value::Object(tool))
 }
 
 pub(super) fn dispatch(
@@ -1426,6 +1480,54 @@ mod tests {
             "mcp.server.register",
             json!({"handle": handle, "kind": kind, "descriptor": descriptor, "has_handler": true}),
         )
+    }
+
+    #[test]
+    fn a_registered_tool_lists_an_input_schema_built_from_its_parameters_and_only_mcp_members() {
+        let reg = UniversalHandleRegistry::default();
+        let handle = new_server(&reg, json!({"server_name": "srv"}));
+        for descriptor in [
+            json!({"name": "short", "description": "d", "parameters": "city: string, days: integer?", "function": "x"}),
+            json!({"name": "full", "parameters": "", "schema": {"type": "object", "properties": {"q": {"type": "string"}}}}),
+            json!({"name": "snake", "input_schema": {"type": "object", "properties": {"r": {"type": "integer"}}}}),
+            json!({"name": "own", "inputSchema": {"type": "object", "properties": {"s": {"type": "string"}}}, "parameters": "ignored: string"}),
+            json!({"name": "empty", "inputSchema": {}, "parameters": "n: integer", "annotations": {"readOnlyHint": true}}),
+            json!({"name": "bare"}),
+        ] {
+            register(&reg, &handle, "tool", descriptor).unwrap();
+        }
+        let catalog =
+            server_call_request("mcp.server.handle", &json!({"handle": handle}), &reg).unwrap();
+        let listed = server_op(
+            &reg,
+            "mcp.server.dispatch",
+            json!({"request": {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, "tools": catalog["tools"]}),
+        )
+        .unwrap();
+        let tools = listed["response"]["result"]["tools"].clone();
+        let short = json!({"type": "object", "properties": {"city": {"type": "string"}, "days": {"type": "integer"}}, "required": ["city"]});
+        assert_eq!(
+            tools,
+            json!([
+                {"name": "short", "description": "d", "inputSchema": short},
+                {"name": "full", "description": "Tool full", "inputSchema": {"type": "object", "properties": {"q": {"type": "string"}}}},
+                {"name": "snake", "description": "Tool snake", "inputSchema": {"type": "object", "properties": {"r": {"type": "integer"}}}},
+                {"name": "own", "description": "Tool own", "inputSchema": {"type": "object", "properties": {"s": {"type": "string"}}}},
+                {"name": "empty", "description": "Tool empty", "annotations": {"readOnlyHint": true},
+                 "inputSchema": {"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]}},
+                {"name": "bare", "description": "Tool bare", "inputSchema": {"type": "object", "properties": {}}}
+            ])
+        );
+        let refused = register(
+            &reg,
+            &handle,
+            "tool",
+            json!({"name": "bad", "parameters": "city: text"}),
+        );
+        assert!(
+            refused.unwrap_err().contains("bad"),
+            "an unknown type in the short form is refused by name"
+        );
     }
 
     #[test]

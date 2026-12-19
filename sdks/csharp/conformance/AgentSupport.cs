@@ -143,7 +143,7 @@ internal static partial class Runner
                     map[name] = Host.ToolHandlerOf((handlerName, _args) => handlerName switch
                     {
                         "tool:dup" => JsonValue.Create("first"),
-                        var other => throw new IshException($"unexpected handler {other}"),
+                        var other => throw new IshException($"unexpected handler {other}", null, null, null),
                     });
                 }
                 return map;
@@ -354,7 +354,7 @@ internal static partial class Runner
             {
                 state.CallbackFailure = "conformance lifecycle failure";
             }
-            throw new IshException("conformance lifecycle failure");
+            throw new IshException("conformance lifecycle failure", null, null, null);
         }
         return null;
     }
@@ -441,7 +441,7 @@ internal static partial class Runner
                         return "nested run refused";
                     }
                 case var other:
-                    throw new IshException($"unexpected host subagent invocation for kind {other}");
+                    throw new IshException($"unexpected host subagent invocation for kind {other}", null, null, null);
             }
         }
     }
@@ -516,7 +516,7 @@ internal static partial class Runner
                     var value = Js.Str(Js.At(args, "value")) ?? "";
                     lock (state.Gate) state.ToolArguments.Add(JsonValue.Create(value));
                     lock (state.Gate) state.ToolFailureId = 1;
-                    throw new IshException("conformance tool failure");
+                    throw new IshException("conformance tool failure", null, null, null);
                 }
             case "batch_lookup":
                 {
@@ -533,7 +533,7 @@ internal static partial class Runner
                     }
                     catch (InvokeError err)
                     {
-                        throw new IshException(err.Message);
+                        throw new IshException(err.Message, null, null, null);
                     }
                     var sname = Js.Str(Js.At(norm, "subagent_name")) ?? "";
                     var prompt = Js.Str(Js.At(norm, "prompt")) ?? "";
@@ -572,7 +572,7 @@ internal static partial class Runner
             case var other:
                 {
                     _ = state.ToolFlags;
-                    throw new IshException($"Unknown host tool '{other}'");
+                    throw new IshException($"Unknown host tool '{other}'", null, null, null);
                 }
         }
     }
@@ -742,96 +742,30 @@ internal static partial class Runner
         return obj;
     }
 
-    public static List<JsonNode?> BuildSubagentsJson(JsonNode? testCase, string mockUrl)
+    private static SubagentDefinition SubagentDefinitionOf(JsonNode item)
     {
-        var kind = Js.Str(Js.At(testCase, "kind")) ?? "";
-        if (kind is "portable_subagent" or "portable_subagent_tool_allowlist" or "portable_subagent_defaults")
+        var def = new SubagentDefinition { Name = Js.Str(Js.At(item, "name")) ?? "" };
+        if (Js.Str(Js.At(item, "description")) is { } description) def.Description = description;
+        if (Js.Str(Js.At(item, "instructions")) is { } instructions) def.Instructions = instructions;
+        if (Js.At(item, "model") is { } model) def.Model = Codec.Decode<ModelConfig>(Js.El(model));
+        if (Js.AsArray(Js.At(item, "tools")) is { } tools) def.Tools = tools.Select(t => Js.Str(t) ?? "").ToList();
+        if (Js.At(item, "max_turns") is { } maxTurns) def.MaxTurns = maxTurns.GetValue<long>();
+        if (Js.At(item, "max_depth") is { } maxDepth) def.MaxDepth = maxDepth.GetValue<long>();
+        if (Js.Bool(Js.At(item, "pass_by_reference")) is { } passByRef) def.PassByReference = passByRef;
+        if (Js.Bool(Js.At(item, "return_direct")) is { } returnDirect) def.ReturnDirect = returnDirect;
+        if (Js.AsArray(Js.At(item, "subagents")) is { } children)
         {
-            var childModel = Js.Obj(
-                ("provider", "openai_chat"),
-                ("name", "child-test-model"),
-                ("base_url", mockUrl),
-                ("api_key", "conformance-test-key"));
-            if (Js.At(testCase, "child_model_options") is JsonObject extra)
-            {
-                var m = childModel;
-                foreach (var (k, v) in extra)
-                {
-                    m[k] = Js.Clone(v);
-                }
-            }
-            JsonNode? childTools = testCase is JsonObject tco && tco.TryGetPropertyValue("child_tool_names", out var ctn)
-                ? Js.Clone(ctn)
-                : Js.Arr();
-            return new List<JsonNode?>
-            {
-                Js.Obj(
-                    ("name", "reviewer"),
-                    ("description", "Review source evidence"),
-                    ("instructions", "Review the source evidence."),
-                    ("model", childModel),
-                    ("tools", childTools),
-                    ("return_direct", true)),
-            };
+            def.Subagents = children.Select(child => (object)SubagentDefinitionOf(child!)).ToList();
         }
-        if (kind is "portable_subagent_nested" or "portable_subagent_depth")
-        {
-            var verifier = Js.Obj(
-                ("name", "verifier"),
-                ("description", "Verify invoice records"),
-                ("instructions", "Verify invoice records."),
-                ("model", Js.Obj(
-                    ("provider", "openai_chat"),
-                    ("name", "grandchild-test-model"),
-                    ("base_url", mockUrl),
-                    ("api_key", "conformance-test-key"))),
-                ("tools", Js.Arr()),
-                ("return_direct", true));
-            if (Js.At(testCase, "verifier_max_depth") is { } vmd)
-            {
-                verifier["max_depth"] = Js.Clone(vmd);
-            }
-            if (Js.At(testCase, "verifier_pass_by_reference") is { } vpr)
-            {
-                verifier["pass_by_reference"] = Js.Clone(vpr);
-            }
-            if (kind == "portable_subagent_depth")
-            {
-                verifier["subagents"] = Js.Arr(Js.Obj(
-                    ("name", "auditor"),
-                    ("description", "Audit invoice records"),
-                    ("instructions", "Audit invoice records."),
-                    ("model", Js.Obj(
-                        ("provider", "openai_chat"),
-                        ("name", Js.Str(Js.At(testCase, "auditor_model")) ?? "auditor-test-model"),
-                        ("base_url", mockUrl),
-                        ("api_key", "conformance-test-key"))),
-                    ("tools", Js.Arr()),
-                    ("return_direct", true)));
-            }
-            var reviewer = Js.Obj(
-                ("name", "reviewer"),
-                ("description", "Review source evidence"),
-                ("instructions", "Review source evidence."),
-                ("model", Js.Obj(
-                    ("provider", "openai_chat"),
-                    ("name", "child-test-model"),
-                    ("base_url", mockUrl),
-                    ("api_key", "conformance-test-key"))),
-                ("tools", Js.Arr()),
-                ("return_direct", true),
-                ("subagents", Js.Arr(verifier)));
-            if (Js.At(testCase, "reviewer_max_depth") is { } rmd)
-            {
-                reviewer["max_depth"] = Js.Clone(rmd);
-            }
-            if (Js.At(testCase, "reviewer_pass_by_reference") is { } rpr)
-            {
-                reviewer["pass_by_reference"] = Js.Clone(rpr);
-            }
-            return new List<JsonNode?> { reviewer };
-        }
-        return new List<JsonNode?>();
+        return def;
+    }
+
+    /// <summary>The case's `subagent_definitions` (the one source of the children Rust runs itself), with the mock model's address filled in.</summary>
+    public static List<SubagentDefinition> BuildSubagents(JsonNode? testCase, string mockUrl)
+    {
+        if (Js.At(testCase, "subagent_definitions") is not JsonArray definitions) return new List<SubagentDefinition>();
+        var filled = definitions.ToJsonString().Replace("$env:ISH_CONFORMANCE_MOCK_URL", mockUrl, StringComparison.Ordinal);
+        return ((JsonArray)JsonNode.Parse(filled)!).Select(item => SubagentDefinitionOf(item!)).ToList();
     }
 
     /// <summary>Rust's `str::parse::&lt;usize&gt;()`: an optional `+`, then ASCII digits only, no overflow.</summary>
@@ -992,7 +926,9 @@ internal static partial class Runner
             InvokeError? invokeError = null;
             try
             {
-                invoked = Host.Invoke(operation, payload);
+                invoked = Js.At(step, "raw") is { } rawFlag && Js.Bool(rawFlag) == true
+                    ? Host.InvokeRaw(operation, payload)
+                    : Host.Invoke(operation, payload);
             }
             catch (InvokeError error)
             {

@@ -974,6 +974,36 @@ def case_library(case):
     return path
 
 
+class CheckedExpectations(dict):
+    """Track values consumed by the existing, case-specific validation checks."""
+
+    def __init__(self, values):
+        super().__init__(values)
+        self.checked = set()
+
+    def __getitem__(self, key):
+        self.checked.add(key)
+        return super().__getitem__(key)
+
+    def get(self, key, default=None):
+        if key in self:
+            self.checked.add(key)
+        return super().get(key, default)
+
+    def require_checked(self, case_id):
+        missing = set(self) - self.checked
+        if missing:
+            raise AssertionError(f"{case_id}: unchecked expected keys: {sorted(missing)}")
+
+
+def check_result(expected, output, key):
+    """Compare a complete runner result, requiring the output member to exist."""
+    if key in expected:
+        wanted = expected[key]
+        if key not in output or output[key] != wanted:
+            raise AssertionError(f"{key} differed: {output.get(key)!r}; expected {wanted!r}")
+
+
 def run_one(sdk, case):
     server, state, url = start_mock(case)
     trace_file = Path(tempfile.gettempdir()) / f"ish-abi-trace-{uuid.uuid4().hex}.tsv"
@@ -1195,7 +1225,7 @@ def run_one(sdk, case):
             }
         if case["kind"] == "otel_exporter_telemetry":
             actual["workflow_results"] = otel_telemetry_view(actual["workflow_results"])
-        expected = case["expected"]
+        expected = CheckedExpectations(case["expected"])
         if actual["error"] != expected.get("error", False):
             raise AssertionError(
                 f"error expected {expected.get('error', False)}, got {actual['error']}: "
@@ -1481,6 +1511,10 @@ def run_one(sdk, case):
                 raise AssertionError(f"{sdk}: filled_members ran {filled.get('cases_run')} of {wanted} cases; a runner may not skip one")
             if filled.get("failures"):
                 raise AssertionError("\n".join(f"{sdk}: {failure}" for failure in filled["failures"]))
+        # These public-surface probes must match their complete expected result.
+        for key in ("agent_run_options_results", "fleet_drains_to_completed_results", "wasi_module_bytes_results",
+                    "durable_state_results", "storage_connector_results"):
+            check_result(expected, output, key)
         # u-errors: each unified behaviour reports one result object per case kind; every runner must match.
         for key in ("host_tool_approval_results", "stream_pull_results", "cancel_code_results", "host_failure_codes_results", "workflow_pending_raise_results", "event_bus_wait_results", "json_numbers_results", "cancellation_wait_results", "wire_contract_results",
                     # the simple API (0.2.0): one result object per case kind.
@@ -1843,6 +1877,7 @@ def run_one(sdk, case):
                 raise AssertionError(f"first implicit-context run result differed: {results!r}")
             if results.get("second_content") != expected["content"]:
                 raise AssertionError(f"second implicit-context run result differed: {results!r}")
+        expected.require_checked(case.get("id", case["kind"]))
         return actual
     finally:
         server.shutdown()

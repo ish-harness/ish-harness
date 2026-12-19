@@ -350,8 +350,11 @@ KERNEL_FILES = {"java": set()}
 def files(lang: str) -> list[Path]:
     base, patterns = SOURCES[lang]
     found = sorted({p for pattern in patterns for p in base.glob(pattern)})
-    return [p for p in found if "kernel" not in p.relative_to(base).parts
-            and p.relative_to(base).as_posix() not in KERNEL_FILES.get(lang, set())]
+    selected = [p for p in found if "kernel" not in p.relative_to(base).parts
+                and p.relative_to(base).as_posix() not in KERNEL_FILES.get(lang, set())]
+    if not selected:
+        raise ValueError(f"{lang}: no SDK files match {patterns} under {base}")
+    return selected
 
 
 def always_banned(lang: str, rel: str, lines: list[str], http_adapter: bool) -> list[str]:
@@ -372,7 +375,9 @@ def always_banned(lang: str, rel: str, lines: list[str], http_adapter: bool) -> 
 
 
 PYTHON = "sdks/python/src/ish"  # under ROOT, resolved per run so tests can point ROOT at a fixture tree
-PYTHON_HAND_WRITTEN = {"_kernel.py", "_ops_gen.py"}
+# The Python kernel modules (the runtime and the native loader, as in every other SDK where the loader is a kernel file) and the operation table are
+# plumbing, not schema-derived code: the file names come from the loader table of targets/native_library.py, not a second list.
+PYTHON_HAND_WRITTEN = {"_kernel.py", "_ops_gen.py", Path(LOADER_FILES["python"]).name}
 
 
 def python_split(text: str) -> tuple[dict[str, list[str]], list[str]]:

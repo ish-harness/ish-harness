@@ -3,6 +3,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Ish.Harness;
+using Ish.Harness.Native;
 
 namespace Ish.Harness.Errors;
 
@@ -12,7 +13,7 @@ public class IshException : Exception
     private static readonly IReadOnlyDictionary<string, JsonElement> NoDetails = new Dictionary<string, JsonElement>();
 
     /// <summary>An error with a message, a code (null for an error that does not come from Rust), details and the host error that caused it.</summary>
-    public IshException(string message, string? code = null, IReadOnlyDictionary<string, JsonElement>? details = null, Exception? cause = null)
+    public IshException(string message, string? code, IReadOnlyDictionary<string, JsonElement>? details, Exception? cause)
         : base(message, cause)
     {
         Code = code;
@@ -61,19 +62,29 @@ internal static class ErrorTable
             : HostErrors.Make("envelope_malformed", session?.Failure(envelope.Details));
 }
 
-/// <summary>The failures the SDK raises itself: the shared catalogue's code and message (error-codes.json host_codes), the details filled in; the
-/// host library's own text is only the cause.</summary>
+/// <summary>The failures the SDK raises itself: Rust builds each one (`ish_ffi_host_error`: the catalogue's code and message with the details
+/// filled in); the host library's own text is only the cause. The three that happen before the library is loaded are worded by the loader.</summary>
 internal static class HostErrors
 {
-    /// <summary>The message of each failure (`{name}` is a details member).</summary>
-    private static readonly IReadOnlyDictionary<string, string> Messages = new Dictionary<string, string>
+    /// <summary>The message of each pre-load failure (`{name}` is a details member).</summary>
+    private static readonly IReadOnlyDictionary<string, string> LoaderMessages = new Dictionary<string, string>
     {
 %%host%%    };
 
     internal static IshException Make(string code, Exception? cause, params (string Name, object Value)[] details)
     {
-        var text = details.Aggregate(Messages[code], (message, member) => message.Replace("{" + member.Name + "}", Convert.ToString(member.Value, System.Globalization.CultureInfo.InvariantCulture)));
-        return ErrorTable.Create(code, text, details.ToDictionary(member => member.Name, member => Codec.ToElement(member.Value)), cause);
+        var members = details.ToDictionary(member => member.Name, member => member.Value);
+        return LoaderMessages.TryGetValue(code, out var text) ? Loader(code, text, cause, members) : FromRust(code, cause, members);
+    }
+
+    private static IshException Loader(string code, string text, Exception? cause, Dictionary<string, object> members) =>
+        ErrorTable.Create(code, members.Aggregate(text, (message, member) => message.Replace("{" + member.Key + "}", Convert.ToString(member.Value, System.Globalization.CultureInfo.InvariantCulture))),
+            members.ToDictionary(member => member.Key, member => Codec.ToElement(member.Value)), cause);
+
+    private static IshException FromRust(string code, Exception? cause, Dictionary<string, object> members)
+    {
+        var envelope = Runtime.ReadEnvelope(Library.HostError(code, Codec.Encode(members)));
+        return ErrorTable.Create(envelope.Code!, envelope.Error!, envelope.Details, cause);
     }
 
     /// <summary>Throws the catalogue's error (a throw that is an expression).</summary>

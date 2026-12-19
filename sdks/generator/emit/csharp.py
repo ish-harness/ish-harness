@@ -49,6 +49,10 @@ TOOL_TABLES = """
 USINGS = "#nullable enable\n\nusing System.Text.Json;\nusing System.Text.Json.Nodes;\nusing System.Text.Json.Serialization;\n\n"
 
 
+# The host failures that happen before the library is loaded: the loader words them (every other host failure is built by Rust: ish_ffi_host_error).
+LOADER_CODES = ("library_not_found", "library_load_failed", "library_symbol_missing", "nul_byte")
+
+
 class Emitter(ClassesMixin, AgentMixin):
     def __init__(self, d: dict):
         self.d = d
@@ -124,7 +128,37 @@ class Emitter(ClassesMixin, AgentMixin):
             t = self.T[name]
             text = {"enum": self.enum_cs, "struct": self.struct_cs, "union": self.union_cs}[t["kind"]](t)
             (outer if name in self.top else inner).append(text)
-        return {"ish/Types.g.cs": "".join(inner), "ish/TopTypes.g.cs": "".join(outer)}
+        return {"ish/Types.g.cs": "".join(inner), "ish/TopTypes.g.cs": "".join(outer), "ish/WireOnly.g.cs": self.wire_only_cs()}
+
+    def wire_only_cs(self) -> str:
+        """The members the SDK fills (`render: "filled"`: a handle, the registered handlers) are internal, in no printed or serialised form of a value:
+        this table (type, wire key, read, write) is how the codec writes them to Rust and reads them back."""
+        rows, kept = [], []
+        for name in sorted(self.T):
+            t = self.T[name]
+            if t["kind"] != "struct":
+                continue
+            entries = []
+            for f in t["fields"]:
+                if f.get("render") != "filled":
+                    continue
+                ty, _ = self.field_ty(t, f)
+                ty = ty.rstrip("?")
+                q, member_name = self.qn(name), member(f["name"], name)
+                entries.append(f"({lit(f['key'])}, typeof({ty}), value => (({q})value).{member_name}, (value, member) => (({q})value).{member_name} = ({ty}?)member)")
+            if entries:
+                rows.append(f"        [typeof({self.qn(name)})] = [{', '.join(entries)}],\n")
+            if t.get("extra") == "keep" and not t.get("union_member"):
+                q = self.qn(name)
+                kept.append(f"        [typeof({q})] = (value => (({q})value).Extra, (value, members) => (({q})value).Extra = (Dictionary<string, JsonElement>)members!),\n")
+        return (BANNER + "#nullable enable\n\nusing System.Text.Json;\n\nnamespace Ish.Harness;\n\n"
+                "/// <summary>The members the SDK fills (a handle, the registered handlers): the codec's table of them by type.</summary>\n"
+                "internal static class WireOnly\n{\n"
+                "    internal static readonly IReadOnlyDictionary<Type, (string Key, Type Type, Func<object, object?> Get, Action<object, object?> Set)[]> Members =\n"
+                "        new Dictionary<Type, (string Key, Type Type, Func<object, object?> Get, Action<object, object?> Set)[]>\n    {\n" + "".join(rows) + "    };\n\n"
+                "    /// <summary>The unknown members of an answer, kept so the value round-trips (no member of the signature), by type.</summary>\n"
+                "    internal static readonly IReadOnlyDictionary<Type, (Func<object, object?> Get, Action<object, object?> Set)> Kept =\n"
+                "        new Dictionary<Type, (Func<object, object?> Get, Action<object, object?> Set)>\n    {\n" + "".join(kept) + "    };\n}\n")
 
     def public_types(self) -> set[str]:
         """The data types the public API names: those the description marks public and every type they reach (a public type cannot name an internal one)."""
@@ -161,7 +195,7 @@ class Emitter(ClassesMixin, AgentMixin):
                 f"    public bool Equals({n} other) => string.Equals(Value, other.Value, StringComparison.Ordinal);\n\n"
                 f"    public override bool Equals(object? obj) => obj is {n} other && Equals(other);\n\n"
                 f"    public override int GetHashCode() => HashCode.Combine(Value);\n\n"
-                f"    public override string ToString() => string.Concat(Value);\n\n"
+                f"    public override string ToString() => Value ?? string.Empty;\n\n"
                 f"    public static bool operator ==({n} left, {n} right) => left.Equals(right);\n\n"
                 f"    public static bool operator !=({n} left, {n} right) => !left.Equals(right);\n\n"
                 f"    /// <summary>Any string is an enum value, so a text can be written where this type is expected.</summary>\n    public static implicit operator {n}(string value) => new(value);\n}}\n\n")
@@ -190,16 +224,24 @@ class Emitter(ClassesMixin, AgentMixin):
                 lines.append(f"    [JsonConverter(typeof({self.qn(ft['name'])}Shorthand))]\n")
             elif ft["k"] in ("list", "map") and ft["of"]["k"] == "type" and self.T[ft["of"]["name"]].get("string_shorthand"):
                 raise SystemExit(f"{n}.{f['key']}: a string shorthand inside a list or map is not supported")
+            if f.get("render") != "filled" and ft["k"] == "class":
+                lines.append(f"    [JsonConverter(typeof(HandleConverter<{self.qn(ft['name'])}>))]\n")
+            elif f.get("render") != "filled" and ft["k"] == "list" and ft["of"]["k"] == "class":
+                lines.append(f"    [JsonConverter(typeof(HandleListConverter<{self.qn(ft['of']['name'])}>))]\n")
             lines.append(f"    [JsonPropertyName({lit(f['key'])})]\n")
             if f.get("render") == "filled":
                 # filled by the SDK from the object's handle or the registered functions: part of the wire form, not of the caller-facing type
                 lines.append(f"    internal {ty} {name} {{ get; set; }}\n\n")
                 continue
             lines.append(f"    public {ty} {name} {{ get; set; }}{'' if optional or ft['k'] in ('integer', 'number', 'boolean') else ' = default!;'}\n\n")
-        if t["open"] and not t.get("union_member"):
+        if t.get("extra") and not t.get("union_member"):
             if "Extra" in names:
                 raise SystemExit(f"{n} has a member named Extra")
-            lines.append("    /// <summary>Members this SDK version does not know, kept as given.</summary>\n    [JsonExtensionData]\n    public Dictionary<string, JsonElement> Extra { get; set; } = new();\n\n")
+            if t["extra"] == "send":
+                lines.append("    /// <summary>Members the schema does not declare, sent as given in the request's `extra` member (Rust writes them beside the known members and refuses a collision).</summary>\n    [JsonPropertyName(\"extra\")]\n    public Dictionary<string, JsonElement>? Extra { get; set; }\n\n")
+            else:
+                # an answer's unknown members are kept so the value round-trips, but they are no member of the signature
+                lines.append("    internal Dictionary<string, JsonElement> Extra { get; set; } = new();\n\n")
         if t.get("string_shorthand"):
             f = next(x for x in t["fields"] if x["key"] == t["string_shorthand"])
             lines.append(f"    /// <summary>The value naming only its `{f['key']}` (the schema's string shorthand): Rust resolves the rest.</summary>\n"
@@ -252,17 +294,17 @@ class Emitter(ClassesMixin, AgentMixin):
             if v["details"]:
                 details_records.append(f"/// <summary>The details members of an {c} error.</summary>\npublic sealed record {c}Details\n{{\n" + "".join(init_props).rstrip("\n") + "\n}\n\n")
                 ctor = (f"    /// <summary>An {c} error (code {first}) with typed details.</summary>\n"
-                        + f"    public {cls}(string message, {c}Details? details = null)\n        : base(message, {lit(first)}, Codec.ToObject(details))\n    {{\n    }}\n\n")
+                        + f"    public {cls}(string message, {c}Details details)\n        : base(message, {lit(first)}, Codec.ToObject(details), null)\n    {{\n    }}\n\n")
                 accessor = (f"    private {c}Details? _details;\n\n"
                             f"    /// <summary>The details, typed: Rust reads them (`ish_ffi_error_details`); none when Rust sent none.</summary>\n    public new {c}Details? Details => _details ??= ErrorDetailsAs<{c}Details>();\n\n")
             else:
-                ctor = (f"    /// <summary>An {c} error (code {first}).</summary>\n    public {cls}(string message)\n        : base(message, {lit(first)})\n    {{\n    }}\n\n")
+                ctor = (f"    /// <summary>An {c} error (code {first}).</summary>\n    public {cls}(string message)\n        : base(message, {lit(first)}, null, null)\n    {{\n    }}\n\n")
                 accessor = ""
             exceptions.append(doc(v["doc"]) + f"public sealed class {cls} : IshException\n{{\n{ctor}"
                               f"    internal {cls}(string code, string message, IReadOnlyDictionary<string, JsonElement>? details, Exception? cause)\n        : base(message, code, details, cause)\n    {{\n    }}\n\n"
                               f"    /// <summary>The catalogue type of this error: {c}.</summary>\n    public override string Type => {lit(c)};\n\n"
                               + accessor.rstrip("\n") + "\n}\n\n")
-        host = "".join(f"        [{lit(code)}] = {lit(v['message'])},\n" for code, v in e["host"].items())
+        host = "".join(f"        [{lit(code)}] = {lit(e['host'][code]['message'])},\n" for code in LOADER_CODES)
         text = tpl((HERE / "csharp" / "Errors.cs").read_text(encoding="utf-8"), arms="".join(arms), host=host, classes="".join(details_records) + "".join(exceptions).rstrip("\n") + "\n")
         return BANNER + text
 
@@ -322,6 +364,20 @@ class Emitter(ClassesMixin, AgentMixin):
     def core_cs(self) -> str:
         return BANNER + (HERE / "csharp" / "Core.cs").read_text(encoding="utf-8")
 
+    def operations_cs(self) -> str:
+        """The internal typed operation layer: one method per operation, request in, response out. Not API: the generated classes and the
+        conformance runner reach Rust through it."""
+        parts = []
+        for m in self.d["operation_methods"]:
+            rq, rs = (self.qn(m["request"]) if m["request"] else None), self.resp_ty(m["response"])
+            cancel = m.get("cancellable")
+            params = (f"{rq} request" if rq else "") + (", Cancellation? cancel = null" if cancel and rq else "Cancellation? cancel = null" if cancel else "")
+            args = ("request" if rq else "null") + (", cancel" if cancel else "")
+            parts.append(f"    internal static {rs} {pascal(m['name'])}({params}) =>\n        Core.Call<{rs}>({lit(m['op'])}, {args});\n\n")
+        return (BANNER + "#nullable enable\n\nusing System.Text.Json;\n\nnamespace Ish.Harness;\n\n"
+                "/// <summary>The typed operation layer: one method per operation, request in, response out. Not API: the generated classes and the\n"
+                "/// conformance runner reach Rust through it.</summary>\ninternal static class Operations\n{\n" + "".join(parts).rstrip("\n") + "\n}\n")
+
     def dispatch_cs(self) -> str:
         """Conformance support: the typed operation, called from an operation name and a JSON payload."""
         arms = []
@@ -342,6 +398,7 @@ def _render_files(description: dict, header_text: str) -> dict[str, str]:
         "ish/Errors.g.cs": e.errors_cs(),
         "ish/Handlers.g.cs": e.handlers_cs(),
         "ish/Core.g.cs": e.core_cs(),
+        "ish/Operations.g.cs": e.operations_cs(),
         "ish/Compose.g.cs": BANNER + (HERE / "csharp" / "Compose.cs").read_text(encoding="utf-8"),
         "ish/Classes.g.cs": e.classes_cs(),
         "ish/Agent.g.cs": e.agent_cs(),

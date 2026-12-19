@@ -67,7 +67,7 @@ final class Raw {
     } catch (IshError error) {
       return error;
     }
-    return new IshError(subject + " " + state, "state_unexpected");
+    return new IshError(subject + " " + state, "state_unexpected", null, null);
   }
 
   static void closeHandle(String handle) {

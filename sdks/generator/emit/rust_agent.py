@@ -22,17 +22,17 @@ class AgentMixin:
         for m in self.agent_members():
             n = ident(m["name"])
             if m["kind"] == "tools":
-                fields.append(f"    pub(crate) {n}: Vec<Tool>,\n")
-                over.append(f"            {n}: if other.{n}.is_empty() {{ self.{n} }} else {{ other.{n} }},\n")
+                fields.append(f"    pub(crate) {n}: Option<Vec<Tool>>,\n")
+                over.append(f"            {n}: self.{n}.laid(other.{n}),\n")
             elif m["kind"] == "subagents":
-                fields.append(f"    pub(crate) {n}: Vec<Subagent>,\n")
-                over.append(f"            {n}: if other.{n}.is_empty() {{ self.{n} }} else {{ other.{n} }},\n")
+                fields.append(f"    pub(crate) {n}: Option<Vec<Subagent>>,\n")
+                over.append(f"            {n}: self.{n}.laid(other.{n}),\n")
             elif m["kind"] == "functions_by_name":
-                fields.append(f"    pub(crate) {n}: BTreeMap<String, {FUNCTIONS[m['signature']]['handler']}>,\n")
-                over.append(f"            {n}: if other.{n}.is_empty() {{ self.{n} }} else {{ other.{n} }},\n")
+                fields.append(f"    pub(crate) {n}: Option<BTreeMap<String, {FUNCTIONS[m['signature']]['handler']}>>,\n")
+                over.append(f"            {n}: self.{n}.laid(other.{n}),\n")
             else:
                 fields.append(f"    pub(crate) {n}: Option<{pascal_words(m['handler_kind'])}Handler>,\n")
-                over.append(f"            {n}: other.{n}.or(self.{n}),\n")
+                over.append(f"            {n}: self.{n}.laid(other.{n}),\n")
         return ("/// What the host provides to a run: the tools, workflows and subagents it serves and the callbacks it gave.\n#[derive(Clone, Default)]\npub(crate) struct Hosts {\n"
                 + "".join(fields) + "}\n\n"
                 "impl Hosts {\n    /// These hosts with the per-run ones laid over them: a member the run sets replaces the agent's.\n    pub(crate) fn over(self, other: Hosts) -> Hosts {\n        Hosts {\n"
@@ -56,11 +56,11 @@ class AgentMixin:
 fn host_primitives(hosts: &Hosts) -> Result<Vec<Json>, Error> {
     let mut out = Vec::new();
     for (kind, tools) in [("tool", &hosts.tools), ("workflow", &hosts.workflows)] {
-        for tool in tools {
+        for tool in tools.iter().flatten() {
             out.push(present(serde_json::json!({"kind": kind, "name": tool.name, "has_executor": tool.function.is_some(), "descriptor": tool.descriptor()?})));
         }
     }
-    for subagent in &hosts.subagents {
+    for subagent in hosts.subagents.iter().flatten() {
         out.push(present(serde_json::json!({"kind": "host_subagent", "name": subagent.name, "has_executor": subagent.function.is_some(), "descriptor": subagent.descriptor()?})));
     }
     Ok(out)
@@ -87,7 +87,7 @@ fn model_arguments(hosts: &Hosts) -> Vec<Json> {
 fn host_facts(model_options: Json, hosts: &Hosts) -> Result<Json, Error> {
     let facts = [
         ("primitives", Json::Array(host_primitives(hosts)?)),
-        ("persistence_hooks", serde_json::json!(hosts.persistence_hooks.keys().collect::<Vec<_>>())),
+        ("persistence_hooks", serde_json::json!(hosts.persistence_hooks.iter().flat_map(|hooks| hooks.keys()).collect::<Vec<_>>())),
         ("model_arguments", Json::Array(model_arguments(hosts))),
         ("model_provider_options", model_options),
     ];
@@ -96,8 +96,8 @@ fn host_facts(model_options: Json, hosts: &Hosts) -> Result<Json, Error> {
 
 /// The routes of the host tools, workflows and host subagents, named in the order Rust's answer gives.
 fn primitive_routes(hosts: &Hosts, order: &[String]) -> HashMap<String, Route> {
-    let table = hosts.tools.iter().map(|t| t.function.clone()).chain(hosts.workflows.iter().map(|w| w.function.clone())).chain(hosts.subagents.iter().map(|s| s.function.clone()));
-    let served = hosts.tools.len() + hosts.workflows.len();
+    let table = hosts.tools.iter().flatten().map(|t| t.function.clone()).chain(hosts.workflows.iter().flatten().map(|w| w.function.clone())).chain(hosts.subagents.iter().flatten().map(|s| s.function.clone()));
+    let served = hosts.tools.iter().flatten().count() + hosts.workflows.iter().flatten().count();
     let table: Vec<Option<ToolHandler>> = table.collect();
     // a primitive without a handler has no callback registered: Rust answers its not-registered error when it is called
     let named: Vec<(bool, String, ToolHandler)> = order.iter().enumerate().filter_map(|(index, name)| table.get(index).and_then(|handler| handler.clone()).map(|handler| (index < served, name.clone(), handler))).collect();
@@ -105,7 +105,7 @@ fn primitive_routes(hosts: &Hosts, order: &[String]) -> HashMap<String, Route> {
     let subagents: BTreeMap<String, ToolHandler> = named.iter().filter(|row| !row.0).map(|row| (row.1.clone(), row.2.clone())).collect();
     for (callback, route) in [
         (subagents.iter().next().map(|_| "__ish_host_subagent"), ToolHandler::selected(subagents, "subagent_name", "subagent")),
-        (hosts.persistence_hooks.iter().next().map(|_| "__ish_host_persistence"), ToolHandler::selected(hosts.persistence_hooks.clone(), "hook", "host_persistence")),
+        (hosts.persistence_hooks.iter().flat_map(|hooks| hooks.keys()).next().map(|_| "__ish_host_persistence"), ToolHandler::selected(hosts.persistence_hooks.clone().into_iter().flatten().collect(), "hook", "host_persistence")),
     ] {
         if let Some(callback) = callback {
             routes.insert(callback.to_string(), route);
@@ -201,7 +201,7 @@ fn compose(request: Json, hosts: &Hosts) -> Result<(Json, HashMap<String, Route>
             out.append(f'''    /// Checks the agent's members early (`{validate["call"]["op"]}`): Rust refuses what a run would refuse.
     pub fn validate(&self) -> Result<(), Error> {{
         let (merged, _) = self.request_for(None, &AgentRunRequest::new())?;
-        native_call({json.dumps(validate["call"]["op"])}, &encode(&merged)?).map(|_| ())
+        native_call({json.dumps(validate["call"]["op"])}, &encode(&serde_json::json!({{{json.dumps(validate["call"]["members_key"])}: merged}}))?).map(|_| ())
     }}
 
     /// The asynchronous variant of `validate`.
@@ -260,18 +260,6 @@ impl AgentStream {
         blocking(move || this.next()).await
     }
 
-    /// Adds `n` to the outstanding demand (`agent.stream.demand`).
-    pub fn request(&self, n: i64) -> Result<(), Error> {
-        let id = self.stream.current()?;
-        native_call("agent.stream.demand", &encode(&serde_json::json!({"stream": id, "n": n}))?).map(|_| ())
-    }
-
-    /// The asynchronous variant of `request`.
-    pub async fn request_async(&self, n: i64) -> Result<(), Error> {
-        let this = self.clone();
-        blocking(move || this.request(n)).await
-    }
-
     /// Waits for the run and returns its response; before the end of the stream it fails with Rust's `stream_not_finished` error (`agent.stream.result`).
     pub fn result(&self) -> Result<AgentRunResponse, Error> {
         let id = self.stream.current()?;
@@ -284,6 +272,18 @@ impl AgentStream {
     pub async fn result_async(&self) -> Result<AgentRunResponse, Error> {
         let this = self.clone();
         blocking(move || this.result()).await
+    }
+
+    /// Adds `n` to the stream's outstanding demand (`agent.stream.demand`); pulls with demanded true take one unit.
+    pub fn demand(&self, n: i64) -> Result<AgentStreamDemandResponse, Error> {
+        let id = self.stream.current()?;
+        decode(native_call("agent.stream.demand", &encode(&serde_json::json!({"stream": id, "n": n}))?)?)
+    }
+
+    /// The asynchronous variant of `demand`.
+    pub async fn demand_async(&self, n: i64) -> Result<AgentStreamDemandResponse, Error> {
+        let this = self.clone();
+        blocking(move || this.demand(n)).await
     }
 
     /// Stops the stream early and releases it (`agent.stream.close`, `handle.close`). Idempotent.

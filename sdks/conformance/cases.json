@@ -845,6 +845,36 @@
       }
     },
     {
+      "id": "mcp_server_serves_host_tools",
+      "kind": "basic",
+      "temperature": null,
+      "description": "An McpServer given host tools through the SDK's own public surface (McpServer.handle(request, tools) with Tool values): Rust keeps the server's catalog, so `tools/list` returns the tools given (name, description, in the order given, each once even when the same tools are given again on a later call) and `tools/call` runs the host function of the named tool and answers its result as text. The runner uses the SDK's McpServer and Tool classes, never the raw register operation.",
+      "mcp_server_host_tools": true,
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "protocol_results": {
+          "mcp_server_host_tools": {
+            "listed": [
+              "add",
+              "echo"
+            ],
+            "descriptions": [
+              "Add two integers.",
+              "Echo the text."
+            ],
+            "called": "42",
+            "call_is_error": false,
+            "listed_after_second_call": [
+              "add",
+              "echo"
+            ]
+          }
+        }
+      }
+    },
+    {
       "id": "mailbox_a2a_numeric_limit_validation",
       "kind": "basic",
       "temperature": null,
@@ -2388,13 +2418,7 @@
         "prompt_cost_per_million_tokens": 1,
         "completion_cost_per_million_tokens": 2
       },
-      "child_model_options": {
-        "temperature": 0.2,
-        "prompt_cost_per_million_tokens": 10,
-        "completion_cost_per_million_tokens": 20
-      },
       "expected": {
-        "request_temperature": 0.7,
         "request_temperatures": [
           0.7,
           0.2
@@ -2407,18 +2431,32 @@
           "child-test-model"
         ],
         "subagent_prompt": "Review the source evidence."
-      }
+      },
+      "subagent_definitions": [
+        {
+          "name": "reviewer",
+          "description": "Review source evidence",
+          "instructions": "Review the source evidence.",
+          "model": {
+            "provider": "openai_chat",
+            "name": "child-test-model",
+            "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+            "api_key": "conformance-test-key",
+            "temperature": 0.2,
+            "prompt_cost_per_million_tokens": 10,
+            "completion_cost_per_million_tokens": 20
+          },
+          "tools": [],
+          "return_direct": true
+        }
+      ]
     },
     {
       "id": "portable_subagent_child_tool_allowlist",
       "kind": "portable_subagent_tool_allowlist",
       "temperature": null,
       "max_turns": 2,
-      "child_tool_names": [
-        "echo"
-      ],
       "expected": {
-        "request_temperature": 0.7,
         "content": "Child result verified.",
         "model_calls": 2,
         "allowed_child_tools": [
@@ -2433,9 +2471,24 @@
           0.2
         ]
       },
-      "child_model_options": {
-        "temperature": 0.2
-      }
+      "subagent_definitions": [
+        {
+          "name": "reviewer",
+          "description": "Review source evidence",
+          "instructions": "Review the source evidence.",
+          "model": {
+            "provider": "openai_chat",
+            "name": "child-test-model",
+            "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+            "api_key": "conformance-test-key",
+            "temperature": 0.2
+          },
+          "tools": [
+            "echo"
+          ],
+          "return_direct": true
+        }
+      ]
     },
     {
       "id": "source_register_reference_passthrough_host_tool",
@@ -2541,7 +2594,6 @@
         "unrelated_notes": "private unrelated notes"
       },
       "expected": {
-        "request_temperature": 0.7,
         "request_temperatures": [
           0.7,
           0.7,
@@ -2577,7 +2629,37 @@
           "invoice_data",
           "unrelated_notes"
         ]
-      }
+      },
+      "subagent_definitions": [
+        {
+          "name": "reviewer",
+          "description": "Review source evidence",
+          "instructions": "Review source evidence.",
+          "model": {
+            "provider": "openai_chat",
+            "name": "child-test-model",
+            "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+            "api_key": "conformance-test-key"
+          },
+          "tools": [],
+          "return_direct": true,
+          "subagents": [
+            {
+              "name": "verifier",
+              "description": "Verify invoice records",
+              "instructions": "Verify invoice records.",
+              "model": {
+                "provider": "openai_chat",
+                "name": "grandchild-test-model",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "tools": [],
+              "return_direct": true
+            }
+          ]
+        }
+      ]
     },
     {
       "id": "portable_subagent_depth_and_reference_inheritance",
@@ -2592,10 +2674,7 @@
         "invoice_data": "invoice total = 42",
         "unrelated_notes": "private unrelated notes"
       },
-      "reviewer_max_depth": 2,
-      "verifier_pass_by_reference": false,
       "expected": {
-        "request_temperature": 0.7,
         "request_temperatures": [
           0.7,
           0.7,
@@ -2627,7 +2706,54 @@
           "invoice_data",
           "unrelated_notes"
         ]
-      }
+      },
+      "subagent_definitions": [
+        {
+          "name": "reviewer",
+          "description": "Review source evidence",
+          "instructions": "Review source evidence.",
+          "model": {
+            "provider": "openai_chat",
+            "name": "child-test-model",
+            "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+            "api_key": "conformance-test-key"
+          },
+          "tools": [],
+          "return_direct": true,
+          "subagents": [
+            {
+              "name": "verifier",
+              "description": "Verify invoice records",
+              "instructions": "Verify invoice records.",
+              "model": {
+                "provider": "openai_chat",
+                "name": "grandchild-test-model",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "tools": [],
+              "return_direct": true,
+              "pass_by_reference": false,
+              "subagents": [
+                {
+                  "name": "auditor",
+                  "description": "Audit invoice records",
+                  "instructions": "Audit invoice records.",
+                  "model": {
+                    "provider": "openai_chat",
+                    "name": "auditor-test-model",
+                    "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                    "api_key": "conformance-test-key"
+                  },
+                  "tools": [],
+                  "return_direct": true
+                }
+              ]
+            }
+          ],
+          "max_depth": 2
+        }
+      ]
     },
     {
       "id": "event_bus_subscription_and_poll",
@@ -3198,7 +3324,6 @@
       "root_model": "gpt-4.1",
       "temperature": null,
       "expected": {
-        "request_temperature": 0.7,
         "request_temperatures": [
           null
         ],
@@ -3297,7 +3422,6 @@
       "root_model": "gemini-2.5-flash",
       "temperature": null,
       "expected": {
-        "request_temperature": 0.7,
         "content": "ok",
         "model_calls": 1,
         "prompt_tokens": 3,
@@ -3326,7 +3450,6 @@
       "root_model": "gpt-4.1",
       "temperature": null,
       "expected": {
-        "request_temperature": 0.7,
         "request_temperatures": [
           null,
           null
@@ -3374,7 +3497,6 @@
       "root_model": "claude-3-5-sonnet",
       "temperature": null,
       "expected": {
-        "request_temperature": 0.7,
         "request_temperatures": [
           0.7,
           0.7
@@ -3426,7 +3548,6 @@
       "root_model": "gemini-2.5-flash",
       "temperature": null,
       "expected": {
-        "request_temperature": 0.7,
         "request_temperatures": [
           null,
           null
@@ -3493,7 +3614,6 @@
         }
       },
       "expected": {
-        "request_temperature": 0.7,
         "request_temperatures": [
           null
         ],
@@ -3549,7 +3669,6 @@
         }
       ],
       "expected": {
-        "request_temperature": 0.7,
         "request_temperatures": [
           0.7,
           0.7
@@ -3675,7 +3794,6 @@
         }
       ],
       "expected": {
-        "request_temperature": 0.7,
         "request_temperatures": [
           0.7,
           0.7
@@ -4242,7 +4360,6 @@
       "temperature": null,
       "max_turns": 2,
       "expected": {
-        "request_temperature": 0.7,
         "request_temperatures": [
           0.7,
           0.0
@@ -4254,7 +4371,22 @@
           "child-test-model"
         ],
         "subagent_prompt": "Review the source evidence."
-      }
+      },
+      "subagent_definitions": [
+        {
+          "name": "reviewer",
+          "description": "Review source evidence",
+          "instructions": "Review the source evidence.",
+          "model": {
+            "provider": "openai_chat",
+            "name": "child-test-model",
+            "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+            "api_key": "conformance-test-key"
+          },
+          "tools": [],
+          "return_direct": true
+        }
+      ]
     },
     {
       "id": "workflow_subagent_portable_operation_matrix",
@@ -4342,7 +4474,6 @@
       ],
       "expected": {
         "model_calls": 1,
-        "request_temperature": null,
         "request_temperatures": [
           null
         ],
@@ -4466,7 +4597,6 @@
       "model": "claude-3-5-sonnet-conformance",
       "expected": {
         "model_calls": 1,
-        "request_temperature": 0.0,
         "request_temperatures": [
           0.0
         ],
@@ -4594,7 +4724,6 @@
       "model": "claude-3-5-sonnet-conformance",
       "expected": {
         "model_calls": 1,
-        "request_temperature": 0.0,
         "request_temperatures": [
           0.0
         ],
@@ -4722,7 +4851,6 @@
       "model": "gemini-2.0-flash-conformance",
       "expected": {
         "model_calls": 1,
-        "request_temperature": null,
         "request_temperatures": [
           null
         ],
@@ -4840,7 +4968,6 @@
       "model": "jev-latest-conformance",
       "expected": {
         "model_calls": 1,
-        "request_temperature": null,
         "request_temperatures": [
           null
         ],
@@ -4942,7 +5069,6 @@
       "model": "jev-latest-conformance",
       "expected": {
         "model_calls": 1,
-        "request_temperature": null,
         "request_temperatures": [
           null
         ],
@@ -5045,7 +5171,6 @@
       "retry_failures": 3,
       "expected": {
         "model_calls": 4,
-        "request_temperature": null,
         "request_temperatures": [
           null,
           null,
@@ -5330,7 +5455,6 @@
       "retry_failures": 1,
       "expected": {
         "model_calls": 2,
-        "request_temperature": null,
         "request_temperatures": [
           null,
           null
@@ -5509,7 +5633,6 @@
       "retry_failures": 1,
       "expected": {
         "model_calls": 1,
-        "request_temperature": null,
         "request_temperatures": [
           null
         ],
@@ -5612,7 +5735,6 @@
       "response_delay_seconds": 0.25,
       "expected": {
         "model_calls": 1,
-        "request_temperature": null,
         "request_temperatures": [
           null
         ],
@@ -5687,7 +5809,6 @@
       "expected": {
         "content": "primary answer",
         "model_calls": 2,
-        "request_temperature": 0.7,
         "request_temperatures": [
           0.0,
           0.7
@@ -10249,7 +10370,8 @@
               "hooks": []
             }
           },
-          "expect_error": true
+          "expect_error": true,
+          "raw": true
         },
         {
           "key": "delegation_depth_exceeded",
@@ -17392,19 +17514,24 @@
         "operation_sequence_results": {
           "configure": {},
           "node_start": {
-            "index": 0
+            "index": 0,
+            "handler": "plan"
           },
           "node_a": {
-            "index": 1
+            "index": 1,
+            "handler": "work_a"
           },
           "node_b": {
-            "index": 2
+            "index": 2,
+            "handler": "work_b"
           },
           "node_merge": {
-            "index": 3
+            "index": 3,
+            "handler": "merge"
           },
           "node_done": {
-            "index": 4
+            "index": 4,
+            "handler": "finish"
           },
           "condition": {
             "condition": {
@@ -19053,6 +19180,111 @@
       }
     },
     {
+      "id": "wasi_module_bytes_reach_rust",
+      "agent_definition": {},
+      "kind": "wasi_module_bytes",
+      "temperature": null,
+      "description": "Run a minimal WASI module through Sandbox.run_wasi_module using bytes decoded from module_hex. Observe the exit code, timeout and truncation flags, and hexadecimal stdout and stderr.",
+      "module_hex": "0061736d0100000001040160000003020100070a01065f737461727400000a040102000b",
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "wasi_module_bytes_results": {
+          "exit_code": 0,
+          "timed_out": false,
+          "output_truncated": false,
+          "stdout_hex": "",
+          "stderr_hex": ""
+        }
+      }
+    },
+    {
+      "id": "agent_run_options_reach_rust",
+      "kind": "agent_run_options",
+      "temperature": null,
+      "description": "Every per-run option given to Agent.run(prompt, options) reaches Rust. The case's `run_options` are passed as the typed options of one run of an Agent named `assistant` whose model is a host model (the first request answers with a call of the tool `echo` with {\"value\": \"approved\"}, a request that holds a tool message answers `done`), with one tool `echo` (description `Execute an approved action.`, parameters `value: string`, requires_approval) that records its `value` and returns it, and persistence at a fresh temporary SQLite file. Results: the run's content, the tool calls (approved_actions let the tool run: without them the run stops for approval), the provider's non-system messages (`history` precedes the prompt), the response's trace_id (from `trace_id` / `trace_context`) and, for a second run on a fresh persistence with `resume_checkpoint` true added, whether Rust refused it because the run has no checkpoint to resume (`checkpoint_run_id` and `resume_checkpoint` arrived).",
+      "user_prompt": "hello",
+      "run_options": {
+        "approved_actions": [
+          {
+            "name": "echo",
+            "arguments": {
+              "value": "approved"
+            }
+          }
+        ],
+        "history": [
+          {
+            "role": "user",
+            "content": "earlier"
+          },
+          {
+            "role": "assistant",
+            "content": "reply"
+          }
+        ],
+        "trace_id": "tr_0123456789abcdef0123456789abcdef",
+        "trace_context": {
+          "traceparent": "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01"
+        },
+        "checkpoint_run_id": "run-options-1"
+      },
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "agent_run_options_results": {
+          "content": "done",
+          "tool_calls": 1,
+          "tool_arguments": [
+            "approved"
+          ],
+          "provider_messages": [
+            "user:earlier",
+            "assistant:reply",
+            "user:hello"
+          ],
+          "trace_id": "0123456789abcdef0123456789abcdef",
+          "resume_without_checkpoint_rejected": true
+        }
+      }
+    },
+    {
+      "id": "fleet_drain_completes_jobs_and_process_exits",
+      "kind": "fleet_drains_to_completed",
+      "temperature": null,
+      "description": "A Fleet of one subagent (`researcher`, whose function answers `Notes on <prompt>`) launches one job with the prompt `Rust FFI`; `drain()` returns idle with nothing running and `list()` shows the job `completed` with its result, and the same through the asynchronous forms on a second Fleet. The runner process then exits normally (a job that stays running or a wait that never returns fails the case by timeout).",
+      "user_prompt": "Rust FFI",
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "fleet_drains_to_completed_results": {
+          "blocking": {
+            "idle": true,
+            "running": 0,
+            "statuses": [
+              "completed"
+            ],
+            "results": [
+              "Notes on Rust FFI"
+            ]
+          },
+          "asynchronous": {
+            "idle": true,
+            "running": 0,
+            "statuses": [
+              "completed"
+            ],
+            "results": [
+              "Notes on Rust FFI"
+            ]
+          }
+        }
+      }
+    },
+    {
       "id": "agent_stream_uses_definition",
       "kind": "agent_stream_definition",
       "temperature": null,
@@ -20213,6 +20445,143 @@
         "request_temperature": 0.7,
         "content": "ok",
         "model_calls": 1
+      }
+    },
+    {
+      "id": "extra_member_on_a_send_type_reaches_the_request",
+      "kind": "basic",
+      "temperature": null,
+      "description": "A caller-built (send) request type carries `extra`, a map of members the type does not declare; every SDK sends it as given (it does not merge it) and Rust writes it beside the known members before the request is checked: the call succeeds, and the same extra key naming a member the call already has is refused (the next case), which shows the extra key was folded into the request.",
+      "operation_sequence": [
+        {
+          "key": "pad",
+          "operation": "scratchpad.create",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "set_with_extra",
+          "operation": "scratchpad.set",
+          "payload": {
+            "handle": "$ref:pad.handle",
+            "key": "k",
+            "value": 1,
+            "extra": {
+              "vendor_flag": true
+            }
+          }
+        },
+        {
+          "key": "value",
+          "operation": "scratchpad.get",
+          "payload": {
+            "handle": "$ref:pad.handle",
+            "key": "k"
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "set_with_extra": {
+            "stored": true
+          },
+          "value": {
+            "exists": true,
+            "value": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "extra_member_colliding_with_a_member_is_invalid_argument",
+      "kind": "basic",
+      "temperature": null,
+      "description": "An `extra` key that is already a member of the request (declared by the schema or present in the call) is refused by Rust as invalid_argument, and the message names the key and the request path.",
+      "operation_sequence": [
+        {
+          "key": "pad",
+          "operation": "scratchpad.create",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "collides",
+          "operation": "scratchpad.set",
+          "payload": {
+            "handle": "$ref:pad.handle",
+            "key": "k",
+            "value": 1,
+            "extra": {
+              "value": 2
+            }
+          },
+          "expect_error": true
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "collides": {
+            "code": "invalid_argument",
+            "error": "scratchpad.set extra member 'value' collides with the member 'value' of request",
+            "error_type": "InvalidArgument"
+          }
+        }
+      }
+    },
+    {
+      "id": "extra_that_is_not_an_object_is_invalid_argument",
+      "kind": "basic",
+      "temperature": null,
+      "description": "`extra` must be an object: any other JSON value is refused by Rust as invalid_argument naming the path (`extra: null` is the same as no extra).",
+      "operation_sequence": [
+        {
+          "key": "pad",
+          "operation": "scratchpad.create",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "not_object",
+          "operation": "scratchpad.set",
+          "payload": {
+            "handle": "$ref:pad.handle",
+            "key": "k",
+            "value": 1,
+            "extra": 3
+          },
+          "expect_error": true
+        },
+        {
+          "key": "null_extra",
+          "operation": "scratchpad.set",
+          "payload": {
+            "handle": "$ref:pad.handle",
+            "key": "k",
+            "value": 1,
+            "extra": null
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "not_object": {
+            "code": "invalid_argument",
+            "error": "scratchpad.set request.extra must be an object",
+            "error_type": "InvalidArgument"
+          },
+          "null_extra": {
+            "stored": true
+          }
+        }
       }
     }
   ]

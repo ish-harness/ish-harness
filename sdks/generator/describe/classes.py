@@ -102,6 +102,13 @@ class ClassBuilder:
     # ---- results ----
     def result_of(self, response: str | None, m: dict) -> dict:
         returns = m.get("returns")
+        if m.get("result_member"):
+            # the method answers one member of a multi-member response (Graph.add_node -> the node's `index`); the other members stay internal
+            f = self.field(response, m["result_member"])
+            if f is None:
+                self.err(f"{m['name']}: result_member {m['result_member']!r} is not a response member of {response}")
+            else:
+                return {"kind": "bare", "field": f["key"], "name": f["name"], "type": f["type"], "nullable": f["nullable"] or not f["required"]}
         if returns:
             r = {"kind": "object", "class": returns["class"]}
             if returns.get("field"):
@@ -124,7 +131,7 @@ class ClassBuilder:
         if fn.get("stored_name_member"):
             p["stored"] = True  # kept on the object (Graph), registered when the graph runs or is validated; never sent, no registered_handlers here
             register_field = None
-        for k in ("signature", "handler", "reserved", "stored_name_member", "request_member"):
+        for k in ("signature", "handler", "reserved", "stored_name_member", "stored_under_response_member", "request_member", "registers"):
             if k in fn:
                 p[k] = fn[k]
         if fn["kind"] == "tools":
@@ -133,6 +140,10 @@ class ClassBuilder:
             p["item"] = "Subagent"
         if register_field:
             p["register_field"] = register_field
+            if fn["name"] == "fallback" and fn["kind"] == "function":
+                # A fallback handler serves every name the call's own functions do not, so Rust is told no registered names when one is given:
+                # the registered_field member is OMITTED from the request then (never an empty list). Emitters read this flag, not the name.
+                p["register_omitted_when_given"] = True
         return p
 
     def derive_method(self, cls_name: str, c: dict, m: dict, owner_kind: str | None, carried: list[str], internal: bool) -> dict:
@@ -362,7 +373,7 @@ class ClassBuilder:
         # A read-only property named like a member would clash (a field and a method of one name in Go, C# and Java): the member
         # already carries the value the caller set, so the property is not emitted.
         member_names = {m["name"] for m in members}
-        entry["shadowed_properties"] = [{"name": p["name"], "field": p["field"]} for p in properties if p["name"] in member_names]
+        entry["shadowed_properties"] = [dict(p) for p in properties if p["name"] in member_names]
         properties = [p for p in properties if p["name"] not in member_names]
         entry["properties"] = properties
         entry["internal_properties"] = internal_properties
@@ -452,10 +463,16 @@ class ClassBuilder:
         spec = self.runtime["agent"]["members"]
         replaced = {w for h in spec for w in h.get("replaces", [])}
         by_name = {h["name"]: h for h in spec}
-        lead = ["name", "model", "model_config", "instructions", "tools", "subagents", "workflows"]
+        lead = ["name", "model", "model_config", "instructions", "tools", "subagents", "subagent_definitions", "workflows"]
+        # A native (Rust-run) request member whose public name the host member of the same wire-free name would take: runtime.json agent.renamed_members
+        # (`subagents` -> `subagent_definitions`: the request's `subagents` array of SubagentDefinition, beside the host `subagents` of Subagent values).
+        renamed = self.runtime["agent"].get("renamed_members", {})
         members: dict[str, dict] = {}
         for f in self.fields(struct):
             if f["key"] in per_run or f["key"] in replaced and f["name"] not in by_name:
+                continue
+            if f["key"] in renamed:
+                members[renamed[f["key"]]] = dict(self.member(f, positional=False, required=False), name=renamed[f["key"]])
                 continue
             if f["name"] in by_name:
                 continue

@@ -13,7 +13,10 @@ The lookup, in this order; the first step that yields a path decides:
    (a Go build embeds the file of its platform's module, and the copy is extracted like the jar's);
 3. the platform file name (libish_core.so, libish_core.dylib or ish_core.dll), resolved by the system loader.
 
-A path that is not an existing regular file in step 1 is `library_not_found`. The loader's other failures are
+A path that is not an existing regular file in step 1 is `library_not_found`. A NUL byte in the configured path (before or after trimming, in any
+step that handles a path) is the catalogue's `nul_byte`: the loader refuses it before it asks the operating system, whose own text differs per
+platform. Rust links the core in process and has no loader, so no library path exists there; its `nul_byte` is the one of the call boundary (a
+string that cannot become a C string), not of the lookup. The loader's other failures are
 `library_load_failed` (the system loader refused the file), `library_symbol_missing` (an entry point is absent),
 `library_abi_mismatch` (Rust's own answer to ish_ffi_abi_check, passed through ish_ffi_envelope_normalize like every answer;
 a NULL answer is `native_null`). `library_already_loaded` is gone: the library is loaded once, on first use, and nothing a caller
@@ -50,7 +53,7 @@ SDKS = tuple(PACKAGE_ROOT)
 # The ONE generated file of each SDK that holds the lookup (Rust links the core in process and has none). check_glue.py lets only this file
 # touch the file system, and only for the capabilities in LOADER_CAPABILITIES; every other source of every SDK may not.
 LOADER_FILES = {
-    "python": "sdks/python/src/ish/_kernel.py",
+    "python": "sdks/python/src/ish/_loader.py",
     "typescript": "sdks/typescript/src/native.ts",
     "go": "sdks/go/internal/native/loader.go",
     "csharp": "sdks/csharp/native/Native.g.cs",
@@ -60,6 +63,7 @@ LOADER_FILES = {
 # entry, an embedded file) to a content-addressed file, because the system loader cannot open either.
 LOADER_CAPABILITIES = {"python": ("lookup",), "typescript": ("lookup",), "go": ("lookup", "extract"), "csharp": ("lookup",), "java": ("lookup", "extract")}
 FAILURES = {
+    "nul_byte": "a path or string handed to the native side contains a NUL byte (the lookup refuses it before the operating system sees it)",
     "library_not_found": "step 1 named a path that is not an existing regular file (details: path)",
     "library_load_failed": "the system loader refused the file (details: path; the operating system's own text is the cause)",
     "library_symbol_missing": "the library lacks an entry point (details: symbol)",
@@ -68,13 +72,15 @@ FAILURES = {
 }
 # The lookup tests: (name, configured, outcome), `configured` being the value of ISH_NATIVE_LIBRARY (None: unset). `{file}` is an
 # existing regular file, `{directory}` an existing directory, `{missing}` a path that does not exist. An outcome is `path:<text>` (that
-# path), `not_found:<text>` (library_not_found with that `path` detail) or `platform` (the bundled copy or the platform file name: the
+# path), `not_found:<text>` (library_not_found with that `path` detail), `nul_byte` (the catalogue's nul_byte) or `platform` (the bundled copy or the platform file name: the
 # file name of this platform).
 CASES = [
     ("environment_file", "{file}", "path:{file}"),
     ("environment_file_is_trimmed", "  {file}  ", "path:{file}"),
     ("environment_missing", "{missing}", "not_found:{missing}"),
     ("environment_directory", "{directory}", "not_found:{directory}"),
+    ("environment_nul_byte", "a\x00b", "nul_byte"),
+    ("environment_nul_byte_in_blank", "  \x00", "nul_byte"),
     ("blank_environment_falls_through", "  ", "platform"),
     ("nothing_given_falls_through", None, "platform"),
 ]

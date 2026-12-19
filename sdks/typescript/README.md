@@ -33,8 +33,8 @@ The model is a `provider:model` string. An agent does not remember the conversat
 ```typescript
 import { Agent, AsyncTool } from "ish-harness";
 
-const lookupPrice = async (args: Record<string, unknown>) => ({ item: args.item, price: 240.0 });
-const price = new AsyncTool("lookup_price", "Look up an item's list price.", "item: string", lookupPrice, { read_only: true });
+const lookupPrice = async (args: Record<string, unknown>) => ({ name: args.name, price: 240.0 });
+const price = new AsyncTool("lookup_price", "Look up a product's list price.", "name: string", lookupPrice, { read_only: true });
 const agent = new Agent({ model: "openai:gpt-4o", tools: [price] });
 
 console.log((await agent.runAsync("What is 15% off the lamp?")).content);

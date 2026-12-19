@@ -58,21 +58,20 @@ class Emitter(TypesMixin, ClassesMixin):
                 body = (f"    _details_type: ClassVar[type | None] = {c}Details\n"
                         f"    _details_keys: ClassVar[dict[str, str]] = {{{', '.join(keys)}}}\n"
                         "\n"
-                        f"    def __init__(self, message: str, details: {c}Details | None = None) -> None:\n"
+                        f"    def __init__(self, message: str, details: {c}Details) -> None:\n"
                         f"        IshError.__init__(self, message, {codes[0]!r}, self._wire_details(details))\n\n"
                         + f"    @property\n    def details(self) -> {c}Details:\n        \"\"\"The details members of this error, as Rust reads them from what it sent.\"\"\"\n        return self._typed_details()\n")
             else:
-                body = f"    def __init__(self, message: str) -> None:\n        IshError.__init__(self, message, {codes[0]!r})\n"
+                body = f"    def __init__(self, message: str) -> None:\n        IshError.__init__(self, message, {codes[0]!r}, {{}})\n"
             blocks.append(f"\n\nclass {cls}(IshError):\n{docstring(v['doc'] or f'An {c} error.', '    ')}\n    _type: ClassVar[str] = {c!r}\n    _codes: ClassVar[tuple[str, ...]] = {codes!r}\n\n{body}")
             for code in codes:
                 table.append(f"    {json.dumps(code)}: {cls},\n")
         for code, cls in e["codes"].items():
             if f"    {json.dumps(code)}: " not in "".join(table):
                 raise SystemExit(f"python emitter: code {code} has no class")
-        host = "".join(f"    {json.dumps(code)}: {json.dumps(v['message'])},\n" for code, v in e["host"].items())
         named = sorted({x["x-ish-type"] for v in e["classes"].values() for x in (v["details"] or {}).values() if x.get("x-ish-type")})
         imports = f"\nif TYPE_CHECKING:\n    from .types import {', '.join(named)}\n\n" if named else ""
-        return (BANNER + "# ruff: noqa\n" + self.errors_head().replace("\nclass IshError", imports + "\nclass IshError", 1) + "".join(blocks) + "\n\n_CLASSES = {\n" + "".join(table) + "}\n\n_HOST_MESSAGES = {\n" + host + "}\n"
+        return (BANNER + "# ruff: noqa\n" + self.errors_head().replace("\nclass IshError", imports + "\nclass IshError", 1) + "".join(blocks) + "\n\n_CLASSES = {\n" + "".join(table) + "}\n"
                 + self.errors_tail())
 
     def errors_head(self) -> str:
@@ -96,11 +95,11 @@ class IshError(Exception):
     _details_type: ClassVar[type | None] = None
     _details_keys: ClassVar[dict[str, str]] = {}
 
-    def __init__(self, message: str, code: str | None = None, details: dict[str, Any] | None = None, cause: BaseException | None = None) -> None:
+    def __init__(self, message: str, code: str | None, details: dict[str, Any], cause: BaseException | None = None) -> None:
         super().__init__(message)
         self.message = message
         self.code = code
-        self._raw_details = details if details is not None else {}
+        self._raw_details = details
         self.cause = cause
         self.__cause__ = cause
 
@@ -125,6 +124,8 @@ class IshError(Exception):
         try:
             kind = _CLASSES[code]
         except KeyError:
+            from ._kernel import _host_error
+
             raise _host_error("envelope_malformed") from None
         error: IshError = Exception.__new__(kind)
         IshError.__init__(error, envelope["error"], code, envelope["details"], cause)
@@ -147,14 +148,6 @@ class IshError(Exception):
 
     def errors_tail(self) -> str:
         return '''
-
-def _host_error(code: str, details: dict[str, Any] | None = None, cause: BaseException | None = None) -> IshError:
-    """The error of a failure the SDK raises itself (error-codes.json host_codes): the catalogue's message with its details filled in; the host library's own text is only the cause."""
-    message = _HOST_MESSAGES[code]
-    if details is not None:
-        for name, value in details.items():
-            message = message.replace("{" + name + "}", str(value))
-    return IshError._from_envelope({"error": message, "code": code, "details": {} if details is None else details}, cause)
 '''
 
     # ---- handlers ----
@@ -270,11 +263,15 @@ def kernel_py(description: dict) -> str:
         bodies.append("\n".join(body).strip("\n"))
     plain = sorted(imports.pop("", set()))
     froms = [f"from {m} import {', '.join(sorted(n))}" for m, n in sorted(imports.items())]
-    header = "\n".join(plain + froms + ["", "from . import _ops", "from . import _internal as wire_internal", "from . import types as wire_types", "from .errors import IshError, _host_error"])
+    header = "\n".join(plain + froms + ["", "from . import _ops", "from . import _internal as wire_internal",
+                          "from ._loader import ABI_MAJOR, ABI_MINOR, ENV, EVENT, FILES, NOTIFY, _system, bundled_relative, loaded, locate",
+                          "from ._loader import load_native as _load", "from . import types as wire_types", "from .errors import IshError"])
     return BANNER + KERNEL_HEAD + "from __future__ import annotations\n\n" + header + "\n\n\n" + "\n\n\n".join(bodies) + "\n"
 
 
 def _render_files(description: dict) -> dict[str, str]:
+    from python_native import loader_py
+
     e = Emitter(description)
     modules = {
         "errors.py": with_all(e.errors_py()),
@@ -284,7 +281,7 @@ def _render_files(description: dict) -> dict[str, str]:
         "values.py": with_all(e.values_py()),
         "streams.py": with_all(BANNER + "# ruff: noqa\n" + (HERE / "python" / "streams.py.txt").read_text(encoding="utf-8")),
     }
-    return {"__init__.py": e.init_py(e.top_level()), "_ops.py": e.ops_py(), "_kernel.py": kernel_py(description), "_operations.py": e.operations_py(), **modules}
+    return {"__init__.py": e.init_py(e.top_level()), "_ops.py": e.ops_py(), "_loader.py": loader_py(description), "_kernel.py": kernel_py(description), "_operations.py": e.operations_py(), **modules}
 
 
 def render_files(description: dict) -> dict[str, str]:

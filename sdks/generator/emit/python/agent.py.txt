@@ -70,38 +70,88 @@ def item_route(item: Any) -> Route:
     return function_route("tool", item.function, is_async_function(item))
 
 
+def present(mapping: Mapping[str, Any]) -> dict[str, Any]:
+    """The members of a mapping that are set (an unset member is absent from the request; 0, False and empty are values)."""
+    return {key: value for key, value in mapping.items() if value is not None}
+
+
+def agent_wire(agent: Any) -> dict[str, Any]:
+    return {key: wire_value(getattr(agent, name)) for name, key in type(agent)._WIRE if getattr(agent, name) is not None}
+
+
+def layered_request(agent: Any, prompt: str, overrides: Mapping[str, object]) -> dict[str, Any]:
+    """Rust's layering of the agent's members, the per-run overrides and the prompt (`agent.request.layer`)."""
+    wire_names = dict(type(agent)._OPTIONS)  # a run option that is no Agent member (history, approved_actions, ...) is sent too
+    reject_unknown(overrides, tuple(wire_names))
+    over = wire_members({name: value for name, value in overrides.items() if name in wire_names}, wire_names)
+    return native_call(_ops.AGENT_REQUEST_LAYER, encode({"layers": [agent_wire(agent), over, {"user_prompt": prompt}]}))["request"]
+
+
+def fact_fields(fields: list[dict[str, Any]], members: dict[str, Any]) -> list[dict[str, Any]]:
+    return [field for field in fields if field.get("fact") and members[field["name"]] is not None]
+
+
+def served_primitives(fields: list[dict[str, Any]], members: dict[str, Any]) -> list[tuple[dict[str, Any], Any]]:
+    return [(primitive_of(field["fact"], item), item) for field in fact_fields(fields, members) for item in members[field["name"]]]
+
+
+def model_arguments(members: dict[str, Any]) -> list[dict[str, Any]]:
+    return [{"field": provider, "host_provider": True} for name, provider in MODEL_PROVIDERS.items() if members.get(name) is not None]
+
+
+def hook_names(hooks: Mapping[str, Any] | None) -> list[str] | None:
+    return None if hooks is None else list(hooks)
+
+
+def host_facts(layered: dict[str, Any], members: dict[str, Any], primitives: list[tuple[dict[str, Any], Any]]) -> dict[str, Any]:
+    """The facts only the host knows: its primitives, its model providers, its persistence hooks."""
+    return present({"primitives": [primitive for primitive, _ in primitives], "model_arguments": model_arguments(members),
+                    "persistence_hooks": hook_names(members["persistence_hooks"]), "model_provider_options": layered.get("model_config")})
+
+
+def plain_count(fields: list[dict[str, Any]], members: dict[str, Any]) -> int:
+    """How many of the primitives are tools and workflows (the rest are subagents, which are served by name)."""
+    return sum(len(members[field["name"]]) for field in fact_fields(fields, members) if field.get("callback") is None)
+
+
+def named_routes(order: list[str], items: list[Any], indexes: range) -> dict[str, Route]:
+    return {order[i]: item_route(items[i]) for i in indexes}
+
+
+def hook_routes(hooks: Mapping[str, Any] | None) -> dict[str, Route] | None:
+    return None if hooks is None else {name: function_route("tool", hook, is_async_function(hook)) for name, hook in hooks.items()}
+
+
+def primitive_routes(fields: list[dict[str, Any]], members: dict[str, Any], primitives: list[tuple[dict[str, Any], Any]], order: list[str]) -> dict[str, Route]:
+    served = [item for _, item in primitives]
+    count = plain_count(fields, members)
+    routes = named_routes(order, served, range(count))
+    routes["__ish_host_subagent"] = selected_routes(named_routes(order, served, range(count, len(served))), "subagent_name", "subagent")
+    routes["__ish_host_persistence"] = selected_routes(hook_routes(members["persistence_hooks"]), "hook", "host_persistence")
+    return routes
+
+
+def callback_fields(fields: list[dict[str, Any]], members: dict[str, Any]) -> list[dict[str, Any]]:
+    return [field for field in fields if field.get("mask") and members[field["name"]] is not None]
+
+
+def is_async_member(field: dict[str, Any], function: Any) -> bool:
+    return field["name"].startswith("async_") or is_async_function(function)
+
+
+def callback_routes(fields: list[dict[str, Any]], members: dict[str, Any]) -> dict[str, Route]:
+    return {field["callback"]: function_route(field["signature"], members[field["name"]], is_async_member(field, members[field["name"]])) for field in callback_fields(fields, members)}
+
+
 def compose_agent(agent: Any, prompt: str, overrides: Mapping[str, object], fields: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Route], int]:
     """Rust's composed request and the table of host functions it names: the members and overrides layered by Rust, then composed from the facts."""
     members = {field["name"]: effective_member(agent, overrides, field["name"]) for field in fields}
-    primitives = [(primitive_of(field["fact"], item), item) for field in fields if field.get("fact") and members[field["name"]] is not None for item in members[field["name"]]]
-    hooks = members["persistence_hooks"]
-    models = [{"field": provider, "host_provider": True} for name, provider in MODEL_PROVIDERS.items() if members.get(name) is not None]
-    wire_names = dict(type(agent)._WIRE)
-    base = {key: wire_value(getattr(agent, name)) for name, key in type(agent)._WIRE if getattr(agent, name) is not None}
-    over = wire_members({name: value for name, value in overrides.items() if name in wire_names}, wire_names)
-    layered_request = native_call(_ops.AGENT_REQUEST_LAYER, encode({"layers": [base, over, {"user_prompt": prompt}]}))["request"]
-    host = {"primitives": [primitive for primitive, _ in primitives], "model_arguments": models}
-    if hooks is not None:
-        host["persistence_hooks"] = list(hooks)
-    config = layered_request.get("model_config")
-    if config is not None:
-        host["model_provider_options"] = config
-    composed = native_call(_ops.AGENT_REQUEST_COMPOSE, encode({"request": layered_request, "host": {key: value for key, value in host.items() if value}}))
-    order = composed["primitive_order"]
-    routes: dict[str, Route] = {}
-    served = [item for _, item in primitives]
-    count = sum(len(members[field["name"]]) for field in fields if field.get("fact") and field.get("callback") is None and members[field["name"]] is not None)
-    routes.update({order[i]: item_route(served[i]) for i in range(count)})
-    subagents = {order[i]: item_route(served[i]) for i in range(count, len(served))}
-    routes["__ish_host_subagent"] = selected_routes(subagents, "subagent_name", "subagent")
-    routes["__ish_host_persistence"] = selected_routes(None if hooks is None else {name: function_route("tool", hook, is_async_function(hook)) for name, hook in hooks.items()}, "hook", "host_persistence")
-    mask = 0
-    for field in fields:
-        function = members[field["name"]]
-        if field.get("mask") and function is not None:
-            routes[field["callback"]] = function_route(field["signature"], function, field["name"].startswith("async_") or is_async_function(function))
-            mask += field["mask"]
-    return composed["request"], routes, mask
+    primitives = served_primitives(fields, members)
+    layered = layered_request(agent, prompt, overrides)
+    composed = native_call(_ops.AGENT_REQUEST_COMPOSE, encode({"request": layered, "host": host_facts(layered, members, primitives)}))
+    routes = primitive_routes(fields, members, primitives, composed["primitive_order"])
+    routes.update(callback_routes(fields, members))  # disjoint: reserved-names
+    return composed["request"], routes, sum(field["mask"] for field in callback_fields(fields, members))
 
 
 MODEL_PROVIDERS = {"model_handler": "model_provider", "async_model_handler": "model_provider", "draft_model_handler": "draft_model_provider"}
@@ -137,8 +187,7 @@ def stream_agent(agent: Any, prompt: str, overrides: Mapping[str, object], cance
 
 def validate_agent(agent: Any, fields: list[dict[str, Any]]) -> None:
     """Rust's early check of the agent's own members (`agent.options.validate`)."""
-    base = {key: wire_value(getattr(agent, name)) for name, key in type(agent)._WIRE if getattr(agent, name) is not None}
-    native_call(_ops.AGENT_OPTIONS_VALIDATE, encode({"options": base}))
+    native_call(_ops.AGENT_OPTIONS_VALIDATE, encode({"options": agent_wire(agent)}))
 
 
 def run_on(agent: Any, prompt: str, overrides: Mapping[str, object], fields: list[dict[str, Any]], stop: Cancellation, loop: Any) -> Any:

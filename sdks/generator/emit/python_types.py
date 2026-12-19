@@ -35,13 +35,7 @@ def plain_key(key: str) -> bool:
 
 OPEN = '''
 class _Open:
-    """The answers that keep the members this SDK version does not know: `extra` holds them as Rust sent them, and is empty when there are none."""
-
-    @property
-    def extra(self) -> dict[str, Any]:
-        if "_extra" not in self.__dict__:
-            self.__dict__["_extra"] = {}
-        return cast(dict[str, Any], self.__dict__["_extra"])'''
+    """The answers that keep the members this SDK version does not know (hidden: they are written back as Rust sent them)."""'''
 
 
 class TypesMixin:
@@ -74,7 +68,7 @@ class TypesMixin:
 
     def is_dict_type(self, name: str) -> bool:
         """A struct or union a caller writes as a literal (a TypedDict)."""
-        return self.T[name]["kind"] in ("struct", "union") and name in self.request_reach()
+        return self.T[name]["kind"] in ("struct", "union") and name in self.request_reach() and not self.T[name].get("string_shorthand")
 
     # ---- type expressions ----
     def pty(self, t: dict, prefix: str = "") -> str:
@@ -95,8 +89,6 @@ class TypesMixin:
         prefix = "" if self.constants_class(name) or name in self.d.get("namespaces", {}).get("top", ()) else prefix
         if t["kind"] == "enum" and self.constants_class(name):
             return f"{self.literal_alias(name)} | {prefix}{name}"
-        if t["kind"] == "struct" and t.get("string_shorthand"):
-            return f"{prefix}{name} | str"
         return prefix + name
 
     def constants_class(self, name: str) -> bool:
@@ -112,8 +104,8 @@ class TypesMixin:
     # ---- the module ----
     def types_py(self, internal: bool = False) -> str:
         """`types.py`: the public types; `_internal.py` (internal=True): the types api.json marks `public: false`, never named by a public one."""
-        out = ["# ruff: noqa\nfrom __future__ import annotations\n\nfrom dataclasses import dataclass, field\n"
-               "from typing import TYPE_CHECKING, Any, Callable, ClassVar, Literal, Required, TypedDict, cast\n\n"
+        out = ["# ruff: noqa\nfrom __future__ import annotations\n\nfrom dataclasses import dataclass, field\nfrom enum import Enum\n"
+               "from typing import TYPE_CHECKING, Any, Callable, ClassVar, Literal, Required, TypedDict\n\n"
                f"if TYPE_CHECKING:\n    from ._kernel import Cancellation\n    from .facades import {self.facade_names()}\n    from .values import {self.value_names()}\n\n"
                + ("" if internal else OPEN + "\n\n\n")
                + ("from .types import *  # noqa: F403\nfrom .types import _Open  # noqa: F401\n\n\n" if internal else "\n")]
@@ -136,10 +128,10 @@ class TypesMixin:
             return f"\n\n{n} = {self.literal_alias(n)}\n"
         seen: set[str] = set()
         names = [(constant_name(v["name"], seen), v["value"]) for v in t["values"]]
-        # The class is the constants namespace; a value is the plain string, so `Literal` types it and it serialises as it is.
-        rows = "".join(f"    {name}: ClassVar[{n}]\n" for name, _ in names)
+        # The class is the constants namespace: a member is a `str` (an open string value, as in every SDK), so it serialises as it is.
+        declared = "".join(f"    {name}: ClassVar[{n}]\n" for name, _ in names)
         values = "".join(f"{n}.{name} = {n}({json.dumps(value)})\n" for name, value in names)
-        return f"\n\nclass {n}(str):\n{docstring(t['doc'] or ENUM_DOC, '    ')}\n{rows}\n\n{values}"
+        return f"\n\nclass {n}(str):\n{docstring(t['doc'] or ENUM_DOC, '    ')}\n{declared}\n\n{values}"
 
     def union_py(self, t: dict) -> str:
         n = t["name"]
@@ -167,6 +159,42 @@ class TypesMixin:
             return f"list[{h['item']}]"
         return FUNCTIONS.get(h.get("signature"), "Callable[..., Any]")
 
+    def typed_dict(self, name: str, doc: str, t: dict, members: list[tuple[str, str, dict]], private: bool = False) -> str:
+        """One TypedDict (the class form when every key is an identifier, else the functional form)."""
+        if all(plain_key(k) for k, _, _ in members):
+            lines = [f"\n\nclass {name}(TypedDict, total=False):\n", docstring(doc, "    "), "\n"]
+            for key, ty, f in members:
+                lines.append(comment(f.get("doc", ""), "    ", "#: ") + f"    {key}: {self.required(t, f, ty)}\n")
+            if not members:
+                lines.append("    pass\n")
+            return "".join(lines)
+        rows = "".join(f"    {json.dumps(key)}: {json.dumps(self.required(t, f, ty))},\n" for key, ty, f in members)
+        return f"\n\n{name} = TypedDict({json.dumps(name)}, {{\n{rows}}}, total=False)\n{name}.__doc__ = {json.dumps(' '.join(doc.split()))}\n"
+
+    EXTRA = {"name": "extra", "key": "extra", "doc": "Members this SDK version does not know: written into the request beside the known ones.", "render": "optional"}
+
+    def option_variants(self) -> dict[str, dict[frozenset, list[dict]]]:
+        """The named options of each request type a public call takes, one TypedDict per distinct member list: exactly the call's
+        `options.names` (api.json), in the order api.json lists them. Calls of one request that list different names (one takes `cases`
+        positionally, the other as an option) each get their own."""
+        if not hasattr(self, "_variants"):
+            found: dict[str, dict[frozenset, list[dict]]] = {}
+            for c in self.d["classes"].values():
+                if c.get("internal"):
+                    continue
+                creator = c.get("creator") or {}
+                if creator.get("request") and c.get("constructible", True):
+                    rows = [m for m in c["members"] if not m.get("positional")]
+                    found.setdefault(creator["request"], {}).setdefault(frozenset(m["name"] for m in rows), rows)
+                for m in c["methods"]:
+                    if m.get("request"):
+                        rows = [o for o in m["options"]["members"] if o["name"] in m["options"]["names"]]
+                        found.setdefault(m["request"], {}).setdefault(frozenset(m["options"]["names"]), rows)
+            self._variants = found
+        return self._variants
+
+    EXTRA = {"name": "extra", "key": "extra", "doc": "Members this SDK version does not know: written into the request beside the known ones.", "render": "optional"}
+
     def option_members(self) -> dict[str, list[dict]]:
         """The named options of each request type a public call takes: the optional members, nothing a call of that request takes as a
         parameter (`Unpack` of a TypedDict may not repeat a parameter's name). A request several calls share holds the union of their
@@ -184,27 +212,37 @@ class TypesMixin:
                     fixed.setdefault(creator["request"], set()).update(m["name"] for m in c["members"] if m.get("positional"))
                 for m in c["methods"]:
                     if m.get("request"):
-                        options.setdefault(m["request"], {}).update({o["name"]: o for o in m["options"]["members"]})
+                        options.setdefault(m["request"], {}).update({o["name"]: o for o in m["options"]["members"] if o["name"] in m["options"]["names"]})
                         fixed.setdefault(m["request"], set()).update(p["name"] for p in m["params"])
             self._options = {request: [o for name, o in rows.items() if name not in fixed[request]] for request, rows in options.items()}
         return self._options
 
+    EXTRA = {"name": "extra", "key": "extra", "doc": "Members this SDK version does not know: written into the request beside the known ones.", "render": "optional"}
+
     def dict_py(self, t: dict) -> str:
+        """A request type is spelled whole: every member api.json describes, and `extra` when the description says the caller may send
+        unknown members (`extra: "send"`). The named options a call unpacks are the private `_<Name>Options` (`Unpack` of a TypedDict may
+        not repeat a parameter's name, and may not demand what the object or the call supplies). A nested value is spelled with wire keys."""
         n = t["name"]
         root = t.get("root") == "request"
-        # A request root is spelled with the public member names (`context=`), a nested value with the wire keys of its literal.
-        # A request no call takes options of (every member is a parameter, a handle or carried by a class) is spelled whole.
-        fields = [f for f in (self.option_members().get(n) or t["fields"]) if not f.get("filled")] if root else [f for f in t["fields"] if not f.get("filled")]
-        members = [(f["name"] if root else f["key"], self.member_ty(f), f) for f in fields]
-        if all(plain_key(k) for k, _, _ in members):
-            lines = [f"\n\nclass {n}(TypedDict, total=False):\n", docstring(t["doc"] or f"The {n} value.", "    "), "\n"]
-            for key, ty, f in members:
-                lines.append(comment(f.get("doc", ""), "    ", "#: ") + f"    {key}: {self.required(t, f, ty)}\n")
-            if not members:
-                lines.append("    pass\n")
-            return "".join(lines)
-        rows = "".join(f"    {json.dumps(key)}: {json.dumps(self.required(t, f, ty))},\n" for key, ty, f in members)
-        return f"\n\n{n} = TypedDict({json.dumps(n)}, {{\n{rows}}}, total=False)\n{n}.__doc__ = {json.dumps(' '.join((t['doc'] or f'The {n} value.').split()))}\n"
+        extra = [(self.EXTRA["name"], "dict[str, Any]", self.EXTRA)] if t.get("extra") == "send" else []
+        whole = [(f["name"] if root else f["key"], self.member_ty(f), f) for f in t["fields"] if not f.get("filled")] + extra
+        text = self.typed_dict(n, t["doc"] or f"The {n} value.", t, whole)
+        out = text
+        for names, rows in (self.option_variants().get(n, {}) if root else {}).items():
+            rows = [f for f in rows if not f.get("filled")]
+            if rows:
+                options = [(f["name"], self.member_ty(f), f) for f in rows] + extra
+                out += self.typed_dict(self.options_name(n, names), f"The named options of the calls that take a {n}.", t, options, True)
+        return out
+
+    def options_name(self, request: str, names: Any) -> str:
+        """The private TypedDict a call unpacks for the options `names` of `request`: `_<Request>Options` for the longest list, and
+        `_<Request>Without<Members>Options` for a call that takes some of those members another way."""
+        names = frozenset(names)
+        widest = max(self.option_variants()[request], key=lambda v: (len(v), sorted(v)))
+        missing = "".join(part.capitalize() for name in sorted(widest - names) for part in name.split("_"))
+        return f"_{request}Without{missing}Options" if missing else f"_{request}Options"
 
     def required(self, t: dict, f: dict, ty: str) -> str:
         """The member as `render` says (api.json): `Required[...]` for `required`; a type Rust also sends spells `| None` on a member
@@ -217,7 +255,7 @@ class TypesMixin:
     # ---- dataclasses (answers) ----
     def record_py(self, t: dict, base: str | None, guard: dict | None = None) -> str:
         n = t["name"]
-        opens = t["open"] and not t.get("union_member")
+        opens = t.get("extra") == "keep"
         bases = ", ".join((["_Open"] if opens else []) + ([base] if base else []))
         lines = [f"\n\n@dataclass(kw_only=True)\nclass {n}{f'({bases})' if bases else ''}:\n", docstring(t["doc"] or f"The {n} value.", "    "), "\n"]
         ordered = sorted((f for f in t["fields"] if not f.get("filled")), key=lambda f: not f["required"])
@@ -233,6 +271,11 @@ class TypesMixin:
         filled = [f["key"] for f in t["fields"] if f.get("filled")]
         if filled:
             lines.append(f"    #: Members the SDK reads and fills itself (handles): never shown, never kept in `extra`.\n    _filled: ClassVar[tuple[str, ...]] = {tuple(filled)!r}\n")
-        if not t["fields"]:
+        if t.get("extra") == "send":
+            lines.append("    #: Members this SDK version does not know: Rust writes them into the request beside the known ones.\n    extra: dict[str, Any] | None = None\n")
+        elif not t["fields"]:
             lines.append("    pass\n")
+        if t.get("string_shorthand"):
+            member = t["string_shorthand"]
+            lines.append(f"\n    @classmethod\n    def from_{member}(cls, {member}: str) -> {n}:\n        \"\"\"The {n} that the string {member} stands for.\"\"\"\n        return cls({member}={member})\n")
         return "".join(lines)

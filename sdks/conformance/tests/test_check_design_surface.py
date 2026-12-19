@@ -103,7 +103,7 @@ def test_a_consistent_document_and_its_lock_are_clean_and_each_damage_is_reporte
 
 def test_every_kind_of_damage_is_reported():
     lock = lock_for(SPEC)
-    assert any("Fleet.cancel" in line for line in cds.check(SPEC, lock.replace("def Fleet.cancel(self, job_id: str)", "def Fleet.cancel(self, id: str)")))
+    assert any("Fleet.cancel" in line for line in cds.check(SPEC, lock.replace("def Fleet.cancel(self, job_id: str, /)", "def Fleet.cancel(self, id: str, /)")))
     assert any("Fleet.cancel" in line for line in cds.check(SPEC, lock.replace("def Fleet.cancel(", "def Fleet.cancel_all(")))
     assert any("must be gone" in line for line in cds.check(SPEC, lock + "\nish.client: class IshClient()"))
     assert any("must be gone" in line for line in cds.check(SPEC, lock + "\nish.facades: def AsyncDelegationFleet.handle_id(self) -> str"))
@@ -120,3 +120,34 @@ def test_lock_lines_with_decorators_async_and_defaults_are_read():
     assert ("A", "make_async") in methods and classes == {"A"}
     assert cds.params_match("x: int = 1", methods[("A", "make_async")][0].params)
     assert cds.params_match("cases", "self, cases: list[T]")
+
+
+def test_a_positional_only_marker_is_part_of_the_row():
+    """Python methods take their required members positional-only: the row's `/` must be in the lock, and a lock without it is outstanding."""
+    row = "name: str, /, *, cancellation: Cancellation | None = None, **options: Unpack[types.X]"
+    assert cds.params_match(row, "self, name: str, /, *, cancellation: Cancellation | None=None, **options: Unpack[types.X]")
+    assert not cds.params_match(row, "self, name: str, *, cancellation: Cancellation | None=None, **options: Unpack[types.X]")
+
+
+def test_every_documented_method_with_positional_members_declares_the_marker():
+    unmarked = [r.after for r in SPEC.rows if r.kind == "sig" and r.member and r.params and r.params.strip() not in ("…", "...")
+                and not r.params.lstrip().startswith("*") and "/" not in cds.split_params(r.params)
+                and not any(p.endswith("=") for p in cds.split_params(r.params))]
+    assert unmarked == [], unmarked[:5]
+
+
+def test_the_options_value_is_compared_by_its_keys_not_by_the_name_of_its_type():
+    rows = [r for r in SPEC.rows if (r.cls, r.member) == ("Sandbox", "execute") and r.kind == "sig"]
+    assert rows and "**options" in rows[0].params and "Unpack" not in rows[0].params
+    spec = cds.Spec(rows=rows, headings=[]) if hasattr(cds, "Spec") else SPEC
+    names = cds.options_names("Sandbox", "execute")
+    assert names and "timeout" in names
+    def lock(keys):
+        fields = "".join(f"ish.types: field _SandboxExecuteRequestOptions.{k}: int\n" for k in keys)
+        return ("ish.facades: class Sandbox()\n"
+                "ish.facades: def Sandbox.execute(self, command: str, /, *, cancellation: Cancellation | None=None, "
+                "**options: Unpack[types._SandboxExecuteRequestOptions]) -> str\n" + fields)
+    assert cds.check(spec, lock(names)) == []
+    wrong = cds.check(spec, lock([n for n in names if n != "timeout"]))
+    assert any("missing ['timeout']" in line for line in wrong), wrong
+    assert any("extra ['bogus']" in line for line in cds.check(spec, lock([*names, "bogus"])))

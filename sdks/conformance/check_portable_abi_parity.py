@@ -57,18 +57,24 @@ CALLABLE_NODES = {
     "rust": {"function_item"},
 }
 # The generated native call of each SDK (the one place an operation name is handed to the kernel).
+# The 0.2.0 bridge helpers, each the one place a generated operation method hands its request to the native core (read off the
+# generated sources: the callee of every operation-name literal). A marker that no generated source uses would make a callable
+# "not reach its binding" for every operation, so the markers are exactly these helper names, never a bare `.call(`.
 BRIDGE_MARKERS = {
-    "python": ("self._call(", "_kernel.call(", "run_handlers(", "run_entry(", "run_call(", ".spawn("),
-    "typescript": (".call(", ".callAsync(", "withHandlers(", "withHandlersAsync(", "runEntry("),
-    "go": ("callOp[", "callOp(", "runHandlersAs[", "runEntryAs[", "spawnEntry("),
-    "csharp": ("Call<", "CallAsync<", "CallHostOp<", "new Prepared(", "RunEntry"),
-    "java": ("call(", "callAsync(", "runHandlers(", "Calls.run(", "Calls.start("),
-    "rust": (".call(", ".call_async(", ".run_handlers(", ".run_entry_call("),
+    "python": ("native_call(", "run_operation(", "run_handlers(", "run_entry(", "run_call("),
+    "typescript": ("callOp(", "callOpAsync(", "callWithHandlers(", "callWithHandlersAsync(", "ish_ffi_call("),
+    "go": ("core.Call[", "core.CallHandlers[", "core.CallCancellable[", "core.CallRouted[", "core.CallCause["),
+    "csharp": ("Core.Call<", "Runtime.NativeCall(", "NativeCall("),
+    "java": ("Ish.call(",),
+    "rust": ("native_call(", "run_handlers(", "call_cancellable(", "run_entry_call(", "run_work("),
 }
 # Operations the SDK reaches through a host-handler entry rather than a plain call. `agent.run` is the C entry named by runtime.json
 # (agents run with the handlers in one completion call): its native entry name stands for the operation.
-RUNTIME = json.loads((ROOT / "sdks/generator/describe/runtime.json").read_text(encoding="utf-8"))
-ENTRY_NAMES = {"agent.run": (*RUNTIME["agent_handlers"]["entries"].values(),)}
+# Both the operations and their entry names are read from the description (api.json `entry_only`, runtime.json `agent`).
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import generated_sdks  # noqa: E402
+
+ENTRY_NAMES = {op: (entry,) for op, entry in generated_sdks.entry_names().items()}
 
 REQUIRED_OPERATIONS = (
     "a2a.create",
@@ -100,10 +106,11 @@ REQUIRED_OPERATIONS = (
 
 
 def sdk_source(root: Path):
-    for path in sorted(root.rglob("*")):
-        if path.suffix not in SUFFIXES or EXCLUDED_PARTS.intersection(path.parts):
-            continue
-        yield path
+    paths = [path for path in sorted(root.rglob("*"))
+             if path.is_file() and path.suffix in SUFFIXES and not EXCLUDED_PARTS.intersection(path.parts)]
+    if not paths:
+        raise ValueError(f"no SDK source files under {root}")
+    yield from paths
 
 
 def without_comments(sdk: str, source: str) -> str:
@@ -185,8 +192,6 @@ def operation_reaches_binding(
 
 def main() -> int:
     failures = []
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import generated_sdks
     failures.extend(generated_sdks.verify())
     # An operation the SDK reaches through another Rust operation (operation_exposure.json "exceptions" entry starting
     # "covered:", e.g. Python's server.stream_plan inside server.read_request) has no wrapper of its own to look for.

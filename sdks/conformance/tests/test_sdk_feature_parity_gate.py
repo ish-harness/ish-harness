@@ -37,12 +37,17 @@ def test_the_gate_passes_on_the_sdks() -> None:
 
 def test_the_description_yields_every_kind_of_feature() -> None:
     features = want()
-    assert "a2aclearrequest" in features and "handle" in features["a2aclearrequest"]["fields"]  # a described request and its field
-    assert "a2aclear" in features["ishclient"]["calls"] and "a2aclear" not in features["ishclient"]["once"]  # a client call has two forms
+    assert "a2aclearrequest" in features and features["a2aclearrequest"]["fields"] == set()  # a described request; its `handle` is the class's, hidden
+    assert "clear" in features["a2arouter"]["calls"] and "clear" not in features["a2arouter"]["once"]  # a class method has two forms
+    assert "close" in features["a2arouter"]["calls"]  # a handle class closes
+    assert "kernelisolationbackend" in features["sandbox"]["once"]  # a read-only property is one declaration, as a field or a call
+    assert "ishclient" not in features and "agenthandlers" not in features and "toolhandler" not in features  # 0.2.0 has no client and no handler table
     assert "error:invalidargument" in features and "error:ish" in features  # one error class per type, and the base
     assert "fromname" in features["modelconfig"]["once"]  # a string shorthand has its constructor from the string
-    assert "extra" in features["a2aclearresponse"]["fields"]  # an open struct keeps unknown members in `extra`
-    assert "modelchunks" in features and "toolhandler" in features  # the runtime's own types
+    # contract section 23: `extra` only where api.json says "send"; a type that only keeps unknown members must not declare it
+    assert "extra" in features["a2aendpointregisterrequest"]["fields"]
+    assert "extra" not in features["a2aclearresponse"]["fields"]
+    assert "modelchunks" in features and "agentstream" in features  # the runtime's own types
 
 
 def test_an_sdk_with_exactly_the_described_features_has_no_gap() -> None:
@@ -60,15 +65,30 @@ def test_a_missing_type_is_a_gap() -> None:
 def test_a_missing_field_is_a_gap() -> None:
     expected = want()
     have = have_from(expected)
-    have["a2aclearrequest"]["fields"].discard("handle")
-    assert gate.gaps_for("java", expected, have, set()) == ["A2aClearRequest.handle / java / field missing"]
+    have["sandboxexecuterequest"]["fields"].discard("command")
+    assert gate.gaps_for("java", expected, have, set()) == ["SandboxExecuteRequest.command / java / field missing"]
+
+
+def test_a_member_the_class_fills_is_not_a_field() -> None:
+    expected = want()
+    assert "handle" not in expected["a2aclearrequest"]["fields"]  # `render: filled`: the class that holds the handle sends it
 
 
 def test_a_missing_async_form_is_a_gap() -> None:
     expected = want()
     have = have_from(expected)
-    have["ishclient"]["calls"]["a2aclear"] = {"blocking"}
-    assert gate.gaps_for("csharp", expected, have, set()) == ["IshClient.a2aclear / csharp / async form missing"]
+    have["a2arouter"]["calls"]["clear"] = {"blocking"}
+    assert gate.gaps_for("csharp", expected, have, set()) == ["A2aRouter.clear / csharp / async form missing"]
+
+
+def test_go_and_rust_may_hold_async_tool_in_the_tool_struct() -> None:
+    expected = want()
+    have = have_from(expected)
+    del have["asynctool"]
+    have["tool"]["fields"].add("isasync")
+    assert gate.gaps_for("go", expected, have, set()) == []
+    assert gate.gaps_for("rust", expected, have, set()) == []
+    assert gate.gaps_for("python", expected, have, set()) == ["AsyncTool / python / type missing"]  # any other SDK has the type itself
 
 
 def test_a_feature_the_description_does_not_declare_is_a_gap() -> None:
@@ -96,3 +116,42 @@ def test_future_is_not_excluded_by_native_types() -> None:
     have = have_from(expected)
     have["future"] = {"name": "Future", "fields": set(), "calls": {}}
     assert "Future / python / type not in the description" in gate.gaps_for("python", expected, have, set())
+
+
+# ---- the private `_<Request>Options` types of Python are exempt only when verified ------------------------------------------------------
+
+import tempfile  # noqa: E402
+
+
+def python_private_gaps(edit) -> list[str]:
+    """The gate's python gaps that concern private options types, with the committed Python lock edited by `edit(text)`."""
+    real = ROOT / "sdks/generator/api"
+    import contextlib
+    import io
+    with tempfile.TemporaryDirectory() as directory:
+        for lock in real.glob("*.txt"):
+            text = lock.read_text(encoding="utf-8")
+            (Path(directory) / lock.name).write_text(edit(text) if lock.stem == "python" else text, encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            gate.main(["--locks", directory, "--only", "python"])
+    return [line for line in out.getvalue().splitlines() if "Options" in line]
+
+
+def test_a_private_options_type_that_is_a_methods_options_is_not_a_type_gap() -> None:
+    assert python_private_gaps(lambda text: text) == []
+
+
+def test_a_private_options_type_with_other_keys_than_api_json_is_a_gap() -> None:
+    gaps = python_private_gaps(lambda text: text + "ish.types: field _A2aHistoryRequestOptions.bogus: int\n")
+    assert any("_A2aHistoryRequestOptions" in g and "not verified" in g and "bogus" in g for g in gaps), gaps
+
+
+def test_a_private_options_type_used_other_than_as_an_options_value_is_a_gap() -> None:
+    gaps = python_private_gaps(lambda text: text + "ish.facades: field A2aRouter.stash: _A2aHistoryRequestOptions\n")
+    assert any("_A2aHistoryRequestOptions" in g and "used other than as an options value" in g for g in gaps), gaps
+
+
+def test_a_private_options_type_nothing_takes_is_a_gap_whatever_it_is_called() -> None:
+    gaps = python_private_gaps(lambda text: text + "ish.types: class _StrayOptions(TypedDict, total=False)\nish.types: field _StrayOptions.x: int\n")
+    assert any("_StrayOptions" in g and "no described method or constructor takes it" in g for g in gaps), gaps

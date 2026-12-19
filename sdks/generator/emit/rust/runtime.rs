@@ -253,46 +253,14 @@ pub(crate) fn is_zero_f64(value: &f64) -> bool {
 pub(crate) mod serde_bytes {
     use serde::{Deserialize, Deserializer, Serializer};
 
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    use base64::{engine::general_purpose::STANDARD, Engine};
 
     pub(crate) fn encode(data: &[u8]) -> String {
-        let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
-        for chunk in data.chunks(3) {
-            let word = (u32::from(chunk[0]) << 16) | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8) | u32::from(*chunk.get(2).unwrap_or(&0));
-            for (index, shift) in [18, 12, 6, 0].into_iter().enumerate() {
-                if index <= chunk.len() {
-                    out.push(ALPHABET[((word >> shift) & 63) as usize] as char);
-                } else {
-                    out.push('=');
-                }
-            }
-        }
-        out
+        STANDARD.encode(data)
     }
 
-    pub(crate) fn decode(text: &str) -> Option<Vec<u8>> {
-        let bytes = text.as_bytes();
-        if bytes.len() % 4 != 0 {
-            return None;
-        }
-        let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
-        for (position, chunk) in bytes.chunks(4).enumerate() {
-            let last = position == bytes.len() / 4 - 1;
-            let padding = chunk.iter().rev().take_while(|c| **c == b'=').count();
-            if padding > 2 || (padding > 0 && !last) {
-                return None;
-            }
-            let mut word = 0u32;
-            for c in &chunk[..4 - padding] {
-                let value = ALPHABET.iter().position(|a| a == c)? as u32;
-                word = (word << 6) | value;
-            }
-            word <<= 6 * padding as u32;
-            for shift in [16, 8, 0].into_iter().take(3 - padding) {
-                out.push(((word >> shift) & 0xff) as u8);
-            }
-        }
-        Some(out)
+    pub(crate) fn parse(text: &str) -> Result<Vec<u8>, base64::DecodeError> {
+        STANDARD.decode(text)
     }
 
     pub(crate) fn serialize<S: Serializer>(value: &Vec<u8>, serializer: S) -> Result<S::Ok, S::Error> {
@@ -302,7 +270,7 @@ pub(crate) mod serde_bytes {
     pub(crate) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
         match Option::<String>::deserialize(deserializer)? {
             None => Ok(Vec::new()),
-            Some(text) => decode(&text).ok_or_else(|| serde::de::Error::custom("not base64")),
+            Some(text) => parse(&text).map_err(serde::de::Error::custom),
         }
     }
 }
@@ -349,6 +317,93 @@ pub(crate) fn offer_plain<T: Serialize + Default>(layer: &mut serde_json::Map<St
     Ok(())
 }
 
+/// The functions stored on an object: a lock another thread poisoned still holds them.
+pub(crate) fn stored(nodes: &std::sync::Mutex<std::collections::BTreeMap<String, crate::handlers::ToolHandler>>) -> std::collections::BTreeMap<String, crate::handlers::ToolHandler> {
+    match nodes.lock() {
+        Ok(held) => held.clone(),
+        Err(poisoned) => poisoned.into_inner().clone(),
+    }
+}
+
+/// A host member laid over another: the one the run gives replaces the one before when it gives any.
+pub(crate) trait Laid {
+    fn laid(self, other: Self) -> Self;
+}
+
+impl<T> Laid for Option<T> {
+    fn laid(self, other: Self) -> Self {
+        other.or(self)
+    }
+}
+
+/// One member of a request layer: its key and JSON when the member is given, nothing when it is not.
+pub(crate) type Row = Result<Option<(&'static str, Json)>, Error>;
+
+/// The given members of `rows` put into `layer`.
+pub(crate) fn fill(
+    layer: &mut serde_json::Map<String, Json>,
+    rows: impl IntoIterator<Item = Row>,
+) -> Result<(), Error> {
+    for row in rows {
+        // disjoint: request-keys
+        layer.extend(row?.map(|(key, value)| (key.to_string(), value)));
+    }
+    Ok(())
+}
+
+/// The row of an option member.
+pub(crate) fn row<T: Serialize>(key: &'static str, value: &Option<T>) -> Row {
+    value
+        .as_ref()
+        .map(|value| encode_value(value).map(|json| (key, json)))
+        .transpose()
+}
+
+/// The row of a plain member: given unless it is its type's default.
+pub(crate) fn row_plain<T: Serialize + Default>(key: &'static str, value: &T) -> Row {
+    (!is_default(value))
+        .then(|| encode_value(value).map(|json| (key, json)))
+        .transpose()
+}
+
+/// The row of an optional object member: its handle id.
+pub(crate) fn row_handle<T: HandleLike>(key: &'static str, value: &Option<T>) -> Row {
+    value
+        .as_ref()
+        .map(|object| object.handle_id().map(|id| (key, Json::from(id))))
+        .transpose()
+}
+
+/// The row of a plain object member: its handle id once it has one.
+pub(crate) fn row_handle_set<T: HandleLike>(key: &'static str, value: &T) -> Row {
+    value
+        .is_set()
+        .then(|| value.handle_id().map(|id| (key, Json::from(id))))
+        .transpose()
+}
+
+fn handle_ids<T: HandleLike>(objects: &[T]) -> Result<Json, Error> {
+    objects
+        .iter()
+        .map(|object| object.handle_id().map(Json::from))
+        .collect::<Result<Vec<Json>, Error>>()
+        .map(Json::Array)
+}
+
+/// The row of a plain list of objects: their handle ids, unless that is the list's default ("not set").
+pub(crate) fn row_handles<T: HandleLike>(key: &'static str, values: &[T]) -> Row {
+    let ids = values.iter().map(|object| object.handle_id().map(Json::from)).collect::<Result<Vec<Json>, Error>>()?;
+    row_plain(key, &ids)
+}
+
+/// The row of an optional list of objects: their handle ids when it is given.
+pub(crate) fn row_handles_opt<T: HandleLike>(key: &'static str, values: &Option<Vec<T>>) -> Row {
+    values
+        .as_ref()
+        .map(|values| handle_ids(values).map(|ids| (key, ids)))
+        .transpose()
+}
+
 /// Sets the required member `key` of the request `payload` to `value`, even when it is empty or zero: a call's own arguments are always sent.
 pub(crate) fn put<T: Serialize + ?Sized>(payload: &mut Json, key: &str, value: &T) -> Result<(), Error> {
     put_json(payload, key, encode_value(value)?);
@@ -361,11 +416,53 @@ pub(crate) fn put_json(payload: &mut Json, key: &str, value: Json) {
     }
 }
 
+/// Keeps a graph node's function under the handler name Rust answered with.
+pub(crate) fn keep_node(
+    nodes: &std::sync::Mutex<std::collections::BTreeMap<String, crate::handlers::ToolHandler>>,
+    handler: String,
+    function: crate::handlers::ToolHandler,
+) {
+    if let Ok(mut nodes) = nodes.lock() {
+        nodes.insert(handler, function);
+    }
+}
+
+/// Registers one tool on a server (`op`; Rust keeps the catalog) and serves it under the handler name Rust answers: the object keeps the handler of
+/// the registration Rust says was added, and a later call serves that kept handler.
+pub(crate) fn register_tool(
+    nodes: &std::sync::Mutex<std::collections::BTreeMap<String, crate::handlers::ToolHandler>>,
+    registration: &Json,
+    op: &str,
+    handler: crate::handlers::ToolHandler,
+    served: (&mut Vec<String>, &mut std::collections::HashMap<String, Route>),
+) -> Result<(), Error> {
+    let answer = native_call(op, &encode(registration)?)?;
+    let malformed = || host_error("envelope_malformed", None, None);
+    let name = answer.get("handler").and_then(Json::as_str).ok_or_else(malformed)?.to_string();
+    let added = answer.get("added").and_then(Json::as_bool).ok_or_else(malformed)?;
+    served.0.push(name.clone());
+    if added {
+        keep_node(nodes, name.clone(), handler);
+    }
+    if let Some(kept) = stored(nodes).remove(&name) {
+        served.1.insert(name, kept.route());
+    }
+    Ok(())
+}
+
+/// The fixed layer with the members the class carries (the fixed layer wins over the request).
+pub(crate) fn fixed_with(mut fixed: Json, rows: impl IntoIterator<Item = Row>) -> Result<Json, Error> {
+    if let Json::Object(members) = &mut fixed {
+        fill(members, rows)?;
+    }
+    Ok(fixed)
+}
+
 /// The request Rust makes of a request, the members the class carries and the members the call fixes
 /// (`agent.request.layer`: later layers win, an absent member leaves the lower layer's).
 pub(crate) fn layered(request: Json, base: Json, fixed: Json) -> Result<Json, Error> {
     let layers = serde_json::json!({"layers": [base, request, fixed]});
-    let mut answer = native_call("agent.request.layer", &encode(&layers)?)?;
+    let mut answer = native_call(crate::ops::AGENT_REQUEST_LAYER, &encode(&layers)?)?;
     Ok(answer["request"].take())
 }
 
@@ -429,6 +526,7 @@ pub(crate) fn decode_union<T, E: serde::de::Error>(
 
 /// The text member `field` of a request Rust sent, when it is a string.
 pub(crate) fn read_member(args: &Json, field: &str) -> Option<String> {
+    // proven: callback-args
     args[field].as_str().map(str::to_string)
 }
 
@@ -436,7 +534,7 @@ fn cstring(text: &str) -> Result<CString, Error> {
     CString::new(text).map_err(|_| host_error("nul_byte", None, None))
 }
 
-unsafe fn take(text: *mut c_char) -> Option<String> {
+pub(crate) unsafe fn take(text: *mut c_char) -> Option<String> {
     if text.is_null() {
         return None;
     }
@@ -484,7 +582,7 @@ pub(crate) fn handle_of(handle: Option<String>) -> Result<String, Error> {
 
 /// The typed error of a failure envelope.
 fn from_envelope(failure: Failure) -> Error {
-    Error::new(failure.error, Some(&failure.code), Some(failure.details), None)
+    Error::new(failure.error, Some(&failure.code), failure.details, None)
 }
 
 /// The milliseconds a wait for `timeout` seconds lasts: Rust's answer (`ish_ffi_union_variant("WaitTimeout", ..)`), or its invalid_argument error.
@@ -580,7 +678,7 @@ pub(crate) enum Work {
     Pending(Box<dyn FnOnce() -> BoxFuture<Result<Json, Error>> + Send>),
 }
 
-pub(crate) type Route = Arc<dyn Fn(&str, Json, Option<&Cancellation>, u64) -> Work + Send + Sync>;
+pub(crate) type Route = Arc<dyn Fn(&str, Json, &Cancellation, u64) -> Work + Send + Sync>;
 
 /// The handlers of one call (or of a retained session) by callback name, and what ends it.
 pub(crate) struct Session {
@@ -676,6 +774,7 @@ unsafe fn control(session: &Session, name: &str, args: String, user_data: *mut c
 }
 
 fn read_cancel_request(session: &Session, args: &str) {
+    // proven: callback-args
     let id = serde_json::from_str::<Json>(args).ok().and_then(|v| v["id"].as_u64());
     let token = id.and_then(|id| session.pending.lock().ok().and_then(|p| p.get(&id).cloned()));
     token.iter().for_each(|token| token.cancel());
@@ -706,7 +805,7 @@ fn encode_report(error: &Error) -> String {
 }
 
 /// What the route of `name` does with the request `args`: a malformed request or an unregistered name is Rust's error.
-fn route_work(session: &Session, id: u64, name: &str, args: &str, cancel: Option<&Cancellation>) -> Work {
+fn route_work(session: &Session, id: u64, name: &str, args: &str, cancel: &Cancellation) -> Work {
     let parsed = serde_json::from_str::<Json>(args).map_err(decode_failed);
     let route = session.routes.get(name).or(session.fallback.as_ref()).ok_or_else(|| require("handler", "not_registered", Some(name)));
     match (parsed, route) {
@@ -751,7 +850,7 @@ fn refuse(session: &Session, id: u64, error: Error) {
 fn serve(session: Arc<Session>, id: u64, name: String, args: String) {
     let cancel = Cancellation::of_request(session.call_token());
     let _ = session.pending.lock().map(|mut pending| pending.insert(id, cancel.clone()));
-    let work = route_work(&session, id, &name, &args, Some(&cancel));
+    let work = route_work(&session, id, &name, &args, &cancel);
     settle(&session, id, work).into_iter().for_each(|result| answer(&session, id, result));
     let _ = session.pending.lock().map(|mut pending| pending.remove(&id));
 }
@@ -929,6 +1028,11 @@ impl PartialEq for Nulls {
 }
 
 impl Nulls {
+    /// No member was sent as null.
+    pub(crate) fn none() -> Nulls {
+        Nulls(Vec::new())
+    }
+
     pub(crate) fn of(raw: &Json, known: &[&'static str]) -> Nulls {
         Nulls(known.iter().copied().filter(|key| raw.get(*key).is_some_and(Json::is_null)).collect())
     }
@@ -975,7 +1079,7 @@ pub(crate) mod serde_opt_bytes {
     pub(crate) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Vec<u8>>, D::Error> {
         match Option::<String>::deserialize(deserializer)? {
             None => Ok(None),
-            Some(text) => super::serde_bytes::decode(&text).map(Some).ok_or_else(|| serde::de::Error::custom("not base64")),
+            Some(text) => super::serde_bytes::parse(&text).map(Some).map_err(serde::de::Error::custom),
         }
     }
 }

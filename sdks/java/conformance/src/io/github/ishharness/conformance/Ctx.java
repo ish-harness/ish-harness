@@ -50,7 +50,7 @@ public final class Ctx {
   public boolean omitSys;
   public List<String> baseParts = new ArrayList<>();
   public String baseInstructions;
-  public List<JsonNode> rustSubagents;
+  public List<SubagentDefinition> rustSubagents;
   /** Rust Vec<(String, String)>: each entry is {name, description}. */
   public List<Map.Entry<String, String>> promptSubagents;
   public String contextBlock;
