@@ -544,10 +544,9 @@ class ClassesMixin(AgentMixin):
     def property_ts(self, c: dict, p: dict) -> str:
         cr = c["creator"]
         ty = self.tty(p["type"])
-        name = camel(p["name"])
+        name = prop(p["name"])  # a property: the wire name, like every member
         read = f"this.created?.{prop(p['field'])}" if prop(p["field"]) == p["field"] else f"this.created?.[{lit(p['field'])}]"
-        return (f"  /** `{p['field']}` of the creator's answer (the handle is created first). */\n  {name}(): {ty} | undefined {{\n    this[CELL].id();\n    return ({read}) ?? undefined;\n  }}\n\n"
-                f"  /** The asynchronous counterpart of `{name}`. */\n  async {name}Async(): Promise<{ty} | undefined> {{\n    await this[CELL].idAsync();\n    return ({read}) ?? undefined;\n  }}\n\n")
+        return (f"  /** `{p['field']}` of the creator's answer (the handle is created first). */\n  get {name}(): {ty} | undefined {{\n    this[CELL].id();\n    return ({read}) ?? undefined;\n  }}\n\n")
 
     # ---- static classes ----
     def static_class_ts(self, c: dict) -> str:

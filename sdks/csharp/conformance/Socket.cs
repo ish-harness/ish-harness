@@ -1,3 +1,4 @@
+using System.Text.Json;
 // Port of the http_server_socket section of sdks/conformance/rust/src/main.rs (line 8000 to the end).
 using System.Diagnostics;
 using System.Net.Sockets;
@@ -41,7 +42,7 @@ internal static partial class Runner
                     return Js.El(
                         Js.Obj(("approval_required", Js.Obj(("reason", "needs review"), ("action", Js.Obj(("tool", "t")))))));
                 case "fail":
-                    throw new IshException("run failed", null, null, null);
+                    throw new IshException("run failed", null, new Dictionary<string, JsonElement>(), null);
                 case "slow":
                     {
                         var deadline = Stopwatch.StartNew();
@@ -53,7 +54,7 @@ internal static partial class Runner
                         {
                             lock (host.Gate) host.Cancelled.Add(Js.Str(Js.At(args, "request_id")) ?? "");
                         }
-                        throw new IshException("cancelled", null, null, null);
+                        throw new IshException("cancelled", null, new Dictionary<string, JsonElement>(), null);
                     }
                 case var prompt:
                     return Js.El(Js.Obj(("echo", prompt)));
@@ -78,7 +79,7 @@ internal static partial class Runner
                 {
                     return Js.Obj(("events", Js.Arr(Js.Obj(("n", 1)))), ("done", false));
                 }
-                throw new IshException("producer failed", null, null, null);
+                throw new IshException("producer failed", null, new Dictionary<string, JsonElement>(), null);
             }
         });
         handlers["stream_close"] = Host.ToolHandlerOf((_name, args) =>

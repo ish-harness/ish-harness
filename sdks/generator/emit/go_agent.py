@@ -152,9 +152,9 @@ class AgentMixin:
 
     def primitive_block(self, member: dict, field: str, pick: str) -> str:
         fact = member["fact"]
-        add = (f"\t\tprimitive := map[string]any{{\"kind\": {json.dumps(fact)}, \"has_executor\": item.Run != nil, \"descriptor\": item}}\n"
+        add = (f"\t\tprimitive := map[string]any{{\"kind\": {json.dumps(fact)}, \"has_executor\": item.Function != nil, \"descriptor\": item}}\n"
                f"\t\tcore.SetMember(primitive, \"name\", {self.item_name()})\n\t\th.primitives = append(h.primitives, primitive)\n"
-               f"\t\th.table = append(h.table, core.FunctionRoute(item.Run, item.IsAsync))\n")
+               f"\t\th.table = append(h.table, core.FunctionRoute(item.Function, item.IsAsync))\n")
         return f"\tfor _, item := range {pick} {{\n{add}\t}}\n" if member["kind"] == "tools" else f"\tfor _, item := range {pick} {{\n{add}\t\th.subagents++\n\t}}\n"
 
     def callback_block(self, member: dict, field: str, pick: str) -> str:
@@ -183,7 +183,11 @@ class AgentMixin:
         head = "func(_ string, raw []byte, id uint64, cancellation *core.Cancellation) core.Work {\n\t\t"
         if request:
             if self.kind_of(request["type"]) == "union":
-                return f"{head}return core.DecodeWith(raw, {arg_ty.replace('types.', 'types.Decode', 1)}, func(input {arg_ty}) core.Work {{ return {result} }})\n\t}}"
+                union = self.d["types"][request["type"]["name"]]
+                rows = "".join(f"\"{v}\": func(raw []byte) ({arg_ty}, error) {{ return core.DecodeAs[types.{v}](raw) }}, " for v in union["variants"])
+                decode = (f"func(raw []byte) ({arg_ty}, error) {{ return core.DecodeRustVariant({json.dumps(union['name'])}, raw, "
+                          f"map[string]func([]byte) ({arg_ty}, error){{{rows}}}) }}")  # the `types` package's decoder is private: this package reads the union by its own variants
+                return f"{head}return core.DecodeWith(raw, {decode}, func(input {arg_ty}) core.Work {{ return {result} }})\n\t}}"
             return f"{head}return core.DecodeThen(raw, func(input {arg_ty}) core.Work {{ return {result} }})\n\t}}"
         return f"{head}return {result}\n\t}}"
 

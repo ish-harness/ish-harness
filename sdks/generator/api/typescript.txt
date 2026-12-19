@@ -4,7 +4,7 @@ index.errors: AmbiguityDetails.message?: string
 index.errors: AmbiguityDetails.reference?: string
 index.errors: AmbiguityDetails.resolution?: string
 index.errors: AmbiguityDetails.sources?: unknown[]
-index.errors: AmbiguityError.constructor(message: string, details?: AmbiguityDetails)
+index.errors: AmbiguityError.constructor(message: string, details: AmbiguityDetails)
 index.errors: AmbiguityError.get type(): string
 index.errors: AmbiguityError.readonly details: AmbiguityDetails
 index.errors: ApprovalRequiredDetails.action?: ToolInvocation
@@ -16,7 +16,7 @@ index.errors: ApprovalRequiredDetails.snapshot_id?: string
 index.errors: ApprovalRequiredDetails.source_data?: { [key: string]: unknown; }
 index.errors: ApprovalRequiredDetails.state?: unknown
 index.errors: ApprovalRequiredDetails.step_name?: string
-index.errors: ApprovalRequiredError.constructor(message: string, details?: ApprovalRequiredDetails)
+index.errors: ApprovalRequiredError.constructor(message: string, details: ApprovalRequiredDetails)
 index.errors: ApprovalRequiredError.get type(): string
 index.errors: ApprovalRequiredError.readonly details: ApprovalRequiredDetails
 index.errors: AsyncHandlerInSyncCallError.constructor(message: string)
@@ -27,7 +27,7 @@ index.errors: BudgetExceededDetails.kind?: string
 index.errors: BudgetExceededDetails.reason?: string
 index.errors: BudgetExceededDetails.total_cost_usd?: number
 index.errors: BudgetExceededDetails.total_tokens?: number | bigint
-index.errors: BudgetExceededError.constructor(message: string, details?: BudgetExceededDetails)
+index.errors: BudgetExceededError.constructor(message: string, details: BudgetExceededDetails)
 index.errors: BudgetExceededError.get type(): string
 index.errors: BudgetExceededError.readonly details: BudgetExceededDetails
 index.errors: CancelledError.constructor(message: string)
@@ -35,31 +35,31 @@ index.errors: CancelledError.get type(): string
 index.errors: CheckpointDetails.kind?: string
 index.errors: CheckpointDetails.message?: string
 index.errors: CheckpointDetails.reason?: string
-index.errors: CheckpointError.constructor(message: string, details?: CheckpointDetails)
+index.errors: CheckpointError.constructor(message: string, details: CheckpointDetails)
 index.errors: CheckpointError.get type(): string
 index.errors: CheckpointError.readonly details: CheckpointDetails
 index.errors: CircularDelegationDetails.chain?: unknown[]
 index.errors: CircularDelegationDetails.depth?: number | bigint
 index.errors: CircularDelegationDetails.max_depth?: number | bigint
 index.errors: CircularDelegationDetails.target_agent?: string
-index.errors: CircularDelegationError.constructor(message: string, details?: CircularDelegationDetails)
+index.errors: CircularDelegationError.constructor(message: string, details: CircularDelegationDetails)
 index.errors: CircularDelegationError.get type(): string
 index.errors: CircularDelegationError.readonly details: CircularDelegationDetails
 index.errors: CodecError.constructor(message: string)
 index.errors: CodecError.get type(): string
 index.errors: ContextKeyNotFoundDetails.message?: string
-index.errors: ContextKeyNotFoundError.constructor(message: string, details?: ContextKeyNotFoundDetails)
+index.errors: ContextKeyNotFoundError.constructor(message: string, details: ContextKeyNotFoundDetails)
 index.errors: ContextKeyNotFoundError.get type(): string
 index.errors: ContextKeyNotFoundError.readonly details: ContextKeyNotFoundDetails
 index.errors: CostConfigurationDetails.kind?: string
 index.errors: CostConfigurationDetails.message?: string
-index.errors: CostConfigurationError.constructor(message: string, details?: CostConfigurationDetails)
+index.errors: CostConfigurationError.constructor(message: string, details: CostConfigurationDetails)
 index.errors: CostConfigurationError.get type(): string
 index.errors: CostConfigurationError.readonly details: CostConfigurationDetails
 index.errors: DataPlanePolicyDetails.kind?: string
 index.errors: DataPlanePolicyDetails.message?: string
 index.errors: DataPlanePolicyDetails.resolution?: string
-index.errors: DataPlanePolicyError.constructor(message: string, details?: DataPlanePolicyDetails)
+index.errors: DataPlanePolicyError.constructor(message: string, details: DataPlanePolicyDetails)
 index.errors: DataPlanePolicyError.get type(): string
 index.errors: DataPlanePolicyError.readonly details: DataPlanePolicyDetails
 index.errors: DataPlanePolicyViolationDetails.access?: string
@@ -70,25 +70,25 @@ index.errors: DataPlanePolicyViolationDetails.kind?: string
 index.errors: DataPlanePolicyViolationDetails.message?: string
 index.errors: DataPlanePolicyViolationDetails.resource?: string
 index.errors: DataPlanePolicyViolationDetails.target_tool?: string
-index.errors: DataPlanePolicyViolationError.constructor(message: string, details?: DataPlanePolicyViolationDetails)
+index.errors: DataPlanePolicyViolationError.constructor(message: string, details: DataPlanePolicyViolationDetails)
 index.errors: DataPlanePolicyViolationError.get type(): string
 index.errors: DataPlanePolicyViolationError.readonly details: DataPlanePolicyViolationDetails
 index.errors: FeatureDisabledError.constructor(message: string)
 index.errors: FeatureDisabledError.get type(): string
 index.errors: FileNotFoundDetails.message?: string
-index.errors: FileNotFoundError.constructor(message: string, details?: FileNotFoundDetails)
+index.errors: FileNotFoundError.constructor(message: string, details: FileNotFoundDetails)
 index.errors: FileNotFoundError.get type(): string
 index.errors: FileNotFoundError.readonly details: FileNotFoundDetails
 index.errors: GuardrailConfigurationDetails.kind?: string
 index.errors: GuardrailConfigurationDetails.message?: string
-index.errors: GuardrailConfigurationError.constructor(message: string, details?: GuardrailConfigurationDetails)
+index.errors: GuardrailConfigurationError.constructor(message: string, details: GuardrailConfigurationDetails)
 index.errors: GuardrailConfigurationError.get type(): string
 index.errors: GuardrailConfigurationError.readonly details: GuardrailConfigurationDetails
 index.errors: GuardrailViolationDetails.kind?: string
 index.errors: GuardrailViolationDetails.message?: string
 index.errors: GuardrailViolationDetails.stage?: string
 index.errors: GuardrailViolationDetails.violation_type?: string
-index.errors: GuardrailViolationError.constructor(message: string, details?: GuardrailViolationDetails)
+index.errors: GuardrailViolationError.constructor(message: string, details: GuardrailViolationDetails)
 index.errors: GuardrailViolationError.get type(): string
 index.errors: GuardrailViolationError.readonly details: GuardrailViolationDetails
 index.errors: HandleClosedError.constructor(message: string)
@@ -96,7 +96,7 @@ index.errors: HandleClosedError.get type(): string
 index.errors: HandlerTimeoutError.constructor(message: string)
 index.errors: HandlerTimeoutError.get type(): string
 index.errors: HostCallbackFailedDetails.message?: string
-index.errors: HostCallbackFailedError.constructor(message: string, details?: HostCallbackFailedDetails)
+index.errors: HostCallbackFailedError.constructor(message: string, details: HostCallbackFailedDetails)
 index.errors: HostCallbackFailedError.get type(): string
 index.errors: HostCallbackFailedError.readonly details: HostCallbackFailedDetails
 index.errors: HostCallbackNotRegisteredError.constructor(message: string)
@@ -106,21 +106,21 @@ index.errors: InvalidArgumentError.get type(): string
 index.errors: InvalidDelegationDetails.chain?: unknown[]
 index.errors: InvalidDelegationDetails.depth?: number | bigint
 index.errors: InvalidDelegationDetails.max_depth?: number | bigint
-index.errors: InvalidDelegationError.constructor(message: string, details?: InvalidDelegationDetails)
+index.errors: InvalidDelegationError.constructor(message: string, details: InvalidDelegationDetails)
 index.errors: InvalidDelegationError.get type(): string
 index.errors: InvalidDelegationError.readonly details: InvalidDelegationDetails
 index.errors: InvalidTypeDetails.message?: string
-index.errors: InvalidTypeError.constructor(message: string, details?: InvalidTypeDetails)
+index.errors: InvalidTypeError.constructor(message: string, details: InvalidTypeDetails)
 index.errors: InvalidTypeError.get type(): string
 index.errors: InvalidTypeError.readonly details: InvalidTypeDetails
-index.errors: IshError.constructor(message: string, code?: string, details?: JsonObject, cause?: Error)
+index.errors: IshError.constructor(message: string, code: string | undefined, details: JsonObject, cause?: Error)
 index.errors: IshError.get type(): string
 index.errors: IshError.readonly code: string | undefined
 index.errors: IshError.readonly details: JsonObject
 index.errors: IshError.toString(): string
 index.errors: LifecycleHookFailedDetails.kind?: string
 index.errors: LifecycleHookFailedDetails.message?: string
-index.errors: LifecycleHookFailedError.constructor(message: string, details?: LifecycleHookFailedDetails)
+index.errors: LifecycleHookFailedError.constructor(message: string, details: LifecycleHookFailedDetails)
 index.errors: LifecycleHookFailedError.get type(): string
 index.errors: LifecycleHookFailedError.readonly details: LifecycleHookFailedDetails
 index.errors: ManualReconciliationRequiredError.constructor(message: string)
@@ -133,24 +133,24 @@ index.errors: MissingHandleDetails.message?: string
 index.errors: MissingHandleDetails.reference?: string
 index.errors: MissingHandleDetails.resolution?: string
 index.errors: MissingHandleDetails.target_tool?: string
-index.errors: MissingHandleError.constructor(message: string, details?: MissingHandleDetails)
+index.errors: MissingHandleError.constructor(message: string, details: MissingHandleDetails)
 index.errors: MissingHandleError.get type(): string
 index.errors: MissingHandleError.readonly details: MissingHandleDetails
 index.errors: ModelFailureDetails.kind?: string
 index.errors: ModelFailureDetails.message?: string
-index.errors: ModelFailureError.constructor(message: string, details?: ModelFailureDetails)
+index.errors: ModelFailureError.constructor(message: string, details: ModelFailureDetails)
 index.errors: ModelFailureError.get type(): string
 index.errors: ModelFailureError.readonly details: ModelFailureDetails
 index.errors: ModelUsageDetails.kind?: string
 index.errors: ModelUsageDetails.message?: string
 index.errors: ModelUsageDetails.reason?: string
-index.errors: ModelUsageError.constructor(message: string, details?: ModelUsageDetails)
+index.errors: ModelUsageError.constructor(message: string, details: ModelUsageDetails)
 index.errors: ModelUsageError.get type(): string
 index.errors: ModelUsageError.readonly details: ModelUsageDetails
 index.errors: NativeCallDetails.state?: string
 index.errors: NativeCallDetails.status?: number | bigint
 index.errors: NativeCallDetails.subject?: string
-index.errors: NativeCallError.constructor(message: string, details?: NativeCallDetails)
+index.errors: NativeCallError.constructor(message: string, details: NativeCallDetails)
 index.errors: NativeCallError.get type(): string
 index.errors: NativeCallError.readonly details: NativeCallDetails
 index.errors: NativeLibraryDetails.found?: string
@@ -158,17 +158,17 @@ index.errors: NativeLibraryDetails.major?: number | bigint
 index.errors: NativeLibraryDetails.minor?: number | bigint
 index.errors: NativeLibraryDetails.path?: string
 index.errors: NativeLibraryDetails.symbol?: string
-index.errors: NativeLibraryError.constructor(message: string, details?: NativeLibraryDetails)
+index.errors: NativeLibraryError.constructor(message: string, details: NativeLibraryDetails)
 index.errors: NativeLibraryError.get type(): string
 index.errors: NativeLibraryError.readonly details: NativeLibraryDetails
 index.errors: PermissionDeniedDetails.message?: string
-index.errors: PermissionDeniedError.constructor(message: string, details?: PermissionDeniedDetails)
+index.errors: PermissionDeniedError.constructor(message: string, details: PermissionDeniedDetails)
 index.errors: PermissionDeniedError.get type(): string
 index.errors: PermissionDeniedError.readonly details: PermissionDeniedDetails
 index.errors: RecursionDepthExceededDetails.chain?: unknown[]
 index.errors: RecursionDepthExceededDetails.depth?: number | bigint
 index.errors: RecursionDepthExceededDetails.max_depth?: number | bigint
-index.errors: RecursionDepthExceededError.constructor(message: string, details?: RecursionDepthExceededDetails)
+index.errors: RecursionDepthExceededError.constructor(message: string, details: RecursionDepthExceededDetails)
 index.errors: RecursionDepthExceededError.get type(): string
 index.errors: RecursionDepthExceededError.readonly details: RecursionDepthExceededDetails
 index.errors: RevisionConflictError.constructor(message: string)
@@ -180,12 +180,12 @@ index.errors: SecurityPolicyDetails.kind?: string
 index.errors: SecurityPolicyDetails.marker?: string
 index.errors: SecurityPolicyDetails.message?: string
 index.errors: SecurityPolicyDetails.target_tool?: string
-index.errors: SecurityPolicyError.constructor(message: string, details?: SecurityPolicyDetails)
+index.errors: SecurityPolicyError.constructor(message: string, details: SecurityPolicyDetails)
 index.errors: SecurityPolicyError.get type(): string
 index.errors: SecurityPolicyError.readonly details: SecurityPolicyDetails
 index.errors: SessionPersistenceDetails.kind?: string
 index.errors: SessionPersistenceDetails.message?: string
-index.errors: SessionPersistenceError.constructor(message: string, details?: SessionPersistenceDetails)
+index.errors: SessionPersistenceError.constructor(message: string, details: SessionPersistenceDetails)
 index.errors: SessionPersistenceError.get type(): string
 index.errors: SessionPersistenceError.readonly details: SessionPersistenceDetails
 index.errors: StatusLookupNotProvidedError.constructor(message: string)
@@ -200,7 +200,7 @@ index.errors: StreamNotOpenError.constructor(message: string)
 index.errors: StreamNotOpenError.get type(): string
 index.errors: StructuredOutputConfigurationDetails.kind?: string
 index.errors: StructuredOutputConfigurationDetails.message?: string
-index.errors: StructuredOutputConfigurationError.constructor(message: string, details?: StructuredOutputConfigurationDetails)
+index.errors: StructuredOutputConfigurationError.constructor(message: string, details: StructuredOutputConfigurationDetails)
 index.errors: StructuredOutputConfigurationError.get type(): string
 index.errors: StructuredOutputConfigurationError.readonly details: StructuredOutputConfigurationDetails
 index.errors: ToolDispatchDetails.call_count?: number | bigint
@@ -209,17 +209,17 @@ index.errors: ToolDispatchDetails.limit?: number | bigint
 index.errors: ToolDispatchDetails.parameter_name?: string
 index.errors: ToolDispatchDetails.reason?: string
 index.errors: ToolDispatchDetails.tool_name?: string
-index.errors: ToolDispatchError.constructor(message: string, details?: ToolDispatchDetails)
+index.errors: ToolDispatchError.constructor(message: string, details: ToolDispatchDetails)
 index.errors: ToolDispatchError.get type(): string
 index.errors: ToolDispatchError.readonly details: ToolDispatchDetails
 index.errors: ToolExecutionDetails.kind?: string
 index.errors: ToolExecutionDetails.message?: string
-index.errors: ToolExecutionError.constructor(message: string, details?: ToolExecutionDetails)
+index.errors: ToolExecutionError.constructor(message: string, details: ToolExecutionDetails)
 index.errors: ToolExecutionError.get type(): string
 index.errors: ToolExecutionError.readonly details: ToolExecutionDetails
 index.errors: TraceDetails.kind?: string
 index.errors: TraceDetails.message?: string
-index.errors: TraceError.constructor(message: string, details?: TraceDetails)
+index.errors: TraceError.constructor(message: string, details: TraceDetails)
 index.errors: TraceError.get type(): string
 index.errors: TraceError.readonly details: TraceDetails
 index.errors: UnclassifiedError.constructor(message: string)
@@ -1837,7 +1837,6 @@ index.types: HostModelRequest.options: unknown
 index.types: HostModelRequest.output_schema?: unknown
 index.types: HostModelRequest.tools: unknown[]
 index.types: HostOptionKind.readonly HOST_SUBAGENT: "host_subagent"
-index.types: HostOptionKind.readonly LINKED_CLIENT: "linked_client"
 index.types: HostOptionKind.readonly PRIMITIVE: "primitive"
 index.types: HostOptionKind.readonly SUBAGENT: "subagent"
 index.types: HostOptionKind.readonly SUBAGENT_DEFINITION: "subagent_definition"
@@ -1895,7 +1894,6 @@ index.types: HostSubagentRequest.prepared_prompt: string
 index.types: HostSubagentRequest.prompt: string
 index.types: HostSubagentRequest.source_data: { [key: string]: string; }
 index.types: HostSubagentRequest.subagent_name: string
-index.types: HostSubject.readonly CLIENT: "client"
 index.types: HostSubject.readonly HANDLE: "handle"
 index.types: HostSubject.readonly HANDLER: "handler"
 index.types: HostSubject.readonly HOST_PERSISTENCE: "host_persistence"
@@ -4916,89 +4914,89 @@ index.types: export interface WorkflowStepInputMatchesResponse
 index.types: export interface WorkflowStepKeyRequest
 index.types: export interface WorkflowStepKeyResponse
 index.types: export interface WorkflowSummary
-index.types: export type A2aDispatchStatus = "dispatched" | "unknown_recipient" | "history_full"
-index.types: export type AguiEventType = "thought" | "token" | "tool_call" | "tool_result" | "todos_updated" | "subagent_event" | "approval_required" | "widget" | "status" | "done"
-index.types: export type AguiReceiveStatus = "event" | "empty" | "closed"
-index.types: export type ArgumentKind = "none" | "string" | "rust_store" | "host_object" | "other"
-index.types: export type ArgumentSlot = "resolve" | "store" | "persistence_handle" | "host_persistence"
-index.types: export type BlackboardAction = "list" | "inspect" | "search" | "compare" | "grep" | "read" | "full_read" | "section" | "project" | "remember" | "evidence" | "write" | "append" | "replace_lines" | "patch" | "delete"
-index.types: export type BudgetExitPolicy = "raise" | "summarize_and_exit"
-index.types: export type CatalogFormat = "standard" | "compact"
-index.types: export type CatalogKind = "tools" | "resources" | "prompts"
-index.types: export type CompareOperator = "eq" | "ne" | "gt" | "gte" | "lt" | "lte" | "in" | "not_in" | "contains" | "starts_with"
+index.types: export type A2aDispatchStatus = "dispatched" | "unknown_recipient" | "history_full" | (string & {})
+index.types: export type AguiEventType = "thought" | "token" | "tool_call" | "tool_result" | "todos_updated" | "subagent_event" | "approval_required" | "widget" | "status" | "done" | (string & {})
+index.types: export type AguiReceiveStatus = "event" | "empty" | "closed" | (string & {})
+index.types: export type ArgumentKind = "none" | "string" | "rust_store" | "host_object" | "other" | (string & {})
+index.types: export type ArgumentSlot = "resolve" | "store" | "persistence_handle" | "host_persistence" | (string & {})
+index.types: export type BlackboardAction = "list" | "inspect" | "search" | "compare" | "grep" | "read" | "full_read" | "section" | "project" | "remember" | "evidence" | "write" | "append" | "replace_lines" | "patch" | "delete" | (string & {})
+index.types: export type BudgetExitPolicy = "raise" | "summarize_and_exit" | (string & {})
+index.types: export type CatalogFormat = "standard" | "compact" | (string & {})
+index.types: export type CatalogKind = "tools" | "resources" | "prompts" | (string & {})
+index.types: export type CompareOperator = "eq" | "ne" | "gt" | "gte" | "lt" | "lte" | "in" | "not_in" | "contains" | "starts_with" | (string & {})
 index.types: export type Condition = ConditionAll | ConditionAny | ConditionNot | ConditionCompare | ConditionUnary
-index.types: export type ConditionOperator = "eq" | "ne" | "gt" | "gte" | "lt" | "lte" | "in" | "not_in" | "contains" | "starts_with" | "exists" | "is_empty" | "all" | "any" | "not"
-index.types: export type ConnectionMode = "close" | "keep-alive"
-index.types: export type ContextToolName = "write_context" | "read_context" | "list_context" | "grep_context" | "read_context_slice"
-index.types: export type CryptoBackend = "software-scalar" | "aarch64-crypto" | "apple-commoncrypto"
-index.types: export type DriftPolicy = "warn" | "ignore" | "raise"
-index.types: export type EntityType = "agent" | "model" | "tool" | "subagent" | "workflow"
-index.types: export type GraphRunStatus = "completed" | "pending_approval"
-index.types: export type GuardReason = "cycle" | "depth"
-index.types: export type GuardrailErrorType = "security_policy" | "content_policy"
-index.types: export type GuardrailStage = "tool_input" | "tool_output"
-index.types: export type HandlerOperation = "mcp.server.handle" | "mcp.server.serve_stdio" | "a2a.message.send" | "acp.serve_rpc" | "data_policy.engine.check" | "data_policy.engine.sanitize" | "data_policy.engine.unmask"
-index.types: export type HostEntityType = "model" | "tool"
-index.types: export type HostOptionKind = "primitive" | "subagent_definition" | "host_subagent" | "workflow" | "subagent" | "linked_client"
-index.types: export type HostPrimitiveKind = "tool" | "workflow" | "subagent_definition" | "host_subagent" | "other"
-index.types: export type HostState = "closed" | "missing" | "not_registered" | "not_implemented" | "unknown"
-index.types: export type HostSubject = "client" | "runner" | "stream" | "http_stream" | "handle" | "handler" | "tool" | "workflow_step" | "workflow_step_store" | "subagent" | "host_persistence" | "storage_connector"
-index.types: export type JobAction = "respond" | "launch" | "cancel"
-index.types: export type JobStatus = "completed" | "failed" | "cancelled" | "running" | "interrupted" | "not_found" | "unknown"
-index.types: export type LifecycleEvent = "before_model" | "after_model" | "model_error" | "model_chunk" | "before_tool" | "after_tool" | "tool_error"
-index.types: export type McpFailureKind = "completion" | "resource" | "prompt"
-index.types: export type McpResultActionKind = "call_tool" | "read_resource" | "get_prompt" | "complete"
-index.types: export type McpResultKind = "generic" | "resource" | "prompt" | "completion"
-index.types: export type McpTransportAction = "list_tools" | "call_tool" | "list_resources" | "read_resource" | "list_prompts" | "get_prompt" | "request"
-index.types: export type McpTransportKind = "stdio" | "http"
-index.types: export type MessageClass = "best_effort_telemetry" | "ordinary_notifications" | "workflow_state_transitions" | "durable_mailbox_messages"
-index.types: export type ModelArgumentField = "model" | "speculative_draft_model" | "model_provider" | "draft_model_provider"
-index.types: export type ModelProviderKind = "openai_chat" | "openai_responses" | "anthropic" | "gemini" | "openai_compatible"
-index.types: export type NodeKind = "step" | "map_fan_out"
-index.types: export type ObservedEntityType = "agent" | "model" | "tool" | "subagent" | "workflow"
-index.types: export type ObservedEvent = "before_model" | "after_model" | "model_error" | "model_chunk" | "before_tool" | "after_tool" | "tool_error"
-index.types: export type ObserverKind = "metrics" | "otel_exporter"
-index.types: export type OverflowPolicy = "drop_oldest" | "drop_newest" | "reject" | "block"
-index.types: export type ParameterKind = "positional" | "named" | "variadic"
-index.types: export type PersistenceHook = "start_trace" | "get_session_history" | "log_span" | "end_trace" | "save_session_message"
-index.types: export type PlanStepStatus = "pending" | "in_progress" | "completed"
-index.types: export type PolicyCallbackAction = "authorize" | "sanitize"
-index.types: export type QuestionType = "predicate" | "choice" | "score"
-index.types: export type ReconcileResolution = "completed" | "retry"
-index.types: export type RegisterScope = "source" | "inherited"
-index.types: export type ResponseOutcome = "ok" | "health" | "approval_required" | "unauthorized" | "bad_request" | "timeout" | "request_too_large" | "not_found" | "lookup_error" | "not_configured" | "server_error" | "resume_error" | "internal_error" | "cancelled" | "handler_timeout"
-index.types: export type ResumeFinishStatus = "completed" | "uncertain"
-index.types: export type ResumeOutcome = "completed" | "failed" | "approval_required"
-index.types: export type ResumeResolution = "retry" | "completed"
-index.types: export type RouteAction = "health" | "run" | "stream" | "events" | "approval_lookup" | "approval_resume" | "not_found"
-index.types: export type SafetyKind = "output_not_contains" | "tool_not_called" | "no_execution_error"
-index.types: export type ServerHandler = "run" | "stream" | "events" | "approval_lookup" | "approval_resume" | "on_approval_required"
-index.types: export type SideEffectAction = "execute" | "lookup" | "completed"
-index.types: export type SideEffectCapabilityTier = "stable_idempotency" | "status_lookup" | "neither"
-index.types: export type SideEffectStatus = "pending_intent" | "committed_intent" | "executed" | "completed" | "failed" | "manual_reconciliation_required"
-index.types: export type SkillTransition = "activate" | "deactivate"
-index.types: export type SpanState = "completed"
-index.types: export type StateReducer = "replace" | "append" | "merge_object" | "sum" | "min" | "max"
-index.types: export type StepDecision = "replay" | "pending_approval" | "unresolved" | "execute"
-index.types: export type StorageAdapterMethod = "get_step_result" | "claim_workflow_step" | "save_step_result"
-index.types: export type StorageMethod = "get" | "put" | "put_if" | "query" | "scan" | "delete" | "get_step_result" | "claim_workflow_step" | "save_step_result"
-index.types: export type StorageOp = "get" | "put" | "put_if" | "query" | "scan" | "delete" | "workflow_adapter"
+index.types: export type ConditionOperator = "eq" | "ne" | "gt" | "gte" | "lt" | "lte" | "in" | "not_in" | "contains" | "starts_with" | "exists" | "is_empty" | "all" | "any" | "not" | (string & {})
+index.types: export type ConnectionMode = "close" | "keep-alive" | (string & {})
+index.types: export type ContextToolName = "write_context" | "read_context" | "list_context" | "grep_context" | "read_context_slice" | (string & {})
+index.types: export type CryptoBackend = "software-scalar" | "aarch64-crypto" | "apple-commoncrypto" | (string & {})
+index.types: export type DriftPolicy = "warn" | "ignore" | "raise" | (string & {})
+index.types: export type EntityType = "agent" | "model" | "tool" | "subagent" | "workflow" | (string & {})
+index.types: export type GraphRunStatus = "completed" | "pending_approval" | (string & {})
+index.types: export type GuardReason = "cycle" | "depth" | (string & {})
+index.types: export type GuardrailErrorType = "security_policy" | "content_policy" | (string & {})
+index.types: export type GuardrailStage = "tool_input" | "tool_output" | (string & {})
+index.types: export type HandlerOperation = "mcp.server.handle" | "mcp.server.serve_stdio" | "a2a.message.send" | "acp.serve_rpc" | "data_policy.engine.check" | "data_policy.engine.sanitize" | "data_policy.engine.unmask" | (string & {})
+index.types: export type HostEntityType = "model" | "tool" | (string & {})
+index.types: export type HostOptionKind = "primitive" | "subagent_definition" | "host_subagent" | "workflow" | "subagent" | (string & {})
+index.types: export type HostPrimitiveKind = "tool" | "workflow" | "subagent_definition" | "host_subagent" | "other" | (string & {})
+index.types: export type HostState = "closed" | "missing" | "not_registered" | "not_implemented" | "unknown" | (string & {})
+index.types: export type HostSubject = "runner" | "stream" | "http_stream" | "handle" | "handler" | "tool" | "workflow_step" | "workflow_step_store" | "subagent" | "host_persistence" | "storage_connector" | (string & {})
+index.types: export type JobAction = "respond" | "launch" | "cancel" | (string & {})
+index.types: export type JobStatus = "completed" | "failed" | "cancelled" | "running" | "interrupted" | "not_found" | "unknown" | (string & {})
+index.types: export type LifecycleEvent = "before_model" | "after_model" | "model_error" | "model_chunk" | "before_tool" | "after_tool" | "tool_error" | (string & {})
+index.types: export type McpFailureKind = "completion" | "resource" | "prompt" | (string & {})
+index.types: export type McpResultActionKind = "call_tool" | "read_resource" | "get_prompt" | "complete" | (string & {})
+index.types: export type McpResultKind = "generic" | "resource" | "prompt" | "completion" | (string & {})
+index.types: export type McpTransportAction = "list_tools" | "call_tool" | "list_resources" | "read_resource" | "list_prompts" | "get_prompt" | "request" | (string & {})
+index.types: export type McpTransportKind = "stdio" | "http" | (string & {})
+index.types: export type MessageClass = "best_effort_telemetry" | "ordinary_notifications" | "workflow_state_transitions" | "durable_mailbox_messages" | (string & {})
+index.types: export type ModelArgumentField = "model" | "speculative_draft_model" | "model_provider" | "draft_model_provider" | (string & {})
+index.types: export type ModelProviderKind = "openai_chat" | "openai_responses" | "anthropic" | "gemini" | "openai_compatible" | (string & {})
+index.types: export type NodeKind = "step" | "map_fan_out" | (string & {})
+index.types: export type ObservedEntityType = "agent" | "model" | "tool" | "subagent" | "workflow" | (string & {})
+index.types: export type ObservedEvent = "before_model" | "after_model" | "model_error" | "model_chunk" | "before_tool" | "after_tool" | "tool_error" | (string & {})
+index.types: export type ObserverKind = "metrics" | "otel_exporter" | (string & {})
+index.types: export type OverflowPolicy = "drop_oldest" | "drop_newest" | "reject" | "block" | (string & {})
+index.types: export type ParameterKind = "positional" | "named" | "variadic" | (string & {})
+index.types: export type PersistenceHook = "start_trace" | "get_session_history" | "log_span" | "end_trace" | "save_session_message" | (string & {})
+index.types: export type PlanStepStatus = "pending" | "in_progress" | "completed" | (string & {})
+index.types: export type PolicyCallbackAction = "authorize" | "sanitize" | (string & {})
+index.types: export type QuestionType = "predicate" | "choice" | "score" | (string & {})
+index.types: export type ReconcileResolution = "completed" | "retry" | (string & {})
+index.types: export type RegisterScope = "source" | "inherited" | (string & {})
+index.types: export type ResponseOutcome = "ok" | "health" | "approval_required" | "unauthorized" | "bad_request" | "timeout" | "request_too_large" | "not_found" | "lookup_error" | "not_configured" | "server_error" | "resume_error" | "internal_error" | "cancelled" | "handler_timeout" | (string & {})
+index.types: export type ResumeFinishStatus = "completed" | "uncertain" | (string & {})
+index.types: export type ResumeOutcome = "completed" | "failed" | "approval_required" | (string & {})
+index.types: export type ResumeResolution = "retry" | "completed" | (string & {})
+index.types: export type RouteAction = "health" | "run" | "stream" | "events" | "approval_lookup" | "approval_resume" | "not_found" | (string & {})
+index.types: export type SafetyKind = "output_not_contains" | "tool_not_called" | "no_execution_error" | (string & {})
+index.types: export type ServerHandler = "run" | "stream" | "events" | "approval_lookup" | "approval_resume" | "on_approval_required" | (string & {})
+index.types: export type SideEffectAction = "execute" | "lookup" | "completed" | (string & {})
+index.types: export type SideEffectCapabilityTier = "stable_idempotency" | "status_lookup" | "neither" | (string & {})
+index.types: export type SideEffectStatus = "pending_intent" | "committed_intent" | "executed" | "completed" | "failed" | "manual_reconciliation_required" | (string & {})
+index.types: export type SkillTransition = "activate" | "deactivate" | (string & {})
+index.types: export type SpanState = "completed" | (string & {})
+index.types: export type StateReducer = "replace" | "append" | "merge_object" | "sum" | "min" | "max" | (string & {})
+index.types: export type StepDecision = "replay" | "pending_approval" | "unresolved" | "execute" | (string & {})
+index.types: export type StorageAdapterMethod = "get_step_result" | "claim_workflow_step" | "save_step_result" | (string & {})
+index.types: export type StorageMethod = "get" | "put" | "put_if" | "query" | "scan" | "delete" | "get_step_result" | "claim_workflow_step" | "save_step_result" | (string & {})
+index.types: export type StorageOp = "get" | "put" | "put_if" | "query" | "scan" | "delete" | "workflow_adapter" | (string & {})
 index.types: export type StorageRequest = StorageGet | StoragePut | StoragePutIf | StorageQuery | StorageScan | StorageDelete | StorageWorkflowAdapter
-index.types: export type StorageResultKind = "record_or_null" | "records" | "bool" | "ack"
-index.types: export type StreamContentType = "text/event-stream" | "application/x-ndjson"
-index.types: export type StreamEventSource = "agent" | "bus" | "error" | "stream_event"
-index.types: export type StreamFormat = "sse" | "ndjson"
-index.types: export type SubagentRunMode = "execute" | "agent"
-index.types: export type SubagentToolName = "launch_subagent" | "check_subagent" | "update_subagent" | "cancel_subagent" | "list_subagents" | "reconcile_subagent"
-index.types: export type TelemetryAction = "configure" | "diagnostics" | "clear_diagnostics" | "record_diagnostic" | "record_latency" | "latency_percentiles"
-index.types: export type TerminalStatus = "completed" | "failed" | "cancelled"
-index.types: export type ToolErrorPolicy = "report" | "raise"
-index.types: export type TopicGrammar = "fnmatch" | "mqtt"
-index.types: export type UnaryOperator = "exists" | "is_empty"
-index.types: export type UnfoldStrategy = "zip" | "cartesian_product"
-index.types: export type VerificationStatus = "not_configured" | "incomplete" | "passed"
-index.types: export type WalMode = "memory" | "tiered" | "disk_sync"
-index.types: export type WalOverflowPolicy = "reject" | "force_flush" | "block"
+index.types: export type StorageResultKind = "record_or_null" | "records" | "bool" | "ack" | (string & {})
+index.types: export type StreamContentType = "text/event-stream" | "application/x-ndjson" | (string & {})
+index.types: export type StreamEventSource = "agent" | "bus" | "error" | "stream_event" | (string & {})
+index.types: export type StreamFormat = "sse" | "ndjson" | (string & {})
+index.types: export type SubagentRunMode = "execute" | "agent" | (string & {})
+index.types: export type SubagentToolName = "launch_subagent" | "check_subagent" | "update_subagent" | "cancel_subagent" | "list_subagents" | "reconcile_subagent" | (string & {})
+index.types: export type TelemetryAction = "configure" | "diagnostics" | "clear_diagnostics" | "record_diagnostic" | "record_latency" | "latency_percentiles" | (string & {})
+index.types: export type TerminalStatus = "completed" | "failed" | "cancelled" | (string & {})
+index.types: export type ToolErrorPolicy = "report" | "raise" | (string & {})
+index.types: export type TopicGrammar = "fnmatch" | "mqtt" | (string & {})
+index.types: export type UnaryOperator = "exists" | "is_empty" | (string & {})
+index.types: export type UnfoldStrategy = "zip" | "cartesian_product" | (string & {})
+index.types: export type VerificationStatus = "not_configured" | "incomplete" | "passed" | (string & {})
+index.types: export type WalMode = "memory" | "tiered" | "disk_sync" | (string & {})
+index.types: export type WalOverflowPolicy = "reject" | "force_flush" | "block" | (string & {})
 index: A2aRouter.[HANDLE](): string
 index: A2aRouter.[HANDLE_ASYNC](): Promise<string>
 index: A2aRouter.[Symbol.asyncDispose](): Promise<void>
@@ -5172,6 +5170,7 @@ index: AgentsMd.appendPitfallAsync(pitfall: string, options?: AgentsMdAppendPitf
 index: AgentsMd.close(): void
 index: AgentsMd.closeAsync(): Promise<void>
 index: AgentsMd.constructor(options?: AgentsMdOptions)
+index: AgentsMd.get path(): string | undefined
 index: AgentsMd.load(): string
 index: AgentsMd.loadAsync(): Promise<string>
 index: AgentsMd.readonly [CELL]: HandleCell
@@ -5271,6 +5270,7 @@ index: Context.delete(key: string, options?: ContextDeleteOptions): ContextDelet
 index: Context.deleteAsync(key: string, options?: ContextDeleteOptions): Promise<ContextDeleteResponse>
 index: Context.documentStats(key: string): ContextDocumentStatsResponse
 index: Context.documentStatsAsync(key: string): Promise<ContextDocumentStatsResponse>
+index: Context.get storage_directory(): string | undefined
 index: Context.get(key: string): ContextEntry | undefined
 index: Context.getAsync(key: string): Promise<ContextEntry | undefined>
 index: Context.grep(key: string, pattern: string, options?: ContextGrepOptions): GrepMatch[]
@@ -5312,8 +5312,6 @@ index: Context.sections(key: string): string
 index: Context.sectionsAsync(key: string): Promise<string>
 index: Context.set(key: string, value: unknown, options?: ContextSetOptions): ContextSetResponse
 index: Context.setAsync(key: string, value: unknown, options?: ContextSetOptions): Promise<ContextSetResponse>
-index: Context.storageDirectory(): string | undefined
-index: Context.storageDirectoryAsync(): Promise<string | undefined>
 index: Context.writeFile(filename: string, content: string, options?: ContextWriteFileOptions): ContextFileWriteResponse
 index: Context.writeFileAsync(filename: string, content: string, options?: ContextWriteFileOptions): Promise<ContextFileWriteResponse>
 index: ControlPlaneServer.[HANDLE](): string
@@ -5438,6 +5436,7 @@ index: EventBus.clearHistoryAsync(): Promise<void>
 index: EventBus.close(): void
 index: EventBus.closeAsync(): Promise<void>
 index: EventBus.constructor(options?: EventBusOptions)
+index: EventBus.get topic_grammar(): TopicGrammar | undefined
 index: EventBus.history(): BusEvent[]
 index: EventBus.historyAsync(): Promise<BusEvent[]>
 index: EventBus.inbox(agent: string, options?: EventBusInboxOptions): BusEvent[]
@@ -5455,8 +5454,6 @@ index: EventBus.registerCallback(callbackId: string, options?: EventBusRegisterC
 index: EventBus.registerCallbackAsync(callbackId: string, options?: EventBusRegisterCallbackOptions): Promise<string>
 index: EventBus.subscribe(pattern: string): string
 index: EventBus.subscribeAsync(pattern: string): Promise<string>
-index: EventBus.topicGrammar(): TopicGrammar | undefined
-index: EventBus.topicGrammarAsync(): Promise<TopicGrammar | undefined>
 index: EventBus.unregisterCallback(registrationId: string): boolean
 index: EventBus.unregisterCallbackAsync(registrationId: string): Promise<boolean>
 index: EventBus.unsubscribe(subscription: string): boolean
@@ -5557,6 +5554,7 @@ index: McpClient.callToolAsync(name: string, options?: McpClientCallToolOptions)
 index: McpClient.close(): void
 index: McpClient.closeAsync(): Promise<void>
 index: McpClient.constructor(options?: McpClientOptions)
+index: McpClient.get transport(): McpTransportKind | undefined
 index: McpClient.notify(method: string, options?: McpClientNotifyOptions): void
 index: McpClient.notifyAsync(method: string, options?: McpClientNotifyOptions): Promise<void>
 index: McpClient.prompt(name: string, options?: McpClientPromptOptions): unknown
@@ -5572,8 +5570,6 @@ index: McpClient.resources(): unknown[]
 index: McpClient.resourcesAsync(): Promise<unknown[]>
 index: McpClient.tools(): unknown[]
 index: McpClient.toolsAsync(): Promise<unknown[]>
-index: McpClient.transport(): McpTransportKind | undefined
-index: McpClient.transportAsync(): Promise<McpTransportKind | undefined>
 index: McpServer.[HANDLE](): string
 index: McpServer.[HANDLE_ASYNC](): Promise<string>
 index: McpServer.[Symbol.asyncDispose](): Promise<void>
@@ -5692,8 +5688,13 @@ index: OtelExporter.describe(): OtelExporterDescribeResponse
 index: OtelExporter.describeAsync(): Promise<OtelExporterDescribeResponse>
 index: OtelExporter.exportedSpans(): OtelExporterSpansResponse
 index: OtelExporter.exportedSpansAsync(): Promise<OtelExporterSpansResponse>
-index: OtelExporter.genaiEnabled(): boolean | undefined
-index: OtelExporter.genaiEnabledAsync(): Promise<boolean | undefined>
+index: OtelExporter.get disabled(): boolean | undefined
+index: OtelExporter.get endpoint(): string | undefined
+index: OtelExporter.get export_to_memory(): boolean | undefined
+index: OtelExporter.get genai_enabled(): boolean | undefined
+index: OtelExporter.get preset(): string | undefined
+index: OtelExporter.get service_name(): string | undefined
+index: OtelExporter.get trace_export_data(): string | undefined
 index: OtelExporter.observer(options?: OtelExporterObserverOptions): LifecycleObserver
 index: OtelExporter.observerAsync(options?: OtelExporterObserverOptions): Promise<LifecycleObserver>
 index: OtelExporter.readonly [CELL]: HandleCell
@@ -5722,14 +5723,13 @@ index: Persistence.awaitDurableAckAsync(seq: number | bigint, options?: Persiste
 index: Persistence.close(): void
 index: Persistence.closeAsync(): Promise<void>
 index: Persistence.constructor(options?: PersistenceOptions)
-index: Persistence.dbPath(): string | undefined
-index: Persistence.dbPathAsync(): Promise<string | undefined>
 index: Persistence.finishSideEffect(intentId: string, options?: PersistenceFinishSideEffectOptions): void
 index: Persistence.finishSideEffectAsync(intentId: string, options?: PersistenceFinishSideEffectOptions): Promise<void>
 index: Persistence.finishTrace(traceId: string, options?: PersistenceFinishTraceOptions): void
 index: Persistence.finishTraceAsync(traceId: string, options?: PersistenceFinishTraceOptions): Promise<void>
 index: Persistence.flush(): number | bigint
 index: Persistence.flushAsync(): Promise<number | bigint>
+index: Persistence.get db_path(): string | undefined
 index: Persistence.intent(intentId: string): StoredSideEffectIntent | undefined
 index: Persistence.intentAsync(intentId: string): Promise<StoredSideEffectIntent | undefined>
 index: Persistence.intentByIdempotencyKey(idempotencyKey: string): StoredSideEffectIntent | undefined
@@ -5812,12 +5812,12 @@ index: Sandbox.editFile(path: string, target: string, options?: SandboxEditFileO
 index: Sandbox.editFileAsync(path: string, target: string, options?: SandboxEditFileOptions): Promise<string>
 index: Sandbox.execute(command: string, options?: SandboxExecuteOptions): string
 index: Sandbox.executeAsync(command: string, options?: SandboxExecuteOptions): Promise<string>
+index: Sandbox.get kernel_isolation_backend(): string | undefined
+index: Sandbox.get root_dir(): string | undefined
 index: Sandbox.glob(options?: SandboxGlobOptions): string
 index: Sandbox.globAsync(options?: SandboxGlobOptions): Promise<string>
 index: Sandbox.grep(query: string, options?: SandboxGrepOptions): string
 index: Sandbox.grepAsync(query: string, options?: SandboxGrepOptions): Promise<string>
-index: Sandbox.kernelIsolationBackend(): string | undefined
-index: Sandbox.kernelIsolationBackendAsync(): Promise<string | undefined>
 index: Sandbox.list(options?: SandboxListOptions): string
 index: Sandbox.listAsync(options?: SandboxListOptions): Promise<string>
 index: Sandbox.processOptions(options?: SandboxProcessOptionsOptions): SandboxProcessOptionsResponse
@@ -5842,6 +5842,7 @@ index: Scratchpad.closeAsync(): Promise<void>
 index: Scratchpad.constructor(options?: ScratchpadOptions)
 index: Scratchpad.entries(): ScratchpadExportResponse
 index: Scratchpad.entriesAsync(): Promise<ScratchpadExportResponse>
+index: Scratchpad.get node_id(): string | undefined
 index: Scratchpad.get(key: string): ScratchpadGetResponse
 index: Scratchpad.getAsync(key: string): Promise<ScratchpadGetResponse>
 index: Scratchpad.merge(entries: unknown, options?: ScratchpadMergeOptions): ScratchpadMergeResponse
@@ -6056,4 +6057,4 @@ index: export declare class Workflow
 index: export interface AgentRunResponse
 index: export interface ModelConfig
 index: export interface StreamEvent
-index: export type ProviderKind = "openai_chat" | "openai_responses" | "anthropic" | "gemini"
+index: export type ProviderKind = "openai_chat" | "openai_responses" | "anthropic" | "gemini" | (string & {})

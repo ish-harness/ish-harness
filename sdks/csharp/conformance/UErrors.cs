@@ -1,3 +1,4 @@
+using System.Text.Json;
 // The runner's probes of the error, streaming and cancellation contract (u-errors), port of sdks/conformance/rust/src/uerrors.rs:
 // each returns the `<kind>_results` value of its case kind. They drive the SDK's agent calls with a scripted host model and host
 // tool, so they need no mock server.
@@ -330,7 +331,7 @@ internal static class UErrors
                     if (cancel.IsCancelled())
                     {
                         Volatile.Write(ref sawCancel, 1);
-                        throw new IshException("operation cancelled", "stream_cancelled", null, null);
+                        throw new IshException("operation cancelled", "stream_cancelled", new Dictionary<string, JsonElement>(), null);
                     }
                     Thread.Sleep(TimeSpan.FromMilliseconds(10));
                 }
@@ -387,14 +388,14 @@ internal static class UErrors
         var results = new JsonObject();
         foreach (var (name, via, code, message) in scenarios)
         {
-            var probe = new Probe(ToolCallScript("lookup"), (_, _) => throw new IshException(message, code, null, null));
+            var probe = new Probe(ToolCallScript("lookup"), (_, _) => throw new IshException(message, code, new Dictionary<string, JsonElement>(), null));
             var request = Js.Clone(ToolRequest("lookup"));
             var handlers = ProbeHandlers(probe, request);
             handlers = via switch
             {
-                "model" => handlers with { Model = Host.ModelHandlerOf(_ => throw new IshException(message, code, null, null)) },
-                "lifecycle" => handlers with { Lifecycle = Host.LifecycleHandlerOf(_ => throw new IshException(message, code, null, null)) },
-                "stream" => handlers with { Stream = StreamHandler.Blocking((_, _) => throw new IshException(message, code, null, null)) },
+                "model" => handlers with { Model = Host.ModelHandlerOf(_ => throw new IshException(message, code, new Dictionary<string, JsonElement>(), null)) },
+                "lifecycle" => handlers with { Lifecycle = Host.LifecycleHandlerOf(_ => throw new IshException(message, code, new Dictionary<string, JsonElement>(), null)) },
+                "stream" => handlers with { Stream = StreamHandler.Blocking((_, _) => throw new IshException(message, code, new Dictionary<string, JsonElement>(), null)) },
                 _ => handlers,
             };
             var envelope = Host.Envelope(() => Host.RunAgent(request, handlers, null));

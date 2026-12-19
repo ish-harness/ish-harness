@@ -111,7 +111,6 @@ const types.HandlerOperationMcpServerServeStdio HandlerOperation = "mcp.server.s
 const types.HostEntityTypeModel HostEntityType = "model"
 const types.HostEntityTypeTool HostEntityType = "tool"
 const types.HostOptionKindHostSubagent HostOptionKind = "host_subagent"
-const types.HostOptionKindLinkedClient HostOptionKind = "linked_client"
 const types.HostOptionKindPrimitive HostOptionKind = "primitive"
 const types.HostOptionKindSubagent HostOptionKind = "subagent"
 const types.HostOptionKindSubagentDefinition HostOptionKind = "subagent_definition"
@@ -126,7 +125,6 @@ const types.HostStateMissing HostState = "missing"
 const types.HostStateNotImplemented HostState = "not_implemented"
 const types.HostStateNotRegistered HostState = "not_registered"
 const types.HostStateUnknown HostState = "unknown"
-const types.HostSubjectClient HostSubject = "client"
 const types.HostSubjectHandle HostSubject = "handle"
 const types.HostSubjectHandler HostSubject = "handler"
 const types.HostSubjectHostPersistence HostSubject = "host_persistence"
@@ -2240,7 +2238,7 @@ field types.HostSubagentRequest.Prompt string `json:"prompt"`
 field types.HostSubagentRequest.SourceData map[string]string `json:"source_data"`
 field types.HostSubagentRequest.SubagentName string `json:"subagent_name"`
 field types.HostValueRequireRequest.Kind string `json:"kind"`
-field types.HostValueRequireRequest.Matches bool `json:"matches,omitzero"`
+field types.HostValueRequireRequest.Matches *bool `json:"matches,omitzero"`
 field types.HostValueRequireRequest.Name string `json:"name,omitzero"`
 field types.HostValueRequireRequest.Rule string `json:"rule"`
 field types.HostValueRequireResponse.Kind string `json:"kind"`
@@ -3643,11 +3641,11 @@ field types.StreamFailure.Extra map[string]any `json:"-"`
 field types.StreamFailure.Message string `json:"message,omitzero"`
 field types.StreamFailure.Type string `json:"type,omitzero"`
 field types.Subagent.Description string `json:"description"`
+field types.Subagent.Function func(map[string]any, *core.Cancellation) (any, error) `json:"-"`
 field types.Subagent.IsAsync bool `json:"-"`
 field types.Subagent.Name string `json:"name"`
 field types.Subagent.RequiresApproval bool `json:"requires_approval,omitzero"`
 field types.Subagent.ReturnDirect bool `json:"return_direct,omitzero"`
-field types.Subagent.Run func(map[string]any, *core.Cancellation) (any, error) `json:"-"`
 field types.SubagentDefinition.Description string `json:"description,omitzero"`
 field types.SubagentDefinition.Instructions string `json:"instructions,omitzero"`
 field types.SubagentDefinition.MaxDepth *int `json:"max_depth,omitzero"`
@@ -3722,6 +3720,7 @@ field types.Tool.BasePayload any `json:"base_payload,omitzero"`
 field types.Tool.Description string `json:"description"`
 field types.Tool.EntityType string `json:"entity_type,omitzero"`
 field types.Tool.ExposedToModel *bool `json:"exposed_to_model,omitzero"`
+field types.Tool.Function func(map[string]any, *core.Cancellation) (any, error) `json:"-"`
 field types.Tool.InputSchema any `json:"inputSchema,omitzero"`
 field types.Tool.IsAsync bool `json:"-"`
 field types.Tool.Mutates *bool `json:"mutates,omitzero"`
@@ -3736,7 +3735,6 @@ field types.Tool.RequiresApproval bool `json:"requires_approval,omitzero"`
 field types.Tool.RequiresSkill string `json:"requires_skill,omitzero"`
 field types.Tool.ResultTextField string `json:"result_text_field,omitzero"`
 field types.Tool.ReturnDirect bool `json:"return_direct,omitzero"`
-field types.Tool.Run func(map[string]any, *core.Cancellation) (any, error) `json:"-"`
 field types.Tool.Schema any `json:"schema,omitzero"`
 field types.Tool.SecretInputs []string `json:"secret_inputs,omitzero"`
 field types.Tool.Skills string `json:"skill_catalog_handle,omitzero"`
@@ -4390,54 +4388,54 @@ func errors.(*UnimplementedError) MarshalJSON() ([]byte, error)
 func errors.(*UnimplementedError) Message() string
 func errors.(*UnimplementedError) Type() string
 func errors.(*UnimplementedError) Unwrap() error
-func errors.NewAmbiguityError(message string, details *AmbiguityDetails) *AmbiguityError
-func errors.NewApprovalRequiredError(message string, details *ApprovalRequiredDetails) *ApprovalRequiredError
+func errors.NewAmbiguityError(message string, details AmbiguityDetails) *AmbiguityError
+func errors.NewApprovalRequiredError(message string, details ApprovalRequiredDetails) *ApprovalRequiredError
 func errors.NewAsyncHandlerInSyncCallError(message string) *AsyncHandlerInSyncCallError
 func errors.NewBlobNotFoundError(message string) *BlobNotFoundError
-func errors.NewBudgetExceededError(message string, details *BudgetExceededDetails) *BudgetExceededError
+func errors.NewBudgetExceededError(message string, details BudgetExceededDetails) *BudgetExceededError
 func errors.NewCancelledError(message string) *CancelledError
-func errors.NewCheckpointError(message string, details *CheckpointDetails) *CheckpointError
-func errors.NewCircularDelegationError(message string, details *CircularDelegationDetails) *CircularDelegationError
+func errors.NewCheckpointError(message string, details CheckpointDetails) *CheckpointError
+func errors.NewCircularDelegationError(message string, details CircularDelegationDetails) *CircularDelegationError
 func errors.NewCodecError(message string) *CodecError
-func errors.NewContextKeyNotFoundError(message string, details *ContextKeyNotFoundDetails) *ContextKeyNotFoundError
-func errors.NewCostConfigurationError(message string, details *CostConfigurationDetails) *CostConfigurationError
-func errors.NewDataPlanePolicyError(message string, details *DataPlanePolicyDetails) *DataPlanePolicyError
-func errors.NewDataPlanePolicyViolationError(message string, details *DataPlanePolicyViolationDetails) *DataPlanePolicyViolationError
+func errors.NewContextKeyNotFoundError(message string, details ContextKeyNotFoundDetails) *ContextKeyNotFoundError
+func errors.NewCostConfigurationError(message string, details CostConfigurationDetails) *CostConfigurationError
+func errors.NewDataPlanePolicyError(message string, details DataPlanePolicyDetails) *DataPlanePolicyError
+func errors.NewDataPlanePolicyViolationError(message string, details DataPlanePolicyViolationDetails) *DataPlanePolicyViolationError
 func errors.NewError(message string, code *string, details map[string]any, cause error) error
 func errors.NewFeatureDisabledError(message string) *FeatureDisabledError
-func errors.NewFileNotFoundError(message string, details *FileNotFoundDetails) *FileNotFoundError
-func errors.NewGuardrailConfigurationError(message string, details *GuardrailConfigurationDetails) *GuardrailConfigurationError
-func errors.NewGuardrailViolationError(message string, details *GuardrailViolationDetails) *GuardrailViolationError
+func errors.NewFileNotFoundError(message string, details FileNotFoundDetails) *FileNotFoundError
+func errors.NewGuardrailConfigurationError(message string, details GuardrailConfigurationDetails) *GuardrailConfigurationError
+func errors.NewGuardrailViolationError(message string, details GuardrailViolationDetails) *GuardrailViolationError
 func errors.NewHandleClosedError(message string) *HandleClosedError
 func errors.NewHandlerTimeoutError(message string) *HandlerTimeoutError
-func errors.NewHostCallbackFailedError(message string, details *HostCallbackFailedDetails) *HostCallbackFailedError
+func errors.NewHostCallbackFailedError(message string, details HostCallbackFailedDetails) *HostCallbackFailedError
 func errors.NewHostCallbackNotRegisteredError(message string) *HostCallbackNotRegisteredError
 func errors.NewInvalidArgumentError(message string) *InvalidArgumentError
-func errors.NewInvalidDelegationError(message string, details *InvalidDelegationDetails) *InvalidDelegationError
-func errors.NewInvalidTypeError(message string, details *InvalidTypeDetails) *InvalidTypeError
-func errors.NewLifecycleHookFailedError(message string, details *LifecycleHookFailedDetails) *LifecycleHookFailedError
+func errors.NewInvalidDelegationError(message string, details InvalidDelegationDetails) *InvalidDelegationError
+func errors.NewInvalidTypeError(message string, details InvalidTypeDetails) *InvalidTypeError
+func errors.NewLifecycleHookFailedError(message string, details LifecycleHookFailedDetails) *LifecycleHookFailedError
 func errors.NewManualReconciliationRequiredError(message string) *ManualReconciliationRequiredError
 func errors.NewMcpCatalogError(message string) *McpCatalogError
-func errors.NewMissingHandleError(message string, details *MissingHandleDetails) *MissingHandleError
-func errors.NewModelFailureError(message string, details *ModelFailureDetails) *ModelFailureError
-func errors.NewModelUsageError(message string, details *ModelUsageDetails) *ModelUsageError
-func errors.NewNativeCallError(message string, details *NativeCallDetails) *NativeCallError
-func errors.NewNativeLibraryError(message string, details *NativeLibraryDetails) *NativeLibraryError
-func errors.NewPermissionDeniedError(message string, details *PermissionDeniedDetails) *PermissionDeniedError
-func errors.NewRecursionDepthExceededError(message string, details *RecursionDepthExceededDetails) *RecursionDepthExceededError
+func errors.NewMissingHandleError(message string, details MissingHandleDetails) *MissingHandleError
+func errors.NewModelFailureError(message string, details ModelFailureDetails) *ModelFailureError
+func errors.NewModelUsageError(message string, details ModelUsageDetails) *ModelUsageError
+func errors.NewNativeCallError(message string, details NativeCallDetails) *NativeCallError
+func errors.NewNativeLibraryError(message string, details NativeLibraryDetails) *NativeLibraryError
+func errors.NewPermissionDeniedError(message string, details PermissionDeniedDetails) *PermissionDeniedError
+func errors.NewRecursionDepthExceededError(message string, details RecursionDepthExceededDetails) *RecursionDepthExceededError
 func errors.NewRevisionConflictError(message string) *RevisionConflictError
 func errors.NewRunnerClosedError(message string) *RunnerClosedError
-func errors.NewSecurityPolicyError(message string, details *SecurityPolicyDetails) *SecurityPolicyError
-func errors.NewSessionPersistenceError(message string, details *SessionPersistenceDetails) *SessionPersistenceError
+func errors.NewSecurityPolicyError(message string, details SecurityPolicyDetails) *SecurityPolicyError
+func errors.NewSessionPersistenceError(message string, details SessionPersistenceDetails) *SessionPersistenceError
 func errors.NewStatusLookupNotProvidedError(message string) *StatusLookupNotProvidedError
 func errors.NewStreamClosedError(message string) *StreamClosedError
 func errors.NewStreamHandlerFailedError(message string) *StreamHandlerFailedError
 func errors.NewStreamNotFinishedError(message string) *StreamNotFinishedError
 func errors.NewStreamNotOpenError(message string) *StreamNotOpenError
-func errors.NewStructuredOutputConfigurationError(message string, details *StructuredOutputConfigurationDetails) *StructuredOutputConfigurationError
-func errors.NewToolDispatchError(message string, details *ToolDispatchDetails) *ToolDispatchError
-func errors.NewToolExecutionError(message string, details *ToolExecutionDetails) *ToolExecutionError
-func errors.NewTraceError(message string, details *TraceDetails) *TraceError
+func errors.NewStructuredOutputConfigurationError(message string, details StructuredOutputConfigurationDetails) *StructuredOutputConfigurationError
+func errors.NewToolDispatchError(message string, details ToolDispatchDetails) *ToolDispatchError
+func errors.NewToolExecutionError(message string, details ToolExecutionDetails) *ToolExecutionError
+func errors.NewTraceError(message string, details TraceDetails) *TraceError
 func errors.NewUnclassifiedError(message string) *UnclassifiedError
 func errors.NewUnimplementedError(message string) *UnimplementedError
 func ish.(*A2aRouter) A2aRouterHandle() (string, error)
@@ -4494,6 +4492,7 @@ func ish.(*AgentsMd) AppendPitfallWith(pitfall string, options types.AgentsMdApp
 func ish.(*AgentsMd) AppendPitfallWithAsync(pitfall string, options types.AgentsMdAppendPitfallRequest) *Future[struct{}]
 func ish.(*AgentsMd) Close() error
 func ish.(*AgentsMd) CloseAsync() *Future[struct{}]
+func ish.(*AgentsMd) GetPath() (string, error)
 func ish.(*AgentsMd) Load() (result string, err error)
 func ish.(*AgentsMd) LoadAsync() *Future[string]
 func ish.(*AguiStream) AguiStreamHandle() (string, error)
@@ -4947,6 +4946,12 @@ func ish.(*OtelExporter) DescribeAsync() *Future[types.OtelExporterDescribeRespo
 func ish.(*OtelExporter) ExportedSpans() (result types.OtelExporterSpansResponse, err error)
 func ish.(*OtelExporter) ExportedSpansAsync() *Future[types.OtelExporterSpansResponse]
 func ish.(*OtelExporter) GenaiEnabled() (bool, error)
+func ish.(*OtelExporter) GetDisabled() (bool, error)
+func ish.(*OtelExporter) GetEndpoint() (string, error)
+func ish.(*OtelExporter) GetExportToMemory() (bool, error)
+func ish.(*OtelExporter) GetPreset() (*string, error)
+func ish.(*OtelExporter) GetServiceName() (string, error)
+func ish.(*OtelExporter) GetTraceExportData() (string, error)
 func ish.(*OtelExporter) Observer() (result types.LifecycleObserver, err error)
 func ish.(*OtelExporter) ObserverAsync() *Future[types.LifecycleObserver]
 func ish.(*OtelExporter) ObserverWith(options types.OtelExporterObserverRequest) (result types.LifecycleObserver, err error)
@@ -5064,6 +5069,7 @@ func ish.(*Sandbox) Execute(command string) (result string, err error)
 func ish.(*Sandbox) ExecuteAsync(command string) *Future[string]
 func ish.(*Sandbox) ExecuteWith(command string, options types.SandboxExecuteRequest) (result string, err error)
 func ish.(*Sandbox) ExecuteWithAsync(command string, options types.SandboxExecuteRequest) *Future[string]
+func ish.(*Sandbox) GetRootDir() (string, error)
 func ish.(*Sandbox) Glob() (result string, err error)
 func ish.(*Sandbox) GlobAsync() *Future[string]
 func ish.(*Sandbox) GlobWith(options types.SandboxGlobRequest) (result string, err error)
@@ -5104,6 +5110,7 @@ func ish.(*Scratchpad) Entries() (result types.ScratchpadExportResponse, err err
 func ish.(*Scratchpad) EntriesAsync() *Future[types.ScratchpadExportResponse]
 func ish.(*Scratchpad) Get(key string) (result types.ScratchpadGetResponse, err error)
 func ish.(*Scratchpad) GetAsync(key string) *Future[types.ScratchpadGetResponse]
+func ish.(*Scratchpad) GetNodeID() (string, error)
 func ish.(*Scratchpad) Merge(entries any) (result types.ScratchpadMergeResponse, err error)
 func ish.(*Scratchpad) MergeAsync(entries any) *Future[types.ScratchpadMergeResponse]
 func ish.(*Scratchpad) MergeWith(entries any, options types.ScratchpadMergeRequest) (result types.ScratchpadMergeResponse, err error)
@@ -6618,8 +6625,6 @@ func types.(WorkflowRetryPolicyResponse) MarshalJSON() ([]byte, error)
 func types.(WorkflowRunStepResponse) MarshalJSON() ([]byte, error)
 func types.(WorkflowStepDecisionResponse) MarshalJSON() ([]byte, error)
 func types.(WorkflowStepKeyResponse) MarshalJSON() ([]byte, error)
-func types.DecodeCondition(raw []byte) (Condition, error)
-func types.DecodeStorageRequest(raw []byte) (StorageRequest, error)
 func types.ModelConfigFromName(value string) ModelConfig
 type errors.AmbiguityDetails struct
 type errors.AmbiguityError struct

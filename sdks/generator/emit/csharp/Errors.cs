@@ -10,14 +10,12 @@ namespace Ish.Harness.Errors;
 /// <summary>The one error of the SDK: Rust's message verbatim, its stable code, and its details (a JSON object). Every class of the catalogue extends it.</summary>
 public class IshException : Exception
 {
-    private static readonly IReadOnlyDictionary<string, JsonElement> NoDetails = new Dictionary<string, JsonElement>();
-
     /// <summary>An error with a message, a code (null for an error that does not come from Rust), details and the host error that caused it.</summary>
-    public IshException(string message, string? code, IReadOnlyDictionary<string, JsonElement>? details, Exception? cause)
+    public IshException(string message, string? code, IReadOnlyDictionary<string, JsonElement> details, Exception? cause)
         : base(message, cause)
     {
         Code = code;
-        Details = details ?? NoDetails;
+        Details = details;
     }
 
     /// <summary>The stable machine code (null when the error does not come from Rust).</summary>
@@ -38,7 +36,9 @@ public class IshException : Exception
 
 internal static class ErrorTable
 {
-    private delegate IshException Build(string code, string message, IReadOnlyDictionary<string, JsonElement>? details, Exception? cause);
+    private static readonly IReadOnlyDictionary<string, JsonElement> NoDetails = new Dictionary<string, JsonElement>();
+
+    private delegate IshException Build(string code, string message, IReadOnlyDictionary<string, JsonElement> details, Exception? cause);
 
     /// <summary>The class the catalogue gives each stable code.</summary>
     private static readonly IReadOnlyDictionary<string, Build> Classes = new Dictionary<string, Build>
@@ -47,7 +47,7 @@ internal static class ErrorTable
 
     /// <summary>The error of a stable code, in the class the catalogue gives it (every code of the catalogue has one; there is no fallback class).</summary>
     internal static IshException Create(string code, string message, IReadOnlyDictionary<string, JsonElement>? details, Exception? cause) =>
-        Classes[code](code, message, details, cause);
+        Classes[code](code, message, details ?? NoDetails, cause);
 
     /// <summary>Whether the catalogue has a class for the code.</summary>
     internal static bool Has(string? code) => code is not null && Classes.ContainsKey(code);

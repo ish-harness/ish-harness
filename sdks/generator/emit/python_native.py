@@ -194,18 +194,17 @@ def _open(path: str, check: Callable[[Any], None]) -> Any:
 
 
 class NativeLibrary:
-    """The native library of this process, opened from ISH_NATIVE_LIBRARY (else the bundled copy, else the system loader); `check` is Rust's
-    ABI check of the opened library."""
+    """The native library of this process, opened from `path` (the lookup's answer); `check` is Rust's ABI check of the opened library."""
 
-    def __init__(self, check: Callable[[Any], None]) -> None:
-        self.opened = _open(locate(os.environ.get(ENV)), check)
+    def __init__(self, path: str, check: Callable[[Any], None]) -> None:
+        self.opened = _open(path, check)
 
 
 def load_native(check: Callable[[Any], None]) -> Any:
-    """Loads the native library once per process."""
+    """Loads the native library once per process: ISH_NATIVE_LIBRARY, else the bundled copy, else the system loader."""
     with _PROCESS.lock:
         if _PROCESS.library is None:
-            _PROCESS.library = NativeLibrary(check).opened
+            _PROCESS.library = NativeLibrary(locate(os.environ.get(ENV)), check).opened
         return _PROCESS.library
 '''
 

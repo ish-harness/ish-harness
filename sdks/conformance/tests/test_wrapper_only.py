@@ -23,6 +23,16 @@ def branches(sdk: str, suffix: str, source: str) -> dict:
         return {row["symbol"]: row["branches"] for row in rows}
 
 
+def seeded(root: Path) -> Path:
+    """`root` with an empty source file in every SDK the scan reads (the scan refuses an SDK without sources): a test writes only the files it is about."""
+    for base, suffix in checker.SOURCES.values():
+        extension = suffix if isinstance(suffix, str) else suffix[0]
+        if not any((root / base).rglob("*" + extension)):
+            (root / base).mkdir(parents=True, exist_ok=True)
+            (root / base / f"seed{extension}").write_text("", encoding="utf-8")
+    return root
+
+
 class BranchCountTests(unittest.TestCase):
     def test_short_circuit_operators_and_switch_cases_count_in_every_language(self):
         self.assertEqual(branches("typescript", ".ts", "function f(a, b, c) { return a && b || c ?? 1; }")["f"], 3)
@@ -127,7 +137,7 @@ class FindingTests(unittest.TestCase):
             root = Path(directory)
             (root / "sdks/go").mkdir(parents=True)
             (root / "sdks/go/x.go").write_text("package p\nvar _ atomic.Bool\nvar counter atomic.Int64\n", encoding="utf-8")
-            found = checker.scan(root)["findings"]["mutable-state"]
+            found = checker.scan(seeded(root))["findings"]["mutable-state"]
             self.assertEqual([f["detail"].split(":")[0] for f in found if f["sdk"] == "go"], ["counter"])
 
     def test_a_variable_named_code_is_not_a_catalogue_code(self):
@@ -213,13 +223,13 @@ class FindingTests(unittest.TestCase):
                 'class C { async wait(timeout?: number) { const limit = unionAnswer(loadNative(), "WaitTimeout", timeout); setTimeout(() => {}, 5000); } }\n',
                 encoding="utf-8",
             )
-            findings = checker.scan(root)["findings"]["forbidden"]
+            findings = checker.scan(seeded(root))["findings"]["forbidden"]
             self.assertTrue(any("setTimeout" in f["detail"] for f in findings), findings)
             (root / "sdks/typescript/src/c.ts").write_text(
                 'class C { async wait(timeout?: number) { const limit = unionAnswer(loadNative(), "WaitTimeout", timeout); setTimeout(() => {}, limit.milliseconds); } }\n',
                 encoding="utf-8",
             )
-            self.assertEqual(checker.scan(root)["findings"]["forbidden"], [])
+            self.assertEqual(checker.scan(seeded(root))["findings"]["forbidden"], [])
 
     def test_every_sdks_cancellation_wait_is_held_to_one_rule_no_clamp_of_its_own(self):
         rows = [{"symbol": "Cancellation.wait", "line": 10, "end_line": 18}, {"symbol": "Cancellation.Wait", "line": 20, "end_line": 28},
@@ -270,7 +280,7 @@ class CBridgeTests(unittest.TestCase):
             root = Path(directory)
             (root / "sdks/go/internal/native").mkdir(parents=True)
             (root / "sdks/go/internal/native/bridge.c").write_text(source, encoding="utf-8")
-            return checker.scan(root)
+            return checker.scan(seeded(root))
 
     def test_a_bridge_that_reads_an_answer_or_does_the_lookup_is_refused(self):
         source = ("#include <stdlib.h>\n#include <string.h>\n#include <sys/stat.h>\n"
@@ -300,7 +310,7 @@ class CBridgeTests(unittest.TestCase):
             (root / "sdks/go/internal/native").mkdir(parents=True)
             (root / "sdks/go/internal/native/bridge.c").write_text('const char *bad(void) { return "my error"; }\n', encoding="utf-8")
             (root / "sdks/go/internal/native/bridge.h").write_text('static int leak;\nstatic inline void touch(void) { leak = 1; }\n', encoding="utf-8")
-            result = checker.scan(root)
+            result = checker.scan(seeded(root))
             self.assertEqual(len(result["findings"]["constructed-error"]), 1)
             self.assertEqual(len(result["findings"]["mutable-state"]), 1)
 

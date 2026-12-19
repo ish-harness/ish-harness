@@ -42,7 +42,7 @@ ish.errors: @property def GuardrailViolationError.details(self) -> GuardrailViol
 ish.errors: @property def HostCallbackFailedError.details(self) -> HostCallbackFailedDetails
 ish.errors: @property def InvalidDelegationError.details(self) -> InvalidDelegationDetails
 ish.errors: @property def InvalidTypeError.details(self) -> InvalidTypeDetails
-ish.errors: @property def IshError.details(self) -> Any
+ish.errors: @property def IshError.details(self) -> dict[str, Any]
 ish.errors: @property def IshError.type(self) -> str
 ish.errors: @property def LifecycleHookFailedError.details(self) -> LifecycleHookFailedDetails
 ish.errors: @property def MissingHandleError.details(self) -> MissingHandleDetails
@@ -1188,7 +1188,7 @@ ish.streams: def AgentStream.close(self) -> None
 ish.streams: def AgentStream.demand(self, n: int, /) -> types.AgentStreamDemandResponse
 ish.streams: def AgentStream.next(self) -> StreamEvent | None
 ish.streams: def AgentStream.result(self) -> AgentRunResponse
-ish.types: @classmethod def ModelConfig.from_name(cls, name: str) -> ModelConfig
+ish.types: @classmethod def ModelConfig.from_name(cls, value: str) -> ModelConfig
 ish.types: @dataclass(kw_only=True) class A2aClearResponse(_Open)
 ish.types: @dataclass(kw_only=True) class A2aCreateResponse()
 ish.types: @dataclass(kw_only=True) class A2aEndpointRegisterResponse(_Open)
@@ -3872,7 +3872,7 @@ ish.types: field AgentRunRequest.on_lifecycle: Callable[[LifecycleRequest], Any]
 ish.types: field AgentRunRequest.on_tool_stage: Callable[[dict[str, Any], Cancellation], Any]
 ish.types: field AgentRunRequest.pass_by_reference: bool
 ish.types: field AgentRunRequest.persistence: Persistence
-ish.types: field AgentRunRequest.persistence_hooks: Callable[[dict[str, Any], Cancellation], Any]
+ish.types: field AgentRunRequest.persistence_hooks: dict[str, Callable]
 ish.types: field AgentRunRequest.plan: Plan
 ish.types: field AgentRunRequest.policy_handler: Callable[[Any], Any]
 ish.types: field AgentRunRequest.preset: str
@@ -6939,7 +6939,7 @@ ish.types: field _AgentRunRequestOptions.on_lifecycle: Callable[[LifecycleReques
 ish.types: field _AgentRunRequestOptions.on_tool_stage: Callable[[dict[str, Any], Cancellation], Any]
 ish.types: field _AgentRunRequestOptions.pass_by_reference: bool
 ish.types: field _AgentRunRequestOptions.persistence: Persistence
-ish.types: field _AgentRunRequestOptions.persistence_hooks: Callable[[dict[str, Any], Cancellation], Any]
+ish.types: field _AgentRunRequestOptions.persistence_hooks: dict[str, Callable]
 ish.types: field _AgentRunRequestOptions.plan: Plan
 ish.types: field _AgentRunRequestOptions.policy_handler: Callable[[Any], Any]
 ish.types: field _AgentRunRequestOptions.preset: str
@@ -7763,7 +7763,6 @@ ish: def Cancellation.cancel(self) -> None
 ish: def Cancellation.is_cancelled(self) -> bool
 ish: def Cancellation.on_cancel(self, callback: Callable[[], None]) -> Callable[[], None]
 ish: def Cancellation.wait(self, timeout: float | None=None) -> bool
-ish: def ModelChunks.__init__(self, request_id: int) -> None
 ish: def ModelChunks.send(self, text: str) -> None
 ish: export A2aRouter from .facades.A2aRouter
 ish: export AcpServer from .facades.AcpServer

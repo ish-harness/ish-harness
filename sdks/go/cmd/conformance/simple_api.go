@@ -92,7 +92,7 @@ func simpleToolOf(entry map[string]any, calls *simpleCalls) ish.Tool {
 		Name:        asString(entry["name"]),
 		Description: asString(entry["description"]),
 		Parameters:  asString(entry["parameters"]),
-		Run: func(map[string]any, *ish.Cancellation) (any, error) {
+		Function: func(map[string]any, *ish.Cancellation) (any, error) {
 			calls.add()
 			return result, nil
 		},
@@ -415,7 +415,7 @@ func simpleAgentRunForms(_ *IshClient, testCase map[string]any) (map[string]any,
 		entry := asMap(raw)
 		result := entry["result"]
 		tools = append(tools, ish.Tool{Name: asString(entry["name"]), Description: asString(entry["description"]), Parameters: asString(entry["parameters"]),
-			Run: func(map[string]any, *ish.Cancellation) (any, error) { return result, nil }})
+			Function: func(map[string]any, *ish.Cancellation) (any, error) { return result, nil }})
 	}
 	before = len(simpleTraceRows())
 	form, err := a_runAgent(context.Background(), request, a_handlers{Tools: tools, Model: formModel.handle}, false)

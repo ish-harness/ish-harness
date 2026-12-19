@@ -245,7 +245,7 @@ class ClassesMixin:
             field = pascal_words(m["name"])
             wire = creator["session"]["handlers"].get("names_field") or m["host"].get("wire") or m["key"]
             lines.append(f"\t\tnames := []string{{}}\n"
-                         f"\t\tfor _, item := range c.{field} {{\n\t\t\troutes[{self.item_name()}] = core.FunctionRoute(item.Run, item.IsAsync)\n\t\t\tnames = append(names, {self.item_name()})\n\t\t}}\n"
+                         f"\t\tfor _, item := range c.{field} {{\n\t\t\troutes[{self.item_name()}] = core.FunctionRoute(item.Function, item.IsAsync)\n\t\t\tnames = append(names, {self.item_name()})\n\t\t}}\n"
                          f"\t\textra.Set({json.dumps(wire)}, names)\n")
         method = pascal_words(creator["completion_entry"].removeprefix("ish_ffi_").removesuffix("_completion"))
         body = (f"\t\trequest := types.{request}{{}}\n" + "".join(f"\t\t{x}\n" for x in assigns)
@@ -288,9 +288,7 @@ class ClassesMixin:
         return doc(c.get("doc") or f"{n} is the {n} class.") + f"type {n} struct {{\n{''.join(fields)}}}\n\n"
 
     def member_field(self, c: dict, m: dict) -> str:
-        """The exported field of a member: the function of a tool or a subagent is `Run` (the design's name), every other member its name in Pascal case."""
-        if c["name"] in ("Tool", "Subagent") and m.get("host") and m["host"].get("kind") == "function":
-            return "Run"
+        """The exported field of a member: its name in Pascal case (the function of a tool or a subagent is `Function`, as in every SDK)."""
         return pascal_words(m["name"])
 
     def member_tag(self, m: dict) -> str:
@@ -510,10 +508,10 @@ class ClassesMixin:
             # Rust keeps the server's catalog: each tool is registered first and served under the handler name Rust answers (the object keeps the handler of the registration Rust says was added).
             reg = p["registers"]
             return (f"\tif err := core.RegisterEntries(c.handleID, {json.dumps(reg['op'])}, {json.dumps(reg['kind'])}, {expr}, &c.stored, routes, &names, func(item types.Tool) core.Route {{\n"
-                    "\t\treturn core.FunctionRoute(item.Run, item.IsAsync)\n\t}); err != nil {\n\t\treturn ZERO, err\n\t}\n")
+                    "\t\treturn core.FunctionRoute(item.Function, item.IsAsync)\n\t}); err != nil {\n\t\treturn ZERO, err\n\t}\n")
         if kind in ("tools", "subagents"):
             note = "" if m["call"]["kind"] in ("callback", "graph_run") else f"\t\tnames = append(names, {self.item_name()})\n"
-            out = f"\tfor _, item := range {expr} {{\n\t\troutes[{self.item_name()}] = core.FunctionRoute(item.Run, item.IsAsync)\n{note}\t}}\n"
+            out = f"\tfor _, item := range {expr} {{\n\t\troutes[{self.item_name()}] = core.FunctionRoute(item.Function, item.IsAsync)\n{note}\t}}\n"
             if p.get("request_member"):
                 out += f"\textra.Set({json.dumps(p['request_member'])}, {expr})\n"
             return out

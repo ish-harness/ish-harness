@@ -177,7 +177,7 @@ func (r AgentRunRequest) toSDK() (types.AgentRunRequest, error) {
 			return types.AgentRunRequest{}, err
 		}
 		if t.Execute != nil { // a Rust operation tool has no host executor
-			typed.Run = hostToolFunction(t.Execute)
+			typed.Function = hostToolFunction(t.Execute)
 		}
 		tools = append(tools, typed)
 	}
@@ -188,7 +188,7 @@ func (r AgentRunRequest) toSDK() (types.AgentRunRequest, error) {
 	request.Tools = tools
 	for _, s := range r.Subagents {
 		request.Subagents = append(request.Subagents, ish.Subagent{Name: s.Name, Description: s.Description, ReturnDirect: val(s.ReturnDirect), RequiresApproval: val(s.RequiresApproval),
-			Run: hostToolFunction(s.HostExecute)})
+			Function: hostToolFunction(s.HostExecute)})
 	}
 	if r.AgentName != "" {
 		request.Name = new(r.AgentName)

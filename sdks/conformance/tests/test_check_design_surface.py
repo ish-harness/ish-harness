@@ -2,6 +2,7 @@
 from that document (which must be clean) and on the same lock with one row damaged each way (which must not be)."""
 
 import collections
+import re
 import sys
 from pathlib import Path
 
@@ -31,6 +32,9 @@ def lock_for(spec):
             receiver = "self, " if params else "self"
             result = row.result or "None"
             lines.append(f"ish.facades: def {row.cls}.{member}({receiver}{params}) -> {result}")
+            options = re.search(r"\*\*\w+: Unpack\[(?:types\.)?(\w+)\]", params or "")
+            if options and row.member:  # the TypedDict the call takes its options as: its keys are api.json `options.names`
+                lines += [f"ish.types: field {options.group(1)}.{key}: Any" for key in sorted(cds.options_names(row.cls, row.member) or [])]
     lines += [f"ish.facades: class {c}()" for c in sorted(classes)]
     return "\n".join(lines)
 
@@ -138,7 +142,7 @@ def test_every_documented_method_with_positional_members_declares_the_marker():
 
 def test_the_options_value_is_compared_by_its_keys_not_by_the_name_of_its_type():
     rows = [r for r in SPEC.rows if (r.cls, r.member) == ("Sandbox", "execute") and r.kind == "sig"]
-    assert rows and "**options" in rows[0].params and "Unpack" not in rows[0].params
+    assert rows and "**options" in rows[0].params
     spec = cds.Spec(rows=rows, headings=[]) if hasattr(cds, "Spec") else SPEC
     names = cds.options_names("Sandbox", "execute")
     assert names and "timeout" in names

@@ -186,8 +186,8 @@ func stringPointer(text string) *string {{
                    + f"// As makes the error assignable to the base *Error.\nfunc (e *{cls}) As(target any) bool {{\n\tif out, ok := target.(**Error); ok {{\n\t\t*out = e.root\n\t\treturn true\n\t}}\n\treturn false\n}}\n\n")
         if details:
             out.append(f"// New{cls} builds a {cls} (code {code}) with typed details.\n"
-                       f"func New{cls}(message string, details *{c}Details) *{cls} {{\n\troot := &Error{{code: stringPointer({json.dumps(code)}), message: message, Details: orEmpty(detailsMap(details))}}\n"
-                       f"\treturn &{cls}{{root: root, Details: details}}\n}}\n\n")
+                       f"func New{cls}(message string, details {c}Details) *{cls} {{\n\troot := &Error{{code: stringPointer({json.dumps(code)}), message: message, Details: orEmpty(detailsMap(details))}}\n"
+                       f"\treturn &{cls}{{root: root, Details: &details}}\n}}\n\n")
         else:
             out.append(f"// New{cls} builds a {cls} (code {code}).\n"
                        f"func New{cls}(message string) *{cls} {{\n\troot := &Error{{code: stringPointer({json.dumps(code)}), message: message, Details: map[string]any{{}}}}\n\treturn &{cls}{{root: root, Details: root.Details}}\n}}\n\n")

@@ -54,7 +54,9 @@ class ValuesMixin:
         if fn_member:
             f = ident(fn_member["name"])
             handler = FUNCTIONS[fn_member["host"]["signature"]]["handler"]
-            out.append(f"    /// Whether the function is asynchronous: it does not hold a run thread (`AsyncTool`, `AsyncSubagent`).\n    pub fn is_async(&self) -> bool {{\n        matches!(self.{f}, Some({handler}::Async(_)))\n    }}\n\n")
+            if any(k.get("extends") == n for k in self.d["classes"].values()):  # only a value with an asynchronous kind (`Tool`, `Subagent`) tells them apart
+                out.append(f"    /// The function that runs it, as the other SDKs' `function` member: blocking or asynchronous, as it was given.\n    pub fn {f}(&self) -> Option<&{handler}> {{\n        self.{f}.as_ref()\n    }}\n\n")
+                out.append(f"    /// Whether the function is asynchronous: it does not hold a run thread (`AsyncTool`, `AsyncSubagent`).\n    pub fn is_async(&self) -> bool {{\n        matches!(self.{f}, Some({handler}::Async(_)))\n    }}\n\n")
             plain = [self.member_param(m) for m in pos if not m.get("host")]
             psigs = [self.param_sig(p) for p in plain]
             pdecl = ", ".join(f"{s['name']}: {s['sig']}" for s in psigs)

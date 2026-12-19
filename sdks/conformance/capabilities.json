@@ -3169,9 +3169,9 @@
     ],
     "required_for_surface_complete": true,
     "note": "Every SDK (python, typescript, go, csharp, java and the Rust crate ish-harness) is generated from sdks/generator/describe/api.json and inventoried from its API lock (sdks/generator/api/<sdk>.txt). Parity of the six is proved by check_sdk_signature_parity.py and check_sdk_feature_parity.py and conformance by run.py; the Rust workspace crates are inventoried separately under rust_public_api_inventory.",
-    "api_item_count": 62726,
-    "public_type_count": 8251,
-    "public_member_count": 36575
+    "api_item_count": 57164,
+    "public_type_count": 8155,
+    "public_member_count": 28971
   },
   "rust_public_api_inventory": {
     "status": "complete",

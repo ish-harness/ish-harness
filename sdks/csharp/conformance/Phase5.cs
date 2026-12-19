@@ -483,7 +483,7 @@ internal static partial class Runner
                         return Js.El(Js.Clone(Js.At(payload, "absent")));
                     }
                     default:
-                        throw new IshException($"unknown workflow adapter callback {method}", null, null, null);
+                        throw new IshException($"unknown workflow adapter callback {method}", null, new Dictionary<string, JsonElement>(), null);
                 }
             }
         });

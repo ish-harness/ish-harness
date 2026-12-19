@@ -109,12 +109,14 @@ Agent.g/AgentStream: public void Close()
 Agent.g/AgentStream: public void Dispose()
 Agent.g/AsyncSubagent: public AsyncSubagent(string name, string description, Func<JsonObject, Cancellation, Task<object>> function, bool? returnDirect = default, bool? requiresApproval = default)
 Agent.g/AsyncTool: public AsyncTool(string name, string description, string parameters, Func<JsonObject, Cancellation, Task<object>> function, string? operation = default, object? schema = default, object? basePayload = default, string? argumentsField = default, bool? requiresApproval = default, IReadOnlyList<string>? secretInputs = default, bool? rawHandles = default, bool? exposedToModel = default, bool? readOnly = default, bool? returnDirect = default, bool? parallelSafe = default, bool? mutates = default, bool? staged = default, bool? unfoldable = default, Ish.Harness.Types.UnfoldStrategy? unfoldStrategy = default, string? requiresSkill = default, string? skills = default, string? resultTextField = default, string? entityType = default, object? outputSchema = default, object? inputSchema = default)
+Agent.g/Subagent: public Func<JsonObject, Cancellation, object> Function { get; }
 Agent.g/Subagent: public Subagent(string name, string description, Func<JsonObject, Cancellation, object> function, bool? returnDirect = default, bool? requiresApproval = default)
 Agent.g/Subagent: public bool IsAsync { get; }
 Agent.g/Subagent: public bool? RequiresApproval { get; set; }
 Agent.g/Subagent: public bool? ReturnDirect { get; set; }
 Agent.g/Subagent: public string Description { get; set; } = default!
 Agent.g/Subagent: public string Name { get; set; } = default!
+Agent.g/Tool: public Func<JsonObject, Cancellation, object> Function { get; }
 Agent.g/Tool: public IReadOnlyList<string>? SecretInputs { get; set; }
 Agent.g/Tool: public Ish.Harness.Types.UnfoldStrategy? UnfoldStrategy { get; set; }
 Agent.g/Tool: public Tool(string name, string description, string parameters, Func<JsonObject, Cancellation, object> function, string? operation = default, object? schema = default, object? basePayload = default, string? argumentsField = default, bool? requiresApproval = default, IReadOnlyList<string>? secretInputs = default, bool? rawHandles = default, bool? exposedToModel = default, bool? readOnly = default, bool? returnDirect = default, bool? parallelSafe = default, bool? mutates = default, bool? staged = default, bool? unfoldable = default, Ish.Harness.Types.UnfoldStrategy? unfoldStrategy = default, string? requiresSkill = default, string? skills = default, string? resultTextField = default, string? entityType = default, object? outputSchema = default, object? inputSchema = default)
@@ -1133,7 +1135,7 @@ Errors.g/InvalidTypeError: public InvalidTypeError(string message, InvalidTypeDe
 Errors.g/InvalidTypeError: public new InvalidTypeDetails? Details
 Errors.g/InvalidTypeError: public override string Type
 Errors.g/IshException: public IReadOnlyDictionary<string, JsonElement> Details { get; }
-Errors.g/IshException: public IshException(string message, string? code, IReadOnlyDictionary<string, JsonElement>? details, Exception? cause)
+Errors.g/IshException: public IshException(string message, string? code, IReadOnlyDictionary<string, JsonElement> details, Exception? cause)
 Errors.g/IshException: public override string ToString()
 Errors.g/IshException: public string? Code { get; }
 Errors.g/IshException: public virtual string Type

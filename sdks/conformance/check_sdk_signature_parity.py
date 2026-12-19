@@ -152,12 +152,20 @@ def holder_move(models: dict) -> None:
             models[sdk].module.members.update(t.members)
 
 
+def is_tool_kind(models: dict, sdk: str, tkey: str) -> bool:
+    """`AsyncTool` / `AsyncSubagent` are `ish.Tool{..., IsAsync: true}` in Go (host-ergonomics table, "Tool kinds"): the type of an asynchronous kind
+    is not declared where the SDK's base type holds the `is_async` flag. The kind is the class api.json says extends the base."""
+    base = next((key(c["extends"]) for n, c in DESCRIPTION["classes"].items() if key(n) == tkey and c.get("extends")), None)
+    return sdk == "go" and base is not None and ("field", False, "isasync") in getattr(models[sdk].types.get(base), "members", {})
+
+
 def check_types(models: dict, f: Findings) -> None:
     keys = set().union(*(m.types for m in models.values()))
     for k in sorted(keys):
         have = [s for s in SDKS if k in models[s].types]
+        have += [s for s in SDKS if s not in have and is_tool_kind(models, s, k)]
         if len(have) < len(SDKS):
-            name = next(models[s].types[k].name for s in have)
+            name = next(models[s].types[k].name for s in have if k in models[s].types)
             f.add("type", name, f"missing in {', '.join(s for s in SDKS if s not in have)}", [s for s in SDKS if s not in have])
 
 
@@ -184,6 +192,12 @@ def positional_in_python(tkey: str, field: str) -> bool:
 CLASS_MEMBERS = {key(n): {key(m["name"]) for m in c.get("members", [])} for n, c in DESCRIPTION["classes"].items()}
 HANDLE_FIELDS = {key(n): {key(c.get("handle_field") or "handle"), key(n) + "handle"} for n, c in DESCRIPTION["classes"].items()}
 HOST_MEMBER_FIELDS = {"cancellation"}
+# The optional functions of a described call (`engine`, `fallback`, `status_lookup`; api.json `options.host`, kind `function`): a host-side named
+# option of the call (design rule 23: a keyword-only parameter in Python, a key of the options object in TypeScript, a named parameter in C#),
+# a member of the request value in Go, Java and Rust. The request type of the call holds it only where the language has no named options.
+HOST_FUNCTION_OPTIONS = {(key(m["request"]), key(h["name"])) for c in DESCRIPTION["classes"].values() for m in c["methods"] if m.get("request")
+                         for h in m.get("options", {}).get("host", []) if h.get("kind") == "function"}
+NAMED_OPTION_SDKS = ("python", "typescript", "csharp")
 ERROR_BASE_FIELDS = {"code", "type", "details", "rawdetails", "message", "cause"}
 PY_TS_CONSTRUCTED = ("python", "typescript")  # keyword arguments / an object literal: a class's members are its constructor's, not separate fields
 
@@ -205,6 +219,8 @@ def excused(sdk: str, tkey: str, mk: tuple) -> bool:
     if kind == "ctor" and sdk == "go":
         return True  # required constructor members are positional in five languages and struct members in Go (design rule 4): a Go value is a literal
     if kind == "field" and k in HOST_MEMBER_FIELDS:
+        return True
+    if kind == "field" and sdk in NAMED_OPTION_SDKS and (tkey, k) in HOST_FUNCTION_OPTIONS:
         return True
     if kind == "field" and k == "extra" and EXTRA.get(tkey) == "keep":
         return True  # api.json `extra: "keep"`: a response type keeps its unknown members to round-trip; `extra` is not a signature member
@@ -261,6 +277,21 @@ def construction_form(tkey: str, mk: tuple, keys: set) -> bool:
 DESCRIBED = {key(n) for n in (*DESCRIPTION["types"], *DESCRIPTION["classes"])}
 
 
+def go_pulls(t: sm.TypeInfo) -> bool:
+    """Go iterates a stream with `Next()` / `NextAsync()` (host-ergonomics table, "Stream iteration"): a Go stream that declares both has the
+    asynchronous iteration the others spell `aiter`."""
+    return all(pull in t.members for pull in (("method", False, "next"), ("method", True, "next")))
+
+
+def pulls_instead(sdk: str, t: sm.TypeInfo, mk: tuple) -> bool:
+    return sdk == "go" and mk[2] == "aiter" and mk[0] in ("field", "method") and go_pulls(t)
+
+
+def inherits(model: sm.Model, t: sm.TypeInfo, mk: tuple) -> bool:
+    """A Python subclass without its own `__init__` is built by its base's (`AsyncTool(Tool)`)."""
+    return model.sdk == "python" and mk == ("ctor", False, "new") and any(("ctor", False, "new") in getattr(model.types.get(b), "members", {}) for b in t.bases)
+
+
 def check_members(models: dict, f: Findings) -> None:
     skip = enum_keys(models)
     modules = [("", "<module>", {s: models[s].module for s in SDKS})]
@@ -278,7 +309,11 @@ def check_members(models: dict, f: Findings) -> None:
             if mk == ("ctor", False, "new") and set(have) <= {"rust"}:
                 continue  # Rust's zero-argument `new` is the entry of its builder (host-ergonomics table); Go declaring one is a finding
             feature = f"{tname}.{member_label(mk)}"
-            absent = [s for s in per if s not in have and not excused(s, tkey, mk)]
+            # Python and Rust declare a constructor that takes nothing (`__init__(self)`, `new()`) where C#, Java and TypeScript have the implicit default one;
+            # Go's literal is not a constructor, so a Go `NewX()` stays a finding
+            default_only = mk == ("ctor", False, "new") and set(have) <= {"python", "rust"} and all(not sig.params for m in have.values() for sig in m.sigs)
+            absent = [s for s in per if s not in have and not excused(s, tkey, mk) and not pulls_instead(s, per[s], mk) and not inherits(models[s], per[s], mk)
+                      and not default_only]
             if absent:
                 f.add("member", feature, f"missing in {', '.join(absent)}", absent)
             if absent or len(have) < 2:
@@ -540,7 +575,8 @@ def check_streams(models: dict, f: Findings) -> None:
         for k, t in model.types.items():
             members = {mk[2] for mk in t.members if mk[0] == "method" and not mk[1]} | {mk[2] for mk in t.members if mk[0] != "method"}
             if "stream" in k and (members & {"iter", "aiter"} or "result" in members) and not k.endswith(("request", "response", "event", "options")):
-                missing = [r for r in STREAM_REQUIRED if r not in members and not (r == "close" and "exit" in members)]
+                missing = [r for r in STREAM_REQUIRED if r not in members and not (r == "close" and "exit" in members)
+                           and not pulls_instead(sdk, t, ("method", False, r))]
                 if missing:
                     f.add("stream-api", t.name, f"{sdk}: lacks {', '.join(missing)}", [sdk])
                 extra = sorted(members - set(STREAM_REQUIRED) - {"exit", "aexit", "enter", "aenter", "new"} - STREAM_MEMBERS)

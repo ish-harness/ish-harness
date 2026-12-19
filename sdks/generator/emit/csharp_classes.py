@@ -640,20 +640,21 @@ class AgentMixin:
         fwd = ", ".join([camel(m["name"]) for m in pos] + ["handler", "isAsync"] + [f"{camel(m['name'])}: {camel(m['name'])}" for m in others])
         props = "".join(self.member_decl(name, m, names[m["name"]]) for m in c["members"] if not m.get("host") and m["name"] != "is_async")
         blocking = self.handler_expr(sig, "function", False)
-        fwd_blocking = ", ".join([camel(m["name"]) for m in pos] + [blocking, "false"] + [f"{camel(m['name'])}: {camel(m['name'])}" for m in others])
+        fwd_blocking = ", ".join([camel(m["name"]) for m in pos] + [blocking, "function", "false"] + [f"{camel(m['name'])}: {camel(m['name'])}" for m in others])
         asynchronous = self.handler_expr(sig, "function", True)
         sep = ", " if opt_decl else ""
         out = [doc(c["doc"]), f"public class {name}\n{{\n    private readonly ToolHandler _handler;\n\n",
                f"    /// <summary>Builds a {name}: its required members positionally, the function that runs it, every other member by name.</summary>\n"
                f"    public {name}({pos_decl}, {sync_ty} function{sep}{opt_decl})\n        : this({fwd_blocking})\n    {{\n    }}\n\n",
                f"    /// <summary>Builds a {name} over a handler (the asynchronous variants).</summary>\n"
-               f"    internal {name}({pos_decl}, ToolHandler handler, bool isAsync{sep}{opt_decl})\n    {{\n{sets}        _handler = handler;\n        IsAsync = isAsync;\n    }}\n\n",
+               f"    internal {name}({pos_decl}, ToolHandler handler, {sync_ty} function, bool isAsync{sep}{opt_decl})\n    {{\n{sets}        _handler = handler;\n        Function = function;\n        IsAsync = isAsync;\n    }}\n\n",
+               f"    /// <summary>The function that runs it, as it was given (an asynchronous kind returns the future of its result).</summary>\n    public {sync_ty} Function {{ get; }}\n\n",
                f"    /// <summary>Whether the function is asynchronous (`AsyncTool`); an asynchronous function is refused by a blocking call.</summary>\n    public bool IsAsync {{ get; }}\n\n",
                props, self.descriptor_cs(name, c, names),
                "    internal ToolHandler Handler() => _handler;\n}\n\n"]
         if variant:
             vname = variant["name"]
-            vfwd = ", ".join([camel(m["name"]) for m in pos] + [asynchronous.replace("function", "function"), "true"] + [f"{camel(m['name'])}: {camel(m['name'])}" for m in others])
+            vfwd = ", ".join([camel(m["name"]) for m in pos] + [asynchronous, "function", "true"] + [f"{camel(m['name'])}: {camel(m['name'])}" for m in others])
             out.append(doc(variant["doc"]) + f"public sealed class {vname} : {name}\n{{\n"
                        f"    /// <summary>Builds an {vname}: the same members as a {name}, with an asynchronous function.</summary>\n"
                        f"    public {vname}({pos_decl}, {async_ty} function{sep}{opt_decl})\n        : base({vfwd})\n    {{\n    }}\n}}\n\n")

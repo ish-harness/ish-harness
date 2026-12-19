@@ -232,3 +232,14 @@ def test_the_python_native_loader_is_a_kernel_module_like_every_other_sdks_loade
     matched = {p.name for p in root.glob(generated.KERNEL_FILES["python"])}
     assert {"_kernel.py", "_loader.py"} <= matched
     assert "_ops.py" not in matched and "_operations.py" not in matched
+
+
+def test_rust_lock_declares_an_unexported_handler_enum_as_a_callback(tmp_path: Path) -> None:
+    (tmp_path / "lib.rs").write_text("mod handlers;\npub mod types;\n", encoding="utf-8")
+    (tmp_path / "types.rs").write_text("pub struct Req {\n    pub handler: Option<ModelHandler>,\n}\n", encoding="utf-8")
+    (tmp_path / "handlers.rs").write_text(
+        "pub enum ModelHandler {\n    Blocking(Arc<dyn Fn(String) -> Result<Json, Error> + Send + Sync>),\n    Async(Arc<dyn Fn(String) -> Result<Json, Error> + Send + Sync>),\n}\n\n"
+        "pub enum Hidden {\n    A,\n    B,\n}\n", encoding="utf-8")
+    lock = load("api_lock").rust_api(tmp_path)
+    assert "callback ish.ModelHandler = Arc<dyn Fn(String) -> Result<Json, Error> + Send + Sync>" in lock
+    assert not any("Hidden" in line for line in lock)  # not a handler, and named by no public declaration: not part of the API

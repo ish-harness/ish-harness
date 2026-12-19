@@ -67,7 +67,7 @@ final class Raw {
     } catch (IshError error) {
       return error;
     }
-    return new IshError(subject + " " + state, "state_unexpected", null, null);
+    return new IshError(subject + " " + state, java.util.Optional.of("state_unexpected"), java.util.Map.of(), null);
   }
 
   static void closeHandle(String handle) {

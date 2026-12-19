@@ -570,8 +570,8 @@ func planStep(args map[string]any, _ *ish.Cancellation) (any, error) {
 }
 
 func main() {
-	weather := ish.Tool{Name: "get_weather", Description: "Current weather for a city.", Parameters: "city: string", Run: getWeather}
-	page := ish.Tool{Name: "fetch_page", Description: "Fetch a web page.", Parameters: "url: string", Run: fetchPage, ReadOnly: new(true), IsAsync: true}
+	weather := ish.Tool{Name: "get_weather", Description: "Current weather for a city.", Parameters: "city: string", Function: getWeather}
+	page := ish.Tool{Name: "fetch_page", Description: "Fetch a web page.", Parameters: "url: string", Function: fetchPage, ReadOnly: new(true), IsAsync: true}
 
 	// ---- 2. The agent: one value; objects and strings are members -----------------------
 	context, memory, plan, events := &ish.Context{}, &ish.Memory{}, &ish.Plan{}, &ish.EventBus{}
@@ -584,8 +584,8 @@ func main() {
 		Instructions: new("You are a helpful assistant."),
 		Tools:        []ish.Tool{weather, page},
 		Subagents: []ish.Subagent{
-			{Name: "researcher", Description: "Researches a topic.", Run: research},
-			{Name: "editor", Description: "Edits a draft.", Run: edit, IsAsync: true},
+			{Name: "researcher", Description: "Researches a topic.", Function: research},
+			{Name: "editor", Description: "Edits a draft.", Function: edit, IsAsync: true},
 		},
 		Context: context, Memory: memory, Sandbox: sandbox, Plan: plan, EventBus: events, Persistence: persistence,
 		SkillPaths: []string{"./skills"}, McpServers: []string{"npx -y mcp-server-time"}, Web: true, MaxTurns: new(12),
@@ -666,7 +666,7 @@ func main() {
 	render(must((&ish.ApprovalSession{Persistence: persistence, SnapshotID: "snapshot-1"}).Inspect()).Blocked)
 	must((&ish.SideEffect{Persistence: persistence}).Execute("intent-1", "step-1", "send_email", "stable_idempotency",
 		func(map[string]any, *ish.Cancellation) (any, error) { return map[string]any{"sent": true}, nil }))
-	fleet := &ish.Fleet{Subagents: []ish.Subagent{{Name: "researcher", Description: "Researches a topic.", Run: research}}}
+	fleet := &ish.Fleet{Subagents: []ish.Subagent{{Name: "researcher", Description: "Researches a topic.", Function: research}}}
 	render(must(fleet.Launch("researcher", "Rust FFI")))
 	must(fleet.Drain())
 	render(must(fleet.List()))
@@ -680,7 +680,7 @@ func main() {
 	render(must(durable.Pop()))
 	router := &ish.A2aRouter{}
 	must(router.RegisterEndpoint("planner"))
-	planner := ish.Tool{Name: "planner", Description: "Plans a trip.", Run: func(map[string]any, *ish.Cancellation) (any, error) { return "planned", nil }}
+	planner := ish.Tool{Name: "planner", Description: "Plans a trip.", Function: func(map[string]any, *ish.Cancellation) (any, error) { return "planned", nil }}
 	render(must(router.Send(types.A2aMessageInput{Sender: "me", Recipient: "planner", Action: new("plan"), Payload: map[string]any{}},
 		[]ish.Tool{planner})))
 	render(must((&ish.AcpServer{}).ServeRpc(`{"jsonrpc": "2.0", "id": 1, "method": "initialize"}`, []ish.Tool{weather})))
@@ -691,7 +691,7 @@ func main() {
 	render(must(ish.Trace.Parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")))
 
 	// ---- 8. Servers, evaluation and observability ----------------------------------------
-	serve := ish.Tool{Name: "run", Description: "Run the agent on a prompt.", Parameters: "prompt: string", Run: func(args map[string]any, _ *ish.Cancellation) (any, error) {
+	serve := ish.Tool{Name: "run", Description: "Run the agent on a prompt.", Parameters: "prompt: string", Function: func(args map[string]any, _ *ish.Cancellation) (any, error) {
 		response, err := agent.Run(fmt.Sprint(args["prompt"]))
 		return response.Content, err
 	}}
@@ -708,7 +708,7 @@ func main() {
 
 	// ---- 9. Errors -------------------------------------------------------------------------
 	deleteFiles := ish.Tool{Name: "delete_files", Description: "Delete files.", Parameters: "path: string", RequiresApproval: true,
-		Run: func(map[string]any, *ish.Cancellation) (any, error) { return "deleted", nil }}
+		Function: func(map[string]any, *ish.Cancellation) (any, error) { return "deleted", nil }}
 	_, err := ish.Agent{Model: "openai:gpt-4o", Tools: []ish.Tool{deleteFiles}}.Run("Delete the files in /tmp/demo.")
 	if approval, ok := errors.AsType[*isherrors.ApprovalRequiredError](err); ok {
 		render("needs approval: " + approval.Details.Reason)

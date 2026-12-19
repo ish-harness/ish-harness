@@ -63,15 +63,13 @@ def main() -> None:
             "using System.Net.Http.Json;\n"
             "using System.Text.Json.Nodes;\n"
             "using Ish.Harness;\n"
-            "var path = Environment.GetEnvironmentVariable(\"ISH_NATIVE_LIBRARY\")!;\n"
-            "using var client = IshClient.Open(new ClientOptions { NativeLibrary = path });\n"
-            "var digest = client.CryptoSha256(new CryptoSha256Request { Text = \"hello\" }).Sha256;\n"
-            "if (digest.Length != 64 || !digest.All(Uri.IsHexDigit)) "
-            "throw new Exception(\"Installed NuGet package returned an invalid Rust digest.\");\n"
-            "using var server = client.OpenHttpServer(new HttpServerOpenRequest { Options = new HttpServerOptions { Port = 0 } }, "
-            "new Dictionary<string, ToolHandler> { [\"run\"] = ToolHandler.Blocking((name, arguments, cancellationToken) => "
-            "System.Text.Json.JsonSerializer.SerializeToElement(\"ok\")) });\n"
-            "var address = server.Start(new HttpServerStartRequest());\n"
+            "using var detector = new CycleDetector(maxRepeatedCalls: 2);\n"
+            "var first = detector.Record(\"lookup\");\n"
+            "var second = detector.Record(\"lookup\");\n"
+            "if (first.Cycle || !second.Cycle || second.RepeatedCalls != 2) "
+            "throw new Exception(\"Installed NuGet package returned a wrong Rust cycle answer.\");\n"
+            "var tool = new Tool(\"run\", \"Returns a smoke response.\", \"\", (arguments, cancellation) => \"ok\");\n"
+            "var address = new HttpServer([tool]).Start();\n"
             "using var http = new HttpClient();\n"
             "var health = await http.GetFromJsonAsync<JsonNode>(new Uri(address.Url + \"/health\"));\n"
             "if (health?[\"status\"]?.GetValue<string>() != \"ok\") "
@@ -104,17 +102,30 @@ def main() -> None:
         (source / "PackageSmoke.java").write_text(
             """package smoke;
 
-import io.github.ishharness.CryptoSha256Request;
-import io.github.ishharness.IshClient;
-import io.github.ishharness.ClientOptions;
+import io.github.ishharness.CycleDetector;
+import io.github.ishharness.HttpServer;
+import io.github.ishharness.Tool;
 
 public final class PackageSmoke {
   public static void main(String[] args) {
-    try (var client = IshClient.open(new ClientOptions().withNativeLibrary(System.getenv("ISH_NATIVE_LIBRARY")))) {
-      String digest = client.cryptoSha256(new CryptoSha256Request().withText("hello")).getSha256();
-      if (!digest.matches("[0-9a-f]{64}")) {
-        throw new IllegalStateException("Installed Maven package returned an invalid Rust digest.");
+    {
+      var detector = new CycleDetector().withMaxRepeatedCalls(2L);
+      var first = detector.record("lookup");
+      var second = detector.record("lookup");
+      if (first.getCycle() || !second.getCycle() || second.getRepeatedCalls() != 2L) {
+        throw new IllegalStateException("Installed Maven package returned a wrong Rust cycle answer.");
       }
+      detector.close();
+      var tool = new Tool("run", "Returns a smoke response.", "", (arguments, cancellation) -> "ok");
+      var address = new HttpServer(java.util.List.of(tool)).start();
+      try {
+        var connection = (java.net.HttpURLConnection) new java.net.URL(address.getUrl() + "/health").openConnection();
+        try (var reader = new java.io.BufferedReader(new java.io.InputStreamReader(connection.getInputStream()))) {
+          if (!reader.lines().collect(java.util.stream.Collectors.joining()).contains("\\"status\\":\\"ok\\"")) {
+            throw new IllegalStateException("Installed Maven package did not serve the health route.");
+          }
+        }
+      } catch (java.io.IOException error) { throw new RuntimeException(error); }
     }
   }
 }

@@ -330,10 +330,11 @@ class Emitter(ClassesMixin):
             "  /** The catalogue error type name (e.g. {@code \"ApprovalRequired\"}, or {@code \"Ish\"} for the base class). */\n  public String type() {\n    String name = getClass().getSimpleName();\n    return name.endsWith(\"Error\") ? name.substring(0, name.length() - \"Error\".length()) : name;\n  }\n\n"
             "  /** The stable machine code Rust sent; null when it sent none. */\n  public String getCode() {\n    return code;\n  }\n\n"
             "  /** The details object Rust sent, as JSON members (empty when it sent none). */\n  public Map<String, JsonNode> getRawDetails() {\n    return details;\n  }\n\n"
-            "  /** An error with a message and a code (for the error table). */\n  IshError(String message, String code) {\n    this(message, code, new LinkedHashMap<>(), null);\n  }\n\n"
-            "  /** An error with a message, a code and details (for the error table). */\n  IshError(String message, String code, Map<String, JsonNode> details) {\n    this(message, code, details, null);\n  }\n\n"
+            "  /** An error with a message and a code (for the error table). */\n  IshError(String message, String code) {\n    this(message, Optional.ofNullable(code), new LinkedHashMap<>(), null);\n  }\n\n"
+            "  /** An error with a message, a code and details (for the error table). */\n  IshError(String message, String code, Map<String, JsonNode> details) {\n    this(message, Optional.ofNullable(code), details, null);\n  }\n\n"
+            "  /** An error with a message, a code (empty for an error that does not come from Rust) and details. */\n  public IshError(String message, Optional<String> code, Map<String, JsonNode> details) {\n    this(message, code, details, null);\n  }\n\n"
             "  /** An error with a message, a code, details and the host error that caused it. */\n"
-            "  public IshError(String message, String code, Map<String, JsonNode> details, Throwable cause) {\n    super(message);\n    Optional.ofNullable(cause).ifPresent(this::initCause);\n    this.code = code;\n    this.details = details == null ? new LinkedHashMap<>() : details;\n  }\n}\n")
+            "  public IshError(String message, Optional<String> code, Map<String, JsonNode> details, Throwable cause) {\n    super(message);\n    Optional.ofNullable(cause).ifPresent(this::initCause);\n    this.code = code.orElse(null);\n    this.details = details == null ? new LinkedHashMap<>() : details;\n  }\n}\n")
         kinds = {"string": ("String", "Wire::asString", "Wire::str"), "integer": ("Long", "Wire::asLong", "Wire::integer"), "number": ("Double", "Wire::asDouble", "Wire::real"),
                  "boolean": ("Boolean", "Wire::asBool", "Wire::bool"), "object": ("Map<String, JsonNode>", "Wire.readMap(Wire::asJson)", "Wire.mapOf(Wire::same)"),
                  "array": ("List<JsonNode>", "Wire.readList(Wire::asJson)", "Wire.listOf(Wire::same)")}

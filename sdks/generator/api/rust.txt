@@ -428,6 +428,13 @@ async fn ish.Workflow::run_step_with_async(&self, step_name: impl Into<String>, 
 async fn ish.Workflow::step_key_async(&self, step_name: impl Into<String>) -> Result<String, Error>
 async fn ish.Workflow::step_key_with_async(&self, step_name: impl Into<String>, request: WorkflowStepKeyRequest) -> Result<String, Error>
 async fn ish.Workflow::steps_async(&self) -> Result<PersistenceWorkflowStepsResponse, Error>
+callback ish.LifecycleHandler = Arc<dyn Fn(LifecycleRequest, &Cancellation) -> Result<Json, Error> + Send + Sync>
+callback ish.ModelHandler = Arc<dyn Fn(HostModelRequest, ModelChunks, &Cancellation) -> Result<ModelResponse, Error> + Send + Sync>
+callback ish.PolicyDecisionHandler = Arc<dyn Fn(Json, &Cancellation) -> Result<Json, Error> + Send + Sync>
+callback ish.StorageCloseHandler = Arc<dyn Fn(&Cancellation) -> Result<(), Error> + Send + Sync>
+callback ish.StorageHandler = Arc<dyn Fn(StorageRequest, &Cancellation) -> Result<Json, Error> + Send + Sync>
+callback ish.StreamHandler = Arc<dyn Fn(BTreeMap<String, Json>, &Cancellation) -> Result<(), Error> + Send + Sync>
+callback ish.ToolHandler = Arc<dyn Fn(String, Json, &Cancellation) -> Result<Json, Error> + Send + Sync>
 const ish.ProviderKind::ANTHROPIC: ProviderKind
 const ish.ProviderKind::GEMINI: ProviderKind
 const ish.ProviderKind::OPENAI_CHAT: ProviderKind
@@ -4514,7 +4521,6 @@ fn ish.Agent::host_warnings(mut self, value: impl IntoIterator<Item = impl Into<
 fn ish.Agent::inherited_source_data(mut self, value: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>) -> Agent
 fn ish.Agent::initial_source_data(mut self, value: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>) -> Agent
 fn ish.Agent::instructions(mut self, value: impl Into<String>) -> Agent
-fn ish.Agent::is_async(&self) -> bool
 fn ish.Agent::known_secrets(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Agent
 fn ish.Agent::lifecycle_observers(mut self, value: impl IntoIterator<Item = impl Into<LifecycleObserver>>) -> Agent
 fn ish.Agent::max_active_skills(mut self, value: impl Into<i64>) -> Agent
@@ -5215,6 +5221,7 @@ fn ish.StreamEvent::session_id(mut self, value: impl Into<String>) -> StreamEven
 fn ish.StreamEvent::tool_call_id(mut self, value: impl Into<String>) -> StreamEvent
 fn ish.StreamEvent::trace_id(mut self, value: impl Into<String>) -> StreamEvent
 fn ish.Subagent::description(mut self, value: impl Into<String>) -> Subagent
+fn ish.Subagent::function(&self) -> Option<&ToolHandler>
 fn ish.Subagent::is_async(&self) -> bool
 fn ish.Subagent::name(mut self, value: impl Into<String>) -> Subagent
 fn ish.Subagent::new(name: impl Into<String>, description: impl Into<String>, function: impl Fn(Map<String, Json>, Cancellation) -> Result<impl Serialize + 'static, Error> + Send + Sync + 'static) -> Subagent
@@ -5225,6 +5232,7 @@ fn ish.Tool::base_payload(mut self, value: impl Into<Json>) -> Tool
 fn ish.Tool::description(mut self, value: impl Into<String>) -> Tool
 fn ish.Tool::entity_type(mut self, value: impl Into<String>) -> Tool
 fn ish.Tool::exposed_to_model(mut self, value: impl Into<bool>) -> Tool
+fn ish.Tool::function(&self) -> Option<&ToolHandler>
 fn ish.Tool::input_schema(mut self, value: impl Into<Json>) -> Tool
 fn ish.Tool::is_async(&self) -> bool
 fn ish.Tool::mutates(mut self, value: impl Into<bool>) -> Tool

@@ -258,7 +258,7 @@ def python_unions(description: dict) -> str:
 
 def go_unions(description: dict) -> str:
     import json
-    rows = "".join(f"\t\t{{{json.dumps(n)}, {json.dumps(v)}, {json.dumps(text)}, func(raw []byte) (any, error) {{ return Decode{n}(raw) }}, func(value any) bool {{ _, ok := value.({v}); return ok }}}},\n"
+    rows = "".join(f"\t\t{{{json.dumps(n)}, {json.dumps(v)}, {json.dumps(text)}, func(raw []byte) (any, error) {{ return decode{n}(raw) }}, func(value any) bool {{ _, ok := value.({v}); return ok }}}},\n"
                    for n, v, text in union_cases(description))
     return (f"// {BANNER}\n\n"
             "package types\n\nimport (\n\t\"testing\"\n\n\t\"github.com/ish-harness/ish-harness/sdks/go/internal/core\"\n)\n\n"
@@ -410,7 +410,7 @@ def go_values() -> str:
             "\t\t\treturn types.ModelResponse{ToolCalls: &[]types.ToolCall{{ID: \"1\", Name: \"event\", Arguments: map[string]any{}}, {ID: \"2\", Name: \"record\", Arguments: map[string]any{}}}}, nil\n\t\t}\n"
             "\t\tseen = results\n\t\treturn types.ModelResponse{Content: new(\"done\")}, nil\n\t}\n"
             "\ttool := func(name string, value any) ish.Tool {\n"
-            "\t\treturn ish.Tool{Name: name, Description: name, Run: func(map[string]any, *ish.Cancellation) (any, error) { return value, nil }}\n\t}\n"
+            "\t\treturn ish.Tool{Name: name, Description: name, Function: func(map[string]any, *ish.Cancellation) (any, error) { return value, nil }}\n\t}\n"
             "\tagent := ish.Agent{ModelHandler: model, Tools: []ish.Tool{tool(\"event\", ish.StreamEvent{EventType: \"token\", Data: map[string]any{\"text\": \"hi\"}}), tool(\"record\", types.StorageRecord{Revision: new(3)})}}\n"
             "\tresponse, err := agent.Run(\"go\")\n\tif err != nil || response.Content != \"done\" {\n\t\tt.Fatalf(\"run = %#v, %v\", response, err)\n\t}\n"
             "\tjoined := strings.Join(seen, \"\\n\")\n"

@@ -432,9 +432,11 @@ internal static class Codec
     internal static JsonObject ParseArguments(JsonElement element) =>
         element.ValueKind == JsonValueKind.Object ? JsonNode.Parse(element.GetRawText())!.AsObject() : new JsonObject();
 
+    private static readonly IReadOnlyDictionary<string, JsonElement> NoMembers = new Dictionary<string, JsonElement>();
+
     /// <summary>The members of a JSON object value (empty for null).</summary>
-    internal static IReadOnlyDictionary<string, JsonElement>? ToObject(object? value) =>
-        JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(Encode(value), Options);
+    internal static IReadOnlyDictionary<string, JsonElement> ToObject(object? value) =>
+        JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(Encode(value), Options) ?? NoMembers;
 
     internal static T Decode<T>(JsonElement element)
     {

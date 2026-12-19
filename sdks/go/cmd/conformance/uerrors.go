@@ -144,7 +144,7 @@ func approvalDetails(err error) any {
 func hostToolApproval() any {
 	ship := func(context.Context, any) (string, error) {
 		return "", iserrors.NewApprovalRequiredError("Approval required: needs sign-off",
-			&iserrors.ApprovalRequiredDetails{Reason: "needs sign-off"})
+			iserrors.ApprovalRequiredDetails{Reason: "needs sign-off"})
 	}
 	probe := newUProbe(toolCallScript("ship"), ship)
 	data, err := probe.runRaw(context.Background(), toolRequest("ship"))
@@ -567,7 +567,7 @@ func wireContract() any {
 	if runErr != nil {
 		return map[string]any{"error": runErr.Error()}
 	}
-	paused := iserrors.NewApprovalRequiredError("Approval required: sign-off", &iserrors.ApprovalRequiredDetails{Reason: "sign-off", Action: &types.ToolInvocation{Name: "ship", Arguments: map[string]any{"x": int64(1)}, ID: new("c1")}})
+	paused := iserrors.NewApprovalRequiredError("Approval required: sign-off", iserrors.ApprovalRequiredDetails{Reason: "sign-off", Action: &types.ToolInvocation{Name: "ship", Arguments: map[string]any{"x": int64(1)}, ID: new("c1")}})
 	action := paused.Details.Action
 	approves, approvesErr := core.Call[types.ApprovalActionsValidateResponse]("approval.actions.validate", types.ApprovalActionsValidateRequest{ApprovedActions: []types.ToolInvocation{*action}})
 	return map[string]any{

@@ -1700,7 +1700,7 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 	if _, err := router.RegisterEndpointWith("worker", types.A2aEndpointRegisterRequest{HasHandler: new(true)}); err != nil {
 		return nil, err
 	}
-	a2aEndpoints := []gen.Tool{{Name: "worker", Run: func(message map[string]any, _ *gen.Cancellation) (any, error) {
+	a2aEndpoints := []gen.Tool{{Name: "worker", Function: func(message map[string]any, _ *gen.Cancellation) (any, error) {
 		return "received: " + asString(asMap(message["payload"])["task"]), nil
 	}}}
 	a2aRequest := func(target *gen.A2aRouter, recipient, task string) (map[string]any, error) {
@@ -1769,7 +1769,7 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 	// ACP: session/prompt needs the host's agent turn, which the host completes through the agent_prompt handler.
 	acp := &gen.AcpServer{}
 	acpServe := func(line string) (map[string]any, error) {
-		turn := []gen.Tool{{Name: "agent_prompt", Run: func(arguments map[string]any, _ *gen.Cancellation) (any, error) {
+		turn := []gen.Tool{{Name: "agent_prompt", Function: func(arguments map[string]any, _ *gen.Cancellation) (any, error) {
 			return "handled: " + asString(arguments["prompt"]), nil
 		}}}
 		served, err := acp.ServeRpc(line, turn)
@@ -1973,7 +1973,7 @@ func protocolHostProbes(client *IshClient) (_ map[string]any, closeErr error) {
 	defer closeInto(&closeErr, server)
 	// first registration wins: the server keeps the function of the registration Rust added, and serves the later ones of that name by it
 	dup := func(description string) gen.Tool {
-		return gen.Tool{Name: "dup", Description: description, Run: func(map[string]any, *gen.Cancellation) (any, error) { return description, nil }}
+		return gen.Tool{Name: "dup", Description: description, Function: func(map[string]any, *gen.Cancellation) (any, error) { return description, nil }}
 	}
 	for _, description := range []string{"first", "second"} {
 		if _, err := server.Handle(map[string]any{"jsonrpc": "2.0", "id": 0, "method": "ping"}, []gen.Tool{dup(description)}); err != nil {
@@ -2058,12 +2058,12 @@ func mcpServerHostTools() (_ map[string]any, closeErr error) {
 	server := &gen.McpServer{ServerName: "host-tools", ServerVersion: "1.0.0"}
 	defer closeInto(&closeErr, server)
 	tools := []gen.Tool{
-		{Name: "add", Description: "Add two integers.", Parameters: "a: integer, b: integer", Run: func(arguments map[string]any, _ *gen.Cancellation) (any, error) {
+		{Name: "add", Description: "Add two integers.", Parameters: "a: integer, b: integer", Function: func(arguments map[string]any, _ *gen.Cancellation) (any, error) {
 			a, _ := asFloat64(arguments["a"])
 			b, _ := asFloat64(arguments["b"])
 			return fmt.Sprint(int64(a) + int64(b)), nil
 		}},
-		{Name: "echo", Description: "Echo the text.", Parameters: "text: string", Run: func(arguments map[string]any, _ *gen.Cancellation) (any, error) {
+		{Name: "echo", Description: "Echo the text.", Parameters: "text: string", Function: func(arguments map[string]any, _ *gen.Cancellation) (any, error) {
 			return asString(arguments["text"]), nil
 		}},
 	}
@@ -4526,7 +4526,7 @@ func openHttpServerDefaults(run gen.Tool) (string, types.HttpServerOpenResponse,
 	if err != nil {
 		return "", zero, err
 	}
-	routes := map[string]core.Route{run.Name: core.FunctionRoute(run.Run, run.IsAsync)}
+	routes := map[string]core.Route{run.Name: core.FunctionRoute(run.Function, run.IsAsync)}
 	session := core.NewSession(nil, routes, nil, true, []string{"__ish_http_server_closed"})
 	raw, err := core.OpenOn[core.Raw](library.HttpServerOpen, payload, session)
 	if err != nil {
@@ -4600,7 +4600,7 @@ func httpSocketResults(client *IshClient, spec map[string]any) (_ map[string]any
 	}
 	tools := []gen.Tool{}
 	for _, name := range []string{"run", "stream", "stream_next", "stream_close"} {
-		tools = append(tools, gen.Tool{Name: name, Run: handlers[name]})
+		tools = append(tools, gen.Tool{Name: name, Function: handlers[name]})
 	}
 	latin1 := func(s string) []byte {
 		out := make([]byte, 0, len(s))
@@ -4623,7 +4623,7 @@ func httpSocketResults(client *IshClient, spec map[string]any) (_ map[string]any
 		return strings.ToValidUTF8(string(data), "�"), nil
 	}
 
-	defaultHandle, defaultBind, err := openHttpServerDefaults(gen.Tool{Name: "run", Run: handlers["run"]})
+	defaultHandle, defaultBind, err := openHttpServerDefaults(gen.Tool{Name: "run", Function: handlers["run"]})
 	if err != nil {
 		return nil, err
 	}

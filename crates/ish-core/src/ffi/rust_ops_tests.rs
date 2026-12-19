@@ -131,18 +131,43 @@ fn sandbox_execute_takes_per_call_limits() {
     let dir = tempfile::tempdir().unwrap();
     let sandbox = data("sandbox.create", json!({"root": dir.path()}));
     let handle = sandbox["handle"].as_str().unwrap();
-    let out = data(
+    let limited = call(
         "sandbox.execute",
         json!({"handle": handle, "command": "echo limited", "max_cpu_seconds": 5,
-               "kernel_isolation": false}),
+               "strict_cpu": true, "kernel_isolation": false}),
     );
-    assert!(
-        out["output"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("limited"),
-        "{out}"
-    );
+    if cfg!(unix) {
+        // Limits apply on Unix.
+        assert_eq!(limited["ok"], true, "{limited}");
+        assert!(
+            limited["data"]["output"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("limited"),
+            "{limited}"
+        );
+    } else {
+        // A platform without process resource limits refuses a strict one with the catalogued code.
+        assert_eq!(limited["ok"], false, "{limited}");
+        assert_eq!(limited["code"], "not_implemented", "{limited}");
+        assert_eq!(
+            limited["error"], "process resource limits are unavailable on this platform",
+            "{limited}"
+        );
+        // Without a strict limit the command runs.
+        let lenient = data(
+            "sandbox.execute",
+            json!({"handle": handle, "command": "echo limited", "max_cpu_seconds": 5,
+                   "kernel_isolation": false}),
+        );
+        assert!(
+            lenient["output"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("limited"),
+            "{lenient}"
+        );
+    }
     let wrong = call(
         "sandbox.execute",
         json!({"handle": handle, "command": "echo x", "max_cpu_seconds": "many"}),
@@ -930,9 +955,14 @@ fn host_value_require_matches_has_no_default_and_the_host_rules_need_it() {
 #[test]
 fn a_creator_answers_the_effective_value_of_every_member_the_request_carried() {
     let dir = tempfile::tempdir().unwrap();
-    let canonical = dir.path().canonicalize().unwrap();
+    // The normal form of the path a user reads back: on Windows `std::fs::canonicalize` is verbatim (`\\?\C:\...`), Rust's answer is not.
+    let canonical = ish_data_plane::paths::canonicalize(dir.path()).unwrap();
     let sandbox = data("sandbox.create", json!({"root_dir": dir.path()}));
     assert_eq!(sandbox["root_dir"], json!(canonical.to_string_lossy()));
+    assert!(
+        !canonical.to_string_lossy().starts_with(r"\\?\"),
+        "{canonical:?}"
+    );
     let unset = data("sandbox.create", json!({}));
     assert!(
         unset["root_dir"]

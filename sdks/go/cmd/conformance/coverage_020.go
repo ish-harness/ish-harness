@@ -26,7 +26,7 @@ func runOptionsCoverage(_ *IshClient, tc map[string]any) (map[string]any, error)
 		p := &ish.Persistence{Path: filepath.Join(dir, name+".db")}
 		a := ish.Agent{Name: new("assistant"), Persistence: p,
 			Tools: []ish.Tool{{Name: "echo", Description: "Execute an approved action.", Parameters: "value: string", RequiresApproval: true,
-				Run: func(args map[string]any, _ *ish.Cancellation) (any, error) {
+				Function: func(args map[string]any, _ *ish.Cancellation) (any, error) {
 					value := asString(args["value"])
 					if record {
 						calls = append(calls, value)
@@ -76,7 +76,7 @@ func runOptionsCoverage(_ *IshClient, tc map[string]any) (map[string]any, error)
 
 func fleetCoverage(_ *IshClient, tc map[string]any) (map[string]any, error) {
 	run := func(async bool) (map[string]any, error) {
-		fleet := &ish.Fleet{Subagents: []ish.Subagent{{Name: "researcher", Description: "Researches a topic.", Run: func(args map[string]any, _ *ish.Cancellation) (any, error) {
+		fleet := &ish.Fleet{Subagents: []ish.Subagent{{Name: "researcher", Description: "Researches a topic.", Function: func(args map[string]any, _ *ish.Cancellation) (any, error) {
 			return "Notes on " + asString(args["prompt"]), nil
 		}}}}
 		defer fleet.Close()

@@ -146,7 +146,7 @@ func hostModel(calls *atomic.Int64) func(types.HostModelRequest, *ish.ModelChunk
 
 func echoTool(f func(arguments map[string]any) (any, error)) ish.Tool {
 	return ish.Tool{Name: "echo", Description: "Echo", Parameters: "text: string",
-		Run: func(arguments map[string]any, _ *ish.Cancellation) (any, error) { return f(arguments) }}
+		Function: func(arguments map[string]any, _ *ish.Cancellation) (any, error) { return f(arguments) }}
 }
 
 func TestAgentRunServesHostToolsAndAHostModel(t *testing.T) {

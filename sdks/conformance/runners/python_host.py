@@ -128,7 +128,7 @@ class ModelHandler(_Handler):
     """Host model: `(HostModelRequest, chunks, cancel)`."""
 
     def _invoke(self, name: str, args: Any, cancel: Cancellation, rid: int) -> Any:
-        return self._function(decode(T.HostModelRequest, args), _kernel.ModelChunks(rid), cancel)
+        return self._function(decode(T.HostModelRequest, args), _kernel._model_chunks(rid), cancel)
 
 
 class PolicyDecisionHandler(_Handler):

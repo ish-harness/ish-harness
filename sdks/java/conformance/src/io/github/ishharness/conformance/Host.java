@@ -53,7 +53,7 @@ public final class Host {
 
   /** An error with a message and no code, as a host function raises it. */
   public static IshError hostError(String message) {
-    return new IshError(message, null, null, null);
+    return new IshError(message, java.util.Optional.empty(), java.util.Map.of(), null);
   }
 
   /** The code of an SDK error (null when Rust sent none). */
@@ -295,7 +295,7 @@ public final class Host {
     if (request instanceof ObjectNode object) {
       return object;
     }
-    throw new IshError("agent request must be a JSON object", "invalid_argument", null, null);
+    throw new IshError("agent request must be a JSON object", java.util.Optional.of("invalid_argument"), java.util.Map.of(), null);
   }
 
   /** A runner-built agent request in the 0.2.0 definition member names (Rust refuses the 0.1 names): `agent_name` is `name`,
@@ -462,7 +462,7 @@ public final class Host {
     String handle = opened.data().path("handle").asText(null);
     if (handle == null) {
       opened.session().release();
-      throw new IshError("the open call answered no handle", "no_handle", null, null);
+      throw new IshError("the open call answered no handle", java.util.Optional.of("no_handle"), java.util.Map.of(), null);
     }
     return new Over(handle, prefix, opened.data(), opened.session());
   }
@@ -761,7 +761,7 @@ public final class Host {
         case "delete":
           return F.booleanNode(rows.remove(slot(collection, key)) != null);
         default:
-          throw new IshError("unsupported storage operation " + operation, "host_callback_failed", null, null);
+          throw new IshError("unsupported storage operation " + operation, java.util.Optional.of("host_callback_failed"), java.util.Map.of(), null);
       }
     }
   }

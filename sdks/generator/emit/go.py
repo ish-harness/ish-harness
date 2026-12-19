@@ -406,7 +406,7 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
             union = f["type"]
             while union["k"] in ("list", "map"):
                 union = union["of"]
-            decoder = f"Decode{union['name']}"
+            decoder = f"decode{union['name']}"
             if shape == "direct":
                 aux_fields.append(f'\t\t{fname} json.RawMessage `json:"{f["key"]}"`\n')
                 if self.plain_member(f):
@@ -430,7 +430,7 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
         return (doc(t["doc"]) + f"type {n} interface {{\n\tis{n}()\n}}\n\n"
                 f"// {lower_first_name(n)}Variants decode the variants Rust names, by variant name.\n"
                 f"var {lower_first_name(n)}Variants = map[string]func([]byte) ({n}, error){{\n{rows}}}\n\n"
-                f"// Decode{n} reads one {n} by the variant name Rust gives it.\nfunc Decode{n}(raw []byte) ({n}, error) {{\n\treturn core.DecodeRustVariant({json.dumps(n)}, raw, {lower_first_name(n)}Variants)\n}}\n\n")
+                f"// decode{n} reads one {n} by the variant name Rust gives it.\nfunc decode{n}(raw []byte) ({n}, error) {{\n\treturn core.DecodeRustVariant({json.dumps(n)}, raw, {lower_first_name(n)}Variants)\n}}\n\n")
 
     # ---- the top level: aliases of the types exported beside the classes ----
     def top_go(self) -> str:

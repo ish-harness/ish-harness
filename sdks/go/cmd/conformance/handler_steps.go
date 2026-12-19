@@ -145,7 +145,7 @@ func handlerOverlap(client *IshClient, spec map[string]any) (map[string]any, err
 	probe := &overlapProbe{}
 	switch asString(spec["call"]) {
 	case "fleet":
-		fleet, handle, opened, err := openFleet(int(asInt(spec["max_concurrency"])), ish.Subagent{Name: "worker", Run: probe.serve})
+		fleet, handle, opened, err := openFleet(int(asInt(spec["max_concurrency"])), ish.Subagent{Name: "worker", Function: probe.serve})
 		if err != nil {
 			return nil, err
 		}
@@ -320,7 +320,7 @@ func openFleet(maxConcurrency int, subagents ...ish.Subagent) (*IshClient, strin
 	var zero types.AsyncJobsOpenFleetResponse
 	routes, names := map[string]core.Route{}, []string{}
 	for _, item := range subagents {
-		routes[item.Name] = core.FunctionRoute(item.Run, item.IsAsync)
+		routes[item.Name] = core.FunctionRoute(item.Function, item.IsAsync)
 		names = append(names, item.Name)
 	}
 	payload, err := core.WithMembers(types.AsyncJobsOpenFleetRequest{MaxConcurrency: &maxConcurrency}, map[string]any{"subagents": names})

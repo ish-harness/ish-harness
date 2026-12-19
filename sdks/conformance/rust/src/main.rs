@@ -8074,7 +8074,8 @@ fn run_case() -> Result<Value, InvokeError> {
         _ => None,
     };
     if let Some(result) = coverage {
-        output[format!("{kind}_results")] = result.unwrap_or_else(|error| json!({"error": error.message, "code": error.code}));
+        output[format!("{kind}_results")] =
+            result.unwrap_or_else(|error| json!({"error": error.message, "code": error.code}));
     } else if let Some((key, value)) = simple::kind_results(&test_case) {
         output[key] = value;
     }

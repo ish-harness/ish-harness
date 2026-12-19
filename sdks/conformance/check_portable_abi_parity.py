@@ -65,7 +65,7 @@ BRIDGE_MARKERS = {
     "typescript": ("callOp(", "callOpAsync(", "callWithHandlers(", "callWithHandlersAsync(", "ish_ffi_call("),
     "go": ("core.Call[", "core.CallHandlers[", "core.CallCancellable[", "core.CallRouted[", "core.CallCause["),
     "csharp": ("Core.Call<", "Runtime.NativeCall(", "NativeCall("),
-    "java": ("Ish.call(",),
+    "java": ("Ish.call(", ".spawn("),
     "rust": ("native_call(", "run_handlers(", "call_cancellable(", "run_entry_call(", "run_work("),
 }
 # Operations the SDK reaches through a host-handler entry rather than a plain call. `agent.run` is the C entry named by runtime.json
@@ -141,6 +141,11 @@ def index_sdk_callables(sdk: str, root: Path) -> tuple[list[tuple[str, str]], se
         while pending:
             node = pending.pop()
             pending.extend(node.named_children)
+            if sdk == "python" and node.type == "assignment" and node.parent is not None and node.parent.type == "module":
+                # a module-level table (`HOST_SENDS = {"handlers": send_handlers, ...}`) is a dispatch step: it names the callables it hands out
+                left, right = node.child_by_field_name("left"), node.child_by_field_name("right")
+                if left is not None and right is not None and left.type == "identifier":
+                    callable_rows.append((left.text.decode("utf-8", "replace"), right.text.decode("utf-8", "replace")))
             if node.type not in callable_nodes:
                 continue
             body = node.child_by_field_name("body")
@@ -152,6 +157,32 @@ def index_sdk_callables(sdk: str, root: Path) -> tuple[list[tuple[str, str]], se
             if any(marker in text for marker in bridge_markers):
                 bridged_helpers.add(name.text.decode("utf-8", "replace") if name else "")
     return callable_rows, bridged_helpers
+
+
+IDENTIFIER = re.compile(r"[A-Za-z_]\w*")
+HOP_LIMIT = 6
+
+
+def call_graph(callable_rows: list[tuple[str, str]]) -> dict[str, set[str]]:
+    """name -> the callable names its body mentions (a call or a reference such as a dispatch-table entry)."""
+    names = {name for name, _ in callable_rows if name}
+    graph: dict[str, set[str]] = {}
+    for name, text in callable_rows:
+        graph.setdefault(name, set()).update((set(IDENTIFIER.findall(text)) & names) - {name})
+    return graph
+
+
+def reaches(graph: dict[str, set[str]], start: str, goal: set[str]) -> bool:
+    """Whether `start` is in `goal` or mentions, within HOP_LIMIT hops, a callable that is."""
+    seen, frontier = {start}, {start}
+    for _ in range(HOP_LIMIT + 1):
+        if frontier & goal:
+            return True
+        frontier = {n for c in frontier for n in graph.get(c, ())} - seen
+        seen |= frontier
+        if not frontier:
+            break
+    return False
 
 
 def operation_reaches_binding(
@@ -187,7 +218,13 @@ def operation_reaches_binding(
         )
         if calls_one_hop_helper:
             return True
-    return False
+    # Transitive form: an entry callable that, through the callables it mentions (helpers, dispatch tables), both reaches a callable that
+    # spells the operation and reaches a callable that crosses the native boundary (the markers). The spelling and the crossing may sit in
+    # different callables (a builder of the call and the runner that sends it), but one entry must connect them.
+    graph = call_graph(callable_rows)
+    spell = {name for name, text in callable_rows if name and (any(literal in text for literal in quoted) or constant.search(text) is not None)}
+    bridge = {name for name, text in callable_rows if name and any(marker in text for marker in bridge_markers)}
+    return bool(spell and bridge) and any(reaches(graph, entry, spell) and reaches(graph, entry, bridge) for entry in graph)
 
 
 def main() -> int:

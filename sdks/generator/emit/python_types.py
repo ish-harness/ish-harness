@@ -157,6 +157,8 @@ class TypesMixin:
             return "Cancellation"
         if kind in ("tools", "subagents"):
             return f"list[{h['item']}]"
+        if kind == "functions_by_name":  # the hooks by name, as the `Agent` member takes them
+            return "dict[str, Callable]"
         return FUNCTIONS.get(h.get("signature"), "Callable[..., Any]")
 
     def typed_dict(self, name: str, doc: str, t: dict, members: list[tuple[str, str, dict]], private: bool = False) -> str:
@@ -277,5 +279,5 @@ class TypesMixin:
             lines.append("    pass\n")
         if t.get("string_shorthand"):
             member = t["string_shorthand"]
-            lines.append(f"\n    @classmethod\n    def from_{member}(cls, {member}: str) -> {n}:\n        \"\"\"The {n} that the string {member} stands for.\"\"\"\n        return cls({member}={member})\n")
+            lines.append(f"\n    @classmethod\n    def from_{member}(cls, value: str) -> {n}:\n        \"\"\"The {n} that the string {member} stands for.\"\"\"\n        return cls({member}=value)\n")
         return "".join(lines)

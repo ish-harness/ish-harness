@@ -5,6 +5,7 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check_sdk_signature_parity as gate  # noqa: E402
@@ -349,6 +350,43 @@ class SignatureParityTests(unittest.TestCase):
         self.assertIn(("field", False, "code"), root.members)
         self.assertEqual(len(root.members[("ctor", False, "new")].sigs), 2)
 
+    def test_a_get_accessor_beside_a_field_of_the_same_name_is_that_one_property_in_go_and_rust(self):
+        import sdk_signature_model as ssm
+
+        rust = ssm.Model("rust", [ssm.parse_rust(line) for line in [
+            "struct ish.Sandbox",
+            "field ish.Sandbox.root_dir: Option<String>",
+            "fn ish.Sandbox::get_root_dir(&self) -> Result<String, Error>",
+            "fn ish.Sandbox::get_other(&self) -> Result<String, Error>",
+        ]])
+        sandbox = rust.types["sandbox"]
+        names = {k[2] for k in sandbox.members}
+        self.assertIn("rootdir", names)
+        self.assertNotIn("getrootdir", names)  # merged into the field of the same name
+        self.assertIn("getother", names)  # no field `other`: a get_ accessor alone stays what it is
+
+    def test_a_rust_async_function_setter_beside_the_blocking_one_is_one_member(self):
+        import pathlib
+        import sdk_signature_model as ssm
+
+        text = "\n".join([
+            "struct ish.types.XRequest",
+            "fn ish.types.XRequest::engine(mut self, function: impl Fn(Map<String, Json>) -> Result<R, Error>) -> types.XRequest",
+            "fn ish.types.XRequest::engine_async(mut self, function: impl Fn(Map<String, Json>) -> impl std::future::Future<Output = Result<R, Error>>) -> types.XRequest",
+            "fn ish.types.XRequest::lone_async(mut self, function: impl Fn(Map<String, Json>) -> impl std::future::Future<Output = Result<R, Error>>) -> types.XRequest",
+        ])
+        saved = ssm.base.load_decls
+        ssm.base.load_decls = lambda locks: {sdk: [] for sdk in ("python", "typescript", "go", "csharp", "java")}
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                (pathlib.Path(directory) / "rust.txt").write_text(text)
+                members = {k[2] for t in ssm.load_models(pathlib.Path(directory))["rust"].types.values() for k in t.members}
+        finally:
+            ssm.base.load_decls = saved
+        self.assertIn("engine", members)
+        self.assertNotIn("engineasync", members)  # the async form of the same member
+        self.assertIn("loneasync", members)  # no blocking twin: it stays a member of its own
+
     def test_java_api_class_constructors_are_compared_while_dto_constructors_stay_consumed(self):
         for cls in ("AguiEvent", "Model", "RemoteAgent"):
             self.assertEqual(self.committed_findings(feature=lambda r, c=cls: r["feature"] == f"{c}.new (ctor)"), [], cls)
@@ -373,3 +411,135 @@ class FailClosedLockTests(unittest.TestCase):
         finally:
             model.base.load_decls = saved
 
+
+
+HANDLER_LOCKS = {
+    "python": ["ish.client: def Thing.watch(self, handler: Callable[[str], Any], /) -> None"],
+    "typescript": ["index: Thing.watch(handler: (value: string) => unknown): void"],
+    "go": ["func ish.(*Thing) Watch(handler func(string) (any, error)) error"],
+    "csharp": ["Thing.g/Thing: public void Watch(Func<string, object> handler)"],
+    "java": ["Thing: public void watch(BiFunction<String, Cancellation, Object> handler)"],
+}
+RUST_HANDLER = ["fn ish.Thing::watch(&self, handler: ThingHandler)",
+                "callback ish.ThingHandler = Arc<dyn Fn(String, &Cancellation) -> Result<Json, Error> + Send + Sync>"]
+
+
+def findings_with(extra: dict, prefix: str = "Thing") -> list:
+    """The findings of the base locks with the lines of `extra` ({sdk: [lines]}) added, for the features that start with `prefix`."""
+    with tempfile.TemporaryDirectory() as directory:
+        for sdk, lines in LOCKS.items():
+            (Path(directory) / f"{sdk}.txt").write_text("\n".join([*lines, *extra.get(sdk, [])]) + "\n", encoding="utf-8")
+        return [r for r in gate.run(Path(directory)).rows if r["feature"].startswith(prefix)]
+
+
+class RustHandlerTypeTests(unittest.TestCase):
+    """A Rust handler is an enum `Blocking` / `Async` over a function (the crate does not export it): the function the others take."""
+
+    def test_a_handler_enum_is_the_function_the_other_sdks_take(self):
+        self.assertEqual(findings_with({**HANDLER_LOCKS, "rust": RUST_HANDLER}), [])
+
+    def test_a_name_the_lock_does_not_declare_as_a_callback_is_not_a_function(self):
+        rows = findings_with({**HANDLER_LOCKS, "rust": ["fn ish.Thing::watch(&self, handler: ThingHandler)"]})
+        self.assertTrue(any(r["rule"] == "signature" and "callable" in r["detail"] for r in rows), rows)
+
+    def test_a_callback_is_not_a_type_of_the_api(self):
+        self.assertEqual([r for r in findings_with({**HANDLER_LOCKS, "rust": RUST_HANDLER}, "ThingHandler")], [])
+
+    def test_pairs_of_an_iterator_are_a_map_and_other_items_a_list(self):
+        canon = gate.sm.Canon("rust", [])
+        self.assertEqual(canon.cat("impl IntoIterator<Item = (impl Into<String>, impl Into<i64>)>")[0], "map<string,int>")
+        self.assertEqual(canon.cat("impl IntoIterator<Item = impl Into<String>>")[0], "list<string>")
+        self.assertNotIn("map<", canon.cat("impl IntoIterator<Item = (String, String, String)>")[0])  # a triple is not pairs
+
+    def test_rust_callbacks_resolve_by_declaration_not_by_name(self):
+        canon = gate.sm.Canon("rust", [])
+        self.assertNotEqual(canon.cat("Option<ModelHandler>")[0], "callable")  # undeclared: just a type name
+        declared = gate.sm.Canon("rust", [gate.sm.parse_rust("callback ish.ModelHandler = Arc<dyn Fn(String) -> Result<Json, Error> + Send + Sync>")])
+        self.assertEqual(declared.cat("Option<ModelHandler>"), ("callable", True))
+        self.assertEqual(declared.cat("crate::handlers::ModelHandler"), ("callable", False))
+
+
+class PythonShapeTests(unittest.TestCase):
+    def python_canon(self):
+        kind = gate.sm.base.Decl("python", "ish.types: class Kind(str)", name="Kind", kind="type", type_kind="class", bases=["str"])
+        plain = gate.sm.base.Decl("python", "ish.types: class Plain()", name="Plain", kind="type", type_kind="class")
+        return gate.sm.Canon("python", [kind, plain])
+
+    def test_a_literal_beside_the_open_enum_is_the_open_enum(self):
+        canon = self.python_canon()
+        self.assertEqual(canon.cat("Literal['a', 'b'] | Kind | None"), ("kind", True))
+        self.assertEqual(canon.cat("Kind"), ("kind", False))
+
+    def test_a_literal_beside_a_type_that_is_not_an_open_enum_stays_a_union(self):
+        canon = self.python_canon()
+        self.assertTrue(canon.cat("Literal['a', 'b'] | Plain")[0].startswith("union("))
+        self.assertTrue(canon.cat("Kind | int")[0].startswith("union("))
+
+    def test_a_field_call_without_a_default_is_a_required_member(self):
+        has = gate.sm.python_has_default
+        self.assertFalse(has("field(metadata={'key': 'spanId'})"))
+        self.assertFalse(has(""))
+        self.assertTrue(has("field(default=None, metadata={'key': 'spanId'})"))
+        self.assertTrue(has("field(default_factory=list)"))
+        self.assertTrue(has("None"))
+        self.assertTrue(has("0"))
+
+
+class HostFormTests(unittest.TestCase):
+    """The host-ergonomics table's forms that the gate must not read as a missing member."""
+
+    def test_an_optional_function_is_a_request_member_only_where_there_are_no_named_options(self):
+        request = "datapolicyenginecheckrequest"
+        for sdk in ("python", "typescript", "csharp"):
+            self.assertTrue(gate.excused(sdk, request, ("field", False, "engine")), sdk)
+        for sdk in ("go", "java", "rust"):
+            self.assertFalse(gate.excused(sdk, request, ("field", False, "engine")), sdk)
+        self.assertFalse(gate.excused("python", request, ("field", False, "agentname")))  # an ordinary option is not excused
+        self.assertFalse(gate.excused("python", "thingrequest", ("field", False, "engine")))  # nor a function of a call the description does not have
+
+    def test_an_async_kind_is_a_flag_of_the_base_type_in_go(self):
+        def models(base_members):
+            return {"go": SimpleNamespace(types={"tool": SimpleNamespace(members=base_members)}),
+                    "java": SimpleNamespace(types={"tool": SimpleNamespace(members=base_members)})}
+        self.assertTrue(gate.is_tool_kind(models({("field", False, "isasync"): 1}), "go", "asynctool"))
+        self.assertFalse(gate.is_tool_kind(models({}), "go", "asynctool"))  # Go's Tool has no flag: the kind is missing
+        self.assertFalse(gate.is_tool_kind(models({("field", False, "isasync"): 1}), "java", "asynctool"))
+        self.assertFalse(gate.is_tool_kind(models({("field", False, "isasync"): 1}), "go", "thing"))  # not a kind of anything
+
+    def test_rust_constructs_a_kind_with_new_returning_its_base(self):
+        self.assertEqual(gate.sm.parse_rust("fn ish.AsyncTool::new(name: impl Into<String>) -> Tool").kind, "ctor")
+        self.assertEqual(gate.sm.parse_rust("fn ish.Thing::new(name: impl Into<String>) -> Tool").kind, "method")  # no base: a method returning another type
+
+    def test_go_pulls_with_next_and_next_async(self):
+        both = SimpleNamespace(members={("method", False, "next"): 1, ("method", True, "next"): 1})
+        blocking = SimpleNamespace(members={("method", False, "next"): 1})
+        self.assertTrue(gate.pulls_instead("go", both, ("field", False, "aiter")))
+        self.assertFalse(gate.pulls_instead("go", blocking, ("field", False, "aiter")))
+        self.assertFalse(gate.pulls_instead("go", both, ("field", False, "result")))
+        self.assertFalse(gate.pulls_instead("java", both, ("field", False, "aiter")))
+
+    def test_a_python_subclass_is_built_by_its_base_constructor(self):
+        ctor = {("ctor", False, "new"): 1}
+        model = SimpleNamespace(sdk="python", types={"tool": SimpleNamespace(members=ctor)})
+        self.assertTrue(gate.inherits(model, SimpleNamespace(bases=["tool"]), ("ctor", False, "new")))
+        self.assertFalse(gate.inherits(model, SimpleNamespace(bases=["other"]), ("ctor", False, "new")))
+        self.assertFalse(gate.inherits(model, SimpleNamespace(bases=["tool"]), ("method", False, "run")))
+        self.assertFalse(gate.inherits(SimpleNamespace(sdk="java", types=model.types), SimpleNamespace(bases=["tool"]), ("ctor", False, "new")))
+
+    def test_a_go_range_iterator_is_the_iteration_protocol(self):
+        locks = {sdk: [] for sdk in LOCKS}
+        stream = {"python": ["ish.streams: class ThingStream()", "ish.streams: def ThingStream.__iter__(self) -> ThingStream"],
+                  "go": ["type ish.ThingStream struct", "func ish.(*ThingStream) Events() iter.Seq[string]"]}
+        self.assertEqual(locks, {sdk: [] for sdk in LOCKS})
+        rows = findings_with(stream, "ThingStream")
+        self.assertFalse(any("extra members" in r["detail"] and r["sdks"] == ["go"] for r in rows), rows)  # `Events` is `iter`, not an extra member
+
+    def test_a_constructor_without_parameters_is_every_languages_default_constructor(self):
+        kind = {"python": ["ish.client: class ThingKind()", "ish.client: def ThingKind.__init__(self) -> None"],
+                "typescript": ["index: export declare class ThingKind"], "go": ["type ish.ThingKind struct"],
+                "csharp": ["Thing.g: public sealed class ThingKind"], "rust": ["struct ish.ThingKind"], "java": ["ThingKind: public final class ThingKind"]}
+        rows = findings_with(kind, "ThingKind")
+        self.assertEqual([r for r in rows if r["rule"] == "member"], [])
+        kind["typescript"].append("index: ThingKind.constructor(name: string)")  # one SDK that needs an argument is a real difference
+        rows = findings_with(kind, "ThingKind")
+        self.assertTrue(any(r["rule"] in ("member", "signature") and "ctor" in r["feature"] for r in rows), rows)

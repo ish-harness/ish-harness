@@ -14,12 +14,16 @@ from typing import Any, Callable
 class ModelChunks:
     """Streams the chunks of a host model answer; the function's return value is the final value."""
 
-    def __init__(self, request_id: int) -> None:
-        self._id = request_id
-
     def send(self, text: str) -> None:
         """Sends one partial text of the answer."""
         native_library().ish_ffi_callback_chunk(self._id, text.encode())
+
+
+def _model_chunks(request_id: int) -> ModelChunks:
+    """The ModelChunks of Rust's model request `request_id` (the SDK builds it; a caller never does)."""
+    chunks = object.__new__(ModelChunks)
+    chunks._id = request_id
+    return chunks
 
 
 _ADAPTERS: dict[str, Callable[[Any, Cancellation, int], tuple]] = {
@@ -27,7 +31,7 @@ _ADAPTERS: dict[str, Callable[[Any, Cancellation, int], tuple]] = {
     "tool_stage": lambda args, cancel, rid: (args, cancel),
     "event": lambda args, cancel, rid: (decode(wire_types.StreamEvent, args),),
     "lifecycle": lambda args, cancel, rid: (decode(wire_types.LifecycleRequest, args),),
-    "model": lambda args, cancel, rid: (decode(wire_types.HostModelRequest, args), ModelChunks(rid)),
+    "model": lambda args, cancel, rid: (decode(wire_types.HostModelRequest, args), _model_chunks(rid)),
     "policy": lambda args, cancel, rid: (args,),
     "storage": lambda args, cancel, rid: (decode(wire_types.StorageRequest, args),),
     "storage_close": lambda args, cancel, rid: (),

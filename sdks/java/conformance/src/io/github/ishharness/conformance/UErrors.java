@@ -369,7 +369,7 @@ public final class UErrors {
       for (int i = 0; i < 1000; i++) {
         if (cancel != null && cancel.isCancelled()) {
           sawCancel.set(true);
-          throw new IshError("operation cancelled", "stream_cancelled", java.util.Map.of(), null);
+          throw new IshError("operation cancelled", java.util.Optional.of("stream_cancelled"), java.util.Map.of(), null);
         }
         Thread.sleep(10);
       }
@@ -429,10 +429,10 @@ public final class UErrors {
       String code = scenario[2];
       String message = scenario[3];
       Probe probe = new Probe(toolCallScript("lookup"), (arguments, cancel) -> {
-        throw new IshError(message, code, null, null);
+        throw new IshError(message, java.util.Optional.of(code), java.util.Map.of(), null);
       });
       ObjectNode request = (ObjectNode) toolRequest("lookup").deepCopy();
-      AgentHandlers handlers = probeHandlers(probe, request, via, () -> new IshError(message, code, null, null));
+      AgentHandlers handlers = probeHandlers(probe, request, via, () -> new IshError(message, java.util.Optional.of(code), java.util.Map.of(), null));
       ObjectNode envelope = Host.envelope(() -> Host.runAgent(request, handlers, null));
       ObjectNode result = obj();
       result.set("code", at(envelope, "code"));

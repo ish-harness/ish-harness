@@ -176,8 +176,8 @@ class Emitter(ClassesMixin):
                "  const native = loadedNative();\n  if (native === undefined) return undefined;\n  const answer = openEnvelope(native.ish_ffi_error_details(code, encode(details)) as string | null) as { details: T | null };\n"
                "  return answer.details ?? undefined;\n}\n\n",
                doc("The base of every error of the SDK: Rust's message verbatim, its stable code, its details (an object, Rust's) and, when a host callback failed, the host's own error as the cause.")
-               + "export class IshError extends Error {\n  /** The stable machine code. */\n  readonly code: string;\n  /** The details object. */\n  readonly details: JsonObject;\n\n"
-               "  constructor(message: string, code: string, details: JsonObject, cause?: Error) {\n    super(message, cause === undefined ? undefined : { cause });\n"
+               + "export class IshError extends Error {\n  /** The stable machine code; absent on an error that has none (Rust's root error takes an optional code). */\n  readonly code: string | undefined;\n  /** The details object. */\n  readonly details: JsonObject;\n\n"
+               "  constructor(message: string, code: string | undefined, details: JsonObject, cause?: Error) {\n    super(message, cause === undefined ? undefined : { cause });\n"
                "    this.name = new.target.name;\n    this.code = code;\n    this.details = details;\n  }\n\n"
                "  /** The catalogue type of the error's code (`ApprovalRequired`); `Ish` for the base error (a code the catalogue does not know). */\n  get type(): string {\n    return \"Ish\";\n  }\n\n"
                "  /** The text the error prints: Rust's message, as in every SDK. */\n  override toString(): string {\n    return this.message;\n  }\n}\n\n"]
@@ -426,7 +426,7 @@ export const operations = new Operations();
             "scripts": {"build": "tsc -p tsconfig.json", "build:native": "node scripts/build-native.mjs", "check:package": "node scripts/verify-package.mjs",
                         "prepack": "npm run check:package", "typecheck": "tsc -p tsconfig.json --noEmit", "typecheck:tests": "tsc -p test/tsconfig.json",
                         "test": "npm run build && npm run typecheck:tests && node --test --test-concurrency=1 test/*.test.mjs"},
-            "engines": {"node": ">=22"}, "dependencies": {"koffi": "^3.3.8"},
+            "engines": {"node": ">=22"}, "dependencies": {"koffi": ">=3.3.8 <3.5.0"},
             "devDependencies": {"@types/node": "^22.20.5", "typescript": "^5.9.3"},
         }
         return json.dumps(pkg, indent=2) + "\n"

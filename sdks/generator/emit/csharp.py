@@ -298,10 +298,10 @@ class Emitter(ClassesMixin, AgentMixin):
                 accessor = (f"    private {c}Details? _details;\n\n"
                             f"    /// <summary>The details, typed: Rust reads them (`ish_ffi_error_details`); none when Rust sent none.</summary>\n    public new {c}Details? Details => _details ??= ErrorDetailsAs<{c}Details>();\n\n")
             else:
-                ctor = (f"    /// <summary>An {c} error (code {first}).</summary>\n    public {cls}(string message)\n        : base(message, {lit(first)}, null, null)\n    {{\n    }}\n\n")
+                ctor = (f"    /// <summary>An {c} error (code {first}).</summary>\n    public {cls}(string message)\n        : base(message, {lit(first)}, new Dictionary<string, JsonElement>(), null)\n    {{\n    }}\n\n")
                 accessor = ""
             exceptions.append(doc(v["doc"]) + f"public sealed class {cls} : IshException\n{{\n{ctor}"
-                              f"    internal {cls}(string code, string message, IReadOnlyDictionary<string, JsonElement>? details, Exception? cause)\n        : base(message, code, details, cause)\n    {{\n    }}\n\n"
+                              f"    internal {cls}(string code, string message, IReadOnlyDictionary<string, JsonElement> details, Exception? cause)\n        : base(message, code, details, cause)\n    {{\n    }}\n\n"
                               f"    /// <summary>The catalogue type of this error: {c}.</summary>\n    public override string Type => {lit(c)};\n\n"
                               + accessor.rstrip("\n") + "\n}\n\n")
         host = "".join(f"        [{lit(code)}] = {lit(e['host'][code]['message'])},\n" for code in LOADER_CODES)

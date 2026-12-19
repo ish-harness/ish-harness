@@ -42,7 +42,7 @@ public final class Sockets {
   }
 
   private static IshError error(String message) {
-    return new IshError(message, null, null, null);
+    return new IshError(message, java.util.Optional.empty(), java.util.Map.of(), null);
   }
 
   /** The host handlers of the socket case: `run` echoes (a client that leaves cancels the running handler's token,

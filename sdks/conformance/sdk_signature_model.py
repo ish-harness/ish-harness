@@ -169,6 +169,11 @@ class Canon:
         self.sdk = sdk
         self.interfaces = {d.name for d in decls if d.kind == "type" and d.type_kind == "interface"} if sdk == "csharp" else set()
         self.type_names = {d.name for d in decls if d.kind == "type"}
+        # Python's open enum (host-ergonomics table, "Open enums"): a `str` subclass whose constants are the values
+        self.open_enums = {d.name for d in decls if sdk == "python" and d.kind == "type" and any(b.split(".")[-1] == "str" for b in d.bases)}
+        # Rust names a handler type in public declarations (`Option<ModelHandler>`) and the lock says what it stands for, `callback ish.X = Arc<dyn Fn..>`
+        # (a handler is an enum `Blocking` / `Async` over a function, Java's nested interfaces): the other SDKs write the callback as their function type
+        self.callable_enums = {d.name for d in decls if sdk == "rust" and d.kind == "callback"}
 
     def type_key(self, name: str) -> str:
         name = name.strip().lstrip("*&").strip()
@@ -201,7 +206,7 @@ class Canon:
                 inner, _ = self.cat(m.group(1))
                 return inner, True
             t = re.sub(r"^(?:impl|dyn) ", "", t)
-            if re.match(r"^(?:Fn|FnMut|FnOnce)\(", t):
+            if re.match(r"^(?:Fn|FnMut|FnOnce)\(", t) or re.sub(r"^(?:\w+::)+", "", t) in self.callable_enums:
                 return "callable", False
             m = re.match(r"^(?:BoxFuture|(?:std::future::)?Future<Output =)\s*<?(.*?)>?$", t)
             if t.startswith(("BoxFuture<", "std::future::Future<Output = ")) and m:
@@ -210,6 +215,9 @@ class Canon:
                 return self.cat(t[5:-1])
             m = re.match(r"^(?:Into)?(?:Iterator|Iterable)?(?:IntoIterator)<Item\s*=\s*(.*)>$", t)
             if m:  # `impl IntoIterator<Item = impl Into<T>>` takes the list the other languages take (the design's `impl Into<T>` setters)
+                pair = rust_split(m.group(1).strip()[1:-1]) if m.group(1).strip().startswith("(") and m.group(1).strip().endswith(")") else []
+                if len(pair) == 2:  # `Item = (K, V)`: the pairs of a map (`persistence_hooks` takes the hooks by name)
+                    return f"map<{self.cat(pair[0])[0]},{self.cat(pair[1])[0]}>", False
                 return "list<" + self.cat(m.group(1))[0] + ">", False
             if t.startswith("serde_json::"):
                 t = t[len("serde_json::"):]
@@ -238,6 +246,12 @@ class Canon:
                     keep.append(p.strip())
             if len(keep) == 1:
                 inner, inner_opt = self.cat(keep[0])
+                return inner, optional or inner_opt
+            literals = [p for p in keep if re.match(r"^(?:typing\.)?Literal\[", p)]
+            named = [p for p in keep if p not in literals]
+            if self.sdk == "python" and literals and len(named) == 1 and named[0].split(".")[-1] in self.open_enums:
+                # `Literal['a', 'b'] | Kind` of an open enum `Kind(str)`: the type checker's way to take the plain strings the open enum stands for
+                inner, inner_opt = self.cat(named[0])
                 return inner, optional or inner_opt
             if self.sdk == "typescript" and {p.lower() for p in keep} == {"number", "bigint"}:
                 return "int", optional
@@ -391,6 +405,15 @@ def java_nullable_type(ret: str) -> bool:
     return ret.strip() not in JAVA_PRIMITIVES
 
 
+def python_has_default(default: str) -> bool:
+    """A dataclass field has a default unless its value is `field(...)` without `default=` / `default_factory=` (`field(metadata={'key': 'spanId'})`
+    only renames the wire key of a required member)."""
+    if not default:
+        return False
+    call = re.match(r"^(?:dataclasses\.)?field\((.*)\)$", default.strip(), re.S)
+    return not call or bool(re.search(r"\bdefault(?:_factory)?\s*=", call.group(1)))
+
+
 def field_optional(sdk: str, d) -> bool:
     """Whether the member can be left unset, read from its declared type only: an optional/nullable type, a pointer, an omit tag."""
     raw = d.raw
@@ -401,7 +424,7 @@ def field_optional(sdk: str, d) -> bool:
         host_only = 'json:"-"' in raw and bool(re.match(r"^(?:func\(|\[\]|map\[|any$|interface\b|core\.[A-Z]\w*$)", shape))  # a member never sent (a host function or host list): nil is its absence
         return "omitzero" in raw or "omitempty" in raw or shape.startswith("*") or host_only
     if sdk == "python":  # `| None` / Optional[...] or a defaulted field
-        return bool(re.search(r"\|\s*None\b|Optional\[", d.ret)) or bool(d.default)
+        return bool(re.search(r"\|\s*None\b|Optional\[", d.ret)) or python_has_default(d.default)
     if sdk == "csharp":  # `T?` or a property initialiser (`= ...`)
         return d.ret.strip().endswith("?") or bool(re.search(r"\{\s*get;\s*(?:set|init);\s*\}\s*=", raw))
     if sdk == "rust":  # `Option<T>`
@@ -553,7 +576,7 @@ class Model:
                 continue
             if d.kind == "default":
                 continue
-            if d.kind in ("type", "skip", "?", "embedded") or (sdk == "python" and d.kind == "const" and re.match(r"^(typing\.)?Callable\b", d.ret)):
+            if d.kind in ("type", "skip", "?", "embedded", "callback") or (sdk == "python" and d.kind == "const" and re.match(r"^(typing\.)?Callable\b", d.ret)):
                 if d.kind == "embedded" and d.owner:
                     self.type_for(d.owner).bases.append(canon.type_key(d.name))
                 continue
@@ -597,6 +620,13 @@ class Model:
                 owner.members[("field", False, "extra")] = Member("extra", "field", "extra", sigs=[Sig((), "map<string,json>", False, False, d.raw)], optional=field_optional(sdk, d), raw=[d.raw])
                 continue
             # protocol and intrinsic members
+            if sdk == "go" and d.kind == "method" and not d.static and not d.params and d.ret.strip().startswith("iter.Seq["):
+                name = "__iter__"  # Go's range-over-func iterator (`for event := range stream.Events()`) is its language iteration protocol
+                mk = ("method", False, key(name))
+                m = owner.members.setdefault(mk, Member(key(name), "method", name))
+                m.sigs.append(signature(canon, d))
+                m.raw.append(d.raw)
+                continue
             if sdk in PROTOCOL_MAP and name in PROTOCOL_MAP[sdk] and d.kind == "method":
                 name = PROTOCOL_MAP[sdk][name]
                 if key(name) in SCOPE_PROTOCOL:
@@ -704,6 +734,12 @@ class Model:
             for mk in [k for k, m in t.members.items() if k[0] == "method" and not k[1] and ("method", True, k[2]) not in t.members and len(m.sigs) == 1
                        and not m.sigs[0].params and m.sigs[0].ret not in ("void", "generic") and not m.sigs[0].is_async]:
                 m = t.members.pop(mk)
+                # Go and Rust cannot give a struct field and a method one name (Go: field `RootDir` and method `GetRootDir()`; Rust: field and
+                # `get_root_dir()` beside the by-value setter `root_dir()`): `Get<X>` / `get_<x>` is then the accessor of the field `x` the same
+                # type holds, and is that one property, not a second member
+                shared = {"go": r"^Get[A-Z]\w*$", "rust": r"^get_\w+$"}.get(self.sdk)
+                if shared and re.match(shared, m.name) and ("field", False, key(re.sub(r"^[Gg]et_?", "", m.name))) in t.members:
+                    continue
                 java_getter = self.sdk == "java" and re.match(r"^get[A-Z]", m.name)  # Java's `getFoo()` is the accessor of the field `foo`
                 fk = ("field", False, key(m.name[3:]) if java_getter else mk[2])
                 if fk not in t.members:
@@ -717,12 +753,12 @@ class Model:
         """A constructor has no result (Go/Rust spell it as a function returning the object); iteration returns the language's own
         iterator type (the stream itself, a generator, an iterator): the protocol member is compared, not its iterator type."""
         if self.sdk == "go":
-            # Go has no omitted parameters: the root error's `details?` and `cause?` are its zero values (nil, nil); `code?` is a pointer, nil when absent.
+            # Go has no omitted parameters: the root error's `cause?` is its zero value (nil); `code?` is a pointer, nil when absent; `details` is required, as in Rust.
             # Only the root error's constructor is read this way; every other parameter keeps the optionality it declares.
             for m in self.types.get("error:ish", TypeInfo("", "")).members.values():
                 if m.kind == "ctor":
                     for sig in m.sigs:
-                        sig.params = tuple((n, c, o or n in ("details", "cause"), v) for n, c, o, v in sig.params)
+                        sig.params = tuple((n, c, o or n == "cause", v) for n, c, o, v in sig.params)
         for t in [*self.types.values(), self.module]:
             for mk, m in t.members.items():
                 if m.kind == "ctor" or mk[2] in ("iter", "aiter"):
@@ -789,8 +825,13 @@ def parse_rust(line: str):
         d.static = bool(d.owner) and not re.match(r"^&?(?:'\w+ )?(?:mut )?self\b", line[m.end():j].strip())
         d.params = rust_params(line[m.end():j])
         d.ret = line[j + 1:].strip()[2:].strip() if line[j + 1:].strip().startswith("->") else ""
-        if d.name == "new" and d.static and re.match(rf"^(?:Result<)?{d.owner}\b", d.ret):
+        parent = API_CLASSES.get(d.owner, {}).get("extends") or d.owner  # `AsyncTool::new` returns the `Tool` it extends (host-ergonomics table, "Tool kinds")
+        if d.name == "new" and d.static and re.match(rf"^(?:Result<)?(?:{d.owner}|{parent})\b", d.ret):
             d.kind = "ctor"  # Rust's constructor: the associated function `new` that returns the type
+        return d
+    m = re.match(r"^callback ish\.(\w+) = (.*)$", line)
+    if m:  # the name of a handler type the crate does not export: a callback (see `Canon.callable_enums`), not a type of the API
+        d.kind, d.name, d.ret = "callback", m.group(1), m.group(2)
         return d
     m = re.match(r"^(struct|enum|trait|type) ish\.(\w+)(?:<[^>]*>)?(.*)$", line)
     if m:
@@ -842,10 +883,16 @@ def load_models(locks: Path | None = None) -> dict[str, Model]:
     # the setter is construction (ALLOWED["construction"]) and stands for the member it sets: a member the type holds as a field, or a
     # host function it holds privately (a model function, a tool stage), is the field of that name.
     fields = {(d.owner, d.name) for d in decls["rust"] if d.kind == "field"}
+    setters = {(d.owner, d.name) for d in decls["rust"] if d.kind == "method" and not d.static and len(d.params) == 1 and d.ret.strip() == d.owner
+               and re.search(r"\(mut self, \w+:", d.raw)}
     for d in decls["rust"]:
         if d.kind == "method" and not d.static and not d.is_async and len(d.params) == 1 and d.ret.strip() == d.owner \
                 and re.search(r"\(mut self, \w+:", d.raw) and not d.name.startswith("with_"):
-            d.kind, d.ret = ("skip", "") if (d.owner, d.name) in fields else ("field", d.params[0].type)
+            # `x_async(function returning a Future)` beside the setter `x(function)` of the same type is the async form of the one host
+            # function member `x` (Rust types a blocking and an async function differently; the other languages take either as one value)
+            twin = d.name.removesuffix("_async") if d.name.endswith("_async") else None
+            async_form = twin is not None and "Future" in d.params[0].type and (d.owner, twin) in setters
+            d.kind, d.ret = ("skip", "") if (d.owner, d.name) in fields or async_form else ("field", d.params[0].type)
             d.params = []
     return {sdk: Model(sdk, decls[sdk]) for sdk in SDKS}
 

@@ -1,3 +1,4 @@
+using System.Text.Json;
 // The operation_sequence steps of the handler and cancellation cases: handler_overlap, handler_cancel_poll, async_handler_refusal, host_task_cancel and
 // token_release. Each drives the typed public SDK and answers a JSON object; the step's `fields` pick what is recorded.
 using System.Text.Json.Nodes;
@@ -263,7 +264,7 @@ internal static class HandlerSteps
     private static AgentStream OpenStream(bool failing) =>
         Bridge.Stream(Host.AgentRequest(Js.Obj(("user_prompt", "go"))), new AgentHandlers
         {
-            Model = Host.ModelHandlerOf(_ => failing ? throw new IshException("model failed", "ambiguity", null, null) : Js.Obj(("content", "done"))),
+            Model = Host.ModelHandlerOf(_ => failing ? throw new IshException("model failed", "ambiguity", new Dictionary<string, JsonElement>(), null) : Js.Obj(("content", "done"))),
         }, null);
 
     private static JsonNode TokenRelease(JsonNode spec)

@@ -112,7 +112,7 @@ class IshError(Exception):
         return self._type
 
     @property
-    def details(self) -> Any:
+    def details(self) -> dict[str, Any]:
         """What Rust sent with the error: a JSON object; the classes that document their members answer a typed record (`error.details.reason`)."""
         return self._raw_details
 

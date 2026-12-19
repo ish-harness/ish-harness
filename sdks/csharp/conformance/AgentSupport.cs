@@ -1,3 +1,4 @@
+using System.Text.Json;
 // Port of sdks/conformance/rust/src/main.rs lines 1400-2230 (slice S2): small helpers, the temp-dir guard, the agent
 // callback state and the host callbacks of the agent cases, call_agent, the agent request builders and the
 // operation_sequence runner.
@@ -143,7 +144,7 @@ internal static partial class Runner
                     map[name] = Host.ToolHandlerOf((handlerName, _args) => handlerName switch
                     {
                         "tool:dup" => JsonValue.Create("first"),
-                        var other => throw new IshException($"unexpected handler {other}", null, null, null),
+                        var other => throw new IshException($"unexpected handler {other}", null, new Dictionary<string, JsonElement>(), null),
                     });
                 }
                 return map;
@@ -354,7 +355,7 @@ internal static partial class Runner
             {
                 state.CallbackFailure = "conformance lifecycle failure";
             }
-            throw new IshException("conformance lifecycle failure", null, null, null);
+            throw new IshException("conformance lifecycle failure", null, new Dictionary<string, JsonElement>(), null);
         }
         return null;
     }
@@ -441,7 +442,7 @@ internal static partial class Runner
                         return "nested run refused";
                     }
                 case var other:
-                    throw new IshException($"unexpected host subagent invocation for kind {other}", null, null, null);
+                    throw new IshException($"unexpected host subagent invocation for kind {other}", null, new Dictionary<string, JsonElement>(), null);
             }
         }
     }
@@ -516,7 +517,7 @@ internal static partial class Runner
                     var value = Js.Str(Js.At(args, "value")) ?? "";
                     lock (state.Gate) state.ToolArguments.Add(JsonValue.Create(value));
                     lock (state.Gate) state.ToolFailureId = 1;
-                    throw new IshException("conformance tool failure", null, null, null);
+                    throw new IshException("conformance tool failure", null, new Dictionary<string, JsonElement>(), null);
                 }
             case "batch_lookup":
                 {
@@ -533,7 +534,7 @@ internal static partial class Runner
                     }
                     catch (InvokeError err)
                     {
-                        throw new IshException(err.Message, null, null, null);
+                        throw new IshException(err.Message, null, new Dictionary<string, JsonElement>(), null);
                     }
                     var sname = Js.Str(Js.At(norm, "subagent_name")) ?? "";
                     var prompt = Js.Str(Js.At(norm, "prompt")) ?? "";
@@ -572,7 +573,7 @@ internal static partial class Runner
             case var other:
                 {
                     _ = state.ToolFlags;
-                    throw new IshException($"Unknown host tool '{other}'", null, null, null);
+                    throw new IshException($"Unknown host tool '{other}'", null, new Dictionary<string, JsonElement>(), null);
                 }
         }
     }

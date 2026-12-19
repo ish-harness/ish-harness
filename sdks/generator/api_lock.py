@@ -749,6 +749,23 @@ def rust_api(src: Path = SOURCES["rust"][0]) -> list[str]:
             elif m.group(2) == "const":
                 cm = re.match(r"^pub const (\w+): (.*?) = ", h)
                 out.add(f"const ish.{owner}::{cm.group(1)}: {cm.group(2)}")
+    # A handler type (`enum X { Blocking(Arc<dyn Fn..>), Async(Arc<dyn Fn..>) }`) of a module the crate does not export is still named by public
+    # declarations (a request's `Option<ModelHandler>`): the lock says what the name stands for, a callback, as `callback ish.X = <the blocking function>`.
+    exported = {module for module, _, _ in exports}
+    for path in sorted(src.glob("*.rs")):
+        if path.stem in exported or path.stem == "lib":
+            continue
+        for header, body in rust_items(rust_clean(path.read_text(encoding="utf-8"))):
+            em = re.match(r"^pub enum (\w+)$", header)
+            if not em or not any(re.search(rf"\b{em.group(1)}\b", line) for line in out):
+                continue
+            variants = {}
+            for v in rust_split(rust_squash(body or "")):
+                vm = re.match(r"^(\w+)\((Arc<dyn Fn\(.*)\)$", v)
+                if vm:
+                    variants[vm.group(1)] = vm.group(2)
+            if set(variants) == {"Blocking", "Async"} and len(rust_split(rust_squash(body or ""))) == 2:
+                out.add(f"callback ish.{em.group(1)} = {variants['Blocking']}")
     return sorted(out)
 
 

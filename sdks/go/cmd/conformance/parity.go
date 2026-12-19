@@ -131,7 +131,7 @@ func requiredMemberMissing() any {
 // hostPrimitiveWithoutDescriptor: a host tool with a handler and no descriptor is sent as it is (no name, an executor) and
 // Rust refuses the run with its own error before any dispatch: no SDK checks a descriptor itself.
 func hostPrimitiveWithoutDescriptor() any {
-	handlers := a_handlers{Tools: []ish.Tool{{Run: func(map[string]any, *ish.Cancellation) (any, error) { return "unused", nil }}}}
+	handlers := a_handlers{Tools: []ish.Tool{{Function: func(map[string]any, *ish.Cancellation) (any, error) { return "unused", nil }}}}
 	handlers.Model = mapModel(func(context.Context, map[string]any) (map[string]any, error) {
 		return map[string]any{"content": "done"}, nil
 	})

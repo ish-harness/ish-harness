@@ -180,7 +180,7 @@ console.log(agent.run("What's the weather in Atlanta?").content);
 agent := ish.Agent{
     Model:        "openai:gpt-4o",
     Instructions: "You are a helpful assistant.",
-    Tools:        []ish.Tool{{Name: "get_weather", Description: "Get the current weather for a given city.", Parameters: "city: string", Run: getWeather}},
+    Tools:        []ish.Tool{{Name: "get_weather", Description: "Get the current weather for a given city.", Parameters: "city: string", Function: getWeather}},
 }
 result, err := agent.Run("What's the weather in Atlanta?")
 ```
@@ -288,7 +288,7 @@ sets members of a generated type:
 
 | Python | TypeScript | Go | C# | Java | Rust |
 |---|---|---|---|---|---|
-| `Tool(n, d, p, f, read_only=True)` | `new Tool(n, d, p, f, { read_only: true })` | `ish.Tool{Name: n, Description: d, Parameters: p, Run: f, ReadOnly: true}` | `new Tool(n, d, p, f) { ReadOnly = true }` | `new Tool(n, d, p, f).withReadOnly(true)` | `Tool::new(n, d, p, f).read_only(true)` |
+| `Tool(n, d, p, f, read_only=True)` | `new Tool(n, d, p, f, { read_only: true })` | `ish.Tool{Name: n, Description: d, Parameters: p, Function: f, ReadOnly: true}` | `new Tool(n, d, p, f) { ReadOnly = true }` | `new Tool(n, d, p, f).withReadOnly(true)` | `Tool::new(n, d, p, f).read_only(true)` |
 
 `Tool` is the blocking form and the default: it works under both `run` and `run_async`. `AsyncTool` works under `run_async`;
 a blocking `run` with an `AsyncTool` fails with Rust's existing `async_handler_in_sync_call` error.
@@ -553,7 +553,7 @@ print(agent.run("What's the weather in Atlanta?").content)
 agent := ish.Agent{
     Model:        "openai:gpt-4o",
     Instructions: "You are a helpful assistant.",
-    Tools:        []ish.Tool{{Name: "get_weather", Description: "Get the current weather for a given city.", Parameters: "city: string", Run: getWeather}},
+    Tools:        []ish.Tool{{Name: "get_weather", Description: "Get the current weather for a given city.", Parameters: "city: string", Function: getWeather}},
 }
 result, err := agent.Run("What's the weather in Atlanta?")
 ```

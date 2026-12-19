@@ -771,7 +771,7 @@ func openSequenceFleet(client *IshClient, spec map[string]any) (*ish.Fleet, map[
 				return nil, errors.New("subagent failed")
 			}
 		}
-		fleet.Subagents = append(fleet.Subagents, ish.Subagent{Name: name, Run: run})
+		fleet.Subagents = append(fleet.Subagents, ish.Subagent{Name: name, Function: run})
 	}
 	handle, err := fleet.FleetHandle()
 	if err != nil {
