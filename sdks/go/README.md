@@ -31,11 +31,11 @@ func getWeather(args map[string]any, _ *ish.Cancellation) (any, error) {
 }
 
 func main() {
-	weather := ish.Tool{Name: "get_weather", Description: "Current weather for a city.", Parameters: "city: string", Run: getWeather}
+	weather := ish.Tool{Name: "get_weather", Description: "Current weather for a city.", Parameters: "city: string", Function: getWeather}
 	agent := ish.Agent{
-		Name:         "assistant",
+		Name:         new("assistant"),
 		Model:        "openai:gpt-4o",
-		Instructions: "You are a helpful assistant.",
+		Instructions: new("You are a helpful assistant."),
 		Tools:        []ish.Tool{weather},
 	}
 
@@ -69,7 +69,7 @@ func lookupPrice(args map[string]any, _ *ish.Cancellation) (any, error) {
 
 func main() {
 	price := ish.Tool{Name: "lookup_price", Description: "Look up an item's list price.", Parameters: "item: string",
-		Run: lookupPrice, ReadOnly: true, IsAsync: true}
+		Function: lookupPrice, ReadOnly: new(true), IsAsync: true}
 	agent := ish.Agent{Model: "openai:gpt-4o", Tools: []ish.Tool{price}}
 
 	result, err := agent.RunAsync("What is 15% off the lamp?").Wait()
@@ -82,7 +82,7 @@ func main() {
 
 ## Calls, async forms and cancellation
 
-- Every class is a value built from its members as a struct literal of plain values: `&ish.Sandbox{RootDir: "./work"}`. An empty value means not set (`omitzero`); only a number whose default is not zero is a pointer, written `new(12)`. Required members are positional in calls and constructors (`ish.Tool` carries them as fields).
+- Every class is a value built from its members as a struct literal of plain values: `&ish.Sandbox{RootDir: new("./work")}`. An empty value means not set (`omitzero`); only a number whose default is not zero is a pointer, written `new(12)`. Required members are positional in calls and constructors (`ish.Tool` carries them as fields).
 - Every method has an `Async` twin returning an `*ish.Future[T]` (an exported generic type) whose `Wait()` returns `(T, error)`. Optional members of a call go in the `With` form, which takes the request as a struct literal (`agent.RunWith("And tomorrow?", types.AgentRunRequest{History: result.History})`).
 - Stateless classes are package values called directly: `ish.Security`, `ish.CodeEvaluator`, `ish.Evaluation`, `ish.Decisions`, `ish.Web`, `ish.Trace` (`ish.CodeEvaluator.Eval("2 + 2")`).
 - `ish.NewCancellation()` makes a `Cancellation`; `Cancel()`, `IsCancelled()`, `Wait(timeout)` and `OnCancel(fn)` (returns the unsubscribe function) are its whole surface. It is a member of the per-run request. No public signature takes a `context.Context`.
@@ -133,11 +133,11 @@ import (
 
 func main() {
 	context, memory := &ish.Context{}, &ish.Memory{}
-	sandbox := &ish.Sandbox{RootDir: "./work"}
+	sandbox := &ish.Sandbox{RootDir: new("./work")}
 	persistence := &ish.Persistence{Path: "ish.db"}
 	_ = ish.Agent{Model: "openai:gpt-4o", Context: context, Memory: memory, Sandbox: sandbox, Persistence: persistence}
 
-	if err := context.Set("plan", map[string]any{"steps": 3}); err != nil {
+	if _, err := context.Set("plan", map[string]any{"steps": 3}); err != nil {
 		panic(err)
 	}
 	plan, err := context.Get("plan")
@@ -150,13 +150,13 @@ func main() {
 	}
 
 	weather := ish.Tool{Name: "get_weather", Description: "Current weather for a city.", Parameters: "city: string",
-		Run: func(map[string]any, *ish.Cancellation) (any, error) { return "Sunny", nil }}
+		Function: func(map[string]any, *ish.Cancellation) (any, error) { return "Sunny", nil }}
 	started, err := (&ish.HttpServer{Tools: []ish.Tool{weather}}).Start()
 	if err != nil {
 		panic(err)
 	}
 	fmt.Println(started)
-	status, err := (&ish.ControlPlaneServer{Port: new(8787)}).Status()
+	status, err := (&ish.ControlPlaneServer{Port: 8787}).Status()
 	if err != nil {
 		panic(err)
 	}
@@ -181,7 +181,7 @@ import (
 
 func main() {
 	deleteFiles := ish.Tool{Name: "delete_files", Description: "Delete files.", Parameters: "path: string", RequiresApproval: true,
-		Run: func(map[string]any, *ish.Cancellation) (any, error) { return "deleted", nil }}
+		Function: func(map[string]any, *ish.Cancellation) (any, error) { return "deleted", nil }}
 	_, err := ish.Agent{Model: "openai:gpt-4o", Tools: []ish.Tool{deleteFiles}}.Run("Delete the files in /tmp/demo.")
 	if approval, ok := errors.AsType[*isherrors.ApprovalRequiredError](err); ok {
 		fmt.Println("needs approval:", approval.Details.Reason)

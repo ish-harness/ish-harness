@@ -88,7 +88,7 @@ import (
 )
 
 func main() {
-	agent := ish.Agent{Name: "assistant", Model: "openai:gpt-4o", Instructions: "Answer clearly and briefly."}
+	agent := ish.Agent{Name: new("assistant"), Model: "openai:gpt-4o", Instructions: new("Answer clearly and briefly.")}
 	result, err := agent.Run("Explain a Rust ownership rule in one sentence.")
 	if err != nil {
 		panic(err)
@@ -259,7 +259,7 @@ import (
 )
 
 func main() {
-	server := &ish.ControlPlaneServer{Port: new(0)}
+	server := &ish.ControlPlaneServer{Port: 0}
 	defer server.Close()
 	status, err := server.Status()
 	if err != nil {

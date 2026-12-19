@@ -85,7 +85,7 @@ try
 }
 catch (ApprovalRequiredError error)
 {
-    Console.WriteLine($"needs approval: {error.Details.Reason}");
+    Console.WriteLine($"needs approval: {error.Details?.Reason}");
 }
 finally
 {

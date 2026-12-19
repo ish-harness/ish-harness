@@ -87,7 +87,7 @@ use ish_harness::{Agent, AgentStream, Cancellation};
 fn main() -> Result<(), Error> {
     let agent = Agent::new().model("openai:gpt-4o");
     let cancellation = Cancellation::new();
-    let mut stream: AgentStream = agent.stream_with("Plan a trip to Oslo.", AgentRunRequest::new().cancellation(&cancellation))?;
+    let stream: AgentStream = agent.stream_with("Plan a trip to Oslo.", AgentRunRequest::new().cancellation(&cancellation))?;
     while let Some(event) = stream.next()? {
         println!("{:?}", event.event_type);
     }

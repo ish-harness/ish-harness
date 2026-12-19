@@ -48,7 +48,7 @@ test("a Fleet with a synchronous function and a database path drains to complete
   }
 });
 
-test("the koffi the package resolves is one whose string arguments reach Rust from a host callback", () => {
+test("koffi stays on 3.3.x: 3.4 crashes and 3.5 drops string arguments in host callbacks", () => {
   const { dependencies } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-  assert.match(dependencies.koffi, /<3\.5\.0/);
+  assert.equal(dependencies.koffi, "~3.3.8");
 });

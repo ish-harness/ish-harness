@@ -97,14 +97,13 @@ agent = Agent(
     model="openai:gpt-4o",
     tools=[Tool("get_time", "The current time.", "zone: string", lambda arguments, cancellation: "12:00")],
     subagents=[Subagent("researcher", "Researches a topic.", research), AsyncSubagent("editor", "Edits a draft.", edit)],
-    mcp_servers=["npx -y mcp-server-time"],
     web=True,
     max_turns=12,
 )
 print(agent.run("Research Rust FFI.").content)
 ```
 
-Rust validates the names, orders the calls and dispatches them; the SDK only runs the function it was given. Objects (`Context`, `Memory`, `Sandbox`, `Plan`, `EventBus`, `Persistence`) and strings (models, skill paths, MCP servers) are members of `Agent`.
+Rust validates the names, orders the calls and dispatches them; the SDK only runs the function it was given. Objects (`Context`, `Memory`, `Sandbox`, `Plan`, `EventBus`, `Persistence`) and strings (models, skill paths, MCP server commands such as `mcp_servers=["uvx mcp-server-time"]`) are members of `Agent`.
 
 ## Streaming
 
@@ -178,8 +177,9 @@ The control plane built into `libish_core` (the default-on `server` feature of `
 ```python
 from ish import ControlPlaneServer, HttpServer, Tool
 
-weather = Tool("get_weather", "Current weather for a city.", "city: string", lambda arguments, cancellation: "Sunny")
-print(HttpServer([weather]).start())
+# the server's handler table: one function per served route, named for it (`run` is required)
+run = Tool("run", "Runs the agent for one prompt.", "prompt: string", lambda arguments, cancellation: "Sunny")
+print(HttpServer([run]).start())
 print(ControlPlaneServer(port=0).status())
 ```
 

@@ -10,10 +10,10 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "describe"))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "targets"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import native_library as lib  # noqa: E402
+from targets import native_library as lib  # noqa: E402
 import native_tests  # noqa: E402
 from java_util import BANNER, const_name, getter, ident, lit, setter  # noqa: E402
 

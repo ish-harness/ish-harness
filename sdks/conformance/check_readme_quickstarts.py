@@ -465,18 +465,39 @@ def compile_typescript_quickstart(snippet: str) -> None:
         source.unlink(missing_ok=True)
 
 
-def compile_go_quickstart(snippet: str) -> None:
+def go_is_program(snippet: str) -> bool:
+    """A Go sample that is a whole program (its own `package main` and `func main`), not a body to wrap into a test."""
+    return re.search(r"(?m)^package\s+main\s*$", snippet) is not None and re.search(r"(?m)^func\s+main\s*\(\s*\)", snippet) is not None
+
+
+def go_test_source(snippet: str) -> str:
+    """A Go sample that is a fragment (an import block, then statements) as the body of a test function."""
     match = re.search(r"(?ms)^import\s*\(.*?^\)", snippet)
     if match is None:
-        raise ValueError("README Go sample must use an import block")
+        raise ValueError("README Go sample must be a program (package main, func main) or use an import block")
     imports, body = match.group(0), snippet[match.end():].strip()
+    return "package tests\n\n" + imports + '\nimport "testing"\n\n' + "func TestReadmeQuickstartCompile(t *testing.T) {\n" + body + "\n}\n"
+
+
+def compile_go_quickstart(snippet: str) -> None:
+    """A whole program is built as the program it is (its own `package main` directory inside the SDK module, so its import resolves
+    to the generated SDK); a fragment is compiled as the body of a test."""
+    if go_is_program(snippet):
+        directory = ROOT / "sdks/go/tests/readme_quickstart_program"
+        if directory.exists():
+            raise ValueError(f"refusing to overwrite existing Go sample: {directory}")
+        directory.mkdir()
+        try:
+            (directory / "main.go").write_text(snippet if snippet.endswith("\n") else snippet + "\n")
+            run_tool(["go", "vet", "./tests/readme_quickstart_program/"], cwd=ROOT / "sdks/go", check=True)
+            run_tool(["go", "build", "-o", os.devnull, "./tests/readme_quickstart_program/"], cwd=ROOT / "sdks/go", check=True)
+        finally:
+            shutil.rmtree(directory, ignore_errors=True)
+        return
     source = ROOT / "sdks/go/tests/readme_quickstart_compile_test.go"
     if source.exists():
         raise ValueError(f"refusing to overwrite existing Go sample: {source}")
-    source.write_text(
-        "package tests\n\n" + imports + '\nimport "testing"\n\n'
-        + "func TestReadmeQuickstartCompile(t *testing.T) {\n" + body + "\n}\n"
-    )
+    source.write_text(go_test_source(snippet))
     try:
         run_tool(
             ["go", "test", "-run", "^$", "-count=1", "./tests/"],

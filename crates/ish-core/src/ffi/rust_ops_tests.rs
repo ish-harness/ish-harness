@@ -126,46 +126,50 @@ fn binary_members_are_base64_data() {
     );
 }
 
+/// A limit the call sets is strict (a limit that cannot be applied fails the command) unless `strict_cpu` is false. Unix applies a
+/// CPU limit; Windows has no process resource limits, so a strict one is refused with `not_implemented`, while a best-effort limit
+/// (`strict_cpu: false`) and a call with no limit run there as everywhere.
 #[test]
 fn sandbox_execute_takes_per_call_limits() {
     let dir = tempfile::tempdir().unwrap();
     let sandbox = data("sandbox.create", json!({"root": dir.path()}));
     let handle = sandbox["handle"].as_str().unwrap();
-    let limited = call(
+    let ran = |out: &Value| {
+        assert_eq!(out["ok"], true, "{out}");
+        assert!(
+            out["data"]["output"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("limited"),
+            "{out}"
+        );
+    };
+
+    // No limit: runs on every platform.
+    ran(&call(
+        "sandbox.execute",
+        json!({"handle": handle, "command": "echo limited", "kernel_isolation": false}),
+    ));
+    // A best-effort limit: runs on every platform.
+    ran(&call(
         "sandbox.execute",
         json!({"handle": handle, "command": "echo limited", "max_cpu_seconds": 5,
-               "strict_cpu": true, "kernel_isolation": false}),
+               "strict_cpu": false, "kernel_isolation": false}),
+    ));
+    // A strict limit (the default for a limit the call sets): applied on Unix, refused on Windows.
+    let strict = call(
+        "sandbox.execute",
+        json!({"handle": handle, "command": "echo limited", "max_cpu_seconds": 5,
+               "kernel_isolation": false}),
     );
     if cfg!(unix) {
-        // Limits apply on Unix.
-        assert_eq!(limited["ok"], true, "{limited}");
-        assert!(
-            limited["data"]["output"]
-                .as_str()
-                .unwrap_or_default()
-                .contains("limited"),
-            "{limited}"
-        );
+        ran(&strict);
     } else {
-        // A platform without process resource limits refuses a strict one with the catalogued code.
-        assert_eq!(limited["ok"], false, "{limited}");
-        assert_eq!(limited["code"], "not_implemented", "{limited}");
+        assert_eq!(strict["ok"], false, "{strict}");
+        assert_eq!(strict["code"], "not_implemented", "{strict}");
         assert_eq!(
-            limited["error"], "process resource limits are unavailable on this platform",
-            "{limited}"
-        );
-        // Without a strict limit the command runs.
-        let lenient = data(
-            "sandbox.execute",
-            json!({"handle": handle, "command": "echo limited", "max_cpu_seconds": 5,
-                   "kernel_isolation": false}),
-        );
-        assert!(
-            lenient["output"]
-                .as_str()
-                .unwrap_or_default()
-                .contains("limited"),
-            "{lenient}"
+            strict["error"], "process resource limits are unavailable on this platform",
+            "{strict}"
         );
     }
     let wrong = call(

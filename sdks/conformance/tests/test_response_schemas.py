@@ -101,13 +101,16 @@ def _call(lib, op, payload):
 
 def test_real_responses_for_previously_drifting_operations_validate():
     lib = _library()
-    store = _call(lib, "persistence.create", {"mode": "Memory"})["data"]["handle"]
+    store = _call(lib, "persistence.create", {"mode": "memory"})["data"]["handle"]
     cases = [{"id": "a", "input": "i", "expected_output_contains": "x"}]
     from_cases = _call(lib, "eval.suite", {"cases": [{"id": "a", "observed": {"output": "x"}, "expected": {"output_contains": "x"}}]})
     _call(lib, "eval.run.prepare", {"handle": store, "run_id": "r1", "cases": cases})
     captured = _call(lib, "eval.suite", {"cases": cases, "captures": [{"id": "a", "observed": {"output": "x"}}], "capture_artifact": True})
     saved = _call(lib, "eval.run.save_claimed", {"handle": store, "run_id": "r1", "artifact": captured["data"]["artifact"]})
-    graph = {"entry": "a", "nodes": [{"id": "a", "handler": "h"}], "edges": {"a": ["END"]}}
+    # a graph is built on a handle (create, add_node, add_edge) and validated by that handle
+    graph = _call(lib, "workflow.graph.create", {"entry": "a"})["data"]["handle"]
+    _call(lib, "workflow.graph.add_node", {"handle": graph, "name": "a", "handler": "h"})
+    _call(lib, "workflow.graph.add_edge", {"handle": graph, "source": "a", "target": "END"})
     rows = [
         ("server.validate_bind", _call(lib, "server.validate_bind", {})),
         ("events.create", _call(lib, "events.create", {})),
@@ -115,7 +118,7 @@ def test_real_responses_for_previously_drifting_operations_validate():
         ("eval.suite", from_cases),
         ("eval.suite", captured),
         ("eval.run.save_claimed", saved),
-        ("workflow.graph.validate", _call(lib, "workflow.graph.validate", {"graph": graph})),
+        ("workflow.graph.validate", _call(lib, "workflow.graph.validate", {"handle": graph})),
     ]
     assert all(envelope["ok"] for _, envelope in rows), rows
     violations, checked = audit.audit(rows, CATALOG)
@@ -136,7 +139,8 @@ def test_stream_plan_otel_describe_and_execution_metadata_responses_validate():
     assert all(envelope["ok"] for _, envelope in rows), rows
     assert [rows[0][1]["data"]["connection"], rows[1][1]["data"]["connection"]] == ["close", "keep-alive"]
     assert rows[2][1]["data"]["export_timeout"] == 5.0
-    assert [rows[3][1]["data"]["parallel_safe"], rows[4][1]["data"]["parallel_safe"]] == [None, True]
+    # Rust omits a member that is unset (never a null): the unset one is absent, the given one is the value
+    assert ["parallel_safe" in rows[3][1]["data"], rows[4][1]["data"]["parallel_safe"]] == [False, True]
     violations, checked = audit.audit(rows, CATALOG)
     assert violations == {}
     assert len(checked) == 3
