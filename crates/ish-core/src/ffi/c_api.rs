@@ -3467,7 +3467,7 @@ fn completion_host(
         token: token.map(|token| token.token.clone()),
         timeout: (timeout_ms > 0).then(|| std::time::Duration::from_millis(timeout_ms)),
         closed: tokio_util::sync::CancellationToken::new(),
-        inflight: parking_lot::Mutex::default(),
+        inflight: super::completion::Inflight::default(),
     }
 }
 
