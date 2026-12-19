@@ -6840,7 +6840,8 @@
           "lease_seconds": {
             "type": "number",
             "minimum": 1e-06,
-            "maximum": 86400
+            "maximum": 86400,
+            "default": 30
           }
         },
         "additionalProperties": false
@@ -7354,7 +7355,8 @@
               "null"
             ],
             "minimum": 1,
-            "description": "Items per catalog list page; omitted/null keeps the Rust default (100)."
+            "description": "Items per catalog list page; omitted/null keeps the Rust default (100).",
+            "default": 100
           },
           "request": {
             "type": [
@@ -7429,7 +7431,8 @@
         "properties": {
           "id": {},
           "code": {
-            "type": "integer"
+            "type": "integer",
+            "default": -32603
           },
           "message": {
             "type": "string"
@@ -8193,7 +8196,8 @@
           "output": {},
           "duration_ms": {
             "type": "number",
-            "minimum": 0
+            "minimum": 0,
+            "default": 0
           },
           "output_text": {
             "type": [
@@ -8515,7 +8519,8 @@
               "null"
             ],
             "minimum": 1,
-            "maximum": 10000000000000
+            "maximum": 10000000000000,
+            "default": 100000000
           }
         },
         "additionalProperties": false
